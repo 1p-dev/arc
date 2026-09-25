@@ -70,8 +70,8 @@ describe("selectProviderTestModel", () => {
     const pick = selectProviderTestModel(
       [
         candidate({ id: "ungraded", cost: COST_FREE }),
-        candidate({ id: "dearer-grade", cost: COST_CHEAP, grades: { power: 5, cost: 4, speed: 6 } }),
-        candidate({ id: "cheaper-grade", cost: COST_CHEAP, grades: { power: 3, cost: 2, speed: 6 } }),
+        candidate({ id: "dearer-grade", cost: COST_CHEAP, grades: { provider: { power: 5, cost: 4, speed: 6 } } }),
+        candidate({ id: "cheaper-grade", cost: COST_CHEAP, grades: { provider: { power: 3, cost: 2, speed: 6 } } }),
       ],
       "acme",
     );
@@ -99,8 +99,8 @@ describe("selectProviderTestModel", () => {
     // picking them made GPT/Grok tests fail with "model does not exist".
     const pick = selectProviderTestModel(
       [
-        candidate({ id: "grok-4-2", grades: { power: 5, cost: 3, speed: 6 } }),
-        candidate({ id: "grok-3-5", grades: { power: 5, cost: 3, speed: 6 } }),
+        candidate({ id: "grok-4-2", grades: { provider: { power: 5, cost: 3, speed: 6 } } }),
+        candidate({ id: "grok-3-5", grades: { provider: { power: 5, cost: 3, speed: 6 } } }),
       ],
       "acme",
     );

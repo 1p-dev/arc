@@ -181,8 +181,8 @@ describe("models list by kind", () => {
   });
 
   it("puts a chat model's grades and price on a row of a chat-model kind, and filters on them", async () => {
-    const g = curatedModelGrades(FLAGSHIP.provider, FLAGSHIP.id);
-    expect(g).toBeDefined();
+    const g = curatedModelGrades(FLAGSHIP.provider, FLAGSHIP.id)?.provider;
+    expect(g).toBeTruthy();
     const compact = await run({ kind: "image-description" });
     expect(compactRows(compact)[0]).toContain(`P${g?.power} C${g?.cost} S${g?.speed}`);
     expect(compactRows(compact)[0]).toContain("per 1M tokens");

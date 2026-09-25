@@ -261,11 +261,13 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
     // carries derived defaults (agentic), so match rather than pin the whole
     // object.
     expect(flagship?.capabilities).toMatchObject(curated.capabilities ?? {});
-    // Power, cost and speed reach the picker and the info card, without the
-    // pick's own input (powerOff).
+    // Both groups of grades reach the picker and the info card, without the
+    // pick's own inputs (powerOff, onPlan).
     const grades = curatedModelGrades("zai", flagshipId);
-    expect(grades).toBeDefined();
-    expect(flagship?.grades).toEqual({ power: grades?.power, cost: grades?.cost, speed: grades?.speed });
+    expect(grades?.provider).toBeTruthy();
+    const { powerOff: _powerOff, onPlan: _onPlan, ...shown } = grades?.provider ?? { power: 0, speed: 0 };
+    expect(flagship?.grades?.provider).toEqual(shown);
+    expect(flagship?.grades?.global).toEqual(grades?.global ?? undefined);
   });
 
   it("surfaces capabilities and display metadata from configured provider models", async () => {

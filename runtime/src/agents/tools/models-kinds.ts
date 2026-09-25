@@ -188,11 +188,14 @@ type RowFacts = {
 function rowFacts(kind: OtherKind, provider: string, row: PurposeRow): RowFacts {
   if (CHAT_ROW_KINDS.has(kind)) {
     const chat = curatedRowsForProvider(provider).find((candidate) => candidate.id === row.id);
-    const grades = curatedModelGrades(provider, row.id);
+    // The model on this provider (the provider group); a row with no price shows no grades.
+    const grades = curatedModelGrades(provider, row.id)?.provider;
     const price = chatPriceText(chat?.cost);
     return {
       ...(price ? { price } : {}),
-      ...(grades ? { grades: { power: grades.power, cost: grades.cost, speed: grades.speed } } : {}),
+      ...(grades?.cost !== undefined
+        ? { grades: { power: grades.power, cost: grades.cost, speed: grades.speed } }
+        : {}),
       ...(chat?.retiresOn ? { retiresOn: chat.retiresOn } : {}),
     };
   }

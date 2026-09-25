@@ -76,7 +76,7 @@ function run(params: Record<string, unknown>): Promise<ToolResult> {
 }
 
 function grades(m: { provider: string; id: string }) {
-  const g = curatedModelGrades(m.provider, m.id);
+  const g = curatedModelGrades(m.provider, m.id)?.provider;
   if (!g) {
     throw new Error(`${m.provider}/${m.id} has no grades in the fixture`);
   }

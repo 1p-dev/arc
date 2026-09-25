@@ -14,6 +14,11 @@ const AgentExecutionKindSchema = Type.Unsafe<AgentExecutionKind>(
   Type.Union(AGENT_EXECUTION_KINDS.map((kind) => Type.Literal(kind))),
 );
 
+/** One grade: a whole number from 0 to 10. */
+const GradeSchema = Type.Integer({ minimum: 0, maximum: 10 });
+/** Where a global grade comes from. */
+const GradeEvidenceSchema = Type.Union([Type.Literal("independent"), Type.Literal("maker-reported")]);
+
 export const ModelChoiceSchema = Type.Object(
   {
     id: NonEmptyString,
@@ -37,16 +42,70 @@ export const ModelChoiceSchema = Type.Object(
     /** The provider's default pick; shown as "Recommended" and leads implicit routing. */
     recommended: Type.Optional(Type.Boolean()),
     /**
-     * Power, cost and speed from the curated catalogue, 0 to 10 on one scale
-     * across every provider: power at the default effort, cost from the list
-     * price (absent without one), speed at the model's quickest setting.
+     * The curated catalogue's grades, 0 to 10 on one scale, in two groups.
+     * `global`: the model itself across every provider (overall, reasoning,
+     * coding, agent, and the reference speed on its maker's own API), with the
+     * evidence for each grade. `provider`: the model on this provider (power at
+     * the default effort, cost from the list price, speed at the model's
+     * quickest setting, relative cost against the provider's other models) and
+     * any speed facts. A group the catalogue does not have is absent.
      */
     grades: Type.Optional(
       Type.Object(
         {
-          power: Type.Integer({ minimum: 0, maximum: 10 }),
-          cost: Type.Optional(Type.Integer({ minimum: 0, maximum: 10 })),
-          speed: Type.Integer({ minimum: 0, maximum: 10 }),
+          global: Type.Optional(
+            Type.Object(
+              {
+                family: NonEmptyString,
+                name: NonEmptyString,
+                overall: Type.Optional(GradeSchema),
+                reasoning: Type.Optional(GradeSchema),
+                coding: Type.Optional(GradeSchema),
+                agent: Type.Optional(GradeSchema),
+                speed: Type.Optional(GradeSchema),
+                evidence: Type.Object(
+                  {
+                    overall: Type.Optional(GradeEvidenceSchema),
+                    reasoning: Type.Optional(GradeEvidenceSchema),
+                    coding: Type.Optional(GradeEvidenceSchema),
+                    agent: Type.Optional(GradeEvidenceSchema),
+                  },
+                  { additionalProperties: false },
+                ),
+                reference: Type.Optional(NonEmptyString),
+              },
+              { additionalProperties: false },
+            ),
+          ),
+          provider: Type.Optional(
+            Type.Object(
+              {
+                power: GradeSchema,
+                cost: Type.Optional(GradeSchema),
+                speed: GradeSchema,
+                relativeCost: Type.Optional(GradeSchema),
+                relativeCostBasis: Type.Optional(
+                  Type.Union([
+                    Type.Literal("price"),
+                    Type.Literal("plan-rate"),
+                    Type.Literal("maker-price"),
+                    Type.Literal("estimate"),
+                  ]),
+                ),
+                tokensPerSecond: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+                timeToFirstToken: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+                speedBasis: Type.Optional(
+                  Type.Union([
+                    Type.Literal("measured"),
+                    Type.Literal("claim"),
+                    Type.Literal("borrowed"),
+                    Type.Literal("estimate"),
+                  ]),
+                ),
+              },
+              { additionalProperties: false },
+            ),
+          ),
         },
         { additionalProperties: false },
       ),

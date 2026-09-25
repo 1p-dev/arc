@@ -255,13 +255,16 @@ describe("the grades a reader sees", () => {
     restore = () => replaceCatalogue(previous);
   };
 
-  it("carries power, speed and the computed cost on both projections", () => {
+  const onProvider = (grades: Record<string, unknown>) => ({ global: null, provider: grades });
+  const priced = { relativeCost: 0, relativeCostBasis: "price" };
+
+  it("carries power, speed and the computed cost and relative cost on both projections, as the provider group", () => {
     install(providerFile());
     const [graded, ungraded, free] = curatedRowsForProvider(PROVIDER);
-    expect(graded && toModelEntry(graded).grades).toEqual({ power: 6, speed: 7, cost: 6 });
-    expect(graded && toModelDefinition(graded).grades).toEqual({ power: 6, speed: 7, cost: 6 });
-    expect(free && toModelEntry(free).grades).toEqual({ power: 3, speed: 9, cost: 0 });
-    expect(ungraded && toModelEntry(ungraded).grades).toBeUndefined();
+    expect(graded && toModelEntry(graded).grades).toEqual(onProvider({ power: 6, speed: 7, cost: 6, ...priced }));
+    expect(graded && toModelDefinition(graded).grades).toEqual(onProvider({ power: 6, speed: 7, cost: 6, ...priced }));
+    expect(free && toModelEntry(free).grades).toEqual(onProvider({ power: 3, speed: 9, cost: 0 }));
+    expect(ungraded && toModelEntry(ungraded).grades).toEqual({ global: null, provider: null });
   });
 
   it("carries a power with thinking off through, where the row has one", () => {
@@ -271,16 +274,22 @@ describe("the grades a reader sees", () => {
         models: [chatRow("graded", { recommended: true, effort: thinks, grades: { power: 6, speed: 7, powerOff: 4 } })],
       }),
     );
-    expect(curatedModelGrades(PROVIDER, "graded")).toEqual({ power: 6, speed: 7, cost: 6, powerOff: 4 });
+    expect(curatedModelGrades(PROVIDER, "graded")).toEqual(
+      onProvider({ power: 6, speed: 7, cost: 6, powerOff: 4, ...priced }),
+    );
     const [graded] = curatedRowsForProvider(PROVIDER);
-    expect(graded && toModelEntry(graded).grades).toEqual({ power: 6, speed: 7, powerOff: 4, cost: 6 });
+    expect(graded && toModelEntry(graded).grades).toEqual(
+      onProvider({ power: 6, speed: 7, powerOff: 4, cost: 6, ...priced }),
+    );
   });
 
   it("answers a model's grades by id and dated snapshot, and nothing for an unknown", () => {
     install(providerFile());
-    expect(curatedModelGrades(PROVIDER, "graded")).toEqual({ power: 6, speed: 7, cost: 6 });
-    expect(curatedModelGrades(PROVIDER, "graded-20260924")).toEqual({ power: 6, speed: 7, cost: 6 });
-    expect(curatedModelGrades(PROVIDER, "ungraded")).toBeUndefined();
+    expect(curatedModelGrades(PROVIDER, "graded")).toEqual(onProvider({ power: 6, speed: 7, cost: 6, ...priced }));
+    expect(curatedModelGrades(PROVIDER, "graded-20260924")).toEqual(
+      onProvider({ power: 6, speed: 7, cost: 6, ...priced }),
+    );
+    expect(curatedModelGrades(PROVIDER, "ungraded")).toEqual({ global: null, provider: null });
     expect(curatedModelGrades(PROVIDER, "no-such-model")).toBeUndefined();
     expect(curatedModelGrades("no-such-provider", "graded")).toBeUndefined();
   });
@@ -290,7 +299,7 @@ describe("the grades a reader sees", () => {
     // the projection reads the price, whatever the file said.
     install(providerFile());
     const [graded] = curatedRowsForProvider(PROVIDER);
-    expect(graded && toModelEntry({ ...graded, cost: price(10, 50, 1) }).grades?.cost).toBe(
+    expect(graded && toModelEntry({ ...graded, cost: price(10, 50, 1) }).grades?.provider?.cost).toBe(
       costGrade(price(10, 50, 1)),
     );
   });

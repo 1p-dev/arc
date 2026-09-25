@@ -53,11 +53,12 @@ function isTextCapable(entry: TestModelCandidate): boolean {
   return entry.input === undefined || entry.input.includes("text");
 }
 
-/** The catalogue's cost grade (0 to 10, from the list price, on one scale
- * across every provider); a row the catalogue does not grade ranks last, so
+/** The catalogue's cost grade for the model on this provider (0 to 10, from
+ * the list price, on one scale across every provider); a row the catalogue
+ * does not grade ranks last, so
  * the probe prefers a model whose cost is a known fact. */
 function costGradeRank(entry: TestModelCandidate): number {
-  return entry.grades?.cost ?? Number.POSITIVE_INFINITY;
+  return entry.grades?.provider?.cost ?? Number.POSITIVE_INFINITY;
 }
 
 /** Combined per-token price; unknown price is NOT cheapest -- "lowest cost"

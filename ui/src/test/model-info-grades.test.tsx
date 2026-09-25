@@ -21,7 +21,7 @@ const MODEL: ModelChoice = {
   id: "fixture-mini",
   name: "Fixture Mini",
   provider: "easy-fixture-host",
-  grades: { power: 5, cost: 4, speed: 8 },
+  grades: { provider: { power: 5, cost: 4, speed: 8 } },
 };
 
 // The card is portalled into the document body, outside the render container.
@@ -53,10 +53,10 @@ describe("the model card's grades", () => {
   });
 
   it("says a model with no per-token price costs 0, and one with no price is unknown", () => {
-    const free = render(<ModelInfoModal model={{ ...MODEL, grades: { power: 5, cost: 0, speed: 8 } }} onClose={vi.fn()} />);
+    const free = render(<ModelInfoModal model={{ ...MODEL, grades: { provider: { power: 5, cost: 0, speed: 8 } } }} onClose={vi.fn()} />);
     expect(tile("cost")).toContain("No per-token price");
     free.unmount();
-    const unpriced = render(<ModelInfoModal model={{ ...MODEL, grades: { power: 5, speed: 8 } }} onClose={vi.fn()} />);
+    const unpriced = render(<ModelInfoModal model={{ ...MODEL, grades: { provider: { power: 5, speed: 8 } } }} onClose={vi.fn()} />);
     expect(tile("cost")).toContain("Unknown");
     expect(tile("cost")).toContain("No list price");
   });

@@ -17,7 +17,8 @@
 // and a dropped id that is now a current row's other id still resolves, so it
 // needs nothing more. A row of a kind block (speech, transcription, realtime,
 // embedding) must be named the same way in its own block. The rules across provider files (an alias is unique in the
-// whole catalogue and never a model id) run here as they run in the runtime.
+// whole catalogue and never a model id) run here as they run in the runtime, and so do the rules between the index's
+// families and the rows that name them (checkFamilyRules), which only the gate, the lock and the build hold.
 // The revision lock (revision-lock.jsonc, beside index.jsonc) must agree with
 // the content: changed content needs a raised revision and a rewritten lock
 // (scripts/models-catalogue/lock.mjs --write), which also regenerates the
@@ -38,6 +39,7 @@ import {
   checkAccountReadableByLenientRuntimes,
   checkBundledCatalogueModule,
   checkCatalogueRules,
+  checkFamilyRules,
   checkSourceProviderFile,
   checkNewsHistoryKept,
   checkRetirements,
@@ -117,6 +119,18 @@ for (const provider of index.providers) {
 
 if (indexRead.ok && files.size === index.providers.length) {
   for (const problem of checkCatalogueRules([...files.values()])) {
+    fail(problem);
+  }
+  // The index's families and the rows that name them (a row's family exists, a
+  // reference is one of its family's rows, a maker price is written once).
+  const familyInput = {
+    ...(index.families !== undefined ? { families: index.families } : {}),
+    providers: index.providers.map((id) => {
+      const file = files.get(id);
+      return { id, billing: file.billing, models: file.models, disabled: file.disabled };
+    }),
+  };
+  for (const problem of checkFamilyRules(familyInput)) {
     fail(problem);
   }
 }

@@ -56,7 +56,7 @@ import {
   curatedEffortSpec,
   curatedModelGrades,
   GRADE_MAX,
-  type ModelGrades,
+  type ProviderGrades,
   NEED_POWER_FLOOR,
   NEED_SPEED_FLOOR,
   type RankedModelNeed,
@@ -233,13 +233,21 @@ function readGradeBound(value: unknown): number | undefined {
 
 type GradeBounds = { minPower?: number; maxCost?: number; minSpeed?: number };
 
+/** A priced row's provider grades (the model on this provider), or undefined for an ungraded or unpriced row. */
+type PricedGrades = ProviderGrades & { cost: number };
+
+function pricedProviderGrades(provider: string, id: string): PricedGrades | undefined {
+  const grades = curatedModelGrades(provider, id)?.provider;
+  return grades?.cost === undefined ? undefined : (grades as PricedGrades);
+}
+
 /**
  * Whether a row's grades meet the bounds. A row with no grades never does, as
  * an uncurated row never matches a capability filter: filters select facts.
  * `maxCost` reads the list-price grade, which a plan-billed (`sub`) row keeps.
  */
 function matchesGradeBounds(model: CatalogModel, bounds: GradeBounds): boolean {
-  const grades = curatedModelGrades(model.provider, model.id);
+  const grades = pricedProviderGrades(model.provider, model.id);
   if (!grades) {
     return false;
   }
@@ -326,7 +334,7 @@ function compactModelRow(m: CatalogModel, pid: string, routingReason?: RoutingUn
   if (flags.length > 0) {
     parts.push(flags.join(" "));
   }
-  const grades = curatedModelGrades(m.provider, m.id);
+  const grades = pricedProviderGrades(m.provider, m.id);
   if (grades) {
     parts.push(`P${grades.power} C${grades.cost} S${grades.speed}`);
   }
@@ -355,8 +363,8 @@ const COMPACT_LEGEND =
   "format:'full' adds capability grades, the P C S grades as fields, accepted effort levels, taglines and input modes.";
 
 /** A row's grades as a field (`powerOff` left out: it is the pick's input, not a display fact). */
-function gradesField(m: CatalogModel): { grades?: Omit<ModelGrades, "powerOff"> } {
-  const grades = curatedModelGrades(m.provider, m.id);
+function gradesField(m: CatalogModel): { grades?: { power: number; cost: number; speed: number } } {
+  const grades = pricedProviderGrades(m.provider, m.id);
   return grades ? { grades: { power: grades.power, cost: grades.cost, speed: grades.speed } } : {};
 }
 
@@ -1131,7 +1139,7 @@ function pickReason(params: {
   need: RankedModelNeed;
   ref: string;
   provider: string;
-  grades: ModelGrades | undefined;
+  grades: PricedGrades | undefined;
   operatorPick: string | undefined;
 }): string {
   if (params.operatorPick && params.operatorPick.toLowerCase() === params.ref.toLowerCase()) {
@@ -1181,7 +1189,7 @@ async function executePick(params: Record<string, unknown>) {
     const provider = slash > 0 ? ref.slice(0, slash) : ref;
     const id = slash > 0 ? ref.slice(slash + 1) : ref;
     const row = catalog.find((m) => m.provider.toLowerCase() === provider.toLowerCase() && m.id === id);
-    const grades = curatedModelGrades(provider, id);
+    const grades = pricedProviderGrades(provider, id);
     const effort = effortByModel.get(ref.toLowerCase());
     return {
       model: ref,

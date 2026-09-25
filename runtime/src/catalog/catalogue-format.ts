@@ -59,19 +59,51 @@ export const CURATED_MODEL_APIS = [
 export type CuratedModelApi = (typeof CURATED_MODEL_APIS)[number];
 
 /**
- * A row's grades: whole numbers from 0 to 10 on ONE scale across every
- * provider, 10 the highest (power 10 is the most capable, cost 10 the most
- * expensive, speed 10 the fastest). Power and speed are authored from public
- * measurements (dev-skills/models-runbook has the anchors): power at the row's
- * default effort, speed at the effort a pick by need runs it at
- * (`pickEffort` in curated-models.ts). Cost is never authored: `costGrade`
- * computes it from the row's `cost`, and the published file carries the
- * result, so it can never disagree with the price.
+ * Where a speed comes from (`speedSource.basis` on a provider, `speedBasis` on
+ * a row that differs from its provider):
+ *   - `measured`: a dated measurement of this endpoint (a third party's, which
+ *     only grades it, or the provider's own published stats);
+ *   - `claim`: the provider states a figure for this endpoint, not measured by
+ *     anyone else ("about 180 tokens a second");
+ *   - `borrowed`: nothing measures this endpoint, so the row takes its model's
+ *     timing on the maker's own API;
+ *   - `estimate`: nothing measures the model anywhere.
+ * A speed label ("Fast") or an SLA floor for a tier Easy does not use is none
+ * of these, and gives no figure.
  */
-export interface ModelGrades {
+export const SPEED_BASES = ["measured", "claim", "borrowed", "estimate"] as const;
+export type SpeedBasis = (typeof SPEED_BASES)[number];
+
+/**
+ * What a row's relative cost is measured from (the projection's `relativeCostBasis`):
+ *   - `price`: the row's own per-token price;
+ *   - `plan-rate`: the per-token rate a plan-only provider draws its credits at
+ *     (the row's own price on a provider billed only by plan);
+ *   - `maker-price`: the model's list price on its maker's own API, for a row a
+ *     plan serves at $0 (the quota each call draws is taken to follow it);
+ *   - `estimate`: the median price of the model's priced rows on other providers.
+ */
+export const RELATIVE_COST_BASES = ["price", "plan-rate", "maker-price", "estimate"] as const;
+export type RelativeCostBasis = (typeof RELATIVE_COST_BASES)[number];
+
+/**
+ * A row's grades as a provider file holds them: this model ON THIS PROVIDER.
+ * Whole numbers from 0 to 10 on ONE scale across every provider, 10 the
+ * highest (power 10 is the most capable, cost 10 the most expensive, speed 10
+ * the fastest). Power and speed are authored from public measurements
+ * (dev-skills/models-runbook has the anchors): power at the row's default
+ * effort, speed at the effort a pick by need runs it at (`pickEffort` in
+ * curated-models.ts). Cost is never authored: publishing computes it from the
+ * row's price (`costGrade`), so it can never disagree with one. Relative cost
+ * is not in the file at all: the runtime computes it from the catalogue in hand
+ * (`relativeCostsForCatalogue`), since it reads other providers' prices.
+ *
+ * The model's own grades across all providers (overall, reasoning, coding,
+ * agent) are not here: they are its family's (`ModelFamily`, in the index).
+ */
+export interface RowGrades {
   power: number;
   speed: number;
-  cost: number;
   /**
    * Power with thinking off, where the model is measured that way. Only on a
    * row that can turn thinking off. A pick that runs the row at `off` checks
@@ -79,15 +111,120 @@ export interface ModelGrades {
    * The displayed grade is always `power`.
    */
   powerOff?: number;
+  /** Output tokens per second on this endpoint, where a source may be quoted (never Artificial Analysis's). */
+  tokensPerSecond?: number;
+  /** Seconds to the first token on this endpoint, from the same kind of source. */
+  timeToFirstToken?: number;
+  /** Where this row's speed comes from, when that is not its provider's `speedSource.basis`. */
+  speedBasis?: SpeedBasis;
+  /** How the row behaves when a plan serves it, only where that differs and there is evidence. */
+  onPlan?: { power?: number; speed?: number };
+  /** Published only: the cost grade `costGrade` gives the row's `cost`. */
+  cost?: number;
 }
 
-/** The grades a provider file authors. The published file adds `cost`. */
-export type AuthoredModelGrades = Omit<ModelGrades, "cost">;
+/** The grades a provider file authors. Publishing adds `cost`. */
+export type AuthoredModelGrades = Omit<RowGrades, "cost">;
 
 export const GRADE_MAX = 10;
 const REQUIRED_GRADE_FIELDS = ["power", "speed"] as const;
-const AUTHORED_GRADE_FIELDS = [...REQUIRED_GRADE_FIELDS, "powerOff"] as const;
+const AUTHORED_GRADE_FIELDS = [
+  ...REQUIRED_GRADE_FIELDS,
+  "powerOff",
+  "tokensPerSecond",
+  "timeToFirstToken",
+  "speedBasis",
+  "onPlan",
+] as const;
 const GRADE_FIELDS = [...AUTHORED_GRADE_FIELDS, "cost"] as const;
+/** The whole-number grades among a row's grades. */
+const WHOLE_GRADE_FIELDS = ["power", "speed", "powerOff", "cost"] as const;
+const ON_PLAN_FIELDS = ["power", "speed"] as const;
+
+/** A model's own grades across all providers (a family's): capability, not price or speed. */
+export const GLOBAL_GRADE_FIELDS = ["overall", "reasoning", "coding", "agent"] as const;
+export type GlobalGradeName = (typeof GLOBAL_GRADE_FIELDS)[number];
+
+/**
+ * Where a family grade comes from: `independent`, an independent source's own
+ * results (rankingSources); `maker-reported`, the maker's own published
+ * results, used until an independent source has the model.
+ */
+export const GRADE_EVIDENCE = ["independent", "maker-reported"] as const;
+export type GradeEvidence = (typeof GRADE_EVIDENCE)[number];
+
+/**
+ * One model's global grades, authored once in the index's `families`: the
+ * model itself, a family of results across every provider that serves it. A
+ * row names its family (`family`); variants that behave as the same model (a
+ * quantised or TEE build, a high-speed endpoint) share it, and their provider
+ * grades show the difference.
+ */
+export interface ModelFamily {
+  /** The model's name, as its maker gives it. */
+  name: string;
+  /** Whole numbers 0 to 10 on one scale. A grade no source supports is left out. */
+  grades?: Partial<Record<GlobalGradeName, number>>;
+  /**
+   * Where the grades come from: one value for all of them, or one per grade
+   * when their sources differ. Present exactly when `grades` is.
+   */
+  evidence?: GradeEvidence | Partial<Record<GlobalGradeName, GradeEvidence>>;
+  /**
+   * `<provider>/<id>`: the model's row on its maker's own API, one of this
+   * family's rows. Its speed is the family's reference speed, and its price is
+   * the list price a plan row of this family is costed at.
+   */
+  reference?: string;
+  /**
+   * USD per 1M tokens, only where the maker publishes a price and no priced
+   * reference row exists in the catalogue (the page is cited in a comment).
+   */
+  listPrice?: { input: number; output: number; cacheRead: number };
+}
+
+/** What a ranking source's data grades: the families, or the rows' power or speed. */
+export const RANKING_SOURCE_COVERS = ["global", "power", "speed"] as const;
+export type RankingSourceCover = (typeof RANKING_SOURCE_COVERS)[number];
+
+/** A public source grades are derived from, with the credit its licence asks for. */
+export interface RankingSource {
+  name: string;
+  url: string;
+  /** The licence or terms, as short text ("CC BY 4.0"). */
+  licence: string;
+  /** The credit line, as the source asks for it. */
+  credit: string;
+  /** When its data was read, YYYY-MM-DD. */
+  readAt: string;
+  covers: RankingSourceCover[];
+}
+
+/** Where a provider's speeds come from: the default for its rows. */
+export interface SpeedSource {
+  basis: SpeedBasis;
+  /** The page the figures or the measurement come from; required for `measured` and `claim`. */
+  url?: string;
+  /** When that page was read, YYYY-MM-DD; with `url`. */
+  readAt?: string;
+  note?: string;
+}
+
+/** What happens past a plan's allowance: billed per token, or nothing more is served until it refills. */
+export const BILLING_OVERAGES = ["per-token", "none"] as const;
+export type BillingOverage = (typeof BILLING_OVERAGES)[number];
+
+/**
+ * How the provider bills, as it declares it: per token, by plan, or both. It
+ * agrees with `account.plan` (the publish gate holds them together); `account`
+ * says when an instance's account is on the plan, this says what the provider
+ * sells.
+ */
+export interface ProviderBilling {
+  perToken: boolean;
+  plan: boolean;
+  overage?: BillingOverage;
+}
 
 /**
  * The blended price the cost grade reads, in USD per 1M tokens: Artificial
@@ -371,10 +508,13 @@ export interface CuratedModelMeta {
   /** 1-3 sentences shown in the expandable detail in the model adder. */
   description?: string;
   /**
-   * Power, speed and cost on the catalogue-wide 0 to 10 scale (ModelGrades).
-   * A provider file authors power and speed; the published file adds cost.
+   * This model on this provider, on the catalogue-wide 0 to 10 scale
+   * (RowGrades). A provider file authors power and speed; the published file
+   * adds cost and relative cost.
    */
-  grades?: AuthoredModelGrades & { cost?: number };
+  grades?: RowGrades;
+  /** The index's `families` entry for this model: its grades across all providers. */
+  family?: string;
   /**
    * The model's own page on this provider (https), or its maker's page when the
    * provider has none: the info card's "Learn more".
@@ -779,6 +919,10 @@ export interface ProviderFile {
   provider: string;
   links?: ProviderLinks;
   account?: ProviderAccount;
+  /** How the provider bills: per token, by plan, or both. */
+  billing?: ProviderBilling;
+  /** Where its rows' speeds come from, unless a row says otherwise (`grades.speedBasis`). */
+  speedSource?: SpeedSource;
   models: CatalogueRow[];
   /** Dropped id -> the current row that replaces it, on this provider. */
   superseded: Record<string, string>;
@@ -818,6 +962,10 @@ export interface IndexSource {
   newsHistory?: NewsItem[];
   /** Provider ids in catalogue order. The order decides every "first provider wins" chain. */
   providers: string[];
+  /** The sources grades are derived from, with their credits. */
+  rankingSources?: RankingSource[];
+  /** Each model's global grades, by family id; a row names its family. */
+  families?: Record<string, ModelFamily>;
 }
 
 /** One provider entry of the published index. */
@@ -836,6 +984,8 @@ export interface PublishedIndex {
   news: string | null;
   newsHistory?: NewsItem[];
   providers: PublishedIndexEntry[];
+  rankingSources?: RankingSource[];
+  families?: Record<string, ModelFamily>;
 }
 
 export type FormatResult<T> = { ok: true; value: T } | { ok: false; errors: string[] };
@@ -1087,6 +1237,7 @@ const ROW_FIELDS = [
   "docs",
   "retiresOn",
   "knowledgeCutoff",
+  "family",
 ] as const;
 // Every fact a row carries is explicit: no default is filled in by code.
 const ROW_REQUIRED = ["id", "name", "reasoning", "input", "tokenizerFamily", "capabilities", "effort"] as const;
@@ -1112,6 +1263,8 @@ const PROVIDER_FILE_FIELDS = [
   "provider",
   "links",
   "account",
+  "billing",
+  "speedSource",
   "models",
   "superseded",
   "removed",
@@ -1146,10 +1299,27 @@ const KIND_ROW_REQUIRED: Readonly<Record<ModelKind, readonly string[]>> = {
   realtime: ["id", "name", "price", "voices"],
   embedding: ["id", "name", "price", "input", "dimensions", "maxInputTokens"],
 };
-const INDEX_FIELDS = ["schemaVersion", "revision", "news", "newsHistory", "providers"] as const;
+const INDEX_FIELDS = [
+  "schemaVersion",
+  "revision",
+  "news",
+  "newsHistory",
+  "providers",
+  "rankingSources",
+  "families",
+] as const;
 const INDEX_REQUIRED_FIELDS = ["schemaVersion", "revision", "news", "providers"] as const;
 const NEWS_ITEM_FIELDS = ["revision", "text"] as const;
 const INDEX_ENTRY_FIELDS = ["id", "sha256", "url"] as const;
+const FAMILY_FIELDS = ["name", "grades", "evidence", "reference", "listPrice"] as const;
+const LIST_PRICE_FIELDS = ["input", "output", "cacheRead"] as const;
+const RANKING_SOURCE_FIELDS = ["name", "url", "licence", "credit", "readAt", "covers"] as const;
+const SPEED_SOURCE_FIELDS = ["basis", "url", "readAt", "note"] as const;
+const BILLING_FIELDS = ["perToken", "plan", "overage"] as const;
+/** A family id: lower case, digits, dots and hyphens, as model names are written (`claude-opus-5.5`). */
+const FAMILY_ID = /^[a-z0-9][a-z0-9.-]*$/;
+/** A row reference, `<provider>/<id>`. */
+const ROW_REF = /^([a-z0-9][a-z0-9-]*)\/(\S+)$/;
 /** An alias is typed bare, so it is one lowercase word: no provider slash, no effort brackets. */
 const ALIAS_SHAPE = /^[a-z0-9][a-z0-9.-]*$/;
 
@@ -1418,6 +1588,9 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
   if (value.grades !== undefined) {
     checkGrades(value, label, errors);
   }
+  if (value.family !== undefined && !(typeof value.family === "string" && FAMILY_ID.test(value.family))) {
+    errors.push(`${label}.family must be a family id (lower case, digits, dots and hyphens)`);
+  }
   for (const field of ["tagline", "description"] as const) {
     if (value[field] !== undefined && typeof value[field] !== "string") {
       errors.push(`${label}.${field} must be a string`);
@@ -1435,12 +1608,45 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
 const isGrade = (value: unknown): value is number =>
   Number.isInteger(value) && (value as number) >= 0 && (value as number) <= GRADE_MAX;
 
+/** A measured quantity: a finite number above 0. */
+const isPositiveNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0;
+
 /** A row's cost as the schema checks it: every field a number of at least 0. */
 function isCompleteCost(value: unknown): value is { input: number; output: number; cacheRead: number } {
   return (
     isObject(value) &&
     COST_FIELDS.every((field) => typeof value[field] === "number" && Number.isFinite(value[field]) && value[field] >= 0)
   );
+}
+
+/**
+ * A row's speed facts beside its grades: tokens per second and seconds to the
+ * first token (each above 0), the basis when it differs from the provider's,
+ * and how the row behaves on a plan (`onPlan`, at least one grade).
+ */
+function checkSpeedFacts(grades: Record<string, unknown>, at: string, errors: string[]): void {
+  for (const field of ["tokensPerSecond", "timeToFirstToken"] as const) {
+    if (grades[field] !== undefined && !isPositiveNumber(grades[field])) {
+      errors.push(`${at}.${field} must be a number above 0`);
+    }
+  }
+  if (grades.speedBasis !== undefined) {
+    checkOneOf(grades.speedBasis, SPEED_BASES, `${at}.speedBasis`, errors);
+  }
+  if (grades.onPlan !== undefined) {
+    const onPlan = grades.onPlan;
+    if (!isObject(onPlan) || Object.keys(onPlan).length === 0) {
+      errors.push(`${at}.onPlan must name the power or speed a plan changes; leave it out otherwise`);
+      return;
+    }
+    checkKeys(onPlan, ON_PLAN_FIELDS, [], `${at}.onPlan`, errors);
+    for (const field of ON_PLAN_FIELDS) {
+      if (onPlan[field] !== undefined && !isGrade(onPlan[field])) {
+        errors.push(`${at}.onPlan.${field} must be a whole number from 0 to ${GRADE_MAX}`);
+      }
+    }
+  }
 }
 
 /**
@@ -1459,11 +1665,12 @@ function checkGrades(row: Record<string, unknown>, label: string, errors: string
     return;
   }
   checkKeys(grades, GRADE_FIELDS, REQUIRED_GRADE_FIELDS, `${label}.grades`, errors);
-  for (const field of GRADE_FIELDS) {
+  for (const field of WHOLE_GRADE_FIELDS) {
     if (grades[field] !== undefined && !isGrade(grades[field])) {
       errors.push(`${label}.grades.${field} must be a whole number from 0 to ${GRADE_MAX}`);
     }
   }
+  checkSpeedFacts(grades, `${label}.grades`, errors);
   if (grades.powerOff !== undefined) {
     const levels = isObject(row.effort) && Array.isArray(row.effort.levels) ? row.effort.levels : [];
     if (!levels.includes("off") || levels.length < 2) {
@@ -1487,7 +1694,9 @@ function checkGrades(row: Record<string, unknown>, label: string, errors: string
 /**
  * The rules only a provider file AS AUTHORED must meet, beyond the schema that
  * both forms share: its rows never write `grades.cost`, which the published
- * form computes from the price, and, with `requireGrades` (the catalogue the
+ * form computes from the price; its `billing` agrees with its `account.plan`
+ * (billingAgreesWithAccount); and,
+ * with `requireGrades` (the catalogue the
  * runtime ships), every row that dispatches and can chat, current or
  * disabled, carries its power and speed, so a pick by need can rank every
  * model it may take. A specialist that never chats (a web-search model) needs
@@ -1529,7 +1738,44 @@ export function checkSourceProviderFile(
       }
     });
   }
+  errors.push(...billingAgreesWithAccount(provider, raw));
   return errors;
+}
+
+/**
+ * The billing a provider's `account` block implies, in `billing`'s words:
+ * `plan: "always"` is plan only (both, with `planUnlessDeclined`); `plan:
+ * "oauth"` or the `accountPlan` switch is both; neither is per token only.
+ */
+export function billingImpliedByAccount(account: unknown): { perToken: boolean; plan: boolean } {
+  const plan = isObject(account) ? account.plan : undefined;
+  if (plan === "always") {
+    return { perToken: isObject(account) && account.planUnlessDeclined === true, plan: true };
+  }
+  if (plan === "oauth" || (isObject(account) && account.accountPlan === true)) {
+    return { perToken: true, plan: true };
+  }
+  return { perToken: true, plan: false };
+}
+
+/**
+ * A publish-gate rule, not a runtime one (a lenient read may drop an account
+ * field, and that must never refuse a file): a declared `billing` says what the
+ * `account` block implies (billingImpliedByAccount), so the two can never
+ * disagree about whether a plan serves the provider.
+ */
+function billingAgreesWithAccount(provider: string, raw: Record<string, unknown>): string[] {
+  const billing = raw.billing;
+  if (!isObject(billing) || typeof billing.perToken !== "boolean" || typeof billing.plan !== "boolean") {
+    return [];
+  }
+  const implied = billingImpliedByAccount(raw.account);
+  if (billing.perToken === implied.perToken && billing.plan === implied.plan) {
+    return [];
+  }
+  return [
+    `${provider}.billing says perToken ${billing.perToken} and plan ${billing.plan}, but its account block means perToken ${implied.perToken} and plan ${implied.plan}`,
+  ];
 }
 
 /** A kind row's `price`: known rates only, at least one, each a number of at least 0. */
@@ -1690,6 +1936,49 @@ function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: strin
       }
       break;
     }
+  }
+}
+
+/** A provider's `billing`: per token, by plan, or both (at least one), and what happens past a plan. */
+function checkBilling(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object of perToken, plan and overage`);
+    return;
+  }
+  checkKeys(value, BILLING_FIELDS, ["perToken", "plan"], at, errors);
+  checkBoolean(value.perToken, `${at}.perToken`, errors);
+  checkBoolean(value.plan, `${at}.plan`, errors);
+  if (value.perToken === false && value.plan === false) {
+    errors.push(`${at} bills neither per token nor by plan`);
+  }
+  if (value.overage !== undefined) {
+    checkOneOf(value.overage, BILLING_OVERAGES, `${at}.overage`, errors);
+    if (value.plan !== true) {
+      errors.push(`${at}.overage says what happens past a plan, and the provider sells none`);
+    }
+  }
+}
+
+/** A provider's `speedSource`: its basis, and the page behind a measurement or a claim, with when it was read. */
+function checkSpeedSource(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object of basis, url, readAt and note`);
+    return;
+  }
+  checkKeys(value, SPEED_SOURCE_FIELDS, ["basis"], at, errors);
+  checkOneOf(value.basis, SPEED_BASES, `${at}.basis`, errors);
+  if (value.url !== undefined) {
+    checkLink(value.url, `${at}.url`, errors);
+    if (!isCalendarDate(value.readAt)) {
+      errors.push(`${at}.readAt must be the calendar date YYYY-MM-DD its page was read`);
+    }
+  } else if (value.basis === "measured" || value.basis === "claim") {
+    errors.push(`${at}.url must name the page a ${String(value.basis)} speed comes from`);
+  } else if (value.readAt !== undefined) {
+    errors.push(`${at}.readAt dates its url, and there is none`);
+  }
+  if (value.note !== undefined && !isNonEmptyString(value.note)) {
+    errors.push(`${at}.note must be non-empty plain text`);
   }
 }
 
@@ -2090,6 +2379,12 @@ export function readProviderFile(
   if (raw.account !== undefined) {
     checkAccount(raw.account, `${provider}.account`, errors);
   }
+  if (raw.billing !== undefined) {
+    checkBilling(raw.billing, `${provider}.billing`, errors);
+  }
+  if (raw.speedSource !== undefined) {
+    checkSpeedSource(raw.speedSource, `${provider}.speedSource`, errors);
+  }
   const rows = (field: "models" | "disabled"): unknown[] => {
     const list = raw[field];
     if (!Array.isArray(list)) {
@@ -2132,6 +2427,8 @@ export function readProviderFile(
     provider,
     ...(raw.links !== undefined ? { links: copyLinks(raw.links as ProviderLinks) } : {}),
     ...(raw.account !== undefined ? { account: { ...(raw.account as ProviderAccount) } } : {}),
+    ...(raw.billing !== undefined ? { billing: { ...(raw.billing as ProviderBilling) } } : {}),
+    ...(raw.speedSource !== undefined ? { speedSource: { ...(raw.speedSource as SpeedSource) } } : {}),
     models: models as CatalogueRow[],
     superseded: { ...(raw.superseded as Record<string, string>) },
     removed: raw.removed as RemovedEntry[],
@@ -2207,6 +2504,131 @@ function checkIndexHead(raw: Record<string, unknown>, errors: string[]): void {
     errors.push("index: news must be null or a non-empty Markdown string");
   }
   checkNewsHistory(raw, errors);
+  if (raw.rankingSources !== undefined) {
+    if (!Array.isArray(raw.rankingSources) || raw.rankingSources.length === 0) {
+      errors.push("index: rankingSources must be a non-empty array; leave it out otherwise");
+    } else {
+      raw.rankingSources.forEach((source, i) =>
+        errors.push(...rankingSourceErrors(source, `index.rankingSources[${i}]`)),
+      );
+      const names = raw.rankingSources.map((source) => (isObject(source) ? source.name : undefined));
+      if (new Set(names).size !== names.length) {
+        errors.push("index: rankingSources names a source twice");
+      }
+    }
+  }
+  if (raw.families !== undefined) {
+    if (!isObject(raw.families)) {
+      errors.push("index: families must be an object of family id -> family");
+    } else {
+      for (const [id, family] of Object.entries(raw.families)) {
+        errors.push(...familyErrors(id, family));
+      }
+    }
+  }
+}
+
+/** Problems with one `rankingSources` entry (none when it is valid). */
+function rankingSourceErrors(value: unknown, at: string): string[] {
+  const errors: string[] = [];
+  if (!isObject(value)) {
+    return [`${at} is not an object`];
+  }
+  checkKeys(value, RANKING_SOURCE_FIELDS, RANKING_SOURCE_FIELDS, at, errors);
+  for (const field of ["name", "licence", "credit"] as const) {
+    if (!isTrimmedString(value[field])) {
+      errors.push(`${at}.${field} must be non-empty plain text`);
+    }
+  }
+  checkLink(value.url, `${at}.url`, errors);
+  if (!isCalendarDate(value.readAt)) {
+    errors.push(`${at}.readAt must be the calendar date YYYY-MM-DD its data was read`);
+  }
+  const covers = value.covers;
+  if (!Array.isArray(covers) || covers.length === 0) {
+    errors.push(`${at}.covers must name what it grades: ${RANKING_SOURCE_COVERS.join(", ")}`);
+  } else {
+    covers.forEach((cover, i) => checkOneOf(cover, RANKING_SOURCE_COVERS, `${at}.covers[${i}]`, errors));
+    if (new Set(covers).size !== covers.length) {
+      errors.push(`${at}.covers repeats a value`);
+    }
+  }
+  return errors;
+}
+
+/**
+ * Problems with one family (none when it is valid): a family id, a name, whole
+ * grades 0 to 10 under known names with the evidence for each (one value, or
+ * one per grade, exactly the grades present), a reference `<provider>/<id>`,
+ * and a list price. Whether the reference and the rows agree is the catalogue's
+ * rule (checkFamilyRules), since it reads the provider files.
+ */
+function familyErrors(id: string, value: unknown): string[] {
+  const at = `index.families.${id}`;
+  const errors: string[] = [];
+  if (!FAMILY_ID.test(id)) {
+    errors.push(`index.families: ${JSON.stringify(id)} is not a family id (lower case, digits, dots and hyphens)`);
+  }
+  if (!isObject(value)) {
+    return [...errors, `${at} is not an object`];
+  }
+  checkKeys(value, FAMILY_FIELDS, ["name"], at, errors);
+  if (!isTrimmedString(value.name)) {
+    errors.push(`${at}.name must be non-empty plain text`);
+  }
+  const grades = value.grades;
+  const present: string[] = [];
+  if (grades !== undefined) {
+    if (!isObject(grades) || Object.keys(grades).length === 0) {
+      errors.push(`${at}.grades must hold at least one of ${GLOBAL_GRADE_FIELDS.join(", ")}; leave it out otherwise`);
+    } else {
+      checkKeys(grades, GLOBAL_GRADE_FIELDS, [], `${at}.grades`, errors);
+      for (const [name, grade] of Object.entries(grades)) {
+        present.push(name);
+        if (!isGrade(grade)) {
+          errors.push(`${at}.grades.${name} must be a whole number from 0 to ${GRADE_MAX}`);
+        }
+      }
+    }
+  }
+  const evidence = value.evidence;
+  if (grades === undefined) {
+    if (evidence !== undefined) {
+      errors.push(`${at}.evidence says where grades come from, and the family has none`);
+    }
+  } else if (typeof evidence === "string") {
+    checkOneOf(evidence, GRADE_EVIDENCE, `${at}.evidence`, errors);
+  } else if (isObject(evidence)) {
+    const named = Object.keys(evidence);
+    if (named.length !== present.length || !present.every((name) => named.includes(name))) {
+      errors.push(`${at}.evidence must name exactly its grades (${present.join(", ")}), or be one value for all`);
+    }
+    for (const [name, kind] of Object.entries(evidence)) {
+      checkOneOf(kind, GRADE_EVIDENCE, `${at}.evidence.${name}`, errors);
+    }
+  } else {
+    errors.push(`${at}.evidence must be ${GRADE_EVIDENCE.join(" or ")}, or one of them per grade`);
+  }
+  if (value.reference !== undefined && !(typeof value.reference === "string" && ROW_REF.test(value.reference))) {
+    errors.push(`${at}.reference must be <provider>/<id>`);
+  }
+  if (value.listPrice !== undefined) {
+    const price = value.listPrice;
+    if (!isObject(price)) {
+      errors.push(`${at}.listPrice must be an object of input, output and cacheRead`);
+    } else {
+      checkKeys(price, LIST_PRICE_FIELDS, LIST_PRICE_FIELDS, `${at}.listPrice`, errors);
+      for (const field of LIST_PRICE_FIELDS) {
+        if (!(typeof price[field] === "number" && Number.isFinite(price[field]) && price[field] >= 0)) {
+          errors.push(`${at}.listPrice.${field} must be a number of at least 0 (USD per 1M tokens)`);
+        }
+      }
+      if (blendedPricePerMillion(price as { input: number; output: number; cacheRead: number }) <= 0) {
+        errors.push(`${at}.listPrice is $0; leave it out`);
+      }
+    }
+  }
+  return errors;
 }
 
 /**
@@ -2467,6 +2889,33 @@ function relaxGrades(row: Json, where: string, ignored: string[]): void {
       `${where}: grades.cost dropped, because it is not the grade this runtime computes from the row's cost`,
     );
   }
+  // The optional facts go one by one: a speed fact or basis it cannot read is
+  // simply not known.
+  const dropGrade = (field: string, why: string) => {
+    delete grades[field];
+    ignored.push(`${where}: grades.${field} dropped, because ${why}`);
+  };
+  for (const field of ["tokensPerSecond", "timeToFirstToken"] as const) {
+    if (grades[field] !== undefined && !isPositiveNumber(grades[field])) {
+      dropGrade(field, "it is not a number above 0");
+    }
+  }
+  if (grades.speedBasis !== undefined && !SPEED_BASES.includes(grades.speedBasis as SpeedBasis)) {
+    dropGrade("speedBasis", `${JSON.stringify(grades.speedBasis)} is not a basis this runtime knows`);
+  }
+  if (grades.onPlan !== undefined) {
+    if (isObject(grades.onPlan)) {
+      dropUnknownFields(grades.onPlan, ON_PLAN_FIELDS, where, "grades.onPlan.", ignored);
+    }
+    const onPlan = grades.onPlan;
+    if (
+      !isObject(onPlan) ||
+      Object.keys(onPlan).length === 0 ||
+      !Object.values(onPlan).every((grade) => isGrade(grade))
+    ) {
+      dropGrade("onPlan", "it holds no power or speed this runtime can read");
+    }
+  }
 }
 
 /**
@@ -2475,6 +2924,10 @@ function relaxGrades(row: Json, where: string, ignored: string[]): void {
  */
 function relaxRow(row: Json, where: string, ignored: string[]): string | undefined {
   dropUnknownFields(row, ROW_FIELDS, where, "", ignored);
+  if (row.family !== undefined && !(typeof row.family === "string" && FAMILY_ID.test(row.family))) {
+    delete row.family;
+    ignored.push(`${where}: family dropped, because it is not a family id`);
+  }
   if (isObject(row.cost)) {
     dropUnknownFields(row.cost, COST_FIELDS, where, "cost.", ignored);
   }
@@ -2570,6 +3023,31 @@ function relaxProviderFile(
       delete raw.account.plan;
       // It qualifies the plan just dropped, so it goes with it.
       delete raw.account.planUnlessDeclined;
+    }
+  }
+  // Billing and the speed source describe the provider; one this runtime cannot
+  // read is set aside, and the provider's rows keep everything else.
+  if (isObject(raw.billing)) {
+    dropUnknownFields(raw.billing, BILLING_FIELDS, provider, "billing.", ignored);
+    if (isUnknownValue(raw.billing.overage, BILLING_OVERAGES)) {
+      ignored.push(`${provider}: unknown billing.overage ${JSON.stringify(raw.billing.overage)}`);
+      delete raw.billing.overage;
+    }
+  }
+  if (isObject(raw.speedSource)) {
+    dropUnknownFields(raw.speedSource, SPEED_SOURCE_FIELDS, provider, "speedSource.", ignored);
+  }
+  for (const [field, check] of [
+    ["billing", checkBilling],
+    ["speedSource", checkSpeedSource],
+  ] as const) {
+    if (raw[field] !== undefined) {
+      const problems: string[] = [];
+      check(raw[field], `${provider}.${field}`, problems);
+      if (problems.length > 0) {
+        delete raw[field];
+        ignored.push(`${provider}: ${field} set aside, because ${problems[0]}`);
+      }
     }
   }
   // A block that held only what this runtime does not know is left out, as an
@@ -2748,7 +3226,88 @@ function relaxPublishedIndex(input: Json, ignored: string[]): Json {
       }
     });
   }
+  relaxRankingSources(raw, ignored);
+  relaxFamilies(raw, ignored);
   return raw;
+}
+
+/**
+ * The lenient read of `rankingSources`, in place: unknown fields and `covers`
+ * members go, and an entry this runtime still cannot read is set aside, not
+ * the index. They only credit, so nothing else depends on one.
+ */
+function relaxRankingSources(raw: Json, ignored: string[]): void {
+  if (raw.rankingSources === undefined) {
+    return;
+  }
+  if (!Array.isArray(raw.rankingSources)) {
+    delete raw.rankingSources;
+    ignored.push("index: rankingSources set aside, because it is not an array");
+    return;
+  }
+  raw.rankingSources = raw.rankingSources.filter((source, i) => {
+    const at = `index.rankingSources[${i}]`;
+    if (isObject(source)) {
+      dropUnknownFields(source, RANKING_SOURCE_FIELDS, at, "", ignored);
+      if (Array.isArray(source.covers)) {
+        source.covers = dropUnknownMembers(source.covers, RANKING_SOURCE_COVERS, at, "covers", ignored);
+      }
+    }
+    const problems = rankingSourceErrors(source, at);
+    if (problems.length > 0) {
+      ignored.push(`${at} set aside, because ${problems[0]}`);
+      return false;
+    }
+    return true;
+  });
+  if ((raw.rankingSources as unknown[]).length === 0) {
+    delete raw.rankingSources;
+  }
+}
+
+/**
+ * The lenient read of `families`, in place: unknown fields and grade names go,
+ * and a family this runtime still cannot read is set aside whole. Its rows keep
+ * their provider grades and read as having no global grades, as a row that
+ * names no family does.
+ */
+function relaxFamilies(raw: Json, ignored: string[]): void {
+  if (raw.families === undefined) {
+    return;
+  }
+  if (!isObject(raw.families)) {
+    delete raw.families;
+    ignored.push("index: families set aside, because they are not an object");
+    return;
+  }
+  for (const [id, family] of Object.entries(raw.families)) {
+    const at = `index.families.${id}`;
+    if (isObject(family)) {
+      dropUnknownFields(family, FAMILY_FIELDS, at, "", ignored);
+      if (isObject(family.grades)) {
+        dropUnknownFields(family.grades, GLOBAL_GRADE_FIELDS, at, "grades.", ignored);
+        if (isObject(family.evidence)) {
+          for (const name of Object.keys(family.evidence)) {
+            if (!(name in family.grades)) {
+              delete family.evidence[name];
+            }
+          }
+        }
+        if (Object.keys(family.grades).length === 0) {
+          delete family.grades;
+          delete family.evidence;
+        }
+      }
+      if (isObject(family.listPrice)) {
+        dropUnknownFields(family.listPrice, LIST_PRICE_FIELDS, at, "listPrice.", ignored);
+      }
+    }
+    const problems = familyErrors(id, family);
+    if (problems.length > 0) {
+      delete raw.families[id];
+      ignored.push(`${at} set aside, because ${problems[0]}`);
+    }
+  }
 }
 
 // ── Published layout ────────────────────────────────────────────────────────
@@ -2758,6 +3317,206 @@ export interface PublishedCatalogue {
   /** The index's exact bytes: what is signed, and what the runtime compares. */
   indexBytes: string;
   providers: Array<{ id: string; bytes: string; sha256: string; url: string }>;
+}
+
+// ── Relative cost ───────────────────────────────────────────────────────────
+// How much a model costs to run against its provider's other models, 0 to 10:
+// one point per doubling of the blended price (the cost grade's 7:2:1 blend)
+// from the provider's cheapest graded row. On a plan, where a row is priced at
+// $0, the price is the model's list price on its maker's own API (its family's
+// reference row, else the family's `listPrice`), which stands in for how fast
+// each call draws the plan's quota; failing both, the median of the model's
+// priced rows on other providers. It reads other providers' prices, so it is
+// never written into a provider file (one provider's price would then change
+// another's published bytes): the runtime computes it from the catalogue in
+// hand (curated-models.ts).
+
+/** A row's relative cost, as the runtime computes it. */
+export interface RelativeCost {
+  relativeCost: number;
+  relativeCostBasis: RelativeCostBasis;
+}
+
+/** The slice of a row relative cost reads. */
+export interface RelativeCostRow {
+  id: string;
+  family?: string;
+  cost?: { input: number; output: number; cacheRead: number };
+  grades?: unknown;
+}
+
+/** What `relativeCostsForCatalogue` reads: the families and each provider's billing and rows. */
+export interface RelativeCostInput {
+  families?: Readonly<Record<string, Pick<ModelFamily, "reference" | "listPrice">>>;
+  providers: ReadonlyArray<{
+    id: string;
+    billing?: Pick<ProviderBilling, "perToken" | "plan">;
+    models: readonly RelativeCostRow[];
+    disabled: readonly RelativeCostRow[];
+  }>;
+}
+
+const medianOf = (values: readonly number[]): number | undefined => {
+  if (values.length === 0) {
+    return undefined;
+  }
+  const sorted = values.toSorted((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+};
+
+/**
+ * Every graded row's relative cost, keyed `<provider>/<id>`, current and
+ * disabled. A row with no price to go on (no price, no maker price, no other
+ * provider's price) has none. The cheapest is taken over the provider's
+ * current rows that have a price to go on.
+ */
+export function relativeCostsForCatalogue(input: RelativeCostInput): Map<string, RelativeCost> {
+  const priced = (row: RelativeCostRow | undefined): number | undefined => {
+    if (!row || !isCompleteCost(row.cost)) {
+      return undefined;
+    }
+    const blended = blendedPricePerMillion(row.cost);
+    return blended > 0 ? blended : undefined;
+  };
+  const byRef = new Map<string, RelativeCostRow>();
+  const pricedByFamily = new Map<string, Array<{ provider: string; blended: number }>>();
+  for (const provider of input.providers) {
+    for (const row of [...provider.models, ...provider.disabled]) {
+      byRef.set(`${provider.id}/${row.id}`, row);
+    }
+    for (const row of provider.models) {
+      const blended = priced(row);
+      if (row.family !== undefined && blended !== undefined) {
+        pricedByFamily.set(row.family, [...(pricedByFamily.get(row.family) ?? []), { provider: provider.id, blended }]);
+      }
+    }
+  }
+  const priceOf = (provider: (typeof input.providers)[number], row: RelativeCostRow) => {
+    const own = priced(row);
+    if (own !== undefined) {
+      const planOnly = provider.billing?.plan === true && provider.billing.perToken === false;
+      return { blended: own, basis: (planOnly ? "plan-rate" : "price") as RelativeCostBasis };
+    }
+    const family = row.family !== undefined ? input.families?.[row.family] : undefined;
+    const maker = priced(family?.reference !== undefined ? byRef.get(family.reference) : undefined);
+    if (maker !== undefined) {
+      return { blended: maker, basis: "maker-price" as const };
+    }
+    if (family?.listPrice !== undefined) {
+      const listed = blendedPricePerMillion(family.listPrice);
+      if (listed > 0) {
+        return { blended: listed, basis: "maker-price" as const };
+      }
+    }
+    const elsewhere = medianOf(
+      (row.family !== undefined ? (pricedByFamily.get(row.family) ?? []) : [])
+        .filter((entry) => entry.provider !== provider.id)
+        .map((entry) => entry.blended),
+    );
+    return elsewhere !== undefined ? { blended: elsewhere, basis: "estimate" as const } : undefined;
+  };
+  const out = new Map<string, RelativeCost>();
+  for (const provider of input.providers) {
+    const graded = (rows: readonly RelativeCostRow[]) =>
+      rows.filter((row) => isObject(row.grades)).map((row) => ({ row, price: priceOf(provider, row) }));
+    const current = graded(provider.models);
+    const all = [...current, ...graded(provider.disabled)];
+    const cheapest = Math.min(
+      ...current.flatMap(({ price }) => (price ? [price.blended] : [])),
+      ...(current.some(({ price }) => price) ? [] : all.flatMap(({ price }) => (price ? [price.blended] : []))),
+    );
+    for (const { row, price } of all) {
+      if (price === undefined || !Number.isFinite(cheapest)) {
+        continue;
+      }
+      const points = Math.round(Math.log2(price.blended / cheapest));
+      out.set(`${provider.id}/${row.id}`, {
+        relativeCost: Math.min(GRADE_MAX, Math.max(0, points)),
+        relativeCostBasis: price.basis,
+      });
+    }
+  }
+  return out;
+}
+
+/** The families' and rows' slice of a parsed source catalogue, as relative cost and the family rules read it. */
+export function relativeCostInputFromSources(
+  index: IndexSource,
+  files: ReadonlyMap<string, unknown>,
+): RelativeCostInput {
+  const rowsOf = (list: unknown): RelativeCostRow[] =>
+    Array.isArray(list)
+      ? list
+          .filter((row): row is Json => isObject(row) && typeof row.id === "string")
+          .map((row) => ({
+            id: row.id as string,
+            ...(typeof row.family === "string" ? { family: row.family } : {}),
+            ...(isCompleteCost(row.cost) ? { cost: row.cost } : {}),
+            ...(row.grades !== undefined ? { grades: row.grades } : {}),
+          }))
+      : [];
+  return {
+    ...(index.families !== undefined ? { families: index.families } : {}),
+    providers: index.providers.map((id) => {
+      const raw = files.get(id);
+      const billing = isObject(raw) && isObject(raw.billing) ? raw.billing : undefined;
+      return {
+        id,
+        ...(billing && typeof billing.perToken === "boolean" && typeof billing.plan === "boolean"
+          ? { billing: { perToken: billing.perToken, plan: billing.plan } }
+          : {}),
+        models: rowsOf(isObject(raw) ? raw.models : undefined),
+        disabled: rowsOf(isObject(raw) ? raw.disabled : undefined),
+      };
+    }),
+  };
+}
+
+/**
+ * The rules between the index's families and the provider files, for the
+ * publish gate, the lock and the build (a runtime never refuses a catalogue
+ * over them: a row whose family it cannot read has no global grades): every
+ * row's `family` is in `families`; every family is some row's; a family's
+ * `reference` is one of its own rows; and a family whose reference row has a
+ * price carries no `listPrice`, so the maker's price is written once.
+ */
+export function checkFamilyRules(input: RelativeCostInput): string[] {
+  const errors: string[] = [];
+  const families = input.families ?? {};
+  const named = new Set<string>();
+  const rows = new Map<string, RelativeCostRow>();
+  for (const provider of input.providers) {
+    for (const row of [...provider.models, ...provider.disabled]) {
+      rows.set(`${provider.id}/${row.id}`, row);
+      if (row.family === undefined) {
+        continue;
+      }
+      named.add(row.family);
+      if (!(row.family in families)) {
+        errors.push(
+          `${provider.id}/${row.id} names family ${JSON.stringify(row.family)}, which the index does not have`,
+        );
+      }
+    }
+  }
+  for (const [id, family] of Object.entries(families)) {
+    if (!named.has(id)) {
+      errors.push(`index.families.${id}: no row names it; remove it or name it on its rows`);
+    }
+    if (family.reference === undefined) {
+      continue;
+    }
+    const row = rows.get(family.reference);
+    if (row === undefined) {
+      errors.push(`index.families.${id}.reference ${family.reference} is not a row of the catalogue`);
+    } else if (row.family !== id) {
+      errors.push(`index.families.${id}.reference ${family.reference} is not a row of this family`);
+    } else if (family.listPrice !== undefined && isCompleteCost(row.cost) && blendedPricePerMillion(row.cost) > 0) {
+      errors.push(`index.families.${id}.listPrice repeats the price its reference row ${family.reference} carries`);
+    }
+  }
+  return errors;
 }
 
 /**
@@ -2807,6 +3566,9 @@ export function buildPublishedCatalogue(index: IndexSource, files: ReadonlyMap<s
       ? { newsHistory: index.newsHistory.map(({ revision, text }) => ({ revision, text })) }
       : {}),
     providers: providers.map(({ id, sha256, url }) => ({ id, sha256, url })),
+    // Only when present, as newsHistory.
+    ...(index.rankingSources !== undefined ? { rankingSources: index.rankingSources } : {}),
+    ...(index.families !== undefined ? { families: index.families } : {}),
   };
   return { index: published, indexBytes: canonicalJson(published), providers };
 }
@@ -3019,6 +3781,7 @@ export function readCatalogueSourceDir(
     errors.push(...checkSourceProviderFile(provider, raw, options).map((error) => `${dir}: ${error}`));
     files.set(provider, raw);
   }
+  errors.push(...checkFamilyRules(relativeCostInputFromSources(index.value, files)).map((error) => `${dir}: ${error}`));
   return errors.length > 0 ? { ok: false, errors } : { ok: true, value: { index: index.value, files } };
 }
 

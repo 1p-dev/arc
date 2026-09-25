@@ -583,10 +583,12 @@ export interface ModelChoice {
   description?: string;
   /** The provider's default pick; routing leads with it when nothing is set. */
   recommended?: boolean;
-  /** From models.list: power, cost and speed, 0 to 10 on ONE scale across every
-   *  provider (10 = most capable, dearest, fastest). Power is at the model's
-   *  default effort, cost from its list price (absent without one), speed at
-   *  its quickest setting. Absent on a model the catalogue does not grade. */
+  /** From models.list: the grades, 0 to 10 on ONE scale (10 = most capable,
+   *  dearest, fastest), in two groups. `global` is the model itself across
+   *  every provider; `provider` is the model on this provider (power at its
+   *  default effort, cost from its list price, speed at its quickest setting,
+   *  relative cost against the provider's other models). Absent on a model the
+   *  catalogue does not grade. */
   grades?: ModelGrades;
   /** Tokeniser identity from the curated catalogue. Models sharing a family
    *  count tokens identically; across families a measurement taken on one says
@@ -618,11 +620,41 @@ export interface ModelChoice {
   availability?: ModelAvailabilityInfo;
 }
 
-/** A model's grades as models.list carries them (runtime ModelCatalogEntry.grades). */
-export interface ModelGrades {
+/** The model on this provider, as models.list carries it (runtime ModelCatalogProviderGrades). */
+export interface ModelProviderGrades {
   power: number;
+  /** From the list price; absent without one. */
   cost?: number;
   speed: number;
+  /** Against the provider's other models, 0 to 10; absent with no price to go on. */
+  relativeCost?: number;
+  relativeCostBasis?: "price" | "plan-rate" | "maker-price" | "estimate";
+  tokensPerSecond?: number;
+  timeToFirstToken?: number;
+  speedBasis?: "measured" | "claim" | "borrowed" | "estimate";
+}
+
+export type GlobalGradeName = "overall" | "reasoning" | "coding" | "agent";
+
+/** The model itself across every provider, as models.list carries it (runtime GlobalGrades). */
+export interface ModelGlobalGrades {
+  family: string;
+  name: string;
+  overall?: number;
+  reasoning?: number;
+  coding?: number;
+  agent?: number;
+  /** The reference speed, on the maker's own API. */
+  speed?: number;
+  evidence: Partial<Record<GlobalGradeName, "independent" | "maker-reported">>;
+  /** `<provider>/<id>`: the maker's own row the reference speed comes from. */
+  reference?: string;
+}
+
+/** A model's grades as models.list carries them (runtime ModelCatalogEntry.grades). */
+export interface ModelGrades {
+  global?: ModelGlobalGrades;
+  provider?: ModelProviderGrades;
 }
 
 /** UI mirror of the runtime's catalogue EffortSpec (curated-models.ts). */

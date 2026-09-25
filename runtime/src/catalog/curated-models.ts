@@ -107,7 +107,6 @@
 
 import { normalizeProviderId } from "../agents/provider-id.js";
 import {
-  type AuthoredModelGrades,
   type CapabilityGrade,
   copyLinks,
   costGrade,
@@ -122,17 +121,26 @@ import {
   EFFORT_LEVEL_ORDER,
   type EffortLevel,
   type EffortSpec,
+  type GlobalGradeName,
+  type GradeEvidence,
   type HarnessNameKey,
   type KindPurpose,
   kindOfPurpose,
-  type ModelGrades,
+  type ModelFamily,
   type ModelKind,
   type ModelRole,
   NEWS_HISTORY_CAP,
   type NewsItem,
   type OpenAiPayloadNormalization,
   type ProviderAccount,
+  type ProviderBilling,
   type ProviderLinks,
+  type RankingSource,
+  type RelativeCost,
+  type RelativeCostBasis,
+  relativeCostsForCatalogue,
+  type SpeedBasis,
+  type SpeedSource,
 } from "./catalogue-format.js";
 import {
   type CatalogueSnapshot,
@@ -160,15 +168,23 @@ export type {
   KindPrice,
   KindPurpose,
   KindRow,
-  ModelGrades,
+  GlobalGradeName,
+  GradeEvidence,
+  ModelFamily,
   ModelKind,
   ModelRole,
   ModelsEndpointAuth,
   NewsItem,
   ProviderAccount,
+  ProviderBilling,
   ProviderLinks,
+  RankingSource,
   RealtimeRow,
+  RelativeCostBasis,
+  RowGrades,
   SpeechRow,
+  SpeedBasis,
+  SpeedSource,
   TranscriptionRow,
 } from "./catalogue-format.js";
 export {
@@ -176,7 +192,11 @@ export {
   costGrade,
   DEFAULT_PURPOSES,
   EFFORT_LEVEL_ORDER,
+  GLOBAL_GRADE_FIELDS,
+  GRADE_EVIDENCE,
   GRADE_MAX,
+  RELATIVE_COST_BASES,
+  SPEED_BASES,
   HARNESS_NAME_KEYS,
   KIND_PURPOSES,
   MODEL_KINDS,
@@ -215,7 +235,59 @@ export function capabilitiesDeclareNoToolUse(capabilities: Partial<Record<string
 }
 
 /** Display projection (provider catalog hooks / picker metadata). */
-export interface CuratedModelEntry extends CuratedModelMeta {
+/**
+ * This model on this provider, as the runtime projects a row: its authored
+ * power and speed (and power with thinking off, a pick's input), the cost grade
+ * and relative cost computed from the prices in hand, its speed facts, and the
+ * speed basis (the row's own, else its provider's `speedSource`).
+ */
+export interface ProviderGrades {
+  power: number;
+  speed: number;
+  powerOff?: number;
+  /** From the row's list price; absent on a row with no price. */
+  cost?: number;
+  /** Against the provider's cheapest graded row, 0 to 10; absent when there is no price to go on. */
+  relativeCost?: number;
+  relativeCostBasis?: RelativeCostBasis;
+  tokensPerSecond?: number;
+  timeToFirstToken?: number;
+  speedBasis?: SpeedBasis;
+  onPlan?: { power?: number; speed?: number };
+}
+
+/**
+ * The model itself across every provider: its family's grades, the reference
+ * speed (the family's reference row's speed, on the maker's own API) and where
+ * each grade comes from.
+ */
+export interface GlobalGrades {
+  family: string;
+  name: string;
+  overall?: number;
+  reasoning?: number;
+  coding?: number;
+  agent?: number;
+  speed?: number;
+  /** One entry per grade present. */
+  evidence: Partial<Record<GlobalGradeName, GradeEvidence>>;
+  /** `<provider>/<id>`: the maker's own row, where the reference speed comes from. */
+  reference?: string;
+}
+
+/**
+ * Both groups of a row's grades. `global` is null when the row names no family
+ * the catalogue has, or its family has neither grades nor a reference speed;
+ * `provider` is null for a row with no grades.
+ */
+export interface ProjectedGrades {
+  global: GlobalGrades | null;
+  provider: ProviderGrades | null;
+}
+
+export interface CuratedModelEntry extends Omit<CuratedModelMeta, "grades"> {
+  /** Both groups of grades (gradesOf). */
+  grades?: ProjectedGrades;
   id: string;
   name: string;
   recommended?: boolean;
@@ -239,7 +311,9 @@ export interface CuratedModelEntry extends CuratedModelMeta {
 }
 
 /** Dispatch projection used by provider setup and per-run registry construction. */
-export interface CuratedModelDefinition extends CuratedModelMeta {
+export interface CuratedModelDefinition extends Omit<CuratedModelMeta, "grades"> {
+  /** Both groups of grades (gradesOf). */
+  grades?: ProjectedGrades;
   id: string;
   name: string;
   recommended?: boolean;
@@ -282,18 +356,104 @@ function effectiveCompat(m: CuratedModel): ProjectedModelCompat | undefined {
   return { ...m.compat, supportsTools: false };
 }
 
+const relativeCostMemo = new WeakMap<CatalogueSnapshot, Map<string, RelativeCost>>();
+
+/** Every graded row's relative cost in the catalogue in hand, computed once per snapshot. */
+function relativeCostsInHand(): Map<string, RelativeCost> {
+  const snapshot = currentCatalogue();
+  let costs = relativeCostMemo.get(snapshot);
+  if (costs === undefined) {
+    costs = relativeCostsForCatalogue({
+      ...(snapshot.index.families !== undefined ? { families: snapshot.index.families } : {}),
+      providers: snapshot.providers.map((provider) => ({
+        id: provider.id,
+        ...(provider.billing ? { billing: provider.billing } : {}),
+        models: provider.models,
+        disabled: provider.disabled,
+      })),
+    });
+    relativeCostMemo.set(snapshot, costs);
+  }
+  return costs;
+}
+
 /**
- * The grades that ship on the wire: the authored power and speed, and the cost
- * grade computed from the row's price in hand, never read from a file, so it
- * cannot disagree with the price. A row with no price carries no cost grade.
+ * This model on this provider: the authored power and speed, and the cost and
+ * relative cost computed from the prices in hand, never read from a file, so
+ * they cannot disagree with a price. A row with no price carries no cost grade.
  */
-function effectiveGrades(m: CuratedModel): (AuthoredModelGrades & { cost?: number }) | undefined {
+function providerGradesOf(m: CuratedModel): ProviderGrades | undefined {
   if (!m.grades) {
     return undefined;
   }
-  const { power, speed, powerOff } = m.grades;
-  const authored = { power, speed, ...(powerOff !== undefined ? { powerOff } : {}) };
-  return m.cost ? { ...authored, cost: costGrade(m.cost) } : authored;
+  const { power, speed, powerOff, tokensPerSecond, timeToFirstToken, onPlan } = m.grades;
+  const relative = relativeCostsInHand().get(`${m.provider}/${m.id}`);
+  const speedBasis = m.grades.speedBasis ?? curatedProviderSpeedSource(m.provider)?.basis;
+  return {
+    power,
+    speed,
+    ...(powerOff !== undefined ? { powerOff } : {}),
+    ...(m.cost ? { cost: costGrade(m.cost) } : {}),
+    ...(relative ? { relativeCost: relative.relativeCost, relativeCostBasis: relative.relativeCostBasis } : {}),
+    ...(tokensPerSecond !== undefined ? { tokensPerSecond } : {}),
+    ...(timeToFirstToken !== undefined ? { timeToFirstToken } : {}),
+    ...(speedBasis !== undefined ? { speedBasis } : {}),
+    ...(onPlan !== undefined ? { onPlan: { ...onPlan } } : {}),
+  };
+}
+
+/** The row `<provider>/<id>` names in the catalogue in hand, current or disabled. */
+function rowByRef(ref: string): CuratedModel | undefined {
+  const slash = ref.indexOf("/");
+  const provider = currentCatalogue().providers.find((entry) => entry.id === ref.slice(0, slash));
+  const id = ref.slice(slash + 1);
+  return provider?.models.find((row) => row.id === id) ?? provider?.disabled.find((row) => row.id === id);
+}
+
+/** A family's evidence, one entry per grade it carries. */
+function evidenceByGrade(family: ModelFamily): Partial<Record<GlobalGradeName, GradeEvidence>> {
+  const names = Object.keys(family.grades ?? {}) as GlobalGradeName[];
+  const evidence = family.evidence;
+  return Object.fromEntries(
+    names.flatMap((name) => {
+      const kind = typeof evidence === "string" ? evidence : evidence?.[name];
+      return kind ? [[name, kind]] : [];
+    }),
+  );
+}
+
+/**
+ * The model itself across every provider: the row's family's grades, with
+ * the reference speed from the family's reference row. Null for a row with no
+ * family the catalogue has, and for a family with neither grades nor a
+ * reference speed.
+ */
+function globalGradesOf(m: CuratedModel): GlobalGrades | null {
+  const family = m.family !== undefined ? currentCatalogue().index.families?.[m.family] : undefined;
+  if (m.family === undefined || family === undefined) {
+    return null;
+  }
+  const speed = family.reference !== undefined ? rowByRef(family.reference)?.grades?.speed : undefined;
+  if (family.grades === undefined && speed === undefined) {
+    return null;
+  }
+  return {
+    family: m.family,
+    name: family.name,
+    ...family.grades,
+    ...(speed !== undefined ? { speed } : {}),
+    evidence: evidenceByGrade(family),
+    ...(family.reference !== undefined ? { reference: family.reference } : {}),
+  };
+}
+
+/**
+ * Both groups of a row's grades: the model itself (`global`, its family's) and
+ * the model on this provider (`provider`, the row's). A pure projection of the
+ * catalogue in hand. A pick by need reads only the provider group.
+ */
+export function gradesOf(m: CuratedModel): ProjectedGrades {
+  return { global: globalGradesOf(m), provider: providerGradesOf(m) ?? null };
 }
 
 /**
@@ -379,7 +539,7 @@ export function toModelEntry(m: CuratedModel): CuratedModelEntry {
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
-    grades: effectiveGrades(m),
+    grades: gradesOf(m),
     tokenizerFamily: m.tokenizerFamily,
   };
 }
@@ -401,7 +561,7 @@ export function toModelDefinition(m: CuratedModel): CuratedModelDefinition {
     releasedAt: m.releasedAt,
     tagline: m.tagline,
     description: m.description,
-    grades: effectiveGrades(m),
+    grades: gradesOf(m),
   };
 }
 
@@ -792,7 +952,8 @@ export function curatedPicksForNeed(
     }
     const onPlan = params.servedOnPlan?.has(provider) === true;
     curatedRowsForProvider(provider).forEach((row, rowIndex) => {
-      const grades = effectiveGrades(row);
+      // A pick reads the provider group only: the model on this provider.
+      const grades = providerGradesOf(row);
       if (!row.api || !row.input.includes("text") || grades?.cost === undefined) {
         return;
       }
@@ -1807,22 +1968,33 @@ export function curatedContextWindow(provider: string, id: string): number | und
 }
 
 /**
- * A curated model's power, speed and cost on the catalogue-wide 0 to 10 scale
- * (dated snapshot ids resolve to their row). Undefined for a model with no row,
- * a row not yet graded, or a row with no price, so a caller never mistakes an
- * unknown for a 0.
+ * A curated model's grades (dated snapshot ids resolve to their row), both
+ * groups (gradesOf): the model itself across every provider, and the model on
+ * this provider on the catalogue-wide 0 to 10 scale. Undefined for a model with
+ * no row. A group the catalogue does not have is null, and a cost grade a row
+ * with no price cannot have is absent, so a caller never mistakes an unknown
+ * for a 0.
  */
-export function curatedModelGrades(provider: string, id: string): ModelGrades | undefined {
+export function curatedModelGrades(provider: string, id: string): ProjectedGrades | undefined {
   const row = findCuratedRowFuzzy(provider, id);
-  const grades = row ? effectiveGrades(row) : undefined;
-  return grades?.cost === undefined
-    ? undefined
-    : {
-        power: grades.power,
-        speed: grades.speed,
-        cost: grades.cost,
-        ...(grades.powerOff !== undefined ? { powerOff: grades.powerOff } : {}),
-      };
+  return row ? gradesOf(row) : undefined;
+}
+
+/** The sources the catalogue's grades are derived from, with their credits, in the index's order. */
+export function curatedRankingSources(): RankingSource[] {
+  return (currentCatalogue().index.rankingSources ?? []).map((source) => ({ ...source, covers: [...source.covers] }));
+}
+
+/** How a provider bills (per token, by plan, or both), or undefined when its file does not say. */
+export function curatedProviderBilling(provider: string): ProviderBilling | undefined {
+  const billing = providerFilePart(provider, (entry) => entry.billing);
+  return billing ? { ...billing } : undefined;
+}
+
+/** Where a provider's speeds come from, or undefined when its file does not say. */
+export function curatedProviderSpeedSource(provider: string): SpeedSource | undefined {
+  const source = providerFilePart(provider, (entry) => entry.speedSource);
+  return source ? { ...source } : undefined;
 }
 
 /**

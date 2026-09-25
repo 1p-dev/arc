@@ -13,7 +13,7 @@ import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
-import type { ModelChoice, ModelGrades } from "@/monitors/hooks";
+import type { ModelChoice, ModelProviderGrades } from "@/monitors/hooks";
 
 // The one place a model's information is shown IN FULL: identity, window,
 // release, every capability tag with its explanation, and the long
@@ -122,7 +122,7 @@ function ProviderUsageMeters({ provider }: { provider: string }) {
  * at), power at its default effort. Cost is the list price; on a plan this
  * installation pays nothing per token, so it reads as included.
  */
-function ModelGradesBlock({ grades, subscription }: { grades: ModelGrades; subscription?: boolean }) {
+function ModelGradesBlock({ grades, subscription }: { grades: ModelProviderGrades; subscription?: boolean }) {
   const cost =
     subscription === true
       ? { value: "Included", note: "in your plan" }
@@ -342,7 +342,7 @@ export function ModelInfoModal({
             )}
           </dl>
 
-          {model.grades && <ModelGradesBlock grades={model.grades} subscription={subscription} />}
+          {model.grades?.provider && <ModelGradesBlock grades={model.grades.provider} subscription={subscription} />}
 
           {meta?.description && (
             <p className="text-[13px] leading-relaxed text-muted-foreground">{meta.description}</p>

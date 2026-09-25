@@ -32,6 +32,7 @@ import {
   type KindBlock,
   type ModelKind,
   type ProviderAccount,
+  type ProviderBilling,
   type ProviderFile,
   type ProviderLinks,
   type PublishedIndex,
@@ -40,6 +41,7 @@ import {
   readPublishedIndex,
   type RemovedEntry,
   sha256Hex,
+  type SpeedSource,
 } from "./catalogue-format.js";
 
 /** One provider's part of the catalogue in hand. */
@@ -49,6 +51,10 @@ export interface LoadedProvider {
   links?: ProviderLinks;
   /** The provider-level account notes and switches, when the file declares any. */
   account?: ProviderAccount;
+  /** How the provider bills (per token, by plan, or both), when the file declares it. */
+  billing?: ProviderBilling;
+  /** Where its rows' speeds come from, when the file declares it. */
+  speedSource?: SpeedSource;
   /** SHA-256 of `bytes`. */
   sha256: string;
   /** The provider file's exact published bytes (see catalogue-format.ts canonicalJson), kept so the cache can be written. */
@@ -180,6 +186,8 @@ export function buildCatalogueSnapshot(params: {
       id: entry.id,
       ...(file.links ? { links: file.links } : {}),
       ...(file.account ? { account: file.account } : {}),
+      ...(file.billing ? { billing: file.billing } : {}),
+      ...(file.speedSource ? { speedSource: file.speedSource } : {}),
       sha256: entry.sha256,
       bytes,
       models: withProvider(entry.id, file.models),

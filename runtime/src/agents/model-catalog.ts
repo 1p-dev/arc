@@ -1,4 +1,12 @@
-import { CURATED, type EffortSpec, effortSpecForModel, toModelEntry } from "../catalog/curated-models.js";
+import {
+  CURATED,
+  type EffortSpec,
+  effortSpecForModel,
+  type GlobalGrades,
+  type ProjectedGrades,
+  type ProviderGrades,
+  toModelEntry,
+} from "../catalog/curated-models.js";
 import { type EasyConfig, loadConfig } from "../config/config.js";
 import { MODEL_APIS, type ModelApi, type ModelCapabilityGrade } from "../config/types.models.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -11,6 +19,29 @@ import { hasAuthForProvider } from "./tools/model-config.helpers.js";
 const log = createSubsystemLogger("model-catalog");
 
 export type ModelInputType = "text" | "image" | "document";
+
+/** The model on this provider, as models.list carries it (`powerOff` and `onPlan`, a pick's inputs, stay in the catalogue). */
+export type ModelCatalogProviderGrades = Omit<ProviderGrades, "powerOff" | "onPlan">;
+
+/** Both groups of a model's grades, as models.list carries them. */
+export type ModelCatalogGrades = { global?: GlobalGrades; provider?: ModelCatalogProviderGrades };
+
+/** A projection's grades as models.list carries them; undefined when neither group exists. */
+export function catalogGrades(grades: ProjectedGrades | undefined): ModelCatalogGrades | undefined {
+  if (!grades || (!grades.global && !grades.provider)) {
+    return undefined;
+  }
+  const provider = grades.provider
+    ? (() => {
+        const { powerOff: _powerOff, onPlan: _onPlan, ...shown } = grades.provider;
+        return shown;
+      })()
+    : undefined;
+  return {
+    ...(grades.global ? { global: grades.global } : {}),
+    ...(provider ? { provider } : {}),
+  };
+}
 
 export type ModelCatalogEntry = {
   id: string;
@@ -38,13 +69,16 @@ export type ModelCatalogEntry = {
   /** The provider's default pick (one per provider); leads the implicit routing default. */
   recommended?: boolean;
   /**
-   * Power, cost and speed from the curated catalogue, each a whole number from
-   * 0 to 10 on ONE scale across every provider (10 = most capable, dearest,
-   * fastest): power at the model's default effort, cost from its list price
-   * (absent when the row has no price), speed at its quickest setting. Absent on
-   * a model the catalogue does not grade.
+   * The curated catalogue's grades, in two groups, each a whole number from 0
+   * to 10 on ONE scale (10 = most capable, dearest, fastest). `global`: the
+   * model itself across every provider (overall, reasoning, coding, agent, the
+   * reference speed on its maker's own API) with the evidence for each.
+   * `provider`: the model on this provider (power at its default effort, cost
+   * from its list price, speed at its quickest setting, relative cost against
+   * the provider's other models) and any speed facts. A group the catalogue
+   * does not have is absent, and so is `grades` on a model it does not grade.
    */
-  grades?: { power: number; cost?: number; speed: number };
+  grades?: ModelCatalogGrades;
   /** This row's PURPOSE is failure injection (fixture models like dev-fake
    *  echo-error); the test-model derivation excludes it. Key owned by canon
    *  test-model.ts; carried from the model definition in config. */
@@ -406,12 +440,6 @@ export async function loadModelCatalog(params?: {
       //      so a hand-authored row still wins over a curated default.
       // A discovered registry row that matches neither stays as-is (e.g. a custom
       // z.ai endpoint's models -- shown with their discovered name + context).
-      // The grades a picker and the info card show: the pick's own input
-      // (`powerOff`) stays in the catalogue.
-      const wireGrades = (grades: ReturnType<typeof toModelEntry>["grades"]): ModelCatalogEntry["grades"] =>
-        grades
-          ? { power: grades.power, ...(grades.cost !== undefined ? { cost: grades.cost } : {}), speed: grades.speed }
-          : undefined;
       const metaByKey = new Map<string, ModelCatalogEntry>();
       for (const rows of Object.values(CURATED)) {
         for (const model of rows) {
@@ -429,7 +457,7 @@ export async function loadModelCatalog(params?: {
             tagline: projected.tagline,
             description: projected.description,
             recommended: projected.recommended,
-            grades: wireGrades(projected.grades),
+            grades: catalogGrades(projected.grades),
             cost: projected.cost,
             tokenizerFamily: projected.tokenizerFamily,
           });
