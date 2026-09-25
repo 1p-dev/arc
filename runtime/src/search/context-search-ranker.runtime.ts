@@ -32,7 +32,7 @@ import type { IndexedWorkspace, RankedSearchDeps, RankerRun } from "./context-se
 import {
   buildJudgeRequest,
   buildRankingPrompt,
-  CHAT_RANKER_NEXT_ENTRY_MIN_MS,
+  CHAT_RANKER_NEXT_ENTRY_RESERVE_MS,
   chatRankerMaxTokens,
   chooseRankerModel,
   parseRankingScores,
@@ -66,12 +66,16 @@ function reasonOf(error: unknown): string {
   return message.replace(/\s+/g, " ").trim() || "the ranker failed";
 }
 
-/** A hard stop a little past the ranker's own deadline, in case a transport
- *  ignores its abort signal. */
+/** Milliseconds as the failure reasons say them: `7 s`, `2.5 s`. */
+function seconds(ms: number): string {
+  return `${Number((ms / 1000).toFixed(1))} s`;
+}
+
+/** A hard stop at `ms`, in case a transport ignores its abort signal. */
 async function withDeadline<T>(promise: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const expiry = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`the ranker did not answer within ${(ms / 1000).toFixed(1)} s`)), ms);
+    timer = setTimeout(() => reject(new Error(`the ranker did not answer within ${seconds(ms)}`)), ms);
   });
   try {
     return await Promise.race([promise, expiry]);
@@ -123,10 +127,13 @@ function pickedEffort(entry: RankerEntry): string | undefined {
 
 /**
  * The chat ranker walks the routed chain: an entry that fails (an empty or
- * reasoning-only answer, an unreadable one, a provider error) hands over to
- * the next, but only while at least `CHAT_RANKER_NEXT_ENTRY_MIN_MS` of the one
- * deadline is left (#841). Each entry gets the token budget its level needs.
- * Every entry that failed is returned with its reason, for the drop log.
+ * reasoning-only answer, an unreadable one, a provider error, a timeout) hands
+ * over to the next. An entry with a next one gets what is left of the one
+ * deadline less `CHAT_RANKER_NEXT_ENTRY_RESERVE_MS`, so its timeout still
+ * leaves the next time to answer; the last entry gets whatever remains, and an
+ * entry the reserve leaves no time for is passed over (#841). Each entry gets
+ * the token budget its level needs. Every entry that failed is returned with
+ * its reason, for the drop log.
  */
 async function runChatRanker(
   ctx: RankedSearchRuntimeContext,
@@ -144,9 +151,11 @@ async function runChatRanker(
   ];
   const attempts: RankerAttempt[] = [];
   for (const [index, entry] of chain.entries()) {
+    const isLast = index === chain.length - 1;
     const remainingMs = deadlineMs - (now() - started);
-    if (index > 0 && remainingMs < CHAT_RANKER_NEXT_ENTRY_MIN_MS) {
-      break;
+    const budgetMs = isLast ? remainingMs : remainingMs - CHAT_RANKER_NEXT_ENTRY_RESERVE_MS;
+    if (budgetMs <= 0) {
+      continue;
     }
     // The entry's own level; with none, the catalogue's quickest setting for
     // the model (`pickEffort`, the rule a pick by need runs at).
@@ -154,6 +163,7 @@ async function runChatRanker(
     const tried: RankerEntry = { provider: entry.provider, model: entry.model, ...(level ? { level } : {}) };
     let usage: { input: number; output: number } | undefined;
     let reason: string;
+    const entryStarted = now();
     try {
       const text = await withDeadline(
         completeSimpleText({
@@ -164,14 +174,17 @@ async function runChatRanker(
           modelRef: { provider: entry.provider, model: entry.model },
           ...(level && isChainEntryThinkingLevel(level) ? { thinking: level } : {}),
           maxTokens: chatRankerMaxTokens(level),
-          timeoutMs: remainingMs,
+          timeoutMs: budgetMs,
           throwOnProviderError: true,
           logLabel: "context_search ranker",
           onUsage: (reported) => {
             usage = reported;
           },
         }),
-        remainingMs + 500,
+        // A hard stop in case the transport ignores its abort signal: a
+        // little past the budget for the last entry, and on it for an entry
+        // with a next one, whose reserve is the next entry's.
+        isLast ? budgetMs + 500 : budgetMs,
       );
       const scores = parseRankingScores(text);
       if (scores) {
@@ -192,7 +205,7 @@ async function runChatRanker(
           : "the ranker answered with nothing";
     } catch (error) {
       reason =
-        now() - started >= deadlineMs ? `the ranker did not answer within ${deadlineMs / 1000} s` : reasonOf(error);
+        now() - entryStarted >= budgetMs ? `the ranker did not answer within ${seconds(budgetMs)}` : reasonOf(error);
     }
     attempts.push({ ...tried, reason });
   }
