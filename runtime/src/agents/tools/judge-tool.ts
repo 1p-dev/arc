@@ -66,7 +66,7 @@ const JudgeInput = Type.Object(
         minLength: 1,
         maxLength: 128,
         description:
-          "Pin a judgement model (`provider/model` or a model id). Omit to use the installation's judgement model (Admin > Large Judgement Models), else the connected provider's curated model. Pin when thresholds were tuned against one version.",
+          "Pin a judgement model (`provider/model` or a model id). Omit to use the installation's judgement model (Admin > Judgement Models), else the connected provider's curated model. Pin when thresholds were tuned against one version.",
       }),
     ),
   },

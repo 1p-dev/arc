@@ -12,7 +12,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
-// The provider the operator chose for audio (Admin > Voice's Files list): a fixture provider.
+// The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider.
 const TRANSCRIBER = "easy-fixture-l6";
 const RECORDER_CFG = { tools: { media: { audio: { models: [{ provider: TRANSCRIBER }] } } } } as EasyConfig;
 

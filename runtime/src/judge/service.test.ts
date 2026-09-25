@@ -128,7 +128,7 @@ describe("judge", () => {
   });
 });
 
-// The operator's choice, Admin > Large Judgement Models: `agents.defaults.judgementModel`.
+// The operator's choice, Admin > Judgement Models: `agents.defaults.judgementModel`.
 // Two fixture judgement providers, each with an adapter, so the choice has somewhere to go.
 describe("the installation's judgement model", () => {
   const LEAD = "easy-fixture-judge-a";

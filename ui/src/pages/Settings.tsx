@@ -64,7 +64,7 @@ const SETTINGS_ASSIST = defineAssist({
   },
   summary:
     "Admin: installation configuration as pages under /admin (Site, Maintenance, Providers, Agent " +
-    "Models, Image Models, Memory Models, Voice, Large Judgement Models, Chat Index and Development Testing). The on-screen markers name " +
+    "Models, Image Models, Memory Models, Voice Models, Judgement Models, Chat Index and Development Testing). The on-screen markers name " +
     "the active page. Most settings map to runtime config or dedicated tools.",
   panel: {
     autoOpen: true,
@@ -173,7 +173,7 @@ const PAGE_PROMPTS: Partial<Record<SettingsTab, string>> = {
   Providers: "Explain providers: what connecting one gives my agents, how account order decides which is tried first, and where the keys are kept.",
   Models: "Explain agent models: which model answers by default, what happens when it cannot, and how I change that.",
   Memory: "Explain memory models: what the embedding model does for my agents' memory search, what changing it rebuilds, and when I would change it.",
-  Judgement: "Explain large judgement models: what the judge tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
+  Judgement: "Explain judgement models: what the judge tool asks them, when an agent or a flow would use one instead of reasoning itself, and which one my installation uses.",
   Search: "Explain the chat index: what it makes searchable, and when I would rebuild it.",
 };
 
@@ -205,7 +205,7 @@ const PAGE_HEADERS: Record<SettingsTab, { icon: typeof Globe; title: string; des
   },
   Judgement: {
     icon: Scale,
-    title: "Large Judgement Models",
+    title: "Judgement Models",
     description: "The model the judge tool asks typed questions with, answered with probabilities, when a call names none.",
   },
   Search: {

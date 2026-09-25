@@ -39,4 +39,4 @@ Every `judge` call sends its `state` and its questions to TypeSafe, under the cu
 
 ## Pinning
 
-With no model given, `judge` uses the installation's judgement model, chosen on Admin > Large Judgement Models (`/admin/judgement-models`), when its provider is connected and switched on; otherwise the curated model, `jev-1.13.0`. A call's own `model` wins over both. `jev-latest` and `jev-preview` are aliases that move when TypeSafe ships. Thresholds are tuned against one version, so an automation that acts on a threshold names a version: left unset, the model follows the operator's choice and the catalogue. Never pin an alias.
+With no model given, `judge` uses the installation's judgement model, chosen on Admin > Judgement Models (`/admin/judgement-models`), when its provider is connected and switched on; otherwise the curated model, `jev-1.13.0`. A call's own `model` wins over both. `jev-latest` and `jev-preview` are aliases that move when TypeSafe ships. Thresholds are tuned against one version, so an automation that acts on a threshold names a version: left unset, the model follows the operator's choice and the catalogue. Never pin an alias.

@@ -10,7 +10,7 @@ import { advancedSubTabPath } from "@/pages/agents/agent-advanced-tabs";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Admin > Voice > Health and agents: each agent's own voice, read from
+// Admin > Voice Models > Health and agents: each agent's own voice, read from
 // `voice.config.get`, as a read-only table. The voice itself is set on the
 // agent's page (Advanced > Voice) or with the assistant's voice setup; the
 // models an agent has not pinned follow the installation's voice models on
@@ -41,7 +41,7 @@ const HEALTH_ASSIST_DEF = defineAssist({
       "agent's page or with the voice setup tool, not here.",
   },
   summary:
-    "Admin → Voice → Health and agents: the checks that trace the call path (tunnel configured, connected, " +
+    "Admin → Voice Models → Health and agents: the checks that trace the call path (tunnel configured, connected, " +
     "round-trip, stored voice credentials), and a table of each agent's voice, the models it pins, and whether " +
     "Fast voice is on.",
   skills: ["ui-voice"],

@@ -77,12 +77,12 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible endpoint external apps call for raw model access. |
 | `/admin/images` | Admin > Models > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
 | `/admin/images/vision` | Admin > Models > Image Models (Vision tab) | none | The model that describes images agents are sent. |
-| `/admin/judgement-models` | Admin > Models > Large Judgement Models | none | The model the judge tool answers typed questions with when a call names none. |
+| `/admin/judgement-models` | Admin > Models > Judgement Models | none | The model the judge tool answers typed questions with when a call names none. |
 | `/admin/memory-models` | Admin > Models > Memory Models (also Admin > Memory) | none | The model memory search embeds agents' memory notes with; a change rebuilds every agent's memory index. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
-| `/admin/voice` | Admin > Models > Voice | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |
-| `/admin/voice/health` | Admin > Models > Voice (Health and agents tab) | none | The voice checks and each agent's voice. |
+| `/admin/voice` | Admin > Models > Voice Models | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |
+| `/admin/voice/health` | Admin > Models > Voice Models (Health and agents tab) | none | The voice checks and each agent's voice. |
 
 ### Communications
 

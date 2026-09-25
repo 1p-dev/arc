@@ -600,7 +600,7 @@ export default function VoicePage() {
                 <p className="mt-1">
                   Edit the call profile below. The installation&apos;s voice models and voice health are in{" "}
                   <Link to="/admin/voice" className="font-medium text-primary hover:underline">
-                    Admin &rarr; Voice
+                    Admin &rarr; Voice Models
                   </Link>.
                 </p>
               </div>

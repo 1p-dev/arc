@@ -1,6 +1,6 @@
 /**
  * voice_setup set_voice stores only the models the call names. An agent with
- * none follows the installation's voice models (Admin > Voice), then the model
+ * none follows the installation's voice models (Admin > Voice Models), then the model
  * catalogue's, read at each call, so set_voice never pins a default that would
  * hide them. A provider change drops a model stored for the old provider.
  */

@@ -990,7 +990,7 @@ export const FIELD_HELP: Record<string, string> = {
     "Optional image-generation model (provider/model) used by the shared image generation capability.",
   "agents.defaults.imageGenerationModel.fallbacks": "Ordered fallback image-generation models (provider/model).",
   "agents.defaults.voiceModels":
-    "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice sets them.",
+    "The installation's voice models, for each purpose a model id per voice provider, such as { <provider>: <model> }. An agent's own voice setting wins; with none, these; with none, the model catalogue's default for the provider. A superseded id runs as its successor, and one the provider no longer offers for the purpose falls to the catalogue's default. Admin > Voice Models sets them.",
   "agents.defaults.voiceModels.speech":
     "Spoken replies, per voice provider: live calls and audio_say's default route, for agents with no speech model of their own.",
   "agents.defaults.voiceModels.narration":
@@ -1000,7 +1000,7 @@ export const FIELD_HELP: Record<string, string> = {
   "agents.defaults.voiceModels.realtimeVoice":
     "The speech-to-speech model a Fast voice call runs on, per voice provider. Fast voice stays each agent's own switch, off by default; this only chooses its model.",
   "agents.defaults.judgementModel":
-    "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Large Judgement Models sets it.",
+    "The installation's judgement model (provider/model), used by the judge tool when a call pins none and that provider is connected and switched on; otherwise the model catalogue's leading judgement model. A superseded id runs as its successor. Admin > Judgement Models sets it.",
   "agents.defaults.pdfModel.primary":
     "Optional PDF model (provider/model) for the PDF analysis tool. Defaults to imageModel, then session model.",
   "agents.defaults.pdfModel.fallbacks": "Ordered fallback PDF models (provider/model).",

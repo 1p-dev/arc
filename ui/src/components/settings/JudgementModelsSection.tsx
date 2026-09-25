@@ -15,7 +15,7 @@ import {
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Admin > Large Judgement Models: the model the judge tool answers with when a
+// Admin > Judgement Models: the model the judge tool answers with when a
 // call names none. Rows, defaults and the saved choice are the runtime's
 // (`models.purposes`, `judgement`: the catalogue's judgement rows of the
 // providers the judge can call). A pick writes `agents.defaults.judgementModel`
@@ -27,7 +27,7 @@ const NEEDS_PROVIDER = "Needs a judgement provider connected under Admin > Provi
 
 const JUDGEMENT_ASSIST_DEF = defineAssist({
   id: "settings-judgement-models",
-  title: "Large Judgement Models",
+  title: "Judgement Models",
   coverage: {
     level: "partial",
     notes:
@@ -35,13 +35,13 @@ const JUDGEMENT_ASSIST_DEF = defineAssist({
       "judgement model on this page is the operator's pick (one config setting).",
   },
   summary:
-    "Admin → Large Judgement Models: the model the judge tool answers typed questions with when a call names " +
+    "Admin → Judgement Models: the model the judge tool answers typed questions with when a call names " +
     "none, a group per judgement provider, or Automatic (the catalogue's lead). Providers not connected are " +
     "greyed out with the reason. A call that pins a model still wins.",
   skills: ["ui-judgement-models"],
   panel: {
     autoOpen: true,
-    title: "Large Judgement Models",
+    title: "Judgement Models",
     placeholder: "Ask about judgement models…",
     greeting: "I can explain what a judgement model does, and which one your agents' judge calls use.",
   },

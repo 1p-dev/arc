@@ -153,7 +153,7 @@ export type AgentDefaultsConfig = {
   /**
    * The installation's judgement model (`provider/model`), used by the judge
    * when a call pins none and its provider is usable; otherwise the model
-   * catalogue's leading judgement model. Admin > Large Judgement Models sets it.
+   * catalogue's leading judgement model. Admin > Judgement Models sets it.
    */
   judgementModel?: string;
   /** Optional PDF-capable model and fallbacks (provider/model). Accepts string or {primary,fallbacks}. */

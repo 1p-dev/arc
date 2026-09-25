@@ -7,7 +7,7 @@ import type { ModelPurposes, PurposeAnswer, PurposeProvider } from "@/gateway/mo
 import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
 
 /**
- * Admin > Voice, in the admin model pages' layout. The Models tab lists the
+ * Admin > Voice Models, in the admin model pages' layout. The Models tab lists the
  * voice models `models.purposes` offers, one pick per voice provider (files:
  * one for the installation), and a pick writes the setting the runtime reads.
  * The Health and agents tab shows each agent's own voice. Rows, providers and
@@ -110,7 +110,7 @@ function renderModels() {
   );
 }
 
-describe("Admin > Voice tabs", () => {
+describe("Admin > Voice Models tabs", () => {
   it("gives Models and Health and agents a route each", () => {
     expect(VOICE_SUB_TABS.map(({ key, path }) => ({ key, path }))).toEqual([
       { key: "models", path: "/admin/voice" },
@@ -122,7 +122,7 @@ describe("Admin > Voice tabs", () => {
   });
 });
 
-describe("Admin > Voice > Models: one pick per voice provider", () => {
+describe("Admin > Voice Models > Models: one pick per voice provider", () => {
   it("lists each voice provider's rows, the default marked and the saved pick in use", async () => {
     const speech = voiceProvider("speech");
     renderModels();
@@ -226,7 +226,7 @@ describe("Admin > Voice > Models: one pick per voice provider", () => {
   });
 });
 
-describe("Admin > Voice > Models: files, one pick for the installation", () => {
+describe("Admin > Voice Models > Models: files, one pick for the installation", () => {
   it("writes tools.media.audio.models with the picked provider entry, and clears it for Automatic", async () => {
     const files = voiceProvider("transcription");
     renderModels();
@@ -267,7 +267,7 @@ describe("Admin > Voice > Models: files, one pick for the installation", () => {
   });
 });
 
-describe("Admin > Voice > Health and agents: each agent's voice", () => {
+describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
   function renderAgents() {
     return render(
       <MemoryRouter>

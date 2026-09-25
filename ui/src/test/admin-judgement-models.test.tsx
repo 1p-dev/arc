@@ -7,7 +7,7 @@ import type { ModelPurposes, PurposeProvider } from "@/gateway/modelPurposesApi"
 import { fixtureModelPurposes } from "@/test/helpers/model-purposes";
 
 /**
- * Admin > Large Judgement Models: the model the judge tool answers with when a
+ * Admin > Judgement Models: the model the judge tool answers with when a
  * call names none. Its rows are models.purposes' `judgement` answer on the
  * fixture catalogue, and a pick writes agents.defaults.judgementModel.
  */
@@ -78,7 +78,7 @@ afterEach(() => {
   cleanup();
 });
 
-describe("Admin > Large Judgement Models", () => {
+describe("Admin > Judgement Models", () => {
   it("lists each judgement provider's rows, the default marked, and Automatic in use when nothing is chosen", async () => {
     const provider = judgement();
     renderPage();

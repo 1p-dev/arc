@@ -16,7 +16,7 @@ import type { MediaUnderstandingProvider } from "./types.js";
  * transcribe them.
  *
  * 1. The operator's choice: the first provider entry in the audio models
- *    (`tools.media.audio.models`, which Admin > Voice's Files list writes), with
+ *    (`tools.media.audio.models`, which Admin > Voice Models' Files list writes), with
  *    its model when it names one.
  * 2. Otherwise the platform's own transcriber: the provider holding a managed
  *    infrastructure credential (the vault's managed-credential marker, a key the

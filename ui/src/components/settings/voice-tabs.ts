@@ -1,5 +1,5 @@
 /**
- * Admin > Voice's tabs, each its own route, so a deep link opens it and Back
+ * Admin > Voice Models' tabs, each its own route, so a deep link opens it and Back
  * walks between them (the Agent Models pattern, model-tabs.ts).
  */
 export const VOICE_SUB_TABS = [

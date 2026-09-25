@@ -31,7 +31,7 @@ import { voiceProviderLabel } from "@/lib/voice-providers";
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 
-// Admin > Voice > Models. Every list reads `models.purposes` and writes the
+// Admin > Voice Models > Models. Every list reads `models.purposes` and writes the
 // setting the runtime reads:
 // - spoken replies, narration, live calls and Fast voice run on the agent's
 //   own voice provider, so each is one pick per provider:
@@ -54,7 +54,7 @@ const VOICE_MODELS_KEY: Record<"speech" | "narration" | "realtime-transcription"
 
 const VOICE_ASSIST_DEF = defineAssist({
   id: "settings-voice",
-  title: "Voice",
+  title: "Voice Models",
   coverage: {
     level: "partial",
     notes:
@@ -62,13 +62,13 @@ const VOICE_ASSIST_DEF = defineAssist({
       "voice models on this tab is the operator's pick (config settings). An agent's own voice setting wins.",
   },
   summary:
-    "Admin → Voice → Models: the models agents speak replies and narration with, transcribe files and live calls " +
+    "Admin → Voice Models → Models: the models agents speak replies and narration with, transcribe files and live calls " +
     "with, and run Fast voice calls on, one pick per voice provider (files: one pick for the installation). " +
     "A provider with no voice key is greyed out. Fast voice stays each agent's own switch, off by default.",
   skills: ["ui-voice"],
   panel: {
     autoOpen: true,
-    title: "Voice",
+    title: "Voice Models",
     placeholder: "Ask about voice models…",
     greeting: "I can explain which models your agents speak and listen with, and how to change one.",
   },

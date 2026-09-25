@@ -593,7 +593,7 @@ describe("chat.appendMessage: the durable turn", () => {
       payload: {
         error: "transcription_failed",
         message:
-          "Voice transcription failed. Record the message again, then check which provider transcribes voice notes on Admin > Voice if it continues.",
+          "Voice transcription failed. Record the message again, then check which provider transcribes voice notes on Admin > Voice Models if it continues.",
       },
     });
   });

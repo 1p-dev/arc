@@ -26,7 +26,7 @@ import { typeSafeJudgementAdapter } from "./typesafe-adapter.js";
  * (the account rule chat dispatch uses: an account the operator switched off,
  * or one cooling down, never serves) and has an adapter wins, unless
  * a call pins a model or the operator chose one (`agents.defaults.
- * judgementModel`, Admin > Large Judgement Models). A second vendor is a
+ * judgementModel`, Admin > Judgement Models). A second vendor is a
  * catalogue group plus one entry in ADAPTERS.
  *
  * Every call carries an OVERALL deadline. TypeSafe's own SDK allows ten seconds
@@ -66,7 +66,7 @@ export type JudgementAccount =
  * dispatch uses: `selectAuthProfile` over the canon availability verdict, so
  * an account the operator switched off (for a while or for good) is never
  * chosen and its key is never read. Used by the judge and by models.purposes,
- * so the Large Judgement Models page and the judge agree.
+ * so the Judgement Models page and the judge agree.
  */
 export function judgementAccountFor(
   provider: string,

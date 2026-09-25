@@ -51,7 +51,7 @@ function providerDefaults(provider: string): VoiceProviderDefaults | undefined {
 
 /** What set_voice's result says about the models it did not store. */
 const MODELS_FOLLOW_DEFAULTS =
-  "Models this call did not name are not stored: the agent follows the installation's voice defaults (Admin > Voice), then the model catalogue's.";
+  "Models this call did not name are not stored: the agent follows the installation's voice defaults (Admin > Voice Models), then the model catalogue's.";
 
 const NativeVaultRefSchema = {
   type: "object",
@@ -377,7 +377,7 @@ const VoiceSetupInput = {
     ttsModel: {
       type: "string",
       description:
-        "The speech model this agent speaks with (set_voice). Leave it out to follow the installation's voice defaults (Admin > Voice), then the model catalogue's.",
+        "The speech model this agent speaks with (set_voice). Leave it out to follow the installation's voice defaults (Admin > Voice Models), then the model catalogue's.",
     },
     ttsInstructions: { type: "string" },
     ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },

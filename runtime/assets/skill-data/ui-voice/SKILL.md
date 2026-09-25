@@ -1,6 +1,6 @@
 ---
 name: ui-voice
-description: "The Admin Voice page (/admin/voice): the installation's voice models (spoken replies, narration, file and live-call transcription, Fast voice), one pick per voice provider, and on its Health and agents tab (/admin/voice/health) the voice checks and each agent's voice. Load when the operator asks which model speaks or transcribes, why voice is not working, or where an agent's voice is set; easy-voice is the consumer picture."
+description: "The Admin Voice Models page (/admin/voice): the installation's voice models (spoken replies, narration, file and live-call transcription, Fast voice), one pick per voice provider, and on its Health and agents tab (/admin/voice/health) the voice checks and each agent's voice. Load when the operator asks which model speaks or transcribes, why voice is not working, or where an agent's voice is set; easy-voice is the consumer picture."
 tags: [voice, speech, tts, stt, transcription, voice-notes, narration, realtime, fast-voice, voice-models, voice-health, diagnostics, per-agent, per-provider, models, page, tab]
 parent: ui-admin
 metadata:
@@ -9,9 +9,9 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Admin → Voice
+# Admin → Voice Models
 
-The page is **Voice**; the Admin menu lists it under Models. It has two tabs, each its own route: **Models** (`/admin/voice`) and **Health and agents** (`/admin/voice/health`). Talk to the operator about "the model that speaks your agents' replies" or "the model that transcribes voice notes", not config keys.
+The page is **Voice Models**; the Admin menu lists it under Models. It has two tabs, each its own route: **Models** (`/admin/voice`) and **Health and agents** (`/admin/voice/health`). Talk to the operator about "the model that speaks your agents' replies" or "the model that transcribes voice notes", not config keys.
 
 ## Models
 
