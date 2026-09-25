@@ -109,7 +109,7 @@ Unranked full list: the same call with raw: true.
   - `job` or `task`: `job:<id>` or `task:<id>` for the job tools.
   - `flow`: `<flow name> ws:<workspace id>`, the two things `flow_describe` takes. A `trigger` reads `trigger:<name>` or `provider:<name>`, with its workspace.
   - `agent`: a teammate to hand the work to, by agent id. `template`: a Forge blueprint for an agent that does not exist yet.
-- **`, exact phrase` after a kind** means your `query` or `keywords` (two words or more) appears in that item word for word. It is shown whatever the ranker scored it, with the real number, among the rows above 0.7: when you are looking for one known item, it is usually the one.
+- **`, exact phrase` after a kind** means your `query` or `keywords` (two words or more) appears in that item word for word. It is shown whatever the ranker scored it, with the real number, among the rows above 0.7, or `<0.3` when the ranker gave it no number: when you are looking for one known item, it is usually the one.
 - **A short list is the ranker being strict.** When something you expected is missing, sharpen the brief first: name the kind you need, add the exact term, drop the part of the task you have already covered. Add a `query2` angle when retrieval, not ranking, is the gap.
 
 Lines that can follow the list:

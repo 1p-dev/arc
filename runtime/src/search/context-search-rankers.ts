@@ -574,6 +574,9 @@ export type RankedCandidate = {
   probability: number;
   /** Held back by the variety cap (VARIETY_CAPS). */
   capped?: "kind" | "folder";
+  /** An exact-phrase match the chat ranker left out of its sparse answer:
+   *  under this listing floor, and `probability` is not a score (#855). */
+  below?: number;
 };
 
 /**
@@ -706,6 +709,8 @@ export const RANKED_LABELS_NOTE = "Labels are shortened; open an item for its fu
 
 export type RankedRow = {
   probability: number;
+  /** Unscored, under this floor: the column reads `<0.3` (#855). */
+  below?: number;
   kind: string;
   id: string;
   label: string;
@@ -723,7 +728,8 @@ export function formatRankedRow(row: RankedRow, kindWidth: number): string {
   const id = row.id.length < ID_COLUMN ? row.id.padEnd(ID_COLUMN) : row.id;
   // A label that only repeats the identifier (a commit memory's title) is left out.
   const label = row.label === row.id ? "" : row.label;
-  return `${row.probability.toFixed(2)}  ${row.kind.padEnd(kindWidth)}  ${id}  ${label}`.trimEnd();
+  const probability = row.below !== undefined ? `<${row.below}`.padEnd(4) : row.probability.toFixed(2);
+  return `${probability}  ${row.kind.padEnd(kindWidth)}  ${id}  ${label}`.trimEnd();
 }
 
 export function renderRankedResult(params: {
@@ -868,16 +874,19 @@ export function buildRankedSearchLog(params: {
   });
   // An exact-phrase match says so wherever it ends up (#855).
   const exact = (candidate: Candidate) => (candidate.exact ? { exact: true as const } : {});
+  // One the chat ranker left out is shown unscored: no probability, the floor it is under.
+  const scored = (entry: RankedCandidate) =>
+    entry.below !== undefined ? { probability: null, below: entry.below } : { probability: entry.probability };
   const candidates: RankedLogCandidate[] = [
     ...(params.shown ?? []).map((entry) => ({
       ...row(entry.candidate),
-      probability: entry.probability,
+      ...scored(entry),
       shown: true,
       ...exact(entry.candidate),
     })),
     ...(params.notShown ?? []).map((entry) => ({
       ...row(entry.candidate),
-      probability: entry.probability,
+      ...scored(entry),
       shown: false,
       ...(entry.capped ? { capped: entry.capped } : {}),
       ...exact(entry.candidate),

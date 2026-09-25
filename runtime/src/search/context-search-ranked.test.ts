@@ -1038,6 +1038,56 @@ describe("a ranked search", () => {
     });
   });
 
+  it("chat ranker: shows an exact match its sparse answer left out, as under its floor (#855)", async () => {
+    const phrase = "quartz meadow ferries drift softly";
+    const planted = "/data/workspaces/docs/testing/phrase.md";
+    stubs.querySearchIndex.mockImplementation(async (params: { q: string }) => ({
+      hits: [
+        ...ftsHits(),
+        {
+          type: "workspace_file",
+          workspace_id: "ws-1",
+          workspace_path: "testing/phrase.md",
+          title: "phrase.md",
+          _formatted: {
+            body: "testing/phrase.md\nTeam space\nteam-space\n\nThe planted line: <mark>quartz</mark> <mark>meadow</mark> <mark>ferries</mark> <mark>drift</mark> <mark>softly</mark>.",
+          },
+        },
+      ],
+      query: params.q,
+      processingTimeMs: 1,
+    }));
+    const { recorded } = fakeDeps({
+      chooseRanker: () => ({ kind: "chat", provider: "anthropic", model: "claude-haiku", step: "fast" }),
+      // Sparse: one candidate listed, the planted file left out.
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(
+          keyed.filter(({ candidate }) => candidate.id === "telegram-connect").map(({ key }) => [key, 0.8]),
+        ),
+        model: "claude-haiku",
+        latencyMs: 3000,
+      }),
+    });
+    const out = await search({
+      brief: `Find the Testing workspace file containing the exact phrase "${phrase}" and return that file`,
+      query: phrase,
+    });
+    expect(out.split("\n").filter((line) => /^(\d\.\d\d|<0\.3) {2}/.test(line))).toEqual([
+      "0.80  skill               telegram-connect              Connect a Telegram bot so the agent can send and receive messages.",
+      `<0.3  file, exact phrase  ${planted}  The planted line: quartz meadow ferries drift softly.`,
+    ]);
+    expect(recorded.logs[0]?.candidates).toContainEqual({
+      kind: "file",
+      id: planted,
+      source: "fts5",
+      probability: null,
+      below: 0.3,
+      shown: true,
+      exact: true,
+    });
+  });
+
   it("shows the best three under the threshold, and says so, when nothing clears it (#855)", async () => {
     let sentIds: string[] = [];
     fakeDeps({

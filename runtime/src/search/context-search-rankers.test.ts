@@ -441,6 +441,25 @@ describe("an exact-phrase match (#855)", () => {
     expect(notShown.map((s) => s.key)).toEqual(["top-9"]);
   });
 
+  it("left out of a sparse answer, is shown after the scored exact matches, still unscored", () => {
+    const unscored: RankedCandidate = { ...entry("file", "left-out", 0, true), below: CHAT_RANKER_FLOOR };
+    const { shown } = selectShown(
+      [entry("skill", "above", 0.9), entry("tool", "band", 0.6), entry("file", "planted", 0.37, true), unscored],
+      RANKER_THRESHOLDS.chat,
+    );
+    expect(shown.map((s) => s.key)).toEqual(["above", "planted", "left-out", "band"]);
+    expect(shown[2]?.below).toBe(0.3);
+  });
+
+  it("left out of a sparse answer, reads as under the chat ranker's listing floor", () => {
+    expect(
+      formatRankedRow(
+        { probability: 0, below: CHAT_RANKER_FLOOR, kind: "file, exact phrase", id: "/ws/a.md", label: "A" },
+        18,
+      ),
+    ).toBe("<0.3  file, exact phrase  /ws/a.md                      A");
+  });
+
   it("is not held back by the variety cap", () => {
     const list = [
       ...[1, 2, 3, 4].map((n) => entry("file", `/d/${n}.md`, 0.9 - n / 100)),
@@ -677,6 +696,24 @@ describe("the drop log", () => {
       invented: ["c99"],
     });
     expect(JSON.stringify(log)).not.toContain("Connect a Telegram bot");
+  });
+
+  it("keeps an exact match the chat ranker left out unscored, below its floor, and shown (#855)", () => {
+    const log = buildRankedSearchLog({
+      outcome: "ranked",
+      shown: [{ key: "c01", candidate: { ...FILE, exact: true }, probability: 0, below: 0.3 }],
+    });
+    expect(log.candidates).toEqual([
+      {
+        kind: "file",
+        id: "/d/channel.ts:292-677",
+        source: "fold:easy-docs",
+        probability: null,
+        below: 0.3,
+        shown: true,
+        exact: true,
+      },
+    ]);
   });
 
   it("marks an exact-phrase match (#855)", () => {

@@ -42,6 +42,7 @@ import {
   renderRankingFailure,
   selectShown,
   type KeyedCandidate,
+  type RankedCandidate,
   type RankedRow,
   type RankedSearchLog,
   type RankerAttempt,
@@ -403,12 +404,22 @@ export async function handleRankedSearch(
   // Nothing over the lower threshold: the best few above the floor, said to
   // be below it, rather than nothing (#855).
   const thresholds = RANKER_THRESHOLDS[choice.kind];
-  const regular = selectShown(ranked, thresholds);
-  const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(ranked, thresholds) : undefined;
+  // An exact-phrase match the chat ranker left out is shown all the same,
+  // unscored, after the scored exact matches (#855).
+  const unscoredExact: RankedCandidate[] =
+    omittedBelow === undefined
+      ? []
+      : belowFloor
+          .filter(({ candidate }) => candidate.exact)
+          .map((entry) => ({ ...entry, probability: 0, below: omittedBelow }));
+  const selectable = [...ranked, ...unscoredExact];
+  const regular = selectShown(selectable, thresholds);
+  const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(selectable, thresholds) : undefined;
   const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : regular;
   const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
-  const rows: RankedRow[] = shown.map(({ candidate, probability }) => ({
+  const rows: RankedRow[] = shown.map(({ candidate, probability, below }) => ({
     probability,
+    ...(below !== undefined ? { below } : {}),
     kind: `${
       candidate.kind === "tool" && attached && !attached.has(candidate.id)
         ? "tool, needs tools_load"
@@ -441,7 +452,8 @@ export async function handleRankedSearch(
       shown,
       notShown,
       unanswered,
-      belowFloor,
+      // The exact matches among them are logged with the rows they joined.
+      belowFloor: belowFloor.filter(({ candidate }) => !candidate.exact),
       belowFloorLimit: omittedBelow,
       overBudget,
       unjudgeable,
