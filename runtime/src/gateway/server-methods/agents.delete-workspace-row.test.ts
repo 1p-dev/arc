@@ -14,7 +14,9 @@
 import fsSync from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { closeEasyDb } from "../../easy-db/database.js";
 import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestration-store.js";
+import { createProject, ensureEntityLinked, listProjectsForEntity } from "../../projects/store.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { getAgentWorkspaceIdSync, getAgentWorkspacePathSync } from "../../workspaces/manager.js";
 import { agentsHandlers } from "./agents.js";
@@ -54,6 +56,7 @@ async function withBootedGatewayAndStore(run: (params: { root: string }) => Prom
       await run({ root });
     } finally {
       closeOrchestrationDb();
+      closeEasyDb();
     }
   });
 }
@@ -87,6 +90,24 @@ describe("agents.delete removes the agent's workspace row", () => {
 
       expect(getAgentWorkspacePathSync("work")).toBe(second);
       expect(rowsFor("work")).toHaveLength(1);
+    });
+  });
+
+  it("takes its project memberships too, so no project lists or counts it, and a re-created id inherits none (#875)", async () => {
+    await withBootedGatewayAndStore(async ({ root }) => {
+      const workspace = path.join(root, "workspace-work");
+      await succeed("agents.create", { name: "Work", workspace });
+      const project = createProject({ name: "Shakedown" });
+      // As the dashboard does when it creates an agent in a project.
+      ensureEntityLinked("agent", "work", [project.id]);
+      // THE CONTROL: the membership is really there to be taken.
+      expect(listProjectsForEntity("agent", "work").map((row) => row.id)).toContain(project.id);
+
+      await succeed("agents.delete", { agentId: "work", deleteFiles: false });
+      expect(listProjectsForEntity("agent", "work").map((row) => row.id)).not.toContain(project.id);
+
+      await succeed("agents.create", { name: "Work", workspace });
+      expect(listProjectsForEntity("agent", "work").map((row) => row.id)).not.toContain(project.id);
     });
   });
 });
