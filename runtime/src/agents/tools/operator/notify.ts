@@ -42,7 +42,7 @@ export function createOperatorNotifyTool(agentId?: string, sessionKey?: string) 
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as { message: string; urgency?: Urgency };
 
-      // One-way: no reply footer, closed at once, the row kept for audit.
+      // One-way: no reply mark, closed at once, the row kept for audit.
       const { notifiedChannels, failedChannels } = await notifyOperator({
         message: input.message,
         source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },

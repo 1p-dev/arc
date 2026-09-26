@@ -1977,6 +1977,18 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       const { entry } = loadSessionEntry(sessionKey);
       return entry?.title?.trim() || entry?.displayName?.trim() || undefined;
     },
+    // What the channel plugin declares: markdown where its outbound sends
+    // markdown, the reply mark where a native reply reaches the message.
+    channelFormatting: (channel) => {
+      const plugin = getChannelPlugin(channel as ChannelId);
+      if (!plugin) {
+        return undefined;
+      }
+      return {
+        markdown: plugin.outbound?.chunkerMode === "markdown",
+        nativeReply: plugin.capabilities?.reply === true,
+      };
+    },
     // What the channel's message-tool discovery says it renders: a question's
     // choices go out as buttons only where it offers them.
     channelHasButtons: (channel, accountId) => {

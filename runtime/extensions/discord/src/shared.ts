@@ -52,6 +52,8 @@ export function createDiscordPluginBase(params: {
     meta: { ...getChatChannelMeta(DISCORD_CHANNEL) },
     capabilities: {
       chatTypes: ["direct", "channel", "thread"],
+      // Reply to a message; its message reference comes back as ReplyToId.
+      reply: true,
       polls: true,
       reactions: true,
       threads: true,

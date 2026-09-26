@@ -128,6 +128,8 @@ export function createWhatsAppPluginBase(params: {
     setupWizard: params.setupWizard,
     capabilities: {
       chatTypes: ["direct", "group"],
+      // Quote a message; the quoted stanza id comes back as ReplyToId.
+      reply: true,
       polls: true,
       reactions: true,
       media: true,

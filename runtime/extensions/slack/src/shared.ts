@@ -178,6 +178,8 @@ export function createSlackPluginBase(params: {
     setupWizard: params.setupWizard,
     capabilities: {
       chatTypes: ["direct", "channel", "thread"],
+      // Reply in a message's thread; its thread_ts comes back as ReplyToId.
+      reply: true,
       reactions: true,
       threads: true,
       media: true,

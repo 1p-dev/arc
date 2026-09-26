@@ -37,16 +37,44 @@ import {
   type OperatorConfig,
 } from "../../runtime/src/channels/operator/registry.js";
 import { createConversationReplyAdapter } from "../../runtime/src/channels/operator/adapters/conversation.js";
+import { installOperatorChatBridge } from "../../runtime/src/channels/operator/request-entries.js";
 
 let tmpDb: string;
+let uninstallBridge: () => void;
+
+/**
+ * What each channel declares, as the gateway reads it from the plugin: its
+ * outbound's `chunkerMode` and `capabilities.reply`. Formatting follows these
+ * declarations, never the channel's name.
+ */
+const DECLARED: Record<string, { markdown: boolean; nativeReply: boolean }> = {
+  telegram: { markdown: true, nativeReply: true },
+  whatsapp: { markdown: false, nativeReply: true },
+  slack: { markdown: false, nativeReply: true },
+  discord: { markdown: false, nativeReply: true },
+  signal: { markdown: false, nativeReply: false },
+};
+
+function installDeclaredFormatting(
+  declared: Record<string, { markdown: boolean; nativeReply: boolean }> = DECLARED,
+): () => void {
+  return installOperatorChatBridge({
+    appendPassive: async () => {},
+    deliverTurn: async () => {},
+    chatTitle: () => undefined,
+    channelFormatting: (channel) => declared[channel],
+  });
+}
 
 beforeEach(() => {
   const dir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "operator-channel-"));
   tmpDb = nodePath.join(dir, "test.db");
   setDbPathForTests(tmpDb);
+  uninstallBridge = installDeclaredFormatting();
 });
 
 afterEach(() => {
+  uninstallBridge();
   closeDb();
   setDbPathForTests(null);
   setOperatorConfigReader(null);
@@ -72,16 +100,29 @@ describe("operator-channel: formatForChannel", () => {
     expect(formatForChannel(input, "telegram")).toBe("line one\nline two\n\nline three");
   });
 
-  it("leaves markdown intact for markdown-native channels (telegram, in-app)", () => {
+  it("leaves markdown intact where the channel declares it sends markdown (telegram), and in-app", () => {
     const input = "Email from **Frank** asks `foo`. See [link](https://x.com)";
-    // Telegram: sendMessageTelegram auto-converts markdown to HTML via
-    // parse_mode. Passing through gets us bold/italic/code/links for free.
+    // Telegram's outbound declares chunkerMode "markdown": it converts
+    // markdown to HTML via parse_mode, so bold/italic/code/links come free.
     expect(formatForChannel(input, "telegram")).toBe(input);
     // In-app: React layer renders markdown.
     expect(formatForChannel(input, "in-app")).toBe(input);
   });
 
-  it("strips markdown for pessimistic-strip channels (slack, whatsapp, etc.)", () => {
+  it("follows the declaration, not the name", () => {
+    const input = "Email from **Frank** asks `foo`.";
+    uninstallBridge();
+    uninstallBridge = installDeclaredFormatting({
+      telegram: { markdown: false, nativeReply: true },
+      fakechan: { markdown: true, nativeReply: true },
+    });
+    expect(formatForChannel(input, "telegram")).toBe("Email from Frank asks foo.");
+    expect(formatForChannel(input, "fakechan")).toBe(input);
+    // A channel nothing is known about gets plain text.
+    expect(formatForChannel(input, "unknownchan")).toBe("Email from Frank asks foo.");
+  });
+
+  it("strips markdown for channels that declare plain text (slack, whatsapp, etc.)", () => {
     const input = "Email from **Frank** asks `foo`. See [link](https://x.com)";
     expect(formatForChannel(input, "slack"))
       .toBe("Email from Frank asks foo. See link (https://x.com)");
@@ -113,63 +154,58 @@ describe("operator-channel: formatForChannel", () => {
   });
 });
 
-describe("operator-channel: prompt footer on external channels", () => {
-  it("appends a soft reply hint on Telegram outbound", async () => {
-    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
-    let sentText: string | null = null;
-    setOperatorOutboundSender(async ({ text }) => {
-      sentText = text;
+describe("operator-channel: a question's reply mark on external channels", () => {
+  // The runtime writes no words on a question (operator ruling, 2026-09-16:
+  // no English runtime text). It used to append "Reply here to answer. To
+  // answer an older prompt specifically, use your channel's Reply feature on
+  // that message." to every question on a hard-coded list of channels. Now a
+  // symbol, and only where the channel declares a native reply.
+  const MARK = "\u21A9\uFE0E";
+
+  function sentTexts(): Record<string, string> {
+    const byChannel: Record<string, string> = {};
+    setOperatorOutboundSender(async ({ channel, text }) => {
+      byChannel[channel] = text;
       return { ok: true };
     });
+    return byChannel;
+  }
 
-    await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
+  it("puts the mark, and no words, on a question where the channel declares a native reply", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    const byChannel = sentTexts();
 
-    expect(sentText).not.toBeNull();
-    expect(sentText!).toContain("Reply here to answer");
-    expect(sentText!).toContain("channel's Reply feature");
-    // Italic markers preserved on Telegram (markdown-native).
-    expect(sentText!).toContain("_Reply here to answer.");
-    // The old demanding footer is gone.
-    expect(sentText!).not.toContain("REPLY TO THIS MESSAGE");
-    expect(sentText!).not.toContain("tap and hold");
-    expect(sentText!).toContain("approve?");
-    expect(sentText!).toContain("approve?\n\n—\n");
+    await askOperator({ question: "approve?", source: { kind: "agent", agentId: "main" } });
+
+    expect(byChannel.telegram).toBe(`approve?\n\n${MARK}`);
+    expect(byChannel.telegram).not.toContain("Reply here");
+    expect(byChannel.telegram).not.toContain("—");
   });
 
-  it("does NOT append the footer for in-app only", async () => {
-    // In-app is handled without the outbound sender (UI reads the DB);
-    // verify that when ONLY in-app is configured the sender is never
-    // called with a footer.
-    configureOperator({}, { default: [] });
-    let sentText: string | null = null;
-    setOperatorOutboundSender(async ({ text }) => {
-      sentText = text;
-      return { ok: true };
-    });
+  it("puts it on every channel that declares a native reply, and on none that does not", async () => {
+    configureOperator(
+      {
+        telegram: { chat_id: "5551212" },
+        whatsapp: { jid: "5551212@c.us" }, // pii-ok: a made-up WhatsApp jid
+        slack: { user_id: "U123" },
+        signal: { to: "+15551212" },
+      },
+      { default: ["telegram", "whatsapp", "slack", "signal"] },
+    );
+    const byChannel = sentTexts();
 
-    await askOperator({
-      question: "approve?",
-      source: { kind: "agent", agentId: "main" },
-    });
+    await askOperator({ question: "approve?", source: { kind: "agent", agentId: "main" } });
 
-    // Sender was never called because in-app is always mirrored in the DB,
-    // not pushed via the outbound path. Footer presence is moot.
-    expect(sentText).toBeNull();
+    expect(byChannel.telegram).toBe(`approve?\n\n${MARK}`);
+    expect(byChannel.whatsapp).toBe(`approve?\n\n${MARK}`);
+    expect(byChannel.slack).toBe(`approve?\n\n${MARK}`);
+    // Signal declares no native reply: a Reply there would not reach the chat that asked.
+    expect(byChannel.signal).toBe("approve?");
   });
 
-  it("omits the footer when expectReply is false (one-way notify)", async () => {
-    // operator_notify passes expectReply: false. The text should ship
-    // without any "reply to this message" instruction -- there's nothing
-    // to reply to.
+  it("leaves a notice unmarked: it waits for nothing", async () => {
     configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
-    let sentText: string | null = null;
-    setOperatorOutboundSender(async ({ text }) => {
-      sentText = text;
-      return { ok: true };
-    });
+    const byChannel = sentTexts();
 
     await askOperator({
       question: "Daily report uploaded.",
@@ -177,35 +213,42 @@ describe("operator-channel: prompt footer on external channels", () => {
       expectReply: false,
     });
 
-    expect(sentText).not.toBeNull();
-    expect(sentText!).not.toContain("REPLY TO THIS MESSAGE");
-    expect(sentText!).not.toContain("tap and hold");
-    expect(sentText!).toBe("Daily report uploaded.");
+    expect(byChannel.telegram).toBe("Daily report uploaded.");
   });
 
-  it("appends the footer on every external channel", async () => {
-    configureOperator(
-      {
-        telegram: { chat_id: "5551212" },
-        whatsapp: { jid: "5551212@c.us" },
-        slack: { user_id: "U123" },
-      },
-      { default: ["telegram", "whatsapp", "slack"] },
-    );
-    const byChannel: Record<string, string> = {};
-    setOperatorOutboundSender(async ({ channel, text }) => {
-      byChannel[channel] = text;
-      return { ok: true };
+  it("leaves a question with buttons unmarked: the buttons already ask", async () => {
+    configureOperator({ telegram: { chat_id: "5551212" } }, { default: ["telegram"] });
+    uninstallBridge();
+    uninstallBridge = installOperatorChatBridge({
+      appendPassive: async () => {},
+      deliverTurn: async () => {},
+      chatTitle: () => undefined,
+      channelFormatting: (channel) => DECLARED[channel],
+      channelHasButtons: () => true,
     });
+    const byChannel = sentTexts();
 
     await askOperator({
-      question: "approve?",
+      question: "ship it?",
+      options: ["Yes", "No"],
       source: { kind: "agent", agentId: "main" },
     });
 
-    expect(byChannel.telegram).toContain("Reply here to answer");
-    expect(byChannel.whatsapp).toContain("Reply here to answer");
-    expect(byChannel.slack).toContain("Reply here to answer");
+    expect(byChannel.telegram).toBe("ship it?");
+  });
+
+  it("does not send anything for in-app only", async () => {
+    // In-app is mirrored in the DB, not pushed through the outbound path.
+    configureOperator({}, { default: [] });
+    let sentText: string | null = null;
+    setOperatorOutboundSender(async ({ text }) => {
+      sentText = text;
+      return { ok: true };
+    });
+
+    await askOperator({ question: "approve?", source: { kind: "agent", agentId: "main" } });
+
+    expect(sentText).toBeNull();
   });
 });
 
@@ -541,7 +584,7 @@ describe("operator-channel: askOperator + in-app mirroring", () => {
     expect(sent[0].channel).toBe("telegram");
     expect(sent[0].target).toEqual({ chat_id: "123" });
     expect(sent[0].text).toContain("ship it?");
-    expect(sent[0].text).toContain("ship it?\n\n—\n");
+    expect(sent[0].text).toBe("ship it?\n\n\u21A9\uFE0E");
   });
 
   it("records failure when a channel has no configured target", async () => {

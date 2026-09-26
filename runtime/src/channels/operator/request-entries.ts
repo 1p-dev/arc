@@ -94,6 +94,12 @@ export type OperatorChatBridge = {
    */
   /** Whether a channel (and account) renders buttons. Absent: none do. */
   channelHasButtons?: (channel: string, accountId?: string) => boolean;
+  /**
+   * What a channel declares it can show: markdown (its outbound sends
+   * markdown) and a native reply that reaches the message it answers.
+   * Undefined for a channel the gateway does not know.
+   */
+  channelFormatting?: (channel: string) => { markdown: boolean; nativeReply: boolean } | undefined;
   editMessage?: (params: {
     channel: string;
     accountId?: string;
@@ -120,6 +126,23 @@ export function operatorChannelHasButtons(channel: string, accountId?: string): 
     return bridgeSlot.current?.channelHasButtons?.(channel, accountId) === true;
   } catch {
     return false;
+  }
+}
+
+/**
+ * How to format text for a channel, from what the channel declares. The
+ * in-app inbox renders markdown and has its own reply box. A channel nothing
+ * is known about gets plain text and no reply mark, the safe reading.
+ */
+export function operatorChannelFormatting(channel: string): { markdown: boolean; nativeReply: boolean } {
+  const id = channel.trim().toLowerCase();
+  if (id === "in-app") {
+    return { markdown: true, nativeReply: false };
+  }
+  try {
+    return bridgeSlot.current?.channelFormatting?.(id) ?? { markdown: false, nativeReply: false };
+  } catch {
+    return { markdown: false, nativeReply: false };
   }
 }
 
@@ -516,7 +539,7 @@ export function settleOperatorRequestMessages(params: {
   request: OperatorRequest;
   outcome: "answered" | "expired";
   deliveries: Array<{ channel: string; accountId?: string; conversationId: string; messageId: string }>;
-  /** The question as it was sent on a channel, without the reply footer. */
+  /** The question as it was sent on a channel, without the reply mark. */
   textFor: (channel: string) => string;
 }): void {
   const bridge = bridgeSlot.current;

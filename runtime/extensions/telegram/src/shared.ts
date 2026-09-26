@@ -88,6 +88,8 @@ export function createTelegramPluginBase(params: {
     setupWizard: params.setupWizard,
     capabilities: {
       chatTypes: ["direct", "group", "channel", "thread"],
+      // Reply to a message; its reply_to_message comes back as ReplyToId.
+      reply: true,
       reactions: true,
       threads: true,
       media: true,

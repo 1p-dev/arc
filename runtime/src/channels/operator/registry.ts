@@ -39,6 +39,7 @@ import {
 import {
   AGENT_ASK_DEFAULT_TTL_MS,
   noteOperatorRequestSent,
+  operatorChannelFormatting,
   operatorChannelHasButtons,
   returnOperatorAnswerToChat,
   settleOperatorRequestMessages,
@@ -368,47 +369,23 @@ function generateRequestId(): string {
 // newlines (the LLM emits JSON-escaped strings). Each destination channel
 // needs its own treatment so the operator sees clean text on the other end.
 //
-// v1 policy:
-//   - in-app  -> markdown intact (the UI renders it)
-//   - telegram / slack / discord / signal / whatsapp / imessage / line
-//               -> plain text: strip **bold**, __italic__, `code`, markdown
-//                  links, HTML tags, and normalise escaped newlines.
+// What a channel can show is what it declares, never a list of names kept
+// here: markdown is kept where the channel's outbound says it sends markdown
+// (`chunkerMode: "markdown"`), and a question carries the reply mark where
+// the channel says a native reply works (`capabilities.reply`). The gateway
+// reads both from the channel plugin (`operatorChannelFormatting`); in-app
+// is the inbox, which renders markdown itself.
 //
-// v2 can add MarkdownV2 / mrkdwn / HTML native formatters per channel -- the
-// plumbing is here.
-
-// Channels that render markdown natively. Telegram's sendMessageTelegram
-// auto-converts markdown to HTML via renderTelegramHtmlText + parse_mode:
-// HTML -- so passing markdown through untouched gets us bold/italic/code
-// for free. The in-app inbox renders markdown via the React layer. Other
-// channels (Slack, WhatsApp, Discord, etc.) use different dialects and
-// are handled pessimistically (strip) until each gets its own renderer.
-const MARKDOWN_NATIVE_CHANNELS = new Set(["in-app", "telegram"]);
+// The runtime puts no words of its own on a question: the operator reads it
+// in whatever language they speak (operator ruling, 2026-09-16). The mark is
+// a symbol, like the settled marks in `request-entries.ts`.
 
 /**
- * Channels where an outbound prompt appends a short hint about how to
- * disambiguate replies when multiple requests are pending. Binding +
- * latest-pending matching handles the common single-pending case with no
- * ceremony -- this hint only matters when the operator needs to answer
- * an older prompt specifically.
- *
- * The in-app inbox uses its own reply UI and needs no instruction.
+ * Put on a question, on its own line, where the channel's own Reply reaches
+ * the chat that asked. Left off where the question has buttons, which say
+ * the same thing, and on a notice, which waits for nothing.
  */
-const PROMPT_FOOTER_CHANNELS = new Set(["telegram", "whatsapp", "slack", "discord", "signal", "imessage", "line"]);
-
-/**
- * Outbound prompt footer. Kept tight -- just enough to orient operators
- * with multiple pending prompts. Plain replies resolve the most recent
- * request automatically; use the channel's reply feature to answer a
- * specific earlier one.
- *
- * Markdown survives on channels in MARKDOWN_NATIVE_CHANNELS (Telegram
- * renders `_italic_` via HTML parse mode, in-app renders via React).
- * Stripped channels lose the markers but the text reads fine.
- */
-const PROMPT_FOOTER =
-  "\n\n—\n" +
-  "_Reply here to answer. To answer an older prompt specifically, use your channel's Reply feature on that message._";
+export const OPERATOR_REPLY_MARK = "↩\uFE0E";
 
 /** Turn escaped `\n` / `\t` sequences into their literal characters. */
 function normaliseEscapes(text: string): string {
@@ -456,7 +433,7 @@ function tightenWhitespace(text: string): string {
  */
 export function formatForChannel(text: string, channelId: string): string {
   const normalised = normaliseEscapes(text);
-  const stripped = MARKDOWN_NATIVE_CHANNELS.has(channelId) ? normalised : stripMarkdown(normalised);
+  const stripped = operatorChannelFormatting(channelId).markdown ? normalised : stripMarkdown(normalised);
   return tightenWhitespace(stripped);
 }
 
@@ -640,7 +617,7 @@ export type AskOperatorParams = {
   channels?: string[];
   /**
    * Whether this ask expects a reply. Default `true`. When `false`
-   * (one-way notification), the quote-reply footer is NOT appended to
+   * (one-way notification), the reply mark is NOT added on
    * external channels -- there's nothing to reply to.
    */
   expectReply?: boolean;
@@ -790,12 +767,11 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       // Fan out to every configured target on this channel. Any success counts
       // the channel as notified; a failure on any individual target is recorded
       // with its label so the operator can tell which one broke.
-      // Per-channel text: markdown stripped for plain channels, escaped
-      // newlines normalised everywhere, and a quote-reply instruction footer
-      // appended on channels where native Reply disambiguates concurrent asks.
-      // Footer is only meaningful when we actually want a reply. One-way
-      // notifications (operator_notify) pass expectReply: false so the text
-      // reads as an alert, not an approval ask with a dangling instruction.
+      // Per-channel text: markdown kept only where the channel declares it,
+      // escaped newlines normalised everywhere, and the reply mark on a
+      // question where the channel declares a native reply. One-way
+      // notifications (operator_notify) pass expectReply: false and carry no
+      // mark: there is nothing to answer.
       let channelOk = false;
       let successfulTarget: OperatorChannelTarget | null = null;
       for (let i = 0; i < targets.length; i++) {
@@ -809,8 +785,11 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         // them, and as a numbered list in the text everywhere else.
         const buttons = Boolean(options && operatorChannelHasButtons(channelId, target.account ?? target.accountId));
         const body = options && !buttons ? `${text}\n\n${numberedOperatorOptions(options)}` : text;
-        const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId) ? `${body}${PROMPT_FOOTER}` : body;
-        const channelText = formatForChannel(withFooter, channelId);
+        const marked =
+          expectReply && !buttons && operatorChannelFormatting(channelId).nativeReply
+            ? `${body}\n\n${OPERATOR_REPLY_MARK}`
+            : body;
+        const channelText = formatForChannel(marked, channelId);
         try {
           const result = await sender({
             channel: channelId,
@@ -926,7 +905,7 @@ export type NotifyOperatorResult = {
  * Tell the operator something, on every channel the urgency routes to, and
  * wait for nothing.
  *
- * An ask with no reply expected (so no reply footer and no conversation
+ * An ask with no reply expected (so no reply mark and no conversation
  * binding on the channel), closed at once so it never sits in the inbox as a
  * question. The row stays for the record. Three callers: the `operator_notify`
  * agent tool, the Communication page's test send, and `operator.notify` for a
