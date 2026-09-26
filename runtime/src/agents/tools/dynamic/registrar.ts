@@ -34,11 +34,19 @@ function buildToolFactory(def: DynamicToolDefinition): (ctx: unknown) => unknown
   return (ctx: unknown) => {
     const callerAgentId = (ctx as { agentId?: string })?.agentId ?? "unknown";
     const callerSession = (ctx as { sessionKey?: string })?.sessionKey;
+    // The declaration as the catalogue holds it NOW, read each time a turn
+    // builds its tools. Core tool registration is keyed by name and the first
+    // factory holds (`plugins/core-registrations.ts`), so the factory a
+    // `tool_update` hot-registers is not the one that serves the tool: without
+    // this read the model kept the boot-time description and input schema until
+    // a restart while `execute` below ran the new definition. `registerOne` and
+    // `refreshOne` put the new definition in the catalogue before anything asks.
+    const declared = getToolByName(def.name) ?? def;
     return {
       name: def.name,
-      label: def.label ?? def.name,
-      description: def.description,
-      parameters: def.input_schema,
+      label: declared.label ?? declared.name,
+      description: declared.description,
+      parameters: declared.input_schema,
       async execute(_id: string, params: Record<string, unknown>) {
         // Resolve the CURRENT definition from disk at call time. The closure's
         // `def` is a snapshot from registration: tool_test's verification stamp
