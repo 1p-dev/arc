@@ -917,6 +917,12 @@ export type CuratedKindModel<K extends ModelKind = ModelKind> = KindRow<K> & { p
 /** One provider file, as authored. */
 export interface ProviderFile {
   provider: string;
+  /**
+   * Easy's own provider, on an account the platform provides at no cost to the
+   * customer (Easy Provider, labelled "Included"). Only `true`, and only on a
+   * provider with no chat rows, so an included account never serves chat.
+   */
+  included?: true;
   links?: ProviderLinks;
   account?: ProviderAccount;
   /** How the provider bills: per token, by plan, or both. */
@@ -1269,6 +1275,7 @@ const LINK_MAX_LENGTH = 500;
 const REMOVED_FIELDS = ["idPattern", "flags", "anyProvider"] as const;
 const PROVIDER_FILE_FIELDS = [
   "provider",
+  "included",
   "links",
   "account",
   "billing",
@@ -2409,6 +2416,16 @@ export function readProviderFile(
   if (raw.provider !== provider) {
     errors.push(`${provider}: the file says provider ${JSON.stringify(raw.provider)}`);
   }
+  if (raw.included !== undefined) {
+    if (raw.included !== true) {
+      errors.push(`${provider}.included must be true, or left out`);
+    } else if (
+      (Array.isArray(raw.models) && raw.models.length > 0) ||
+      (Array.isArray(raw.disabled) && raw.disabled.length > 0)
+    ) {
+      errors.push(`${provider} is included with Easy, so it serves no chat rows: its models and disabled stay empty`);
+    }
+  }
   if (raw.links !== undefined) {
     checkLinks(raw.links, `${provider}.links`, errors);
   }
@@ -2461,6 +2478,7 @@ export function readProviderFile(
   }
   const file: ProviderFile = {
     provider,
+    ...(raw.included === true ? { included: true as const } : {}),
     ...(raw.links !== undefined ? { links: copyLinks(raw.links as ProviderLinks) } : {}),
     ...(raw.account !== undefined ? { account: { ...(raw.account as ProviderAccount) } } : {}),
     ...(raw.billing !== undefined ? { billing: { ...(raw.billing as ProviderBilling) } } : {}),

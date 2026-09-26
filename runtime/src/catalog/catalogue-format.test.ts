@@ -986,6 +986,41 @@ describe("checkRetirements (the publish gate's --as-of rule)", () => {
   });
 });
 
+describe("included: Easy's own provider", () => {
+  const voiceOnly = (extra: Record<string, unknown> = {}) =>
+    providerFile({
+      models: [],
+      superseded: {},
+      removed: [],
+      transcription: {
+        models: [{ id: "stt-a", name: "Fixture stt-a", realtime: false, price: { perHour: 0 } }],
+        superseded: {},
+        removed: [],
+        disabled: [],
+      },
+      ...extra,
+    });
+
+  it("is kept on a provider with no chat rows, and published as it is", () => {
+    const result = read(voiceOnly({ included: true }));
+    expect(result.ok && result.value.included).toBe(true);
+    const without = read(voiceOnly());
+    expect(without.ok && "included" in without.value).toBe(false);
+  });
+
+  it("is only ever true", () => {
+    expect(errorsOf(voiceOnly({ included: false }))).toEqual(["fixture-provider.included must be true, or left out"]);
+    expect(errorsOf(voiceOnly({ included: "yes" }))).toEqual(["fixture-provider.included must be true, or left out"]);
+  });
+
+  it("is refused on a provider that serves chat rows, current or paused, so an included account never serves chat", () => {
+    const message =
+      "fixture-provider is included with Easy, so it serves no chat rows: its models and disabled stay empty";
+    expect(errorsOf(providerFile({ included: true }))).toContain(message);
+    expect(errorsOf(voiceOnly({ included: true, disabled: [chatRow("fixture-paused")] }))).toContain(message);
+  });
+});
+
 describe("planUnlessDeclined", () => {
   const account = (extra: Record<string, unknown>) => providerFile({ account: extra });
 
