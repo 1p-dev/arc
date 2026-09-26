@@ -631,7 +631,7 @@ describe("the mark while a turn is running and something else writes in the chat
     const mark = markA2aConversationLeaf(SESSION_KEY, { turnInFlight: () => false });
     // The run opens the chat as the embedded runner does and keeps its leaf in memory.
     const run = SessionManager.open(transcriptPath);
-    run.appendMessage(sendRow("the second answer, part one") as never);
+    run.appendMessage(sendRow("the second answer, part one"));
     appendSecondWriterEntry("report.pdf arrived");
 
     let polls = 0;
@@ -645,7 +645,7 @@ describe("the mark while a turn is running and something else writes in the chat
         sleep: async () => {
           polls += 1;
           if (polls === 1) {
-            run.appendMessage(sendRow("the second answer, part two") as never);
+            run.appendMessage(sendRow("the second answer, part two"));
           }
         },
       },
