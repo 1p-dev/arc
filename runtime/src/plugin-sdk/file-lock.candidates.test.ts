@@ -114,7 +114,10 @@ describe("sweeping dead owner candidates beside a lock", () => {
   });
 
   it("leaves nothing behind of its own after an ordinary acquire and release", async () => {
-    const lock = await acquireFileLock(target, { stale: STALE_MS, retries: { retries: 0, factor: 1, minTimeout: 1, maxTimeout: 1 } });
+    const lock = await acquireFileLock(target, {
+      stale: STALE_MS,
+      retries: { retries: 0, factor: 1, minTimeout: 1, maxTimeout: 1 },
+    });
     await lock.release();
     expect(fs.readdirSync(dir).filter((name) => name.includes(".candidate-"))).toEqual([]);
   });
