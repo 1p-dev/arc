@@ -143,11 +143,22 @@ export async function openA2aContext(params: OpenA2aContextParams): Promise<A2aC
   };
 }
 
+/**
+ * A late send's marks, emptied. Spliced into every statement that ends a
+ * conversation, so an ended one carries none of them from that moment and the
+ * maintenance pass only ever meets the ones that went quiet.
+ */
+const LATE_SEND_MARKS_CLEARED =
+  "carried_up_to = NULL, received_reply_ids = NULL, pull_owed_at = NULL, late_mark_at = NULL";
+
 async function setState(contextKey: string, state: A2aContextState, now: () => number): Promise<A2aContext | null> {
   const at = now();
   await runEasyDbWrite(() =>
     db()
-      .prepare("UPDATE a2a_contexts SET state = ?, updated_at = ? WHERE context_key = ? AND state = 'active'")
+      .prepare(
+        `UPDATE a2a_contexts SET state = ?, updated_at = ?, ${LATE_SEND_MARKS_CLEARED}
+          WHERE context_key = ? AND state = 'active'`,
+      )
       .run(state, at, contextKey),
   );
   return getA2aContext(contextKey);
@@ -175,7 +186,10 @@ export async function markA2aContextsRevoked(grantId: string, now: () => number 
   const at = now();
   const result = await runEasyDbWrite(() =>
     db()
-      .prepare("UPDATE a2a_contexts SET state = 'revoked', updated_at = ? WHERE grant_id = ? AND state = 'active'")
+      .prepare(
+        `UPDATE a2a_contexts SET state = 'revoked', updated_at = ?, ${LATE_SEND_MARKS_CLEARED}
+          WHERE grant_id = ? AND state = 'active'`,
+      )
       .run(at, grantId),
   );
   return Number(result.changes ?? 0);
@@ -335,4 +349,207 @@ export async function recordA2aContextReplyPokeUrl(params: {
       )
       .run(params.url, at, params.contextKey, params.url),
   );
+}
+
+/**
+ * How long a late send's marks outlive their last move: a week, the longest an
+ * importer keeps its reply window open (`conversation/reply-window.ts`,
+ * `A2A_REPLY_WINDOW_MAX_MS`; a test holds the two equal). After that no poke
+ * about the conversation is honoured, so nothing is owed a pull, and the next
+ * exchange starts from its own mark as it did before these columns existed.
+ */
+export const A2A_LATE_SEND_MARK_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * How many of the replies it has taken an importer remembers per conversation.
+ * A pull is answered with the newest task's sends and whatever came after, a
+ * handful in any ordinary exchange, so this is a ceiling and not a budget.
+ */
+export const A2A_RECEIVED_REPLY_IDS_KEPT = 64;
+
+/**
+ * How far this hosted conversation's sends have been carried, or undefined.
+ *
+ * THE HOST'S "CARRIED UP TO". Every send to this conversation at or before
+ * this transcript entry has been handed to a stream (`reply-source.ts` moves
+ * it, once a read's sends have all been taken). A new task's read reaches back
+ * to it, so a send made after the last one carried is walked even when the
+ * other side's person wrote before their pull ran. It is used ONLY to reach
+ * further back, never to skip: handed to a stream is not received, and a read
+ * that skipped on it could lose an answer (`reconcile.ts` says why). Server
+ * rows of a live conversation only.
+ */
+export function readA2aContextCarriedMark(contextKey: string): string | undefined {
+  const row = db()
+    .prepare("SELECT carried_up_to FROM a2a_contexts WHERE context_key = ? AND role = 'server' AND state = 'active'")
+    .get(contextKey) as { carried_up_to?: unknown } | undefined;
+  return typeof row?.carried_up_to === "string" && row.carried_up_to ? row.carried_up_to : undefined;
+}
+
+/**
+ * Move the carried mark. Written only when it moves, so a quiet conversation's
+ * mark ages from the last send it carried and the maintenance pass can tell.
+ */
+export async function recordA2aContextCarriedMark(params: {
+  contextKey: string;
+  entryId: string;
+  now?: () => number;
+}): Promise<void> {
+  const at = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_contexts
+            SET carried_up_to = ?, late_mark_at = ?
+          WHERE context_key = ?
+            AND role = 'server'
+            AND state = 'active'
+            AND COALESCE(carried_up_to, '') <> ?`,
+      )
+      .run(params.entryId, at, params.contextKey, params.entryId),
+  );
+}
+
+function readReceivedReplyIds(contextKey: string): string[] {
+  const row = db()
+    .prepare(
+      "SELECT received_reply_ids FROM a2a_contexts WHERE context_key = ? AND role = 'client' AND state = 'active'",
+    )
+    .get(contextKey) as { received_reply_ids?: unknown } | undefined;
+  if (typeof row?.received_reply_ids !== "string") {
+    return [];
+  }
+  try {
+    const parsed: unknown = JSON.parse(row.received_reply_ids);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string" && id.length > 0) : [];
+  } catch {
+    // An unreadable list remembers nothing, which is the old behaviour: the
+    // ingress's own lookup still decides.
+    return [];
+  }
+}
+
+/**
+ * Has this instance already taken this reply into the conversation's chat?
+ *
+ * The id is the host's transcript entry id, which is what the ingress keys a
+ * reply on too, so the two answer the same question; this one exactly, for the
+ * replies it remembers, where the ingress scans the last megabyte of the chat.
+ */
+export function hasA2aContextReceivedReply(contextKey: string, entryId: string): boolean {
+  return readReceivedReplyIds(contextKey).includes(entryId);
+}
+
+/** Remember a reply this instance has taken into the chat. The newest `A2A_RECEIVED_REPLY_IDS_KEPT` are kept. */
+export async function recordA2aContextReceivedReply(params: {
+  contextKey: string;
+  entryId: string;
+  now?: () => number;
+}): Promise<void> {
+  const at = (params.now ?? Date.now)();
+  // Read and written inside one write slot, so two streams on one conversation
+  // cannot each append to the list the other has not seen.
+  await runEasyDbWrite(() => {
+    const ids = readReceivedReplyIds(params.contextKey);
+    if (ids.includes(params.entryId)) {
+      return;
+    }
+    const kept = [...ids, params.entryId].slice(-A2A_RECEIVED_REPLY_IDS_KEPT);
+    db()
+      .prepare(
+        `UPDATE a2a_contexts
+            SET received_reply_ids = ?, late_mark_at = ?
+          WHERE context_key = ? AND role = 'client' AND state = 'active'`,
+      )
+      .run(JSON.stringify(kept), at, params.contextKey);
+  });
+}
+
+/**
+ * A poke this instance heard and could not serve at once: owe it a pull.
+ *
+ * The earliest one is kept, because a pull that started after it honours every
+ * poke up to its own start. In memory the brake already owes the pull
+ * (`reply-poke.ts`); this is what survives a restart.
+ */
+export async function markA2aContextPullOwed(params: { contextKey: string; now?: () => number }): Promise<void> {
+  const at = (params.now ?? Date.now)();
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_contexts
+            SET pull_owed_at = COALESCE(pull_owed_at, ?), late_mark_at = ?
+          WHERE context_key = ? AND role = 'client' AND state = 'active'`,
+      )
+      .run(at, at, params.contextKey),
+  );
+}
+
+/**
+ * The pull that started at `startedAtMs` has honoured every poke owed up to
+ * then. A poke owed after it started is left for the pull that poke is owed.
+ * Called with no start, the flag is dropped whatever its age: nobody is waiting
+ * for a reply any more.
+ */
+export async function clearA2aContextPullOwed(params: { contextKey: string; startedAtMs?: number }): Promise<void> {
+  await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_contexts
+            SET pull_owed_at = NULL
+          WHERE context_key = ? AND pull_owed_at IS NOT NULL AND pull_owed_at <= ?`,
+      )
+      .run(params.contextKey, params.startedAtMs ?? Number.MAX_SAFE_INTEGER),
+  );
+}
+
+/** When this conversation was first owed a pull that has not run, or undefined. */
+export function readA2aContextPullOwedAt(contextKey: string): number | undefined {
+  const row = db().prepare("SELECT pull_owed_at FROM a2a_contexts WHERE context_key = ?").get(contextKey) as
+    | { pull_owed_at?: unknown }
+    | undefined;
+  return typeof row?.pull_owed_at === "number" ? row.pull_owed_at : undefined;
+}
+
+/** Every live conversation owed a pull, the longest owed first. Read by the partial index. */
+export function listA2aContextsWithPullOwed(): Array<{ contextKey: string; owedAtMs: number }> {
+  const rows = db()
+    .prepare(
+      `SELECT context_key, pull_owed_at FROM a2a_contexts
+        WHERE pull_owed_at IS NOT NULL AND role = 'client' AND state = 'active'
+        ORDER BY pull_owed_at ASC`,
+    )
+    .all() as Array<{ context_key: unknown; pull_owed_at: unknown }>;
+  return rows.flatMap((row) =>
+    typeof row.context_key === "string" && typeof row.pull_owed_at === "number"
+      ? [{ contextKey: row.context_key, owedAtMs: row.pull_owed_at }]
+      : [],
+  );
+}
+
+/**
+ * Empty the late-send marks of every conversation that has ended, and of every
+ * one whose marks have not moved for `A2A_LATE_SEND_MARK_TTL_MS`. Answers how
+ * many rows it emptied.
+ *
+ * WHAT BOUNDS THEM. They are columns on the conversation's own row, so there is
+ * never more than one set per conversation and nothing here adds a row. Ending
+ * a conversation empties them in the same statement (`setState`,
+ * `markA2aContextsRevoked`); this is the hourly half, from the maintenance pass,
+ * for the ones that simply went quiet and for anything an older build left.
+ * It reads only the partial index on `late_mark_at`, which holds nothing but
+ * the rows that carry a mark, so a quiet instance pays one empty index probe.
+ */
+export async function pruneA2aLateSendMarks(params: { now?: () => number } = {}): Promise<number> {
+  const cutoff = (params.now ?? Date.now)() - A2A_LATE_SEND_MARK_TTL_MS;
+  const result = await runEasyDbWrite(() =>
+    db()
+      .prepare(
+        `UPDATE a2a_contexts SET ${LATE_SEND_MARKS_CLEARED}
+          WHERE late_mark_at IS NOT NULL
+            AND (state <> 'active' OR late_mark_at < ?)`,
+      )
+      .run(cutoff),
+  );
+  return Number(result.changes ?? 0);
 }

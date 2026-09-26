@@ -24,7 +24,7 @@ import { listSubscriptions } from "../../flowdown/ingress/subscriptions.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { ensureSelfA2aPeer, resolveImportedA2aTarget, type A2aImportedTarget } from "../service.js";
-import { listA2aContextsForSession } from "../store/contexts.js";
+import { listA2aContextsForSession, readA2aContextPullOwedAt } from "../store/contexts.js";
 import { createA2aGrant, registerA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
@@ -514,6 +514,88 @@ describe("a poke a brake turned away", () => {
   });
 });
 
+/**
+ * A poke a brake turned away, across a restart.
+ *
+ * The brake owes one pull in memory, and a restart forgets memory. So the
+ * conversation's row owes it too, once per owed pull and not once per poke,
+ * and it stops owing once a pull that started after it has been answered,
+ * once nobody is waiting for a reply, or once the conversation ends.
+ */
+describe("a pull owed on the conversation's row", () => {
+  const answered: typeof reconcileA2aExchange = async (params) => {
+    await recordingReconcile(params);
+    return { state: "finished", detail: "the host answered" };
+  };
+  const sweepDeps = (reconcile: typeof reconcileA2aExchange = recordingReconcile) => ({
+    transport: unfinishedTransport(),
+    reconcile,
+    now,
+    defer,
+  });
+
+  async function brakedPoke(): Promise<{ contextKey: string; owedAt: number }> {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target);
+    const name = pokeName();
+    await poke(name).settled;
+    clock += 10_000;
+    const owedAt = clock;
+    const braked = poke(name);
+    expect(braked.outcome).toBe("too_soon");
+    await braked.settled;
+    return { contextKey: conversation().contextKey, owedAt };
+  }
+
+  it("is written when a brake turns a poke away, and keeps the first of many", async () => {
+    const { contextKey, owedAt } = await brakedPoke();
+    expect(readA2aContextPullOwedAt(contextKey)).toBe(owedAt);
+
+    clock += 5_000;
+    const again = poke(pokeName());
+    expect(again.outcome).toBe("too_soon");
+    await again.settled;
+    expect(readA2aContextPullOwedAt(contextKey)).toBe(owedAt);
+  });
+
+  it("is found by the boot sweep after a restart, and clears once that pull has been answered", async () => {
+    const { contextKey } = await brakedPoke();
+    await finish("peer-task-1");
+    resetA2aReplyPokesForTests();
+    clock += A2A_REPLY_POKE_MIN_INTERVAL_MS;
+
+    expect(await sweepA2aPendingExchanges(sweepDeps(answered))).toMatchObject({ found: 1, pulled: 1 });
+    expect(readA2aContextPullOwedAt(contextKey)).toBeUndefined();
+  });
+
+  it("is still owed after a pull the host did not answer", async () => {
+    const { contextKey, owedAt } = await brakedPoke();
+    resetA2aReplyPokesForTests();
+    clock += A2A_REPLY_POKE_MIN_INTERVAL_MS;
+
+    // `recordingReconcile` answers `unknown`: the host could not be heard.
+    expect(await sweepA2aPendingExchanges(sweepDeps())).toMatchObject({ pulled: 1 });
+    expect(readA2aContextPullOwedAt(contextKey)).toBe(owedAt);
+  });
+
+  it("clears once nobody is waiting for a reply", async () => {
+    const { contextKey } = await brakedPoke();
+    resetA2aReplyPokesForTests();
+    clock += A2A_REPLY_WINDOW_SEND_MS;
+
+    expect(await sweepA2aPendingExchanges(sweepDeps(answered))).toMatchObject({ found: 1, pulled: 0, skipped: 1 });
+    expect(readA2aContextPullOwedAt(contextKey)).toBeUndefined();
+  });
+
+  it("clears when the conversation ends", async () => {
+    const { contextKey } = await brakedPoke();
+
+    await revokeA2aGrant(conversation().grantId);
+
+    expect(readA2aContextPullOwedAt(contextKey)).toBeUndefined();
+  });
+});
+
 describe("the window a wait sets", () => {
   it("is clamped to a week, and zero closes it", async () => {
     const target = await setUpImport();
@@ -567,6 +649,35 @@ describe("the boot sweep", () => {
 
     expect(summary).toEqual({ found: 1, pulled: 1, skipped: 0, deferred: 0 });
     expect(pulled).toEqual([{ peerTaskId: "peer-task-1", messageId: "pull:peer-task-1" }]);
+  });
+
+  /**
+   * THE POKE IT MISSED FOR A SEND MADE AFTER OUR REQUEST ENDED. Every exchange
+   * here has finished, so a sweep that looked only for unfinished ones found
+   * nothing, and the send the other side's agent made while this instance was
+   * down waited for the next exchange. The window is what says a reply is
+   * still welcome, so every conversation inside it is asked once.
+   */
+  it("pulls a conversation whose exchanges all finished while its reply window is open", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target, "first", "peer-task-1");
+    await finish("peer-task-1");
+    resetA2aReplyPokesForTests();
+
+    const summary = await sweepA2aPendingExchanges(sweepDeps());
+
+    expect(summary).toEqual({ found: 1, pulled: 1, skipped: 0, deferred: 0 });
+    expect(pulled).toEqual([{ peerTaskId: "peer-task-1", messageId: "pull:peer-task-1" }]);
+  });
+
+  it("does not count a finished conversation whose window has closed at all", async () => {
+    const target = await setUpImport();
+    await sendAndLeaveUnfinished(target, "first", "peer-task-1");
+    await finish("peer-task-1");
+    clock += A2A_REPLY_WINDOW_SEND_MS;
+
+    expect(await sweepA2aPendingExchanges(sweepDeps())).toEqual({ found: 0, pulled: 0, skipped: 0, deferred: 0 });
+    expect(pulled).toEqual([]);
   });
 
   it("leaves alone an exchange whose reply window has closed, however unfinished it is", async () => {

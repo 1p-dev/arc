@@ -101,16 +101,41 @@
  * caller's, because the same door keeps a hosted chat to one writer. A
  * duplicate is recoverable and a lost answer is not. Raised by the independent
  * re-review of chunk B (R6).
+ *
+ * A MARK IS A ROW THE RUN WROTE, WHILE A RUN IS WRITING. The leaf this module
+ * reads is the last line in file order, and a second writer -- a system entry
+ * such as `a2a-transfer`, a delivery mirror -- appends at the file's end while
+ * the run keeps its own leaf in memory and writes its next row under that. For
+ * an instant the second writer's row is the last line; a mark taken then sat
+ * OFF the branch a moment later, the next poll resynchronised, and the tail it
+ * fell back to re-sent up to sixty rows' worth of older sends. So while a turn
+ * is in flight the mark is the newest row the run itself wrote
+ * (`isRunRow`), and between turns, when the file's end is the branch the next
+ * run opens, it is the leaf as before. Found by `{whisper}`.
+ *
+ * AND A NEW TASK REACHES BACK TO WHAT WAS LAST CARRIED. A task's mark is the
+ * leaf when its message was admitted, so a send the agent made after the last
+ * one carried and before that admission -- its owner asked it to write, and the
+ * other side's person wrote before their pull ran -- sat behind every mark and
+ * was never walked. The conversation's row keeps how far its sends have been
+ * carried (`store/contexts.ts`), and a watch's first read reaches back to it
+ * when it lies further back than the task's own mark. It only ever reaches
+ * further back: carried is handed to a stream, not received, so nothing is
+ * skipped on its word.
  */
 
 import { hasPendingSessionTurn } from "../../agents/pi-embedded-runner/runs.js";
 import { resolveTranscriptPath } from "../../gateway/server-methods/chat-transcript-append.js";
 import { loadSessionEntry } from "../../gateway/session-utils.lookup.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readTranscriptTailBranch } from "../../sessions/transcript-tail-branch.js";
 import { projectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
+import { readA2aContextCarriedMark, recordA2aContextCarriedMark } from "../store/contexts.js";
 import { A2A_TWO_INSTANCE_TEST_ENV, isA2aTwoInstanceTestMode } from "../two-instance-test-mode.js";
 import { a2aHostedCrossing } from "./hosted-turn.js";
 import { readA2aPeerSendText } from "./peer-send.js";
+
+const log = createSubsystemLogger("a2a-conversation");
 
 /**
  * How far back a read walks.
@@ -153,8 +178,13 @@ export type A2aConversationReply = {
 };
 
 export type A2aReplyReadResult =
-  /** `rowsRead` counts the entries WALKED, including those the projection refused. */
-  | { ok: true; replies: A2aConversationReply[]; leafEntryId?: string; rowsRead: number }
+  /**
+   * `rowsRead` counts the entries WALKED, including those the projection
+   * refused. `runEntryId` is the newest walked row the chat's own run wrote
+   * (`isRunRow`), which is the mark to take while a turn is in flight and the
+   * one a carried mark may move to.
+   */
+  | { ok: true; replies: A2aConversationReply[]; leafEntryId?: string; runEntryId?: string; rowsRead: number }
   /**
    * The chat is gone, or its transcript could not be read within the bound.
    *
@@ -186,6 +216,50 @@ function parentId(entry: unknown): string | undefined {
 }
 
 /**
+ * The provider Easy stamps on an assistant row that is not model output: a
+ * delivery mirror or a gateway-injected notice, both written from outside the
+ * run (`agents/pi-embedded-subscribe.handlers.messages.ts` reads the same pair).
+ */
+const EASY_TRANSCRIPT_ONLY_PROVIDER = "openclaw";
+
+/**
+ * Did the chat's own run write this row, so that it stays on the branch the run
+ * goes on writing under?
+ *
+ * Only the run writes model output, a tool result and a send (`teammate`'s
+ * rows are appended by the running session's own guard). Everything else may
+ * come from a second writer at the file's end -- a system entry in either
+ * shape, a delivery mirror, an injected notice, a person's row appended
+ * without a turn -- and such a row is off the branch the moment the run writes
+ * its next one. Nothing a reader here would send is ever among the rows this
+ * answers false for, except an injected assistant row in a jailed agent's
+ * chat, which the watch's `sent` set already holds.
+ */
+function isRunRow(entry: unknown, localSessionKey: string): boolean {
+  const message = transcriptMessage(entry);
+  if (!message || typeof message !== "object") {
+    return false;
+  }
+  const row = message as { role?: unknown; provider?: unknown; openclawSystem?: unknown };
+  if (row.openclawSystem !== undefined) {
+    return false;
+  }
+  if (row.role === "assistant") {
+    return row.provider !== EASY_TRANSCRIPT_ONLY_PROVIDER;
+  }
+  if (row.role === "toolResult") {
+    return true;
+  }
+  return readA2aPeerSendText(message, { localSessionKey }) !== null;
+}
+
+/** The newest of these rows (walked leaf first) the run wrote, or undefined. */
+function newestRunRowId(walked: readonly unknown[], localSessionKey: string): string | undefined {
+  const row = walked.find((entry) => isRunRow(entry, localSessionKey));
+  return row === undefined ? undefined : entryId(row);
+}
+
+/**
  * The newest transcript entry id, or undefined for a chat with no rows yet.
  *
  * Taken as a MARK when a peer's message is admitted, so everything the agent
@@ -193,8 +267,17 @@ function parentId(entry: unknown): string | undefined {
  * history, which is private -- is never walked at all. An unreadable transcript
  * answers undefined, and a caller that then reads from no mark is bounded by
  * the entry limit rather than by the file.
+ *
+ * WHILE A TURN IS IN FLIGHT it is the newest row the run wrote, not the last
+ * line: a second writer's row there is off the branch a moment later (see the
+ * header). Between turns the last line is the branch the next run opens, and it
+ * is taken as it always was. With no run row in reach the leaf is taken, which
+ * is what this answered before.
  */
-export function markA2aConversationLeaf(localSessionKey: string): string | undefined {
+export function markA2aConversationLeaf(
+  localSessionKey: string,
+  deps: { turnInFlight?: (sessionKey: string) => boolean } = {},
+): string | undefined {
   const { entry, storePath, cfg } = loadSessionEntry(localSessionKey);
   void cfg;
   const sessionId = entry?.sessionId;
@@ -209,8 +292,24 @@ export function markA2aConversationLeaf(localSessionKey: string): string | undef
   if (!transcriptPath) {
     return undefined;
   }
-  const branch = readTranscriptTailBranch({ transcriptPath, maxEntries: 1 });
-  return "reader" in branch ? entryId(branch.reader.getLeafEntry()) : undefined;
+  const inFlight = (deps.turnInFlight ?? hasPendingSessionTurn)(localSessionKey);
+  const branch = readTranscriptTailBranch({ transcriptPath, maxEntries: inFlight ? REPLY_TAIL_ENTRY_LIMIT : 1 });
+  if (!("reader" in branch)) {
+    return undefined;
+  }
+  const leaf = branch.reader.getLeafEntry();
+  if (!inFlight) {
+    return entryId(leaf);
+  }
+  let current: unknown = leaf;
+  for (let hop = 0; hop < REPLY_TAIL_ENTRY_LIMIT && current; hop += 1) {
+    if (isRunRow(current, localSessionKey)) {
+      return entryId(current);
+    }
+    const parent = parentId(current);
+    current = parent ? branch.reader.getEntry(parent) : undefined;
+  }
+  return entryId(leaf);
 }
 
 /**
@@ -238,6 +337,14 @@ export function readA2aConversationReplies(params: {
    */
   contextKey?: string;
   sinceEntryId?: string;
+  /**
+   * An EARLIER mark to reach back to: the conversation's carried mark. When it
+   * lies further back on the branch than `sinceEntryId`, within the bound, the
+   * walk goes on to it and everything between is read as well. When it lies
+   * nearer the leaf, or out of reach, it changes nothing. It never shortens
+   * the walk, so it can add a send and never lose one.
+   */
+  reachBackTo?: string;
   maxEntries?: number;
   /**
    * The projection to ask, which a caller threads down from its own.
@@ -276,9 +383,30 @@ export function readA2aConversationReplies(params: {
   // WITH one is asking for what came after it, and that question has no answer
   // unless the mark is found.
   let foundMark = params.sinceEntryId === undefined;
+  // Reaching back needs a mark to reach back from, and a different one.
+  const reachBackTo =
+    params.sinceEntryId !== undefined && params.reachBackTo !== params.sinceEntryId ? params.reachBackTo : undefined;
+  // Where the walk stood when it met the mark, to go back to if what it was
+  // reaching for is not within the bound after all.
+  let markAt = -1;
+  // Met before the mark, so it is NEARER the leaf: nothing to reach back for.
+  let reachBackIsNearer = false;
+  let reachedBack = false;
   for (let hop = 0; hop < limit && current; hop += 1) {
-    if (entryId(current) === params.sinceEntryId) {
-      foundMark = true;
+    const id = entryId(current);
+    if (!foundMark) {
+      if (id === params.sinceEntryId) {
+        foundMark = true;
+        markAt = walked.length;
+        if (reachBackTo === undefined || reachBackIsNearer) {
+          break;
+        }
+        // Past the mark, the mark's own row is one of the rows between.
+      } else if (reachBackTo !== undefined && id === reachBackTo) {
+        reachBackIsNearer = true;
+      }
+    } else if (reachBackTo !== undefined && id === reachBackTo) {
+      reachedBack = true;
       break;
     }
     walked.push(current);
@@ -291,6 +419,10 @@ export function readA2aConversationReplies(params: {
       reason: "mark_not_on_branch",
       detail: `${params.sinceEntryId} is not on this chat's active branch within ${limit} entries`,
     };
+  }
+  if (markAt >= 0 && walked.length > markAt && !reachedBack) {
+    // Not within the bound, or not on this branch: the mark's own answer.
+    walked.length = markAt;
   }
 
   const replies: A2aConversationReply[] = [];
@@ -321,7 +453,14 @@ export function readA2aConversationReplies(params: {
       replies.push({ entryId: id, parts });
     }
   }
-  return { ok: true, replies, rowsRead: walked.length, ...(entryId(leaf) ? { leafEntryId: entryId(leaf) } : {}) };
+  const runEntryId = newestRunRowId(walked, params.localSessionKey);
+  return {
+    ok: true,
+    replies,
+    rowsRead: walked.length,
+    ...(entryId(leaf) ? { leafEntryId: entryId(leaf) } : {}),
+    ...(runEntryId ? { runEntryId } : {}),
+  };
 }
 
 /**
@@ -375,6 +514,22 @@ export type A2aReplyWatchDeps = {
    * report a conversation finished that had not started.
    */
   startGraceMs?: number;
+  /**
+   * Where the conversation's carried mark is kept. The store by default; a
+   * test hands its own, and null leaves the mark alone entirely.
+   */
+  carriedMark?: A2aCarriedMarkStore | null;
+};
+
+/** The conversation's "carried up to", read at a watch's start and moved as its sends are taken. */
+export type A2aCarriedMarkStore = {
+  read: (contextKey: string) => string | undefined;
+  record: (params: { contextKey: string; entryId: string; now?: () => number }) => Promise<void>;
+};
+
+const STORED_CARRIED_MARK: A2aCarriedMarkStore = {
+  read: readA2aContextCarriedMark,
+  record: recordA2aContextCarriedMark,
 };
 
 const DEFAULT_POLL_MS = 750;
@@ -430,6 +585,42 @@ export function a2aReplyWatchDeadlineMs(env: NodeJS.ProcessEnv = process.env): n
 }
 
 /**
+ * The carried mark as one watch uses it, or null where there is none to keep.
+ *
+ * NEVER FAILS A STREAM. A mark that cannot be read reaches back nowhere, which
+ * is what every read did before the column existed, and one that cannot be
+ * written is only a mark left behind, which costs a later task a longer walk.
+ */
+function carriedMarkFor(
+  contextKey: string | undefined,
+  localSessionKey: string,
+  store: A2aCarriedMarkStore | null | undefined,
+): { read: () => string | undefined; record: (entryId: string, now: () => number) => Promise<void> } | null {
+  if (contextKey === undefined || store === null || a2aHostedCrossing(localSessionKey) === "capture") {
+    return null;
+  }
+  const kept = store ?? STORED_CARRIED_MARK;
+  const detail = (error: unknown) => JSON.stringify(error instanceof Error ? error.message : String(error));
+  return {
+    read: () => {
+      try {
+        return kept.read(contextKey);
+      } catch (error) {
+        log.warn(`evt=a2a_carried_mark_unread context=${contextKey} detail=${detail(error)}`);
+        return undefined;
+      }
+    },
+    record: async (entryId, now) => {
+      try {
+        await kept.record({ contextKey, entryId, now });
+      } catch (error) {
+        log.warn(`evt=a2a_carried_mark_unwritten context=${contextKey} detail=${detail(error)}`);
+      }
+    },
+  };
+}
+
+/**
  * Watch one conversation's chat and report what its agent says, until the turn
  * settles.
  *
@@ -474,6 +665,16 @@ export async function* watchA2aConversationReplies(params: {
   let rowsRead = 0;
   let resynced = 0;
 
+  // THE CARRIED MARK, for a conversation whose sends are what crosses. A
+  // jailed agent's chat crosses by its replies and cannot send late, so it
+  // neither reaches back nor moves the mark.
+  const carried = carriedMarkFor(params.contextKey, params.localSessionKey, deps.carriedMark);
+  // Read once, and asked of reads only until one has walked: after that the
+  // watch's own mark is the later of the two. A read that could not walk at
+  // all keeps it for the next poll, or the watch would carry past sends it
+  // never walked.
+  let reachBackTo = carried && mark ? carried.read() : undefined;
+
   for (;;) {
     const pending = turnInFlight(params.localSessionKey);
     seenInFlight ||= pending;
@@ -481,8 +682,14 @@ export async function* watchA2aConversationReplies(params: {
     let read = readA2aConversationReplies({
       localSessionKey: params.localSessionKey,
       ...(mark ? { sinceEntryId: mark } : {}),
+      ...(reachBackTo ? { reachBackTo } : {}),
       ...readOptions,
     });
+    if (read.ok || read.reason === "mark_not_on_branch") {
+      // Walked, or about to walk the whole tail, which reaches as far back as
+      // anything can.
+      reachBackTo = undefined;
+    }
     if (!read.ok && read.reason === "mark_not_on_branch") {
       // RESYNCHRONISE, IN THIS SAME POLL. The mark is unreachable -- the branch
       // moved under us, or the turn simply wrote more rows than one read walks
@@ -506,17 +713,30 @@ export async function* watchA2aConversationReplies(params: {
       }
     } else {
       rowsRead += read.rowsRead;
+      let taken = 0;
       for (const reply of read.replies) {
         if (sent.has(reply.entryId)) {
           continue;
         }
         sent.add(reply.entryId);
         yield { kind: "reply", reply };
+        taken += 1;
       }
-      // Advance the mark to the leaf, so the next walk is one hop rather than
-      // the distance back to admission. The sent set is what keeps a row from
-      // going twice when the mark falls out of the bound.
-      mark = read.leafEntryId ?? mark;
+      // Advance the mark, so the next walk is one hop rather than the distance
+      // back to admission. The sent set is what keeps a row from going twice
+      // when the mark falls out of the bound. WHILE A TURN IS IN FLIGHT the
+      // leaf may be a second writer's row that is off the branch a moment
+      // later, so the mark is the newest row the run wrote, and stays where it
+      // was when this read walked none; between turns the leaf is the branch.
+      mark = pending ? (read.runEntryId ?? mark) : (read.leafEntryId ?? mark);
+      // EVERY SEND THIS READ FOUND HAS NOW BEEN TAKEN: the loop above only
+      // gets here once the caller has asked for more after the last of them.
+      // So the conversation's sends are carried up to the newest row the run
+      // wrote here. Only after a read that handed something over: a watch that
+      // projects nothing (the late-send watcher) carries nothing.
+      if (carried && taken > 0 && read.runEntryId) {
+        await carried.record(read.runEntryId, now);
+      }
     }
 
     if (seenInFlight && !pending) {
