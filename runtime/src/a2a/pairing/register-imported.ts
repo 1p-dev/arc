@@ -154,7 +154,16 @@ export async function registerImportedAgent(params: {
   // `baseline.writeOptions` is the concurrency check: the write refuses if the
   // file moved since the read, which is the same protection `agents.create`
   // takes on a tree several sessions are editing.
-  await writeConfigFile(nextConfig, baseline.writeOptions);
+  //
+  // `agentFileReviveIds` IS WHAT LETS A REMOVED IMPORT COME BACK (#876).
+  // Removing an import deletes its agent file with `agentFileDeleteIds`, which
+  // tombstones the id, and the tombstone keeps the id out of the composed
+  // roster until a write revives it. The next import of the same agent mints
+  // the same id, so without this its entry was written and then composed away:
+  // no roster row, filing it into a project failed with
+  // `project_entity_not_found`, and a claim with no project left an import
+  // nothing could dispatch to. `agents.create` passes it for the same reason.
+  await writeConfigFile(nextConfig, { ...baseline.writeOptions, agentFileReviveIds: [localAgentId] });
   // The registration decides what is imported, and the cache reads it.
   invalidateImportedAgentCache();
 
@@ -183,15 +192,21 @@ export async function registerImportedAgent(params: {
 /**
  * Take back a roster entry this registration wrote and could not map.
  *
- * The same writer `remove-imported.ts` uses (`pruneAgentConfig`), so the entry
- * leaves the way every other agent does. No agent files are deleted: nothing
- * was created on disk for an imported agent. A failure here is not allowed to
- * hide the error that caused it.
+ * The same writer and the same file removal `remove-imported.ts` uses
+ * (`pruneAgentConfig` and `agentFileDeleteIds`), so the entry leaves the way
+ * every other agent does. The registration above wrote the agent's file as well
+ * as the root entry, because per-agent files are the storage model, and a prune
+ * of the root config alone would leave that file for composition to read the
+ * agent straight back from. A failure here is not allowed to hide the error
+ * that caused it.
  */
 async function removeUnmappedEntry(localAgentId: string): Promise<void> {
   try {
     const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
-    await writeConfigFile(pruneAgentConfig(loadConfig(), localAgentId).config, baseline.writeOptions);
+    await writeConfigFile(pruneAgentConfig(loadConfig(), localAgentId).config, {
+      ...baseline.writeOptions,
+      agentFileDeleteIds: [localAgentId],
+    });
     invalidateImportedAgentCache();
   } catch {
     // The caller rethrows the original failure.
