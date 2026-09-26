@@ -530,6 +530,11 @@ describe("the gate against a published per-provider catalogue", () => {
     expect(dropped.status).toBe(1);
     expect(dropped.output).toMatch(/newsHistory drops the published news item of revision \d+; keep it/);
 
+    // Unless this one publish passes --replace-news, as an operator's rewrite of the news does.
+    const replaced = runCheck("--replace-news", withNews, previous);
+    expect(replaced.status).toBe(0);
+    expect(replaced.output).toMatch(/--replace-news: 1 published news item\(s\) dropped or rewritten, as asked/);
+
     // Moved into the history: passes, with no news or with a new item.
     writeNews(withNews, "## Published news\n\nThis item is live.");
     clearNewsIntoHistory(withNews, publishedRevision);

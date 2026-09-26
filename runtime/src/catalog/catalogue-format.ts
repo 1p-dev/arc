@@ -946,8 +946,16 @@ export interface NewsItem {
   text: string;
 }
 
-/** The most news items an index keeps; older ones are trimmed off the end. */
+/** The most news items an index may hold: a runtime refuses an index with more. */
 export const NEWS_HISTORY_CAP = 20;
+
+/**
+ * The most news items the catalogue keeps (operator, 2026-09-26: "just keep the last 5 items of news
+ * only"). The source gate refuses more, and once the history holds this many, its oldest items may be
+ * trimmed off the end. It sits below NEWS_HISTORY_CAP so a runtime still reads an index published
+ * before the rule, which held up to 20.
+ */
+export const NEWS_HISTORY_KEEP = 5;
 
 /** The source index (`models/index.jsonc`). */
 export interface IndexSource {
@@ -2733,6 +2741,11 @@ export function readIndexSource(raw: unknown): FormatResult<IndexSource> {
   }
   checkKeys(raw, INDEX_FIELDS, INDEX_REQUIRED_FIELDS, "index", errors);
   checkIndexHead(raw, errors);
+  if (Array.isArray(raw.newsHistory) && raw.newsHistory.length > NEWS_HISTORY_KEEP) {
+    errors.push(
+      `index: newsHistory keeps at most ${NEWS_HISTORY_KEEP} items, not ${raw.newsHistory.length}; trim the oldest (dev-skills/models-runbook, "News")`,
+    );
+  }
   if (!Array.isArray(raw.providers)) {
     errors.push("index: providers must be an array of provider ids");
   } else {
@@ -3654,7 +3667,7 @@ export function checkRetirements(
  * item published so far (the published history, and the published revision's
  * own news when that history does not carry it) stays in the new history with
  * its text unchanged, so an instance that skips revisions still shows it. The
- * one exception is the cap: once the new history is full, an item older than
+ * one exception is the cap: once the new history holds NEWS_HISTORY_KEEP items, an item older than
  * every item it holds may be trimmed off the end.
  */
 export function checkNewsHistoryKept(
@@ -3666,7 +3679,7 @@ export function checkNewsHistoryKept(
     published.push({ revision: previous.revision, text: previous.news });
   }
   const kept = next.newsHistory ?? [];
-  const full = kept.length >= NEWS_HISTORY_CAP;
+  const full = kept.length >= NEWS_HISTORY_KEEP;
   const oldestKept = Math.min(...kept.map((item) => item.revision));
   const errors: string[] = [];
   for (const item of published) {

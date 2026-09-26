@@ -5,6 +5,7 @@ import {
   buildPublishedCatalogue,
   checkNewsHistoryKept,
   NEWS_HISTORY_CAP,
+  NEWS_HISTORY_KEEP,
   type NewsItem,
   readIndexSource,
   readPublishedIndex,
@@ -34,12 +35,26 @@ describe("the index's newsHistory", () => {
     expect(readIndexSource({ ...index, newsHistory: [] })).toMatchObject({ ok: true });
   });
 
-  it(`holds at most ${NEWS_HISTORY_CAP} items`, () => {
+  it(`keeps at most ${NEWS_HISTORY_KEEP} items in the source`, () => {
     const at40 = { ...index, revision: 40 };
-    const full = Array.from({ length: NEWS_HISTORY_CAP }, (_, i) => item(40 - i));
+    const full = Array.from({ length: NEWS_HISTORY_KEEP }, (_, i) => item(40 - i));
     expect(errorsOf({ ...at40, news: full[0].text, newsHistory: full })).toEqual([]);
     expect(errorsOf({ ...at40, newsHistory: [...full.slice(1), item(1)] })).toEqual([]);
     expect(errorsOf({ ...at40, newsHistory: [...full, item(5)] })).toContain(
+      `index: newsHistory keeps at most ${NEWS_HISTORY_KEEP} items, not ${NEWS_HISTORY_KEEP + 1}; trim the oldest (dev-skills/models-runbook, "News")`,
+    );
+  });
+
+  it(`still reads a published index holding up to ${NEWS_HISTORY_CAP} items, as one published before the keep rule did`, () => {
+    expect(NEWS_HISTORY_KEEP).toBeLessThan(NEWS_HISTORY_CAP);
+    const sources = readCatalogueSources(FIXTURE_CATALOGUE_DIR);
+    const published = JSON.parse(
+      buildPublishedCatalogue({ ...sources.index, revision: 40 }, sources.files).indexBytes,
+    ) as Record<string, unknown>;
+    const full = Array.from({ length: NEWS_HISTORY_CAP }, (_, i) => item(39 - i));
+    expect(readPublishedIndex({ ...published, newsHistory: full })).toMatchObject({ ok: true });
+    const over = readPublishedIndex({ ...published, newsHistory: [...full, item(5)] });
+    expect(over.ok ? [] : over.errors).toContain(
       `index: newsHistory holds at most ${NEWS_HISTORY_CAP} items, not ${NEWS_HISTORY_CAP + 1}`,
     );
   });
@@ -134,13 +149,13 @@ describe("the publish gate keeps every published news item", () => {
     ).toEqual(["newsHistory changes the published news item of revision 15; it must stay as published"]);
   });
 
-  it(`lets a full history (${NEWS_HISTORY_CAP} items) trim the oldest items off its end, and nothing else`, () => {
-    const full = Array.from({ length: NEWS_HISTORY_CAP }, (_, i) => item(40 - i));
+  it(`lets a full history (${NEWS_HISTORY_KEEP} items) trim the oldest items off its end, and nothing else`, () => {
+    const full = Array.from({ length: NEWS_HISTORY_KEEP }, (_, i) => item(40 - i));
     expect(checkNewsHistoryKept(published, { newsHistory: full })).toEqual([]);
     // Not full: nothing may be trimmed.
     expect(checkNewsHistoryKept(published, { newsHistory: full.slice(1) })).toHaveLength(3);
     // Full, but the dropped item is newer than one it keeps: not a trim.
-    const withOld = [...full.slice(0, NEWS_HISTORY_CAP - 1), item(3)];
+    const withOld = [...full.slice(0, NEWS_HISTORY_KEEP - 1), item(3)];
     expect(checkNewsHistoryKept(published, { newsHistory: withOld })).toHaveLength(3);
   });
 

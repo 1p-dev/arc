@@ -56,12 +56,18 @@ import {
 } from "../../src/catalog/catalogue-format.ts";
 
 const USAGE =
-  "usage: check.mjs [--as-of YYYY-MM-DD] <catalogue source dir> [previous: a published models/ dir, or models.json]";
+  "usage: check.mjs [--as-of YYYY-MM-DD] [--replace-news] <catalogue source dir> [previous: a published models/ dir, or models.json]";
 const args = process.argv.slice(2);
 const positional = [];
 let asOf;
+// --replace-news lets this publish drop or rewrite published news items, when the operator
+// asks for the news to be rewritten. Off unless passed, and passed by hand for each publish
+// (the models-publish workflow's replace_news input), so the next publish keeps the rule again.
+let replaceNews = false;
 for (let i = 0; i < args.length; i += 1) {
-  if (args[i] === "--as-of") {
+  if (args[i] === "--replace-news") {
+    replaceNews = true;
+  } else if (args[i] === "--as-of") {
     asOf = args[i + 1] ?? "";
     i += 1;
   } else if (args[i].startsWith("--as-of=")) {
@@ -265,8 +271,15 @@ if (previousPath) {
       // shows each revision's news once: the same item would show twice.
       fail("the news is the published revision's news; set it to null or write a new item");
     }
-    for (const problem of checkNewsHistoryKept(previous, index)) {
-      fail(problem);
+    const newsProblems = checkNewsHistoryKept(previous, index);
+    if (replaceNews) {
+      if (newsProblems.length > 0) {
+        console.log(`--replace-news: ${newsProblems.length} published news item(s) dropped or rewritten, as asked`);
+      }
+    } else {
+      for (const problem of newsProblems) {
+        fail(problem);
+      }
     }
     for (const [provider, rows] of Object.entries(previous.models ?? {})) {
       for (const row of rows) {
