@@ -11,7 +11,8 @@
  * the agent "check the key" there sends the operator after the wrong thing.
  */
 
-const DEFAULT_BASE_URL = "https://api.elevenlabs.io";
+/** ElevenLabs' API host; every path below starts with `/v1`, and a voice key's own `baseUrl` replaces it. */
+export const ELEVENLABS_DEFAULT_BASE_URL = "https://api.elevenlabs.io";
 const READ_TIMEOUT_MS = 15_000;
 
 export type ElevenLabsFailure = { status: number; code?: string; message?: string };
@@ -40,22 +41,32 @@ export async function readElevenLabsFailure(response: Response): Promise<ElevenL
 const PLAN_LIMIT_CODES = new Set(["subscription_required", "feature_not_available"]);
 
 /**
- * What a failed speech request means for the operator. `plan_limit`: the plan
- * on this key does not include the request. `out_of_credits`: the account has
- * no credits left for it. Anything else is an ordinary failure.
+ * The codes that say the account has no credits left: `insufficient_credits`
+ * (402, the errors reference), and `quota_exceeded`, the older name the help
+ * centre still documents ("You have insufficient quota to complete the
+ * request", https://elevenlabs.io/docs/help-center/technical/api-error-code-400-or-401),
+ * which came with a 400 or a 401 rather than a 402.
+ */
+const OUT_OF_CREDITS_CODES = new Set(["insufficient_credits", "quota_exceeded"]);
+
+/**
+ * What a failed ElevenLabs request (speech, or transcription) means for the
+ * operator. `plan_limit`: the plan on this key does not include the request.
+ * `out_of_credits`: the account has no credits left for it. Anything else is
+ * an ordinary failure.
  */
 export function classifyElevenLabsFailure(failure: ElevenLabsFailure): "plan_limit" | "out_of_credits" | "other" {
   if (failure.code && PLAN_LIMIT_CODES.has(failure.code)) {
     return "plan_limit";
   }
-  if (failure.status === 402 || failure.code === "insufficient_credits") {
+  if (failure.status === 402 || (failure.code && OUT_OF_CREDITS_CODES.has(failure.code))) {
     return "out_of_credits";
   }
   return "other";
 }
 
 function baseUrlOf(baseUrl: string | undefined): string {
-  return (clean(baseUrl) ?? DEFAULT_BASE_URL).replace(/\/+$/, "");
+  return (clean(baseUrl) ?? ELEVENLABS_DEFAULT_BASE_URL).replace(/\/+$/, "");
 }
 
 async function getJson(url: string, apiKey: string): Promise<Response> {

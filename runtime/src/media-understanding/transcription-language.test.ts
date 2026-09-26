@@ -3,16 +3,19 @@
  * primary and each fallback, in the form the provider takes it (operator,
  * 2026-09-26: a short note came out as Icelandic). OpenAI and Deepgram are
  * pinned in their own audio tests; these are the rest: Easy Provider, Groq and
- * Mistral as the form's `language`, and Gemini, which takes no parameter, in
- * the prompt. xAI and ElevenLabs have no file transcriber yet.
+ * Mistral as the form's `language`, ElevenLabs as `language_code`, xAI as
+ * `language` with `format` where xAI formats in it (recognition is xAI's own
+ * either way), and Gemini, which takes no parameter, in the prompt.
  */
 import { describe, expect, it } from "vitest";
 import { geminiAudioPrompt, transcribeGeminiAudio } from "../../extensions/google/media-understanding-provider.js";
 import { groqMediaUnderstandingProvider } from "../../extensions/groq/media-understanding-provider.js";
 import { mistralMediaUnderstandingProvider } from "../../extensions/mistral/media-understanding-provider.js";
+import { xaiMediaUnderstandingProvider } from "../../extensions/xai/media-understanding-provider.js";
 import { EASY_VOICE_UPSTREAM_BASE_URL } from "../canon/easy-voice.js";
 import { createRequestCaptureJsonFetch, installPinnedHostnameTestHooks } from "./audio.test-helpers.js";
 import { easyVoiceMediaUnderstandingProvider } from "./easy-voice-provider.js";
+import { elevenLabsMediaUnderstandingProvider } from "./elevenlabs-provider.js";
 import type { AudioTranscriptionRequest } from "./types.js";
 
 installPinnedHostnameTestHooks();
@@ -46,6 +49,27 @@ describe("the language hint on each provider's request", () => {
     const { fetchFn, getRequest } = createRequestCaptureJsonFetch({ text: "Bonġu." });
     await provider.transcribeAudio!(request(fetchFn));
     expect(formOf(getRequest().init)?.get("language")).toBe("mt");
+  });
+
+  it("ElevenLabs sends it as the form's language_code", async () => {
+    const { fetchFn, getRequest } = createRequestCaptureJsonFetch({ text: "Bonġu." });
+    await elevenLabsMediaUnderstandingProvider.transcribeAudio!(request(fetchFn, { model: "scribe_v2" }));
+    expect(formOf(getRequest().init)?.get("language_code")).toBe("mt");
+  });
+
+  it("xAI sends a language it formats in, with format, and leaves out one it does not", async () => {
+    const formatted = createRequestCaptureJsonFetch({ text: "Hola." });
+    await xaiMediaUnderstandingProvider.transcribeAudio!(
+      request(formatted.fetchFn, { model: "grok-voice-transcribe-2.0", language: "es" }),
+    );
+    expect(formOf(formatted.getRequest().init)?.get("language")).toBe("es");
+    expect(formOf(formatted.getRequest().init)?.get("format")).toBe("true");
+
+    const maltese = createRequestCaptureJsonFetch({ text: "Bonġu." });
+    await xaiMediaUnderstandingProvider.transcribeAudio!(
+      request(maltese.fetchFn, { model: "grok-voice-transcribe-2.0" }),
+    );
+    expect(formOf(maltese.getRequest().init)?.get("language")).toBeNull();
   });
 
   it("Easy Provider always calls the platform's endpoint, whatever a config row says", async () => {

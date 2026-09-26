@@ -16,6 +16,7 @@ import {
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import type { EasyConfig } from "../../config/config.js";
+import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
 import { READ_SCOPE, resolveRequiredOperatorScopeForMethod } from "../method-scopes.js";
@@ -228,6 +229,32 @@ describe("models.purposes", () => {
       const media = () => [mediaProvider("easy-voice", ["audio"]), mediaProvider(KINDS, ["audio"])];
       const payload = modelPurposesPayload(deps({ mediaProviders: media }));
       expect(payload.purposes.transcription.providers.map((entry) => entry.provider)).not.toContain("easy-voice");
+    });
+
+    it("offers a transcriber that runs on its voice key when the key is there, as an API key", () => {
+      // KINDS stands in for ElevenLabs: no account, a voice key, and a transcriber that runs on it.
+      const media = () => [{ ...mediaProvider(KINDS, ["audio"]), transcribesOnVoiceKey: true as const }];
+      const onKey = modelPurposesPayload(
+        deps({ connected: [], mediaProviders: media, accountKind: () => "subscription" }),
+      );
+      expect(provider(onKey, "transcription", KINDS)).toMatchObject({ usable: true, accountKind: "api" });
+      expect(provider(onKey, "transcription", KINDS)).not.toHaveProperty("reason");
+
+      const noKey = modelPurposesPayload(
+        deps({ connected: [], mediaProviders: media, voiceKeyProviders: () => new Set() }),
+      );
+      expect(provider(noKey, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });
+    });
+
+    it("a voice key connects no transcriber that does not run on one", () => {
+      const payload = modelPurposesPayload(deps({ connected: [] }));
+      expect(provider(payload, "transcription", KINDS)).toMatchObject({ usable: false, reason: "not-connected" });
+    });
+
+    it("a transcriber with an account of its own is labelled by that account, voice key or not", () => {
+      const media = () => [{ ...mediaProvider(KINDS, ["audio"]), transcribesOnVoiceKey: true as const }];
+      const payload = modelPurposesPayload(deps({ mediaProviders: media, accountKind: () => "subscription" }));
+      expect(provider(payload, "transcription", KINDS)).toMatchObject({ usable: true, accountKind: "subscription" });
     });
 
     it("calls a list of several entries, or a CLI entry, custom", () => {
@@ -538,6 +565,35 @@ describe("models.purposes: the kind of account each list shows beside a provider
 });
 
 describe("models.purposes on the real catalogue", () => {
+  it("offers xAI and ElevenLabs for files only when connected: xAI by its account, ElevenLabs by its voice key", () => {
+    const media = () => [...BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS];
+    const nothing = modelPurposesPayload({
+      ...deps({ connected: [] }),
+      mediaProviders: media,
+      voiceKeyProviders: () => new Set(),
+    });
+    for (const id of ["xai", "elevenlabs"]) {
+      expect(provider(nothing, "transcription", id)).toMatchObject({
+        usable: false,
+        reason: "not-connected",
+        default: realCatalogue.kindDefault("transcription", id, "transcription").id,
+      });
+    }
+
+    const connected = modelPurposesPayload({
+      ...deps({ connected: ["xai"] }),
+      mediaProviders: media,
+      voiceKeyProviders: () => new Set(["elevenlabs"]),
+      // An xAI sign-in; ElevenLabs has no account, only the voice key.
+      accountKind: (id) => (id === "xai" ? accountKindForCredential(id, { type: "oauth" }) : undefined),
+    });
+    expect(provider(connected, "transcription", "xai")).toMatchObject({ usable: true, accountKind: "subscription" });
+    expect(provider(connected, "transcription", "elevenlabs")).toMatchObject({ usable: true, accountKind: "api" });
+    expect(provider(connected, "transcription", "elevenlabs").rows.map((row) => row.id)).toEqual(
+      realCatalogue.kindRows("transcription", "elevenlabs").map((row) => row.id),
+    );
+  });
+
   it("lists each voice call provider's catalogue rows and defaults", () => {
     const payload = modelPurposesPayload({
       ...deps({ connected: [] }),

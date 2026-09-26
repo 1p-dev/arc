@@ -109,6 +109,48 @@ describe("resolveRecordingTranscriber", () => {
   });
 });
 
+describe("resolveRecordingTranscriber: a transcriber that runs on its voice key", () => {
+  // SECOND stands in for ElevenLabs: its transcriber declares `transcribesOnVoiceKey`.
+  const onVoiceKey = (id: string) => ({ ...transcriber(id), transcribesOnVoiceKey: true as const });
+
+  it("is connected by its voice key, with no account of its own", () => {
+    const voiceKeyed = deps({
+      mediaProviders: () => [transcriber(FIRST), onVoiceKey(SECOND)],
+      connectedProviders: () => [],
+      voiceKeyProviders: () => [SECOND],
+    });
+    expect(resolveRecordingTranscribers({}, voiceKeyed)).toEqual([{ provider: SECOND }]);
+  });
+
+  it("follows the operator's provider order like any connected provider, once", () => {
+    const both = deps({
+      mediaProviders: () => [transcriber(FIRST), onVoiceKey(SECOND)],
+      connectedProviders: () => [FIRST, SECOND],
+      voiceKeyProviders: () => [SECOND],
+      providerOrder: () => [SECOND, FIRST],
+    });
+    expect(resolveRecordingTranscribers({}, both)).toEqual([{ provider: SECOND }, { provider: FIRST }]);
+  });
+
+  it("is not connected without a voice key", () => {
+    const noKey = deps({
+      mediaProviders: () => [onVoiceKey(SECOND)],
+      connectedProviders: () => [],
+      voiceKeyProviders: () => [],
+    });
+    expect(resolveRecordingTranscriber({}, noKey)).toBeUndefined();
+  });
+
+  it("a voice key connects nothing whose transcriber does not run on one", () => {
+    const plain = deps({
+      mediaProviders: () => [transcriber(SECOND)],
+      connectedProviders: () => [],
+      voiceKeyProviders: () => [SECOND],
+    });
+    expect(resolveRecordingTranscriber({}, plain)).toBeUndefined();
+  });
+});
+
 describe("resolveRecordingTranscribers: the order a recording is tried in", () => {
   // SECOND stands in for easy-voice, the provider holding the platform's key.
   const platform = { managedProviders: () => [SECOND] };

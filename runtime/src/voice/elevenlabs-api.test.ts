@@ -47,6 +47,9 @@ describe("reading a failure", () => {
     expect(classifyElevenLabsFailure({ status: 403, code: "feature_not_available" })).toBe("plan_limit");
     expect(classifyElevenLabsFailure({ status: 402 })).toBe("out_of_credits");
     expect(classifyElevenLabsFailure({ status: 400, code: "insufficient_credits" })).toBe("out_of_credits");
+    // The older name for the same refusal, which came with a 400 or a 401.
+    expect(classifyElevenLabsFailure({ status: 401, code: "quota_exceeded" })).toBe("out_of_credits");
+    expect(classifyElevenLabsFailure({ status: 400, code: "quota_exceeded" })).toBe("out_of_credits");
     expect(classifyElevenLabsFailure({ status: 403, code: "voice_access_denied" })).toBe("other");
     expect(classifyElevenLabsFailure({ status: 401, code: "invalid_api_key" })).toBe("other");
   });
