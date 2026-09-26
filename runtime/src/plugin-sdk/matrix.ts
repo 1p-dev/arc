@@ -30,7 +30,7 @@ export {
 export { resolveControlCommandGate } from "../channels/command-gating.js";
 export type { NormalizedLocation } from "../channels/location.js";
 export { formatLocationText, toLocationContext } from "../channels/location.js";
-export { logInboundDrop, logTypingFailure } from "../channels/logging.js";
+export { formatMessageLogSummary, logInboundDrop, logTypingFailure } from "../channels/logging.js";
 export type { AllowlistMatch } from "../channels/plugins/allowlist-match.js";
 export { formatAllowlistMatchMeta } from "../channels/plugins/allowlist-match.js";
 export { buildChannelKeyCandidates, resolveChannelEntryMatch } from "../channels/plugins/channel-config.js";

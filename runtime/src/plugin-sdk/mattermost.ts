@@ -13,7 +13,7 @@ export { listSkillCommandsForAgents } from "../auto-reply/skill-commands.js";
 export type { ReplyPayload } from "../auto-reply/types.js";
 export type { ChatType } from "../channels/chat-type.js";
 export { resolveControlCommandGate } from "../channels/command-gating.js";
-export { logInboundDrop, logTypingFailure } from "../channels/logging.js";
+export { formatMessageLogSummary, logInboundDrop, logTypingFailure } from "../channels/logging.js";
 export { resolveAllowlistMatchSimple } from "../channels/plugins/allowlist-match.js";
 export { normalizeProviderId } from "../agents/model-selection.js";
 export { buildModelsProviderData, type ModelsProviderData } from "../auto-reply/reply/commands-models.js";

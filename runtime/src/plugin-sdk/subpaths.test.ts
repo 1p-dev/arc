@@ -365,6 +365,7 @@ describe("plugin-sdk subpath exports", () => {
       "formatInboundEnvelope",
       "formatInboundFromLabel",
       "formatLocationText",
+      "formatMessageLogSummary",
       "logInboundDrop",
       "matchesMentionPatterns",
       "matchesMentionWithExplicit",
