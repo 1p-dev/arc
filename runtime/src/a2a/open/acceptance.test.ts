@@ -34,7 +34,13 @@ import { markA2aContextsRevoked, openA2aContext } from "../store/contexts.js";
 import { db } from "../store/rows.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { buildA2aOpenCard } from "./card.js";
-import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
+import {
+  A2A_OPEN_CONVERSATION_WINDOW_MS,
+  a2aOpenConversationBucket,
+  a2aOpenConversationKeysForTests,
+  a2aOpenFloodGuardFor,
+  resetA2aOpenFloodGuardForTests,
+} from "./flood-guard.js";
 import { A2A_OPEN_VISITOR_REFUSALS, a2aOpenVisitorRefusalText, type A2aOpenVisitorRefusalReason } from "./limits.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { pendingA2aOpenRefusals, resetA2aOpenRefusalTallyForTests } from "./refusal-tally.js";
@@ -713,5 +719,77 @@ describe("an attachment manifest in a visitor's text (public endpoint review, N3
     }
     // Text with no marker is returned as it came.
     expect(withoutA2aOpenManifestMarkers("a < b > c")).toBe("a < b > c");
+  });
+});
+
+describe("new conversations an hour from one address (public endpoint review, N8)", () => {
+  async function limitConversations(perHour: number): Promise<void> {
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { newConversationsPerHourPerAddress: perHour },
+    });
+  }
+
+  it("refuses the first message past the row's number, opens nothing for it, and lets conversations carry on", async () => {
+    await open();
+    await limitConversations(2);
+    const first = await accepted();
+    // Refusals in between open nothing and spend nothing.
+    await fireRefusals(first);
+    await accepted();
+    const before = { contexts: countOf("a2a_contexts"), delivered: delivered.length, turns: turnsOf() };
+
+    const refused = await refusedPolitely();
+    expect(refused).toEqual({
+      text: A2A_OPEN_VISITOR_REFUSALS.too_many_conversations,
+      reason: "too_many_conversations",
+      contextId: "",
+      role: "ROLE_AGENT",
+    });
+    expect({ contexts: countOf("a2a_contexts"), delivered: delivered.length, turns: turnsOf() }).toEqual(before);
+    // A CONVERSATION THAT EXISTS IS NOT A NEW ONE: it carries on.
+    await accepted({ contextId: first.contextId });
+    // Another address has its own count.
+    await accepted({}, ELSEWHERE);
+    // And the hour is an hour, from the first one opened.
+    clock += A2A_OPEN_CONVERSATION_WINDOW_MS - 1;
+    expect((await refusedPolitely()).reason).toBe("too_many_conversations");
+    clock += 1;
+    await accepted();
+  });
+
+  it("does not count a first message the operator's own limit refused", async () => {
+    await open({ dailyAllowance: 1 });
+    await limitConversations(1);
+    await accepted({}, ELSEWHERE);
+    // The allowance refuses this one, so it opened nothing and counts nothing.
+    expect((await refusedPolitely()).reason).toBe("daily_allowance");
+    await updateA2aOpenPublicationSettings({ publicationId: harness.publicationId, patch: { dailyAllowance: null } });
+    await accepted();
+  });
+
+  it("counts an IPv6 visitor by the /64 it was handed, not by the address it picked", async () => {
+    await open();
+    await limitConversations(1);
+    await accepted({}, "2001:db8:0:1::a");
+    expect((await refusedPolitely({}, "2001:db8:0:1:ffff:ffff:ffff:ffff")).reason).toBe("too_many_conversations");
+    await accepted({}, "2001:db8:0:2::a");
+    expect(a2aOpenConversationBucket("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(a2aOpenConversationBucket("2001:DB8:0:0001:1:2:3:4")).toBe("2001:db8:0:1::/64");
+    expect(a2aOpenConversationBucket("::ffff:192.0.2.1")).toBe("0:0:0:0::/64");
+    expect(a2aOpenConversationBucket("fe80::1%eth0")).toBe("fe80:0:0:0::/64");
+    expect(a2aOpenConversationBucket("203.0.113.7")).toBe("203.0.113.7");
+    expect(a2aOpenConversationBucket({ identity: "peer-1" })).toBe("id:peer-1");
+  });
+
+  it("holds no key for an address whose hour is over, once the sweep has run", async () => {
+    await open();
+    for (let index = 1; index <= 5; index += 1) {
+      await accepted({}, `198.51.100.${index}`);
+    }
+    expect(a2aOpenConversationKeysForTests()).toBe(5);
+    clock += A2A_OPEN_CONVERSATION_WINDOW_MS + 60_000;
+    await accepted({}, "198.51.100.200");
+    expect(a2aOpenConversationKeysForTests()).toBe(1);
   });
 });

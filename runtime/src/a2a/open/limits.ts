@@ -96,14 +96,16 @@ export function describeA2aOpenBusinessLimits(caps: A2aOpenCaps): A2aOpenProtect
  *
  * IT NAMES WHAT IS ENFORCED AND NOTHING ELSE. It used to list six guards, from
  * the numbers on the row, while nothing read five of them: a sentence an
- * operator would have relied on and that no code stood behind. The one guard
- * that exists is per client address (`flood-guard.ts`). When another is built
- * it joins this sentence in the same commit.
+ * operator would have relied on and that no code stood behind. The guard that
+ * exists is per client address (`flood-guard.ts`), in three halves, and all
+ * three are here. When another is built it joins this sentence in the same
+ * commit.
  */
 export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
   return (
     `Flood protection is always on and is not affected by any of that: ` +
-    `from one network address, ${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute ` +
+    `from one network address, ${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute, ` +
+    `${caps.newConversationsPerHourPerAddress} new conversations an hour ` +
     `and ${caps.concurrentStreamsPerAddress} replies open at once.`
   );
 }
@@ -147,6 +149,8 @@ export const A2A_OPEN_VISITOR_REFUSALS = {
   daily_allowance: "This assistant has answered as many messages as it can today. Please try again later.",
   too_many_messages: "You are sending messages too quickly. Please wait a minute and try again.",
   too_many_streams: "Too many replies are open from your network at once. Please close one and try again.",
+  too_many_conversations:
+    "Too many conversations have been started from your network in the last hour. Please carry on in one you have, or try again later.",
   message_too_large: "This message is too long to send. Please shorten it and try again.",
   duplicate_message:
     "This message has the same id as one already sent in this conversation, so it was not sent again. Each message needs an id of its own.",

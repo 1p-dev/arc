@@ -50,11 +50,13 @@
  * WHAT THE ACCEPTANCE POINT ENFORCES, AND WHAT IT DOES NOT. The two turn
  * counts an OPERATOR may have chosen: turns in one conversation and turns a
  * day across the link (`acceptA2aOpenTurn`). Null means unlimited and is the
- * default; nothing here invents a number (operator ruling, 2026-09-20). The
- * always-on flood guards in `A2A_OPEN_DEFAULT_CAPS` (per minute, per address,
- * concurrency, the stream deadline, the round-trip ceiling) are NOT enforced
- * by anything yet: they need the vouched address and a window store, and they
- * go at this same point when they are built.
+ * default; nothing here invents a number (operator ruling, 2026-09-20). Beside
+ * them, the flood guard per vouched address (`flood-guard.ts`): sends a
+ * minute, conversations opened an hour, replies open at once. The other
+ * always-on numbers in `A2A_OPEN_DEFAULT_CAPS` (per conversation and per
+ * publication a minute, concurrency, the stream deadline, the round-trip
+ * ceiling) are NOT enforced by anything yet, and go at this same point when
+ * they are built.
  *
  * THE PLAINTEXT IDS ARE THREADED, NEVER READ BACK. The row holds a digest, so
  * every frame this handler emits carries the id the CALLER presented or the one
@@ -486,11 +488,13 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    *      cannot depend on whether an id was real. Then the ids. Then the
    *      agent's principal, once more (design decision D4): admission asked
    *      it at the door, and an operator can take the agent out of the jail
-   *      at any moment after that. Then the message's size.
+   *      at any moment after that. Then the message's size, and for a first
+   *      message the address's conversations this hour.
    *   2  THE ACCEPTANCE POINT, which is here and nowhere else: the operator's
    *      own limits, checked and counted in one write, and then the flood
-   *      guard's one recorded send. A met limit has spent nothing and reset
-   *      nothing, so asking again is free and buys nothing.
+   *      guard's one recorded send, and for a first message its one opened
+   *      conversation. A met limit has spent nothing and reset nothing, so
+   *      asking again is free and buys nothing.
    *   3  THE COST OF AN ACCEPTED MESSAGE: the conversation and its chat for a
    *      first message, the delivery, the task row.
    */
@@ -526,6 +530,22 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       };
     }
 
+    // A FIRST MESSAGE OPENS A CONVERSATION, and a chat in the operator's own
+    // list with it, so an address may open only so many an hour on one link
+    // (`flood-guard.ts`, the public endpoint review's N8). Whether a message is
+    // a first one was settled above without reading any row, so this is no
+    // oracle either.
+    if (
+      !exchange.conversation &&
+      !call.flood.mayOpenConversation({
+        publicationId: call.open.publicationId,
+        perHour: call.open.caps.newConversationsPerHourPerAddress,
+        atMs: now(),
+      })
+    ) {
+      return { refusal: refusalMessage(call, "too_many_conversations") };
+    }
+
     // A CONTACT KEY, NEVER AUTHORITY (`visitor-declaration.ts`). Read only
     // here, after every refusal, and only for a FIRST message: the ids were
     // resolved above without it, so it cannot open, join or name anything, and
@@ -555,6 +575,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       };
     }
     call.flood.recordAcceptedSend();
+    if (!exchange.conversation) {
+      call.flood.recordOpenedConversation({ publicationId: call.open.publicationId, atMs: now() });
+    }
     // ----------------------------------------------------------------------
 
     const conversation =
