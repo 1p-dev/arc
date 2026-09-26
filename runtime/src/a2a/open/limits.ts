@@ -147,6 +147,8 @@ export const A2A_OPEN_VISITOR_REFUSALS = {
   daily_allowance: "This assistant has answered as many messages as it can today. Please try again later.",
   too_many_messages: "You are sending messages too quickly. Please wait a minute and try again.",
   too_many_streams: "Too many replies are open from your network at once. Please close one and try again.",
+  duplicate_message:
+    "This message has the same id as one already sent in this conversation, so it was not sent again. Each message needs an id of its own.",
 } as const;
 
 export type A2aOpenVisitorRefusalReason = keyof typeof A2A_OPEN_VISITOR_REFUSALS;

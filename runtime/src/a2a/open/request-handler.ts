@@ -96,7 +96,13 @@ import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation
 import { rewriteA2aWorkspaceLinksForCrossing } from "../files/workspace-links-crossing.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
-import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
+import {
+  getA2aTask,
+  markA2aTaskCancelRequested,
+  recordA2aTaskReplyMark,
+  recordA2aTaskState,
+  touchA2aTask,
+} from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import { findA2aConversationForTask } from "../transport/hosted-task.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "../transport/reply-stream.js";
@@ -560,6 +566,30 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       },
       { now },
     );
+    if (outcome.state.status === "duplicate") {
+      // A `messageId` THIS CONVERSATION HAS ALREADY USED, which the ingress
+      // keys on and delivers once (`conversation/correlation.ts`). It used to
+      // fall through to a fresh `working` task that no turn would ever answer:
+      // a widget that numbers messages from one and keeps its conversation
+      // across a reload met exactly that, all day, with nothing to say why (the
+      // public endpoint review's N1). So it is answered in words, with the
+      // conversation it belongs to, and no task is handed out. The ingress has
+      // already made the minted task's row (it does for every message it is
+      // given a task on), so that row is settled `rejected`, which is true:
+      // nothing will run for it, and a `working` row nobody can name would
+      // read as a turn in flight for ever. No mark is written. It is below the
+      // acceptance point, so it has cost one counted turn; telling a repeat
+      // from a new message above that point would mean reading the input
+      // queue's receipts from here, a second owner of them.
+      await recordA2aTaskState({
+        contextKey: conversation.contextKey,
+        grantId: call.grantId,
+        peerTaskId: exchange.taskStoredId,
+        state: "rejected",
+        now,
+      });
+      return { refusal: refusalMessage(call, "duplicate_message", exchange.contextId) };
+    }
     if (outcome.state.status === "refused" || outcome.state.status === "failed") {
       // NO TASK ROW AND NO MARK ON A REFUSAL, and the same word as every other
       // refusal on this surface: an ingress reason is an operator fact, and

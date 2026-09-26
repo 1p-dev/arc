@@ -55,7 +55,15 @@ let clock: number;
 let settle: Promise<void> | null;
 let sessions = 0;
 
+/**
+ * The input queue, as far as these cases need it: it takes an input once per
+ * idempotency key, and answers a second one `duplicate`, as the real queue does.
+ */
 async function deliverDouble(params: DeliverSessionInputParams): Promise<DeliverSessionInputResult> {
+  const earlier = delivered.findIndex((input) => input.idempotencyKey === params.idempotencyKey);
+  if (earlier >= 0) {
+    return { deliveryId: `delivery-${earlier + 1}`, status: "duplicate" };
+  }
   delivered.push(params);
   return { deliveryId: `delivery-${delivered.length}`, status: "queued" };
 }
@@ -511,6 +519,85 @@ describe("the operator's own line, for the operator's own limits only (public en
       );
       // With no line written, every reason has this build's sentence.
       expect(a2aOpenVisitorRefusalText(reason), reason).toBe(A2A_OPEN_VISITOR_REFUSALS[reason]);
+    }
+  });
+});
+
+/** A message with the fields a case chooses, and a fresh id unless it chooses one. */
+function said(fields: { contextId?: string; messageId?: string; text?: string }): SendMessageRequest {
+  return sdk.SendMessageRequest.fromJSON({
+    message: {
+      messageId: fields.messageId ?? `m-${Math.random().toString(36).slice(2)}`,
+      role: "ROLE_USER",
+      parts: [{ text: fields.text ?? "do you ship to Spain?" }],
+      ...(fields.contextId ? { contextId: fields.contextId } : {}),
+    },
+    configuration: { returnImmediately: true },
+  });
+}
+
+/** The plain `Message` a refusal answers, as JSON a client would see. */
+function asRefusal(answer: Task | Message): { text: string; reason: unknown; contextId: string } {
+  if ("status" in answer) {
+    throw new Error(`expected a refusal, and the message was accepted as task ${answer.id}`);
+  }
+  const json = sdk.Message.toJSON(answer) as {
+    contextId?: string;
+    parts: Array<{ text?: string }>;
+    metadata?: Record<string, unknown>;
+  };
+  return {
+    text: json.parts.map((part) => part.text ?? "").join(""),
+    reason: json.metadata?.reason,
+    contextId: json.contextId ?? "",
+  };
+}
+
+describe("a messageId the conversation has already used (public endpoint review, N1)", () => {
+  it("is answered in words, with no task in flight and nothing delivered, and a new id is taken as before", async () => {
+    await open();
+    const first = await accepted();
+    const numbered = await handler().sendMessage(
+      said({ contextId: first.contextId, messageId: "1" }),
+      contextFrom(HOME),
+    );
+    expect("status" in numbered).toBe(true);
+    const liveTasks = (): number =>
+      (db().prepare("SELECT COUNT(*) AS n FROM a2a_tasks WHERE state NOT IN ('rejected')").get() as { n: number }).n;
+    const before = { live: liveTasks(), delivered: delivered.length };
+
+    // A widget that numbers from one again after a reload, in the same conversation.
+    const again = await handler().sendMessage(said({ contextId: first.contextId, messageId: "1" }), contextFrom(HOME));
+    expect(asRefusal(again)).toEqual({
+      text: A2A_OPEN_VISITOR_REFUSALS.duplicate_message,
+      reason: "duplicate_message",
+      contextId: first.contextId,
+    });
+    // Nothing delivered, and no task in flight that nothing will ever answer:
+    // the one the ingress made for it is settled `rejected`.
+    expect({ live: liveTasks(), delivered: delivered.length }).toEqual(before);
+    expect(db().prepare("SELECT state FROM a2a_tasks WHERE state = 'rejected'").all()).toEqual([{ state: "rejected" }]);
+    // What it did cost, said plainly: it is below the acceptance point.
+    expect(turnsOf()).toEqual([3]);
+    // The operator is told, through the tally their page reads.
+    expect(pendingA2aOpenRefusals(harness.publicationId)).toBe(1);
+
+    // THE CONTROL: a new id in the same conversation is taken.
+    const next = await handler().sendMessage(said({ contextId: first.contextId, messageId: "2" }), contextFrom(HOME));
+    expect("status" in next).toBe(true);
+    expect(liveTasks()).toBe(before.live + 1);
+  });
+
+  it("is only a repeat INSIDE one conversation: another visitor's message 1 is their own", async () => {
+    await open();
+    const mine = await accepted();
+    const theirs = await accepted({}, ELSEWHERE);
+    for (const [contextId, address] of [
+      [mine.contextId, HOME],
+      [theirs.contextId, ELSEWHERE],
+    ] as const) {
+      const answer = await handler().sendMessage(said({ contextId, messageId: "1" }), contextFrom(address));
+      expect("status" in answer, contextId).toBe(true);
     }
   });
 });
