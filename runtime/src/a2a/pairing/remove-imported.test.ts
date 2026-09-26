@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listAgentIds } from "../../agents/agent-scope.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
 import { loadConfig } from "../../config/config.js";
+import { createProject, listProjectsForEntity } from "../../projects/store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant, getA2aGrant, getA2aImportedAgent, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
@@ -91,17 +92,20 @@ describe("removeImportedAgent", () => {
     expect(isImportedAgentId("acme-researcher")).toBe(false);
   });
 
-  it("is gone from the roster, and frees its id for a re-import", async () => {
-    // PER-AGENT FILES ARE THE STORAGE MODEL in production (`agentFilesMode`
-    // defaults to "only"; a vitest process defaults to "off" so fixtures stay
-    // hermetic). This case is about the file, so it opts in: without
-    // `agentFileDeleteIds` the root config is pruned and
-    // `<state>/agents/<id>/agent.json` is not, and composition reads the agent
-    // straight back in -- for good, not until the next restart.
+  /**
+   * PER-AGENT FILES ARE THE STORAGE MODEL in production (`agentFilesMode`
+   * defaults to "only"; a vitest process defaults to "off" so fixtures stay
+   * hermetic). The cases about the file opt in: without `agentFileDeleteIds`
+   * the root config is pruned and `<state>/agents/<id>/agent.json` is not, and
+   * composition reads the agent straight back in -- for good, not until the
+   * next restart. And the delete TOMBSTONES the id, so the next write of it
+   * has to revive it.
+   */
+  async function withAgentFiles(run: () => Promise<void>): Promise<void> {
     const previous = process.env.EASY_AGENT_FILES;
     process.env.EASY_AGENT_FILES = "only";
     try {
-      await removeAndReimport();
+      await run();
     } finally {
       if (previous === undefined) {
         delete process.env.EASY_AGENT_FILES;
@@ -109,6 +113,54 @@ describe("removeImportedAgent", () => {
         process.env.EASY_AGENT_FILES = previous;
       }
     }
+  }
+
+  it("is gone from the roster, and frees its id for a re-import", async () => {
+    await withAgentFiles(removeAndReimport);
+  });
+
+  it("comes back whole when the same agent is paired again, filed in the project the claim names (#876)", async () => {
+    // THE SHAKEDOWN'S STEPS: import, remove, pair again under the same label
+    // (a NEW grant, the old one revoked), and claim into a project. The same
+    // local id is minted, and its file was tombstoned by the removal, so a
+    // write that did not revive it left the id out of the composed roster:
+    // filing failed with `project_entity_not_found:agent:<id>`, and a claim
+    // with no project made an import with no roster row.
+    await withAgentFiles(async () => {
+      const { peer, publication, grant } = await setUpImportForRegistration();
+      const first = await registerImportedAgent({ grantId: grant.grantId, peer, publication });
+      const localAgentId = first.registration.localAgentId;
+      await removeImportedAgent({ localAgentId, caller: OPERATOR });
+
+      const project = createProject({ name: "Acme" });
+      const again = await createA2aGrant({
+        direction: "import",
+        granteePeerId: peer.peerId,
+        publicationId: publication.publicationId,
+        state: "active",
+      });
+      const second = await registerImportedAgent({ grantId: again.grantId, peer, publication, projectId: project.id });
+
+      expect(second.registration.localAgentId).toBe(localAgentId);
+      // On the roster, which is what makes it exist and what dispatch reads.
+      expect(listAgentIds(loadConfig())).toContain(localAgentId);
+      expect(isImportedAgentId(localAgentId)).toBe(true);
+      // And filed where the claim asked.
+      expect(listProjectsForEntity("agent", localAgentId).map((row) => row.id)).toEqual([project.id]);
+    });
+  });
+
+  it("leaves no agent file behind when filing a new import fails", async () => {
+    // The rollback wrote the root entry out and left the agent's FILE, which
+    // composition reads the agent back from: an agent on the roster with no
+    // mapping, which every dispatch path fails closed on.
+    await withAgentFiles(async () => {
+      const { peer, publication, grant } = await setUpImportForRegistration();
+      await expect(
+        registerImportedAgent({ grantId: grant.grantId, peer, publication, projectId: "gone-project" }),
+      ).rejects.toThrow();
+      expect(listAgentIds(loadConfig())).toEqual(["main"]);
+    });
   });
 
   async function removeAndReimport(): Promise<void> {
@@ -130,9 +182,11 @@ describe("removeImportedAgent", () => {
     expect(listAgentIds(loadConfig())).not.toContain(first.registration.localAgentId);
 
     // And the next import of the same agent gets the id back, rather than
-    // climbing to `-2` once per remove-and-re-import cycle.
+    // climbing to `-2` once per remove-and-re-import cycle -- and is on the
+    // roster under it, rather than written and composed away by the tombstone.
     const second = await registerImportedAgent({ grantId: grant.grantId, peer, publication });
     expect(second.registration.localAgentId).toBe(first.registration.localAgentId);
+    expect(listAgentIds(loadConfig())).toContain(second.registration.localAgentId);
   }
 
   it("says so rather than revoking twice when the grant already ended", async () => {
