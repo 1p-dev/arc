@@ -23,15 +23,22 @@
  *
  * Reuses `pruneAgentConfig`, the same writer `agents.delete` uses, so a removed
  * import loses its bindings and its agent-to-agent allowances exactly the way
- * any other removed agent does.
+ * any other removed agent does. And `forgetDeletedAgentRows`, the one removal
+ * both deletes use, so it loses its project memberships, tags and applied
+ * updates too: without it a project went on listing an import that had gone,
+ * and the next import of the same agent, which takes the same id, inherited
+ * them.
  */
 
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
+import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { pruneAgentConfig } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
+import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { a2aGranteeLabel } from "../open/types.js";
 import { deleteA2aImportedAgent, getA2aGrant, getA2aImportedAgent, revokeA2aGrant } from "../store/grants.js";
 import { getA2aPeer } from "../store/peers.js";
@@ -40,6 +47,8 @@ import { authorizeA2aPairingManagement, type A2aPairingCaller } from "./authz.js
 import { appendA2aPairingNotice } from "./notices.js";
 
 const WRITER_LABEL = "a2a-import-remove";
+
+const log = createSubsystemLogger("a2a-pairing");
 
 export type A2aRemoveImportedResult =
   | { ok: true; localAgentId: string; revokedGrant: boolean }
@@ -92,6 +101,18 @@ export async function removeImportedAgent(input: {
   // different jobs.
   await writeConfigFile(pruned.config, { ...baseline.writeOptions, agentFileDeleteIds: [input.localAgentId] });
   invalidateImportedAgentCache();
+  // The rows the agent leaves in the catalogues go with it, as they do for
+  // `agents.delete`: its project memberships, tags and applied updates (and a
+  // workspace row, which an import never has). After the prune, which is what
+  // defines the removal; a failure is said and not thrown, because the agent
+  // is already gone and a retry could only answer `not_imported`.
+  try {
+    await forgetDeletedAgentRows(getOrchestrationDb(), input.localAgentId);
+  } catch (error) {
+    log.warn(
+      `a2a import removal: catalogue row removal failed for ${input.localAgentId}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   // Same announcement as `agent.delete`: a row left the roster, so every open
   // page refetches instead of holding an agent that no longer exists.
   emitAgentsUpdated({ action: "a2a_import_removed", agentId: input.localAgentId });

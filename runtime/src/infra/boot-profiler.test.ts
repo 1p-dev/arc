@@ -14,8 +14,9 @@
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  BOOT_STEPS_WAIT_CAP_MS,
   bootEmitNow,
   bootRecord,
   bootRun,
@@ -26,10 +27,14 @@ import {
   bootTimingReportPath,
   heapSnapshotPath,
   openBootStepNames,
+  openBootWorkNames,
   setBootLogger,
   setBootTimingReportPathForTests,
+  waitForBootStepsToClose,
   type BootSpan,
+  type BootStepsWait,
 } from "./boot-profiler.js";
+import { recordCoreBootMark } from "./core-boot-marks.js";
 
 const lines: string[] = [];
 /** Every call the profiler made, before a multi-line record is split into `lines`. */
@@ -333,6 +338,38 @@ describe("the summary tells overlapping spans from sequential ones", () => {
   });
 });
 
+/**
+ * The `[core-boot]` marks ride in the summary (restoring them after they went
+ * silent in 0.3.253). They print as lines only with EASY_BOOT_MARKS=1, and
+ * nothing else carried them, so no boot said where the window between process
+ * start and the first plugin went: ~11 s unattributed on ai.host.example.com at
+ * 0.3.258. They are recorded on every boot and the summary prints them as ONE
+ * line, which keeps the one-record summary of #824.
+ */
+describe("the summary carries the core boot marks", () => {
+  it("prints every mark with its time and delta in the summary record, and writes them to the JSON", () => {
+    recordCoreBootMark("marks-test-entry");
+    recordCoreBootMark("marks-test-cli-entry");
+    bootRecord({ name: spanName("with-marks"), startOffsetMs: 12_000_000, wallMs: 10 });
+
+    records.length = 0;
+    bootEmitNow("marks-test");
+
+    const summary = records.find((r) => r.startsWith("[boot] ===== boot timing summary (reason=marks-test)")) ?? "";
+    const markLines = summary
+      .split("\n")
+      .filter((line) => line.startsWith("[boot] core marks (ms since process start): "));
+    expect(markLines).toHaveLength(1);
+    expect(markLines[0]).toMatch(/marks-test-entry \+\d+/);
+    expect(markLines[0]).toMatch(/marks-test-cli-entry \+\d+ \(\+\d+\)/);
+
+    const report = JSON.parse(readFileSync(bootTimingReportPath(), "utf-8")) as { coreMarks?: { phase: string }[] };
+    expect(report.coreMarks?.map((mark) => mark.phase)).toEqual(
+      expect.arrayContaining(["marks-test-entry", "marks-test-cli-entry"]),
+    );
+  });
+});
+
 describe("bootStartOffsetMs", () => {
   it("reports the core time before the profiler was first reached", () => {
     const offset = bootStartOffsetMs();
@@ -400,6 +437,105 @@ describe("the steps that are open right now", () => {
     releaseSecond();
     await second;
     expect(openBootStepNames()).not.toContain(name);
+  });
+});
+
+describe("readiness waits for the boot steps to close (#878)", () => {
+  // The gateway wrote its readiness marker when the model catalogue loaded,
+  // and on ai.host.example.com at 0.3.258 the boot's own steps ran on for 27 s after
+  // that, with the loop blocked for 200 to 1700 ms at a time. Kubernetes
+  // routed on the marker and both WebSocket connects in that window timed out
+  // at 10 s. The warm-up now waits here before it writes the marker.
+
+  /** A boot step the case opens and closes by hand. */
+  function openStep(label: string, wrap: typeof bootTime = bootTime) {
+    const name = spanName(label);
+    let close = (): void => {};
+    const step = wrap(name, () => new Promise<void>((resolve) => (close = resolve)));
+    return {
+      name,
+      close: async () => {
+        close();
+        await step;
+      },
+    };
+  }
+
+  function track(wait: Promise<BootStepsWait>): { result: () => BootStepsWait | undefined } {
+    let result: BootStepsWait | undefined;
+    void wait.then((value) => (result = value));
+    return { result: () => result };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("returns at once, and waits for nothing, when no boot step is open", async () => {
+    await expect(waitForBootStepsToClose()).resolves.toEqual({
+      openAtStart: [],
+      stillOpen: [],
+      waitedMs: 0,
+      capped: false,
+    });
+  });
+
+  it("holds while a boot step is open and returns once it has closed", async () => {
+    const step = openStep("wait-open");
+    const wait = track(waitForBootStepsToClose());
+
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(wait.result()).toBeUndefined();
+
+    await step.close();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(wait.result()).toMatchObject({ openAtStart: [step.name], stillOpen: [], capped: false });
+    expect(wait.result()?.waitedMs).toBeLessThan(21_000);
+  });
+
+  it("is bounded: a step that never closes costs the cap and is named, not the life of the process", async () => {
+    expect(BOOT_STEPS_WAIT_CAP_MS).toBe(60_000);
+    const stuck = openStep("wait-stuck");
+    const wait = track(waitForBootStepsToClose());
+
+    await vi.advanceTimersByTimeAsync(BOOT_STEPS_WAIT_CAP_MS - 250);
+    expect(wait.result()).toBeUndefined();
+
+    await vi.advanceTimersByTimeAsync(250);
+    expect(wait.result()).toMatchObject({ stillOpen: [stuck.name], capped: true, waitedMs: BOOT_STEPS_WAIT_CAP_MS });
+
+    await stuck.close();
+  });
+
+  it("does not end the wait in the gap between one step closing and the next starting", async () => {
+    // prompt-mode:enforce closed at 38.868 and core-agents:provision opened
+    // at 38.870; one empty poll between them is not the end of the boot.
+    const first = openStep("wait-chain-first");
+    const wait = track(waitForBootStepsToClose());
+
+    await first.close();
+    await vi.advanceTimersByTimeAsync(250);
+    const second = openStep("wait-chain-second");
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(wait.result()).toBeUndefined();
+
+    await second.close();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(wait.result()).toMatchObject({ openAtStart: [first.name], stillOpen: [], capped: false });
+  });
+
+  it("does not wait for a late step, which runs after boot on purpose, but the lag monitor still names it", async () => {
+    const late = openStep("wait-late", bootTimeLate);
+
+    await expect(waitForBootStepsToClose()).resolves.toMatchObject({ openAtStart: [], waitedMs: 0 });
+    expect(openBootWorkNames()).not.toContain(late.name);
+    expect(openBootStepNames()).toContain(late.name);
+
+    await late.close();
   });
 });
 

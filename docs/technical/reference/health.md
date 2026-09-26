@@ -14,7 +14,7 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 
 | Path | Methods | What it checks | Status codes |
 |---|---|---|---|
-| `/health` | `GET`; `OPTIONS` is answered as a CORS preflight with 204 | Warm-up: whether the model catalogue has compiled and the runtime has published a terminal warm-up state | 200 once warm-up reports `ready`; 503 while it is still running and 503 after it failed; 405 with `Allow: GET` for any other method, `HEAD` included |
+| `/health` | `GET`; `OPTIONS` is answered as a CORS preflight with 204 | Warm-up: whether the model catalogue has compiled, the boot steps have closed (waited for up to 60 s) and the runtime has published a terminal warm-up state | 200 once warm-up reports `ready`; 503 while it is still running and 503 after it failed; 405 with `Allow: GET` for any other method, `HEAD` included |
 | `/healthz` | `GET`, `HEAD` | The process and nothing else: it is alive and answering HTTP. It never inspects warm-up, components or dependencies | 200 whenever the process answers at all; 405 with `Allow: GET, HEAD` for another method |
 | `/ready` | `GET`, `HEAD` | Channel readiness, evaluated over the channel manager's runtime snapshot | 200 when every managed channel account is healthy or ignorable; 503 when one or more are failing, and 503 when the check itself throws; 405 as above |
 | `/readyz` | `GET`, `HEAD` | Identical to `/ready`: the same handler, the same body | As `/ready` |

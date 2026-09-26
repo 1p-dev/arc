@@ -33,11 +33,21 @@ vi.mock("../agents/model-catalog.runtime.js", () => ({
   resetModelCatalogCache: vi.fn(),
 }));
 
+// What the boot-step wait answers when a case does not set it: nothing open.
+const NO_STEPS_OPEN = { openAtStart: [] as string[], stillOpen: [] as string[], waitedMs: 0, capped: false };
+
+const bootSteps = vi.hoisted(() => ({
+  wait: vi.fn(),
+}));
+
 // The boot profiler writes a report file on the ready transition; none of
-// that is under test and it must not land on the machine running this.
+// that is under test and it must not land on the machine running this. The
+// boot-step wait is its own pin (`boot-profiler.test.ts`); here it is a seam
+// the cases below drive.
 vi.mock("../infra/boot-profiler.js", () => ({
   bootEmitNow: vi.fn(),
   bootRecord: vi.fn(),
+  waitForBootStepsToClose: bootSteps.wait,
 }));
 
 const {
@@ -111,6 +121,8 @@ beforeEach(() => {
   }
   catalog.pending.length = 0;
   catalog.load.mockClear();
+  bootSteps.wait.mockReset();
+  bootSteps.wait.mockResolvedValue(NO_STEPS_OPEN);
 });
 
 afterEach(() => {
@@ -144,6 +156,99 @@ describe("a cold boot (unchanged semantics)", () => {
     expect(fs.existsSync(markerPath)).toBe(true);
     expect((globalThis as Record<string, unknown>).__gatewayReady).toBe(true);
     expect(lines(api.logger, "info").some((l) => l.includes(`readiness marker written to ${markerPath}`))).toBe(true);
+  });
+});
+
+describe("readiness waits for the boot steps (#878)", () => {
+  // ai.host.example.com at 0.3.258 wrote the marker when the catalogue loaded, 27 s
+  // before its boot steps finished; Kubernetes routed on it, and both
+  // WebSocket connects in that window timed out at 10 s with the loop blocked
+  // for 200 to 1700 ms at a time.
+  type Wait = typeof NO_STEPS_OPEN;
+
+  it("holds the marker and the JSON while boot steps are open, and writes both once they close", async () => {
+    let finish: (wait: Wait) => void = () => {};
+    bootSteps.wait.mockImplementationOnce(() => new Promise<Wait>((resolve) => (finish = resolve)));
+    const api = gatewayApi();
+    const done = ensureGatewayWarmup(api);
+    (await loadStarted()).resolve();
+    await settle();
+
+    // The catalogue is loaded and the in-process flag has flipped, so the
+    // deferred sweeps that wait on it are released as before. The files the
+    // probe reads still say starting.
+    expect(bootSteps.wait).toHaveBeenCalledTimes(1);
+    expect((globalThis as Record<string, unknown>).__gatewayReady).toBe(true);
+    expect(readStatus()?.status).toBe("starting");
+    expect(fs.existsSync(markerPath)).toBe(false);
+
+    finish({
+      openAtStart: ["skills:prune", "agent-profile-hydration"],
+      stillOpen: [],
+      waitedMs: 16_500,
+      capped: false,
+    });
+    await done;
+
+    expect(readStatus()?.status).toBe("ready");
+    expect(fs.existsSync(markerPath)).toBe(true);
+    const info = lines(api.logger, "info");
+    const held = info.findIndex((l) =>
+      l.includes(
+        "readiness held 16500ms until the boot steps closed (open at catalogue load: skills:prune, agent-profile-hydration)",
+      ),
+    );
+    const written = info.findIndex((l) => l.includes(`readiness marker written to ${markerPath}`));
+    expect(held).toBeGreaterThanOrEqual(0);
+    expect(written).toBeGreaterThan(held);
+  });
+
+  it("writes ready at the cap and names the steps still open", async () => {
+    bootSteps.wait.mockResolvedValueOnce({
+      openAtStart: ["skills-sync", "model-routing-check"],
+      stillOpen: ["skills-sync"],
+      waitedMs: 60_000,
+      capped: true,
+    });
+    const api = gatewayApi();
+    const done = ensureGatewayWarmup(api);
+    (await loadStarted()).resolve();
+    await done;
+
+    expect(readStatus()?.status).toBe("ready");
+    expect(fs.existsSync(markerPath)).toBe(true);
+    expect(
+      lines(api.logger, "warn").some((l) =>
+        l.includes("boot steps still open after 60s (skills-sync); writing the readiness marker anyway"),
+      ),
+    ).toBe(true);
+  });
+
+  it("writes ready when the wait itself fails, and says so", async () => {
+    bootSteps.wait.mockRejectedValueOnce(new Error("profiler state unreadable"));
+    const api = gatewayApi();
+    const done = ensureGatewayWarmup(api);
+    (await loadStarted()).resolve();
+    await done;
+
+    expect(readStatus()?.status).toBe("ready");
+    expect(fs.existsSync(markerPath)).toBe(true);
+    expect(
+      lines(api.logger, "warn").some(
+        (l) => l.includes("boot step wait failed") && l.includes("profiler state unreadable"),
+      ),
+    ).toBe(true);
+  });
+
+  it("adds no line when no boot step was open", async () => {
+    const api = gatewayApi();
+    const done = ensureGatewayWarmup(api);
+    (await loadStarted()).resolve();
+    await done;
+
+    expect(readStatus()?.status).toBe("ready");
+    expect(lines(api.logger, "info").some((l) => l.includes("readiness held"))).toBe(false);
+    expect(lines(api.logger, "warn")).toEqual([]);
   });
 });
 

@@ -48,7 +48,7 @@ import fsSync from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import * as nodePath from "node:path";
-import { bootEmitNow, bootRecord } from "../infra/boot-profiler.js";
+import { bootEmitNow, bootRecord, waitForBootStepsToClose } from "../infra/boot-profiler.js";
 import type { EasyPluginApi } from "../plugins/types.js";
 import { resolveEasyDistDir } from "./dist-path.js";
 
@@ -339,6 +339,44 @@ function recordWarmupSpan(
   });
 }
 
+/**
+ * Hold the readiness write until the boot's own steps have closed (#878).
+ *
+ * The marker is what `/health` and so the Kubernetes readiness probe read,
+ * and it went out as soon as the catalogue loaded. On ai.host.example.com at 0.3.258
+ * the boot steps ran on for 27 s after that, the loop blocked for 200 to
+ * 1700 ms at a time, and both WebSocket connects routed in that window timed
+ * out at 10 s. Yielding inside those steps would not have cleared it: the
+ * blocks come from synchronous library code across six steps, not from one
+ * loop that could be chunked, and a connect awaits a dozen pairing-store file
+ * reads and writes before its hello, each delivered behind the steps' own
+ * work however they are sliced. Waiting is one change in one place, and it
+ * makes `ready` mean the boot is done. Bounded by `BOOT_STEPS_WAIT_CAP_MS`: a
+ * step still open at the cap is named and readiness is written anyway. Never
+ * throws, because a fault here must not cost readiness.
+ */
+async function holdReadinessForBootSteps(logger: WarmupLogger): Promise<void> {
+  try {
+    const wait = await waitForBootStepsToClose();
+    if (wait.openAtStart.length === 0) {
+      return;
+    }
+    if (wait.capped) {
+      logger.warn(
+        `[warm-up] boot steps still open after ${Math.round(wait.waitedMs / 1000)}s ` +
+          `(${wait.stillOpen.join(", ")}); writing the readiness marker anyway`,
+      );
+      return;
+    }
+    logger.info(
+      `[warm-up] readiness held ${wait.waitedMs}ms until the boot steps closed ` +
+        `(open at catalogue load: ${wait.openAtStart.join(", ")})`,
+    );
+  } catch (err) {
+    logger.warn(`[warm-up] boot step wait failed, writing the readiness marker now: ${String(err)}`);
+  }
+}
+
 export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
   const gatewayOwned = api.runtime.process?.isGateway === true;
   if (!gatewayOwned) {
@@ -413,7 +451,11 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
           : `jiti compiled ${jitiCache.compiledDuringWarmup.length} modules at runtime: ${jitiCache.compiledDuringWarmup.join(", ")}`;
       api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${compileSummary})`);
       recordWarmupSpan(elapsed, cpu0, rss0, "ok");
+      // The in-process flag flips now, as it always has: it releases the
+      // deferred sweeps that wait on it (`infra/boot-window.ts`), and holding
+      // it would move them past the marker, into the window this wait clears.
       g.__gatewayReady = true;
+      await holdReadinessForBootSteps(api.logger);
       persistGatewayWarmupState(
         {
           status: "ready",
