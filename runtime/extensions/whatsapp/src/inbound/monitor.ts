@@ -331,10 +331,10 @@ export async function monitorWebInbox(options: {
       {
         from: inbound.from,
         to: selfE164 ?? "me",
-        body: enriched.body,
-        mediaPath: enriched.mediaPath,
+        id: inbound.id,
+        bodyLength: enriched.body.length,
         mediaType: enriched.mediaType,
-        mediaFileName: enriched.mediaFileName,
+        hasMedia: Boolean(enriched.mediaPath),
         timestamp,
       },
       "inbound message",

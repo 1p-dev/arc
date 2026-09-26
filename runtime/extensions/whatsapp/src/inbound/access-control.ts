@@ -225,7 +225,7 @@ export async function checkInboundAccessControl(params: {
           senderIdLine: `Your WhatsApp phone number: ${candidate}`,
           meta: { name: (params.pushName ?? "").trim() || undefined },
           onCreated: () => {
-            logVerbose(`whatsapp pairing request sender=${candidate} name=${params.pushName ?? "unknown"}`);
+            logVerbose(`whatsapp pairing request sender=${candidate}`);
           },
           sendPairingReply: async (text) => {
             await params.sock.sendMessage(params.remoteJid, { text });

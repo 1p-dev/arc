@@ -898,7 +898,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       if (isOwner(senderShip) && isApprovalResponse(messageText)) {
         const handled = await handleApprovalResponse(messageText);
         if (handled) {
-          runtime.log?.(`[tlon] Processed approval response from owner: ${messageText}`);
+          runtime.log?.(`[tlon] Processed approval response from owner (${messageText.length} chars)`);
           return;
         }
       }
@@ -907,7 +907,7 @@ export async function monitorTlonProvider(opts: MonitorTlonOpts = {}): Promise<v
       if (isOwner(senderShip) && isAdminCommand(messageText)) {
         const handled = await handleAdminCommand(messageText);
         if (handled) {
-          runtime.log?.(`[tlon] Processed admin command from owner: ${messageText}`);
+          runtime.log?.(`[tlon] Processed admin command from owner (${messageText.length} chars)`);
           return;
         }
       }

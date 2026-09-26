@@ -251,7 +251,6 @@ type AuthorizedSynologyWebhook = {
   payload: SynologyWebhookPayload;
   body: string;
   commandAuthorized: boolean;
-  preview: string;
 };
 
 async function parseWebhookPayloadRequest(params: {
@@ -355,14 +354,12 @@ async function parseAndAuthorizeSynologyWebhook(params: {
     respondNoContent(params.res);
     return { ok: false };
   }
-  const preview = cleanText.length > 100 ? `${cleanText.slice(0, 100)}...` : cleanText;
   return {
     ok: true,
     message: {
       payload: parsed.payload,
       body: cleanText,
       commandAuthorized: authorized.commandAuthorized,
-      preview,
     },
   };
 }
@@ -425,8 +422,7 @@ async function processAuthorizedSynologyWebhook(params: {
     }
 
     await sendMessage(params.account.incomingUrl, reply, deliveryUserId, params.account.allowInsecureSsl);
-    const replyPreview = reply.length > 100 ? `${reply.slice(0, 100)}...` : reply;
-    params.log?.info?.(`Reply sent to ${params.message.payload.username} (${deliveryUserId}): ${replyPreview}`);
+    params.log?.info?.(`Reply sent to ${params.message.payload.username} (${deliveryUserId}), ${reply.length} chars`);
   } catch (err) {
     const errMsg = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
     params.log?.error?.(`Failed to process message from ${params.message.payload.username}: ${errMsg}`);
@@ -461,7 +457,7 @@ export function createWebhookHandler(deps: WebhookHandlerDeps) {
     }
 
     log?.info(
-      `Message from ${authorized.message.payload.username} (${authorized.message.payload.user_id}): ${authorized.message.preview}`,
+      `Message from ${authorized.message.payload.username} (${authorized.message.payload.user_id}), ${authorized.message.body.length} chars`,
     );
 
     // ACK immediately so Synology Chat won't remain in "Processing..."

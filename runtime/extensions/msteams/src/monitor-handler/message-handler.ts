@@ -5,6 +5,7 @@ import {
   createChannelPairingController,
   dispatchReplyFromConfigWithSettledDispatcher,
   DEFAULT_GROUP_HISTORY_LIMIT,
+  formatMessageLogSummary,
   logInboundDrop,
   evaluateSenderGroupAccessForPolicy,
   resolveSenderScopedGroupPolicy,
@@ -86,7 +87,6 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
   const handleTeamsMessageNow = async (params: MSTeamsDebounceEntry) => {
     const context = params.context;
     const activity = context.activity;
-    const rawText = params.rawText;
     const text = params.text;
     const attachments = params.attachments;
     const attachmentPlaceholder = buildMSTeamsAttachmentPlaceholder(attachments);
@@ -100,9 +100,10 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       .slice(0, 3);
     const htmlSummary = summarizeMSTeamsHtmlAttachments(attachments);
 
+    // Metadata only: message text never reaches the log, at any level.
     log.info("received message", {
-      rawText: rawText.slice(0, 50),
-      text: text.slice(0, 50),
+      id: activity.id,
+      textLength: text.length,
       attachments: attachments.length,
       attachmentTypes,
       from: from?.id,
@@ -211,13 +212,11 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
         if (request) {
           log.info("msteams pairing request created", {
             sender: senderId,
-            label: senderName,
           });
         }
       }
       log.debug?.("dropping dm (not allowlisted)", {
         sender: senderId,
-        label: senderName,
         allowlistMatch: formatAllowlistMatchMeta(allowMatch),
       });
       return;
@@ -268,7 +267,6 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
         });
         log.debug?.("dropping group message (not in groupAllowFrom)", {
           sender: senderId,
-          label: senderName,
           allowlistMatch: formatAllowlistMatchMeta(allowMatch),
         });
         return;
@@ -530,7 +528,13 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       },
     });
 
-    logVerboseMessage(`msteams inbound: from=${ctxPayload.From} preview="${preview}"`);
+    logVerboseMessage(
+      formatMessageLogSummary("msteams inbound", {
+        body: rawBody,
+        mediaCount: mediaList.length,
+        fields: { from: ctxPayload.From },
+      }),
+    );
 
     const sharePointSiteId = msteamsCfg?.sharePointSiteId;
     const { dispatcher, replyOptions, markDispatchIdle } = createMSTeamsReplyDispatcher({

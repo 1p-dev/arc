@@ -91,9 +91,12 @@ export async function stageSandboxMedia(params: {
       }
     } catch (err) {
       if (err instanceof SafeOpenError && err.code === "too-large") {
-        logVerbose(`Blocking inbound media staging above ${STAGED_MEDIA_MAX_BYTES} bytes: ${source}`);
+        // The source path carries the attachment's original file name, so it stays out of the log.
+        logVerbose(`Blocking inbound media staging above ${STAGED_MEDIA_MAX_BYTES} bytes`);
       } else {
-        logVerbose(`Failed to stage inbound media path ${source}: ${String(err)}`);
+        // A file-system error message repeats the path too, so only its code is logged.
+        const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : "error");
+        logVerbose(`Failed to stage inbound media: ${code}`);
       }
       continue;
     }

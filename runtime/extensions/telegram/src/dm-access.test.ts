@@ -122,9 +122,12 @@ describe("enforceTelegramDmAccess", () => {
       expect.objectContaining({
         chatId: "42",
         senderUserId: "12345",
-        username: "tester",
       }),
       "telegram pairing request",
     );
+    // The sender's name and handle are contact details: the log keeps the ids only.
+    const logged = JSON.stringify(logger.info.mock.calls);
+    expect(logged).not.toContain("tester");
+    expect(logged).not.toContain("Test");
   });
 });

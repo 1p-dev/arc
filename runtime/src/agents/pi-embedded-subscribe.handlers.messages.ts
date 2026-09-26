@@ -457,7 +457,7 @@ export function handleMessageEnd(ctx: EmbeddedPiSubscribeContext, evt: AgentEven
       // Check for duplicates before emitting (same logic as emitBlockChunk).
       const normalizedText = normalizeTextForComparison(text);
       if (isMessagingToolDuplicateNormalized(normalizedText, ctx.state.messagingToolSentTextsNormalized)) {
-        ctx.log.debug(`Skipping message_end block reply - already sent via messaging tool: ${text.slice(0, 50)}...`);
+        ctx.log.debug(`Skipping message_end block reply - already sent via messaging tool (${text.length} chars)`);
       } else {
         ctx.state.lastBlockReplyText = text;
         emitSplitResultAsBlockReply(ctx.consumeReplyDirectives(text, { final: true }));

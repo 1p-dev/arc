@@ -720,6 +720,41 @@ describe("handleFeishuMessage command authorization", () => {
     );
   });
 
+  it("never logs the message or the quoted message it replies to", async () => {
+    const SENTINEL = "SENTINEL-feishu-content";
+    mockGetMessageFeishu.mockResolvedValueOnce({
+      messageId: "om_parent_002",
+      chatId: "oc-dm",
+      content: `${SENTINEL} quoted`,
+      contentType: "text",
+    });
+    const cfg: ClawdbotConfig = {
+      channels: { feishu: { enabled: true, dmPolicy: "open" } },
+    } as ClawdbotConfig;
+    const event: FeishuMessageEvent = {
+      sender: { sender_id: { open_id: "ou-sender" } },
+      message: {
+        message_id: "om_msg_002",
+        parent_id: "om_parent_002",
+        chat_id: "oc-dm",
+        chat_type: "p2p",
+        message_type: "text",
+        content: JSON.stringify({ text: `${SENTINEL} body` }),
+      },
+    };
+
+    const runtime = await dispatchMessage({ cfg, event });
+
+    const logged = JSON.stringify([
+      (runtime.log as ReturnType<typeof vi.fn>).mock.calls,
+      (runtime.error as ReturnType<typeof vi.fn>).mock.calls,
+    ]);
+    // Controls: both lines were written, so the absence below means something.
+    expect(logged).toContain("DM from ou-sender");
+    expect(logged).toContain("fetched quoted message om_parent_002");
+    expect(logged).not.toContain(SENTINEL);
+  });
+
   it("replies pairing challenge to DM chat_id instead of user:sender id", async () => {
     const cfg: ClawdbotConfig = {
       channels: {

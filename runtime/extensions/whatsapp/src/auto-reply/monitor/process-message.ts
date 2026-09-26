@@ -22,7 +22,7 @@ import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
 import { dispatchReplyWithBufferedBlockDispatcher } from "easy/plugin-sdk/reply-runtime";
 import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
 import { resolveInboundLastRouteSessionKey, type resolveAgentRoute } from "easy/plugin-sdk/routing";
-import { logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
+import { logVerbose } from "easy/plugin-sdk/runtime-env";
 import type { getChildLogger } from "easy/plugin-sdk/runtime-env";
 import {
   readStoreAllowFromForDmPolicy,
@@ -36,7 +36,6 @@ import { formatError } from "../../session.js";
 import { deliverWebReply } from "../deliver-reply.js";
 import { whatsappInboundLog, whatsappOutboundLog } from "../loggers.js";
 import type { WebInboundMsg } from "../types.js";
-import { elide } from "../util.js";
 import { maybeSendAckReaction } from "./ack-reaction.js";
 import { formatGroupMembers } from "./group-members.js";
 import { trackBackgroundTask, updateLastRouteInBackground } from "./last-route.js";
@@ -257,9 +256,9 @@ export async function processMessage(params: {
       correlationId,
       from: params.msg.chatType === "group" ? conversationId : params.msg.from,
       to: params.msg.to,
-      body: elide(combinedBody, 240),
+      bodyLength: combinedBody.length,
       mediaType: params.msg.mediaType ?? null,
-      mediaPath: params.msg.mediaPath ?? null,
+      hasMedia: Boolean(params.msg.mediaPath),
     },
     "inbound web message",
   );
@@ -269,9 +268,6 @@ export async function processMessage(params: {
   whatsappInboundLog.info(
     `Inbound message ${fromDisplay} -> ${params.msg.to} (${params.msg.chatType}${kindLabel}, ${combinedBody.length} chars)`,
   );
-  if (shouldLogVerbose()) {
-    whatsappInboundLog.debug(`Inbound body: ${elide(combinedBody, 400)}`);
-  }
 
   const dmRouteTarget =
     params.msg.chatType !== "group"
@@ -455,10 +451,6 @@ export async function processMessage(params: {
         const reply = resolveSendableOutboundReplyParts(payload);
         const hasMedia = reply.hasMedia;
         whatsappOutboundLog.info(`Auto-replied to ${fromDisplay}${hasMedia ? " (media)" : ""}`);
-        if (shouldLogVerbose()) {
-          const preview = payload.text != null ? elide(reply.text, 400) : "<media>";
-          whatsappOutboundLog.debug(`Reply body: ${preview}${hasMedia ? " (media)" : ""}`);
-        }
       },
       onError: (err, info) => {
         const label = info.kind === "tool" ? "tool update" : info.kind === "block" ? "block update" : "auto-reply";

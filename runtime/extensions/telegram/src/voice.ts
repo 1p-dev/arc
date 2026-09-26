@@ -11,11 +11,10 @@ export function resolveTelegramVoiceDecision(opts: {
   if (isTelegramVoiceCompatibleAudio(opts)) {
     return { useVoice: true };
   }
-  const contentType = opts.contentType ?? "unknown";
-  const fileName = opts.fileName ?? "unknown";
+  // The reason is logged, so it names the media type and never the file name.
   return {
     useVoice: false,
-    reason: `media is ${contentType} (${fileName})`,
+    reason: `media is ${opts.contentType ?? "unknown"}`,
   };
 }
 

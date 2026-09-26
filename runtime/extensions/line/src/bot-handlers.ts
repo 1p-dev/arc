@@ -578,7 +578,7 @@ async function handleLeaveEvent(event: LeaveEvent, _context: LineHandlerContext)
 
 async function handlePostbackEvent(event: PostbackEvent, context: LineHandlerContext): Promise<void> {
   const data = event.postback.data;
-  logVerbose(`line: received postback: ${data}`);
+  logVerbose(`line: received postback (${data.length} chars)`);
 
   const decision = await shouldProcessLineEvent(event, context);
   if (!decision.allowed) {

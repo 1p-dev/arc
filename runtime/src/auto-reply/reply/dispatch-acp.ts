@@ -67,7 +67,7 @@ async function resolveAcpAttachments(ctx: FinalizedMsgContext): Promise<AcpTurnA
       const stat = await fs.stat(filePath);
       if (stat.size > ACP_ATTACHMENT_MAX_BYTES) {
         logVerbose(
-          `dispatch-acp: skipping attachment ${filePath} (${stat.size} bytes exceeds ${ACP_ATTACHMENT_MAX_BYTES} byte limit)`,
+          `dispatch-acp: skipping an attachment (${stat.size} bytes exceeds ${ACP_ATTACHMENT_MAX_BYTES} byte limit)`,
         );
         continue;
       }

@@ -76,6 +76,20 @@ export function parseIrcLine(line: string): ParsedIrcLine | null {
   };
 }
 
+/**
+ * Describes a raw IRC line for the verbose log without its content: the command, its first parameter
+ * (the target) and the line's length. A message's text can sit in a later parameter as well as in the
+ * trailing part, so nothing after the first parameter is shown.
+ */
+export function summarizeIrcLineForLog(line: string): string {
+  const parsed = parseIrcLine(line);
+  if (!parsed) {
+    return `(unparsed, ${line.length} chars)`;
+  }
+  const target = parsed.params[0] ? ` ${parsed.params[0]}` : "";
+  return `${parsed.command}${target} (${parsed.raw.length} chars)`;
+}
+
 export function parseIrcPrefix(prefix?: string): ParsedIrcPrefix {
   if (!prefix) {
     return {};

@@ -331,7 +331,11 @@ export function createSettingsManager(api: UrbitSSEClient, logger?: SettingsLogg
         const deskData = allData?.all?.[SETTINGS_DESK];
         state.current = parseSettingsResponse(deskData ?? {});
         state.loaded = true;
-        logger?.log?.(`[settings] Loaded: ${JSON.stringify(state.current)}`);
+        // Keys only: stored values include pending approvals, which carry the messages being approved.
+        const loadedKeys = Object.entries(state.current)
+          .filter(([, value]) => value !== undefined)
+          .map(([key]) => key);
+        logger?.log?.(`[settings] Loaded: ${loadedKeys.join(", ") || "(none)"}`);
         return state.current;
       } catch (err) {
         // Settings desk may not exist yet - that's fine, use defaults
@@ -355,7 +359,7 @@ export function createSettingsManager(api: UrbitSSEClient, logger?: SettingsLogg
             return;
           }
 
-          logger?.log?.(`[settings] Update: ${update.key} = ${JSON.stringify(update.value)}`);
+          logger?.log?.(`[settings] Update: ${update.key}`);
           state.current = applySettingsUpdate(state.current, update.key, update.value);
           notify();
         },

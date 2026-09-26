@@ -11,7 +11,6 @@ import { newConnectionId } from "../reconnect.js";
 import { formatError } from "../session.js";
 import { whatsappOutboundLog } from "./loggers.js";
 import type { WebInboundMsg } from "./types.js";
-import { elide } from "./util.js";
 
 const REASONING_PREFIX = "reasoning:";
 
@@ -93,7 +92,7 @@ export async function deliverWebReply(params: {
         connectionId: connectionId ?? null,
         to: msg.from,
         from: msg.to,
-        text: elide(replyResult.text, 240),
+        textLength: replyResult.text?.length ?? 0,
         mediaUrl: null,
         mediaSizeBytes: null,
         mediaKind: null,
@@ -118,7 +117,7 @@ export async function deliverWebReply(params: {
       });
       if (shouldLogVerbose()) {
         logVerbose(`Web auto-reply media size: ${(media.buffer.length / (1024 * 1024)).toFixed(2)}MB`);
-        logVerbose(`Web auto-reply media source: ${mediaUrl} (kind ${media.kind})`);
+        logVerbose(`Web auto-reply media kind: ${media.kind}`);
       }
       if (media.kind === "image") {
         await sendWithRetry(
@@ -174,8 +173,7 @@ export async function deliverWebReply(params: {
           connectionId: connectionId ?? null,
           to: msg.from,
           from: msg.to,
-          text: caption ?? null,
-          mediaUrl,
+          captionLength: caption?.length ?? 0,
           mediaSizeBytes: media.buffer.length,
           mediaKind: media.kind,
           durationMs: Date.now() - replyStarted,
@@ -183,9 +181,9 @@ export async function deliverWebReply(params: {
         "auto-reply sent (media)",
       );
     },
-    onError: async ({ error, mediaUrl, caption, isFirst }) => {
+    onError: async ({ error, caption, isFirst }) => {
       whatsappOutboundLog.error(`Failed sending web media to ${msg.from}: ${formatError(error)}`);
-      replyLogger.warn({ err: error, mediaUrl }, "failed to send web media reply");
+      replyLogger.warn({ err: error }, "failed to send web media reply");
       if (!isFirst) {
         return;
       }

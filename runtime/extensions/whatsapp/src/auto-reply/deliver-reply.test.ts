@@ -221,9 +221,11 @@ describe("deliverWebReply", () => {
       "⚠️ Media failed",
     );
     expect(replyLogger.warn).toHaveBeenCalledWith(
-      expect.objectContaining({ mediaUrl: "http://example.com/img.jpg" }),
+      expect.objectContaining({ err: expect.any(Error) }),
       "failed to send web media reply",
     );
+    // The media URL names the attachment, so it stays out of the log.
+    expect(JSON.stringify(replyLogger.warn.mock.calls)).not.toContain("img.jpg");
   });
 
   it("sends audio media as ptt voice note", async () => {

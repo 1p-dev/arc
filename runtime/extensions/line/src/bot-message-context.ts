@@ -2,6 +2,7 @@ import type { EventSource, MessageEvent, PostbackEvent, StickerEventMessage } fr
 import {
   formatInboundEnvelope,
   formatLocationText,
+  formatMessageLogSummary,
   resolveInboundSessionEnvelopeContext,
   toLocationContext,
 } from "easy/plugin-sdk/channel-inbound";
@@ -344,13 +345,12 @@ async function finalizeLineInboundContext(params: {
   });
 
   if (shouldLogVerbose()) {
-    const preview = body.slice(0, 200).replace(/\n/g, "\\n");
-    const mediaInfo =
+    const mediaCount =
       params.verboseLog.kind === "inbound" && (params.verboseLog.mediaCount ?? 0) > 1
-        ? ` mediaCount=${params.verboseLog.mediaCount}`
-        : "";
+        ? params.verboseLog.mediaCount
+        : undefined;
     const label = params.verboseLog.kind === "inbound" ? "line inbound" : "line postback";
-    logVerbose(`${label}: from=${ctxPayload.From} len=${body.length}${mediaInfo} preview="${preview}"`);
+    logVerbose(formatMessageLogSummary(label, { body, mediaCount, fields: { from: ctxPayload.From } }));
   }
 
   return { ctxPayload, replyToken: (params.event as { replyToken: string }).replyToken };

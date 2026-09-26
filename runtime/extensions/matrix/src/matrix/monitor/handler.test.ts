@@ -244,6 +244,44 @@ describe("matrix monitor handler pairing account scope", () => {
     expect(enqueueSystemEvent).not.toHaveBeenCalled();
   });
 
+  it("never logs message content, reaction keys or the sender's name", async () => {
+    const SENTINEL = "SENTINEL-matrix-content";
+    const logVerboseMessage = vi.fn();
+    const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+    const dispatchReplyFromConfig = vi.fn(async () => ({
+      queuedFinal: true,
+      counts: { final: 1, block: 0, tool: 0 },
+    }));
+    const { handler } = createMatrixHandlerTestHarness({
+      dispatchReplyFromConfig,
+      logVerboseMessage,
+      logger: logger as never,
+      isDirectMessage: true,
+      getMemberDisplayName: async () => `${SENTINEL} Alice`,
+      client: { getEvent: async () => ({ sender: "@bot:example.org" }) },
+    });
+
+    await handler(
+      "!room:example.org",
+      createMatrixTextMessageEvent({ eventId: "$event-log-privacy", body: `${SENTINEL} body` }),
+    );
+    await handler(
+      "!room:example.org",
+      createMatrixReactionEvent({ eventId: "$reaction-log-privacy", targetEventId: "$msg1", key: `${SENTINEL}-key` }),
+    );
+
+    expect(dispatchReplyFromConfig).toHaveBeenCalled();
+    const logged = JSON.stringify([
+      logVerboseMessage.mock.calls,
+      logger.info.mock.calls,
+      logger.warn.mock.calls,
+      logger.error.mock.calls,
+    ]);
+    // Control: the inbound line was written, so the absence below means something.
+    expect(logged).toContain("matrix inbound: room=!room:example.org");
+    expect(logged).not.toContain(SENTINEL);
+  });
+
   it("drops room messages from configured Matrix bot accounts when allowBots is off", async () => {
     const { handler, recordInboundSession } = createMatrixHandlerTestHarness({
       isDirectMessage: false,

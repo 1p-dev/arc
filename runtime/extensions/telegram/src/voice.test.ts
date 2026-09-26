@@ -24,8 +24,10 @@ describe("resolveTelegramVoiceSend", () => {
     });
     expect(result.useVoice).toBe(false);
     expect(logFallback).toHaveBeenCalledWith(
-      "Telegram voice requested but media is audio/wav (track.wav); sending as audio file instead.",
+      "Telegram voice requested but media is audio/wav; sending as audio file instead.",
     );
+    // An attachment name is message content and never reaches the log.
+    expect(JSON.stringify(logFallback.mock.calls)).not.toContain("track.wav");
   });
 
   it("keeps voice when compatible", () => {

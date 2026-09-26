@@ -633,7 +633,8 @@ export async function runCliEntry(params: {
   const argv = [command, ...args].map((part, index) => (index === 0 ? part : applyTemplate(part, templCtx)));
   try {
     if (shouldLogVerbose()) {
-      logVerbose(`Media understanding via CLI: ${argv.join(" ")}`);
+      // The arguments are templated from the message (its media path, body and prompt): name the command only.
+      logVerbose(`Media understanding via CLI: ${argv[0]} (${argv.length - 1} args)`);
     }
     const { stdout } = await runExec(argv[0], argv.slice(1), {
       timeoutMs,

@@ -332,9 +332,7 @@ export async function preflightDiscordMessage(
           name: author.username ?? undefined,
         },
         onPairingCreated: async (code) => {
-          logVerbose(
-            `discord pairing request sender=${author.id} tag=${formatDiscordUserTag(author)} (${allowMatchMeta})`,
-          );
+          logVerbose(`discord pairing request sender=${author.id} (${allowMatchMeta})`);
           try {
             await sendMessageDiscord(
               `user:${author.id}`,

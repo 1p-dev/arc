@@ -37,6 +37,7 @@ import { tagTelegramNetworkError } from "./network-errors.js";
 import { createTelegramSendChatActionHandler } from "./sendchataction-401-backoff.js";
 import { getTelegramSequentialKey } from "./sequential-key.js";
 import { createTelegramThreadBindingManager } from "./thread-bindings.js";
+import { summarizeTelegramUpdateForLog } from "./update-log-summary.js";
 
 export type TelegramBotOptions = {
   token: string;
@@ -324,37 +325,14 @@ export function createTelegramBot(opts: TelegramBotOptions) {
 
   bot.use(botRuntime.sequentialize(getTelegramSequentialKey));
 
-  const rawUpdateLogger = createSubsystemLogger("gateway/channels/telegram/raw-update");
-  const MAX_RAW_UPDATE_CHARS = 8000;
-  const MAX_RAW_UPDATE_STRING = 500;
-  const MAX_RAW_UPDATE_ARRAY = 20;
-  const stringifyUpdate = (update: unknown) => {
-    const seen = new WeakSet();
-    return JSON.stringify(update ?? null, (key, value) => {
-      if (typeof value === "string" && value.length > MAX_RAW_UPDATE_STRING) {
-        return `${value.slice(0, MAX_RAW_UPDATE_STRING)}...`;
-      }
-      if (Array.isArray(value) && value.length > MAX_RAW_UPDATE_ARRAY) {
-        return [...value.slice(0, MAX_RAW_UPDATE_ARRAY), `...(${value.length - MAX_RAW_UPDATE_ARRAY} more)`];
-      }
-      if (value && typeof value === "object") {
-        if (seen.has(value)) {
-          return "[Circular]";
-        }
-        seen.add(value);
-      }
-      return value;
-    });
-  };
-
+  // Verbose mode logs what arrived, never what it said: ids, type, sizes and media kinds only.
+  const updateLogger = createSubsystemLogger("gateway/channels/telegram/update");
   bot.use(async (ctx, next) => {
     if (shouldLogVerbose()) {
       try {
-        const raw = stringifyUpdate(ctx.update);
-        const preview = raw.length > MAX_RAW_UPDATE_CHARS ? `${raw.slice(0, MAX_RAW_UPDATE_CHARS)}...` : raw;
-        rawUpdateLogger.debug(`telegram update: ${preview}`);
+        updateLogger.debug(summarizeTelegramUpdateForLog(ctx.update));
       } catch (err) {
-        rawUpdateLogger.debug(`telegram update log failed: ${String(err)}`);
+        updateLogger.debug(`telegram update log failed: ${String(err)}`);
       }
     }
     await next();

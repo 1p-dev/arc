@@ -184,9 +184,10 @@ export function summarizeAgentEventForWsLog(payload: unknown): Record<string, un
   }
 
   if (stream === "assistant") {
+    // The reply's size, never its words: message content stays out of the log at every level.
     const text = typeof data.text === "string" ? data.text : undefined;
     if (text?.trim()) {
-      extra.text = compactPreview(text);
+      extra.textLen = text.length;
     }
     const mediaCount = resolveSendableOutboundReplyParts({
       mediaUrls: Array.isArray(data.mediaUrls) ? data.mediaUrls : undefined,

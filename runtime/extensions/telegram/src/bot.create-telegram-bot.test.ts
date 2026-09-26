@@ -1669,6 +1669,61 @@ describe("createTelegramBot", () => {
     expect(payload.ReplyToSender).toBe("Ada");
   });
 
+  it("never logs message content with verbose logging on, from the raw update to the reply", async () => {
+    resetHarnessSpies();
+    // Imported after this file's module reset, so verbose switches on in the instance the bot uses.
+    const { captureVerboseLogs } = await import("../../../test/helpers/extensions/log-capture.js");
+    const SENTINEL = "SENTINEL-telegram-content";
+    sequentializeSpy.mockImplementationOnce(() => async (_ctx: unknown, next: () => Promise<void>) => {
+      await next();
+    });
+    loadConfig.mockReturnValue({ channels: { telegram: { dmPolicy: "open", allowFrom: ["*"] } } });
+    replySpy.mockResolvedValueOnce({ text: `${SENTINEL} reply` });
+    const capture = captureVerboseLogs();
+    try {
+      createTelegramBot({ token: "tok" });
+      const middlewares = middlewareUseSpy.mock.calls
+        .map((call) => call[0])
+        .filter(
+          (fn): fn is (ctx: Record<string, unknown>, next: () => Promise<void>) => Promise<void> =>
+            typeof fn === "function",
+        );
+      const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
+      const message = {
+        chat: { id: 7, type: "private" },
+        message_id: 55,
+        text: `${SENTINEL} body`,
+        date: 1736380800,
+        from: { id: 42, first_name: `${SENTINEL} Ada`, username: `${SENTINEL}_ada` },
+        reply_to_message: { message_id: 9001, text: `${SENTINEL} quoted`, from: { first_name: `${SENTINEL} Bo` } },
+      };
+      const ctx = {
+        update: { update_id: 777, message },
+        message,
+        me: { username: "openclaw_bot" },
+        getFile: async () => ({ download: async () => new Uint8Array() }),
+      };
+      const dispatch = async (i: number): Promise<void> => {
+        const fn = middlewares[i];
+        if (!fn) {
+          await handler(ctx);
+          return;
+        }
+        await fn(ctx, async () => dispatch(i + 1));
+      };
+      await dispatch(0);
+
+      expect(replySpy).toHaveBeenCalledTimes(1);
+      const logged = capture.text();
+      // Controls: the update and inbound lines were written, so the absence below means something.
+      expect(logged).toContain("telegram update: id=777 type=message chatId=7");
+      expect(logged).toContain("telegram inbound: chatId=7");
+      expect(logged).not.toContain(SENTINEL);
+    } finally {
+      capture.restore();
+    }
+  });
+
   it("blocks group messages for restrictive group config edge cases", async () => {
     const blockedCases = [
       {

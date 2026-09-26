@@ -474,7 +474,7 @@ export function createJobProvideInputTool(
           "A pending Flowdown compile can refresh only its own pre-acceptance operation compile workflow after verified emergent input.",
         );
       }
-      log.info({ evt: "job-input-provided", job: jobId }, answer.slice(0, 200));
+      log.info({ evt: "job-input-provided", job: jobId, chars: answer.length }, "job input provided");
 
       return ok({
         jobId,

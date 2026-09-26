@@ -43,7 +43,7 @@ export function createEchoTracker(params: { maxItems?: number; logVerbose?: (msg
       );
     }
     if (opts.logVerboseMessage) {
-      params.logVerbose?.(`Added to echo detection set (size now: ${recentlySent.size}): ${text.substring(0, 50)}...`);
+      params.logVerbose?.(`Added to echo detection set (size now: ${recentlySent.size}, ${text.length} chars)`);
     }
     trim();
   };

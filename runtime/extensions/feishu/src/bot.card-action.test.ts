@@ -110,6 +110,22 @@ describe("Feishu Card Action Handler", () => {
     );
   });
 
+  it("logs a card action without its payload", async () => {
+    const event: FeishuCardActionEvent = {
+      operator: { open_id: "u123", user_id: "uid1", union_id: "un1" },
+      token: "tok-lp",
+      action: { value: { text: "SENTINEL-feishu-card" }, tag: "button" },
+      context: { open_id: "u123", user_id: "uid1", chat_id: "chat1" },
+    };
+
+    await handleFeishuCardAction({ cfg, event, runtime });
+
+    const logged = JSON.stringify((runtime.log as ReturnType<typeof vi.fn>).mock.calls);
+    // Control: the action was logged, so the absence below means something.
+    expect(logged).toContain("handling card action from u123");
+    expect(logged).not.toContain("SENTINEL-feishu-card");
+  });
+
   it("handles card action with JSON object payload", async () => {
     const event: FeishuCardActionEvent = {
       operator: { open_id: "u123", user_id: "uid1", union_id: "un1" },
