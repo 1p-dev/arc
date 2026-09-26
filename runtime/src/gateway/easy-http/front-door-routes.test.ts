@@ -26,11 +26,7 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { EASY_CONFIG_PATH_ENV, EASY_STATE_DIR_ENV } from "../../canon/env-names.js";
-import {
-  clearCoreHttpRoutesForTest,
-  coreHttpRoutes,
-  registerCoreHttpRoute,
-} from "../../plugins/core-registrations.js";
+import { clearCoreHttpRoutesForTest, coreHttpRoutes, registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../protocol-proxy-endpoints.js";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..", "..", "..");
@@ -154,9 +150,7 @@ describe("the gateway's public paths and the front doors the repo ships", () => 
 
     it(`${door} routes nothing the gateway does not serve`, () => {
       const prefixes = prefixesOf();
-      const dead = prefixes.filter(
-        (prefix) => !served.some((path) => covers(prefix, path) || covers(path, prefix)),
-      );
+      const dead = prefixes.filter((prefix) => !served.some((path) => covers(prefix, path) || covers(path, prefix)));
       expect(dead, `${door} sends these to the gateway, which serves none of them`).toEqual([]);
     });
   }
