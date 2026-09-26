@@ -1,3 +1,4 @@
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import { normalizeProviderId } from "./model-selection.js";
 
 const KEY_SPLIT_RE = /[\s,;]+/g;
@@ -55,10 +56,22 @@ function parseKeyList(raw?: string | null): string[] {
     .filter(Boolean);
 }
 
+/**
+ * A provider key from the environment, never a platform credential's: those
+ * belong to the platform (GROQ_API_KEY to Easy Provider, GOOGLE_API_KEY to
+ * Fold's embeddings), so no operator request may rotate onto them.
+ */
+function readOperatorEnvKey(name: string | undefined): string | undefined {
+  if (!name || isPlatformCredentialEnvironmentKey(name)) {
+    return undefined;
+  }
+  return process.env[name]?.trim() || undefined;
+}
+
 function collectEnvPrefixedKeys(prefix: string): string[] {
   const keys: string[] = [];
   for (const [name, value] of Object.entries(process.env)) {
-    if (!name.startsWith(prefix)) {
+    if (!name.startsWith(prefix) || isPlatformCredentialEnvironmentKey(name)) {
       continue;
     }
     const trimmed = value?.trim();
@@ -109,18 +122,16 @@ function resolveProviderApiKeyConfig(provider: string): ProviderApiKeyConfig {
 export function collectProviderApiKeys(provider: string): string[] {
   const config = resolveProviderApiKeyConfig(provider);
 
-  const forcedSingle =
-    (config.liveSingle ? process.env[config.liveSingle]?.trim() : undefined) ||
-    (config.liveSingleLegacy ? process.env[config.liveSingleLegacy]?.trim() : undefined);
+  const forcedSingle = readOperatorEnvKey(config.liveSingle) || readOperatorEnvKey(config.liveSingleLegacy);
   if (forcedSingle) {
     return [forcedSingle];
   }
 
-  const fromList = parseKeyList(config.listVar ? process.env[config.listVar] : undefined);
-  const primary = config.primaryVar ? process.env[config.primaryVar]?.trim() : undefined;
+  const fromList = parseKeyList(readOperatorEnvKey(config.listVar));
+  const primary = readOperatorEnvKey(config.primaryVar);
   const fromPrefixed = config.prefixedVar ? collectEnvPrefixedKeys(config.prefixedVar) : [];
 
-  const fallback = config.fallbackVars.map((envVar) => process.env[envVar]?.trim()).filter(Boolean) as string[];
+  const fallback = config.fallbackVars.map((envVar) => readOperatorEnvKey(envVar)).filter(Boolean) as string[];
 
   const seen = new Set<string>();
 

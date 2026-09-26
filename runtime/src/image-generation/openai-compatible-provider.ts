@@ -1,5 +1,6 @@
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { ensureAuthProfileStore, hasVaultCutoverForProvider, resolveApiKeyForProvider } from "../agents/model-auth.js";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import type { GeneratedImageAsset, ImageGenerationProvider, ImageGenerationResult } from "./types.js";
 
 // A GENERIC OpenAI-Images-compatible image provider, synthesised on demand for a
@@ -91,8 +92,13 @@ async function resolveCustomApiKey(
   if (vaultCutover) {
     return undefined;
   }
-  // "make its own name": a derived <ID>_API_KEY for an unnamed provider.
-  const fromEnv = (process.env[deriveEnvVarName(providerId)] ?? "").trim();
+  // "make its own name": a derived <ID>_API_KEY for an unnamed provider, never
+  // a platform credential (a provider named `google` or `groq` derives one).
+  const envVarName = deriveEnvVarName(providerId);
+  if (isPlatformCredentialEnvironmentKey(envVarName)) {
+    return undefined;
+  }
+  const fromEnv = (process.env[envVarName] ?? "").trim();
   return fromEnv || undefined;
 }
 

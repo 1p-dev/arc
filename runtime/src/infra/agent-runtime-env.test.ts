@@ -151,6 +151,8 @@ describe("agent runtime environment", () => {
         GOG_KEYRING_PASSWORD: "legacy-job-password", // secret-scan-ok
         OPENAI_API_KEY: "legacy-provider-key", // secret-scan-ok
         GROQ_API_KEY: "managed-infrastructure-key", // secret-scan-ok
+        // Fold's embedding key, left in the shared tenant secret the gateway imports.
+        GOOGLE_API_KEY: "platform-embedding-key", // secret-scan-ok
         CUSTOMER_SETTING: "kept",
         EASY_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
         // The legacy twin, composed from the canon pair: neither spelling of a

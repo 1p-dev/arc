@@ -33,6 +33,7 @@ import {
 } from "../../canon/paths.js";
 import type { ProviderAccount, ProviderLinks } from "../../catalog/catalogue-format.js";
 import { composeAgentsIntoConfig } from "../../config/mutate.js";
+import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
@@ -599,10 +600,13 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
   //    store, but the var itself cannot be removed from config). migratable is
   //    false once an auth-profile for the canonical provider already exists.
   //    Only a present VALUE emits a row, so a keyless curated catalogue id never
-  //    looks like a migratable env credential.
+  //    looks like a migratable env credential. A platform credential
+  //    (GOOGLE_API_KEY, Fold's embedding key) is never the operator's account:
+  //    it gets no row, so it is not listed, previewed, offered for MIGRATE or
+  //    counted as a credential.
   for (const envVar of LLM_ENV_VARS) {
     const value = process.env[envVar]?.trim();
-    if (!value) {
+    if (!value || isPlatformCredentialEnvironmentKey(envVar)) {
       continue;
     }
     const canonical = ENV_VAR_CANONICAL_PROVIDER[envVar] ?? envVar.toLowerCase();

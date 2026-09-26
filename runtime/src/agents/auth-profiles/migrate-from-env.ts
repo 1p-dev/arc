@@ -14,13 +14,19 @@
 
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
+import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { checkOnboardStatus, ENV_VAR_CANONICAL_PROVIDER } from "./onboard-status.js";
 
 /** Canonical provider id -> the env var names that may carry its key (inverse of
- *  ENV_VAR_CANONICAL_PROVIDER). Drives the env->store migration. */
+ *  ENV_VAR_CANONICAL_PROVIDER). Drives the env->store migration. A platform
+ *  credential (GOOGLE_API_KEY) is left out: migrating it would store the
+ *  platform's key as the operator's own account. */
 const PROVIDER_ENV_VARS: Record<string, string[]> = (() => {
   const map: Record<string, string[]> = {};
   for (const [envVar, provider] of Object.entries(ENV_VAR_CANONICAL_PROVIDER)) {
+    if (isPlatformCredentialEnvironmentKey(envVar)) {
+      continue;
+    }
     (map[provider] ??= []).push(envVar);
   }
   return map;

@@ -11,6 +11,7 @@ import { resolveOwningPluginIdsForProvider } from "../plugins/providers.js";
 import { normalizeOptionalSecretInput, normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import {
   type AuthProfileStore,
   ensureAuthProfileStore,
@@ -104,7 +105,9 @@ export function resolveUsableCustomProviderApiKey(params: {
   if (!isNonSecretApiKeyMarker(customKey)) {
     return { apiKey: customKey, source: "models.json" };
   }
-  if (!isKnownEnvApiKeyMarker(customKey)) {
+  // A marker naming a platform credential (an older models.json can carry
+  // "GOOGLE_API_KEY" or "GROQ_API_KEY") never reads the platform's key.
+  if (!isKnownEnvApiKeyMarker(customKey) || isPlatformCredentialEnvironmentKey(customKey)) {
     return null;
   }
   const envValue = normalizeOptionalSecretInput((params.env ?? process.env)[customKey]);
