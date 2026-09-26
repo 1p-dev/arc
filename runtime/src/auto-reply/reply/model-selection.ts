@@ -19,9 +19,8 @@ import type { EasyConfig } from "../../config/config.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
+import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
-import { preferSubscriptionForSessionModelPin } from "../../sessions/subscription-preferred-pin.js";
-import { supersedeSessionModelPin } from "../../sessions/superseded-model-pin.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import type { ThinkLevel } from "./directives.js";
 
@@ -108,8 +107,7 @@ export function resolveStoredModelOverride(params: {
 }): StoredModelOverride | null {
   // A pin on a superseded model moves to its successor before it is read, and
   // a pin on a per-token key to a subscription the operator's order puts first.
-  supersedeSessionModelPin({ entry: params.sessionEntry, storePath: params.storePath, sessionKey: params.sessionKey });
-  preferSubscriptionForSessionModelPin({
+  reconcileSessionModelPin({
     entry: params.sessionEntry,
     cfg: params.cfg,
     storePath: params.storePath,
@@ -128,13 +126,7 @@ export function resolveStoredModelOverride(params: {
   }
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
   const parentEntry = SessionStore.get(params.storePath, parentKey);
-  supersedeSessionModelPin({ entry: parentEntry, storePath: params.storePath, sessionKey: parentKey });
-  preferSubscriptionForSessionModelPin({
-    entry: parentEntry,
-    cfg: params.cfg,
-    storePath: params.storePath,
-    sessionKey: parentKey,
-  });
+  reconcileSessionModelPin({ entry: parentEntry, cfg: params.cfg, storePath: params.storePath, sessionKey: parentKey });
   const parentOverride = resolveModelOverrideFromEntry(parentEntry);
   if (!parentOverride) {
     return null;

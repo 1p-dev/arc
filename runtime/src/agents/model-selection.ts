@@ -243,6 +243,14 @@ export function subscriptionAlternativeFor(ref: ModelRef, cfg: EasyConfig | unde
     return undefined;
   }
   try {
+    // From the auth profile store the runtime already holds, never a file read:
+    // this runs on the turn path (scripts/check-turn-path-whole-reads.mjs) and
+    // on every read of a chat's pin. A pin already on a subscription, the usual
+    // case, answers here before any provider or routing store is read.
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    if (isSubscriptionServedByStore(ref.provider, store)) {
+      return undefined;
+    }
     const { ids, disabled } = resolveProviderConnectivity(cfg);
     const connected = new Set(ids.map((id) => normalizeProviderId(id)));
     const unavailable = new Set(readUnavailableModels().map((row) => row.modelKey));
@@ -255,12 +263,6 @@ export function subscriptionAlternativeFor(ref: ModelRef, cfg: EasyConfig | unde
       );
     });
     if (reachable.length === 0) {
-      return undefined;
-    }
-    // From the auth profile store the runtime already holds, never a file read:
-    // this runs on the turn path (scripts/check-turn-path-whole-reads.mjs).
-    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
-    if (isSubscriptionServedByStore(ref.provider, store)) {
       return undefined;
     }
     const best = preferredSubscription(
