@@ -4,5 +4,5 @@
 //   node scripts/models-catalogue/lock.mjs src/catalog/models --write
 {
   "revision": 171,
-  "contentSha256": "d58f0f0168e508530b3991c6d8ca99a88fd5c01f40cf34084084e6d6253a1377",
+  "contentSha256": "3d1fefda7525ac6e27862748c1ed42859b0516ab150dd9c52bbfd213d109ae3f",
 }

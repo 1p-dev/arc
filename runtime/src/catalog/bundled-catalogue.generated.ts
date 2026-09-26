@@ -17,8 +17,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "providers": [
     {
       "id": "easy-voice",
-      "sha256": "e7c3222453eecc188994d033f569c08fa3090d24415d804ac943f1186eb8c4a0",
-      "url": "easy-voice.e7c3222453eecc18.json"
+      "sha256": "eaa809f857a284be3b5ef4d0c44b7792ed97b5c49d80274ae853036417fb98d3",
+      "url": "easy-voice.eaa809f857a284be.json"
     },
     {
       "id": "anthropic",
@@ -865,6 +865,7 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
 export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> = {
   "easy-voice": `{
   "provider": "easy-voice",
+  "included": true,
   "links": {
     "docs": "https://console.groq.com/docs/speech-to-text",
     "status": "https://groqstatus.com/",
