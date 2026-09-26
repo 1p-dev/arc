@@ -300,6 +300,45 @@ export async function ensureAgentWorkspaces(
   return { registered, skipped, cleanedUp };
 }
 
+/**
+ * Take a deleted agent's workspace rows out of the catalogue: the inverse of
+ * `ensureAgentWorkspaces`.
+ *
+ * `agents.delete` pruned the agent and left its `kind='agent'` row for good,
+ * whether or not it trashed the files, and nothing at boot removes a row whose
+ * agent is gone (`ensureAgentWorkspaces` only adds and dedups). An agent
+ * re-created under the same id with a different workspace then found the OLD
+ * row and kept it, so `getAgentWorkspaceIdSync` and the path lookup answered
+ * the old directory. The files are the caller's decision; the row names an
+ * agent that no longer exists, so it goes either way.
+ *
+ * Each row goes the way `workspaceDelete` takes one: Fold detached (best
+ * effort), its mount points, sync state and project links with it, and the
+ * deletion published. A project's default workspace is not protected here: the
+ * agent is gone either way. The one removal for both deletes, `agents.delete`
+ * and the forge's teardown (`agents/registry/delete.ts`, step 6). Answers the
+ * ids removed.
+ */
+export function forgetAgentWorkspaces(agentId: string): string[] {
+  if (agentId === ENGRAM_AGENT_ID) {
+    throw new Error("protected_system_agent: Engram's agent workspace is fixed");
+  }
+  const db = getDb();
+  const rows = db.prepare("SELECT id, foldProjectId FROM workspaces WHERE agentId = ?").all(agentId) as Array<{
+    id: string;
+    foldProjectId: string | null;
+  }>;
+  for (const row of rows) {
+    autoDetachFold(row.id, row.foldProjectId ?? undefined);
+    db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(row.id);
+    forgetSyncStateForWorkspace(row.id);
+    db.prepare("DELETE FROM workspaces WHERE id = ?").run(row.id);
+    deleteLinksForEntity("workspace", row.id);
+    emitWorkspaceDeleted(row.id);
+  }
+  return rows.map((row) => row.id);
+}
+
 // ---------------------------------------------------------------------------
 // Auto-pin: ensure the default workspace and a specific agent workspace are pinned
 // ---------------------------------------------------------------------------

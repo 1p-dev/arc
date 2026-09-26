@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import type { DeliveryTargetResolution } from "../cron/isolated-agent/delivery-target.js";
 import { setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
+import { registerSubscription } from "../flowdown/ingress/subscriptions.js";
 import { getEndpointByName } from "../infra/webhook-endpoints.js";
 import { createWebhookEndpoint, type WebhookCreateDeps } from "./webhook-create.js";
 
@@ -123,6 +124,30 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
       deps(),
     );
     expect(r).toMatchObject({ ok: false, error: "name_in_use" });
+  });
+
+  it("refuses a name the /webhooks/ ingress already serves, which the endpoint would take from it", async () => {
+    // The runtime answers the shared `/webhooks/` prefix first for a name it
+    // owns, so an agent endpoint named like a phone line's callback would take
+    // that line's deliveries. Asked of the ingress's own lookups, real store.
+    registerSubscription({
+      eventType: "webhook.fired",
+      filter: { name: "phone-line-7" },
+      consumer: { kind: "callback", id: "phone-line:7" },
+    });
+    const taken = await createWebhookEndpoint(
+      { name: "phone-line-7", kind: "notify", target: { channel: "telegram", to: "1" } },
+      deps(),
+    );
+    expect(taken).toMatchObject({ ok: false, error: "name_in_use" });
+    expect(getEndpointByName("phone-line-7")).toBeNull();
+
+    // THE CONTROL: the same request under a free name is created.
+    const free = await createWebhookEndpoint(
+      { name: "phone-line-8", kind: "notify", target: { channel: "telegram", to: "1" } },
+      deps(),
+    );
+    expect(free.ok).toBe(true);
   });
 
   it("mints a path-as-secret name when none is supplied", async () => {

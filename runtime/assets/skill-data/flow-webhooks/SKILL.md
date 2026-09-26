@@ -202,10 +202,10 @@ The HTTP route at `/webhooks/{name}` looks up matching rows in three tables, in 
 A given `name` should appear in only one table at a time, but if it doesn't, all matching consumers fire independently. The runtime returns 200 if at least one fired ok; 500 if all fired and all failed; 404 if no row matched in any table.
 
 Files involved:
-- [plugin/src/webhooks/webhook.ts](../../../plugin/src/webhooks/webhook.ts) — one-shot registry
-- [plugin/src/webhooks/subscriptions.ts](../../../plugin/src/webhooks/subscriptions.ts) — generic consumer CRUD
-- [plugin/src/webhooks/subscriptionConsumers.ts](../../../plugin/src/webhooks/subscriptionConsumers.ts) — Consumer types + callback registry + fireConsumer dispatcher
-- [plugin/src/webhooks/webhookIngress.ts](../../../plugin/src/webhooks/webhookIngress.ts) — single HTTP route, three lookup branches
+- [runtime/src/flowdown/ingress/webhook-registry.ts](../../../src/flowdown/ingress/webhook-registry.ts) — one-shot registry
+- [runtime/src/flowdown/ingress/subscriptions.ts](../../../src/flowdown/ingress/subscriptions.ts) — generic consumer CRUD
+- [runtime/src/flowdown/ingress/subscription-consumers.ts](../../../src/flowdown/ingress/subscription-consumers.ts) — Consumer types + callback registry + fireConsumer dispatcher
+- [runtime/src/gateway/easy-registrations/webhooks/webhookIngress.ts](../../../src/gateway/easy-registrations/webhooks/webhookIngress.ts) — single HTTP route, three lookup branches
 
 ## Persistent webhook triggers (each POST = a new flow run)
 

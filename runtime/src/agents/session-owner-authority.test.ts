@@ -276,3 +276,38 @@ describe("the owner switch for a harness", () => {
     expect(shouldStampSessionOwnerAuthority({ isOwner: true, source: "delegated" })).toBe(false);
   });
 });
+
+describe("the owner's own message in a chat another instance opened (owner-turn)", () => {
+  it("is the owner for its one turn, on the fact and on nothing else", () => {
+    expect(resolveSessionOwnerAuthority({ ownerTurnAuthorized: true, senderIsExternalUser: true })).toEqual({
+      isOwner: true,
+      source: "owner-turn",
+    });
+    // THE CONTROL: the same message without the gateway's stamp is what it was.
+    expect(resolveSessionOwnerAuthority({ senderIsExternalUser: true })).toEqual({ isOwner: false, source: "none" });
+  });
+
+  it("never mints the session's stamp, even on a connection that could", () => {
+    const authority = resolveSessionOwnerAuthority({
+      ownerTurnAuthorized: true,
+      connection: { scopes: [ADMIN_SCOPE] },
+    });
+    expect(authority.source).toBe("owner-turn");
+    expect(shouldStampSessionOwnerAuthority(authority)).toBe(false);
+  });
+
+  it("never makes a remote peer the owner, whatever it is handed", () => {
+    expect(resolveSessionOwnerAuthority({ ownerTurnAuthorized: true, senderProvenanceKind: "remote_peer" })).toEqual({
+      isOwner: false,
+      source: "none",
+    });
+  });
+
+  it("is not inherited: the next turn in that chat carries no stamp to inherit", () => {
+    // A platform re-entry into the chat is owner only through the session's
+    // stamp, and the owner's turn never minted one.
+    expect(
+      resolveSessionOwnerAuthority({ sessionOwnerAuthority: undefined, connection: { scopes: [WRITE_SCOPE] } }),
+    ).toEqual({ isOwner: false, source: "none" });
+  });
+});

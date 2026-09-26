@@ -549,6 +549,37 @@ async function tryFireConsumerSubscriptions(
   return true;
 }
 
+/**
+ * Does this ingress serve `name` today: a live one-shot registration, an
+ * active flow trigger the generic route may dispatch, or an enabled consumer
+ * subscription? The same three lookups, in the same terms, as the handler.
+ *
+ * The runtime's /hooks registry answers this route's prefix FIRST for any name
+ * it owns (`gateway/server-http.ts`), so an agent endpoint created under one of
+ * these names would silently take their deliveries: a flow's trigger, the phone
+ * lines' callbacks, an open wait. `webhook.create` asks this before it mints a
+ * named endpoint (`gateway/webhook-create.ts`).
+ */
+export async function webhookIngressServesName(
+  name: string,
+  dependencies: { getSubscriptions?: typeof getAllFlowTriggerSubscriptions } = {},
+): Promise<boolean> {
+  if (lookupActiveWebhook(name)) {
+    return true;
+  }
+  const triggers = await (dependencies.getSubscriptions ?? getAllFlowTriggerSubscriptions)();
+  if (
+    triggers.some(
+      (subscription) => subscription.state === "active" && genericWebhookSubscriptionCanDispatch(subscription, name),
+    )
+  ) {
+    return true;
+  }
+  return listSubscriptions({ eventType: "webhook.fired", enabledOnly: true }).some(
+    (row) => consumerSubscriptionName(row) === name,
+  );
+}
+
 function consumerSubscriptionName(row: SubscriptionRow): string | null {
   const f = row.filter as { name?: unknown };
   return typeof f.name === "string" ? f.name : null;

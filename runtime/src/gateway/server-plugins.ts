@@ -204,6 +204,7 @@ function createSyntheticOperatorClient(params?: {
   allowRemoteAuthorAttribution?: boolean;
   engramAdmission?: object;
   trustedRunAuthority?: "owner";
+  ownerTurnAuthority?: true;
   scopes?: string[];
 }): GatewayRequestOptions["client"] {
   return {
@@ -225,6 +226,7 @@ function createSyntheticOperatorClient(params?: {
       allowEphemeralSessionDelete: params?.allowEphemeralSessionDelete === true,
       allowRemoteAuthorAttribution: params?.allowRemoteAuthorAttribution === true,
       ...(params?.trustedRunAuthority ? { trustedRunAuthority: params.trustedRunAuthority } : {}),
+      ...(params?.ownerTurnAuthority ? { ownerTurnAuthority: params.ownerTurnAuthority } : {}),
       ...(params?.engramAdmission ? { engramAdmission: params.engramAdmission } : {}),
     },
   };
@@ -240,10 +242,16 @@ function canClientUseModelOverride(client: GatewayRequestOptions["client"]): boo
 }
 
 function withoutAmbientTrustedRunAuthority(client: GatewayRequestOptions["client"]): GatewayRequestOptions["client"] {
-  if (!client?.internal?.trustedRunAuthority) {
+  if (!client?.internal?.trustedRunAuthority && !client?.internal?.ownerTurnAuthority) {
     return client;
   }
-  const { trustedRunAuthority: _trustedRunAuthority, ...internal } = client.internal;
+  // The owner's one turn is as un-inheritable as a trusted run: a nested
+  // dispatch from inside it runs as the runtime, never as that turn.
+  const {
+    trustedRunAuthority: _trustedRunAuthority,
+    ownerTurnAuthority: _ownerTurnAuthority,
+    ...internal
+  } = client.internal;
   return {
     ...client,
     internal,
@@ -277,6 +285,7 @@ async function dispatchGatewayMethod<T>(
     allowRemoteAuthorAttribution?: boolean;
     engramAdmission?: object;
     trustedRunAuthority?: "owner";
+    ownerTurnAuthority?: true;
     syntheticScopes?: string[];
     forceSyntheticClient?: boolean;
   },
@@ -299,6 +308,7 @@ async function dispatchGatewayMethod<T>(
         allowRemoteAuthorAttribution: options?.allowRemoteAuthorAttribution === true,
         engramAdmission: options?.engramAdmission,
         trustedRunAuthority: options?.trustedRunAuthority,
+        ownerTurnAuthority: options?.ownerTurnAuthority,
         scopes: options?.syntheticScopes,
       }),
   );
@@ -307,7 +317,8 @@ async function dispatchGatewayMethod<T>(
     options?.allowEphemeralSessionDelete === true ||
     options?.allowRemoteAuthorAttribution === true ||
     options?.engramAdmission !== undefined ||
-    options?.trustedRunAuthority !== undefined;
+    options?.trustedRunAuthority !== undefined ||
+    options?.ownerTurnAuthority !== undefined;
   const requestClient =
     addInternalPermission && baseClient
       ? {
@@ -319,6 +330,7 @@ async function dispatchGatewayMethod<T>(
             ...(options?.allowRemoteAuthorAttribution ? { allowRemoteAuthorAttribution: true } : {}),
             ...(options?.engramAdmission ? { engramAdmission: options.engramAdmission } : {}),
             ...(options?.trustedRunAuthority ? { trustedRunAuthority: options.trustedRunAuthority } : {}),
+            ...(options?.ownerTurnAuthority ? { ownerTurnAuthority: options.ownerTurnAuthority } : {}),
           },
         }
       : baseClient;
@@ -452,6 +464,7 @@ function createGatewaySubagentRuntime(options?: {
   sessionInputRow?: {
     runAuthority?: "owner";
     modelOverrideAuthorized?: true;
+    ownerTurnAuthorized?: true;
   };
 }): PluginRuntime["subagent"] {
   const getSessionMessages: PluginRuntime["subagent"]["getSessionMessages"] = async (params) => {
@@ -682,6 +695,7 @@ function createGatewaySubagentRuntime(options?: {
             params.clientMessageId !== undefined,
           engramAdmission: params.engramAdmission,
           trustedRunAuthority: options?.sessionInputRow?.runAuthority,
+          ownerTurnAuthority: options?.sessionInputRow?.ownerTurnAuthorized,
           // Only a validated durable row may carry a remote author, because
           // only a row the ingress wrote has an authenticated peer behind the
           // name. Ambient request scope grants nothing here.
@@ -749,10 +763,12 @@ export async function runGatewaySubagentFromSessionInput(
   params: SubagentRunParams,
   runAuthority?: "owner",
   modelOverrideAuthorized?: true,
+  ownerTurnAuthorized?: true,
 ): Promise<SubagentRunResult> {
   const sessionInputRow = {
     ...(runAuthority ? { runAuthority } : {}),
     ...(modelOverrideAuthorized ? { modelOverrideAuthorized: true as const } : {}),
+    ...(ownerTurnAuthorized ? { ownerTurnAuthorized: true as const } : {}),
   };
   return await createGatewaySubagentRuntime({ sessionInputRow }).run(params);
 }

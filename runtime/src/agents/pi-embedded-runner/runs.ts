@@ -51,6 +51,14 @@ type EmbeddedPiQueueHandle = {
   origin?: EmbeddedRunOrigin;
   /** Canonical source identity captured when the run starts. */
   sourceId?: string;
+  /**
+   * The run holds the owner's authority for its one turn in a chat another
+   * instance opened (`owner-turn`, `agents/session-owner-authority.ts`), so no
+   * other message joins it mid-turn: a guest's words must never reach a model
+   * holding the owner's tools. Refused as an authority refusal, so a steer is
+   * not armed for it and becomes a turn of its own behind it.
+   */
+  closedToSteering?: true;
 };
 
 export type ActiveEmbeddedRunSnapshot = {
@@ -144,6 +152,12 @@ export function queueEmbeddedPiMessage(sessionId: string, text: string): boolean
     );
     return false;
   }
+  if (handle.closedToSteering) {
+    diag.debug(
+      `queue message failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId)} reason=owner_turn`,
+    );
+    return false;
+  }
   logMessageQueued({ sessionId, sessionKey: activeRunSessionKey(sessionId), source: "pi-embedded-runner" });
   void handle.queueMessage(text);
   return true;
@@ -207,6 +221,13 @@ export function steerEmbeddedPiMessages(
       `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=compacting`,
     );
     opts?.onRejected?.("compacting");
+    return null;
+  }
+  if (handle.closedToSteering) {
+    diag.debug(
+      `steer batch failed: sessionId=${sessionId} sessionKey=${refusalSessionKey(sessionId, opts?.sessionKey)} reason=origin_mismatch (owner turn)`,
+    );
+    opts?.onRejected?.("origin_mismatch");
     return null;
   }
   const activeSessionKey = ACTIVE_EMBEDDED_RUN_INFO.get(sessionId)?.sessionKey;

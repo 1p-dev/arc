@@ -1084,6 +1084,15 @@ export const agentHandlers: GatewayRequestHandlers = {
         // these are the facts it needs.
         ...declaredSender,
         mcpOwnerDelegationLive,
+        // The owner's own message in a chat another instance opened, for this
+        // one turn: the queue's dispatch of a row the owner's door stamped,
+        // never a declaration (`deliverA2aHostedOwnerSessionInput`).
+        ownerTurnAuthorized:
+          resolveAllowRemoteAuthorFromClient(client) &&
+          client?.internal?.ownerTurnAuthority === true &&
+          declaredInputProvenance?.localAuthor?.kind === "owner" &&
+          requestedSessionKeyRaw !== undefined &&
+          isA2aHostedChat(requestedSessionKeyRaw),
       });
       senderIsOwner = ownerAuthority.isOwner;
       const deliveryFields = normalizeSessionDeliveryFields(entry);

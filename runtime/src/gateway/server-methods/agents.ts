@@ -36,7 +36,7 @@ import { ENGRAM_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveUserPath } from "../../utils.js";
-import { ensureAgentWorkspaces } from "../../workspaces/manager.js";
+import { ensureAgentWorkspaces, forgetAgentWorkspaces } from "../../workspaces/manager.js";
 import {
   ErrorCodes,
   errorShape,
@@ -881,6 +881,17 @@ export const agentsHandlers: GatewayRequestHandlers = {
       !(await writeAgentConfigOrRespond(result.config, { ...writeOptions, agentFileDeleteIds: [agentId] }, respond))
     ) {
       return;
+    }
+
+    // The agent's `workspaces` row goes with it, files kept or not: a row left
+    // behind is what a re-created agent of the same id found and kept, answering
+    // the old directory (`forgetAgentWorkspaces`). After the prune, which is
+    // what defines the delete; a failure is said and not thrown, because the
+    // agent is already gone and a retry could only answer "not found".
+    try {
+      forgetAgentWorkspaces(agentId);
+    } catch (error) {
+      log.warn(`agents.delete: workspace row removal failed for ${agentId}: ${textFromUnknown(error)}`);
     }
 
     let trashed: Awaited<ReturnType<typeof trashAgentData>> | undefined;

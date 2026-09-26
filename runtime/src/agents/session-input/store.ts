@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { hasTrustedModelOverrideAuthorization, hasTrustedOwnerRunAuthority } from "./types.js";
+import {
+  hasTrustedModelOverrideAuthorization,
+  hasTrustedOwnerRunAuthority,
+  hasTrustedOwnerTurnAuthorization,
+} from "./types.js";
 import type {
   CancelSessionInputParams,
   CancelSessionInputResult,
@@ -287,6 +291,8 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         runAuthority?: SessionInputRunAuthority;
         /** Trusted runtime stamp for an authorised session model override. */
         modelOverrideAuthorized?: true;
+        /** Trusted runtime stamp: the owner's own message, for the turn it starts. */
+        ownerTurnAuthorized?: true;
         /** Not claimable before this time. Defaults to now. */
         availableAt?: number;
       } = {},
@@ -317,6 +323,17 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
       ) {
         throw new Error("session input model override authorization requires a deferred user model override");
       }
+      if (
+        options.ownerTurnAuthorized &&
+        !hasTrustedOwnerTurnAuthorization({
+          input: params.input,
+          runDispatchId,
+          steerMode: params.steerMode,
+          ownerTurnAuthorized: true,
+        })
+      ) {
+        throw new Error("session input owner-turn authorization requires the hosted-chat owner's own message");
+      }
       const payload: StoredSessionInputPayload = {
         version: 1,
         input: params.input,
@@ -327,6 +344,7 @@ export function createSessionInputQueueStore(db: DatabaseSync) {
         ...(params.consumeOnClaim ? { consumeOnClaim: true } : {}),
         ...(options.runAuthority ? { runAuthority: options.runAuthority } : {}),
         ...(options.modelOverrideAuthorized ? { modelOverrideAuthorized: true } : {}),
+        ...(options.ownerTurnAuthorized ? { ownerTurnAuthorized: true } : {}),
       };
       const payloadJson = JSON.stringify(payload);
 

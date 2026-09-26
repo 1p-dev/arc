@@ -1,5 +1,5 @@
 import type { SessionOverrides } from "../../gateway/protocol/schema/agent.js";
-import type { InputProvenance } from "../../sessions/input-provenance.js";
+import { isHostedOwnerInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry, SystemEntryType, SystemSeverity } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
@@ -219,6 +219,13 @@ export type StoredSessionInputPayload = {
   runAuthority?: SessionInputRunAuthority;
   /** Gateway-stamped proof that this row's session model override was authorised. */
   modelOverrideAuthorized?: true;
+  /**
+   * Gateway-stamped proof that the owner wrote this message, privately in a
+   * chat another instance opened, on an owner-bearing connection: the turn it
+   * starts is the owner's, for that turn only (`agents/session-owner-authority.ts`,
+   * `owner-turn`). Never caller supplied, never stamped on the session.
+   */
+  ownerTurnAuthorized?: true;
 };
 
 export function requestsSessionModelOverride(input: unknown): boolean {
@@ -270,6 +277,30 @@ export function hasTrustedOwnerRunAuthority(payload: {
     payload.runDispatchId.trim().length > 0 &&
     payload.steerMode === "defer" &&
     Boolean(input && typeof input === "object" && (input as { kind?: unknown }).kind === "system")
+  );
+}
+
+/**
+ * Exact durable shape that may restore the owner's per-turn authority: a
+ * person's message carrying the hosted-chat owner's block, with the store's own
+ * run identity. Its steer mode is the door's (`interrupt`, the operator's ruling
+ * that the owner's message joins a running turn) or `defer`; the authority
+ * applies only to a turn the row STARTS, never to one it joins.
+ */
+export function hasTrustedOwnerTurnAuthorization(payload: {
+  input?: unknown;
+  runDispatchId?: unknown;
+  steerMode?: unknown;
+  ownerTurnAuthorized?: unknown;
+}): boolean {
+  const input = payload.input as { kind?: unknown; inputProvenance?: unknown } | null | undefined;
+  return (
+    payload.ownerTurnAuthorized === true &&
+    typeof payload.runDispatchId === "string" &&
+    payload.runDispatchId.trim().length > 0 &&
+    (payload.steerMode === "interrupt" || payload.steerMode === "defer") &&
+    Boolean(input && typeof input === "object" && input.kind === "user") &&
+    isHostedOwnerInputProvenance(input?.inputProvenance)
   );
 }
 

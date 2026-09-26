@@ -32,6 +32,10 @@ type GatewaySessionInputDeliveryTarget = {
   deliverWithModelOverrideAuthorization(
     params: DeliverSessionInputParams,
   ): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
+  deliverWithOwnerTurnAuthorization(
+    params: DeliverSessionInputParams,
+    modelOverrideAuthorized?: true,
+  ): DeliverSessionInputResult | Promise<DeliverSessionInputResult>;
 };
 
 function isCurrentRequestAdminOperator(): boolean {
@@ -202,6 +206,8 @@ const A2A_HOSTED_OWNER_DELIVERY_REQUIRED =
  * `external_user`, so it can neither claim nor inherit anything a peer's turn
  * has and mints no sticky owner authority on a session a peer also writes in
  * (`agents/session-owner-authority.ts`), and the block that names the owner.
+ * What authority the owner's turn has is the queued row's per-turn stamp
+ * (below), never this provenance.
  */
 export const A2A_HOSTED_OWNER_PROVENANCE = {
   kind: "external_user",
@@ -213,6 +219,10 @@ const A2A_HOSTED_OWNER_CAPTURE_CHAT =
   "the hosted-chat owner door is shut in a chat whose agent's reply crosses to the other side.";
 
 let hostedOwnerDeliver: ((params: DeliverSessionInputParams) => Promise<DeliverSessionInputResult>) | null = null;
+
+let hostedOwnerTurnDeliver:
+  | ((params: DeliverSessionInputParams, modelOverrideAuthorized?: true) => Promise<DeliverSessionInputResult>)
+  | null = null;
 
 /**
  * The owner's own door onto the durable queue, in a chat another instance
@@ -229,6 +239,14 @@ let hostedOwnerDeliver: ((params: DeliverSessionInputParams) => Promise<DeliverS
  *
  * Everything else about the delivery is the ordinary door's: the same model
  * override rule, the same run authority rule, the same queue.
+ *
+ * AND THE OWNER'S AUTHORITY, FOR ONE TURN. When the person writes on an
+ * owner-bearing connection, the queued message carries the gateway's stamp
+ * (`ownerTurnAuthorized`), and the turn it starts is the owner's
+ * (`agents/session-owner-authority.ts`, `owner-turn`), so the owner can tell
+ * the agent to change something from inside the shared chat. The session is
+ * never stamped. A write-scoped caller's message is queued as before, without
+ * the stamp.
  */
 export async function deliverA2aHostedOwnerSessionInput(
   params: DeliverSessionInputParams,
@@ -249,6 +267,13 @@ export async function deliverA2aHostedOwnerSessionInput(
   // on the other side, so this door does not open there whoever calls it.
   if (a2aHostedCrossing(params.sessionKey) === "capture") {
     throw new Error(A2A_HOSTED_OWNER_CAPTURE_CHAT);
+  }
+  // An operator connection with `operator.admin`, never `operator.write`: the
+  // same test the connection-setup turn's owner authority takes above.
+  if (hostedOwnerTurnDeliver && isCurrentRequestAdminOperator()) {
+    // The owner-bearing connection may override the model as well, by the
+    // ordinary door's own rule.
+    return await hostedOwnerTurnDeliver(params, requestsSessionModelOverride(params.input) ? true : undefined);
   }
   return await hostedOwnerDeliver(params);
 }
@@ -302,6 +327,8 @@ export function createGatewayBoundSessionInputRuntime(
     return await target.deliver(params);
   };
   hostedOwnerDeliver = deliverBound;
+  hostedOwnerTurnDeliver = async (params, modelOverrideAuthorized) =>
+    await target.deliverWithOwnerTurnAuthorization(params, modelOverrideAuthorized);
   return {
     async ensureTarget(params) {
       if (!isCurrentRequestAdminOperator()) {

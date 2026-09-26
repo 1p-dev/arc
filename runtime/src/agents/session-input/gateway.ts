@@ -63,6 +63,7 @@ type RunSessionInputTurnFromStoredAuthority = (
   params: Parameters<RunSessionInputTurn>[0],
   runAuthority?: SessionInputRunAuthority,
   modelOverrideAuthorized?: true,
+  ownerTurnAuthorized?: true,
 ) => ReturnType<RunSessionInputTurn>;
 
 type Logger = {
@@ -544,6 +545,7 @@ export function createGatewaySessionInputDeliveryService(params: {
           runParams,
           item.payload.runAuthority,
           item.payload.modelOverrideAuthorized,
+          item.payload.ownerTurnAuthorized,
         );
         const started = await abortable(startedPromise, signal);
         if (prepared) {
@@ -670,12 +672,16 @@ export function createGatewaySessionInputDeliveryService(params: {
     deliverWithModelOverrideAuthorization(delivery: DeliverSessionInputParams) {
       return deliver(delivery, undefined, true);
     },
+    deliverWithOwnerTurnAuthorization(delivery: DeliverSessionInputParams, modelOverrideAuthorized?: true) {
+      return deliver(delivery, undefined, modelOverrideAuthorized, true);
+    },
   };
 
   function deliver(
     delivery: DeliverSessionInputParams,
     runAuthority?: SessionInputRunAuthority,
     modelOverrideAuthorized?: true,
+    ownerTurnAuthorized?: true,
   ) {
     const loaded = loadSessionEntry(delivery.sessionKey);
     if (!loaded.entry?.sessionId) {
@@ -749,11 +755,16 @@ export function createGatewaySessionInputDeliveryService(params: {
     try {
       // Aliases of one chat must share one FIFO rather than advancing as
       // apparently separate queues.
-      const result = modelOverrideAuthorized
-        ? service.deliverWithModelOverrideAuthorization(canonicalDelivery)
-        : runAuthority
-          ? service.deliverWithRunAuthority(canonicalDelivery, runAuthority)
-          : service.deliver(canonicalDelivery);
+      const result = ownerTurnAuthorized
+        ? service.deliverWithOwnerTurnAuthorization(
+            canonicalDelivery,
+            modelOverrideAuthorized ? { modelOverrideAuthorized } : {},
+          )
+        : modelOverrideAuthorized
+          ? service.deliverWithModelOverrideAuthorization(canonicalDelivery)
+          : runAuthority
+            ? service.deliverWithRunAuthority(canonicalDelivery, runAuthority)
+            : service.deliver(canonicalDelivery);
       if (admission && (result.status === "queued" || result.status === "duplicate")) {
         // A duplicate REPLACES the stored capability rather than discarding it.
         // An Engram health admission is bound to the exact reply deadline it

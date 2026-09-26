@@ -1,3 +1,4 @@
+import { A2A_OPEN_DEFAULT_LANE_WIDTH } from "../a2a/open/types.js";
 import type { EasyConfig } from "./types.js";
 
 export const DEFAULT_AGENT_MAX_CONCURRENT = 6;
@@ -57,13 +58,16 @@ export const TURN_BUDGET_MIN = 4;
 
 /**
  * Derivation only ever narrows: at or above the static lane-width sum the
- * budget is moot, so boxes with >= ~4 cores keep today's behaviour exactly.
+ * budget is moot. The sum counts every lane `applyGatewayLaneConcurrency`
+ * registers, the public links' visitor lane included, so a four-core box (32)
+ * gets a budget two below the 34 turns its lanes could otherwise run.
  */
 export const TURN_BUDGET_STATIC_SUM =
   DEFAULT_AGENT_MAX_CONCURRENT +
   DEFAULT_SUBAGENT_MAX_CONCURRENT +
   DEFAULT_ENGRAM_MAX_CONCURRENT +
-  DEFAULT_CRON_MAX_CONCURRENT;
+  DEFAULT_CRON_MAX_CONCURRENT +
+  A2A_OPEN_DEFAULT_LANE_WIDTH;
 
 /** Turn slots reserved for interactive (main-lane) turns within the budget. */
 export const TURN_BUDGET_RESERVED_INTERACTIVE = 2;

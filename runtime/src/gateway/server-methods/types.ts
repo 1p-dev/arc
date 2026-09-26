@@ -46,6 +46,13 @@ export type GatewayClient = {
     allowRemoteAuthorAttribution?: boolean;
     /** Internal-only authority delegated to one typed system-entry turn. */
     trustedRunAuthority?: "owner";
+    /**
+     * In-process only. The durable queue is dispatching the owner's own message
+     * in a chat another instance opened, and its row carries the gateway's
+     * proof that the person wrote it on an owner-bearing connection: the
+     * owner's authority for that one turn, never the session's.
+     */
+    ownerTurnAuthority?: true;
     localRuntimeCapability?: LocalRuntimeGatewayCapabilityMetadata;
     /** In-process only. A coding harness calling through `/mcp` with its API key (`gateway/api-key-caller.ts`). */
     apiKeyCaller?: ApiKeyCaller;
