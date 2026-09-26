@@ -118,6 +118,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // the agent carries on with the access or without it, which is why it is
   // listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
   "permission-request",
+  // An operator request (operator_ask, operator_notify, a flow's ask) and the
+  // chats it touches, `channels/operator/request-entries.ts`. The `sent` and
+  // `routed` entries are passive appends to the channel's own conversation,
+  // naming the chat a message came from and saying the operator's reply went
+  // back there. The `answered` entry is delivered to the chat that asked, so
+  // the agent carries on the work the answer was for, which is why it is
+  // listed in ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES.
+  "operator-request",
   "exec-event", // a background command changed state and its originating chat should resume
   "notification-event", // a device notification changed and its originating chat should resume
   // An Easy Rider computer changed access mode. Passive: it is written into the

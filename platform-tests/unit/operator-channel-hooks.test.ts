@@ -77,6 +77,10 @@ import {
   setOperatorOutboundSender,
 } from "../../runtime/src/channels/operator/registry.js";
 import type { OperatorChannelReturnAdapter } from "../../runtime/src/channels/operator/adapters/contract.js";
+import {
+  installOperatorChatBridge,
+  type OperatorChatBridge,
+} from "../../runtime/src/channels/operator/request-entries.js";
 import { setupOperatorChannel } from "../../runtime/src/channels/operator/setup.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };
@@ -560,5 +564,188 @@ describe("message_received: the flow-bridge safety net (C2)", () => {
 
     expect(adapter.onInbound).not.toHaveBeenCalled();
     expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending" });
+  });
+});
+
+/**
+ * mai, 2026-09-26: the operator answered on Telegram a question an agent had
+ * sent from another chat. The reply ran in Telegram's own conversation, which
+ * had no idea what it answered, and the asking chat never heard back.
+ *
+ * Driven through the real hook, the real reply matching (the Telegram adapter
+ * and the ad-hoc one every other channel gets) and the real registry, with the
+ * outbound send and the session writers recorded. The same cases run on
+ * Telegram and on a channel with no adapter of its own, because the routing
+ * must not depend on which channel carried the reply.
+ */
+describe("inbound_claim: a reply to another chat's question goes back to that chat", () => {
+  const ASKING_CHAT = "agent:main:aa:chat-1";
+  type Delivered = Parameters<OperatorChatBridge["deliverTurn"]>[0];
+  type Appended = Parameters<OperatorChatBridge["appendPassive"]>[0];
+  let delivered: Delivered[];
+  let appended: Appended[];
+  let uninstall: () => void;
+  /** Each send gets its own provider message id, as a real channel's do. */
+  let sends: number;
+  let lastMessageId: string;
+
+  function conversationOf(channel: string): string {
+    return `agent:main:${channel}:direct:c-1`;
+  }
+
+  beforeEach(() => {
+    delivered = [];
+    appended = [];
+    sends = 0;
+    lastMessageId = "";
+    uninstall = installOperatorChatBridge({
+      appendPassive: async (params) => {
+        appended.push(params);
+      },
+      deliverTurn: async (params) => {
+        delivered.push(params);
+      },
+      chatTitle: (sessionKey) => (sessionKey === ASKING_CHAT ? "Release checklist" : undefined),
+    });
+    mocks.readOperatorChannelConfig.mockReturnValue({
+      channels: { telegram: [{ chat_id: "c-1" }], fakechan: [{ to: "c-1" }] },
+    });
+    // The session-aware outbound copies each send into the channel's own
+    // conversation and says which one.
+    mocks.sendRuntimeChannelMessage.mockImplementation(
+      async (_api: unknown, params: { channel: string; to: string }) => {
+        sends += 1;
+        lastMessageId = `m-${params.channel}-${sends}`;
+        return {
+          ok: true,
+          channel: params.channel,
+          to: params.to,
+          accountId: null,
+          conversationId: params.to,
+          messageId: lastMessageId,
+          sessionKey: conversationOf(params.channel),
+        };
+      },
+    );
+  });
+
+  afterEach(() => {
+    uninstall();
+  });
+
+  async function reply(
+    channel: string,
+    params: { content: string; replyTo?: string; sessionKey: string },
+  ): Promise<{ handled: boolean }> {
+    return (await hooks.inbound_claim.handler(
+      {
+        channel,
+        content: params.content,
+        conversationId: "c-1",
+        senderId: "op-1",
+        messageId: freshMessageId(),
+        ...(params.replyTo ? { metadata: { replyToMessageId: params.replyTo } } : {}),
+      },
+      { channelId: channel, conversationId: "c-1", sessionKey: params.sessionKey },
+    )) as { handled: boolean };
+  }
+
+  for (const channel of ["telegram", "fakechan"]) {
+    it(`${channel}: a native reply is answered in the asking chat, and the channel conversation is told`, async () => {
+      const { requestId } = await askOperator({
+        question: "ship the release?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: [channel],
+      });
+      // The copy in the channel conversation names the chat and the request.
+      expect(appended.map((entry) => [entry.sessionKey, entry.data.event])).toEqual([
+        [conversationOf(channel), "sent"],
+      ]);
+
+      const result = await reply(channel, {
+        content: "yes, ship it",
+        replyTo: lastMessageId,
+        sessionKey: conversationOf(channel),
+      });
+
+      // Still an ordinary turn in the channel conversation: observed, never swallowed.
+      expect(result).toEqual({ handled: false });
+      expect(getOperatorRequest(requestId)).toMatchObject({
+        status: "answered",
+        answer: "yes, ship it",
+        answeredVia: channel,
+        answeredFrom: { conversationId: "c-1", senderId: "op-1", sessionKey: conversationOf(channel) },
+      });
+      expect(delivered).toHaveLength(1);
+      expect(delivered[0]).toMatchObject({ sessionKey: ASKING_CHAT, input: { type: "operator-request" } });
+      expect(delivered[0].input.text).toContain(`on ${channel}.`);
+      expect(delivered[0].input.text).toContain("Answer: yes, ship it");
+
+      const routed = appended.filter((entry) => entry.data.event === "routed");
+      expect(routed).toHaveLength(1);
+      expect(routed[0]).toMatchObject({
+        sessionKey: conversationOf(channel),
+        type: "operator-request",
+        rollupKey: `operator-request:${requestId}`,
+        idempotencyKey: `operator-request:${requestId}:routed:${conversationOf(channel)}`,
+        data: { event: "routed", requestId, uiMessage: "Reply passed to “Release checklist”" },
+      });
+      expect(routed[0].text).toContain(`was passed to agent main's chat "Release checklist"`);
+      expect(routed[0].text).toContain("Do not redo that work in this conversation.");
+    });
+
+    it(`${channel}: a plain reply with one question pending is routed the same way`, async () => {
+      const { requestId } = await askOperator({
+        question: "ship the release?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: [channel],
+      });
+
+      await reply(channel, { content: "yes", sessionKey: conversationOf(channel) });
+
+      expect(getOperatorRequest(requestId)?.status).toBe("answered");
+      expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
+      expect(appended.filter((entry) => entry.data.event === "routed")).toHaveLength(1);
+    });
+  }
+
+  it("a reply made in the chat that asked is neither handed back nor marked", async () => {
+    const own = conversationOf("telegram");
+    const { requestId } = await askOperator({
+      question: "ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: own },
+      channels: ["telegram"],
+    });
+
+    await reply("telegram", { content: "yes", replyTo: lastMessageId, sessionKey: own });
+
+    expect(getOperatorRequest(requestId)?.status).toBe("answered");
+    expect(delivered).toEqual([]);
+    expect(appended.filter((entry) => entry.data.event === "routed")).toEqual([]);
+  });
+
+  it("a native reply picks its question out of several; a plain one does not guess", async () => {
+    const first = await askOperator({
+      question: "one?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      channels: ["telegram"],
+    });
+    const firstMessageId = lastMessageId;
+    const second = await askOperator({
+      question: "two?",
+      source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-2" },
+      channels: ["telegram"],
+    });
+
+    // Two pending and a plain reply: ambiguous, so it stays ordinary chat.
+    await reply("telegram", { content: "yes", sessionKey: conversationOf("telegram") });
+    expect(delivered).toEqual([]);
+    expect(appended.filter((entry) => entry.data.event === "routed")).toEqual([]);
+
+    // A native reply to the first goes to the first chat only.
+    await reply("telegram", { content: "yes to one", replyTo: firstMessageId, sessionKey: conversationOf("telegram") });
+    expect(getOperatorRequest(first.requestId)?.status).toBe("answered");
+    expect(getOperatorRequest(second.requestId)?.status).toBe("pending");
+    expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
   });
 });

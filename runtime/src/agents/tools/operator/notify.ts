@@ -32,7 +32,7 @@ const OperatorNotifyInput = {
   },
 } as const;
 
-export function createOperatorNotifyTool(agentId?: string) {
+export function createOperatorNotifyTool(agentId?: string, sessionKey?: string) {
   return {
     name: "operator_notify",
     label: "Notify Operator",
@@ -45,7 +45,7 @@ export function createOperatorNotifyTool(agentId?: string) {
       // One-way: no reply footer, closed at once, the row kept for audit.
       const { notifiedChannels, failedChannels } = await notifyOperator({
         message: input.message,
-        source: { kind: "agent", agentId: agentId ?? "unknown" },
+        source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },
         urgency: input.urgency ?? "normal",
       });
 

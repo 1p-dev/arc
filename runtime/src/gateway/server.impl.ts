@@ -16,6 +16,7 @@ import { initSubagentRegistry } from "../agents/subagent-registry.js";
 import { getTotalPendingReplies } from "../auto-reply/reply/dispatcher-registry.js";
 import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js";
 import type { CanvasHostServer } from "../canvas-host/server.js";
+import { installOperatorChatBridge, OPERATOR_REQUEST_ENTRY_TYPE } from "../channels/operator/request-entries.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { createDefaultDeps } from "../cli/deps.js";
@@ -218,6 +219,7 @@ import { LiveSessionUsageTracker } from "./session-live-usage.js";
 import { startSessionLocatorRuntime, stopSessionLocatorRuntime } from "./session-locator-runtime.js";
 import { resolveSessionKeyForTranscriptFile } from "./session-transcript-key.js";
 import { attachEasyTranscriptMeta, loadGatewaySessionRow } from "./session-utils.js";
+import { loadSessionEntry } from "./session-utils.lookup.js";
 import { ensureGatewayStartupAuth, mergeGatewayAuthConfig, mergeGatewayTailscaleConfig } from "./startup-auth.js";
 import { maybeSeedControlUiAllowedOriginsAtStartup } from "./startup-control-ui-origins.js";
 import { installStoreFailureNotices } from "./store-failure-notices.js";
@@ -1933,6 +1935,44 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
           data: params.input.data,
         },
       }),
+  });
+
+  // Operator requests: the answer goes back to the chat that asked, and the
+  // channel conversation the question was copied into learns where it came
+  // from. The registry is reached from the plugin graph, so it holds these
+  // writers rather than importing the session stack.
+  installOperatorChatBridge({
+    appendPassive: (params) =>
+      appendSystemEntryInSessionLane({
+        sessionKey: params.sessionKey,
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text: params.text,
+        severity: params.severity,
+        rollupKey: params.rollupKey,
+        modelContextLimit: params.modelContextLimit,
+        data: params.data,
+        idempotencyKey: params.idempotencyKey,
+      }),
+    deliverTurn: (params) =>
+      deliverSystemSessionInput({
+        sessionKey: params.sessionKey,
+        idempotencyKey: params.idempotencyKey,
+        steerMode: params.steerMode,
+        input: {
+          kind: "system",
+          type: OPERATOR_REQUEST_ENTRY_TYPE,
+          text: params.input.text,
+          severity: params.input.severity,
+          rollupKey: params.input.rollupKey,
+          modelContextLimit: params.input.modelContextLimit,
+          data: params.input.data,
+        },
+      }),
+    chatTitle: (sessionKey) => {
+      const { entry } = loadSessionEntry(sessionKey);
+      return entry?.title?.trim() || entry?.displayName?.trim() || undefined;
+    },
+    warn: (message) => log.warn(message),
   });
 
   // Permission requests (planning/exec-approvals/agent-permission-modes.md,

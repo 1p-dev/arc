@@ -41,6 +41,7 @@ import {
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
 } from "./registry.js";
+import { markOperatorReplyRouted } from "./request-entries.js";
 import { readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: EasyPluginApi): void {
@@ -89,6 +90,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
       messageId: result.messageId,
       accountId: result.accountId ?? undefined,
       conversationId: result.conversationId,
+      ...(result.sessionKey ? { sessionKey: result.sessionKey } : {}),
     };
   });
 
@@ -119,7 +121,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
   // ordinary turn. Only an active flow conversation lock claims the message.
   api.on(
     "inbound_claim",
-    async (event: any) => {
+    async (event: any, ctx?: any) => {
       try {
         const channel = typeof event?.channel === "string" ? event.channel : "";
         if (!channel) {
@@ -148,15 +150,25 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
           });
 
           if (result.matched) {
-            await opRespondToRequest({
+            // The chat this reply is about to run in: the channel's own
+            // conversation, which is where the outbound copy went too.
+            const replySessionKey =
+              typeof ctx?.sessionKey === "string" && ctx.sessionKey.trim() ? ctx.sessionKey.trim() : undefined;
+            const outcome = await opRespondToRequest({
               requestId: result.requestId,
               answer: result.answer,
               via: channel,
               from: {
                 conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
                 senderId: result.senderRef ?? (typeof event.senderId === "string" ? event.senderId : undefined),
+                ...(replySessionKey ? { sessionKey: replySessionKey } : {}),
               },
             });
+            // The answer went to the chat that asked: tell this conversation,
+            // ahead of the turn the reply starts, so it does not redo the work.
+            if (outcome.ok && outcome.sourceHandled && outcome.request) {
+              markOperatorReplyRouted({ request: outcome.request, replySessionKey });
+            }
             api.logger.info(
               `[operator-channel] observed reply for request=${result.requestId}; continuing normal ${channel} conversation`,
             );

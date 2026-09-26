@@ -1,0 +1,368 @@
+/**
+ * `operator-request` transcript entries: what links an operator request to the
+ * chats it touches.
+ *
+ * An agent that asked the operator something from a chat used to hear back
+ * only inside `operator_ask`'s sixty-second wait. A later answer was saved on
+ * the request row and nobody was told, while the reply itself landed in the
+ * channel's own conversation (Telegram's is usually `agent:main:main`), whose
+ * copy of the question named neither the chat nor the request (mai,
+ * 2026-09-26). Three entries close that loop:
+ *
+ * - `sent`, appended to the channel's own conversation beside the copy of the
+ *   outbound message, names the chat and request it came from.
+ * - `answered`, delivered to the asking chat as a turn, carries the question
+ *   and the answer, whenever and wherever the operator answered.
+ * - `routed`, appended to the channel's own conversation when the operator's
+ *   reply there was passed on, tells that conversation not to redo the work.
+ *
+ * The routing is by the request's source, so it is the same for every channel
+ * that can carry a reply: the per-channel adapters only decide WHICH request a
+ * reply answers, and `respondToOperatorRequest` hands every answer, from any
+ * channel, the in-app bell or a harness, to the source callback below.
+ *
+ * Follows `vault/approval-entries.ts`: one entry type with an `event`, a
+ * `rollupKey` per request with `modelContextLimit: 1`, and the session writers
+ * injected at gateway boot (`installOperatorChatBridge`) rather than imported,
+ * because the registry is reached from the plugin graph and must not pull the
+ * session-input stack into it. Nothing installed is a no-op by design.
+ */
+
+import { MCP_CHANNEL_ID } from "../../canon/channel-ids.js";
+import type { SystemSeverity } from "../../sessions/system-entry.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import type { OperatorRequest, OperatorRequestSource } from "./registry.js";
+
+export const OPERATOR_REQUEST_ENTRY_TYPE = "operator-request";
+
+/** How long an agent's question waits for an answer when it names no deadline. */
+export const AGENT_ASK_DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
+
+const MAX_EXCERPT = 280;
+const MAX_QUESTION = 2000;
+const MAX_ANSWER = 4000;
+
+export type OperatorRequestEntryEvent = "sent" | "answered" | "routed";
+
+export type OperatorRequestEntryData = {
+  source: "operator-request";
+  event: OperatorRequestEntryEvent;
+  requestId: string;
+  /** `ask` when something waits for the answer, `notice` for a one-way message. */
+  kind: "ask" | "notice";
+  /** Who the request is from, in words: an agent's chat, a flow, a harness. */
+  fromLabel: string;
+  /** The asking chat, for an agent request made from one. */
+  fromSessionKey?: string;
+  /** Where the answer came from (`answered`, `routed`): a channel id, `in-app` or `mcp`. */
+  via?: string;
+  /** What the UI shows; the model reads the entry text instead. */
+  uiMessage: string;
+};
+
+export type OperatorChatBridge = {
+  appendPassive: (params: {
+    sessionKey: string;
+    type: string;
+    text: string;
+    severity: SystemSeverity;
+    rollupKey: string;
+    modelContextLimit: number;
+    data: Record<string, unknown>;
+    idempotencyKey: string;
+  }) => Promise<unknown>;
+  deliverTurn: (params: {
+    sessionKey: string;
+    idempotencyKey: string;
+    steerMode: "interrupt";
+    input: {
+      kind: "system";
+      type: string;
+      text: string;
+      severity: SystemSeverity;
+      rollupKey: string;
+      modelContextLimit: number;
+      data: Record<string, unknown>;
+    };
+  }) => Promise<unknown>;
+  /** The chat's title, when it has one. Synchronous, so a caller can enqueue without yielding. */
+  chatTitle: (sessionKey: string) => string | undefined;
+  warn?: (message: string) => void;
+};
+
+/**
+ * On `globalThis`: the plugin loader compiles this module a second time in its
+ * own registry, and the bridge the gateway installs must be the one the plugin
+ * graph's copy of the registry reads. Same reason as the registry's own state.
+ */
+const bridgeSlot = resolveGlobalSingleton<{ current?: OperatorChatBridge }>(
+  Symbol.for("easy.operator-channel.chat-bridge"),
+  () => ({}),
+);
+
+/** Install the gateway's session writers. Returns an uninstall function. */
+export function installOperatorChatBridge(bridge: OperatorChatBridge): () => void {
+  bridgeSlot.current = bridge;
+  return () => {
+    if (bridgeSlot.current === bridge) {
+      bridgeSlot.current = undefined;
+    }
+  };
+}
+
+function bounded(value: string | undefined, limit: number): string {
+  const trimmed = (value ?? "").trim();
+  return trimmed.length > limit ? `${trimmed.slice(0, limit - 1)}…` : trimmed;
+}
+
+function sameChat(a: string | undefined, b: string | undefined): boolean {
+  return Boolean(a && b && a.trim().toLowerCase() === b.trim().toLowerCase());
+}
+
+function rollupKey(requestId: string): string {
+  return `${OPERATOR_REQUEST_ENTRY_TYPE}:${requestId}`;
+}
+
+/** The asking chat, when the request came from an agent working in one. */
+export function operatorRequestSourceChat(source: OperatorRequestSource): string | undefined {
+  return source.kind === "agent" && source.sessionKey?.trim() ? source.sessionKey.trim() : undefined;
+}
+
+/** Who a request is from, as the entries name it. */
+function describeSource(source: OperatorRequestSource, bridge: OperatorChatBridge): string {
+  switch (source.kind) {
+    case "agent": {
+      const chat = operatorRequestSourceChat(source);
+      if (!chat) {
+        return `agent ${source.agentId}`;
+      }
+      const title = bridge.chatTitle(chat)?.trim();
+      return title
+        ? `agent ${source.agentId}'s chat "${bounded(title, 120)}"`
+        : `agent ${source.agentId}'s chat ${chat}`;
+    }
+    case "flow":
+      return `flow step "${source.stepName}" (run ${source.runId})`;
+    case "job":
+      return `job ${source.jobId}`;
+    case "cron":
+      return `scheduled task ${source.cronId}`;
+    case "webhook":
+      return `webhook ${source.webhookId}`;
+    case "harness":
+      return `${source.displayName} (MCP)`;
+  }
+}
+
+function chatLabelForUi(source: OperatorRequestSource, bridge: OperatorChatBridge): string {
+  const chat = operatorRequestSourceChat(source);
+  const title = chat ? bridge.chatTitle(chat)?.trim() : undefined;
+  return title ? `“${bounded(title, 80)}”` : describeSource(source, bridge);
+}
+
+/** Who answered: the operator, or a harness answering on their behalf over MCP. */
+function answerer(request: OperatorRequest): { model: string; ui: string } {
+  if (request.answeredVia === MCP_CHANNEL_ID) {
+    const name = request.answeredFrom?.displayName?.trim() || "A connected coding tool";
+    return { model: `${name} (a coding tool connected over MCP, answering for the operator)`, ui: name };
+  }
+  return { model: "The operator", ui: "The operator" };
+}
+
+function viaLabel(via: string | undefined): string {
+  if (!via || via === "in-app") {
+    return "in the Easy app";
+  }
+  if (via === MCP_CHANNEL_ID) {
+    return "over MCP";
+  }
+  return `on ${via}`;
+}
+
+function entryData(params: {
+  event: OperatorRequestEntryEvent;
+  request: OperatorRequest;
+  kind: "ask" | "notice";
+  bridge: OperatorChatBridge;
+  uiMessage: string;
+  via?: string;
+}): OperatorRequestEntryData {
+  const fromSessionKey = operatorRequestSourceChat(params.request.source);
+  return {
+    source: "operator-request",
+    event: params.event,
+    requestId: params.request.id,
+    kind: params.kind,
+    fromLabel: describeSource(params.request.source, params.bridge),
+    ...(fromSessionKey ? { fromSessionKey } : {}),
+    ...(params.via ? { via: params.via } : {}),
+    uiMessage: params.uiMessage,
+  };
+}
+
+async function guarded(bridge: OperatorChatBridge, what: string, run: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await run();
+    return true;
+  } catch (error) {
+    bridge.warn?.(`[operator-channel] ${what} failed: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
+/**
+ * Name the chat and request an outbound message came from, in the channel
+ * conversation it was copied into. Passive: the copy is not news for that
+ * conversation's agent, only context for whatever the operator says next.
+ * Fire-and-forget: a missing line must never fail the send it describes.
+ */
+export function noteOperatorRequestSent(params: {
+  request: OperatorRequest;
+  channelSessionKey: string;
+  expectReply: boolean;
+}): void {
+  const bridge = bridgeSlot.current;
+  const channelSessionKey = params.channelSessionKey.trim();
+  if (!bridge || !channelSessionKey) {
+    return;
+  }
+  const { request } = params;
+  const kind = params.expectReply ? "ask" : "notice";
+  const from = describeSource(request.source, bridge);
+  const excerpt = bounded(request.question, MAX_EXCERPT);
+  const text = params.expectReply
+    ? [
+        `Operator request ${request.id} was sent to the operator from ${from}, as a question: "${excerpt}".`,
+        "When the operator answers it, here or anywhere else, the answer goes back to where it came from, which does the work that was waiting for it.",
+      ].join("\n")
+    : `Operator request ${request.id} was sent to the operator from ${from}, as a one-way notice: "${excerpt}". Nothing is waiting for a reply to it.`;
+  const uiLabel = chatLabelForUi(request.source, bridge);
+  void guarded(bridge, `sent entry for ${request.id}`, () =>
+    bridge.appendPassive({
+      sessionKey: channelSessionKey,
+      type: OPERATOR_REQUEST_ENTRY_TYPE,
+      text,
+      severity: "info",
+      rollupKey: rollupKey(request.id),
+      modelContextLimit: 1,
+      data: entryData({
+        event: "sent",
+        request,
+        kind,
+        bridge,
+        uiMessage: params.expectReply ? `Question from ${uiLabel}` : `Notice from ${uiLabel}`,
+      }),
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:sent:${channelSessionKey}`,
+    }),
+  );
+}
+
+/**
+ * The `agent` source callback: hand the answer to the chat that asked.
+ *
+ * Nothing is delivered when `operator_ask` was still waiting at the moment the
+ * answer was recorded (it returns the answer itself), or when the reply was
+ * made in the asking chat itself (the chat already has it as the operator's
+ * own message). A delivery that fails leaves the request answered: the
+ * operator's decision is durable either way, and the bell still shows it.
+ *
+ * `interrupt`: the chat asked this question and is waiting on it, so an answer
+ * that arrives while the chat is working joins that run at its next safe
+ * boundary instead of queueing behind it. Idle, it starts a turn.
+ */
+export async function returnOperatorAnswerToChat(
+  source: OperatorRequestSource,
+  request: OperatorRequest,
+  meta?: { answeredInline?: boolean },
+): Promise<{ handled: boolean; error?: string }> {
+  const chat = operatorRequestSourceChat(source);
+  if (!chat) {
+    return { handled: false };
+  }
+  if (meta?.answeredInline || sameChat(request.answeredFrom?.sessionKey, chat)) {
+    return { handled: true };
+  }
+  const bridge = bridgeSlot.current;
+  if (!bridge) {
+    return { handled: false };
+  }
+  const who = answerer(request);
+  const text = [
+    `${who.model} answered your question (operator request ${request.id}) ${viaLabel(request.answeredVia)}.`,
+    `Question: ${bounded(request.question, MAX_QUESTION)}`,
+    `Answer: ${bounded(request.answer, MAX_ANSWER)}`,
+    "Carry on with the work that was waiting for this answer, then tell the operator the outcome. This answer settles request " +
+      `${request.id}; do not ask it again.`,
+  ].join("\n");
+  const delivered = await guarded(bridge, `answer delivery for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:answered:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text,
+        severity: "info",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        data: entryData({
+          event: "answered",
+          request,
+          kind: "ask",
+          bridge,
+          via: request.answeredVia,
+          uiMessage: `${who.ui} answered ${viaLabel(request.answeredVia)}`,
+        }),
+      },
+    }),
+  );
+  return delivered ? { handled: true } : { handled: false, error: "answer_delivery_failed" };
+}
+
+/**
+ * Tell the channel conversation that the operator's reply it is about to see
+ * (or has just seen) answered another chat's request, and has gone there.
+ *
+ * The reply still reaches this conversation's agent as an ordinary turn -- the
+ * operator channel observes, it never swallows -- so without this line the
+ * agent would take the reply as addressed to it and redo the work. Passive and
+ * written in the conversation's session lane, synchronously up to the enqueue,
+ * so it lands ahead of the turn the reply starts when the conversation is idle.
+ */
+export function markOperatorReplyRouted(params: {
+  request: OperatorRequest;
+  replySessionKey: string | undefined;
+}): void {
+  const bridge = bridgeSlot.current;
+  const replySessionKey = params.replySessionKey?.trim();
+  const chat = operatorRequestSourceChat(params.request.source);
+  if (!bridge || !replySessionKey || !chat || sameChat(replySessionKey, chat)) {
+    return;
+  }
+  const { request } = params;
+  const from = describeSource(request.source, bridge);
+  const text = [
+    `The operator's reply to operator request ${request.id} ("${bounded(request.question, MAX_EXCERPT)}") was passed to ${from}, which carries on the work there.`,
+    "Do not redo that work in this conversation. At most, acknowledge the reply briefly.",
+  ].join("\n");
+  void guarded(bridge, `routed entry for ${request.id}`, () =>
+    bridge.appendPassive({
+      sessionKey: replySessionKey,
+      type: OPERATOR_REQUEST_ENTRY_TYPE,
+      text,
+      severity: "info",
+      rollupKey: rollupKey(request.id),
+      modelContextLimit: 1,
+      data: entryData({
+        event: "routed",
+        request,
+        kind: "ask",
+        bridge,
+        via: request.answeredVia,
+        uiMessage: `Reply passed to ${chatLabelForUi(request.source, bridge)}`,
+      }),
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:routed:${replySessionKey}`,
+    }),
+  );
+}

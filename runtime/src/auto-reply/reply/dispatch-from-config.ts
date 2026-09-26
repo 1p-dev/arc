@@ -227,7 +227,10 @@ export async function dispatchReplyFromConfig(params: {
   const messageIdForHook = ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast;
   const hookContext = deriveInboundMessageHookContext(ctx, { messageId: messageIdForHook });
   const { isGroup, groupId } = hookContext;
-  const inboundClaimContext = toPluginInboundClaimContext(hookContext);
+  const inboundClaimContext = {
+    ...toPluginInboundClaimContext(hookContext),
+    ...(sessionKey ? { sessionKey } : {}),
+  };
   const inboundClaimEvent = toPluginInboundClaimEvent(hookContext, {
     commandAuthorized: typeof ctx.CommandAuthorized === "boolean" ? ctx.CommandAuthorized : undefined,
     wasMentioned: typeof ctx.WasMentioned === "boolean" ? ctx.WasMentioned : undefined,

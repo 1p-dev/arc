@@ -44,7 +44,7 @@ const OperatorOpenChatInput = {
   },
 } as const;
 
-export function createOperatorOpenChatTool(agentId?: string) {
+export function createOperatorOpenChatTool(agentId?: string, sessionKey?: string) {
   return {
     name: "operator_open_chat",
     label: "Open-chat notification",
@@ -64,7 +64,7 @@ export function createOperatorOpenChatTool(agentId?: string) {
         message: input.message,
         agentId: input.agentId,
         buttonLabel: input.buttonLabel,
-        source: { kind: "agent", agentId: agentId ?? "unknown" },
+        source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },
       });
 
       return {

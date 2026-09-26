@@ -3,8 +3,10 @@
  *
  * Two-way. Posts a question to the operator via every configured channel
  * (in-app always mirrored) and polls briefly for a reply. If no reply in the
- * poll window, returns { status: "pending" } and the caller can poll
- * operator.getRequest to await the answer.
+ * poll window, returns { status: "pending" }; the answer, whenever and
+ * wherever the operator gives it, is then delivered to the asking chat as an
+ * `operator-request` system turn (`channels/operator/request-entries.ts`).
+ * An ask with no deadline of its own expires after 24 hours.
  *
  * Moved from the plugin in plugin-migration chunk 16; the body is the
  * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
@@ -12,7 +14,13 @@
  * registrar.
  */
 
-import { askOperator, getOperatorRequest, type Urgency } from "../../../channels/operator/registry.js";
+import {
+  askOperator,
+  endOperatorInlineWait,
+  getOperatorRequest,
+  type OperatorRequest,
+  type Urgency,
+} from "../../../channels/operator/registry.js";
 
 const OperatorAskInput = {
   type: "object",
@@ -34,7 +42,7 @@ const OperatorAskInput = {
     timeoutMs: {
       type: "number",
       description:
-        "Optional deadline. After this duration, the request is marked timed_out. In-flow asks should usually let the flow's own timer manage this.",
+        "Optional deadline. After this duration, the request is marked timed_out. Default: 24 hours. In-flow asks should usually let the flow's own timer manage this.",
     },
   },
 } as const;
@@ -47,7 +55,7 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
     name: "operator_ask",
     label: "Ask Operator",
     description:
-      "Ask the human operator a question and wait briefly for a reply. Routes to every configured channel (Telegram, Slack, in-app, etc.). If the operator does not reply within ~60s, returns status: 'pending' and the caller can poll operator.getRequest for the answer.",
+      "Ask the human operator a question and wait briefly for a reply. Routes to every configured channel (Telegram, Slack, in-app, etc.). If the operator does not reply within ~60s, returns status: 'pending', and their answer is delivered to this chat whenever it arrives. The question expires after 24 hours unless you set timeoutMs.",
     parameters: OperatorAskInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const input = params as {
@@ -63,16 +71,13 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
         source: { kind: "agent", agentId: agentId ?? "unknown", sessionKey },
         urgency: input.urgency ?? "normal",
         timeoutMs: input.timeoutMs,
+        // While this call waits, it returns the answer itself; after, the
+        // answer goes to the chat instead. Never both.
+        inlineWait: true,
       });
 
-      // Poll for up to DEFAULT_POLL_MS for a reply.
-      const deadline = Date.now() + DEFAULT_POLL_MS;
-      while (Date.now() < deadline) {
-        const current = getOperatorRequest(requestId);
-        if (!current) {
-          break;
-        }
-        if (current.status === "answered") {
+      const settled = (current: OperatorRequest | null) => {
+        if (current?.status === "answered") {
           return ok({
             requestId,
             token,
@@ -83,7 +88,7 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
             failedChannels,
           });
         }
-        if (current.status === "cancelled" || current.status === "timed_out") {
+        if (current?.status === "cancelled" || current?.status === "timed_out") {
           return ok({
             requestId,
             token,
@@ -92,7 +97,32 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
             failedChannels,
           });
         }
-        await sleep(POLL_INTERVAL_MS);
+        return undefined;
+      };
+
+      // Poll for up to DEFAULT_POLL_MS for a reply.
+      try {
+        const deadline = Date.now() + DEFAULT_POLL_MS;
+        while (Date.now() < deadline) {
+          const current = getOperatorRequest(requestId);
+          if (!current) {
+            break;
+          }
+          const result = settled(current);
+          if (result) {
+            return result;
+          }
+          await sleep(POLL_INTERVAL_MS);
+        }
+      } finally {
+        endOperatorInlineWait(requestId);
+      }
+      // Once more, now the wait has ended: an answer recorded after the last
+      // poll but before the wait ended was not delivered to the chat, so this
+      // read is the only thing that returns it.
+      const late = settled(getOperatorRequest(requestId));
+      if (late) {
+        return late;
       }
 
       return ok({
@@ -101,7 +131,9 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
         status: "pending",
         notifiedChannels,
         failedChannels,
-        hint: "Poll operator.getRequest({requestId}) to retrieve the answer when the operator replies.",
+        hint: sessionKey
+          ? "The operator has not answered yet. Their answer will be delivered to this chat when it arrives, so do not poll or ask again. The question expires if it is not answered in time."
+          : "Poll operator.getRequest({requestId}) to retrieve the answer when the operator replies.",
       });
     },
   };

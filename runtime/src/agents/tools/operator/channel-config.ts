@@ -11,7 +11,11 @@
  *   - get: return current operator config
  *   - set: merge channel targets and/or routing into the operator section
  *   - clear: remove a channel
- *   - test: send a test notification on a single channel
+ *   - test: send a fixed test message on one channel, to check the channel
+ *     is configured and delivering. It carries no text of the caller's and is
+ *     not a way to message the operator: that is operator_notify or
+ *     operator_ask (mai, 2026-09-26: an agent asked to message the operator
+ *     used it, and the operator's reply had nothing to answer).
  *
  * Moved from the plugin in plugin-migration chunk 16; the body is the
  * plugin's. `plugin/src/register-agent-tools.ts` still registers it, through
@@ -36,7 +40,7 @@ const OperatorChannelConfigInput = {
       type: "string",
       enum: ["get", "set", "clear", "test"],
       description:
-        "get: read current config. set: merge channel targets and/or routing. clear: remove a channel. test: send a test notification.",
+        "get: read current config. set: merge channel targets and/or routing. clear: remove a channel. test: send a fixed test message to check a channel is configured and delivering; it cannot carry your text and is not a way to message the operator (use operator_notify or operator_ask).",
     },
     channels: {
       type: "object",
@@ -76,12 +80,12 @@ async function writeConfig(c: ConfigShape): Promise<void> {
   await writeOperatorChannelConfig(c);
 }
 
-export function createOperatorChannelConfigTool() {
+export function createOperatorChannelConfigTool(agentId?: string, sessionKey?: string) {
   return {
     name: "operator_channel_config",
     label: "Configure Operator Channels",
     description:
-      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror.",
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
     parameters: OperatorChannelConfigInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const action = params.action as "get" | "set" | "clear" | "test";
@@ -148,7 +152,7 @@ export function createOperatorChannelConfigTool() {
           const ts = new Date().toISOString();
           const { requestId, notifiedChannels, failedChannels } = await askOperator({
             question: `Test notification from operator_channel_config at ${ts}`,
-            source: { kind: "agent", agentId: "operator_channel_config" },
+            source: { kind: "agent", agentId: agentId ?? "unknown", ...(sessionKey ? { sessionKey } : {}) },
             urgency: "fyi",
             channels: [channelId],
             expectReply: false,

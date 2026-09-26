@@ -100,10 +100,11 @@ Operator replies from any channel ────────► inbound_claim hook
                                               └──► normal channel agent turn
 ```
 
-Two facts worth internalising:
+Three facts worth internalising:
 
 1. **In-app is always included.** Even if the operator routes notifications to Telegram, the in-app bell also flashes. This is deliberate -- audit trail + fallback when external channels are down.
-2. **External messages belong to their channel conversation.** The delivered message is added as an assistant turn in the same session that receives later replies. The reply observer may also resolve a pending request, but the channel agent still sees the human turn and continues the conversation with the full context.
+2. **External messages belong to their channel conversation.** The delivered message is added as an assistant turn in the same session that receives later replies, with a line naming the chat and request it came from. The reply observer may also resolve a pending request, but the channel agent still sees the human turn and continues the conversation with the full context.
+3. **An answer goes back to the chat that asked.** When a reply answers another chat's question, the answer is delivered to that chat, and the channel conversation gets a line saying so. If you are the channel conversation and see that line, the work happens in the asking chat: acknowledge the reply at most, do not redo it.
 
 ---
 
@@ -115,7 +116,9 @@ Two-way. Posts the question to every configured channel and polls for a reply fo
 
 Returns:
 - `{ status: "answered", answer: "yes", answeredVia: "telegram" }` if the operator replied in time
-- `{ status: "pending", requestId }` if not -- then `operator.getRequest({ requestId })` (UI-side) or waiting on the source callback (flow-side) delivers the eventual answer
+- `{ status: "pending", requestId }` if not. End your turn: when the operator answers, on any channel, in the app or much later, the answer is delivered to this chat as a system message with the question and the answer, and you carry on from there. Do not poll and do not ask again.
+
+An ask with no `timeoutMs` expires after 24 hours; an expired ask stops matching replies.
 
 ```
 operator_ask({
@@ -162,7 +165,7 @@ Actions:
 - `get` -- return current config (channels + routing)
 - `set` -- merge channel targets and/or routing arrays into the config
 - `clear` -- remove a channel
-- `test` -- send a test notification on one channel and report whether it was delivered
+- `test` -- send a fixed test message on one channel and report whether it was delivered. It is a configuration check: it cannot carry your text and it is not a way to message the operator. To tell the operator something, use `operator_notify`; to get an answer, use `operator_ask`.
 
 ```
 operator_channel_config({

@@ -2163,6 +2163,17 @@ export function SystemNoticeCard(
       />
     );
   }
+  // An operator request and the chats it touched (runtime
+  // channels/operator/request-entries.ts): a question or notice sent from a
+  // chat, the answer handed back to it, a reply passed on. The runtime's own
+  // short line; the entry text is the model's instruction, not for the page.
+  if (system.type === "operator-request") {
+    const uiMessage =
+      typeof system.data?.uiMessage === "string" && system.data.uiMessage.trim()
+        ? system.data.uiMessage.trim()
+        : "Operator request";
+    return <SystemNoticeStrip severity="info" text={uiMessage} role="status" />;
+  }
   if (system.type === "timer-callback") {
     const uiMessage =
       typeof system.data?.uiMessage === "string" && system.data.uiMessage.trim()

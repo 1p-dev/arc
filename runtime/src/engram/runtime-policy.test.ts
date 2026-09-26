@@ -109,6 +109,9 @@ describe("Engram runtime policy", () => {
       // The operator answered a permission request: the agent carries on with
       // the access it now has, or without it, and needs its tools either way.
       "permission-request",
+      // The operator answered a question this chat asked, maybe long after the
+      // ask's own wait ended: the turn finishes the work the answer was for.
+      "operator-request",
       "notification-event",
       "cli-watchdog",
       "acp-progress",

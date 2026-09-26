@@ -66,6 +66,10 @@ const ORDINARY_TOOL_CAPABLE_SYSTEM_ENTRY_TYPES = new Set<SystemEntryType>([
   // The operator answered a permission request. The agent carries on with the
   // access it now has, or without it, and needs its tools for either.
   "permission-request",
+  // The operator answered a question this chat asked (operator_ask), possibly
+  // long after the ask's own wait ended. The turn exists to finish the work
+  // that was waiting for the answer, so it needs the chat's ordinary tools.
+  "operator-request",
   "notification-event",
   "cli-watchdog",
   "acp-progress",

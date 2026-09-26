@@ -2005,6 +2005,9 @@ describe("dispatchReplyFromConfig", () => {
         channelId: "telegram",
         accountId: "default",
         conversationId: "-10099:topic:77",
+        // The chat the inbound runs in if nothing claims it: the operator
+        // channel marks a reply it passed on to another chat there.
+        sessionKey: "agent:main:telegram:group:-10099:77",
       }),
     );
     expect(hookMocks.runner.runMessageReceived).not.toHaveBeenCalled();

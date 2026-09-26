@@ -1776,6 +1776,12 @@ export type PluginHookInboundClaimContext = PluginHookMessageContext & {
   parentConversationId?: string;
   senderId?: string;
   messageId?: string;
+  /**
+   * The chat this inbound will run in when nothing claims it: the channel
+   * conversation's session key. The operator channel writes its "this reply
+   * was passed on" line there, ahead of the turn.
+   */
+  sessionKey?: string;
 };
 
 export type PluginHookInboundClaimEvent = {

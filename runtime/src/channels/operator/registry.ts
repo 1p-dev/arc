@@ -29,6 +29,7 @@ import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestrat
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
+import { AGENT_ASK_DEFAULT_TTL_MS, noteOperatorRequestSent, returnOperatorAnswerToChat } from "./request-entries.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -54,8 +55,16 @@ export type OperatorRequestSource =
 /**
  * Who answered a request, when the channel knows: a conversation and sender on
  * an external channel, or a harness's contact and name (`via: "mcp"`).
+ * `sessionKey` is the chat the reply itself landed in, when it came through a
+ * channel conversation: an answer made in the asking chat is not delivered
+ * back to it a second time.
  */
-export type OperatorAnswerSender = { conversationId?: string; senderId?: string; displayName?: string };
+export type OperatorAnswerSender = {
+  conversationId?: string;
+  senderId?: string;
+  displayName?: string;
+  sessionKey?: string;
+};
 
 /**
  * An optional click-action carried by a request so the in-app inbox can render
@@ -182,11 +191,19 @@ export type OperatorOutboundSender = (params: {
   messageId?: string;
   accountId?: string;
   conversationId?: string;
+  /** The channel conversation the send was copied into, as the session-aware outbound reports it. */
+  sessionKey?: string;
 }>;
 
+/**
+ * Called with every answer to a request of its source kind. `answeredInline`
+ * is true when `operator_ask` was still waiting at the moment the answer was
+ * recorded, so the asking tool call returns the answer itself.
+ */
 export type OperatorSourceCallback = (
   source: OperatorRequestSource,
   request: OperatorRequest,
+  meta?: { answeredInline: boolean },
 ) => Promise<{ handled: boolean; error?: string }>;
 
 // ---------------------------------------------------------------------------
@@ -214,14 +231,25 @@ type OperatorRegistryState = {
   channelAdapters: Map<string, OperatorChannelReturnAdapter>;
   /** Test seam: overrides how notifyOpenChat checks a target agent's existence. */
   openChatAgentExists: ((agentId: string) => boolean) | null;
+  /** Requests an `operator_ask` call is still waiting on, so it returns their answer itself. */
+  inlineWaits: Set<string>;
 };
+
+/**
+ * An agent's answer goes back to the chat that asked, by default. A caller
+ * may still register its own `agent` callback; it replaces this one.
+ */
+function defaultSourceCallbacks(): Map<string, OperatorSourceCallback> {
+  return new Map<string, OperatorSourceCallback>([["agent", returnOperatorAnswerToChat]]);
+}
 
 const state = resolveGlobalSingleton<OperatorRegistryState>(Symbol.for("easy.operator-channel.registry"), () => ({
   sender: null,
   configReader: null,
-  sourceCallbacks: new Map(),
+  sourceCallbacks: defaultSourceCallbacks(),
   channelAdapters: new Map(),
   openChatAgentExists: null,
+  inlineWaits: new Set(),
 }));
 
 export function setOperatorOutboundSender(sender: OperatorOutboundSender | null): void {
@@ -548,7 +576,22 @@ export type AskOperatorParams = {
   action?: OperatorRequestAction;
   /** At most one pending row may exist for this stable notification key. */
   dedupeKey?: string;
+  /**
+   * The caller waits for the answer itself (`operator_ask`'s poll). While it
+   * waits, an answer is not also delivered to the asking chat; the caller
+   * must end the wait with `endOperatorInlineWait` and read the row once more.
+   */
+  inlineWait?: boolean;
 };
+
+/**
+ * Stop waiting inline for a request's answer. From here on an answer goes to
+ * the asking chat. Read the row AFTER calling this: an answer recorded while
+ * the wait was open was not delivered, and that read is what returns it.
+ */
+export function endOperatorInlineWait(requestId: string): void {
+  state.inlineWaits.delete(requestId);
+}
 
 export type AskOperatorResult = {
   requestId: string;
@@ -563,7 +606,12 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const channels = resolveChannelList(urgency, params.channels);
   const now = new Date();
   const createdAt = now.toISOString();
-  const deadline = params.timeoutMs ? new Date(now.getTime() + params.timeoutMs).toISOString() : null;
+  const expectReply = params.expectReply !== false;
+  // An agent's question gets a deadline even when it names none, so the
+  // timeout sweep clears one nobody answered instead of it waiting forever.
+  const timeoutMs =
+    params.timeoutMs ?? (expectReply && params.source.kind === "agent" ? AGENT_ASK_DEFAULT_TTL_MS : undefined);
+  const deadline = timeoutMs ? new Date(now.getTime() + timeoutMs).toISOString() : null;
 
   const id = generateRequestId();
   const token = generateToken();
@@ -624,112 +672,124 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       deduplicated: true,
     };
   }
+  if (params.inlineWait) {
+    state.inlineWaits.add(id);
+  }
 
   // Fan out to configured channels. In-app always "succeeds" because the
   // inbox UI reads from operator_requests directly; no outbound needed.
   const notified: string[] = [];
   const failed: Array<{ channel: string; error: string }> = [];
-  const config = readConfig();
   const text = params.question;
 
-  for (const channelId of channels) {
-    if (channelId === "in-app") {
-      notified.push(channelId);
-      continue;
-    }
-    const targets = config.channels[channelId];
-    if (!targets || targets.length === 0) {
-      failed.push({ channel: channelId, error: "no_target_configured" });
-      continue;
-    }
-    const sender = state.sender;
-    if (!sender) {
-      failed.push({ channel: channelId, error: "sender_not_wired" });
-      continue;
-    }
-    // Fan out to every configured target on this channel. Any success counts
-    // the channel as notified; a failure on any individual target is recorded
-    // with its label so the operator can tell which one broke.
-    // Per-channel text: markdown stripped for plain channels, escaped
-    // newlines normalised everywhere, and a quote-reply instruction footer
-    // appended on channels where native Reply disambiguates concurrent asks.
-    // Footer is only meaningful when we actually want a reply. One-way
-    // notifications (operator_notify) pass expectReply: false so the text
-    // reads as an alert, not an approval ask with a dangling instruction.
-    const expectReply = params.expectReply !== false;
-    const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId) ? `${text}${PROMPT_FOOTER}` : text;
-    const channelText = formatForChannel(withFooter, channelId);
-    let channelOk = false;
-    let successfulTarget: OperatorChannelTarget | null = null;
-    for (let i = 0; i < targets.length; i++) {
-      const target = targets[i];
-      const tag = target.label
-        ? `${channelId}[${target.label}]`
-        : targets.length > 1
-          ? `${channelId}[#${i}]`
-          : channelId;
-      try {
-        const result = await sender({ channel: channelId, target, text: channelText, request });
-        if (result.ok) {
-          channelOk = true;
-          if (!successfulTarget) {
-            successfulTarget = target;
-          }
-          if (expectReply && result.messageId) {
-            const conversationId =
-              result.conversationId ??
-              target.chat_id ??
-              target.user_id ??
-              target.address ??
-              target.jid ??
-              target.phone ??
-              target.to;
-            if (conversationId) {
-              recordOperatorRequestDelivery({
-                requestId: request.id,
-                channel: channelId,
-                accountId: result.accountId ?? target.account ?? target.accountId,
-                conversationId,
-                messageId: result.messageId,
-              });
-            }
-          }
-        } else {
-          failed.push({ channel: tag, error: result.error ?? "send_failed" });
-        }
-      } catch (err) {
-        failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
+  // A fan-out that throws must not leave an inline wait behind: the caller
+  // never learns the request id, so nothing would ever end it.
+  try {
+    const config = readConfig();
+    for (const channelId of channels) {
+      if (channelId === "in-app") {
+        notified.push(channelId);
+        continue;
       }
-    }
-    if (channelOk) {
-      notified.push(channelId);
-      // After at least one target succeeded on this channel, let the
-      // return-adapter (if any) set up channel-native return plumbing --
-      // e.g. Telegram binds the conversation so future inbound routes
-      // through inbound_claim. Best-effort; failures here don't unwind
-      // the send.
-      const adapter = state.channelAdapters.get(channelId);
-      // One-way notifications (operator_notify, expectReply === false)
-      // must NOT bind the conversation. A binding makes every future
-      // plain message on that chat route into the plugin's
-      // inbound_claim, which returns no-match for something that was
-      // never an operator_request -- surfacing Easy's fallback text
-      // ("The bound plugin X did not handle this message") on every
-      // unrelated reply the operator sends. Binding is only meaningful
-      // when we are actively waiting for an operator to answer.
-      if (expectReply && adapter?.onOutbound && adapter.enabled() && successfulTarget) {
+      const targets = config.channels[channelId];
+      if (!targets || targets.length === 0) {
+        failed.push({ channel: channelId, error: "no_target_configured" });
+        continue;
+      }
+      const sender = state.sender;
+      if (!sender) {
+        failed.push({ channel: channelId, error: "sender_not_wired" });
+        continue;
+      }
+      // Fan out to every configured target on this channel. Any success counts
+      // the channel as notified; a failure on any individual target is recorded
+      // with its label so the operator can tell which one broke.
+      // Per-channel text: markdown stripped for plain channels, escaped
+      // newlines normalised everywhere, and a quote-reply instruction footer
+      // appended on channels where native Reply disambiguates concurrent asks.
+      // Footer is only meaningful when we actually want a reply. One-way
+      // notifications (operator_notify) pass expectReply: false so the text
+      // reads as an alert, not an approval ask with a dangling instruction.
+      const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId) ? `${text}${PROMPT_FOOTER}` : text;
+      const channelText = formatForChannel(withFooter, channelId);
+      let channelOk = false;
+      let successfulTarget: OperatorChannelTarget | null = null;
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        const tag = target.label
+          ? `${channelId}[${target.label}]`
+          : targets.length > 1
+            ? `${channelId}[#${i}]`
+            : channelId;
         try {
-          await adapter.onOutbound({
-            request,
-            target: successfulTarget,
-            ttlMs: params.timeoutMs,
-          });
+          const result = await sender({ channel: channelId, target, text: channelText, request });
+          if (result.ok) {
+            channelOk = true;
+            if (!successfulTarget) {
+              successfulTarget = target;
+            }
+            if (result.sessionKey) {
+              noteOperatorRequestSent({ request, channelSessionKey: result.sessionKey, expectReply });
+            }
+            if (expectReply && result.messageId) {
+              const conversationId =
+                result.conversationId ??
+                target.chat_id ??
+                target.user_id ??
+                target.address ??
+                target.jid ??
+                target.phone ??
+                target.to;
+              if (conversationId) {
+                recordOperatorRequestDelivery({
+                  requestId: request.id,
+                  channel: channelId,
+                  accountId: result.accountId ?? target.account ?? target.accountId,
+                  conversationId,
+                  messageId: result.messageId,
+                });
+              }
+            }
+          } else {
+            failed.push({ channel: tag, error: result.error ?? "send_failed" });
+          }
         } catch (err) {
-          const msg = err instanceof Error ? err.message : String(err);
-          failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
+          failed.push({ channel: tag, error: err instanceof Error ? err.message : String(err) });
+        }
+      }
+      if (channelOk) {
+        notified.push(channelId);
+        // After at least one target succeeded on this channel, let the
+        // return-adapter (if any) set up channel-native return plumbing --
+        // e.g. Telegram binds the conversation so future inbound routes
+        // through inbound_claim. Best-effort; failures here don't unwind
+        // the send.
+        const adapter = state.channelAdapters.get(channelId);
+        // One-way notifications (operator_notify, expectReply === false)
+        // must NOT bind the conversation. A binding makes every future
+        // plain message on that chat route into the plugin's
+        // inbound_claim, which returns no-match for something that was
+        // never an operator_request -- surfacing Easy's fallback text
+        // ("The bound plugin X did not handle this message") on every
+        // unrelated reply the operator sends. Binding is only meaningful
+        // when we are actively waiting for an operator to answer.
+        if (expectReply && adapter?.onOutbound && adapter.enabled() && successfulTarget) {
+          try {
+            await adapter.onOutbound({
+              request,
+              target: successfulTarget,
+              ttlMs: timeoutMs,
+            });
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            failed.push({ channel: `${channelId}[onOutbound]`, error: msg });
+          }
         }
       }
     }
+  } catch (error) {
+    state.inlineWaits.delete(id);
+    throw error;
   }
 
   return {
@@ -1150,6 +1210,11 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   ).run(
     ...sqlParams(params.answer, answeredAt, params.via, params.from ? JSON.stringify(params.from) : null, existing.id),
   );
+  // Read in the same synchronous step as the write. An `operator_ask` still
+  // waiting now is certain to read this answer (its next poll or its final
+  // read after it stops waiting); one no longer waiting has already read the
+  // row as pending, so the answer has to be delivered to its chat.
+  const answeredInline = state.inlineWaits.has(existing.id);
 
   const updated: OperatorRequest = {
     ...existing,
@@ -1169,7 +1234,7 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   let sourceHandled = false;
   if (cb) {
     try {
-      const result = await cb(updated.source, updated);
+      const result = await cb(updated.source, updated, { answeredInline });
       sourceHandled = result.handled;
     } catch (err) {
       return {

@@ -42,7 +42,13 @@ import {
   setOpenChatAgentExistsReaderForTests,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  timeoutPastDeadline,
 } from "../../runtime/src/channels/operator/registry.js";
+import {
+  AGENT_ASK_DEFAULT_TTL_MS,
+  installOperatorChatBridge,
+  type OperatorChatBridge,
+} from "../../runtime/src/channels/operator/request-entries.js";
 import { createOperatorAskTool } from "../../runtime/src/agents/tools/operator/ask.js";
 import { createOperatorChannelConfigTool } from "../../runtime/src/agents/tools/operator/channel-config.js";
 import { createOperatorNotifyTool } from "../../runtime/src/agents/tools/operator/notify.js";
@@ -52,6 +58,24 @@ type ToolResult = { content: Array<{ type: "text"; text: string }> };
 
 let tmpDb: string;
 let sent: Array<{ channel: string; text: string }>;
+
+type Delivered = Parameters<OperatorChatBridge["deliverTurn"]>[0];
+let delivered: Delivered[];
+let uninstallBridge: (() => void) | null = null;
+
+const ASKING_CHAT = "agent:main:aa:chat-1";
+
+/** The gateway's session writers, recorded instead of written. */
+function installBridge(): void {
+  delivered = [];
+  uninstallBridge = installOperatorChatBridge({
+    appendPassive: async () => {},
+    deliverTurn: async (params) => {
+      delivered.push(params);
+    },
+    chatTitle: (sessionKey) => (sessionKey === ASKING_CHAT ? "Release checklist" : undefined),
+  });
+}
 
 /** Every tool answers with exactly one JSON text part. */
 function payload(result: unknown): any {
@@ -88,6 +112,8 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  uninstallBridge?.();
+  uninstallBridge = null;
   closeDb();
   setDbPathForTests(null);
   setOperatorConfigReader(null);
@@ -107,7 +133,7 @@ describe("operator_ask: the tool's contract (B1)", () => {
     expect(tool.name).toBe("operator_ask");
     expect(tool.label).toBe("Ask Operator");
     expect(tool.description).toBe(
-      "Ask the human operator a question and wait briefly for a reply. Routes to every configured channel (Telegram, Slack, in-app, etc.). If the operator does not reply within ~60s, returns status: 'pending' and the caller can poll operator.getRequest for the answer.",
+      "Ask the human operator a question and wait briefly for a reply. Routes to every configured channel (Telegram, Slack, in-app, etc.). If the operator does not reply within ~60s, returns status: 'pending', and their answer is delivered to this chat whenever it arrives. The question expires after 24 hours unless you set timeoutMs.",
     );
     expect(tool.parameters).toEqual({
       type: "object",
@@ -130,7 +156,7 @@ describe("operator_ask: the tool's contract (B1)", () => {
         timeoutMs: {
           type: "number",
           description:
-            "Optional deadline. After this duration, the request is marked timed_out. In-flow asks should usually let the flow's own timer manage this.",
+            "Optional deadline. After this duration, the request is marked timed_out. Default: 24 hours. In-flow asks should usually let the flow's own timer manage this.",
         },
       },
     });
@@ -211,7 +237,7 @@ describe("operator_ask: behaviour (B1)", () => {
     }
   });
 
-  it("gives up after the poll window with a pending status and a polling hint", async () => {
+  it("gives up after the poll window with a pending status and a polling hint, outside a chat", async () => {
     const tool = createOperatorAskTool("main");
     vi.useFakeTimers();
     const run = tool.execute("id", { question: "no reply coming" });
@@ -381,7 +407,12 @@ describe("operator_channel_config (B4)", () => {
     expect(tool().name).toBe("operator_channel_config");
     expect(tool().label).toBe("Configure Operator Channels");
     expect(tool().description).toBe(
-      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror.",
+      "Configure how the operator wants to be reached. Set Telegram chat id, Slack user id, email address, etc., and per-urgency routing (which channels get critical alerts vs normal vs fyi). A channel can have multiple targets (e.g. two Telegram chats). In-app is always included as a mirror. This is a configuration tool: to send the operator a message, use operator_notify, or operator_ask when you need an answer.",
+    );
+    // mai, 2026-09-26: an agent asked to message the operator used `test`,
+    // which sent a fixed line, and the operator's reply had nothing to answer.
+    expect((tool().parameters as any).properties.action.description).toContain(
+      "it cannot carry your text and is not a way to message the operator (use operator_notify or operator_ask)",
     );
     expect((tool().parameters as any).properties.action.enum).toEqual([
       "get",
@@ -514,5 +545,161 @@ describe("operator_channel_config (B4)", () => {
       failed: [{ channel: "telegram[work]", error: "chat not found" }],
       error: "chat not found",
     });
+  });
+});
+
+/**
+ * mai, 2026-09-26: an agent asked the operator something from a chat, the
+ * operator answered a minute later on Telegram, and the chat never heard back.
+ * `operator_ask` returned `pending` after its sixty-second wait and nothing
+ * delivered the answer afterwards. These pin the loop closed: an answer inside
+ * the wait comes back from the tool, an answer after it comes to the chat, and
+ * never both.
+ */
+describe("operator_ask: the answer reaches the asking chat", () => {
+  async function askAndWaitOut(question: string): Promise<string> {
+    const tool = createOperatorAskTool("main", ASKING_CHAT);
+    vi.useFakeTimers();
+    const run = tool.execute("id", { question });
+    await vi.advanceTimersByTimeAsync(61_000);
+    const answer = payload(await run);
+    expect(answer).toMatchObject({
+      status: "pending",
+      hint: "The operator has not answered yet. Their answer will be delivered to this chat when it arrives, so do not poll or ask again. The question expires if it is not answered in time.",
+    });
+    return answer.requestId;
+  }
+
+  it("delivers an answer given after the wait ended to the asking chat, with the question and the answer", async () => {
+    installBridge();
+    const requestId = await askAndWaitOut("ship the release?");
+
+    const result = await respondToOperatorRequest({
+      requestId,
+      answer: "yes, ship it",
+      via: "telegram",
+      from: { conversationId: "c-1", senderId: "op", sessionKey: "agent:main:main" },
+    });
+
+    expect(result).toMatchObject({ ok: true, sourceHandled: true });
+    expect(delivered).toHaveLength(1);
+    const [turn] = delivered;
+    expect(turn).toMatchObject({
+      sessionKey: ASKING_CHAT,
+      idempotencyKey: `operator-request:${requestId}:answered:${ASKING_CHAT}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: "operator-request",
+        rollupKey: `operator-request:${requestId}`,
+        modelContextLimit: 1,
+        data: {
+          source: "operator-request",
+          event: "answered",
+          requestId,
+          kind: "ask",
+          fromSessionKey: ASKING_CHAT,
+          via: "telegram",
+          uiMessage: "The operator answered on telegram",
+        },
+      },
+    });
+    expect(turn.input.text).toContain(`The operator answered your question (operator request ${requestId}) on telegram.`);
+    expect(turn.input.text).toContain("Question: ship the release?");
+    expect(turn.input.text).toContain("Answer: yes, ship it");
+    expect(turn.input.text).toContain("Carry on with the work that was waiting for this answer");
+  });
+
+  it("returns an answer given inside the wait from the tool, and does not deliver it a second time", async () => {
+    installBridge();
+    const tool = createOperatorAskTool("main", ASKING_CHAT);
+    vi.useFakeTimers();
+    const run = tool.execute("id", { question: "quick one?" });
+    await vi.advanceTimersByTimeAsync(0);
+
+    const { id } = getDb().prepare("SELECT id FROM operator_requests").get() as { id: string };
+    const result = await respondToOperatorRequest({ requestId: id, answer: "yes", via: "in-app" });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(payload(await run)).toMatchObject({ status: "answered", answer: "yes" });
+    expect(result.sourceHandled).toBe(true);
+    expect(delivered).toEqual([]);
+  });
+
+  it("returns an answer recorded in the wait's last interval rather than losing it", async () => {
+    installBridge();
+    const tool = createOperatorAskTool("main", ASKING_CHAT);
+    vi.useFakeTimers();
+    const run = tool.execute("id", { question: "last second?" });
+    // The last poll ran at 59s; the tool is asleep until 60s, when its loop ends.
+    await vi.advanceTimersByTimeAsync(59_500);
+
+    const { id } = getDb().prepare("SELECT id FROM operator_requests").get() as { id: string };
+    await respondToOperatorRequest({ requestId: id, answer: "just in time", via: "telegram" });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(payload(await run)).toMatchObject({ status: "answered", answer: "just in time" });
+    expect(delivered).toEqual([]);
+  });
+
+  it("gives an ask with no deadline 24 hours, then the sweep clears it and a late reply goes nowhere", async () => {
+    installBridge();
+    const requestId = await askAndWaitOut("still there?");
+    const created = Date.parse(getOperatorRequest(requestId)!.createdAt);
+    expect(Date.parse(getOperatorRequest(requestId)!.deadline!)).toBe(created + AGENT_ASK_DEFAULT_TTL_MS);
+
+    vi.setSystemTime(created + AGENT_ASK_DEFAULT_TTL_MS - 60_000);
+    expect(await timeoutPastDeadline()).toEqual({ timedOut: 0 });
+    expect(getOperatorRequest(requestId)?.status).toBe("pending");
+
+    vi.setSystemTime(created + AGENT_ASK_DEFAULT_TTL_MS + 1_000);
+    expect(await timeoutPastDeadline()).toEqual({ timedOut: 1 });
+    expect(getOperatorRequest(requestId)?.status).toBe("timed_out");
+
+    expect(await respondToOperatorRequest({ requestId, answer: "too late", via: "telegram" })).toMatchObject({
+      ok: false,
+      error: "already_timed_out",
+    });
+    expect(delivered).toEqual([]);
+  });
+
+  it("keeps a deadline the agent chose", async () => {
+    const tool = createOperatorAskTool("main", ASKING_CHAT);
+    vi.useFakeTimers();
+    const run = tool.execute("id", { question: "soon?", timeoutMs: 5 * 60_000 });
+    await vi.advanceTimersByTimeAsync(61_000);
+    const { requestId } = payload(await run);
+    const row = getOperatorRequest(requestId)!;
+    expect(Date.parse(row.deadline!) - Date.parse(row.createdAt)).toBe(5 * 60_000);
+  });
+});
+
+describe("every operator tool records the calling agent and chat as the source", () => {
+  it("operator_notify", async () => {
+    configure({ telegram: [{ chat_id: "1" }] }, { normal: ["telegram"] });
+    await createOperatorNotifyTool("main", ASKING_CHAT).execute("id", { message: "done" });
+    const row = getDb().prepare("SELECT source, deadline FROM operator_requests").get() as {
+      source: string;
+      deadline: string | null;
+    };
+    expect(JSON.parse(row.source)).toEqual({ kind: "agent", agentId: "main", sessionKey: ASKING_CHAT });
+    // A notice waits for nothing, so it gets no deadline.
+    expect(row.deadline).toBeNull();
+  });
+
+  it("operator_open_chat", async () => {
+    const answer = payload(await createOperatorOpenChatTool("main", ASKING_CHAT).execute("id", { prompt: "go" }));
+    expect(getOperatorRequest(answer.requestId)?.source).toEqual({
+      kind: "agent",
+      agentId: "main",
+      sessionKey: ASKING_CHAT,
+    });
+  });
+
+  it("operator_channel_config's test send, which used to call itself `operator_channel_config`", async () => {
+    configure({ telegram: [{ chat_id: "1" }] }, {});
+    await createOperatorChannelConfigTool("main", ASKING_CHAT).execute("id", { action: "test", channel: "telegram" });
+    const row = getDb().prepare("SELECT source FROM operator_requests").get() as { source: string };
+    expect(JSON.parse(row.source)).toEqual({ kind: "agent", agentId: "main", sessionKey: ASKING_CHAT });
   });
 });

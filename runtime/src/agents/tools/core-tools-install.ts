@@ -378,9 +378,9 @@ export function installCoreAgentTools(): void {
 
   // --- Operator channel: ask / notify / open-chat / configure ---
   api.registerTool((ctx: any) => createOperatorAskTool(ctx.agentId, ctx.sessionKey));
-  api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId));
-  api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId));
-  api.registerTool((_ctx: any) => createOperatorChannelConfigTool());
+  api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));
 
   api.registerTool((ctx: any) => createTaskSubmitPlanTool(ctx.agentId));
   api.registerTool((ctx: any) => createTaskApprovePlanTool(ctx.agentId));
