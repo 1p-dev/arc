@@ -66,6 +66,7 @@ function fixturePayload() {
     isSwitchedOff: () => false,
     voiceKeyProviders: () => new Set([KINDS]),
     mediaProviders: () => [media(IMAGE, "image"), media(API, "image"), media(KINDS, "audio")],
+    platformProviders: () => [],
     voiceProviders: () => [KINDS],
     memoryEmbeddingProviders: () => [KINDS],
     judgementProviders: () => [JUDGE],

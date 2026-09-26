@@ -73,6 +73,10 @@ export const PROVIDER_FAMILIES: ProviderFamily[] = [
   // Judgement-only (no chat models): listed for its label; its rows only ever
   // show in a picker that includes non-chat specialists.
   { id: "typesafe", label: "TypeSafe", providers: ["typesafe"], logo: "/provider-logos/typesafe.png" },
+  // Voice-only (no chat models): the platform's own transcription, included
+  // with Easy. Its name is the runtime's (canon/easy-voice.ts), which
+  // models.purposes also sends as the group's label.
+  { id: "easy-voice", label: "Easy Provider", providers: ["easy-voice"], logo: "/icon-192.png" },
   // Dev fake-provider (echo models, only present when EASY_DEV_FAKE_PROVIDER=1).
   // Listed here only to give it a friendlier label than the auto-derived
   // "Easy Dev Fake"; the open fallback below would show it regardless.

@@ -2,6 +2,7 @@ import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { getProvider } from "../../agents/providers/store.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
+import { EASY_VOICE_DISPLAY_NAME, EASY_VOICE_LABEL, isVoiceOnlyProvider } from "../../canon/easy-voice.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
@@ -25,6 +26,7 @@ import type { VoiceModelsConfig } from "../../config/types.agent-defaults.js";
 import { type JudgementAccount, judgementAccountFor, judgementAdapterProviders } from "../../judge/service.js";
 import { defaultAudioModelFor, defaultImageModelFor } from "../../media-understanding/defaults.js";
 import { buildMediaUnderstandingRegistry } from "../../media-understanding/provider-registry.js";
+import { listManagedInfrastructureProviders } from "../../media-understanding/recording-transcriber.js";
 import { resolveModelEntries } from "../../media-understanding/resolve.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import { embeddingCatalogueProvider, MEMORY_REMOTE_EMBEDDING_PROVIDERS } from "../../memory/embedding-catalogue.js";
@@ -121,8 +123,10 @@ export type PurposeProvider = {
   provider: string;
   /** The id the setting uses for this provider, when it differs (memory calls Google `gemini`, web search calls xAI `grok`). */
   settingId?: string;
-  /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model). */
+  /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Easy Provider's. */
   label?: string;
+  /** A small label beside the name: Easy Provider's "Included" (canon/easy-voice.ts). */
+  badge?: string;
   rows: PurposeRow[];
   /** The catalogue's default row for this purpose on this provider. */
   default?: string;
@@ -153,6 +157,8 @@ export type ModelPurposesDeps = {
   isSwitchedOff: (provider: string) => boolean;
   voiceKeyProviders: () => ReadonlySet<string>;
   mediaProviders: () => MediaUnderstandingProvider[];
+  /** Providers holding a key the platform supplies: Easy Provider, when this instance has it. */
+  platformProviders: () => readonly string[];
   voiceProviders: () => readonly string[];
   memoryEmbeddingProviders: () => readonly string[];
   judgementProviders: () => string[];
@@ -190,6 +196,7 @@ function productionDeps(): ModelPurposesDeps {
       }
     },
     mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
+    platformProviders: listManagedInfrastructureProviders,
     voiceProviders: () => VOICE_CALL_PROVIDERS,
     memoryEmbeddingProviders: () => MEMORY_REMOTE_EMBEDDING_PROVIDERS,
     judgementProviders: judgementAdapterProviders,
@@ -412,12 +419,39 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const single = audioEntries.length === 1 && audioEntries[0]?.type !== "cli" ? audioEntries[0] : undefined;
   const audioProvider = single?.provider?.trim();
   const audioSaved = audioProvider ? single?.model?.trim() || defaultAudioModelFor(audioProvider) : undefined;
-  const transcribers = mediaWith((provider) => typeof provider.transcribeAudio === "function");
+  // Easy Provider (canon/easy-voice.ts), the provider holding the key the
+  // platform supplies, is listed FIRST, as "Easy Provider" with its "Included"
+  // label, and is the one in effect while the operator has chosen no provider:
+  // it is what a recording then goes to (recording-transcriber.ts). It is never
+  // an operator's account, so never "not connected"; without the platform's
+  // key it is not listed at all.
+  const platform = new Set(deps.platformProviders().map((provider) => provider.trim().toLowerCase()));
+  const isPlatform = (provider: string) => platform.has(provider.trim().toLowerCase());
+  const chosenProvider = audioEntries.find(
+    (candidate) =>
+      (candidate.type ?? (candidate.command ? "cli" : "provider")) === "provider" && candidate.provider?.trim(),
+  );
+  const transcribers = mediaWith((provider) => typeof provider.transcribeAudio === "function")
+    .filter((provider) => !isVoiceOnlyProvider(provider) || isPlatform(provider))
+    .toSorted((a, b) => Number(isPlatform(b)) - Number(isPlatform(a)));
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
-      .map((provider) => entry(purpose, provider, accountFor(provider)))
+      .map((provider) =>
+        isPlatform(provider)
+          ? entry(purpose, provider, { usable: true }, { label: EASY_VOICE_DISPLAY_NAME, badge: EASY_VOICE_LABEL })
+          : entry(purpose, provider, accountFor(provider)),
+      )
       .filter((provider) => provider.rows.length > 0)
-      .map((provider) => withCurrent(purpose, provider, audioProvider === provider.provider ? audioSaved : undefined)),
+      .map((provider) => {
+        if (audioProvider === provider.provider) {
+          return withCurrent(purpose, provider, audioSaved);
+        }
+        // No provider chosen: Easy Provider's default row is the one in effect.
+        if (!chosenProvider && isPlatform(provider.provider) && provider.default) {
+          return withCurrent(purpose, provider, provider.default);
+        }
+        return provider;
+      }),
     ...(audioEntries.length > 0 && !single ? { custom: true as const } : {}),
   });
 

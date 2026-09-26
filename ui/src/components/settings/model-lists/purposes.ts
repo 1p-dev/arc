@@ -41,6 +41,7 @@ export function purposeGroups(
     .map((provider) => ({
       provider: provider.provider,
       ...(provider.label ? { label: provider.label } : {}),
+      ...(provider.badge ? { badge: provider.badge } : {}),
       rows: provider.rows.map(
         (row): ModelChoiceRow => ({
           id: row.id,

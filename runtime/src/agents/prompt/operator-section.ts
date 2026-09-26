@@ -29,6 +29,7 @@
 
 import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import { readOperatorCardFacts } from "../../infra/operator-card-facts.js";
+import { resolveOperatorLanguage } from "../../infra/operator-language.js";
 import { resolveOperatorTimeZone } from "../../infra/operator-time-zone.js";
 import { speechLanguageName } from "../../infra/speech-language.js";
 import { resolveAgentIdFromSessionKey } from "../../routing/session-key.js";
@@ -61,7 +62,9 @@ export function operatorTimeZoneForTurn(params: { agentId?: string; sessionKey?:
  * transcriber to detect it. The one resolver every voice-note route reads.
  */
 export function operatorLanguageForTurn(params: { agentId?: string; sessionKey?: string }): string | undefined {
-  return withholdsOperatorFacts(params) ? undefined : readOperatorCardFacts()?.language;
+  // The card's, else the browser's language as a hint (operator, 2026-09-26),
+  // so a card with no language no longer leaves a short clip to detection.
+  return withholdsOperatorFacts(params) ? undefined : resolveOperatorLanguage()?.language;
 }
 
 /**

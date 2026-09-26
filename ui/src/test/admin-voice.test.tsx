@@ -246,6 +246,28 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     await waitFor(() => expect(patches()[1]).toEqual({ tools: { media: { audio: { models: null } } } }));
   });
 
+  it("shows Easy Provider first, labelled Included, and selected while the operator has chosen nothing", async () => {
+    // What models.purposes answers on an instance the platform gives its voice key.
+    answer("transcription").providers.unshift({
+      provider: "easy-voice",
+      label: "Easy Provider",
+      badge: "Included",
+      rows: [{ id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", realtime: false }],
+      default: "whisper-large-v3-turbo",
+      usable: true,
+      current: { saved: "whisper-large-v3-turbo", row: "whisper-large-v3-turbo", status: "current" },
+    });
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
+    const [first] = within(list).getAllByRole("region");
+    expect(first.getAttribute("aria-label")).toBe("Easy Provider");
+    expect(within(first).getByText("Included")).toBeTruthy();
+    // Never Groq, and never the key: the name is the platform's.
+    expect(within(list).queryByText(/groq/i)).toBeNull();
+    expect(cardFor(list, "easy-voice", "whisper-large-v3-turbo").getAttribute("aria-pressed")).toBe("true");
+    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("asks before replacing a hand-made audio list, and writes only on Replace", async () => {
     const files = voiceProvider("transcription");
     answer("transcription").custom = true;

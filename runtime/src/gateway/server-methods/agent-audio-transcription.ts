@@ -22,7 +22,8 @@ import { operatorLanguageForTurn } from "../../agents/prompt/operator-section.js
 import type { EasyConfig } from "../../config/config.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
-  resolveRecordingTranscriber,
+  resolveRecordingTranscribers,
+  transcribeWithRecordingChain,
 } from "../../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../../media-understanding/runtime.js";
 import { resolveWorkspaceAttachmentReference } from "../../media-understanding/workspace-attachment-preprocessor.js";
@@ -166,8 +167,8 @@ export async function transcribeAudioAttachments(params: {
   // paperclip audio out with `webchatTranscribableAttachments`), so it is in
   // the operator's language whenever the operator is the one speaking.
   const language = operatorLanguageForTurn({ agentId: params.agentId, sessionKey: params.sessionKey });
-  const transcriber = resolveRecordingTranscriber(params.cfg);
-  if (!transcriber) {
+  const chain = resolveRecordingTranscribers(params.cfg);
+  if (chain.length === 0) {
     params.log?.warn?.(`audio: ${RECORDING_TRANSCRIBER_REFUSAL}`);
     return { message: params.message, nonAudioAttachments, voiceTranscriptionFailed: true };
   }
@@ -175,15 +176,22 @@ export async function transcribeAudioAttachments(params: {
   for (const att of audioAttachments) {
     try {
       const mime = att.mimeType || "audio/webm";
+      // Every provider in the chain gets the same hint; the next is tried only
+      // when one is out of billing or quota (recording-transcriber.ts).
       const transcribeAt = (filePath: string) =>
-        transcribeFile({
-          filePath,
-          cfg: params.cfg,
-          agentDir,
-          mime,
-          ...transcriber,
-          ...(language ? { language } : {}),
-        });
+        transcribeWithRecordingChain(
+          chain,
+          (transcriber) =>
+            transcribeFile({
+              filePath,
+              cfg: params.cfg,
+              agentDir,
+              mime,
+              ...transcriber,
+              ...(language ? { language } : {}),
+            }),
+          params.log,
+        );
 
       let result: Awaited<ReturnType<AudioFileTranscriber>>;
       let sourceBytes: number;
@@ -221,7 +229,10 @@ export async function transcribeAudioAttachments(params: {
       const transcript = result.text?.trim();
       if (transcript) {
         transcripts.push(transcript);
-        params.log?.info?.(`audio: transcribed ${sourceBytes} bytes -> ${transcript.length} chars`);
+        // Metadata only: who transcribed it and whether a language was sent, never the text.
+        params.log?.info?.(
+          `audio: transcribed ${sourceBytes} bytes -> ${transcript.length} chars (provider=${result.provider ?? "?"} model=${result.model ?? "?"} language=${language ?? "detected"})`,
+        );
       }
     } catch (err) {
       params.log?.warn?.(`audio: transcription error: ${err instanceof Error ? err.message : String(err)}`);

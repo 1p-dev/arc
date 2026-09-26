@@ -97,6 +97,21 @@ describe("providers.* handlers", () => {
     expect(readProviders()).toHaveLength(0); // nothing persisted
   });
 
+  it("never lets anyone connect or change Easy Provider, which the platform supplies", async () => {
+    const provider = { id: "easy-voice", type: "openai_compat", baseUrl: "https://api.groq.com/openai/v1" };
+    const attempts: Array<[string, Record<string, unknown>]> = [
+      ["providers.set", { provider }],
+      ["providers.connect", { provider, credentialRef: { source: "vault", provider: "easy", id: "captured-item" } }],
+    ];
+    for (const [method, params] of attempts) {
+      const { respond, run } = call(method, params);
+      await run();
+      expect(ok(respond)?.[0]).toBe(false);
+      expect(ok(respond)?.[2]?.message).toMatch(/Easy Provider/);
+    }
+    expect(readProviders()).toHaveLength(0); // nothing persisted
+  });
+
   it("set persists a connection (enabled defaults to true)", async () => {
     const { respond, run } = call("providers.set", {
       provider: { id: "m5", type: "openai_compat", baseUrl: "http://h/v1", discovery: true },

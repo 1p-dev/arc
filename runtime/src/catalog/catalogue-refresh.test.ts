@@ -213,7 +213,10 @@ describe("the catalogue refresh", () => {
     delete (globalThis as Record<PropertyKey, unknown>)[Symbol.for("easy.model-catalogue.ignored-reported")];
     const revision = bundledCatalogue().revision + 1;
     const newer = sourcesAt(revision);
-    const provider = newer.index.providers[0];
+    // The first provider with chat rows: the index's first may carry only a kind block.
+    const provider = newer.index.providers.find(
+      (id) => ((newer.files.get(id) as { models?: unknown[] } | undefined)?.models ?? []).length > 0,
+    )!;
     const file = newer.files.get(provider) as { models: Array<Record<string, unknown> & { id: string }> };
     const [first, ...rest] = file.models;
     newer.files.set(provider, { ...file, models: [{ ...first, futureField: true }, ...rest] });

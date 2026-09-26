@@ -213,7 +213,10 @@ describe("the startup confirm", () => {
   it("keeps the rows an older runtime understands from a newer signed cache", () => {
     const keys = keyPair();
     const newer = sourcesAt(bundledCatalogue().revision + 1);
-    const provider = newer.index.providers[0];
+    // The first provider with chat rows: the index's first may carry only a kind block.
+    const provider = newer.index.providers.find(
+      (id) => ((newer.files.get(id) as { models?: unknown[] } | undefined)?.models ?? []).length > 0,
+    )!;
     const file = newer.files.get(provider) as { models: Array<Record<string, unknown>> };
     const future = { ...file.models.find((row) => row.recommended !== true)!, id: "future-row" };
     newer.files.set(provider, {

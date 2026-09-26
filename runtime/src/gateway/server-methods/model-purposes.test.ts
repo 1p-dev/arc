@@ -73,6 +73,7 @@ function deps(
       mediaProvider(API, ["image"]),
       mediaProvider(KINDS, ["audio"]),
     ],
+    platformProviders: () => [],
     voiceProviders: () => [KINDS],
     memoryEmbeddingProviders: () => [KINDS],
     judgementProviders: () => [JUDGE],
@@ -189,6 +190,43 @@ describe("models.purposes", () => {
         row: "transcribe-file",
         status: "current",
       });
+    });
+
+    it("lists the platform's voice provider first as Easy Provider, Included, in effect while nothing is chosen", () => {
+      // KINDS stands in for easy-voice: the provider holding the platform's key.
+      const media = () => [
+        mediaProvider(IMAGE, ["image"]),
+        mediaProvider(API, ["audio"]),
+        mediaProvider(KINDS, ["audio"]),
+      ];
+      const payload = modelPurposesPayload(
+        deps({ platformProviders: () => [KINDS], mediaProviders: media, connected: [] }),
+      );
+      const [first] = payload.purposes.transcription.providers;
+      expect(first).toMatchObject({
+        provider: KINDS,
+        label: "Easy Provider",
+        badge: "Included",
+        usable: true,
+        current: { row: "transcribe-file", status: "current" },
+      });
+      // A CLI entry is not a provider choice, so Easy Provider stays in effect.
+      const cli = { tools: { media: { audio: { models: [{ type: "cli", command: "transcribe" }] } } } } as EasyConfig;
+      const withCli = modelPurposesPayload(deps({ cfg: cli, platformProviders: () => [KINDS], connected: [] }));
+      expect(provider(withCli, "transcription", KINDS).current).toMatchObject({ status: "current" });
+    });
+
+    it("an explicit choice wins over Easy Provider", () => {
+      const cfg = { tools: { media: { audio: { models: [{ provider: API }] } } } } as EasyConfig;
+      const media = () => [mediaProvider(API, ["audio"]), mediaProvider(KINDS, ["audio"])];
+      const payload = modelPurposesPayload(deps({ cfg, platformProviders: () => [KINDS], mediaProviders: media }));
+      expect(provider(payload, "transcription", KINDS).current).toBeUndefined();
+    });
+
+    it("never lists Easy Provider without the platform's key, and never as an operator's unconnected account", () => {
+      const media = () => [mediaProvider("easy-voice", ["audio"]), mediaProvider(KINDS, ["audio"])];
+      const payload = modelPurposesPayload(deps({ mediaProviders: media }));
+      expect(payload.purposes.transcription.providers.map((entry) => entry.provider)).not.toContain("easy-voice");
     });
 
     it("calls a list of several entries, or a CLI entry, custom", () => {

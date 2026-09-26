@@ -11,10 +11,15 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 170,
-  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on the Xiaomi MiMo API, the Xiaomi MiMo Token Plan and OpenCode Go, with MiMo V2.6 Pro UltraSpeed on the Xiaomi MiMo API.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on the Alibaba Model Studio API and OpenCode Go.\\n- **Nemotron 3.5 Lightning**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on the Alibaba Model Studio API, and Qwen3.7 Plus on the Alibaba Model Studio Coding Plan too.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Venice Uncensored 1.2**, on Venice.\\n- **MiniMax M2.7**, with a Highspeed version, on the MiniMax API and the MiniMax Token Plan.\\n\\n### New voice and embedding models\\n\\n- **GPT Realtime 2.1 and GPT Realtime 2.1 mini** for live calls on OpenAI, and **GPT Transcribe** for transcription.\\n- **Grok TTS** for spoken replies, **Grok Voice Transcribe 2.0** for transcription and **Grok Voice Think Fast 2.0** for live calls, on xAI.\\n- **Voxtral Mini Transcribe 2** for transcription, on Mistral.\\n- **Gemini Embedding 2** on Google, and **Voyage 4, Voyage 4 Lite and Voyage Code 4** on Voyage.\\n\\n### New providers\\n\\nConnect them under Settings, Providers, More providers:\\n\\n- **GitHub Copilot**, on your Copilot plan.\\n- **Anthropic on Vertex**, for Claude through Google Cloud.\\n- **OpenCode Zen** and **OpenCode Go**.\\n- **Vercel AI Gateway**.\\n- **Venice**, **Together AI** and **Chutes**.\\n- **Synthetic**, billed per token or covered by a Synthetic Subscription Pack.\\n- **Hugging Face**, with each model on one serving provider.\\n- **DeepSeek**.\\n- **Mistral**, with Mistral Large 3, Codestral and the Ministral 3 models as well as the new ones above.\\n- **MiniMax**, the API and the Token Plan.\\n- **Xiaomi MiMo**, the API and the Token Plan.\\n- **Alibaba Model Studio**, the API and the Coding Plan.\\n- **The Volcengine Coding Plan** and **the Qianfan Token Plan**.\\n- **NVIDIA**, a free trial API for evaluation only.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3 on Ollama Cloud and Z.AI, and GLM-5, GLM-5 Turbo and GLM-4.7 to GLM-5.3 Flash on Z.AI.\\n- DeepSeek V4 Flash moves to DeepSeek V4.1 Flash on Ollama Cloud.\\n- GPT Image 1 moves to GPT Image 2 on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models:\\n\\n- **Voice Models**: one pick per voice provider, for spoken replies, narration, live calls and Fast voice.\\n- **Embedding Models**: the model that turns text into embeddings.\\n- **Judgement Models**: the model the judge tool asks its questions with, answered with probabilities.\\n- **Image Models** has a **Vision** tab, for the model that describes images, beside Generation.\\n- **Agent Models** has a **Web Search** tab, for the model your agents search the web with.",
+  "revision": 171,
+  "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on the Xiaomi MiMo API, the Xiaomi MiMo Token Plan and OpenCode Go, with MiMo V2.6 Pro UltraSpeed on the Xiaomi MiMo API.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on the Alibaba Model Studio API and OpenCode Go.\\n- **Nemotron 3.5 Lightning**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on the Alibaba Model Studio API, and Qwen3.7 Plus on the Alibaba Model Studio Coding Plan too.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Venice Uncensored 1.2**, on Venice.\\n- **MiniMax M2.7**, with a Highspeed version, on the MiniMax API and the MiniMax Token Plan.\\n\\n### New voice and embedding models\\n\\n- **GPT Realtime 2.1 and GPT Realtime 2.1 mini** for live calls on OpenAI, and **GPT Transcribe** for transcription.\\n- **Grok TTS** for spoken replies, **Grok Voice Transcribe 2.0** for transcription and **Grok Voice Think Fast 2.0** for live calls, on xAI.\\n- **Voxtral Mini Transcribe 2** for transcription, on Mistral.\\n- **Gemini Embedding 2** on Google, and **Voyage 4, Voyage 4 Lite and Voyage Code 4** on Voyage.\\n\\n### New providers\\n\\n- **Easy Provider** transcribes voice and audio, included with Easy, with nothing to connect.\\n\\nConnect the rest under Settings, Providers, More providers:\\n\\n- **GitHub Copilot**, on your Copilot plan.\\n- **Anthropic on Vertex**, for Claude through Google Cloud.\\n- **OpenCode Zen** and **OpenCode Go**.\\n- **Vercel AI Gateway**.\\n- **Venice**, **Together AI** and **Chutes**.\\n- **Synthetic**, billed per token or covered by a Synthetic Subscription Pack.\\n- **Hugging Face**, with each model on one serving provider.\\n- **DeepSeek**.\\n- **Mistral**, with Mistral Large 3, Codestral and the Ministral 3 models as well as the new ones above.\\n- **MiniMax**, the API and the Token Plan.\\n- **Xiaomi MiMo**, the API and the Token Plan.\\n- **Alibaba Model Studio**, the API and the Coding Plan.\\n- **The Volcengine Coding Plan** and **the Qianfan Token Plan**.\\n- **NVIDIA**, a free trial API for evaluation only.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3 on Ollama Cloud and Z.AI, and GLM-5, GLM-5 Turbo and GLM-4.7 to GLM-5.3 Flash on Z.AI.\\n- DeepSeek V4 Flash moves to DeepSeek V4.1 Flash on Ollama Cloud.\\n- GPT Image 1 moves to GPT Image 2 on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models:\\n\\n- **Voice Models**: one pick per voice provider, for spoken replies, narration, live calls and Fast voice.\\n- **Embedding Models**: the model that turns text into embeddings.\\n- **Judgement Models**: the model the judge tool asks its questions with, answered with probabilities.\\n- **Image Models** has a **Vision** tab, for the model that describes images, beside Generation.\\n- **Agent Models** has a **Web Search** tab, for the model your agents search the web with.",
   "newsHistory": [],
   "providers": [
+    {
+      "id": "easy-voice",
+      "sha256": "e7c3222453eecc188994d033f569c08fa3090d24415d804ac943f1186eb8c4a0",
+      "url": "easy-voice.e7c3222453eecc18.json"
+    },
     {
       "id": "anthropic",
       "sha256": "9ac4ae5598806d6518c231fad0550433f9e4ff746b67f4cd32051978a7719c0d",
@@ -858,6 +863,40 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
 `;
 
 export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> = {
+  "easy-voice": `{
+  "provider": "easy-voice",
+  "links": {
+    "docs": "https://console.groq.com/docs/speech-to-text",
+    "status": "https://groqstatus.com/",
+    "terms": "https://console.groq.com/docs/legal/services-agreement",
+    "dataUse": "https://console.groq.com/docs/your-data"
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "whisper-large-v3-turbo",
+        "name": "Whisper Large v3 Turbo",
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perHour": 0
+        },
+        "tagline": "Transcription included with Easy",
+        "docs": "https://console.groq.com/docs/model/whisper-large-v3-turbo"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
   anthropic: `{
   "provider": "anthropic",
   "links": {

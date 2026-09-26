@@ -4,6 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
+import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/easy-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
   CURATED,
@@ -1181,6 +1182,10 @@ export function resolveAllowedModelRef(params: {
   });
   if (!resolved) {
     return { error: bareModelRefError(trimmed, params.defaultProvider, params.cfg) ?? `invalid model: ${trimmed}` };
+  }
+  // Easy Provider only transcribes voice: never a chat pick (canon/easy-voice.ts).
+  if (isVoiceOnlyProvider(resolved.ref.provider)) {
+    return { error: voiceOnlyProviderRefusal(resolved.ref.provider) };
   }
 
   const status = getModelRefStatus({

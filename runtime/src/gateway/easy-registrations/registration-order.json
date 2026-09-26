@@ -92,6 +92,7 @@
     "contacts.avatar.remove",
     "contacts.operator.get",
     "contacts.operator.timezoneHint.set",
+    "contacts.operator.languageHint.set",
     "session.participants.get",
     "webhook.register",
     "webhook.revoke",

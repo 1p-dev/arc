@@ -294,6 +294,16 @@ export const realCatalogue = {
     return bundledCatalogue().providers.map((provider) => provider.id);
   },
 
+  /**
+   * The providers that serve chat rows, in catalogue order. The index's first
+   * may carry only a kind block (Easy Provider, which only transcribes), so a
+   * test about chat rows takes the first of these, never `providers()[0]`.
+   */
+  chatProviders(): string[] {
+    const serving = new Set(realRows().map((row) => row.provider));
+    return realCatalogue.providers().filter((provider) => serving.has(provider));
+  },
+
   /** Every current row. */
   all(): ModelHandle[] {
     return realRows().map(handle);

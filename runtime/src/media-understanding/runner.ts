@@ -436,6 +436,25 @@ async function resolveAutoEntries(params: {
   // describes images before the chat model's own provider does; the provider
   // stays behind it for when the set model fails. Unset, the order below holds.
   const imageModelEntries = params.capability === "image" ? resolveImageModelFromAgentDefaults(params.cfg) : [];
+  if (params.capability === "audio") {
+    // Nothing configured: a local transcriber first, as before, then the same
+    // order a web-chat recording uses -- Easy Provider when the platform
+    // supplies it, then the operator's providers in their order -- ahead of
+    // the chat model's own provider (recording-transcriber.ts).
+    const localAudio = await resolveLocalAudioEntry();
+    if (localAudio) {
+      return [localAudio];
+    }
+    const { resolveRecordingTranscribers } = await import("./recording-transcriber.js");
+    const chain = resolveRecordingTranscribers(params.cfg);
+    if (chain.length > 0) {
+      return chain.map((transcriber) => ({
+        type: "provider" as const,
+        provider: transcriber.provider,
+        ...(transcriber.model ? { model: transcriber.model } : {}),
+      }));
+    }
+  }
   const activeEntry = await resolveActiveModelEntry(params);
   if (imageModelEntries.length > 0) {
     // The chat model's provider joins behind them once: never a second try of the same model.
@@ -449,12 +468,6 @@ async function resolveAutoEntries(params: {
   }
   if (activeEntry) {
     return [activeEntry];
-  }
-  if (params.capability === "audio") {
-    const localAudio = await resolveLocalAudioEntry();
-    if (localAudio) {
-      return [localAudio];
-    }
   }
   const gemini = await resolveGeminiCliEntry(params.capability);
   if (gemini) {

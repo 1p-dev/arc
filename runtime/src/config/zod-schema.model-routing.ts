@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { CHAIN_ENTRY_THINKING_LEVELS, splitTrailingThinkingLevel } from "../canon/chain-entry.js";
+import { isVoiceOnlyProvider, providerOfModelRef, voiceOnlyProviderRefusal } from "../canon/easy-voice.js";
 
 // Write-boundary validators for the Model Router. Routing data lives in the
 // runtime-owned SQLite store (src/agents/routing/store.ts), NOT in config --
@@ -30,8 +31,21 @@ export const ChainEntrySchema = z
         code: z.ZodIssueCode.custom,
         message: `"${value}": a thinking level needs a model in front of it.`,
       });
+    } else {
+      // Easy Provider only transcribes voice: no chain, pick or route may name it.
+      const provider = providerOfModelRef(ref);
+      if (provider && isVoiceOnlyProvider(provider)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, message: `"${value}": ${voiceOnlyProviderRefusal(provider)}` });
+      }
     }
   });
+
+/** A provider in the operator's provider order: any chat provider, never a voice-only one. */
+const ProviderOrderEntrySchema = z.string().superRefine((value, ctx) => {
+  if (isVoiceOnlyProvider(value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: voiceOnlyProviderRefusal(value) });
+  }
+});
 
 const RoutingPredicateSchema = z
   .object({
@@ -77,7 +91,7 @@ export const ModelRoutingSchema = z
     lists: z.record(z.string(), RoutingListSchema).optional(),
     rules: z.array(RoutingRuleSchema).optional(),
     default: RoutingListRefSchema.optional(),
-    providerOrder: z.array(z.string()).optional(),
+    providerOrder: z.array(ProviderOrderEntrySchema).optional(),
     migratedFrom: z.string().optional(),
   })
   .strict();

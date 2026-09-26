@@ -4,6 +4,7 @@ import {
   formatSelectedModelDisplacementReason,
   type TraceStep,
 } from "../canon/displacement.js";
+import { isVoiceOnlyProvider } from "../canon/easy-voice.js";
 import { orderSubscriptionsFirst } from "../canon/provider-preference.js";
 import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
@@ -804,7 +805,8 @@ function resolveFallbackCandidates(params: {
       cfg: params.cfg,
       aliasIndex,
     });
-    if (!resolved) {
+    // Easy Provider only transcribes voice: never a chat fallback (canon/easy-voice.ts).
+    if (!resolved || isVoiceOnlyProvider(resolved.ref.provider)) {
       continue;
     }
     // Fallbacks are explicit user intent; do not silently filter them by the

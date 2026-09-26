@@ -142,7 +142,8 @@ describe("collectModelHygieneFindings, on the real catalogue", () => {
   });
 
   it("flags a curated provider's model the catalogue has no row for", () => {
-    const provider = realCatalogue.providers()[0];
+    // The first provider that serves chat: the index's first may carry only a kind block.
+    const provider = realCatalogue.chatProviders()[0];
     const findings = collectModelHygieneFindings(withPrimary(`${provider}/no-such-model`));
     expect(finding(findings, "models.not_current")?.detail).toContain("(not in the catalogue)");
   });

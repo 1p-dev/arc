@@ -1,5 +1,6 @@
 import { loadAuthProfileStore } from "../agents/auth-profiles.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import { resolveFailoverReasonFromError } from "../agents/failover-error.js";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { resolveProviderConnectivity } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
@@ -12,21 +13,27 @@ import type { MediaUnderstandingProvider } from "./types.js";
 
 /**
  * Who transcribes a voice recording sent in the web chat (the recorder's
- * clips, and audio in a chat's workspace): one owner for the three paths that
- * transcribe them.
+ * clips, and audio in a chat's workspace), and in what order when one fails:
+ * one owner for the paths that transcribe them.
  *
  * 1. The operator's choice: the first provider entry in the audio models
  *    (`tools.media.audio.models`, which Admin > Voice Models' Files list writes), with
  *    its model when it names one.
- * 2. Otherwise the platform's own transcriber: the provider holding a managed
- *    infrastructure credential (the vault's managed-credential marker, a key the
- *    platform supplies for its own services), so an installation transcribes
- *    as it always has until the operator picks.
- * 3. Otherwise the first connected provider, in the operator's own provider
- *    order (the Model Router's, as a bare model id is read), then in the order
- *    the providers are connected.
- * 4. Otherwise nobody, and the caller refuses with `RECORDING_TRANSCRIBER_REFUSAL`
- *    (recording-transcription-messages.ts).
+ * 2. The platform's own transcriber: the provider holding a managed
+ *    infrastructure credential (the vault's managed-credential marker), which
+ *    is Easy Provider (`easy-voice`, canon/easy-voice.ts). With no choice it
+ *    is the default, ahead of the operator's own providers (operator,
+ *    2026-09-26: the platform's transcriber is the default).
+ * 3. The operator's connected providers, in the operator's own provider order
+ *    (the Model Router's, as a bare model id is read), then in the order the
+ *    providers are connected.
+ * With none of them, the caller refuses with `RECORDING_TRANSCRIBER_REFUSAL`
+ * (recording-transcription-messages.ts).
+ *
+ * The chain is walked by `transcribeWithRecordingChain`: the next provider is
+ * tried only when one fails on billing or quota (an exhausted account), never
+ * for another failure, which the operator should see rather than have hidden.
+ * Every provider in the chain gets the same language hint.
  *
  * Steps 2 and 3 take only a provider that has the model catalogue's
  * `transcription` default and a transcriber here.
@@ -45,18 +52,21 @@ export type RecordingTranscriberDeps = {
   providerOrder: () => string[];
 };
 
+/** The providers holding a key the platform supplies (Easy Provider, when present). */
+export function listManagedInfrastructureProviders(): string[] {
+  try {
+    return Object.values(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)
+      .filter((credential) => isManagedInfrastructureCredential(credential))
+      .map((credential) => credential.provider);
+  } catch {
+    // No readable auth store: no platform-supplied key.
+    return [];
+  }
+}
+
 const productionDeps: RecordingTranscriberDeps = {
   mediaProviders: () => [...buildMediaUnderstandingRegistry().values()],
-  managedProviders: () => {
-    try {
-      return Object.values(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles)
-        .filter((credential) => isManagedInfrastructureCredential(credential))
-        .map((credential) => credential.provider);
-    } catch {
-      // No readable auth store: no platform-supplied key.
-      return [];
-    }
-  },
+  managedProviders: listManagedInfrastructureProviders,
   connectedProviders: (cfg) => resolveProviderConnectivity(cfg).ids,
   providerOrder: () => {
     try {
@@ -68,12 +78,21 @@ const productionDeps: RecordingTranscriberDeps = {
   },
 };
 
-export function resolveRecordingTranscriber(
+/** The providers that may transcribe a recording, in the order they are tried (see above). */
+export function resolveRecordingTranscribers(
   cfg: EasyConfig,
   deps: RecordingTranscriberDeps = productionDeps,
-): RecordingTranscriber | undefined {
+): RecordingTranscriber[] {
   const media = deps.mediaProviders();
   const registry = new Map(media.map((provider) => [provider.id, provider] as const));
+  const chain: RecordingTranscriber[] = [];
+  const push = (entry: RecordingTranscriber) => {
+    const id = normalizeMediaProviderId(entry.provider);
+    if (!chain.some((existing) => normalizeMediaProviderId(existing.provider) === id)) {
+      chain.push(entry);
+    }
+  };
+
   const chosen = resolveModelEntries({
     cfg,
     capability: "audio",
@@ -82,7 +101,7 @@ export function resolveRecordingTranscriber(
   }).find((entry) => (entry.type ?? (entry.command ? "cli" : "provider")) === "provider" && entry.provider?.trim());
   if (chosen?.provider) {
     const model = chosen.model?.trim();
-    return { provider: chosen.provider.trim(), ...(model ? { model } : {}) };
+    push({ provider: chosen.provider.trim(), ...(model ? { model } : {}) });
   }
 
   const transcribers = new Set(
@@ -94,7 +113,7 @@ export function resolveRecordingTranscriber(
   const managed = new Set(deps.managedProviders().map((id) => normalizeMediaProviderId(id)));
   const platform = candidates.find((provider) => managed.has(provider));
   if (platform) {
-    return { provider: platform };
+    push({ provider: platform });
   }
   const connected = deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id));
   const order = deps.providerOrder().map((id) => normalizeProviderId(id));
@@ -102,9 +121,51 @@ export function resolveRecordingTranscriber(
     const inOrder = order.indexOf(normalizeProviderId(provider));
     return inOrder >= 0 ? inOrder : order.length + connected.indexOf(provider);
   };
-  const reachable = candidates.filter((provider) => connected.includes(provider));
-  const [first] = reachable.toSorted((a, b) => rank(a) - rank(b));
-  return first ? { provider: first } : undefined;
+  for (const provider of candidates.filter((id) => connected.includes(id)).toSorted((a, b) => rank(a) - rank(b))) {
+    push({ provider });
+  }
+  return chain;
+}
+
+/** The first provider a recording goes to, or undefined when nobody can transcribe. */
+export function resolveRecordingTranscriber(
+  cfg: EasyConfig,
+  deps: RecordingTranscriberDeps = productionDeps,
+): RecordingTranscriber | undefined {
+  return resolveRecordingTranscribers(cfg, deps)[0];
+}
+
+/** Does this failure mean the account is exhausted (billing or quota), so the next provider may try? */
+export function isExhaustedAccountFailure(error: unknown): boolean {
+  const reason = resolveFailoverReasonFromError(error);
+  return reason === "billing" || reason === "rate_limit";
+}
+
+/**
+ * Transcribe through the chain: the first provider, then the next only when
+ * the one before failed on billing or quota. Any other failure, and the last
+ * provider's failure, is thrown as it came.
+ */
+export async function transcribeWithRecordingChain<T>(
+  chain: readonly RecordingTranscriber[],
+  attempt: (transcriber: RecordingTranscriber) => Promise<T>,
+  log?: { warn?: (msg: string) => void },
+): Promise<T> {
+  if (chain.length === 0) {
+    throw new Error(RECORDING_TRANSCRIBER_REFUSAL);
+  }
+  for (let index = 0; ; index += 1) {
+    const transcriber = chain[index];
+    try {
+      return await attempt(transcriber);
+    } catch (error) {
+      const next = chain[index + 1];
+      if (!next || !isExhaustedAccountFailure(error)) {
+        throw error;
+      }
+      log?.warn?.(`audio: ${transcriber.provider} cannot transcribe (billing or quota); trying ${next.provider}`);
+    }
+  }
 }
 
 export { RECORDING_TRANSCRIBER_REFUSAL };

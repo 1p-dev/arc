@@ -1,5 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ModelRegistry } from "@earendil-works/pi-coding-agent/core/model-registry";
+import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../../canon/easy-voice.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { ModelDefinitionConfig } from "../../config/types.js";
 import {
@@ -429,6 +430,9 @@ export function resolveModel(
   const resolvedAgentDir = agentDir ?? resolveEasyCodingAgentDir();
   const authStorage = options.authStorage ?? discoverAuthStorage(resolvedAgentDir);
   const modelRegistry = options.modelRegistry;
+  if (isVoiceOnlyProvider(provider)) {
+    return { error: voiceOnlyProviderRefusal(provider), authStorage, modelRegistry };
+  }
   const model = resolveModelWithRegistry({
     provider,
     modelId,
@@ -468,6 +472,10 @@ export async function resolveModelAsync(
   const resolvedAgentDir = agentDir ?? resolveEasyCodingAgentDir();
   const authStorage = options?.authStorage ?? discoverAuthStorage(resolvedAgentDir);
   const modelRegistry = options?.modelRegistry ?? (await discoverModels(authStorage, resolvedAgentDir));
+  // Easy Provider only transcribes voice: no chat turn, fallback or pick runs on it.
+  if (isVoiceOnlyProvider(provider)) {
+    return { error: voiceOnlyProviderRefusal(provider), authStorage, modelRegistry };
+  }
   const explicitModel = resolveExplicitModelWithRegistry({
     provider,
     modelId,

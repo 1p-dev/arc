@@ -30,6 +30,12 @@ describe("the operator card's wire, anchored to the runtime", () => {
     expect(gateway).toContain("params?.timezone");
   });
 
+  it("registers the language hint RPC the UI sends on connect", () => {
+    const gateway = runtimeSource("runtime/src/gateway/easy-registrations/runtime/contactsGateway.ts");
+    expect(gateway).toContain('register("contacts.operator.languageHint.set"');
+    expect(gateway).toContain("params?.language");
+  });
+
   it("refuses with the codes the card editor shows beside its fields", () => {
     expect(runtimeSource("runtime/src/infra/iana-time-zone.ts")).toContain('INVALID_TIMEZONE_CODE = "invalid_timezone"');
     const contacts = runtimeSource("runtime/src/flowdown/runtime/contacts.ts");

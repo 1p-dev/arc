@@ -114,9 +114,30 @@ async function generateGeminiInlineDataText(params: {
   }
 }
 
+/**
+ * Gemini takes no language parameter, so the hint rides in the prompt: the
+ * operator's language (ISO 639-1) for a voice note, which a short clip is
+ * otherwise often misheard without.
+ */
+export function geminiAudioPrompt(prompt: string | undefined, language: string | undefined): string | undefined {
+  const code = language?.trim();
+  if (!code) {
+    return prompt;
+  }
+  let name = code;
+  try {
+    name = new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
+  } catch {
+    // Not a code Intl knows: the code itself still tells the model.
+  }
+  const base = prompt?.trim() || DEFAULT_GOOGLE_AUDIO_PROMPT;
+  return `${base} The speech is in ${name === code ? code : `${name} (${code})`}; write the transcript in that language.`;
+}
+
 export async function transcribeGeminiAudio(params: AudioTranscriptionRequest): Promise<AudioTranscriptionResult> {
   const { text, model } = await generateGeminiInlineDataText({
     ...params,
+    prompt: geminiAudioPrompt(params.prompt, params.language),
     defaultBaseUrl: DEFAULT_GOOGLE_AUDIO_BASE_URL,
     defaultModel: curatedDefaultFor("google", "audio-description"),
     defaultPrompt: DEFAULT_GOOGLE_AUDIO_PROMPT,

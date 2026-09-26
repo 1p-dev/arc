@@ -23,6 +23,7 @@ import { openAICodexResponsesApi } from "@earendil-works/pi-ai/api/openai-codex-
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { piMessagesApi } from "@earendil-works/pi-ai/api/pi-messages.lazy";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import { wrapAssistantStreamSpecialTokens } from "./model-special-token-stream.js";
 
 export type ApiStreamFunction = (
@@ -242,6 +243,11 @@ export function getEnvApiKey(provider: string, env?: Record<string, string>): st
   const candidates = API_KEY_ENV_VARS[provider];
   if (candidates) {
     for (const envVar of candidates) {
+      // A platform credential (GROQ_API_KEY, Easy Provider's voice key) never
+      // authenticates a model request (canon/easy-voice.ts).
+      if (isPlatformCredentialEnvironmentKey(envVar)) {
+        continue;
+      }
       const value = readEnvValue(envVar, env);
       if (value) {
         return value;
