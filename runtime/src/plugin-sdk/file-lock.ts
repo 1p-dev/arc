@@ -718,11 +718,14 @@ export async function withFileLock<T>(filePath: string, options: FileLockOptions
   }
 }
 
+/** Who wrote a candidate, as its owner record names it: every lock line says whose. */
+export type LockCandidateOwner = { hostname: string; pid: number };
+
 export type LockCandidateSweep = {
   /** Candidates removed: their owner is provably dead and they hold nothing. */
-  removed: string[];
-  /** Candidates left alone, each with why. */
-  kept: Array<{ path: string; reason: string }>;
+  removed: Array<{ path: string; owner: LockCandidateOwner }>;
+  /** Candidates left alone, each with why, and whose when the record says. */
+  kept: Array<{ path: string; reason: string; owner?: LockCandidateOwner }>;
 };
 
 /**
@@ -773,25 +776,26 @@ export async function sweepDeadLockCandidates(
       continue;
     }
     const record = read.record;
+    const owner: LockCandidateOwner = { hostname: record.owner.hostname, pid: record.owner.pid };
     if (
       (mainRead.kind === "valid" && sameLockRecord(mainRead.record, record)) ||
       (barrierRead.kind === "valid" && sameLockRecord(barrierRead.record, record))
     ) {
-      sweep.kept.push({ path: candidatePath, reason: "it is the lock's own owner record" });
+      sweep.kept.push({ path: candidatePath, reason: "it is the lock's own owner record", owner });
       continue;
     }
     // By mtime, which a live owner's heartbeat moves (the candidate is the
     // lock's inode while held); ctime moves with any metadata change.
     if (record.mtimeMs >= Date.now() - options.staleMs) {
-      sweep.kept.push({ path: candidatePath, reason: "younger than the stale window" });
+      sweep.kept.push({ path: candidatePath, reason: "younger than the stale window", owner });
       continue;
     }
     if (!isOwnerProvablyDead(record, options.staleMs)) {
-      sweep.kept.push({ path: candidatePath, reason: "its owner is not provably dead" });
+      sweep.kept.push({ path: candidatePath, reason: "its owner is not provably dead", owner });
       continue;
     }
     await unlinkIfPresent(candidatePath);
-    sweep.removed.push(candidatePath);
+    sweep.removed.push({ path: candidatePath, owner });
   }
   return sweep;
 }

@@ -66,7 +66,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
+import { isDeepStrictEqual } from "node:util";
+import { resolveEasyConfigPath } from "../canon/paths.js";
+import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import {
   curatedRowIdForSpelling,
   curatedRowsForProvider,
@@ -441,6 +443,29 @@ function whyReplaced(before: string): string {
   return successor ? `superseded by ${successor}` : "no longer a row; moved to the provider's recommended row";
 }
 
+/** The three passes over one config object, in place, and what they found. */
+function planModelRoutingEdits(config: Record<string, any>): {
+  edits: Edit[];
+  kept: string[];
+  removedRows: RemovedModelRow[];
+} {
+  const edits: Edit[] = [];
+  const kept: string[] = [];
+  const removedRows: RemovedModelRow[] = [];
+  dropCatalogueCopies(config, edits, kept, removedRows);
+  migrateModelSettingKeys(config, edits);
+  walk(config, "", edits);
+  return { edits, kept, removedRows };
+}
+
+/** Make `target` hold exactly `source`'s top-level keys: the object mutateConfigFile writes is the one it passed. */
+function replaceContents(target: Record<string, any>, source: Record<string, any>): void {
+  for (const key of Object.keys(target)) {
+    delete target[key];
+  }
+  Object.assign(target, source);
+}
+
 // --- Public surface ---------------------------------------------------------
 
 export interface ModelRoutingCheckResult {
@@ -456,37 +481,49 @@ export async function checkAndFixModelRouting(params: {
 }): Promise<ModelRoutingCheckResult> {
   const apply = params.apply ?? true;
 
-  // Locked read-modify-write with a runtime snapshot refresh (#139):
-  // mutateConfigFile resolves the config via the central path (so
-  // EASY_CONFIG_PATH wins -- params.stateDir is retained on the signature
-  // for logging/scoping), reads fresh under the shared lock, composes the
-  // per-agent registration files, and persists via the SDK writeConfigFile so
-  // the running runtime sees the rewritten pins immediately. The raw write it
-  // replaces was invisible to the pinned runtime snapshot and could be
-  // clobbered by the runtime's next own write. Dry-run and no-edit passes map
-  // to SKIP_WRITE (no write at all). Fail-open: any error defers to the next
-  // boot.
-  const edits: Edit[] = [];
-  const kept: string[] = [];
-  const removedRows: RemovedModelRow[] = [];
+  // READ AND COMPUTE OUTSIDE THE LOCK, THEN LOCK ONLY TO WRITE (#879). The
+  // passes below walk the whole config against the catalogue, and at boot the
+  // first walk pays the catalogue's cold start: seconds of CPU. Under the
+  // shared config lock that held every other boot writer back, and one gave up
+  // after its full wait ("held by model-routing-check for 7167 ms"). So: plan
+  // on an unlocked read; a converged config (the common boot) never takes the
+  // lock at all; otherwise take it, and apply the plan only if the fresh read
+  // is the config it was computed from, re-planning (warm now) if another
+  // writer changed it in between. mutateConfigFile still writes through the
+  // one transaction, so the running runtime sees the rewritten pins (#139).
+  // Fail-open: any error defers to the next boot.
+  let edits: Edit[] = [];
+  let kept: string[] = [];
+  let removedRows: RemovedModelRow[] = [];
   let sidecar: string | undefined;
   try {
-    const outcome = await mutateConfigFile(
-      (config) => {
-        dropCatalogueCopies(config, edits, kept, removedRows);
-        migrateModelSettingKeys(config, edits);
-        walk(config, "", edits);
-        if (edits.length === 0 || !apply) {
-          return SKIP_WRITE;
-        }
-        if (removedRows.length > 0) {
-          sidecar = keepRemovedModelRows(params.stateDir, removedRows);
-        }
-        return true;
-        // Generous lock budget: boot writers queue on the shared config lock.
-      },
-      { lockTimeoutMs: 60_000, label: "model-routing-check" },
+    const basis = composeAgentsIntoConfig(
+      JSON.parse(await fs.promises.readFile(resolveEasyConfigPath(), "utf-8")) as Record<string, any>,
     );
+    const planned = structuredClone(basis);
+    ({ edits, kept, removedRows } = planModelRoutingEdits(planned));
+    let outcome: true | typeof SKIP_WRITE = SKIP_WRITE;
+    if (edits.length > 0 && apply) {
+      outcome = await mutateConfigFile(
+        (config) => {
+          if (isDeepStrictEqual(config, basis)) {
+            // The config the plan was made from: take its result as it is.
+            replaceContents(config, planned);
+          } else {
+            ({ edits, kept, removedRows } = planModelRoutingEdits(config));
+            if (edits.length === 0) {
+              return SKIP_WRITE;
+            }
+          }
+          if (removedRows.length > 0) {
+            sidecar = keepRemovedModelRows(params.stateDir, removedRows);
+          }
+          return true as const;
+          // Generous lock budget: boot writers queue on the shared config lock.
+        },
+        { lockTimeoutMs: 60_000, label: "model-routing-check" },
+      );
+    }
 
     for (const edit of edits) {
       if (edit.action === "replace") {
@@ -517,7 +554,9 @@ export async function checkAndFixModelRouting(params: {
       return { scanned: true, edits: [], written: false };
     }
     if (outcome === SKIP_WRITE) {
-      params.logger.info(`[model-routing] dry-run: ${edits.length} stale pin(s) found, not written`);
+      if (!apply) {
+        params.logger.info(`[model-routing] dry-run: ${edits.length} stale pin(s) found, not written`);
+      }
       return { scanned: true, edits, written: false };
     }
     params.logger.info(`[model-routing] rewrote ${edits.length} stale pin(s) in the config`);

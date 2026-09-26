@@ -72,7 +72,16 @@ describe("sweeping dead owner candidates beside a lock", () => {
 
     const sweep = await sweepDeadLockCandidates(target, { staleMs: STALE_MS });
 
-    expect(sweep.removed.toSorted()).toEqual([deadLocal, deadPod].toSorted());
+    expect(sweep.removed.map((entry) => entry.path).toSorted()).toEqual([deadLocal, deadPod].toSorted());
+    // Every line names whose it was: the pod (its hostname) and the process.
+    expect(sweep.removed.find((entry) => entry.path === deadPod)?.owner).toEqual({
+      hostname: "tenant-dead-pod-xyz",
+      pid: 142,
+    });
+    expect(sweep.kept.find((entry) => entry.path === liveLocal)?.owner).toEqual({
+      hostname: os.hostname(),
+      pid: process.pid,
+    });
     expect(fs.existsSync(deadPod)).toBe(false);
     expect(fs.existsSync(deadLocal)).toBe(false);
     for (const kept of [liveLocal, lateRemote, young]) {
@@ -109,7 +118,13 @@ describe("sweeping dead owner candidates beside a lock", () => {
     const sweep = await sweepDeadLockCandidates(target, { staleMs: STALE_MS });
 
     expect(sweep.removed).toEqual([]);
-    expect(sweep.kept).toEqual([{ path: linked, reason: "it is the lock's own owner record" }]);
+    expect(sweep.kept).toEqual([
+      {
+        path: linked,
+        reason: "it is the lock's own owner record",
+        owner: { hostname: "tenant-dead-pod-xyz", pid: 142 },
+      },
+    ]);
     expect(fs.existsSync(linked)).toBe(true);
   });
 

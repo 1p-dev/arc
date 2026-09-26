@@ -49,8 +49,15 @@ type ConfigWriteQueueState = {
   waiting: number;
   activeLease: InternalConfigWriteLease | null;
   /** Whoever holds the process turn now, and since when: what a refused waiter is told. */
-  holder: { label: string; since: number } | null;
+  holder: TurnHolder | null;
+  /** The last turns, oldest first, so a refused waiter can name EVERY holder it waited behind. */
+  history: TurnHolder[];
 };
+
+type TurnHolder = { label: string; since: number; until: number | null };
+
+/** Enough turns to cover one boot's writers; older ones cannot overlap a live wait. */
+const TURN_HISTORY_LIMIT = 32;
 
 type LineageBucket = {
   identities: Map<string, ConfigSourceIdentity>;
@@ -361,7 +368,7 @@ export function nextConfigRevision(previous: unknown, nowMs = Date.now()): strin
 function queueState(canonicalPath: string): ConfigWriteQueueState {
   let state = CONFIG_WRITE_QUEUES.get(canonicalPath);
   if (!state) {
-    state = { tail: Promise.resolve(), waiting: 0, activeLease: null, holder: null };
+    state = { tail: Promise.resolve(), waiting: 0, activeLease: null, holder: null, history: [] };
     CONFIG_WRITE_QUEUES.set(canonicalPath, state);
   }
   return state;
@@ -384,14 +391,28 @@ function scheduleQueueCleanup(canonicalPath: string, state: ConfigWriteQueueStat
 
 /**
  * The refusal a waiter gets, naming the holder: which writer has the turn and
- * for how long. Without it a boot-time refusal said only "busy", and nothing
- * in the log could say who (#879).
+ * for how long, and every writer that held it while this one waited, with how
+ * much of the wait each took. Without the list the last holder was the whole
+ * story, and on the 0.3.259 boot a fifteen-second wait named one holder of
+ * seven seconds and left eight unexplained. What no holder covers is said too:
+ * time the queue spent handing over, or the event loop spent blocked (#879).
  */
-function busyError(state: ConfigWriteQueueState, waitedMs: number, label: string | undefined): Error {
+function busyError(state: ConfigWriteQueueState, waitStartedAt: number, label: string | undefined): Error {
+  const now = Date.now();
+  const waitedMs = Math.max(0, now - waitStartedAt);
   const holder = state.holder;
-  const heldBy = holder ? `held by ${holder.label} for ${Math.max(0, Date.now() - holder.since)} ms` : "holder unknown";
-  log.warn(`${label ?? "config-write"} gave up after ${waitedMs} ms waiting for the config write lock, ${heldBy}`);
-  return new Error(`config write lock is busy; try again (${heldBy})`);
+  const heldBy = holder ? `held by ${holder.label} for ${Math.max(0, now - holder.since)} ms` : "holder unknown";
+  const during = state.history
+    .map((turn) => ({
+      label: turn.label,
+      ms: Math.max(0, Math.min(turn.until ?? now, now) - Math.max(turn.since, waitStartedAt)),
+    }))
+    .filter((turn) => turn.ms > 0);
+  const covered = during.reduce((sum, turn) => sum + turn.ms, 0);
+  const holders = during.length > 0 ? during.map((turn) => `${turn.label} ${turn.ms} ms`).join(", ") : "none recorded";
+  const detail = `${heldBy}; holders during the wait: ${holders}; not held by any writer: ${Math.max(0, waitedMs - covered)} ms`;
+  log.warn(`${label ?? "config-write"} gave up after ${waitedMs} ms waiting for the config write lock, ${detail}`);
+  return new Error(`config write lock is busy; try again (${detail})`);
 }
 
 async function acquireProcessTurn(
@@ -407,6 +428,7 @@ async function acquireProcessTurn(
   const previous = state.tail.catch(() => undefined);
   state.tail = previous.then(() => held);
   state.waiting += 1;
+  const waitStartedAt = Date.now();
 
   return await new Promise<() => void>((resolve, reject) => {
     let settled = false;
@@ -418,7 +440,7 @@ async function acquireProcessTurn(
       state.waiting -= 1;
       release();
       scheduleQueueCleanup(canonicalPath, state);
-      reject(busyError(state, timeoutMs, label));
+      reject(busyError(state, waitStartedAt, label));
     }, timeoutMs);
     void previous.then(() => {
       if (settled) {
@@ -519,7 +541,12 @@ export async function withConfigWriteLease<T>(
   const state = queueState(canonicalPath);
   const label = options.label ?? "config-write";
   const releaseTurn = await acquireProcessTurn(canonicalPath, state, timeoutMs, label);
-  state.holder = { label, since: Date.now() };
+  const turn: TurnHolder = { label, since: Date.now(), until: null };
+  state.holder = turn;
+  state.history.push(turn);
+  if (state.history.length > TURN_HISTORY_LIMIT) {
+    state.history.splice(0, state.history.length - TURN_HISTORY_LIMIT);
+  }
   let fileLock: Awaited<ReturnType<typeof acquireFileLock>> | null = null;
   let operationError: unknown;
   let markReleased!: () => void;
@@ -571,6 +598,7 @@ export async function withConfigWriteLease<T>(
     } catch (error) {
       releaseError = error;
     }
+    turn.until = Date.now();
     state.holder = null;
     releaseTurn();
     scheduleQueueCleanup(canonicalPath, state);
@@ -589,6 +617,11 @@ export async function withConfigWriteLease<T>(
   }
 }
 
+/** An owner as a person can find it: the host (a pod's name on Kubernetes) and the process. */
+function describeLockOwner(owner: { hostname: string; pid: number }): string {
+  return `${owner.hostname}, pid ${owner.pid}`;
+}
+
 /**
  * The boot's sweep of dead owner-candidate files beside the config's write
  * lock (`sweepDeadLockCandidates`), with the config lock's own stale window.
@@ -602,10 +635,14 @@ export async function sweepDeadConfigLockCandidates(configPath: string): Promise
       staleMs: CONFIG_LOCK_STALE_MS,
     });
     for (const removed of sweep.removed) {
-      log.info(`removed a dead owner's config lock candidate: ${path.basename(removed)}`);
+      log.info(
+        `removed a dead owner's config lock candidate: ${path.basename(removed.path)} (owner ${describeLockOwner(removed.owner)})`,
+      );
     }
     for (const kept of sweep.kept) {
-      log.warn(`kept a config lock candidate (${kept.reason}): ${path.basename(kept.path)}`);
+      log.warn(
+        `kept a config lock candidate (${kept.reason}): ${path.basename(kept.path)} (owner ${kept.owner ? describeLockOwner(kept.owner) : "unknown"})`,
+      );
     }
   } catch (error) {
     log.warn(`config lock candidate sweep failed: ${error instanceof Error ? error.message : String(error)}`);

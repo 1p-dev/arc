@@ -9,6 +9,7 @@ import {
   installFixtureCatalogue,
   realCatalogue,
 } from "../../test/helpers/models.js";
+import { withConfigWriteLease } from "../config/write-transaction.js";
 import { buildPublishedCatalogue } from "./catalogue-format.js";
 import {
   buildCatalogueSnapshot,
@@ -170,6 +171,73 @@ describe("checkAndFixModelRouting", () => {
       expect(result.written).toBe(false);
       // File unchanged byte-for-byte
       expect(nodeFs.readFileSync(configPath, "utf-8")).toBe(before);
+    });
+  });
+
+  describe("the config write lock (#879)", () => {
+    // The passes run on an unlocked read; the lock is taken only to write,
+    // and a config another writer changed in between is planned again.
+
+    it("never takes the lock for a config with nothing to fix", async () => {
+      writeConfig({ agents: { defaults: { model: { primary: `anthropic/${ANTHROPIC_FLAGSHIP}` } } } });
+      let releaseHolder!: () => void;
+      const holding = new Promise<void>((resolve) => {
+        releaseHolder = resolve;
+      });
+      let holderEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        holderEntered = resolve;
+      });
+      const holder = withConfigWriteLease({ configPath, label: "slow-boot-writer" }, async () => {
+        holderEntered();
+        await holding;
+      });
+      await entered;
+      try {
+        // Resolves while another writer holds the lock: it never queued for it.
+        const result = await checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+        expect(result).toEqual({ scanned: true, edits: [], written: false });
+      } finally {
+        releaseHolder();
+        await holder;
+      }
+    });
+
+    it("plans again under the lock when another writer changed the config meanwhile", async () => {
+      writeConfig({ agents: { defaults: { model: { primary: `anthropic/${STALE}` } } } });
+      let releaseHolder!: () => void;
+      const holding = new Promise<void>((resolve) => {
+        releaseHolder = resolve;
+      });
+      let holderEntered!: () => void;
+      const entered = new Promise<void>((resolve) => {
+        holderEntered = resolve;
+      });
+      // A writer holds the lock, and under it adds a second stale pin.
+      const holder = withConfigWriteLease({ configPath, label: "other-writer" }, async () => {
+        holderEntered();
+        await holding;
+        const cfg = readConfig();
+        cfg.agents.list = [{ id: "writer", model: { primary: `openai/${STALE}` } }];
+        writeConfig(cfg);
+      });
+      await entered;
+      const check = checkAndFixModelRouting({ stateDir: tmpDir, logger: makeLogger() });
+      // Let the check plan on its unlocked read and queue for the lock.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      releaseHolder();
+      await holder;
+      const result = await check;
+
+      expect(result.written).toBe(true);
+      // Both pins: the plan made before the other write would have missed one.
+      expect(result.edits.map((edit) => edit.path).toSorted()).toEqual([
+        "agents.defaults.model.primary",
+        "agents.list[0].model.primary",
+      ]);
+      const cfg = readConfig();
+      expect(cfg.agents.defaults.model.primary).toBe(`anthropic/${ANTHROPIC_FLAGSHIP}`);
+      expect(cfg.agents.list[0].model.primary).toBe(`openai/${OPENAI_FLAGSHIP}`);
     });
   });
 

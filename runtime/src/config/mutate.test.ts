@@ -135,7 +135,7 @@ describe("acquireConfigLock", () => {
     const release = await acquireConfigLock(5000, "boot-holder");
     try {
       await expect(acquireConfigLock(80, "impatient")).rejects.toThrow(
-        /config write lock is busy; try again \(held by boot-holder for \d+ ms\)/u,
+        /config write lock is busy; try again \(held by boot-holder for \d+ ms; holders during the wait: boot-holder \d+ ms/u,
       );
     } finally {
       await release();
