@@ -438,8 +438,21 @@ describe("models.purposes", () => {
       };
 
       const withKeys = reasons(["moonshot"], { brave: "set", kimi: "set" });
-      expect(withKeys.brave).toEqual({ provider: "brave", label: "Search brave", rows: [], usable: true });
-      expect(withKeys.kimi).toEqual({ provider: "kimi", label: "Search kimi", rows: [], usable: true });
+      // Each reads a search key of its own: an API key, which says "API" with or without a catalogue file.
+      expect(withKeys.brave).toEqual({
+        provider: "brave",
+        label: "Search brave",
+        rows: [],
+        usable: true,
+        accountKind: "api",
+      });
+      expect(withKeys.kimi).toEqual({
+        provider: "kimi",
+        label: "Search kimi",
+        rows: [],
+        usable: true,
+        accountKind: "api",
+      });
 
       const connectedNoKeys = reasons(["moonshot"], {});
       expect(connectedNoKeys.brave).toMatchObject({ usable: false, reason: "not-connected" });
@@ -546,8 +559,15 @@ describe("models.purposes: the kind of account each list shows beside a provider
     expect(provider(payload, "speech", KINDS).accountKind).toBe("api");
     expect(provider(payload, "realtime-transcription", KINDS).accountKind).toBe("api");
     expect(provider(payload, "web-search", SEARCH).accountKind).toBe("api");
-    // A search service the catalogue has no file for shows no kind.
+    // A search service that needs no key has no account, so no kind.
     expect(provider(payload, "web-search", "keyless")).not.toHaveProperty("accountKind");
+  });
+
+  it("calls a search service the catalogue has no file for API when it reads a key of its own", () => {
+    const payload = modelPurposesPayload(
+      deps({ webSearchProviders: () => [searchPlugin("custom-search", "custom-search", { key: "set" })] }),
+    );
+    expect(provider(payload, "web-search", "custom-search").accountKind).toBe("api");
   });
 
   it("lists the platform's own provider as Included", () => {

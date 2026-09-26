@@ -28,6 +28,8 @@ export interface AccountKindEvidence extends BillingEvidence {
   catalogueBilling?: unknown;
   /** The provider is the platform's own (catalogue `included`). */
   catalogueIncluded?: boolean;
+  /** A config row that holds no key (a keyless local endpoint): its `api_key` type names the connection, not a key. */
+  keyless?: boolean;
 }
 
 function readBilling(value: unknown): BillingFacts["billing"] {
@@ -69,10 +71,15 @@ export function rowCredentialFacts(row: AccountKindEvidence): CredentialFacts {
     signIn: SIGN_IN_CREDENTIAL_TYPES.includes(row.type ?? ""),
     onPlan: row.accountPlan === true,
     declinedPlan: row.accountPlanDeclined === true,
+    apiKey: row.type === "api_key" && row.keyless !== true,
   };
 }
 
-/** The kind of the account a row names, or undefined for a provider the catalogue has no file for. */
+/**
+ * The kind of the account a row names. For a provider the catalogue has no
+ * file for (a custom provider the operator added), "api" when the row holds an
+ * API key, and undefined for a sign-in, a token or a keyless endpoint.
+ */
 export function accountKindFor(row: AccountKindEvidence | undefined): AccountKind | undefined {
   return row ? accountKindOf(rowBillingFacts(row), rowCredentialFacts(row)) : undefined;
 }

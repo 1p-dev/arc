@@ -355,8 +355,19 @@ describe("accountKindServed: the provider's account kind, the same answer as isS
     expect(accountKindOfProfile(OAUTH_PLAN(), `${PER_TOKEN()}:other`)).toBeUndefined();
   });
 
-  it("has no kind for a provider the catalogue has no file for", () => {
+  it("calls a provider the catalogue has no file for API when its accounts are API keys, and says nothing else", () => {
     writeStore({ "self-hosted-endpoint:default": API_KEY("self-hosted-endpoint") });
+    expect(accountKindServed("self-hosted-endpoint")).toBe("api");
+    expect(accountKindOfProfile("self-hosted-endpoint", "self-hosted-endpoint:default")).toBe("api");
+    // Never a subscription without a file, so the fallback walk reads no store for it.
+    expect(isSubscriptionServed("self-hosted-endpoint")).toBe(false);
+
+    writeStore({ "self-hosted-endpoint:frank": OAUTH("self-hosted-endpoint") });
+    expect(accountKindServed("self-hosted-endpoint")).toBeUndefined();
+    expect(accountKindOfProfile("self-hosted-endpoint", "self-hosted-endpoint:frank")).toBeUndefined();
+
+    // Nothing stored (an env key): nothing says what it is.
+    writeStore({});
     expect(accountKindServed("self-hosted-endpoint")).toBeUndefined();
   });
 

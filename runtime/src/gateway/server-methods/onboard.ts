@@ -31,7 +31,9 @@ const SLOW_STATUS_MS = 500;
  * declares none (a voice-only provider bills per token). With the account
  * block and the row's own credential it decides the account's kind, "API",
  * "Subscription" or "Included" (canon/account-kind.ts, and its UI copy the
- * labels read). A provider with no file gets none, and shows no kind.
+ * labels read). A provider with no file gets none: its row's own credential
+ * is then the only answer, "API" for an API key (a keyless config row, marked
+ * `keyless`, holds none) and no kind for a sign-in or a token.
  */
 export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
   return {

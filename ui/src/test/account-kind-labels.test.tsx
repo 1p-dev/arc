@@ -113,8 +113,19 @@ describe("the account kind of an onboard.status row", () => {
     expect(accountKindFor(providerRow(rows, SIGN_IN_PLAN))).toBe("subscription");
   });
 
-  it("has no kind for a provider the catalogue has no file for, and a group shares a kind only when all agree", () => {
-    expect(accountKindFor({ type: "api_key" })).toBeUndefined();
+  it("calls an API key on a provider the catalogue has no file for API, and says nothing else there", () => {
+    // A custom provider the operator added with a key, stored or in the config.
+    expect(accountKindFor({ type: "api_key" })).toBe("api");
+    expect(accountKindFor({ type: "api_key", source: "config" })).toBe("api");
+    // A sign-in or a token says nothing about a plan without a file.
+    expect(accountKindFor({ type: "oauth" })).toBeUndefined();
+    expect(accountKindFor({ type: "token" })).toBeUndefined();
+    // A keyless local endpoint's config row holds no key; an env row states nothing.
+    expect(accountKindFor({ type: "api_key", source: "config", keyless: true })).toBeUndefined();
+    expect(accountKindFor({ source: "env" })).toBeUndefined();
+  });
+
+  it("has no kind for no row, and a group shares a kind only when all agree", () => {
     expect(accountKindFor(undefined)).toBeUndefined();
     expect(sharedAccountKind(["api", "api"])).toBe("api");
     expect(sharedAccountKind(["api", "subscription"])).toBeUndefined();

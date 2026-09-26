@@ -66,11 +66,15 @@ export function isSignInCredentialType(type: unknown): boolean {
   return typeof type === "string" && (SIGN_IN_CREDENTIAL_TYPES as readonly string[]).includes(type);
 }
 
+/** The credential type of an API key, as the auth-profile store and onboard.status rows write it. */
+export const API_KEY_CREDENTIAL_TYPE = "api_key";
+
 /**
  * What the account-kind rule (canon/account-kind.ts) reads about one stored
- * credential: whether it is a sign-in, and the operator's plan answer for it.
- * The type compares trimmed and lower-cased, as the subscription lookups read
- * it.
+ * credential: whether it is a sign-in or an API key, and the operator's plan
+ * answer for it. The type compares trimmed and lower-cased, as the
+ * subscription lookups read it. A stored API-key credential always holds a
+ * key (or a reference to one).
  */
 export function credentialPlanFacts(
   credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
@@ -80,5 +84,6 @@ export function credentialPlanFacts(
     signIn: isSignInCredentialType(type),
     onPlan: authProfileOnPlan(credential),
     declinedPlan: authProfileDeclinedPlan(credential),
+    apiKey: type === API_KEY_CREDENTIAL_TYPE,
   };
 }

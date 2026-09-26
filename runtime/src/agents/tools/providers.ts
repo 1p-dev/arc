@@ -6,7 +6,7 @@
  */
 
 import { ACCOUNT_KIND_LABELS, accountKindOf } from "../../canon/account-kind.js";
-import { isSignInCredentialType } from "../../canon/account-plan.js";
+import { API_KEY_CREDENTIAL_TYPE, isSignInCredentialType } from "../../canon/account-plan.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -120,19 +120,23 @@ function normalizeConnection(params: Record<string, unknown>) {
 /**
  * An onboard.status account row with the kind of account it is ("API",
  * "Subscription" or "Included", canon/account-kind.ts) as `account`: from its
- * provider's catalogue file and the row's own credential (a sign-in, or the
- * operator's plan answer). A row of a provider the catalogue has no file for
- * is returned as it came.
+ * provider's catalogue file and the row's own credential (a sign-in, an API
+ * key, or the operator's plan answer). A row of a provider the catalogue has
+ * no file for says "API" when it holds an API key, and is otherwise returned
+ * as it came.
  */
 export function withAccountKind(row: Record<string, unknown>): Record<string, unknown> {
   const provider = typeof row.canonicalProvider === "string" ? row.canonicalProvider : row.provider;
   if (typeof provider !== "string") {
     return row;
   }
+  const type = typeof row.type === "string" ? row.type.trim().toLowerCase() : undefined;
   const kind = accountKindOf(curatedProviderBillingFacts(provider), {
-    signIn: isSignInCredentialType(typeof row.type === "string" ? row.type.trim().toLowerCase() : undefined),
+    signIn: isSignInCredentialType(type),
     onPlan: row.accountPlan === true,
     declinedPlan: row.accountPlanDeclined === true,
+    // A keyless config row (a local endpoint) is typed "api_key" but holds no key.
+    apiKey: type === API_KEY_CREDENTIAL_TYPE && row.keyless !== true,
   });
   return kind ? { ...row, account: ACCOUNT_KIND_LABELS[kind] } : row;
 }

@@ -250,8 +250,12 @@ export type ProviderInfo = {
   provider: string;
   /** Where the credential comes from. */
   source: "profile" | "env" | "config";
-  /** Credential type (profiles only). */
+  /** Credential type (profiles, and "api_key" on config rows). */
   type?: string;
+  /** config rows only: the entry holds no key (a keyless local endpoint such
+   *  as Ollama), so its "api_key" type names the connection, not a key the
+   *  operator pays through. Present only then. */
+  keyless?: true;
   /** Masked key/token preview, e.g. "sk-ant-...3f2a". */
   preview?: string;
   /** Parsed account identity for OAuth profiles (email, plan, org). */
@@ -676,6 +680,7 @@ export function checkOnboardStatus(stateDir: string): OnboardStatus {
       providerSwitchedOff: isProviderSwitchedOff(id, disabledProviders, normalizeProviderIdForAuth),
       source: "config",
       type: "api_key",
+      ...(hasInlineKey || hasKeyRef ? {} : { keyless: true as const }),
       preview,
     });
   }
