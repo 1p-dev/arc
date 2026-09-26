@@ -34,12 +34,13 @@ describe("buildControlUiCspHeader", () => {
     expect(csp).toContain("script-src 'self' 'sha256-aaa' 'sha256-bbb'");
   });
 
-  it("frames its own origin and blob: documents, and adds no other origin", () => {
+  it("frames its own origin, blob: documents and the Vimeo player, and no other origin", () => {
     const csp = buildControlUiCspHeader();
     const frameSrc = csp.split("; ").filter((d) => d.startsWith("frame-src"));
     // Exactly one: a PDF built from bytes in the page is framed as a blob:
-    // (FileViewer's PdfViewer), which default-src 'self' used to refuse.
-    expect(frameSrc).toEqual(["frame-src 'self' blob:"]);
+    // (FileViewer's PdfViewer), and the provider help video is Vimeo's player
+    // (ProviderHelpVideo); default-src 'self' used to refuse both.
+    expect(frameSrc).toEqual(["frame-src 'self' blob: https://player.vimeo.com"]);
     // Adding frame-src must not loosen who may frame the UI itself.
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toContain("child-src");
