@@ -428,6 +428,18 @@ export async function startPairedConversation(options: {
    * it.
    */
   requesterBehindProxy?: boolean;
+  /**
+   * Make the pairing some other way than the Connections page's RPCs, for a
+   * journey whose point is WHO pairs (`agent-tool-pairing.e2e.test.ts`). Handed
+   * both instances and both harnesses once they are ready and responsive, and
+   * returns what `pairInstances` does. The rest of the setup is unchanged.
+   */
+  pair?: (ready: {
+    owner: EasyInstance;
+    requester: EasyInstance;
+    ownerHarness: HarnessProvider;
+    requesterHarness: HarnessProvider;
+  }) => Promise<PairedAgents>;
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
   const capture = options.capture ?? false;
@@ -503,12 +515,14 @@ export async function startPairedConversation(options: {
       recordRunLine(`[instance ${instance.name}] boot summary:\n${newestBootSummary(instance) || "(none written)"}`);
     }
 
-    const paired = await pairInstances({
-      owner,
-      requester,
-      agentId: PROVISIONED_AGENT_ID,
-      displayName: "Owner general",
-    });
+    const paired = options.pair
+      ? await options.pair({ owner, requester, ownerHarness, requesterHarness })
+      : await pairInstances({
+          owner,
+          requester,
+          agentId: PROVISIONED_AGENT_ID,
+          displayName: "Owner general",
+        });
     const directChatKey = `agent:${paired.importedAgentId}:main`;
 
     // The first message a peer ever sends opens the hosted chat, which is what
