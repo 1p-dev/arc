@@ -12,8 +12,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listAgentIds } from "../../agents/agent-scope.js";
 import { isImportedAgentId } from "../../agents/policy/imported-agents.js";
+import { getAgentTags, setAgentTags } from "../../agents/tags/store.js";
 import { loadConfig } from "../../config/config.js";
-import { createProject, listProjectsForEntity } from "../../projects/store.js";
+import { createProject, listLinksForProject, listProjectsForEntity } from "../../projects/store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment, createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant, getA2aGrant, getA2aImportedAgent, registerA2aImportedAgent } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
@@ -188,6 +189,28 @@ describe("removeImportedAgent", () => {
     expect(second.registration.localAgentId).toBe(first.registration.localAgentId);
     expect(listAgentIds(loadConfig())).toContain(second.registration.localAgentId);
   }
+
+  it("takes its project memberships and tags with it, so a project stops listing it", async () => {
+    // Found live on 2026-09-26 after #876: the import was gone from the roster
+    // and still a member of the project it was claimed into, and the next
+    // import of the same agent (the same id) inherited that and its tags. The
+    // one removal `agents.delete` uses (`forgetDeletedAgentRows`, #875) now
+    // runs here too.
+    const { peer, publication, grant } = await setUpImportForRegistration();
+    const project = createProject({ name: "Acme" });
+    const made = await registerImportedAgent({ grantId: grant.grantId, peer, publication, projectId: project.id });
+    const localAgentId = made.registration.localAgentId;
+    setAgentTags(localAgentId, ["research"]);
+    // The control: without the filing and the tag there is nothing to take away.
+    expect(listProjectsForEntity("agent", localAgentId).map((row) => row.id)).toEqual([project.id]);
+    expect(getAgentTags(localAgentId)).toContain("research");
+
+    await removeImportedAgent({ localAgentId, caller: OPERATOR });
+
+    expect(listProjectsForEntity("agent", localAgentId)).toEqual([]);
+    expect(listLinksForProject(project.id, "agent").map((link) => link.entityId)).not.toContain(localAgentId);
+    expect(getAgentTags(localAgentId)).not.toContain("research");
+  });
 
   it("says so rather than revoking twice when the grant already ended", async () => {
     const { grant } = await setUpImport({ revoked: true });
