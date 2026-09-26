@@ -214,6 +214,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     "label": "Operator channel",
     "tools": [
       "operator_ask",
+      "operator_answer",
       "operator_notify",
       "operator_open_chat",
     ],
