@@ -14,6 +14,10 @@
  * either: rotating it is the supported way to stop honouring a link that was
  * forwarded somewhere it should not have been, and the publication, its grants
  * and its conversations all survive that.
+ *
+ * NO TOKEN MEANS NOT SHARED. Unpublishing clears it, so no link answers for the
+ * agent at all while the row stays for the grants and conversations that point
+ * at it; publishing again mints a fresh one (`pairing/publish.ts`).
  */
 
 import crypto from "node:crypto";
@@ -75,8 +79,11 @@ export async function upsertA2aPublishedAgent(params: {
    * clears it, which is how an operator removes a description they wrote.
    */
   description?: string;
-  /** The share link's token. Absent LEAVES what is there; a value replaces it. */
-  shareToken?: string;
+  /**
+   * The share link's token. Absent LEAVES what is there, a value replaces it,
+   * and `null` clears it, which is what "not shared" is.
+   */
+  shareToken?: string | null;
   /** The publisher's choice of project. Absent LEAVES what is there. */
   projectId?: string | null;
   now?: () => number;
@@ -89,7 +96,8 @@ export async function upsertA2aPublishedAgent(params: {
     // The empty string is a real instruction here and `??` would swallow it: an
     // operator deleting the description they wrote must not silently keep it.
     const description = params.description === undefined ? existing.description : optionalText(params.description);
-    const shareToken = params.shareToken ?? existing.shareToken;
+    const cleared = params.shareToken === null;
+    const shareToken = cleared ? undefined : (params.shareToken ?? existing.shareToken);
     // `undefined` leaves the project alone and `null` clears it back to the
     // default: an upsert that happens to omit the field must not silently
     // unfile somebody's publication.

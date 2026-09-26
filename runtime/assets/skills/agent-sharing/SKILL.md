@@ -28,7 +28,7 @@ The card is written FOR the share, by you or the operator: a name and a line abo
 
 New chats with a shared agent, from a connection or a public link, land in the project its publication names, or the default project when it names none. `publish` with `projectId` sets it (a project you belong to; null for the default), and `list` and `inspect` say where they go. An agent you import lands in the project of the chat you `claim` it from.
 
-`unpublish` stops offering it and ends every live grant. `revoke` ends one connection and leaves the others.
+`unpublish` stops offering it: no link works any more, and every live grant ends. `publish` shares it again with a new link. `revoke` ends one connection and leaves the others.
 
 ## Asking for one of theirs
 

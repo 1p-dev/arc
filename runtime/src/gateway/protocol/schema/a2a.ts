@@ -57,6 +57,13 @@ export const A2aPublicationRowSchema = Type.Object(
     /** True when this instance is the host, i.e. it is one of ours. */
     isLocal: Type.Boolean(),
     /**
+     * Ours only: whether it is shared. False once the operator stopped sharing
+     * it: no link answers and nobody can ask for it, and the row stays for the
+     * grants and chats that point at it. Publishing it again shares it with a
+     * new link.
+     */
+    shared: Type.Optional(Type.Boolean()),
+    /**
      * The name on the SHARE CARD, authored for the people this link is sent to
      * (operator ruling, 2026-09-20). Never the name its owning operator uses
      * privately, and never derived from the agent's configuration.

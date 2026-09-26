@@ -223,15 +223,18 @@ export async function unpublishLocalAgent(input: {
     return { ok: false, reason: "not_local" };
   }
 
-  // "STOP SHARING THIS" MEANS THE LINK STOPS WORKING TOO. Revoking the grants
-  // stops the peers who were approved; rotating the token stops everyone who
-  // was merely sent the link, which is the larger group and the one an operator
-  // is thinking about. The row stays, as it always did, because grants and
-  // conversations reference it.
+  // "STOP SHARING THIS" MEANS NO LINK WORKS. Revoking the grants stops the
+  // peers who were approved (`docs/access.md`); clearing the token stops
+  // everyone who was merely sent the link, which is the larger group and the
+  // one an operator is thinking about. It used to ROTATE the token, which left
+  // a fresh working link on a row the page still listed, so an unpublished
+  // agent was still shared. The row stays, because grants and conversations
+  // reference it, with no token: that is the "not shared" state, and
+  // publishing the agent again mints a new link.
   await upsertA2aPublishedAgent({
     hostPeerId: publication.hostPeerId,
     hostAgentId: publication.hostAgentId,
-    shareToken: mintA2aShareToken(),
+    shareToken: null,
     now: input.now,
   });
 
