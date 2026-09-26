@@ -242,6 +242,11 @@ describe("agent tool allowlists", () => {
 
     it("limits open-chat invitations to trusted main and coordinator roles", () => {
       expect(MAIN_EXTRA_TOOLS).toContain("operator_open_chat");
+      // Passing on the operator's answer from a channel conversation: main's.
+      expect(MAIN_EXTRA_TOOLS).toContain("operator_answer");
+      expect(WORKER_TOOLS).not.toContain("operator_answer");
+      expect(SUPPORT_TOOLS).not.toContain("operator_answer");
+      expect(SANDBOX_BUILTINS).not.toContain("operator_answer");
       expect(COORDINATOR_TOOLS).toContain("operator_open_chat");
       expect(WORKER_TOOLS).not.toContain("operator_open_chat");
       expect(SUPPORT_TOOLS).not.toContain("operator_open_chat");

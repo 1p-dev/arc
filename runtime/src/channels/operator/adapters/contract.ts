@@ -47,6 +47,13 @@ export type AdapterInboundMatch =
   | {
       matched: true;
       requestId: string;
+      /**
+       * `answer` (the default): the reply answers a pending question.
+       * `reply`: a native reply to a message that is not an open question (a
+       * notice, a bell, a question already answered or closed). Nothing is
+       * answered; the text is passed to where the message came from.
+       */
+      kind?: "answer" | "reply";
       answer: string;
       /**
        * Opaque channel-native identifier for whoever replied. Surfaces

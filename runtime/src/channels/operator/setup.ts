@@ -31,8 +31,11 @@ import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import { createConversationReplyAdapter } from "./adapters/conversation.js";
 import { inAppAdapter } from "./adapters/in-app.js";
 import { createTelegramAdapter } from "./adapters/telegram.js";
+import { parseOperatorChoiceValue, resolveOperatorChoiceAnswer } from "./choices.js";
 import {
   getOperatorChannelAdapter as opGetAdapter,
+  getOperatorRequest as opGetRequest,
+  isConfiguredOperatorChannelTarget as opIsConfiguredTarget,
   normaliseChannelTargets as opNormaliseChannelTargets,
   registerOperatorChannelAdapter as opRegisterAdapter,
   respondToOperatorRequest as opRespondToRequest,
@@ -41,7 +44,7 @@ import {
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
 } from "./registry.js";
-import { markOperatorReplyRouted } from "./request-entries.js";
+import { markOperatorReplyRouted, relayOperatorReplyToChat } from "./request-entries.js";
 import { readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: EasyPluginApi): void {
@@ -58,7 +61,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
   // Route every configured operator target through Easy's standard
   // registered-channel transport. This keeps operator alerts on the same
   // adapter path as agents, cron delivery, and the message tool.
-  setOperatorOutboundSender(async ({ channel, target, text, request }) => {
+  setOperatorOutboundSender(async ({ channel, target, text, interactive, request }) => {
     const to =
       target.chat_id ??
       target.user_id ??
@@ -78,6 +81,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
       channel,
       to,
       text,
+      ...(interactive ? { interactive } : {}),
       accountId,
       idempotencyKey: `op_${request.id}_${channel}`,
       sessionKeyPrefix: "operator",
@@ -127,6 +131,28 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         if (!channel) {
           return { handled: false };
         }
+        // The chat this inbound is about to run in: the channel's own
+        // conversation, which is where the outbound copy went too.
+        const replySessionKey =
+          typeof ctx?.sessionKey === "string" && ctx.sessionKey.trim() ? ctx.sessionKey.trim() : undefined;
+        const replyMessageId = typeof event.messageId === "string" ? event.messageId : undefined;
+
+        // A pressed choice button, on any channel: it arrives as an inbound
+        // whose text is the button's value. It answers the question and is
+        // claimed, because a button press is not something to say to the
+        // conversation's agent.
+        const choice = parseOperatorChoiceValue(typeof event.content === "string" ? event.content : undefined);
+        if (choice) {
+          await answerOperatorChoice({
+            api,
+            channel,
+            choice,
+            event,
+            replySessionKey,
+          });
+          return { handled: true };
+        }
+
         const adapter =
           opGetAdapter(channel) ??
           createConversationReplyAdapter({
@@ -149,14 +175,31 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
             raw: event,
           });
 
-          if (result.matched) {
-            // The chat this reply is about to run in: the channel's own
-            // conversation, which is where the outbound copy went too.
-            const replySessionKey =
-              typeof ctx?.sessionKey === "string" && ctx.sessionKey.trim() ? ctx.sessionKey.trim() : undefined;
+          if (result.matched && result.kind === "reply") {
+            // A native reply to a notice, or to a question already settled:
+            // nothing to answer, so the words go to where the message came
+            // from, and this conversation is told they went there.
+            const request = opGetRequest(result.requestId);
+            if (
+              request &&
+              (await relayOperatorReplyToChat({
+                request,
+                text: result.answer,
+                via: channel,
+                replySessionKey,
+                replyMessageId,
+              }))
+            ) {
+              markOperatorReplyRouted({ request, replySessionKey, replyMessageId });
+              api.logger.info(
+                `[operator-channel] passed a reply to request=${request.id} to its chat; continuing normal ${channel} conversation`,
+              );
+            }
+          } else if (result.matched) {
             const outcome = await opRespondToRequest({
               requestId: result.requestId,
-              answer: result.answer,
+              // "2", or a choice's exact text, picks that choice.
+              answer: resolveOperatorChoiceAnswer(opGetRequest(result.requestId)?.options, result.answer),
               via: channel,
               from: {
                 conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
@@ -167,7 +210,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
             // The answer went to the chat that asked: tell this conversation,
             // ahead of the turn the reply starts, so it does not redo the work.
             if (outcome.ok && outcome.sourceHandled && outcome.request) {
-              markOperatorReplyRouted({ request: outcome.request, replySessionKey });
+              markOperatorReplyRouted({ request: outcome.request, replySessionKey, replyMessageId });
             }
             api.logger.info(
               `[operator-channel] observed reply for request=${result.requestId}; continuing normal ${channel} conversation`,
@@ -342,5 +385,48 @@ async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, 
     }
     api.logger.warn(`[operator-channel] channel.message dispatch failed: ${message}`);
     return false;
+  }
+}
+
+/**
+ * Answer a question from a pressed choice button. Only the operator's own
+ * configured conversation may answer, only a pending question with that many
+ * choices is answered, and a press on anything else (a question already
+ * answered, one from before a restart the store no longer has) changes
+ * nothing. The press itself is claimed either way.
+ */
+async function answerOperatorChoice(params: {
+  api: EasyPluginApi;
+  channel: string;
+  choice: { requestId: string; index: number };
+  event: any;
+  replySessionKey: string | undefined;
+}): Promise<void> {
+  const { api, channel, choice, event } = params;
+  const conversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
+  const accountId = typeof event?.accountId === "string" ? event.accountId : undefined;
+  if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
+    api.logger.warn(
+      `[operator-channel] ignored a choice for request=${choice.requestId} from an unconfigured ${channel} conversation`,
+    );
+    return;
+  }
+  const request = opGetRequest(choice.requestId);
+  const option = request?.options?.[choice.index];
+  if (!request || request.status !== "pending" || option === undefined) {
+    return;
+  }
+  const outcome = await opRespondToRequest({
+    requestId: request.id,
+    answer: option,
+    via: channel,
+    from: {
+      conversationId,
+      ...(typeof event?.senderId === "string" ? { senderId: event.senderId } : {}),
+      ...(params.replySessionKey ? { sessionKey: params.replySessionKey } : {}),
+    },
+  });
+  if (outcome.ok) {
+    api.logger.info(`[operator-channel] answered request=${request.id} from a ${channel} choice button`);
   }
 }

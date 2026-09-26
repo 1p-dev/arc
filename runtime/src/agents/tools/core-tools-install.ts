@@ -90,6 +90,7 @@ import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool
 import { createOcVaultTool } from "../../agents/tools/oc-vault-tool.js";
 import { createOnboardingCompleteTool } from "../../agents/tools/onboarding-complete.js";
 import { createOperatorNotesTool } from "../../agents/tools/operator-notes.js";
+import { createOperatorAnswerTool } from "../../agents/tools/operator/answer.js";
 import { createOperatorAskTool } from "../../agents/tools/operator/ask.js";
 import { createOperatorChannelConfigTool } from "../../agents/tools/operator/channel-config.js";
 import { createOperatorNotifyTool } from "../../agents/tools/operator/notify.js";
@@ -378,6 +379,7 @@ export function installCoreAgentTools(): void {
 
   // --- Operator channel: ask / notify / open-chat / configure ---
   api.registerTool((ctx: any) => createOperatorAskTool(ctx.agentId, ctx.sessionKey));
+  api.registerTool((ctx: any) => createOperatorAnswerTool(ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorNotifyTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorOpenChatTool(ctx.agentId, ctx.sessionKey));
   api.registerTool((ctx: any) => createOperatorChannelConfigTool(ctx.agentId, ctx.sessionKey));

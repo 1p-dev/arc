@@ -131,6 +131,7 @@ export const operatorHandlers: GatewayRequestHandlers = {
         urgency: params?.urgency as Urgency | undefined,
         timeoutMs: typeof params?.timeoutMs === "number" ? params.timeoutMs : undefined,
         channels: Array.isArray(params?.channels) ? params.channels : undefined,
+        ...(Array.isArray(params?.options) ? { options: params.options } : {}),
       });
       respond(true, result);
     } catch (e: any) {

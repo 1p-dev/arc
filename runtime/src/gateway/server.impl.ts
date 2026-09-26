@@ -18,6 +18,11 @@ import { isMinimalTestGateway, isVitestRun } from "../canon/test-gateway-mode.js
 import type { CanvasHostServer } from "../canvas-host/server.js";
 import { installOperatorChatBridge, OPERATOR_REQUEST_ENTRY_TYPE } from "../channels/operator/request-entries.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
+import {
+  listChannelMessageCapabilitiesForChannel,
+  resolveMessageActionDiscoveryForPlugin,
+} from "../channels/plugins/message-action-discovery.js";
+import { dispatchChannelMessageAction } from "../channels/plugins/message-action-dispatch.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { migrateAgentsListToFiles } from "../config/agent-files-migrate.js";
@@ -1971,6 +1976,41 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     chatTitle: (sessionKey) => {
       const { entry } = loadSessionEntry(sessionKey);
       return entry?.title?.trim() || entry?.displayName?.trim() || undefined;
+    },
+    // What the channel's message-tool discovery says it renders: a question's
+    // choices go out as buttons only where it offers them.
+    channelHasButtons: (channel, accountId) => {
+      const capabilities = listChannelMessageCapabilitiesForChannel({
+        cfg: loadConfig(),
+        channel,
+        accountId: accountId ?? null,
+      });
+      return capabilities.includes("buttons") || capabilities.includes("interactive");
+    },
+    // Through the channel's own `edit` message action, the one the message
+    // tool uses, for any channel whose message-tool discovery offers it.
+    editMessage: async ({ channel, accountId, conversationId, messageId, text }) => {
+      const plugin = getChannelPlugin(channel as ChannelId);
+      const cfg = loadConfig();
+      if (
+        !plugin ||
+        !resolveMessageActionDiscoveryForPlugin({
+          pluginId: plugin.id,
+          actions: plugin.actions,
+          context: { cfg, accountId: accountId ?? null },
+          includeActions: true,
+        }).actions.includes("edit")
+      ) {
+        return false;
+      }
+      const result = await dispatchChannelMessageAction({
+        channel: channel as ChannelId,
+        action: "edit",
+        cfg,
+        accountId: accountId ?? null,
+        params: { to: conversationId, messageId, message: text },
+      });
+      return result !== null;
     },
     warn: (message) => log.warn(message),
   });

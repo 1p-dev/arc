@@ -84,6 +84,10 @@ export const MAIN_EXTRA_TOOLS = [
   // is main + coordinator, the same one operator_open_chat below draws: a worker
   // escalates through its coordinator, which owns the operator channel for a job.
   "operator_ask",
+  // Passes on an answer the operator gave in a channel conversation to the
+  // chat that asked. Refused in state for a question not delivered into the
+  // calling chat, and the channel conversations are main's.
+  "operator_answer",
   // Trusted internal agents may invite the operator into a guided chat.
   "operator_open_chat",
   "voice_setup",

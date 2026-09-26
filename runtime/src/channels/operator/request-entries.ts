@@ -42,7 +42,7 @@ const MAX_EXCERPT = 280;
 const MAX_QUESTION = 2000;
 const MAX_ANSWER = 4000;
 
-export type OperatorRequestEntryEvent = "sent" | "answered" | "routed";
+export type OperatorRequestEntryEvent = "sent" | "answered" | "reply" | "routed" | "expired";
 
 export type OperatorRequestEntryData = {
   source: "operator-request";
@@ -87,6 +87,20 @@ export type OperatorChatBridge = {
   }) => Promise<unknown>;
   /** The chat's title, when it has one. Synchronous, so a caller can enqueue without yielding. */
   chatTitle: (sessionKey: string) => string | undefined;
+  /**
+   * Replace the text of a message already delivered on a channel, dropping any
+   * buttons it carried. Resolves false where the channel cannot edit, which is
+   * a normal outcome rather than an error.
+   */
+  /** Whether a channel (and account) renders buttons. Absent: none do. */
+  channelHasButtons?: (channel: string, accountId?: string) => boolean;
+  editMessage?: (params: {
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+    text: string;
+  }) => Promise<boolean>;
   warn?: (message: string) => void;
 };
 
@@ -99,6 +113,15 @@ const bridgeSlot = resolveGlobalSingleton<{ current?: OperatorChatBridge }>(
   Symbol.for("easy.operator-channel.chat-bridge"),
   () => ({}),
 );
+
+/** Whether choices can go out as buttons on this channel and account. */
+export function operatorChannelHasButtons(channel: string, accountId?: string): boolean {
+  try {
+    return bridgeSlot.current?.channelHasButtons?.(channel, accountId) === true;
+  } catch {
+    return false;
+  }
+}
 
 /** Install the gateway's session writers. Returns an uninstall function. */
 export function installOperatorChatBridge(bridge: OperatorChatBridge): () => void {
@@ -152,6 +175,16 @@ function describeSource(source: OperatorRequestSource, bridge: OperatorChatBridg
     case "harness":
       return `${source.displayName} (MCP)`;
   }
+}
+
+/** Who a request is from, in words, for text outside these entries. */
+export function describeOperatorRequestSource(source: OperatorRequestSource): string {
+  const bridge = bridgeSlot.current;
+  if (bridge) {
+    return describeSource(source, bridge);
+  }
+  const chat = operatorRequestSourceChat(source);
+  return source.kind === "agent" ? `agent ${source.agentId}${chat ? `'s chat ${chat}` : ""}` : source.kind;
 }
 
 function chatLabelForUi(source: OperatorRequestSource, bridge: OperatorChatBridge): string {
@@ -333,6 +366,8 @@ export async function returnOperatorAnswerToChat(
 export function markOperatorReplyRouted(params: {
   request: OperatorRequest;
   replySessionKey: string | undefined;
+  /** The inbound message, so each of several replies to one notice gets its own line. */
+  replyMessageId?: string;
 }): void {
   const bridge = bridgeSlot.current;
   const replySessionKey = params.replySessionKey?.trim();
@@ -342,9 +377,11 @@ export function markOperatorReplyRouted(params: {
   }
   const { request } = params;
   const from = describeSource(request.source, bridge);
+  // The acknowledgement is the agent's to say, in the operator's language:
+  // the runtime states where the reply went, never the words to say it in.
   const text = [
     `The operator's reply to operator request ${request.id} ("${bounded(request.question, MAX_EXCERPT)}") was passed to ${from}, which carries on the work there.`,
-    "Do not redo that work in this conversation. At most, acknowledge the reply briefly.",
+    `Tell the operator in one short line that their reply went to ${from}. Do not redo that work in this conversation.`,
   ].join("\n");
   void guarded(bridge, `routed entry for ${request.id}`, () =>
     bridge.appendPassive({
@@ -362,7 +399,147 @@ export function markOperatorReplyRouted(params: {
         via: request.answeredVia,
         uiMessage: `Reply passed to ${chatLabelForUi(request.source, bridge)}`,
       }),
-      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:routed:${replySessionKey}`,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:routed:${replySessionKey}${
+        params.replyMessageId ? `:${params.replyMessageId}` : ""
+      }`,
     }),
   );
+}
+
+/**
+ * Pass a native reply to where its message came from, when the message was
+ * not an open question: a notice, a bell, or a question already answered or
+ * closed. Nothing is answered; the chat that sent the message hears what the
+ * operator said about it, as it would if the operator had said it there.
+ *
+ * Returns whether it was delivered, so the caller marks the channel
+ * conversation only for a reply that actually went somewhere.
+ */
+export async function relayOperatorReplyToChat(params: {
+  request: OperatorRequest;
+  text: string;
+  via: string;
+  replySessionKey: string | undefined;
+  replyMessageId?: string;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestSourceChat(request.source);
+  const bridge = bridgeSlot.current;
+  const text = params.text.trim();
+  if (!chat || !bridge || !text || sameChat(params.replySessionKey, chat)) {
+    return false;
+  }
+  const modelText = [
+    `The operator replied ${viaLabel(params.via)} to operator request ${request.id}, which was sent from this chat: "${bounded(request.question, MAX_EXCERPT)}".`,
+    `Their reply: ${bounded(text, MAX_ANSWER)}`,
+    "Take it as the operator talking to you here, and carry on in this chat.",
+  ].join("\n");
+  const replyKey = params.replyMessageId?.trim() || `${Date.now()}`;
+  return await guarded(bridge, `reply relay for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:reply:${chat}:${replyKey}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text: modelText,
+        severity: "info",
+        rollupKey: `${rollupKey(request.id)}:reply:${replyKey}`,
+        modelContextLimit: 1,
+        data: entryData({
+          event: "reply",
+          request,
+          kind: request.deadline || request.answeredAt ? "ask" : "notice",
+          bridge,
+          via: params.via,
+          uiMessage: `The operator replied ${viaLabel(params.via)}: “${bounded(text, 160)}”`,
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Tell the chat that asked that nobody answered in time. Its ask stopped
+ * taking answers when the sweep closed it, so without this the chat would
+ * wait on an answer that can no longer come. Nothing is sent while
+ * `operator_ask` is still waiting inline: it reports the timeout itself.
+ */
+export async function tellChatOperatorRequestExpired(params: {
+  request: OperatorRequest;
+  answeredInline?: boolean;
+}): Promise<boolean> {
+  const { request } = params;
+  const chat = operatorRequestSourceChat(request.source);
+  const bridge = bridgeSlot.current;
+  if (!chat || !bridge || params.answeredInline) {
+    return false;
+  }
+  const text = [
+    `Nobody answered your question (operator request ${request.id}) before it expired: "${bounded(request.question, MAX_EXCERPT)}".`,
+    "It no longer takes answers. Carry on without the answer if you can; if you still need it, ask again, and tell the operator what is waiting on it.",
+  ].join("\n");
+  return await guarded(bridge, `expiry notice for ${request.id}`, () =>
+    bridge.deliverTurn({
+      sessionKey: chat,
+      idempotencyKey: `${OPERATOR_REQUEST_ENTRY_TYPE}:${request.id}:expired:${chat}`,
+      steerMode: "interrupt",
+      input: {
+        kind: "system",
+        type: OPERATOR_REQUEST_ENTRY_TYPE,
+        text,
+        severity: "warn",
+        rollupKey: rollupKey(request.id),
+        modelContextLimit: 1,
+        data: entryData({
+          event: "expired",
+          request,
+          kind: "ask",
+          bridge,
+          uiMessage: "Your question to the operator expired unanswered",
+        }),
+      },
+    }),
+  );
+}
+
+/**
+ * Rewrite the messages a settled question was delivered as, where the channel
+ * can edit: the question stays, its buttons go, and a mark says how it ended.
+ * The marks are symbols rather than words so they read the same in every
+ * language: `✅` and the answer, or `⌛` for a question that expired.
+ * Fire-and-forget: an edit that fails leaves an out-of-date message, never a
+ * failed answer.
+ */
+export function settleOperatorRequestMessages(params: {
+  request: OperatorRequest;
+  outcome: "answered" | "expired";
+  deliveries: Array<{ channel: string; accountId?: string; conversationId: string; messageId: string }>;
+  /** The question as it was sent on a channel, without the reply footer. */
+  textFor: (channel: string) => string;
+}): void {
+  const bridge = bridgeSlot.current;
+  const edit = bridge?.editMessage;
+  if (!bridge || !edit) {
+    return;
+  }
+  // Where an answer went, when it went to a chat: the channel's own
+  // acknowledgement, in symbols and the chat's title rather than in words.
+  const chat = operatorRequestSourceChat(params.request.source);
+  const title = chat ? bridge.chatTitle(chat)?.trim() : undefined;
+  const destination = title ? `\n↪ “${bounded(title, 80)}”` : "";
+  const mark = params.outcome === "answered" ? `✅ ${bounded(params.request.answer, MAX_EXCERPT)}${destination}` : "⌛";
+  for (const delivery of params.deliveries) {
+    const text = `${params.textFor(delivery.channel)}\n\n${mark}`;
+    void guarded(bridge, `edit of ${delivery.channel} message ${delivery.messageId}`, () =>
+      edit({
+        channel: delivery.channel,
+        ...(delivery.accountId ? { accountId: delivery.accountId } : {}),
+        conversationId: delivery.conversationId,
+        messageId: delivery.messageId,
+        text,
+      }),
+    );
+  }
 }

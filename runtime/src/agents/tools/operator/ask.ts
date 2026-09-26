@@ -34,6 +34,12 @@ const OperatorAskInput = {
       type: "string",
       description: "Optional additional context the operator may need to answer.",
     },
+    options: {
+      type: "array",
+      items: { type: "string" },
+      description:
+        "Optional choices, two to ten short ones. The operator gets them as buttons where the channel has buttons and as a numbered list elsewhere; the answer is the chosen option's text, or the operator's own words if they write something else.",
+    },
     urgency: {
       type: "string",
       enum: ["critical", "normal", "fyi"],
@@ -61,6 +67,7 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
       const input = params as {
         question: string;
         context?: string;
+        options?: string[];
         urgency?: Urgency;
         timeoutMs?: number;
       };
@@ -68,6 +75,7 @@ export function createOperatorAskTool(agentId?: string, sessionKey?: string) {
       const { requestId, token, notifiedChannels, failedChannels } = await askOperator({
         question: input.question,
         context: input.context,
+        ...(Array.isArray(input.options) ? { options: input.options } : {}),
         source: { kind: "agent", agentId: agentId ?? "unknown", sessionKey },
         urgency: input.urgency ?? "normal",
         timeoutMs: input.timeoutMs,

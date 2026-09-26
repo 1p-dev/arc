@@ -208,7 +208,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     label: "Operator channel",
     description:
       "Ask the operator for guidance, notify them of an event, or drop a one-click 'open a chat' nudge into their inbox.",
-    tools: ["operator_ask", "operator_notify", "operator_open_chat"],
+    tools: ["operator_ask", "operator_answer", "operator_notify", "operator_open_chat"],
   },
 
   // ── Web ──────────────────────────────────────────────────────────────

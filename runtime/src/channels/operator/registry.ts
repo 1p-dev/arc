@@ -26,10 +26,24 @@
 import { randomBytes } from "node:crypto";
 import { getAgentProfile } from "../../agents/registry/profiles.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
+import type { InteractiveReply } from "../../interactive/payload.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { OperatorChannelReturnAdapter } from "./adapters/contract.js";
-import { AGENT_ASK_DEFAULT_TTL_MS, noteOperatorRequestSent, returnOperatorAnswerToChat } from "./request-entries.js";
+import {
+  normaliseOperatorOptions,
+  numberedOperatorOptions,
+  operatorOptionButtons,
+  resolveOperatorChoiceAnswer,
+} from "./choices.js";
+import {
+  AGENT_ASK_DEFAULT_TTL_MS,
+  noteOperatorRequestSent,
+  operatorChannelHasButtons,
+  returnOperatorAnswerToChat,
+  settleOperatorRequestMessages,
+  tellChatOperatorRequestExpired,
+} from "./request-entries.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -108,6 +122,8 @@ export type OperatorRequest = {
   status: OperatorRequestStatus;
   /** Optional one-click action for the in-app inbox (e.g. open a chat). */
   action?: OperatorRequestAction;
+  /** The choices a question offers; the answer is one of them, or free text. */
+  options?: string[];
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
@@ -183,6 +199,8 @@ export type OperatorOutboundSender = (params: {
   channel: string;
   target: OperatorChannelTarget;
   text: string;
+  /** A question's choices as buttons, for a channel that renders them. */
+  interactive?: InteractiveReply;
   request: OperatorRequest;
 }) => Promise<{
   ok: boolean;
@@ -492,6 +510,7 @@ type Row = {
   timedOutAt: string | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  options?: string | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -505,6 +524,7 @@ function rowToRequest(row: Row): OperatorRequest {
     channels: JSON.parse(row.channels),
     status: row.status as OperatorRequestStatus,
     action: row.action ? (JSON.parse(row.action) as OperatorRequestAction) : undefined,
+    ...(row.options ? { options: JSON.parse(row.options) as string[] } : {}),
     answer: row.answer ?? undefined,
     answeredAt: row.answeredAt ?? undefined,
     answeredVia: row.answeredVia ?? undefined,
@@ -523,21 +543,43 @@ export type OperatorRequestDelivery = {
   accountId?: string;
   conversationId: string;
   messageId: string;
+  /** The channel conversation the message was copied into. */
+  sessionKey?: string;
+  /** When a native reply to this message stops being routed to where it came from. */
+  expiresAt?: string;
 };
+
+/**
+ * How long a native reply to a message that waits for nothing (a notice, a
+ * bell) is still routed to where it came from. A question's own deadline
+ * bounds its records instead.
+ */
+export const OPERATOR_NOTICE_REPLY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * One spelling for a provider message id, on the way in and on the way out.
+ * Email is the case that needs it: the id a send reports is the bracketed
+ * `<id@host>` Message-ID, and a reply's In-Reply-To may arrive either way.
+ */
+function normaliseProviderMessageId(messageId: string): string {
+  const trimmed = messageId.trim();
+  const bracketed = /^<([^<>]+)>$/.exec(trimmed);
+  return bracketed ? bracketed[1].trim() : trimmed;
+}
 
 /** Persist provider addressing for native reply-to correlation. */
 export function recordOperatorRequestDelivery(delivery: OperatorRequestDelivery): void {
   const channel = delivery.channel.trim().toLowerCase();
   const conversationId = delivery.conversationId.trim();
-  const messageId = delivery.messageId.trim();
+  const messageId = normaliseProviderMessageId(delivery.messageId);
   if (!delivery.requestId || !channel || !conversationId || !messageId) {
     return;
   }
   getDb()
     .prepare(
       `INSERT OR REPLACE INTO operator_request_deliveries
-        (requestId, channel, accountId, conversationId, messageId, createdAt)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+        (requestId, channel, accountId, conversationId, messageId, createdAt, sessionKey, expiresAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -547,8 +589,42 @@ export function recordOperatorRequestDelivery(delivery: OperatorRequestDelivery)
         conversationId,
         messageId,
         new Date().toISOString(),
+        delivery.sessionKey?.trim() || null,
+        delivery.expiresAt ?? null,
       ),
     );
+}
+
+/** Every recorded delivery of a request, oldest first. */
+export function listOperatorRequestDeliveries(requestId: string): Array<
+  Required<Omit<OperatorRequestDelivery, "sessionKey" | "expiresAt">> & {
+    sessionKey?: string;
+    expiresAt?: string;
+  }
+> {
+  const rows = getDb()
+    .prepare(
+      `SELECT requestId, channel, accountId, conversationId, messageId, sessionKey, expiresAt
+       FROM operator_request_deliveries WHERE requestId = ? ORDER BY createdAt ASC`,
+    )
+    .all(...sqlParams(requestId)) as Array<{
+    requestId: string;
+    channel: string;
+    accountId: string;
+    conversationId: string;
+    messageId: string;
+    sessionKey: string | null;
+    expiresAt: string | null;
+  }>;
+  return rows.map((row) => ({
+    requestId: row.requestId,
+    channel: row.channel,
+    accountId: row.accountId,
+    conversationId: row.conversationId,
+    messageId: row.messageId,
+    ...(row.sessionKey ? { sessionKey: row.sessionKey } : {}),
+    ...(row.expiresAt ? { expiresAt: row.expiresAt } : {}),
+  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -576,6 +652,12 @@ export type AskOperatorParams = {
   action?: OperatorRequestAction;
   /** At most one pending row may exist for this stable notification key. */
   dedupeKey?: string;
+  /**
+   * Choices for a question: buttons where the channel has them, a numbered
+   * list elsewhere. The answer is the chosen option's text, or the operator's
+   * own words if they write something else. See `choices.ts`.
+   */
+  options?: string[];
   /**
    * The caller waits for the answer itself (`operator_ask`'s poll). While it
    * waits, an answer is not also delivered to the asking chat; the caller
@@ -616,6 +698,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const id = generateRequestId();
   const token = generateToken();
 
+  const options = expectReply ? normaliseOperatorOptions(params.options) : undefined;
   const request: OperatorRequest = {
     id,
     token,
@@ -626,6 +709,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
     channels,
     status: "pending",
     action: params.action,
+    ...(options ? { options } : {}),
     createdAt,
     deadline: deadline ?? undefined,
   };
@@ -634,8 +718,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
   const insert = db
     .prepare(
       `${params.dedupeKey ? "INSERT OR IGNORE" : "INSERT"} INTO operator_requests
-      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline)
-     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?)`,
+      (id, token, question, context, source, urgency, channels, status, action, dedupeKey, createdAt, deadline, expectsReply, options)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -650,6 +734,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
         params.dedupeKey ?? null,
         createdAt,
         deadline,
+        expectReply ? 1 : 0,
+        options ? JSON.stringify(options) : null,
       ),
     );
 
@@ -710,8 +796,6 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
       // Footer is only meaningful when we actually want a reply. One-way
       // notifications (operator_notify) pass expectReply: false so the text
       // reads as an alert, not an approval ask with a dangling instruction.
-      const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId) ? `${text}${PROMPT_FOOTER}` : text;
-      const channelText = formatForChannel(withFooter, channelId);
       let channelOk = false;
       let successfulTarget: OperatorChannelTarget | null = null;
       for (let i = 0; i < targets.length; i++) {
@@ -721,8 +805,20 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
           : targets.length > 1
             ? `${channelId}[#${i}]`
             : channelId;
+        // Choices go out as buttons where this channel and account render
+        // them, and as a numbered list in the text everywhere else.
+        const buttons = Boolean(options && operatorChannelHasButtons(channelId, target.account ?? target.accountId));
+        const body = options && !buttons ? `${text}\n\n${numberedOperatorOptions(options)}` : text;
+        const withFooter = expectReply && PROMPT_FOOTER_CHANNELS.has(channelId) ? `${body}${PROMPT_FOOTER}` : body;
+        const channelText = formatForChannel(withFooter, channelId);
         try {
-          const result = await sender({ channel: channelId, target, text: channelText, request });
+          const result = await sender({
+            channel: channelId,
+            target,
+            text: channelText,
+            ...(options && buttons ? { interactive: operatorOptionButtons(request.id, options) } : {}),
+            request,
+          });
           if (result.ok) {
             channelOk = true;
             if (!successfulTarget) {
@@ -731,7 +827,10 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
             if (result.sessionKey) {
               noteOperatorRequestSent({ request, channelSessionKey: result.sessionKey, expectReply });
             }
-            if (expectReply && result.messageId) {
+            // Every delivery is recorded, a notice's too: a native reply to
+            // any of them goes back to where the message came from, until
+            // the question's deadline or, for a notice, the reply window.
+            if (result.messageId) {
               const conversationId =
                 result.conversationId ??
                 target.chat_id ??
@@ -747,6 +846,8 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
                   accountId: result.accountId ?? target.account ?? target.accountId,
                   conversationId,
                   messageId: result.messageId,
+                  sessionKey: result.sessionKey,
+                  expiresAt: deadline ?? new Date(now.getTime() + OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString(),
                 });
               }
             }
@@ -1228,6 +1329,9 @@ export async function respondToOperatorRequest(params: RespondParams): Promise<R
   // Let adapters clean up their channel-native return plumbing
   // (binding, reply-to alias, etc.) now that the request is terminal.
   await runCancelAdapters(updated, "answered");
+  // Answered anywhere, settled everywhere: every message it was delivered as
+  // shows the answer, and loses its buttons, where the channel can edit.
+  settleDeliveredMessages(updated, "answered");
 
   // Route to source-specific callback.
   const cb = state.sourceCallbacks.get(updated.source.kind);
@@ -1417,6 +1521,7 @@ export function findPendingOperatorRequestForReply(params: {
          AND d.conversationId = ?
          AND d.messageId = ?
          AND r.status = 'pending'
+         AND COALESCE(r.expectsReply, 1) = 1
        ORDER BY d.createdAt DESC
        LIMIT 1`,
     )
@@ -1425,10 +1530,108 @@ export function findPendingOperatorRequestForReply(params: {
         params.channel.trim().toLowerCase(),
         params.accountId?.trim().toLowerCase() ?? "",
         params.conversationId.trim(),
-        params.replyToMessageId.trim(),
+        normaliseProviderMessageId(params.replyToMessageId),
       ),
     ) as Row | undefined;
   return row ? rowToRequest(row) : null;
+}
+
+/**
+ * The request a provider-native Reply points at, whatever its state: a notice,
+ * a bell, or a question already answered or closed. `null` once the delivery's
+ * reply window has passed. A pending question is answered by the reply; any
+ * other request only has the reply passed to where it came from.
+ */
+export function findOperatorRequestForNativeReply(params: {
+  channel: string;
+  accountId?: string;
+  conversationId: string;
+  replyToMessageId: string;
+}): { request: OperatorRequest; answers: boolean } | null {
+  const row = getDb()
+    .prepare(
+      `SELECT r.*
+       FROM operator_request_deliveries d
+       JOIN operator_requests r ON r.id = d.requestId
+       WHERE d.channel = ?
+         AND d.accountId = ?
+         AND d.conversationId = ?
+         AND d.messageId = ?
+         AND (d.expiresAt IS NULL OR d.expiresAt > ?)
+       ORDER BY d.createdAt DESC
+       LIMIT 1`,
+    )
+    .get(
+      ...sqlParams(
+        params.channel.trim().toLowerCase(),
+        params.accountId?.trim().toLowerCase() ?? "",
+        params.conversationId.trim(),
+        normaliseProviderMessageId(params.replyToMessageId),
+        new Date().toISOString(),
+      ),
+    ) as (Row & { expectsReply: number | null }) | undefined;
+  if (!row) {
+    return null;
+  }
+  return {
+    request: rowToRequest(row),
+    answers: row.status === "pending" && (row.expectsReply ?? 1) === 1,
+  };
+}
+
+/**
+ * The questions still waiting for an answer that were delivered into one
+ * channel conversation, oldest first. What that conversation is told is open,
+ * so it can ask the operator which one they mean instead of guessing.
+ */
+export function listOpenOperatorQuestionsDeliveredTo(sessionKey: string): OperatorRequest[] {
+  const key = sessionKey.trim();
+  if (!key) {
+    return [];
+  }
+  const rows = getDb()
+    .prepare(
+      `SELECT DISTINCT r.*
+       FROM operator_request_deliveries d
+       JOIN operator_requests r ON r.id = d.requestId
+       WHERE d.sessionKey = ?
+         AND r.status = 'pending'
+         AND COALESCE(r.expectsReply, 1) = 1
+         AND (d.expiresAt IS NULL OR d.expiresAt > ?)
+       ORDER BY r.createdAt ASC
+       LIMIT 20`,
+    )
+    .all(...sqlParams(key, new Date().toISOString())) as Row[];
+  return rows.map(rowToRequest);
+}
+
+/**
+ * Answer a question on the operator's behalf, from the channel conversation it
+ * was delivered into: the operator said something there that answers it, and
+ * that conversation's agent passes it on. Refused for any other chat, so no
+ * agent can answer a question the operator was never shown there.
+ */
+export async function answerOperatorRequestFromConversation(params: {
+  requestId: string;
+  answer: string;
+  sessionKey: string;
+}): Promise<RespondResult> {
+  const sessionKey = params.sessionKey.trim();
+  const delivery = sessionKey
+    ? listOperatorRequestDeliveries(params.requestId).find(
+        (row) => row.sessionKey === sessionKey && (!row.expiresAt || row.expiresAt > new Date().toISOString()),
+      )
+    : undefined;
+  if (!delivery) {
+    return { ok: false, sourceHandled: false, error: "not_delivered_here" };
+  }
+  const request = getOperatorRequest(params.requestId);
+  return await respondToOperatorRequest({
+    requestId: params.requestId,
+    answer: resolveOperatorChoiceAnswer(request?.options, params.answer),
+    via: delivery.channel,
+    from: { conversationId: delivery.conversationId, sessionKey },
+  });
 }
 
 export function isConfiguredOperatorChannelTarget(params: {
@@ -1483,6 +1686,7 @@ export function findSolePendingForChannelTarget(params: {
          AND d.accountId = ?
          AND d.conversationId = ?
          AND r.status = 'pending'
+         AND COALESCE(r.expectsReply, 1) = 1
          AND r.createdAt >= ?
        ORDER BY r.createdAt DESC
        LIMIT 50`,
@@ -1576,6 +1780,51 @@ export async function timeoutPastDeadline(): Promise<{ timedOut: number }> {
   }
   for (const req of timedOut) {
     await runCancelAdapters(req, "timed_out");
+    settleDeliveredMessages(req, "expired");
+    await tellChatOperatorRequestExpired({ request: req, answeredInline: state.inlineWaits.has(req.id) });
   }
+  pruneExpiredOperatorDeliveries(now);
   return { timedOut: count };
+}
+
+/** Rewrite a settled request's delivered messages; see `settleOperatorRequestMessages`. */
+function settleDeliveredMessages(request: OperatorRequest, outcome: "answered" | "expired"): void {
+  const deliveries = listOperatorRequestDeliveries(request.id);
+  if (deliveries.length === 0) {
+    return;
+  }
+  settleOperatorRequestMessages({
+    request,
+    outcome,
+    deliveries: deliveries.map((delivery) => ({
+      channel: delivery.channel,
+      ...(delivery.accountId ? { accountId: delivery.accountId } : {}),
+      conversationId: delivery.conversationId,
+      messageId: delivery.messageId,
+    })),
+    textFor: (channel) => formatForChannel(request.question, channel),
+  });
+}
+
+/**
+ * Drop delivery records past their reply window, so a native reply to one is
+ * ordinary chat from then on. Records from before the window existed carry no
+ * expiry: they are kept while their question is pending and dropped once it
+ * has been closed for a day. Runs with the timeout sweep.
+ */
+export function pruneExpiredOperatorDeliveries(nowIso = new Date().toISOString()): { pruned: number } {
+  const db = getDb();
+  const legacyCutoff = new Date(Date.parse(nowIso) - OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString();
+  const expired = db
+    .prepare("DELETE FROM operator_request_deliveries WHERE expiresAt IS NOT NULL AND expiresAt <= ?")
+    .run(...sqlParams(nowIso)).changes;
+  const legacy = db
+    .prepare(
+      `DELETE FROM operator_request_deliveries
+       WHERE expiresAt IS NULL
+         AND createdAt <= ?
+         AND requestId NOT IN (SELECT id FROM operator_requests WHERE status = 'pending')`,
+    )
+    .run(...sqlParams(legacyCutoff)).changes;
+  return { pruned: Number(expired) + Number(legacy) };
 }

@@ -12,6 +12,7 @@
  */
 import { existsSync, readFileSync } from "node:fs";
 import { resolveEasyConfigPath } from "../canon/paths.js";
+import type { InteractiveReply } from "../interactive/payload.js";
 import type { EasyPluginApi } from "../plugins/types.js";
 
 // `getConfigPath` is the name the `easy-paths` seam gave the canon resolver;
@@ -22,6 +23,8 @@ type RuntimeChannelSendParams = {
   channel: string;
   to: string;
   text: string;
+  /** Buttons for a channel that renders them; the caller decides whether it does. */
+  interactive?: InteractiveReply;
   accountId?: string;
   subject?: string;
   idempotencyKey: string;
@@ -44,6 +47,7 @@ type GatewayOutboundSender = (params: {
   channel: string;
   to: string;
   content: string;
+  interactive?: InteractiveReply;
   accountId?: string;
   subject?: string;
   idempotencyKey: string;
@@ -229,6 +233,7 @@ export async function sendRuntimeChannelMessage(
         channel,
         to,
         content: params.text,
+        ...(params.interactive ? { interactive: params.interactive } : {}),
         accountId: accountId ?? undefined,
         subject: channel === "email" ? params.subject?.trim() || deriveEmailSubject(params.text) : params.subject,
         idempotencyKey: params.idempotencyKey,

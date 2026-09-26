@@ -195,6 +195,7 @@ const TOOL_PROGRESS_LABELS: Record<string, string> = {
   // People and messages
   user_prompt: "Asking you",
   operator_ask: "Asking you",
+  operator_answer: "Passing on your answer",
   operator_notify: "Notifying you",
   operator_open_chat: "Opening a chat",
   message: "Sending message",

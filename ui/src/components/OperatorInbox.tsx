@@ -1370,6 +1370,23 @@ export default function OperatorInbox() {
                               <X className="w-3 h-3 text-muted-foreground" />
                             </button>
                           </div>
+                          {req.options && req.options.length > 0 ? (
+                            <div className="mb-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Choices">
+                              {req.options.map((option) => (
+                                <button
+                                  key={option}
+                                  type="button"
+                                  onClick={() => {
+                                    void respondToRequest(req.id, option);
+                                  }}
+                                  disabled={sending}
+                                  className="rounded-xl border border-border bg-card px-2 py-1 text-xs text-foreground transition-colors hover:bg-accent disabled:opacity-50"
+                                >
+                                  {option}
+                                </button>
+                              ))}
+                            </div>
+                          ) : null}
                           <div className="flex items-center gap-1.5">
                             <input
                               type="text"

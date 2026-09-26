@@ -1,6 +1,7 @@
 import * as nodePath from "path";
 import { buildA2aHostedTurnContext } from "../../a2a/conversation/hosted-turn.js";
 import { resolveEasyConfigPath, resolveEasyManagedSkillsDir, resolveEasyStateDir } from "../../canon/paths.js";
+import { renderOpenOperatorQuestionsSection } from "../../channels/operator/open-questions.js";
 import { renderPendingAsksSection as renderPendingAsksSectionV4 } from "../../flowdown/runtime/pending-asks-prompt.js";
 import { updateGateCurrentVersion, updateGateMainWorkspace } from "../../infra/boot-state.js";
 import type { RiderLineEntry } from "../../infra/rider-session-lines.js";
@@ -517,6 +518,11 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // when no asks are open (the common case), so this is zero-cost.
     // See planning/runtime/SURFACE.md § 7.
     const pendingFlowAsksSection = sessionKey ? renderPendingAsksSectionV4(sessionKey) : "";
+    // Questions from other chats delivered into this channel conversation and
+    // not answered yet, so the agent asks which one the operator means rather
+    // than guessing (channels/operator/open-questions.ts). Empty, and free,
+    // in every chat that is not an operator channel conversation.
+    const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
 
     // Large-attachment interrupt block (companion to the force-load above).
     // Empty string when nothing is pending, so it is zero-cost and stable for
@@ -579,6 +585,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         volatileModelContext,
         jobContextText,
         pendingFlowAsksSection,
+        openOperatorQuestionsSection,
         largeUploadSection,
         diskSafeguardDirective,
         diskSafeguardSkillTail,

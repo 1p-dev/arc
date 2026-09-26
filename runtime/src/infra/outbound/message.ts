@@ -2,6 +2,7 @@ import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
 import { callGatewayLeastPrivilege, randomIdempotencyKey } from "../../gateway/call.js";
+import type { InteractiveReply } from "../../interactive/payload.js";
 import type { PollInput } from "../../polls.js";
 import { normalizePollInput } from "../../polls.js";
 import {
@@ -40,6 +41,8 @@ export type MessageSendParams = {
   channel?: string;
   mediaUrl?: string;
   mediaUrls?: string[];
+  /** Buttons and other interactive blocks, for channels that render them. */
+  interactive?: InteractiveReply;
   gifPlayback?: boolean;
   forceDocument?: boolean;
   accountId?: string;
@@ -201,6 +204,7 @@ export async function sendMessage(params: MessageSendParams): Promise<MessageSen
       text: params.content,
       mediaUrl: params.mediaUrl,
       mediaUrls: params.mediaUrls,
+      ...(params.interactive ? { interactive: params.interactive } : {}),
     },
   ]);
   const mirrorText = normalizedPayloads

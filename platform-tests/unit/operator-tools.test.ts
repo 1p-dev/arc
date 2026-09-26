@@ -147,6 +147,12 @@ describe("operator_ask: the tool's contract (B1)", () => {
           type: "string",
           description: "Optional additional context the operator may need to answer.",
         },
+        options: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "Optional choices, two to ten short ones. The operator gets them as buttons where the channel has buttons and as a numbered list elsewhere; the answer is the chosen option's text, or the operator's own words if they write something else.",
+        },
         urgency: {
           type: "string",
           enum: ["critical", "normal", "fyi"],
@@ -642,7 +648,7 @@ describe("operator_ask: the answer reaches the asking chat", () => {
     expect(delivered).toEqual([]);
   });
 
-  it("gives an ask with no deadline 24 hours, then the sweep clears it and a late reply goes nowhere", async () => {
+  it("gives an ask with no deadline 24 hours, then the sweep clears it, tells the chat, and a late reply goes nowhere", async () => {
     installBridge();
     const requestId = await askAndWaitOut("still there?");
     const created = Date.parse(getOperatorRequest(requestId)!.createdAt);
@@ -655,11 +661,32 @@ describe("operator_ask: the answer reaches the asking chat", () => {
     vi.setSystemTime(created + AGENT_ASK_DEFAULT_TTL_MS + 1_000);
     expect(await timeoutPastDeadline()).toEqual({ timedOut: 1 });
     expect(getOperatorRequest(requestId)?.status).toBe("timed_out");
+    // The chat that asked is told nobody answered, rather than waiting on.
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({
+      sessionKey: ASKING_CHAT,
+      idempotencyKey: `operator-request:${requestId}:expired:${ASKING_CHAT}`,
+      input: { type: "operator-request", severity: "warn", data: { event: "expired", requestId } },
+    });
+    expect(delivered[0].input.text).toContain(`Nobody answered your question (operator request ${requestId}) before it expired`);
 
     expect(await respondToOperatorRequest({ requestId, answer: "too late", via: "telegram" })).toMatchObject({
       ok: false,
       error: "already_timed_out",
     });
+    expect(delivered).toHaveLength(1);
+  });
+
+  it("reports a timeout inside the wait from the tool, and tells the chat nothing more", async () => {
+    installBridge();
+    const tool = createOperatorAskTool("main", ASKING_CHAT);
+    vi.useFakeTimers();
+    const run = tool.execute("id", { question: "quick?", timeoutMs: 10_000 });
+    await vi.advanceTimersByTimeAsync(11_000);
+    await timeoutPastDeadline();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(payload(await run)).toMatchObject({ status: "timed_out" });
     expect(delivered).toEqual([]);
   });
 

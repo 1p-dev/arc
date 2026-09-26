@@ -1,5 +1,5 @@
 import {
-  findPendingOperatorRequestForReply,
+  findOperatorRequestForNativeReply,
   findSolePendingForChannelTarget,
   isConfiguredOperatorChannelTarget,
 } from "../registry.js";
@@ -32,17 +32,19 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
       }
 
       if (event.replyToMessageId) {
-        const request = findPendingOperatorRequestForReply({
+        const target = findOperatorRequestForNativeReply({
           channel,
           accountId: event.accountId,
           conversationId,
           replyToMessageId: event.replyToMessageId,
         });
-        if (request) {
-          cfg.log?.info(`native-reply match request=${request.id} conversation=${conversationId}`);
+        if (target && (target.answers || content.trim())) {
+          const kind = target.answers ? "answer" : "reply";
+          cfg.log?.info(`native-reply ${kind} request=${target.request.id} conversation=${conversationId}`);
           return {
             matched: true,
-            requestId: request.id,
+            requestId: target.request.id,
+            kind,
             answer: content.trim(),
             senderRef: event.senderId,
           };

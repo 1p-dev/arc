@@ -31,8 +31,11 @@ import {
   respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  timeoutPastDeadline,
   type OperatorChannelTargets,
 } from "../../runtime/src/channels/operator/registry.js";
+import { createOperatorAnswerTool } from "../../runtime/src/agents/tools/operator/answer.js";
+import { renderOpenOperatorQuestionsSection } from "../../runtime/src/channels/operator/open-questions.js";
 import {
   installOperatorChatBridge,
   type OperatorChatBridge,
@@ -270,5 +273,225 @@ describe("an answer goes back to the chat that asked (answered)", () => {
 
     expect(second).toMatchObject({ ok: false, error: "already_answered" });
     expect(delivered).toHaveLength(1);
+  });
+});
+
+type Edited = Parameters<NonNullable<OperatorChatBridge["editMessage"]>>[0];
+
+describe("a settled question's messages say how it ended, where the channel can edit", () => {
+  let edited: Edited[];
+  let sends: number;
+
+  beforeEach(() => {
+    edited = [];
+    sends = 0;
+    configure({ telegram: [{ chat_id: "c-1" }], fakechan: [{ to: "c-2" }] }, { normal: ["telegram", "fakechan"] });
+    setOperatorOutboundSender(async ({ channel }) => ({
+      ok: true,
+      messageId: `${channel}-m-${++sends}`,
+      conversationId: channel === "telegram" ? "c-1" : "c-2",
+      sessionKey: `agent:main:${channel}:direct`,
+    }));
+    install({
+      editMessage: async (params) => {
+        edited.push(params);
+        return true;
+      },
+    });
+  });
+
+  it("answered in the app: every channel's message shows the answer, and the chat is told", async () => {
+    const { requestId } = await askOperator({
+      question: "ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+
+    await respondToOperatorRequest({ requestId, answer: "yes, ship it", via: "in-app" });
+
+    // The mark says the answer and, in the chat's own title, where it went.
+    const settled = "ship the release?\n\n✅ yes, ship it\n↪ “Release checklist”";
+    expect(edited).toEqual([
+      { channel: "telegram", conversationId: "c-1", messageId: "telegram-m-1", text: settled },
+      { channel: "fakechan", conversationId: "c-2", messageId: "fakechan-m-2", text: settled },
+    ]);
+    expect(delivered.map((turn) => turn.input.data.event)).toEqual(["answered"]);
+  });
+
+  it("expired: every message is marked, and the asking chat hears there was no answer", async () => {
+    const { requestId } = await askOperator({
+      question: "ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+      timeoutMs: 1,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    expect(await timeoutPastDeadline()).toEqual({ timedOut: 1 });
+
+    expect(edited.map((edit) => [edit.channel, edit.text])).toEqual([
+      ["telegram", "ship the release?\n\n⌛"],
+      ["fakechan", "ship the release?\n\n⌛"],
+    ]);
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({ sessionKey: ASKING_CHAT, input: { data: { event: "expired", requestId } } });
+  });
+
+  it("a notice is never rewritten: it was never a question", async () => {
+    await notifyOperator({
+      message: "the build is green",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    expect(edited).toEqual([]);
+  });
+
+  it("an edit that fails leaves the answer standing", async () => {
+    uninstall?.();
+    install({
+      editMessage: async () => {
+        throw new Error("message too old to edit");
+      },
+    });
+    const { requestId } = await askOperator({
+      question: "ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    expect(await respondToOperatorRequest({ requestId, answer: "yes", via: "in-app" })).toMatchObject({
+      ok: true,
+      sourceHandled: true,
+    });
+  });
+});
+
+describe("a question's choices go out as buttons where the channel has them, as a list elsewhere", () => {
+  it("renders per channel, from what each channel says it can do", async () => {
+    configure({ telegram: [{ chat_id: "c-1" }], fakechan: [{ to: "c-2" }] }, { normal: ["telegram", "fakechan"] });
+    const sent: Array<{ channel: string; text: string; interactive?: unknown }> = [];
+    setOperatorOutboundSender(async ({ channel, text, interactive }) => {
+      sent.push({ channel, text, ...(interactive ? { interactive } : {}) });
+      return { ok: true, messageId: `${channel}-m`, conversationId: channel === "telegram" ? "c-1" : "c-2" };
+    });
+    install({ channelHasButtons: (channel) => channel === "telegram" });
+
+    const { requestId } = await askOperator({
+      question: "Ship the release?",
+      options: ["Ship it", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+
+    const telegram = sent.find((entry) => entry.channel === "telegram")!;
+    const fake = sent.find((entry) => entry.channel === "fakechan")!;
+    expect(telegram.interactive).toEqual({
+      blocks: [
+        {
+          type: "buttons",
+          buttons: [
+            { label: "Ship it", value: `opr:${requestId}:0` },
+            { label: "Hold", value: `opr:${requestId}:1` },
+          ],
+        },
+      ],
+    });
+    expect(telegram.text).not.toContain("1. Ship it");
+    expect(fake.interactive).toBeUndefined();
+    expect(fake.text).toContain("Ship the release?\n\n1. Ship it\n2. Hold");
+  });
+
+  it("keeps the choices on the request, and none on a notice", async () => {
+    const { requestId } = await askOperator({
+      question: "Ship the release?",
+      options: ["Ship it", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    const notice = await askOperator({
+      question: "FYI",
+      options: ["a", "b"],
+      source: { kind: "agent", agentId: "main" },
+      expectReply: false,
+    });
+    const { getOperatorRequest } = await import("../../runtime/src/channels/operator/registry.js");
+    expect(getOperatorRequest(requestId)?.options).toEqual(["Ship it", "Hold"]);
+    expect(getOperatorRequest(notice.requestId)?.options).toBeUndefined();
+  });
+});
+
+describe("a channel conversation is told what is open, and can pass an answer on", () => {
+  const CONVERSATION = "agent:main:telegram:direct";
+
+  beforeEach(() => {
+    let sends = 0;
+    configure({ telegram: [{ chat_id: "c-1" }] }, { normal: ["telegram"] });
+    setOperatorOutboundSender(async () => ({
+      ok: true,
+      messageId: `m-${++sends}`,
+      conversationId: "c-1",
+      sessionKey: CONVERSATION,
+    }));
+    install();
+  });
+
+  it("lists the open questions delivered there, with where each came from, and nothing elsewhere", async () => {
+    const first = await askOperator({
+      question: "Ship the release?",
+      options: ["Ship it", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    const second = await askOperator({
+      question: "Which region?",
+      source: { kind: "agent", agentId: "planner", sessionKey: "agent:planner:aa:9" },
+    });
+    await notifyOperator({ message: "FYI", source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT } });
+    const answered = await askOperator({
+      question: "Already done?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+    await respondToOperatorRequest({ requestId: answered.requestId, answer: "yes", via: "in-app" });
+
+    const section = renderOpenOperatorQuestionsSection(CONVERSATION);
+
+    expect(section).toContain("## Open questions to the operator in this conversation");
+    expect(section).toContain(
+      `1. Request ${first.requestId}, from agent main's chat "Release checklist": "Ship the release?". Choices: Ship it / Hold.`,
+    );
+    expect(section).toContain(`2. Request ${second.requestId}, from agent planner's chat agent:planner:aa:9: "Which region?".`);
+    expect(section).not.toContain("FYI");
+    expect(section).not.toContain(answered.requestId);
+    expect(section).toContain("ask the operator which one they mean. Never guess");
+    expect(renderOpenOperatorQuestionsSection("agent:main:aa:somewhere-else")).toBe("");
+  });
+
+  it("operator_answer passes the answer to the chat that asked, choices included", async () => {
+    const { requestId } = await askOperator({
+      question: "Ship the release?",
+      options: ["Ship it", "Hold"],
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+
+    const result = JSON.parse(
+      (await createOperatorAnswerTool(CONVERSATION).execute("id", { requestId, answer: "2" })).content[0].text,
+    );
+
+    expect(result).toEqual({
+      ok: true,
+      requestId,
+      answer: "Hold",
+      passedTo: `agent main's chat "Release checklist"`,
+    });
+    expect(delivered).toHaveLength(1);
+    expect(delivered[0]).toMatchObject({ sessionKey: ASKING_CHAT, input: { data: { event: "answered", via: "telegram" } } });
+    expect(renderOpenOperatorQuestionsSection(CONVERSATION)).toBe("");
+  });
+
+  it("operator_answer refuses a question that was never delivered into the calling chat", async () => {
+    const { requestId } = await askOperator({
+      question: "Ship the release?",
+      source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+    });
+
+    const result = JSON.parse(
+      (await createOperatorAnswerTool("agent:main:aa:not-the-channel").execute("id", { requestId, answer: "yes" }))
+        .content[0].text,
+    );
+
+    expect(result).toEqual({ ok: false, error: "not_delivered_here" });
+    expect(delivered).toEqual([]);
   });
 });

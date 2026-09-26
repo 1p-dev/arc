@@ -32,6 +32,9 @@ import {
   respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  findOperatorRequestForNativeReply,
+  findSolePendingForChannelTarget,
+  OPERATOR_NOTICE_REPLY_WINDOW_MS,
   timeoutPastDeadline,
   type OperatorChannelTargets,
   type OperatorRequest,
@@ -358,27 +361,88 @@ describe("operator-channel: cancelOperatorRequestByDedupeKey (E9)", () => {
   });
 });
 
-describe("operator-channel: delivery recording is gated on expectReply (E6)", () => {
-  it("records a delivery for an ask and records nothing for a one-way notify", async () => {
+describe("operator-channel: every delivery is recorded, with a reply window (E6)", () => {
+  // It used to be gated on expectReply: a notice recorded nothing, so a native
+  // reply to one could not be traced back to where it came from (mai,
+  // 2026-09-26). Now every send is recorded; what differs is how long.
+  it("records a question until its deadline and a notice for the notice window", async () => {
     configure({ telegram: [{ chat_id: "1" }] }, { normal: ["telegram"] });
+    setOperatorOutboundSender(async () => ({ ok: true, messageId: `m-${Math.random()}`, conversationId: "c-1" }));
 
-    await askOperator({
+    const ask = await askOperator({
       question: "reply please",
       source: { kind: "agent", agentId: "a" },
+      timeoutMs: 60_000,
     });
-    const afterAsk = getDb()
-      .prepare("SELECT * FROM operator_request_deliveries")
-      .all() as unknown[];
-    // Control: the same fixture DOES write a delivery row, so the zero below
-    // is the `expectReply` gate rather than a sender that never succeeded.
-    expect(afterAsk).toHaveLength(1);
-
-    await askOperator({
+    const notice = await askOperator({
       question: "just telling you",
       source: { kind: "agent", agentId: "a" },
       expectReply: false,
     });
-    expect(getDb().prepare("SELECT * FROM operator_request_deliveries").all()).toHaveLength(1);
+
+    const rows = getDb()
+      .prepare("SELECT requestId, expiresAt, createdAt FROM operator_request_deliveries")
+      .all() as Array<{ requestId: string; expiresAt: string; createdAt: string }>;
+    expect(rows).toHaveLength(2);
+    const askRow = rows.find((row) => row.requestId === ask.requestId)!;
+    const noticeRow = rows.find((row) => row.requestId === notice.requestId)!;
+    const askDeadline = getDb().prepare("SELECT deadline FROM operator_requests WHERE id = ?").get(ask.requestId) as {
+      deadline: string;
+    };
+    expect(askRow.expiresAt).toBe(askDeadline.deadline);
+    expect(Date.parse(noticeRow.expiresAt) - Date.parse(noticeRow.createdAt)).toBeGreaterThanOrEqual(
+      OPERATOR_NOTICE_REPLY_WINDOW_MS - 1_000,
+    );
+  });
+
+  it("never lets a reply answer something that waits for nothing, even while it is pending", async () => {
+    configure({ telegram: [{ chat_id: "c-1" }] }, { normal: ["telegram"] });
+    let sends = 0;
+    setOperatorOutboundSender(async () => ({ ok: true, messageId: `m-${++sends}`, conversationId: "c-1" }));
+    // A bell that stays pending (a permission request's, say) has a delivery row now.
+    await askOperator({
+      question: "a bell",
+      source: { kind: "agent", agentId: "a" },
+      expectReply: false,
+      dedupeKey: "bell:1",
+    });
+    expect(findSolePendingForChannelTarget({ channel: "telegram", conversationId: "c-1" })).toBeNull();
+    expect(
+      findOperatorRequestForNativeReply({ channel: "telegram", conversationId: "c-1", replyToMessageId: "m-1" }),
+    ).toMatchObject({ answers: false });
+
+    // Control: a real question in the same conversation IS the sole pending one.
+    const ask = await askOperator({ question: "a question", source: { kind: "agent", agentId: "a" } });
+    expect(findSolePendingForChannelTarget({ channel: "telegram", conversationId: "c-1" })?.id).toBe(ask.requestId);
+    expect(
+      findOperatorRequestForNativeReply({ channel: "telegram", conversationId: "c-1", replyToMessageId: "m-2" }),
+    ).toMatchObject({ answers: true, request: { id: ask.requestId } });
+  });
+});
+
+describe("operator-channel: the sweep prunes delivery records past their window", () => {
+  it("drops expired records and closed legacy ones, and keeps a pending question's", async () => {
+    configure({}, {});
+    const pending = await askOperator({ question: "still open", source: { kind: "agent", agentId: "a" } });
+    const closed = await askOperator({ question: "closed", source: { kind: "agent", agentId: "a" } });
+    await cancelOperatorRequest({ requestId: closed.requestId, reason: "done" });
+    const old = new Date(Date.now() - 2 * OPERATOR_NOTICE_REPLY_WINDOW_MS).toISOString();
+    const insert = getDb().prepare(
+      `INSERT INTO operator_request_deliveries
+         (requestId, channel, accountId, conversationId, messageId, createdAt, sessionKey, expiresAt)
+       VALUES (?, 'telegram', '', 'c-1', ?, ?, NULL, ?)`,
+    );
+    insert.run(pending.requestId, "live", new Date().toISOString(), new Date(Date.now() + 60_000).toISOString());
+    insert.run(pending.requestId, "expired", new Date().toISOString(), new Date(Date.now() - 1_000).toISOString());
+    insert.run(pending.requestId, "legacy-pending", old, null);
+    insert.run(closed.requestId, "legacy-closed", old, null);
+
+    expect(await timeoutPastDeadline()).toEqual({ timedOut: 0 });
+
+    const left = getDb().prepare("SELECT messageId FROM operator_request_deliveries ORDER BY messageId").all() as Array<{
+      messageId: string;
+    }>;
+    expect(left.map((row) => row.messageId)).toEqual(["legacy-pending", "live"]);
   });
 });
 

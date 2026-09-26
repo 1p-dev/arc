@@ -667,7 +667,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       deadline      TEXT,
       timedOutAt    TEXT,
       cancelledAt   TEXT,
-      cancelReason  TEXT
+      cancelReason  TEXT,
+      expectsReply  INTEGER,
+      options       TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -684,6 +686,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       conversationId TEXT NOT NULL,
       messageId      TEXT NOT NULL,
       createdAt      TEXT NOT NULL,
+      sessionKey     TEXT,
+      expiresAt      TEXT,
       PRIMARY KEY (channel, accountId, conversationId, messageId)
     );
 
@@ -1233,6 +1237,13 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "operator_requests", "actionClaimToken", "TEXT");
   migrateAddColumn(db, "operator_requests", "actionClaimedAt", "TEXT");
   migrateAddColumn(db, "operator_requests", "actionClaimExpiresAt", "TEXT");
+  // Whether anything waits for an answer. A bell or notice that stays pending
+  // (a permission request's bell, a resource alert) is not a question, so a
+  // reply never answers it. NULL on rows from before: those with delivery rows
+  // were all questions, because only questions recorded deliveries then.
+  migrateAddColumn(db, "operator_requests", "expectsReply", "INTEGER");
+  // A question's choices, a JSON array of strings (operator_ask's `options`).
+  migrateAddColumn(db, "operator_requests", "options", "TEXT");
 
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_operator_requests_pending_dedupe
@@ -1480,6 +1491,12 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_contact_channels_contact ON contact_channels(contactId);
     CREATE INDEX IF NOT EXISTS idx_contact_channels_lookup  ON contact_channels(channel, address);
   `);
+
+  // The channel conversation a delivered message was copied into, and when a
+  // native reply to it stops being routed to where it came from. Rows past
+  // `expiresAt` are pruned by the operator channel's sweep.
+  migrateAddColumn(db, "operator_request_deliveries", "sessionKey", "TEXT");
+  migrateAddColumn(db, "operator_request_deliveries", "expiresAt", "TEXT");
 
   // -- Migrations on existing databases --------------------------------
   // Add listId to contacts. Backfill from the legacy workspaceId path:

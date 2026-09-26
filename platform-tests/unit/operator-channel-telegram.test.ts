@@ -80,6 +80,7 @@ describe("Telegram operator reply matcher", () => {
     expect(result).toEqual({
       matched: true,
       requestId: first.requestId,
+      kind: "answer",
       answer: "yes, use A",
       senderRef: "operator-1",
     });

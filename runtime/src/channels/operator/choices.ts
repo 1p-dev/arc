@@ -1,0 +1,92 @@
+/**
+ * A question's choices (`operator_ask`'s `options`), on every channel.
+ *
+ * Where the channel renders buttons, each choice is a button whose value names
+ * the request and the choice, `opr:<requestId>:<index>`. A press comes back
+ * through the channel's ordinary inbound path as a message carrying that value,
+ * whichever channel it is, and the operator channel answers the request with
+ * the choice's text. Everywhere else the choices are a numbered list, and a
+ * reply of just a number, or of a choice's exact text, picks that choice.
+ * Anything else the operator writes is their answer as written.
+ *
+ * Pure functions: the registry and the inbound hook share them.
+ */
+
+import type { InteractiveReply } from "../../interactive/payload.js";
+
+/** The button value prefix. Short: Telegram caps a button's data at 64 bytes. */
+export const OPERATOR_CHOICE_PREFIX = "opr";
+
+const MAX_OPTIONS = 10;
+const MAX_OPTION_LENGTH = 60;
+
+/** Trimmed, de-duplicated, at most ten, each short enough to be a button. Undefined for fewer than two. */
+export function normaliseOperatorOptions(options: readonly unknown[] | undefined): string[] | undefined {
+  if (!Array.isArray(options)) {
+    return undefined;
+  }
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const option of options) {
+    if (typeof option !== "string") {
+      continue;
+    }
+    const trimmed = option.trim().slice(0, MAX_OPTION_LENGTH);
+    const key = trimmed.toLowerCase();
+    if (!trimmed || seen.has(key)) {
+      continue;
+    }
+    seen.add(key);
+    out.push(trimmed);
+    if (out.length === MAX_OPTIONS) {
+      break;
+    }
+  }
+  return out.length >= 2 ? out : undefined;
+}
+
+export function numberedOperatorOptions(options: readonly string[]): string {
+  return options.map((option, index) => `${index + 1}. ${option}`).join("\n");
+}
+
+export function operatorOptionButtons(requestId: string, options: readonly string[]): InteractiveReply {
+  return {
+    blocks: [
+      {
+        type: "buttons",
+        buttons: options.map((option, index) => ({
+          label: option,
+          value: `${OPERATOR_CHOICE_PREFIX}:${requestId}:${index}`,
+        })),
+      },
+    ],
+  };
+}
+
+/** A pressed choice button's value, or null for anything else. */
+export function parseOperatorChoiceValue(text: string | undefined): { requestId: string; index: number } | null {
+  const match = /^opr:([A-Za-z0-9_-]{1,64}):(\d{1,2})$/.exec((text ?? "").trim());
+  if (!match) {
+    return null;
+  }
+  return { requestId: match[1], index: Number(match[2]) };
+}
+
+/**
+ * What a written reply means for a question with choices: a number picks that
+ * choice, a choice's exact text (any case) picks it, anything else stands.
+ */
+export function resolveOperatorChoiceAnswer(options: readonly string[] | undefined, text: string): string {
+  const trimmed = text.trim();
+  if (!options || options.length === 0) {
+    return trimmed;
+  }
+  const numbered = /^(\d{1,2})[.)]?$/.exec(trimmed);
+  if (numbered) {
+    const index = Number(numbered[1]) - 1;
+    if (index >= 0 && index < options.length) {
+      return options[index];
+    }
+  }
+  return options.find((option) => option.toLowerCase() === trimmed.toLowerCase()) ?? trimmed;
+}

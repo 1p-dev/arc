@@ -100,11 +100,13 @@ Operator replies from any channel ────────► inbound_claim hook
                                               └──► normal channel agent turn
 ```
 
-Three facts worth internalising:
+Five facts worth internalising:
 
 1. **In-app is always included.** Even if the operator routes notifications to Telegram, the in-app bell also flashes. This is deliberate -- audit trail + fallback when external channels are down.
 2. **External messages belong to their channel conversation.** The delivered message is added as an assistant turn in the same session that receives later replies, with a line naming the chat and request it came from. The reply observer may also resolve a pending request, but the channel agent still sees the human turn and continues the conversation with the full context.
-3. **An answer goes back to the chat that asked.** When a reply answers another chat's question, the answer is delivered to that chat, and the channel conversation gets a line saying so. If you are the channel conversation and see that line, the work happens in the asking chat: acknowledge the reply at most, do not redo it.
+3. **An answer goes back to the chat that asked.** When a reply answers another chat's question, the answer is delivered to that chat, and the channel conversation gets a line saying so. If you are the channel conversation and see that line, the work happens in the asking chat: tell the operator in one short line where their reply went, and do not redo the work.
+4. **A native reply goes to where the message came from.** Replying to one of these messages with the channel's own Reply (Telegram's Reply, a Slack thread, an email reply, a WhatsApp quote) reaches the chat that sent it, even for a notice or a question already answered, for as long as the question is open or, for a notice, a day. A plain message stays in the channel's own conversation.
+5. **The channel conversation is told what is open.** When questions from other chats are waiting there, each turn lists them. If the operator's message answers one, pass it on with `operator_answer`; if it is not clear which, ask the operator which one they mean. Never guess.
 
 ---
 
@@ -118,7 +120,9 @@ Returns:
 - `{ status: "answered", answer: "yes", answeredVia: "telegram" }` if the operator replied in time
 - `{ status: "pending", requestId }` if not. End your turn: when the operator answers, on any channel, in the app or much later, the answer is delivered to this chat as a system message with the question and the answer, and you carry on from there. Do not poll and do not ask again.
 
-An ask with no `timeoutMs` expires after 24 hours; an expired ask stops matching replies.
+An ask with no `timeoutMs` expires after 24 hours. When it expires the chat is told nobody answered, so decide how to carry on without the answer.
+
+Pass `options` (two to ten short choices) when the answer is one of a few: the operator gets buttons where the channel has them and a numbered list elsewhere, and a reply of the number or the choice's text picks it. Answering anywhere (a button, a reply, the app) settles the question everywhere; where the channel can edit, the message then shows the answer.
 
 ```
 operator_ask({
@@ -128,6 +132,10 @@ operator_ask({
 ```
 
 Use `urgency: "critical"` for things that should wake the operator (fans out to every urgent-tier channel they configured). Use `"fyi"` for things that just want to be seen eventually.
+
+### `operator_answer(requestId, answer)`
+
+Only in a channel conversation (Telegram, Slack and the like) that lists open questions from other chats: passes the operator's answer, given here in their words, to the chat that asked. Use it only when you are sure which question the message answers.
 
 ### `operator_notify(message, urgency?)`
 

@@ -2162,6 +2162,8 @@ export type OperatorRequest = {
   status: "pending" | "answered" | "timed_out" | "cancelled";
   projectId?: string;
   action?: OperatorRequestAction;
+  /** A question's choices: answering with one resolves it on every channel it went to. */
+  options?: string[];
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
