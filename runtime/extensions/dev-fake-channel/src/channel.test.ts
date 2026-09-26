@@ -156,7 +156,7 @@ describe("edits", () => {
     });
   });
 
-  it("keeps the buttons when an edit changes the text only", async () => {
+  it("drops the buttons an edit does not restate, as Telegram's editMessageText does, and keeps those it does", async () => {
     const sent = await actions.handleAction!({
       channel: "dev-fake-channel",
       action: "send",
@@ -169,14 +169,22 @@ describe("edits", () => {
       channel: "dev-fake-channel",
       action: "edit",
       cfg,
-      params: { messageId, message: "Pick one (reminder)" },
+      params: { messageId, message: "Pick one (reminder)", buttons: [[{ text: "A", callback_data: "a" }]] },
     });
-
     expect(getDevFakeOutbox().get(messageId)).toMatchObject({
       text: "Pick one (reminder)",
       buttons: [{ id: "a", label: "A" }],
       via: "action",
     });
+
+    // The shape the operator channel's settle edit sends: `{ to, messageId, message }`.
+    await actions.handleAction!({
+      channel: "dev-fake-channel",
+      action: "edit",
+      cfg,
+      params: { to: "operator", messageId, message: "Pick one\n\n✅ A" },
+    });
+    expect(getDevFakeOutbox().get(messageId)).toMatchObject({ text: "Pick one\n\n✅ A", buttons: [] });
   });
 
   it("refuses to edit a message it never sent", async () => {

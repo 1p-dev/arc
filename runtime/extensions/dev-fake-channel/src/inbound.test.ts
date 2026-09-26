@@ -17,7 +17,13 @@ import {
   setOperatorConfigReader,
   setOperatorOutboundSender,
 } from "../../../src/channels/operator/registry.js";
+import { installOperatorChatBridge } from "../../../src/channels/operator/request-entries.js";
 import { setupOperatorChannel } from "../../../src/channels/operator/setup.js";
+import {
+  listChannelMessageCapabilitiesForChannel,
+  resolveMessageActionDiscoveryForPlugin,
+} from "../../../src/channels/plugins/message-action-discovery.js";
+import { dispatchChannelMessageAction } from "../../../src/channels/plugins/message-action-dispatch.js";
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../../src/easy-db/orchestration-store.js";
 import { initializeGlobalHookRunner, resetGlobalHookRunner } from "../../../src/plugins/hook-runner-global.js";
 import { createEmptyPluginRegistry } from "../../../src/plugins/registry-empty.js";
@@ -31,14 +37,16 @@ import { createDevFakeOutbox, getDevFakeOutbox } from "./outbox.js";
 /**
  * The fake operator speaks on the path a real channel's message takes.
  *
- * The integration cases below run the real pieces end to end with no
- * operator-specific seam: the operator channel's registrar and its hooks
- * (`channels/operator/setup.ts`), the gateway's session-aware outbound send
- * (`sendConversationMessage`, through the plugin runtime every channel gets),
- * the channel reply dispatcher with `dispatchReplyFromConfig` firing the
- * `inbound_claim` hook, and the fake channel registered in the active plugin
- * registry like any channel. Only the agent's model call is replaced, by the
- * dispatcher's own `replyResolver` parameter.
+ * The end-to-end cases run the real pieces with no operator-specific seam: the
+ * operator channel's registrar and its hooks (`channels/operator/setup.ts`),
+ * the gateway's session-aware outbound send (`sendConversationMessage`, through
+ * the plugin runtime every channel gets), the channel reply dispatcher with
+ * `dispatchReplyFromConfig` firing the `inbound_claim` hook, and the fake
+ * channel registered in the active plugin registry like any channel. The
+ * operator chat bridge carries the gateway's own button and edit wiring
+ * (`gateway/server.impl.ts`: the channel's message-tool discovery and its `edit`
+ * action); its two session writers only record where they would write. Only
+ * the agent's model call is replaced, by the dispatcher's own `replyResolver`.
  */
 
 describe("the fake operator's message kinds", () => {
@@ -47,7 +55,7 @@ describe("the fake operator's message kinds", () => {
     const asked = outbox.record({
       conversationId: "operator",
       text: "Deploy?",
-      buttons: [{ id: "yes", label: "Yes" }],
+      buttons: [{ id: "opr:op_1:0", label: "Ship" }],
       via: "outbound",
     });
 
@@ -58,19 +66,25 @@ describe("the fake operator's message kinds", () => {
     expect(
       parseDevFakeInboundParams({ kind: "reply", text: "yes", replyToMessageId: asked.messageId }, outbox),
     ).toMatchObject({ ok: true, request: { kind: "reply", replyToMessageId: asked.messageId } });
-    expect(
-      parseDevFakeInboundParams({ kind: "button", messageId: asked.messageId, buttonId: "yes" }, outbox),
-    ).toMatchObject({
+
+    // As on Telegram, a press is an ordinary message whose text is the
+    // button's value; nothing marks it as a reply.
+    const press = parseDevFakeInboundParams(
+      { kind: "button", messageId: asked.messageId, buttonId: "opr:op_1:0" },
+      outbox,
+    );
+    expect(press).toMatchObject({
       ok: true,
-      request: { kind: "button", text: "yes", buttonId: "yes", replyToMessageId: asked.messageId },
+      request: { kind: "button", text: "opr:op_1:0", buttonId: "opr:op_1:0", pressedMessageId: asked.messageId },
     });
+    expect(press.ok && press.request.replyToMessageId).toBeFalsy();
 
     expect(parseDevFakeInboundParams({ kind: "shout", text: "x" }, outbox)).toMatchObject({ ok: false });
     expect(parseDevFakeInboundParams({ kind: "text" }, outbox)).toMatchObject({ ok: false });
     expect(parseDevFakeInboundParams({ kind: "reply", text: "x" }, outbox)).toMatchObject({ ok: false });
     expect(
-      parseDevFakeInboundParams({ kind: "button", messageId: asked.messageId, buttonId: "maybe" }, outbox),
-    ).toMatchObject({ ok: false, error: expect.stringContaining("buttons: yes") });
+      parseDevFakeInboundParams({ kind: "button", messageId: asked.messageId, buttonId: "opr:op_1:9" }, outbox),
+    ).toMatchObject({ ok: false, error: expect.stringContaining("buttons: opr:op_1:0") });
     expect(parseDevFakeInboundParams({ kind: "button", messageId: "dfc-x-1", buttonId: "yes" }, outbox)).toMatchObject({
       ok: false,
       error: expect.stringContaining("no message"),
@@ -80,11 +94,15 @@ describe("the fake operator's message kinds", () => {
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; priority?: number };
 
+const ASKING_CHAT = "agent:main:release-chat";
+const source = { kind: "agent" as const, agentId: "main", sessionKey: ASKING_CHAT };
+
 describe("the normal channel path, end to end", () => {
   let tmpDir: string;
   let seen: FinalizedMsgContext[];
-  let replyText: string;
   let runtime: DevFakeInboundRuntime;
+  let deliveredToChats: string[];
+  let uninstallBridge: () => void;
   const log = { info: vi.fn(), warn: vi.fn() };
 
   beforeEach(() => {
@@ -92,7 +110,7 @@ describe("the normal channel path, end to end", () => {
     setOrchestrationDbPathForTests(path.join(tmpDir, "orchestration.db"));
     getDevFakeOutbox().reset();
     seen = [];
-    replyText = "Noted.";
+    deliveredToChats = [];
 
     const channel = createRuntimeChannel();
     const config = createRuntimeConfig();
@@ -131,6 +149,44 @@ describe("the normal channel path, end to end", () => {
     setActivePluginRegistry(registry);
     initializeGlobalHookRunner(registry);
 
+    uninstallBridge = installOperatorChatBridge({
+      appendPassive: async (params) => {
+        deliveredToChats.push(params.sessionKey);
+      },
+      deliverTurn: async (params) => {
+        deliveredToChats.push(params.sessionKey);
+      },
+      chatTitle: () => undefined,
+      channelHasButtons: (channelId, accountId) => {
+        const capabilities = listChannelMessageCapabilitiesForChannel({
+          cfg: {},
+          channel: channelId,
+          accountId: accountId ?? null,
+        });
+        return capabilities.includes("buttons") || capabilities.includes("interactive");
+      },
+      editMessage: async ({ channel: channelId, accountId, conversationId, messageId, text }) => {
+        const offersEdit = resolveMessageActionDiscoveryForPlugin({
+          pluginId: devFakeChannelPlugin.id,
+          actions: devFakeChannelPlugin.actions,
+          context: { cfg: {}, accountId: accountId ?? null },
+          includeActions: true,
+        }).actions.includes("edit");
+        if (channelId !== devFakeChannelPlugin.id || !offersEdit) {
+          return false;
+        }
+        const result = await dispatchChannelMessageAction({
+          channel: channelId,
+          action: "edit",
+          cfg: {},
+          accountId: accountId ?? null,
+          params: { to: conversationId, messageId, message: text },
+        });
+        return result !== null;
+      },
+      warn: vi.fn(),
+    });
+
     runtime = {
       config,
       channel: {
@@ -145,7 +201,7 @@ describe("the normal channel path, end to end", () => {
               ...params,
               replyResolver: async (ctx) => {
                 seen.push(ctx as FinalizedMsgContext);
-                return { text: replyText };
+                return { text: "Noted." };
               },
             }),
         },
@@ -154,6 +210,7 @@ describe("the normal channel path, end to end", () => {
   });
 
   afterEach(() => {
+    uninstallBridge();
     resetGlobalHookRunner();
     resetPluginRuntimeStateForTest();
     setOperatorConfigReader(null);
@@ -175,21 +232,18 @@ describe("the normal channel path, end to end", () => {
   }
 
   it("delivers an operator ask into the outbox through the gateway's session-aware send", async () => {
-    const { requestId, notifiedChannels } = await askOperator({
-      question: "Ship the release?",
-      source: { kind: "agent", agentId: "main" },
-    });
+    const { requestId, notifiedChannels } = await askOperator({ question: "Ship the release?", source });
 
     expect(notifiedChannels).toContain("dev-fake-channel");
     const [sent] = getDevFakeOutbox().list().messages;
-    expect(sent).toMatchObject({ conversationId: "operator", via: "outbound" });
+    expect(sent).toMatchObject({ conversationId: "operator", via: "outbound", buttons: [] });
     expect(sent.text).toContain("Ship the release?");
     expect(getOperatorRequest(requestId)?.status).toBe("pending");
   });
 
-  it("answers the ask it natively replies to, and the turn carries on in the channel's own chat", async () => {
-    const first = await askOperator({ question: "Ship the release?", source: { kind: "agent", agentId: "main" } });
-    const second = await askOperator({ question: "Rotate the keys?", source: { kind: "agent", agentId: "main" } });
+  it("answers the ask it natively replies to, sends the answer to the chat that asked, and marks the message settled", async () => {
+    const first = await askOperator({ question: "Ship the release?", source });
+    const second = await askOperator({ question: "Rotate the keys?", source });
     const [firstMessage] = getDevFakeOutbox().list().messages;
 
     const accepted = await speak({ kind: "reply", text: "yes, ship it", replyToMessageId: firstMessage.messageId });
@@ -201,8 +255,10 @@ describe("the normal channel path, end to end", () => {
       answeredVia: "dev-fake-channel",
     });
     expect(getOperatorRequest(second.requestId)?.status).toBe("pending");
+    expect(deliveredToChats).toContain(ASKING_CHAT);
+    await vi.waitFor(() => expect(getDevFakeOutbox().get(firstMessage.messageId)?.text).toContain("✅ yes, ship it"));
 
-    // The same message then ran as an ordinary turn in the channel's chat.
+    // The same message still ran as an ordinary turn in the channel's own chat.
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({
       Provider: "dev-fake-channel",
@@ -223,30 +279,38 @@ describe("the normal channel path, end to end", () => {
     expect(replies.map((message) => [message.conversationId, message.text])).toEqual([["operator", "Noted."]]);
   });
 
-  it("answers the ask a button press names, with the button's id", async () => {
-    const other = await askOperator({ question: "Rotate the keys?", source: { kind: "agent", agentId: "main" } });
-    const { requestId } = await askOperator({ question: "Deploy?", source: { kind: "agent", agentId: "main" } });
+  it("offers a question's choices as buttons, answers with the pressed choice, and takes the buttons away once settled", async () => {
+    const other = await askOperator({ question: "Rotate the keys?", source });
+    const { requestId } = await askOperator({ question: "Deploy?", options: ["Ship", "Hold"], source });
     const deployMessage = getDevFakeOutbox()
       .list()
       .messages.find((message) => message.text.includes("Deploy?"))!;
-    // The registry sends text only today; give the delivered message the
-    // buttons a button-bearing ask would carry, by the platform's own edit.
-    await devFakeChannelPlugin.actions.handleAction!({
-      channel: "dev-fake-channel",
-      action: "edit",
-      cfg: {} as never,
-      params: { messageId: deployMessage.messageId, buttons: [[{ text: "Deploy", callback_data: "deploy" }]] },
-    });
+    expect(deployMessage.buttons).toEqual([
+      { id: `opr:${requestId}:0`, label: "Ship" },
+      { id: `opr:${requestId}:1`, label: "Hold" },
+    ]);
 
-    await speak({ kind: "button", messageId: deployMessage.messageId, buttonId: "deploy" });
+    await speak({ kind: "button", messageId: deployMessage.messageId, buttonId: `opr:${requestId}:1` });
 
-    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "deploy" });
+    expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Hold" });
     expect(getOperatorRequest(other.requestId)?.status).toBe("pending");
-    expect(seen[0]).toMatchObject({ Body: expect.stringContaining("deploy"), ReplyToId: deployMessage.messageId });
+    expect(deliveredToChats).toContain(ASKING_CHAT);
+    // A press answers; it is not something to say to the channel's agent.
+    expect(seen).toHaveLength(0);
+    await vi.waitFor(() =>
+      expect(getDevFakeOutbox().get(deployMessage.messageId)).toMatchObject({
+        text: expect.stringContaining("✅ Hold"),
+        buttons: [],
+      }),
+    );
+    // Once settled, the press can no longer be made.
+    expect(
+      parseDevFakeInboundParams({ kind: "button", messageId: deployMessage.messageId, buttonId: `opr:${requestId}:0` }),
+    ).toMatchObject({ ok: false });
   });
 
   it("answers the sole pending ask with a plain message", async () => {
-    const { requestId } = await askOperator({ question: "Ship it?", source: { kind: "agent", agentId: "main" } });
+    const { requestId } = await askOperator({ question: "Ship it?", source });
 
     await speak({ kind: "text", text: "go ahead" });
 
@@ -255,8 +319,8 @@ describe("the normal channel path, end to end", () => {
   });
 
   it("leaves every ask pending when a plain message cannot say which of two it answers", async () => {
-    const first = await askOperator({ question: "Ship it?", source: { kind: "agent", agentId: "main" } });
-    const second = await askOperator({ question: "Rotate?", source: { kind: "agent", agentId: "main" } });
+    const first = await askOperator({ question: "Ship it?", source });
+    const second = await askOperator({ question: "Rotate?", source });
 
     await speak({ kind: "text", text: "yes" });
 

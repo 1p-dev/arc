@@ -19,7 +19,8 @@ import {
  * outbound adapter (`sendText`, `sendPayload` with buttons, `sendMedia`), the
  * shared message tool's `send` and `edit` actions, and the replies of turns the
  * fake operator started (`inbound.ts`). Each lands in the outbox with a channel
- * message id, and an edit changes the message it names.
+ * message id, and an edit changes the message it names; as on Telegram, an edit
+ * that does not restate the buttons removes them.
  *
  * Buttons come from the generic `interactive` payload (button blocks, and the
  * options of a select), or from the message tool's `buttons` rows. A button's
@@ -140,9 +141,10 @@ export const devFakeChannelActions: ChannelMessageActionAdapter = {
       if (!messageId) {
         throw new Error("dev-fake-channel edit needs messageId.");
       }
+      // As Telegram's editMessageText: buttons the edit does not restate go.
       const edited = outbox.edit(messageId, {
         text: readString(params, "message", "content", "text"),
-        buttons: rowButtons ?? buttons,
+        buttons: rowButtons ?? buttons ?? [],
       });
       if (!edited) {
         throw new Error(`dev-fake-channel has no message ${messageId} to edit.`);

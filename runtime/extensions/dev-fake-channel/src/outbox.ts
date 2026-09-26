@@ -105,7 +105,7 @@ export function createDevFakeOutbox(nonce: string = randomBytes(3).toString("hex
       return copy(message);
     },
 
-    /** Apply an edit by message id; an absent field keeps its value, `buttons: []` removes them. */
+    /** Apply an edit by message id; an absent field keeps its value (the channel decides what an edit restates). */
     edit(messageId: string, patch: { text?: string; buttons?: DevFakeButton[] }): DevFakeOutboxMessage | null {
       const message = messages.get(messageId.trim());
       if (!message) {

@@ -21,9 +21,10 @@ import { DEV_FAKE_DEFAULT_ACCOUNT_ID, getDevFakeOutbox, type DevFakeOutbox } fro
  *   - `text`: a plain message in the conversation;
  *   - `reply`: a native reply, carrying the replied-to channel message id;
  *   - `button`: a press on a button the platform sent. As on Telegram, where a
- *     press arrives as a message whose text is the button's callback data, the
- *     text is the button id; it replies to the message the button was on, which
- *     is the message id a real platform hands back with the press.
+ *     press arrives as an ordinary message whose text is the button's callback
+ *     data, the text is the button's id (its value) and nothing else marks it:
+ *     no reply-to, no button field. The operator channel recognises a choice
+ *     by that value (`opr:<requestId>:<index>`, `channels/operator/choices.ts`).
  */
 
 export type DevFakeInboundKind = "text" | "reply" | "button";
@@ -34,6 +35,8 @@ export type DevFakeInboundRequest = {
   text: string;
   replyToMessageId?: string;
   buttonId?: string;
+  /** The message whose button was pressed; checked here, never sent in. */
+  pressedMessageId?: string;
   conversationId: string;
   senderId: string;
   senderName: string;
@@ -52,6 +55,7 @@ export type DevFakeInboundAccepted = {
   /** False when the reply names a message this outbox does not hold (sent before a restart, say). */
   replyTargetKnown?: boolean;
   buttonId?: string;
+  pressedMessageId?: string;
 };
 
 /** The parts of the plugin runtime a channel monitor uses to hand a message in. */
@@ -126,8 +130,8 @@ export function parseDevFakeInboundParams(
       request: {
         kind,
         text: buttonId,
-        replyToMessageId: messageId,
         buttonId,
+        pressedMessageId: messageId,
         conversationId,
         senderId: readString(params, "senderId") ?? conversationId,
         senderName,
@@ -278,7 +282,7 @@ export async function injectDevFakeInbound(params: {
       ...(request.replyToMessageId
         ? { replyToMessageId: request.replyToMessageId, replyTargetKnown: Boolean(repliedTo) }
         : {}),
-      ...(request.buttonId ? { buttonId: request.buttonId } : {}),
+      ...(request.buttonId ? { buttonId: request.buttonId, pressedMessageId: request.pressedMessageId } : {}),
     },
     done,
   };
