@@ -755,12 +755,6 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
             }
             return text(openFailureText("open it", result.reason, result.detail));
           }
-          if (!result.opened) {
-            return text(
-              "Prepared, and it admits nobody yet: this instance is set to ask a person before a link opens. " +
-                `Tell your operator to open ${A2A_CONNECTIONS_PAGE_LABEL} and confirm it. Only they can turn it into a link, and only they see the address.`,
-            );
-          }
           return textWithCopyBox(
             `Open. The address is ${result.url} -- give it to your operator or put it where it was going, because it is not shown again; ` +
               `if it is lost, open_rotate mints a new one and ends the conversations on the old one. ` +

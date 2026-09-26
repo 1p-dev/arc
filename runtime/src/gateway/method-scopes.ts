@@ -94,11 +94,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "a2a.imported.list",
     "a2a.imported.remove",
     "a2a.imported.refresh",
-    // Open publications. The same scope: it is the same operator page, and the
-    // half of this family only a person may call is separated by the caller
-    // being a person's page rather than by a second scope.
+    // Open publications. The same scope: it is the same operator page, and an
+    // agent may manage a link under its operator's authority.
     "a2a.open.create",
-    "a2a.open.confirm",
     "a2a.open.update",
     "a2a.open.list",
     "a2a.open.suspend",

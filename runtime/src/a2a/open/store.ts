@@ -4,8 +4,8 @@
  * A table of its own beside `a2a_published_agents` rather than columns on it,
  * because the two have different lifecycles: a publication exists the moment an
  * operator offers an agent and outlives every grant on it, while an open
- * publication is created by an agent's proposal, confirmed by a person, and
- * taken away the day they close the link. Nothing here creates or alters a
+ * publication is created when the link is opened, by the operator or their
+ * agent, and taken away the day they close it. Nothing here creates or alters a
  * table; `easy-db/schema.ts` is the one migration owner, as it is for every
  * other A2A table.
  *
@@ -174,7 +174,7 @@ export function listA2aOpenPublications(): A2aOpenPublication[] {
 }
 
 /**
- * Create the proposal a person will be asked to confirm.
+ * Write the row of a link being opened, before its grant and token exist.
  *
  * `pending`, with no grant and no token, which is what makes it admit nobody:
  * there is no row for the route to find by hash and no grant for anything to
@@ -222,8 +222,8 @@ export async function createPendingA2aOpenPublication(params: {
 /**
  * Move a proposal to open, with its grant and its token.
  *
- * Named `pending` in the WHERE clause on purpose: confirming twice is not a way
- * to mint a second token for a link that is already live, and a row somebody
+ * Named `pending` in the WHERE clause on purpose: opening twice is not a way to
+ * mint a second token for a link that is already live, and a row somebody
  * suspended does not come back this way.
  */
 export async function markA2aOpenPublicationOpen(params: {
@@ -244,7 +244,7 @@ export async function markA2aOpenPublicationOpen(params: {
       .run(params.grantId, params.tokenHash, now, now, params.publicationId),
   );
   const open = getA2aOpenPublication(params.publicationId);
-  // CHECK THE WRITE LANDED, not that the row reads `open`. Two confirms racing
+  // CHECK THE WRITE LANDED, not that the row reads `open`. Two opens racing
   // each other both pass the `pending` check, so the loser's UPDATE matches
   // nothing -- and then read the row the WINNER just opened and reported
   // success, handing its caller a token that was never stored and never works.

@@ -25,7 +25,6 @@ import {
   type A2aImportedRefreshResult,
   type A2aImportedRemoveResult,
   type A2aOpenCloseResult,
-  type A2aOpenConfirmResult,
   type A2aOpenCreateResult,
   type A2aOpenListResult,
   type A2aOpenPublicationRow,
@@ -239,9 +238,9 @@ export function a2aImportedRefresh(
  * Open a published sandboxed agent to anyone, and get the address back once.
  *
  * ONE CALL, and the address is in its result. Opening needs no approval on the
- * operator's ruling of 2026-09-20, so `opened` is true and `url` is present on
- * every instance but one: an instance that set `a2a.open.requireConfirmation`
- * gets a pending row and no address, and a person clicks `a2aOpenConfirm`.
+ * operator's ruling of 2026-09-20, and there is no confirm click since
+ * 2026-09-26. An agent whose earlier open never finished is shown as not open,
+ * and this call finishes it.
  *
  * The three limits are sent only when the operator asked for them. An omitted
  * one is left off, and an explicit null is the same thing said deliberately,
@@ -259,22 +258,6 @@ export function a2aOpenCreate(
   },
 ): Promise<A2aOpenCreateResult> {
   return call<A2aOpenCreateResult>(gateway, A2A_RPC.openCreate, params);
-}
-
-/**
- * The click, on an instance that asked for one.
- *
- * `expectedUpdatedAtMs` is the `updatedAtMs` the page read, and it is required:
- * changing a pending proposal's terms is management authority, so between the
- * card being drawn and the person clicking it an agent could have moved the
- * allowance, the retention and the notice. If the row moved, the call is
- * refused and the page reads it again rather than confirming something else.
- */
-export function a2aOpenConfirm(
-  gateway: GatewayClient,
-  params: { publicationId: string; expectedUpdatedAtMs: number },
-): Promise<A2aOpenConfirmResult> {
-  return call<A2aOpenConfirmResult>(gateway, A2A_RPC.openConfirm, params);
 }
 
 export function a2aOpenList(gateway: GatewayClient): Promise<A2aOpenListResult> {

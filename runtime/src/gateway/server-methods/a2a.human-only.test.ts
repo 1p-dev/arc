@@ -1,10 +1,11 @@
 /**
  * The methods only a person may call, and the one place that says so.
  *
- * ENTERING a pairing code (`a2a.pair.approve`) and the open confirmation
- * click. Showing the code of a request this instance made and finishing an
- * import left the list on the operator's ruling of 2026-09-21, and the last
- * case here pins that they are no longer stopped at this gate.
+ * ENTERING a pairing code (`a2a.pair.approve`). Showing the code of a request
+ * this instance made and finishing an import left the list on the operator's
+ * ruling of 2026-09-21, and the last case here pins that they are no longer
+ * stopped at this gate. The open confirmation click left with the click itself
+ * on 2026-09-26.
  *
  * `A2A_HUMAN_ONLY_RPC_METHODS` says it exists so the tool, the handlers and
  * their tests compare against one list. It had no production caller until

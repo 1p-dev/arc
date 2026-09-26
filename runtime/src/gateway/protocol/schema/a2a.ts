@@ -629,16 +629,21 @@ export const A2aOpenCountersSchema = Type.Object(
  *
  * THE TOKEN IS NOT HERE AND NEITHER IS ITS HASH. Only whether a link exists,
  * because that is the whole of what a page needs to decide what to show. The
- * address is handed back once by `a2a.open.confirm` and once by
+ * address is handed back once by `a2a.open.create` and once by
  * `a2a.open.rotate`, and an operator who loses it rotates.
+ *
+ * NEVER `pending`. A row in that state is a link that never finished opening:
+ * `a2a.open.list` leaves it out, every method that manages a link refuses it,
+ * and `a2a.open.create` finishes it. So the page only ever sees a link that is
+ * live or suspended, and shows an agent with a leftover row as not open.
  */
 export const A2aOpenPublicationRowSchema = Type.Object(
   {
     publicationId: NonEmptyString,
     /** The local agent behind it, so a page need not join two lists. */
     hostAgentId: NonEmptyString,
-    state: Type.String({ enum: ["pending", "open", "suspended"] }),
-    /** True once a person has confirmed it and an address exists. */
+    state: Type.String({ enum: ["open", "suspended"] }),
+    /** True once an address exists. */
     hasLink: Type.Boolean(),
     grantId: Type.Optional(NonEmptyString),
     caps: A2aOpenCapsSchema,
@@ -705,50 +710,14 @@ export const A2aOpenCreateParamsSchema = Type.Object(
 );
 
 /**
- * THE ADDRESS IS HERE, ONCE, AND ONLY WHEN THIS CALL OPENED THE LINK.
- *
- * `opened` is false on an instance that set `a2a.open.requireConfirmation`:
- * there is a pending proposal and a person has still to click, so there is no
- * address yet and the field is absent. Everywhere else it is true and `url`
- * carries the credential, which is not stored and not recoverable from the row.
- */
-export const A2aOpenCreateResultSchema = Type.Object(
-  {
-    open: A2aOpenPublicationRowSchema,
-    opened: Type.Boolean(),
-    url: Type.Optional(NonEmptyString),
-  },
-  { additionalProperties: false },
-);
-
-/**
- * A person opens it, and this is the ONE result in this family that carries a
- * secret.
+ * THE ADDRESS IS HERE, ONCE.
  *
  * Beside `a2a.pair.code`, and for the same reason: only the hash is stored, so
  * this response and the one from `a2a.open.rotate` are the only two places the
- * address ever exists. A caller that does not show it to the person in front of
- * it has lost the link, and the answer to that is to rotate.
+ * address ever exists. `url` carries the credential; a caller that does not show
+ * it to the person in front of it has lost the link, and the answer is to rotate.
  */
-export const A2aOpenConfirmParamsSchema = Type.Object(
-  {
-    publicationId: NonEmptyString,
-    /**
-     * The `updatedAtMs` the page read, required.
-     *
-     * `prepare` is management authority and replaces a pending proposal's terms,
-     * so between the page reading the card and the operator clicking it, an
-     * agent could change the allowance, the retention, the allowlist and the
-     * notice. This makes the card mean what it says: if the row moved, the call
-     * is refused and the page reads it again.
-     */
-    expectedUpdatedAtMs: Timestamp,
-    settings: Type.Optional(A2aOpenSettingsSchema),
-  },
-  { additionalProperties: false },
-);
-
-export const A2aOpenConfirmResultSchema = Type.Object(
+export const A2aOpenCreateResultSchema = Type.Object(
   {
     open: A2aOpenPublicationRowSchema,
     /** The address to send somebody. It contains the credential. */

@@ -106,18 +106,16 @@ export const A2A_RPC_METHODS = {
    * revokes the grant terminally and takes the row away. `list` is what the page
    * reads, and it carries no token.
    *
-   * `confirm` EXISTS FOR ONE INSTANCE SETTING. With
-   * `a2a.open.requireConfirmation` on, `create` leaves a `pending` proposal and
-   * this is the person's click. With it off, which is the default and the
-   * operator's ruling, nothing ever creates a pending row and this method is
-   * unreachable in practice.
+   * THERE IS NO `confirm` (operator, 2026-09-26). It was the person's click
+   * behind an instance setting nothing could set, and it went with the setting.
+   * A row still `pending` is a link that never finished opening: `list` leaves
+   * it out, so the page shows the agent as not open, and `create` finishes it.
    *
    * IT WAS CALLED `a2a.open.prepare`. The name described a call that could not
    * open anything, and it now opens a link to the whole internet; a method name
    * that lies about that is the expensive kind of lie.
    */
   openCreate: "a2a.open.create",
-  openConfirm: "a2a.open.confirm",
   openUpdate: "a2a.open.update",
   openList: "a2a.open.list",
   openSuspend: "a2a.open.suspend",
@@ -186,15 +184,12 @@ export type A2aRpcMethod = (typeof A2A_RPC_METHODS)[keyof typeof A2A_RPC_METHODS
  * (`planning/a2a-agent-sharing/docs/pairing-security.md`, "What it guarantees,
  * and the known limit").
  */
-export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
-  A2A_RPC_METHODS.pairApprove,
-  A2A_RPC_METHODS.openConfirm,
-];
+export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [A2A_RPC_METHODS.pairApprove];
 
 /**
- * AND `openConfirm`, WHICH IS THE CLICK ITSELF AND NOTHING ELSE.
+ * NO OPEN METHOD IS ON THIS LIST.
  *
- * THREE OPEN METHODS LEFT THIS LIST on the operator's ruling of 2026-09-20.
+ * THREE OPEN METHODS LEFT IT on the operator's ruling of 2026-09-20.
  * `openUpdate`, `openResume` and `openRotate` were here under a rule -- anything
  * that admits the public or raises what it may spend is a person's -- and the
  * ruling overruled the rule in both halves: "the sandboxed public share must not
@@ -203,12 +198,9 @@ export const A2A_HUMAN_ONLY_RPC_METHODS: readonly A2aRpcMethod[] = [
  * agent that can open a link can change its terms, stop it, start it again,
  * rotate its address and close it.
  *
- * `openConfirm` STAYS, because it is not a capability: it is the click, and it
- * exists only for an instance that set `a2a.open.requireConfirmation`. An
- * operator who asks for the click back gets one that an agent cannot press,
- * which is the whole of what they asked for. On any instance with the setting
- * off, nothing creates a `pending` row, so the method is unreachable and the
- * entry costs nothing.
+ * `openConfirm`, the click behind the `a2a.open.requireConfirmation` setting,
+ * left with the method itself on the operator's ruling of 2026-09-26: nothing
+ * could set that setting, so the click was unreachable.
  *
  * `openCreate`, `openList`, `openSuspend` and `openClose` were never here.
  */

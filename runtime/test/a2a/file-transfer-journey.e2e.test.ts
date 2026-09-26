@@ -775,10 +775,10 @@ describe("files and a public link", () => {
       agentId: AGENT_ID,
       displayName: "Shop assistant",
     });
-    const opened = await instance.rpc<{ opened?: boolean; url?: string }>("a2a.open.create", {
+    const opened = await instance.rpc<{ url?: string }>("a2a.open.create", {
       publicationId: published.publication?.publicationId,
     });
-    if (!opened.opened || !opened.url) {
+    if (!opened.url) {
       throw new Error(`the link did not open: ${JSON.stringify(opened)}`);
     }
     address = opened.url;

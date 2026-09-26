@@ -11,12 +11,12 @@
  * link and manage it, which is the operator's ruling, so the cases that used to
  * assert a human-only refusal now assert the opposite and a control beside each
  * keeps them honest. And an agent that stops answering `sandboxed` can never be
- * opened, at open, at confirm, or on resume, so each of those has a case and
- * each has its inverse.
+ * opened, at open, on finishing a leftover row, or on resume, so each of those
+ * has a case and each has its inverse.
  *
- * THE CONFIRM CLICK IS TESTED AS THE OTHER SIDE OF ONE SWITCH. A test file that
- * only ever opened one way would pass against a build that ignored
- * `a2a.open.requireConfirmation` in either direction, so both helpers are used.
+ * THERE IS NO CONFIRM CLICK (operator, 2026-09-26), and `pending` stays as the
+ * state of a link being opened. A row left in it admits nobody, is no link to
+ * manage, and is finished by the next open with that open's terms alone.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -29,7 +29,7 @@ import { listA2aContextsForGrant, openA2aContext } from "../store/contexts.js";
 import { createA2aGrant, getA2aGrant, listA2aGrants } from "../store/grants.js";
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { admitOpenA2aRequest } from "./admission.js";
-import { confirmOpenPublication, createOpenPublication } from "./lifecycle.js";
+import { createOpenPublication } from "./lifecycle.js";
 import {
   closeOpenPublication,
   resumeOpenPublication,
@@ -39,15 +39,13 @@ import {
 } from "./manage.js";
 import {
   AGENT_CALLER,
-  CONFIRMATION_REQUIRED_CONFIG,
   OPEN_TEST_ORIGIN,
   OPERATOR,
   openTheLink,
-  openTheLinkWithConfirmation,
   startOpenTestHarness,
   type OpenTestHarness,
 } from "./open.test-helpers.js";
-import { getA2aOpenPublication, listA2aOpenPublications } from "./store.js";
+import { createPendingA2aOpenPublication, getA2aOpenPublication, listA2aOpenPublications } from "./store.js";
 import { A2A_OPEN_DEFAULT_CAPS, A2A_OPEN_GRANTEE_PEER_ID } from "./types.js";
 
 let harness: OpenTestHarness;
@@ -71,7 +69,7 @@ describe("opening, in one call and with no approval", () => {
       proposal: { dailyAllowance: 40, retentionDays: 7, originAllowlist: ["https://shop.example"] },
     });
     expect(created.ok).toBe(true);
-    if (!created.ok || !created.opened) {
+    if (!created.ok) {
       throw new Error("the link did not open in one step");
     }
     expect(created.open.state).toBe("open");
@@ -95,7 +93,7 @@ describe("opening, in one call and with no approval", () => {
       caller: AGENT_CALLER,
       origin: OPEN_TEST_ORIGIN,
     });
-    expect(created.ok && created.opened).toBe(true);
+    expect(created.ok).toBe(true);
     const row = getA2aOpenPublication(harness.publicationId);
     expect(row?.caps.dailyAllowance).toBeNull();
     expect(row?.caps.turnsPerConversation).toBeNull();
@@ -140,7 +138,7 @@ describe("opening, in one call and with no approval", () => {
         origin: OPEN_TEST_ORIGIN,
         proposal: { dailyAllowance: 40 },
       });
-      expect(created.ok && created.opened).toBe(true);
+      expect(created.ok).toBe(true);
       const opened = seen.filter((notice) => notice.kind === "approved");
       expect(opened).toHaveLength(1);
       const notice = opened[0];
@@ -151,7 +149,7 @@ describe("opening, in one call and with no approval", () => {
       expect(detail).toContain("a conversation may run as long as it needs to");
       expect(detail).toContain("kept until you delete them");
       // THE ADDRESS IS NOT IN IT. The transcript is a model path.
-      if (created.ok && created.opened) {
+      if (created.ok) {
         expect(JSON.stringify(seen)).not.toContain(created.token);
       }
     } finally {
@@ -267,136 +265,82 @@ describe("opening, in one call and with no approval", () => {
   });
 });
 
-describe("the confirm click, behind its instance setting", () => {
-  it("leaves a pending proposal that admits nobody when the setting is on", async () => {
-    const prepared = await createOpenPublication({
+describe("a link left pending", () => {
+  // `pending` is a link being opened: the open writes the row, then mints the
+  // grant and the token. A crash between the two, or a row an instance kept from
+  // the days of the confirm click, leaves it there. Written here with the
+  // store's own insert, which is exactly what the open writes first.
+  async function leftPending(caps = A2A_OPEN_DEFAULT_CAPS) {
+    return await createPendingA2aOpenPublication({
+      publicationId: harness.publicationId,
+      caps,
+      originAllowlist: ["https://old-shop.example"],
+      visitorNotice: "An old notice nobody chose again.",
+    });
+  }
+
+  it("admits nobody and holds no grant", async () => {
+    const row = await leftPending();
+    expect(row.state).toBe("pending");
+    expect(row.grantId).toBeUndefined();
+    expect(row.tokenHash).toBeUndefined();
+    expect(listA2aGrants()).toHaveLength(0);
+  });
+
+  it("is finished by the next open, in one step, on the same row and with that open's terms alone", async () => {
+    await leftPending({ ...A2A_OPEN_DEFAULT_CAPS, dailyAllowance: 3 });
+    const created = await createOpenPublication({
       publicationId: harness.publicationId,
       caller: AGENT_CALLER,
       origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-      proposal: { dailyAllowance: 40 },
+      proposal: { retentionDays: 7 },
     });
-    expect(prepared.ok).toBe(true);
-    if (!prepared.ok) {
-      return;
+    if (!created.ok) {
+      throw new Error(`the open refused: ${created.reason}`);
     }
-    expect(prepared.opened).toBe(false);
-    expect(prepared.open.state).toBe("pending");
-    expect(prepared.open.grantId).toBeUndefined();
-    expect(prepared.open.tokenHash).toBeUndefined();
-    // No grant was minted, so there is nothing for anything to admit against.
-    expect(listA2aGrants()).toHaveLength(0);
-  });
-
-  it("refuses an agent's click and admits a person's", async () => {
-    await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-    });
-    const byAgent = await confirmOpenPublication({
-      publicationId: harness.publicationId,
-      expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
-      origin: OPEN_TEST_ORIGIN,
-      caller: AGENT_CALLER,
-    });
-    expect(byAgent).toMatchObject({ ok: false, reason: "human_confirmation_required" });
-    expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("pending");
-
-    const byPerson = await confirmOpenPublication({
-      publicationId: harness.publicationId,
-      expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
-      origin: OPEN_TEST_ORIGIN,
-      caller: OPERATOR,
-    });
-    expect(byPerson.ok).toBe(true);
-  });
-
-  it("refuses a click for terms that moved after the page read them", async () => {
-    // `expectedUpdatedAtMs`, kept: an agent may still re-term a PENDING proposal,
-    // and the window between the page reading it and the click is the human's
-    // decision time, which is the longest one in the flow.
-    const prepared = await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-      proposal: { dailyAllowance: 40 },
-    });
-    expect(prepared.ok && prepared.opened).toBe(false);
-    const stamp = prepared.ok && !prepared.opened ? prepared.open.updatedAtMs : 0;
-    await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-      proposal: { dailyAllowance: 9_000 - 1 },
-      now: () => stamp + 5_000,
-    });
-    expect(
-      await confirmOpenPublication({
-        publicationId: harness.publicationId,
-        expectedUpdatedAtMs: stamp,
-        origin: OPEN_TEST_ORIGIN,
-        caller: OPERATOR,
-      }),
-    ).toMatchObject({ ok: false, reason: "invalid_settings", field: "updatedAtMs" });
-    expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("pending");
-  });
-
-  it("asks the eligibility question again, because minutes may have passed", async () => {
-    await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-    });
-    harness.unjail();
-    const refused = await confirmOpenPublication({
-      publicationId: harness.publicationId,
-      expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
-      origin: OPEN_TEST_ORIGIN,
-      caller: OPERATOR,
-    });
-    expect(refused).toMatchObject({ ok: false, reason: "not_sandboxed" });
-    expect(listA2aGrants()).toHaveLength(0);
-  });
-
-  it("refuses without a configured public URL, because there is no address to give", async () => {
-    await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-    });
-    expect(
-      await confirmOpenPublication({
-        publicationId: harness.publicationId,
-        expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
-        origin: null,
-        caller: OPERATOR,
-      }),
-    ).toMatchObject({ ok: false, reason: "no_origin" });
-  });
-
-  it("refuses a second confirmation of the same proposal", async () => {
-    await openTheLinkWithConfirmation(harness);
-    expect(
-      await confirmOpenPublication({
-        publicationId: harness.publicationId,
-        expectedUpdatedAtMs: getA2aOpenPublication(harness.publicationId)?.updatedAtMs ?? 0,
-        origin: OPEN_TEST_ORIGIN,
-        caller: OPERATOR,
-      }),
-    ).toMatchObject({ ok: false, reason: "already_open" });
-  });
-
-  it("opens a working link through the click, exactly as the one-step path does", async () => {
-    // The two paths mint through one function, and this is what says so: the
-    // address a click produces admits the same way.
-    const { token } = await openTheLinkWithConfirmation(harness);
+    expect(created.open.state).toBe("open");
+    expect(listA2aOpenPublications()).toHaveLength(1);
+    const { token } = created;
     expect((await admitOpenA2aRequest({ token })).ok).toBe(true);
+    // THE LEFTOVER'S TERMS WERE NOBODY'S CURRENT CHOICE. The page showed this
+    // agent as not open, so an allowance, an allowlist or a notice from an old
+    // proposal must not ride along into the link the operator just opened.
+    expect(created.open.caps.dailyAllowance).toBeNull();
+    expect(created.open.caps.retentionDays).toBe(7);
+    expect(created.open.originAllowlist).toEqual([]);
+    expect(created.open.visitorNotice).toBeFalsy();
+    expect(created.open.restoreWithheldTools).toBe(false);
+  });
+
+  it("asks the eligibility question before it finishes one", async () => {
+    await leftPending();
+    harness.unjail();
+    expect(
+      await createOpenPublication({
+        publicationId: harness.publicationId,
+        caller: AGENT_CALLER,
+        origin: OPEN_TEST_ORIGIN,
+      }),
+    ).toMatchObject({ ok: false, reason: "not_sandboxed" });
+    expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("pending");
+    expect(listA2aGrants()).toHaveLength(0);
+  });
+
+  it("is no link to manage: an edit, a suspension and a new address are all refused", async () => {
+    await leftPending();
+    const id = { publicationId: harness.publicationId, caller: AGENT_CALLER };
+    expect(await updateOpenPublicationSettings({ ...id, settings: { dailyAllowance: 9 } })).toMatchObject({
+      ok: false,
+      reason: "not_open",
+    });
+    expect(await suspendOpenPublication(id)).toMatchObject({ ok: false, reason: "not_open" });
+    expect(await rotateOpenPublicationToken({ ...id, origin: OPEN_TEST_ORIGIN })).toMatchObject({
+      ok: false,
+      reason: "not_open",
+    });
+    const row = getA2aOpenPublication(harness.publicationId);
+    expect(row?.state).toBe("pending");
+    expect(row?.caps.dailyAllowance).toBeNull();
   });
 });
 

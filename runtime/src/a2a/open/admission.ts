@@ -49,7 +49,7 @@ export type A2aOpenAdmissionDenialReason =
   | "unknown_open_token"
   /** The link exists and a person, or this instance, stopped it admitting. */
   | "publication_suspended"
-  /** The link was never confirmed by a person, so it admits nobody. */
+  /** The link was never finished opening (no grant, no token), so it admits nobody. */
   | "publication_pending"
   /** The `@open` grant behind it is revoked or gone. */
   | "grant_unusable"

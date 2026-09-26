@@ -29,7 +29,7 @@ describe("the management tool's action union", () => {
     }
   });
 
-  it("still has no action that ENTERS a pairing code or presses the confirm click", () => {
+  it("still has no action that ENTERS a pairing code, and none that confirms a link", () => {
     // An action that does not exist cannot be called by a model that has been
     // argued into trying. Since the operator's ruling of 2026-09-21 an agent
     // may show the code of a request THIS instance made (`code`) and finish the
@@ -52,19 +52,19 @@ describe("the management tool's action union", () => {
 });
 
 describe("which open methods only a person may call", () => {
-  it("gates the confirm CLICK and nothing else about an open link", () => {
-    // The click exists only for an instance that set
-    // `a2a.open.requireConfirmation`, and the whole of what that operator asked
-    // for is a click an agent cannot press.
-    expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.openConfirm)).toBe(true);
+  it("has no confirm click at all (operator, 2026-09-26)", () => {
+    // It was the click behind `a2a.open.requireConfirmation`, a setting nothing
+    // could set, and it went with the setting. `pending` stays as the state of a
+    // link being opened; the next open finishes one left behind.
+    expect(Object.values(A2A_RPC_METHODS)).not.toContain("a2a.open.confirm");
+    expect(Object.keys(A2A_RPC_METHODS)).not.toContain("openConfirm");
   });
 
   it("leaves opening, changing, stopping, resuming, rotating and closing to management", () => {
-    // THE RULING, and the inverse case that makes the one above mean something.
-    // Three of these were human-only and are not any more: "the sandboxed public
-    // share must not need approval", and a limit is now the operator's choice
-    // rather than the platform's imposition, so raising one is not the lever it
-    // was.
+    // THE RULING. Three of these were human-only and are not any more: "the
+    // sandboxed public share must not need approval", and a limit is now the
+    // operator's choice rather than the platform's imposition, so raising one is
+    // not the lever it was.
     for (const method of [
       A2A_RPC_METHODS.openCreate,
       A2A_RPC_METHODS.openList,
@@ -78,12 +78,11 @@ describe("which open methods only a person may call", () => {
     }
   });
 
-  it("keeps entering a pairing code gated beside it, and nothing else", () => {
+  it("gates entering a pairing code, and nothing else", () => {
     // `pairCode` and `pairClaim` left the list with the ruling of 2026-09-21
-    // (`../contract.ts` says why each is safe for an agent).
-    expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual(
-      [A2A_RPC_METHODS.pairApprove, A2A_RPC_METHODS.openConfirm].toSorted(),
-    );
+    // (`../contract.ts` says why each is safe for an agent), and the open
+    // confirm click with the click itself on 2026-09-26.
+    expect([...A2A_HUMAN_ONLY_RPC_METHODS]).toEqual([A2A_RPC_METHODS.pairApprove]);
   });
 
   it("has a refusal token for every way opening can be refused", () => {

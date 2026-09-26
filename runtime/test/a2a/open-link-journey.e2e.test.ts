@@ -175,12 +175,11 @@ describe("a public link, used by a client built from the A2A SDK alone", () => {
 
     // OPENED THE WAY AN AGENT OR A PERSON DOES, in one call, with one limit the
     // operator chose so the journey can meet it, and their own line for it.
-    const opened = await instance.rpc<{ opened?: boolean; url?: string }>("a2a.open.create", {
+    const opened = await instance.rpc<{ url?: string }>("a2a.open.create", {
       publicationId,
       turnsPerConversation: 4,
       visitorNotice: VISITOR_NOTICE,
     });
-    expect(opened.opened).toBe(true);
     address = opened.url ?? "";
     expect(address).toContain(`${instance.httpUrl}${A2A_OPEN_ROUTE_PREFIX}/`);
   }, SETUP_TIMEOUT_MS);

@@ -1,9 +1,9 @@
 /**
  * A real open publication, on a real temp `easy.db`, through the real lifecycle.
  *
- * Written once because four test files need the same six things: a temp state
- * dir, an agents config with a jailed agent in it, this instance's identity, a
- * publication, an open proposal and the person's confirmation. A second copy of
+ * Written once because several test files need the same five things: a temp
+ * state dir, an agents config with a jailed agent in it, this instance's
+ * identity, a publication, and the open that makes it a link. A second copy of
  * this fixture would drift, and the copy that drifts is the one where a test
  * quietly stops exercising the path it names.
  *
@@ -18,7 +18,7 @@ import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-h
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "../pairing/authz.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
-import { confirmOpenPublication, createOpenPublication } from "./lifecycle.js";
+import { createOpenPublication } from "./lifecycle.js";
 import type { A2aOpenProposal } from "./types.js";
 
 export const OPEN_TEST_ORIGIN = "https://acme.example";
@@ -106,50 +106,5 @@ export async function openTheLink(
   if (!created.ok) {
     throw new Error(`open refused: ${created.reason}`);
   }
-  if (!created.opened) {
-    throw new Error("open left a pending proposal: this instance asked for the confirm click");
-  }
   return { token: created.token, url: created.url, grantId: created.grant.grantId };
-}
-
-/**
- * The OTHER path: an instance that set `a2a.open.requireConfirmation`, where an
- * agent prepares and a person clicks.
- *
- * Kept beside the one above so the pair of them constrains the setting. A test
- * that only ever opened one way would pass against a build that ignored the
- * setting in either direction.
- */
-export const CONFIRMATION_REQUIRED_CONFIG = { a2a: { open: { requireConfirmation: true } } };
-
-export async function openTheLinkWithConfirmation(
-  harness: OpenTestHarness,
-  options?: { proposal?: A2aOpenProposal },
-): Promise<OpenedLink> {
-  const prepared = await createOpenPublication({
-    publicationId: harness.publicationId,
-    ...(options?.proposal ? { proposal: options.proposal } : {}),
-    origin: OPEN_TEST_ORIGIN,
-    caller: AGENT_CALLER,
-    config: CONFIRMATION_REQUIRED_CONFIG,
-  });
-  if (!prepared.ok) {
-    throw new Error(`prepare refused: ${prepared.reason}`);
-  }
-  if (prepared.opened) {
-    throw new Error("the confirmation setting was ignored: the link opened without a person");
-  }
-  const confirmed = await confirmOpenPublication({
-    publicationId: harness.publicationId,
-    // The stamp the page would have read, which is what the freshness check
-    // compares against. A helper that made one up would defeat the check it is
-    // meant to exercise, so it reads the row the prepare just wrote.
-    expectedUpdatedAtMs: prepared.open.updatedAtMs,
-    origin: OPEN_TEST_ORIGIN,
-    caller: OPERATOR,
-  });
-  if (!confirmed.ok) {
-    throw new Error(`confirm refused: ${confirmed.reason}`);
-  }
-  return { token: confirmed.token, url: confirmed.url, grantId: confirmed.grant.grantId };
 }

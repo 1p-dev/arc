@@ -39,7 +39,6 @@ export const A2A_RPC = {
   importedRemove: "a2a.imported.remove",
   importedRefresh: "a2a.imported.refresh",
   openCreate: "a2a.open.create",
-  openConfirm: "a2a.open.confirm",
   openUpdate: "a2a.open.update",
   openList: "a2a.open.list",
   openSuspend: "a2a.open.suspend",
@@ -64,17 +63,15 @@ export const A2A_RPC = {
  * calling `pairCode` and `pairClaim` for the person who prefers to do it here.
  */
 /**
- * And `openConfirm`, which is the confirm CLICK and not a capability.
+ * No open method is here.
  *
- * `openUpdate`, `openResume` and `openRotate` were here and left on the
- * operator's ruling of 2026-09-20: opening a sandboxed agent to the public needs
- * no approval, and a limit is now something an operator chose rather than
- * something the platform imposed, so changing one is not a lever that has to be
- * a person's. `openConfirm` stays because it exists only for an instance that
- * set `a2a.open.requireConfirmation`, and the whole of what that operator asked
- * for is a click an agent cannot press.
+ * `openUpdate`, `openResume` and `openRotate` left on the operator's ruling of
+ * 2026-09-20: opening a sandboxed agent to the public needs no approval, and a
+ * limit is now something an operator chose rather than something the platform
+ * imposed, so changing one is not a lever that has to be a person's. The
+ * confirm click, `openConfirm`, went with the click itself on 2026-09-26.
  */
-export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairApprove, A2A_RPC.openConfirm];
+export const A2A_HUMAN_ONLY_RPC: readonly string[] = [A2A_RPC.pairApprove];
 
 export const A2A_GRANT_STATES = ["pending", "active", "revoked"] as const;
 export type A2aGrantState = (typeof A2A_GRANT_STATES)[number];
@@ -274,7 +271,7 @@ export type A2aPeerRenameResult = { peer: A2aPeerRow };
  *
  * THERE IS NO TOKEN FIELD AND THERE NEVER WILL BE. `hasLink` says whether an
  * address exists; the address itself arrives once, in the result of
- * `a2a.open.create`, `a2a.open.confirm` or `a2a.open.rotate`, and an operator who loses it rotates.
+ * `a2a.open.create` or `a2a.open.rotate`, and an operator who loses it rotates.
  * If you find yourself reading a token off a row shape here, the row is wrong.
  */
 export type A2aOpenCaps = {
@@ -310,7 +307,14 @@ export type A2aOpenCounters = {
   lastRefusalAtMs?: number;
 };
 
-export const A2A_OPEN_STATES = ["pending", "open", "suspended"] as const;
+/**
+ * What a link the page is shown can be doing.
+ *
+ * Never `pending`: the runtime keeps that state for a link being opened, and a
+ * row left in it is no link at all, so `a2a.open.list` leaves it out and the
+ * page shows its agent as not open, with Open to anyone, which finishes it.
+ */
+export const A2A_OPEN_STATES = ["open", "suspended"] as const;
 export type A2aOpenState = (typeof A2A_OPEN_STATES)[number];
 
 export type A2aOpenPublicationRow = {
@@ -337,14 +341,8 @@ export type A2aOpenPublicationRow = {
 };
 
 export type A2aOpenListResult = { open: A2aOpenPublicationRow[] };
-/**
- * Opening one. `opened` is false only on an instance that set
- * `a2a.open.requireConfirmation`, where a person still has to click and there is
- * no address yet.
- */
-export type A2aOpenCreateResult = { open: A2aOpenPublicationRow; opened: boolean; url?: string };
-/** The one result that carries the address. Show it; it is not recoverable. */
-export type A2aOpenConfirmResult = { open: A2aOpenPublicationRow; url: string };
+/** Opening one: the link, and its address once. Show it; it is not recoverable. */
+export type A2aOpenCreateResult = { open: A2aOpenPublicationRow; url: string };
 export type A2aOpenRotateResult = { open: A2aOpenPublicationRow; url: string; endedConversations: number };
 export type A2aOpenCloseResult = { publicationId: string; revokedGrant: boolean };
 

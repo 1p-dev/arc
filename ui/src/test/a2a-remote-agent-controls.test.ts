@@ -139,18 +139,14 @@ describe("how many goes are left", () => {
 });
 
 describe("the wire vocabulary the UI copies", () => {
-  it("keeps entering a code, and the open confirmation click, out of a model's reach", () => {
+  it("keeps entering a code out of a model's reach, and nothing else", () => {
     // Operator ruling, 2026-09-21: entering the code is the ONLY manual step of
     // a pairing. Showing the code of a request this installation made and
     // finishing the import are things its agent may do, so `pairCode` and
-    // `pairClaim` left this list.
-    //
-    // `openConfirm` is a different animal: it is the CLICK behind
-    // `a2a.open.requireConfirmation`, and the whole of what an operator who
-    // sets that has asked for is a button a model cannot press.
-    expect([...A2A_HUMAN_ONLY_RPC].sort()).toEqual(["a2a.open.confirm", "a2a.pair.approve"]);
-    expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.pairApprove);
-    expect(A2A_HUMAN_ONLY_RPC).toContain(A2A_RPC.openConfirm);
+    // `pairClaim` left this list. The open confirmation click left with the
+    // click itself on 2026-09-26, and the method is gone from the vocabulary.
+    expect([...A2A_HUMAN_ONLY_RPC]).toEqual(["a2a.pair.approve"]);
+    expect(Object.values(A2A_RPC)).not.toContain("a2a.open.confirm");
     expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.pairCode);
     expect(A2A_HUMAN_ONLY_RPC).not.toContain(A2A_RPC.pairClaim);
     // And the poll is deliberately NOT one: it reports the peer's answer and
