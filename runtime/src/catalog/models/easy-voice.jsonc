@@ -1,0 +1,39 @@
+// Easy Provider: transcription included with Easy, on a Groq key the platform provides (shown as "Easy Provider",
+// labelled "Included"). It is VOICE ONLY: `models` stays empty, so it is never a chat model, a pick, a fallback, an
+// embedding model or a passthrough target, and the only block it carries is transcription. The runtime side (the
+// injected key and the provider's registration) lives with the voice code, not here.
+//
+// The audio goes to Groq, so the terms and data links are Groq's own pages, read 2026-09-24 (see groq.jsonc).
+{
+  "provider": "easy-voice",
+  "links": {
+    "docs": "https://console.groq.com/docs/speech-to-text",
+    "status": "https://groqstatus.com/",
+    "terms": "https://console.groq.com/docs/legal/services-agreement",
+    // "By default, Groq does not retain customer data for inference requests." Logs are kept "for up to 30 days"; the
+    // Services Agreement rules out other use of inputs and outputs.
+    "dataUse": "https://console.groq.com/docs/your-data",
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      // Groq's whisper-large-v3-turbo ("$0.04 Multilingual" per hour on Groq's speech-to-text page), which the platform
+      // pays for: it costs the customer nothing, so it records $0 as a plan does.
+      {
+        "id": "whisper-large-v3-turbo",
+        "name": "Whisper Large v3 Turbo",
+        "defaultFor": ["transcription"],
+        "realtime": false,
+        "price": { "perHour": 0 },
+        "tagline": "Transcription included with Easy",
+        "docs": "https://console.groq.com/docs/model/whisper-large-v3-turbo",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}
