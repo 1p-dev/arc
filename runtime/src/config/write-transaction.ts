@@ -454,6 +454,15 @@ async function acquireProcessTurn(
   });
 }
 
+/**
+ * Tests only: how many writers are queued for this config path's turn. A
+ * waiter's timeout timer is armed in the same tick its count goes up, so a
+ * test on fake timers can wait for this instead of for wall time.
+ */
+export function configWriteWaitersForTest(configPath: string): number {
+  return CONFIG_WRITE_QUEUES.get(canonicalizeConfigPathSync(configPath))?.waiting ?? 0;
+}
+
 function assertActiveLease(canonicalPath: string, lease: ConfigWriteLease): asserts lease is InternalConfigWriteLease {
   const state = CONFIG_WRITE_QUEUES.get(canonicalPath);
   if (!state || state.activeLease !== lease || lease.configPath !== canonicalPath) {
