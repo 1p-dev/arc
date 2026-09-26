@@ -560,7 +560,20 @@ async function writeConfig(
     completedResult = result;
     try {
       await releaseLock();
-    } catch {
+    } catch (error) {
+      // The running gateway takes the write after the lock is released
+      // (`writeConfigFile` defers its runtime refresh), so a refresh failure
+      // arrives here rather than from the write: persisted, not live.
+      if (isRuntimeRefreshFailure(error)) {
+        throw new WriteConfigFailure(
+          `partial_write: the config was written but the running gateway did not take it: ${error.message}. Actual persisted result: ${persistedSummary}.`,
+          {
+            persisted: true,
+            liveApplied: false,
+            result,
+          },
+        );
+      }
       throw new WriteConfigFailure(
         "post_commit_lock_finalization_failed: config was written and applied, but the outer config lock could not be finalized; do not repeat the write blindly.",
         {
@@ -596,6 +609,11 @@ async function writeConfig(
       }
     }
   }
+}
+
+/** `config/io.ts`'s ConfigRuntimeRefreshError, by name: this module imports io lazily. */
+function isRuntimeRefreshFailure(error: unknown): error is Error {
+  return error instanceof Error && error.name === "ConfigRuntimeRefreshError";
 }
 
 function summariseWriteResult(result: Pick<WriteConfigResult, "diff" | "configDiff">): string {

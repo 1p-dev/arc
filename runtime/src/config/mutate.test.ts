@@ -131,6 +131,62 @@ describe("acquireConfigLock", () => {
     expect(fs.existsSync(lockFile())).toBe(false);
   });
 
+  it("tells a refused waiter which writer holds the lock and for how long (#879)", async () => {
+    const release = await acquireConfigLock(5000, "boot-holder");
+    try {
+      await expect(acquireConfigLock(80, "impatient")).rejects.toThrow(
+        /config write lock is busy; try again \(held by boot-holder for \d+ ms\)/u,
+      );
+    } finally {
+      await release();
+    }
+  });
+
+  it("waits the transaction's fifteen seconds by default, not five (#879)", async () => {
+    // A second default of five seconds in mutateConfigFile outlived the fix to
+    // acquireConfigLock's, and the boot writers that name no wait came through it.
+    const release = await acquireConfigLock(60_000, "slow-holder");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      let settled: "pending" | "rejected" = "pending";
+      const waiter = mutateConfigFile(() => SKIP_WRITE, { label: "boot-writer" }).catch((error: unknown) => {
+        settled = "rejected";
+        return error;
+      });
+      // Let the waiter resolve its path (real I/O) and queue its timer.
+      for (let turn = 0; turn < 50; turn += 1) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      await vi.advanceTimersByTimeAsync(writeTransaction.DEFAULT_LOCK_TIMEOUT_MS - 1_000);
+      expect(settled).toBe("pending");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(settled).toBe("rejected");
+      expect(String(await waiter)).toMatch(/held by slow-holder/u);
+    } finally {
+      vi.useRealTimers();
+      await release();
+    }
+  });
+
+  it("surfaces a runtime refresh failure as the persisted refresh error, now that it runs after the release", async () => {
+    io.setRuntimeConfigSnapshotRefreshHandler({
+      refresh: async () => {
+        throw new Error("refresh fixture failure");
+      },
+    });
+    try {
+      const failure = await mutateConfigFile((config) => {
+        config.logging = { level: "debug" };
+        return true;
+      }).catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(io.ConfigRuntimeRefreshError);
+      expect((failure as Error).message).toMatch(/runtime snapshot refresh failed: refresh fixture failure/u);
+      expect(JSON.parse(fs.readFileSync(configPath(), "utf-8")).logging).toEqual({ level: "debug" });
+    } finally {
+      io.setRuntimeConfigSnapshotRefreshHandler(null);
+    }
+  });
+
   it("waits behind another process's fresh write-lock file until timeout", async () => {
     fs.writeFileSync(lockFile(), JSON.stringify(lockOwner(process.pid, "live-owner-fixture")));
     await expect(acquireConfigLock(150, "cross-process")).rejects.toThrow(/lock.*(?:busy|held)|busy/iu);

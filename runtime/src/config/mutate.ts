@@ -19,7 +19,7 @@
 import fs from "node:fs/promises";
 import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsListFromFiles } from "./agent-files.js";
-import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
+import { ConfigRuntimeRefreshError, readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import type { EasyConfig } from "./types.js";
 import { type ConfigWriteLease, withConfigWriteLease, DEFAULT_LOCK_TIMEOUT_MS } from "./write-transaction.js";
 
@@ -127,7 +127,10 @@ export async function mutateConfigFile<T>(
     agentFileReviveIds?: readonly string[];
   } = {},
 ): Promise<T | typeof SKIP_WRITE> {
-  const release = await acquireConfigLock(opts.lockTimeoutMs ?? 5000, opts.label);
+  // The transaction's one number. A second default of five seconds here
+  // outlived 8e6f5ee96's fix to `acquireConfigLock`, so every boot writer that
+  // named no wait of its own still gave up at five (#879: dev-fake).
+  const release = await acquireConfigLock(opts.lockTimeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS, opts.label);
   let operationError: unknown;
   let writeCompleted = false;
   try {
@@ -163,6 +166,14 @@ export async function mutateConfigFile<T>(
       // Do not let a late outer-unlock failure turn a durable nested write
       // into a raw ECOMPROMISED error that invites the caller to write again.
       if (operationError === undefined) {
+        // The runtime refresh runs after the lock is released and surfaces
+        // here, from the release (`deferUntilConfigWriteLeaseReleased`). It is
+        // the same persisted-but-not-live failure the write used to throw, and
+        // callers read it by its message.
+        if (error instanceof ConfigRuntimeRefreshError) {
+          // oxlint-disable-next-line no-unsafe-finally -- guarded on `operationError === undefined`, so no original error is replaced.
+          throw error;
+        }
         if (writeCompleted) {
           // oxlint-disable-next-line no-unsafe-finally -- guarded on `operationError === undefined`, so no original error is replaced.
           throw persistedLockFinalizationError(error);

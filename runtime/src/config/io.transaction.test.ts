@@ -2521,56 +2521,11 @@ describe("config transaction side-effect boundary", () => {
     });
   });
 
-  it("retains the refresh receipt when the outer lease is compromised during refresh", async () => {
-    const initialRaw = jsonRaw({ logging: { level: "info" } });
-    await withFixture({ initialRaw }, async ({ root, configPath, env }) => {
-      await withEnvAsync(env, async () => {
-        const read = await readConfigFileSnapshotForWrite();
-        const candidate = structuredClone(read.snapshot.config);
-        candidate.logging = { level: "debug" };
-        const options = read.writeOptions;
-        const lockPath = resolveFileLockPath(await fs.realpath(configPath));
-        let successorOwnerRaw: string | undefined;
-        let compromiseOnRefresh = true;
-        const refresh = vi.fn(async () => {
-          expect((await readPersistedConfig(configPath)).logging?.level).toBe("debug");
-          if (compromiseOnRefresh) {
-            compromiseOnRefresh = false;
-            successorOwnerRaw = replacePhysicalLockOwner(lockPath);
-          }
-          return true;
-        });
-        setRuntimeConfigSnapshotRefreshHandler({ refresh });
-
-        let persistedFailure: unknown;
-        try {
-          await writeConfigFile(candidate, options);
-        } catch (error) {
-          persistedFailure = error;
-        }
-
-        expect(refresh).toHaveBeenCalledTimes(1);
-        expect(persistedFailure).toMatchObject({
-          code: "CONFIG_RUNTIME_REFRESH_FAILED",
-          persisted: true,
-        });
-        expect((persistedFailure as Error).message).toMatch(/persisted|written/iu);
-        expect(successorOwnerRaw).toBeDefined();
-        expect(await fs.readFile(lockPath, "utf-8")).toBe(successorOwnerRaw);
-        await fs.rm(lockPath, { force: true });
-        const committedIdentity = await fileIdentity(configPath);
-        const committedArtifacts = await snapshotArtifacts(root);
-
-        await writeConfigFile(candidate, options);
-
-        expect(refresh).toHaveBeenCalledTimes(2);
-        expect(await fileIdentity(configPath)).toEqual(committedIdentity);
-        expect(await snapshotArtifacts(root)).toEqual(committedArtifacts);
-      });
-    });
-  });
-
-  it("does not return nested-writer success before a compromised plugin-style lease releases", async () => {
+  it("runs the runtime refresh after the lease is released, so another writer need not wait for it (#879)", async () => {
+    // The refresh resolves secrets and applies channel changes behind the
+    // hot-reload queue; held under the lease, every other writer waited for
+    // it, and at boot one gave up. Now the lock is free while it runs, and the
+    // write still returns only once it has.
     const initialRaw = jsonRaw({ logging: { level: "info" } });
     await withFixture({ initialRaw }, async ({ configPath, env }) => {
       await withEnvAsync(env, async () => {
@@ -2578,42 +2533,58 @@ describe("config transaction side-effect boundary", () => {
         const candidate = structuredClone(read.snapshot.config);
         candidate.logging = { level: "debug" };
         const lockPath = resolveFileLockPath(await fs.realpath(configPath));
-        let successorOwnerRaw: string | undefined;
+        let otherWriterGotTheLock = false;
         const refresh = vi.fn(async () => {
-          successorOwnerRaw = replacePhysicalLockOwner(lockPath);
+          expect((await readPersistedConfig(configPath)).logging?.level).toBe("debug");
+          // The lock file is gone, and a second writer takes the lease at once.
+          expect(fsSync.existsSync(lockPath)).toBe(false);
+          await withConfigWriteLease({ configPath, label: "second-writer", timeoutMs: 200 }, async () => {
+            otherWriterGotTheLock = true;
+          });
           return true;
         });
         setRuntimeConfigSnapshotRefreshHandler({ refresh });
-        let nestedReturned = false;
-        let nestedFailure: unknown;
 
+        await writeConfigFile(candidate, read.writeOptions);
+
+        expect(refresh).toHaveBeenCalledTimes(1);
+        expect(otherWriterGotTheLock).toBe(true);
+      });
+    });
+  });
+
+  it("runs a nested writer's refresh after the OUTER release, and the outer holder reports its failure", async () => {
+    // A writer inside another's lease (mutateConfigFile, site_admin) must not
+    // hold that lease through the refresh either. Its refresh waits for the
+    // outermost release; the outer holder does not return before it, and a
+    // refresh failure comes back from it, persisted.
+    const initialRaw = jsonRaw({ logging: { level: "info" } });
+    await withFixture({ initialRaw }, async ({ configPath, env }) => {
+      await withEnvAsync(env, async () => {
+        const read = await readConfigFileSnapshotForWrite();
+        const candidate = structuredClone(read.snapshot.config);
+        candidate.logging = { level: "debug" };
+        const refresh = vi.fn(async () => {
+          throw new Error("refresh fixture failure");
+        });
+        setRuntimeConfigSnapshotRefreshHandler({ refresh });
+        let refreshCallsWhenNestedReturned = -1;
+
+        let outerFailure: unknown;
         try {
           await withConfigWriteLease({ configPath, label: "plugin-style-holder" }, async (lease) => {
-            try {
-              await writeConfigFile(candidate, {
-                ...read.writeOptions,
-                configWriteLease: lease,
-              });
-              nestedReturned = true;
-            } catch (error) {
-              nestedFailure = error;
-              throw error;
-            }
+            await writeConfigFile(candidate, { ...read.writeOptions, configWriteLease: lease });
+            refreshCallsWhenNestedReturned = refresh.mock.calls.length;
           });
-        } catch {
-          // The nested writer's persisted classification is asserted below.
+        } catch (error) {
+          outerFailure = error;
         }
 
-        expect(nestedReturned).toBe(false);
-        expect(nestedFailure).toMatchObject({
-          code: "CONFIG_RUNTIME_REFRESH_FAILED",
-          persisted: true,
-        });
+        expect(refreshCallsWhenNestedReturned).toBe(0);
         expect(refresh).toHaveBeenCalledTimes(1);
+        expect(outerFailure).toMatchObject({ code: "CONFIG_RUNTIME_REFRESH_FAILED", persisted: true });
+        expect((outerFailure as Error).message).toMatch(/runtime snapshot refresh failed/iu);
         expect((await readPersistedConfig(configPath)).logging?.level).toBe("debug");
-        expect(successorOwnerRaw).toBeDefined();
-        expect(await fs.readFile(lockPath, "utf-8")).toBe(successorOwnerRaw);
-        await fs.rm(lockPath, { force: true });
       });
     });
   });

@@ -78,6 +78,7 @@ import {
   canonicalizeConfigPathSync,
   configSourceIdentitiesEqual,
   ConfigWriteConflictError,
+  deferUntilConfigWriteLeaseReleased,
   hashConfigSourceRaw,
   nextConfigRevision,
   registerConfigSourceLineage,
@@ -3312,6 +3313,49 @@ export async function writeRawConfigStructuralTransaction<T>(params: {
   });
 }
 
+/**
+ * What a committed write does to the running gateway: the refresh handler's
+ * rebuild (secrets, channels), or a plain reload of the snapshot. Run after the
+ * write's lock is released (`writeConfigFile`).
+ */
+async function refreshRuntimeAfterWrite(params: {
+  io: ReturnType<typeof createConfigIO>;
+  committedSource: ConfigSourceIdentity;
+  committedSourceConfig: EasyConfig;
+  hadBothSnapshots: boolean;
+  hadRuntimeSnapshot: boolean;
+}): Promise<void> {
+  const { io, committedSource, committedSourceConfig } = params;
+  const refreshHandler = runtimeConfigSnapshotRefreshHandler;
+  if (refreshHandler) {
+    try {
+      const refreshed = await refreshHandler.refresh({ sourceConfig: committedSourceConfig });
+      if (refreshed) {
+        return;
+      }
+    } catch (error) {
+      try {
+        refreshHandler.clearOnRefreshFailure?.();
+      } catch {
+        // Keep the original refresh failure as the surfaced error.
+      }
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new ConfigRuntimeRefreshError(
+        `Config was written to ${io.configPath}, but runtime snapshot refresh failed: ${detail}`,
+        { cause: error },
+      );
+    }
+  }
+  if (params.hadBothSnapshots) {
+    const fresh = io.loadConfig();
+    setRuntimeConfigSnapshot(fresh, committedSourceConfig, committedSource);
+    return;
+  }
+  if (params.hadRuntimeSnapshot) {
+    clearRuntimeConfigSnapshot();
+  }
+}
+
 export async function writeConfigFile(cfg: EasyConfig, options: ConfigWriteOptions = {}): Promise<void> {
   const io = createConfigIO();
   /** Is there a persisted source a candidate could be stale against? */
@@ -3420,34 +3464,31 @@ export async function writeConfigFile(cfg: EasyConfig, options: ConfigWriteOptio
             });
           }
         }
-        const refreshHandler = runtimeConfigSnapshotRefreshHandler;
-        if (refreshHandler) {
+        // THE RUNTIME REFRESH RUNS AFTER THE LOCK IS RELEASED, not under it. It
+        // resolves secrets and applies channel changes behind the hot-reload
+        // queue, which at boot can take seconds, and every other writer used to
+        // wait behind it for the lock; one boot writer was refused (#879). The
+        // write is durable here. Refreshes still run in commit order, and this
+        // call returns (or throws the refresh failure) only once its own has
+        // run, as before; a nested writer's waits for the outer release.
+        const receipt = persistedReceipt;
+        // Registered, never awaited here: it waits for this lease's release.
+        void deferUntilConfigWriteLeaseReleased(lease, async () => {
           try {
-            const refreshed = await refreshHandler.refresh({ sourceConfig: committedSourceConfig });
-            if (refreshed) {
-              return;
-            }
+            await refreshRuntimeAfterWrite({
+              io,
+              committedSource,
+              committedSourceConfig,
+              hadBothSnapshots,
+              hadRuntimeSnapshot,
+            });
           } catch (error) {
-            try {
-              refreshHandler.clearOnRefreshFailure?.();
-            } catch {
-              // Keep the original refresh failure as the surfaced error.
+            if (receipt) {
+              configRefreshRetryReceipts.set(options, receipt);
             }
-            const detail = error instanceof Error ? error.message : String(error);
-            throw new ConfigRuntimeRefreshError(
-              `Config was written to ${io.configPath}, but runtime snapshot refresh failed: ${detail}`,
-              { cause: error },
-            );
+            throw error;
           }
-        }
-        if (hadBothSnapshots) {
-          const fresh = io.loadConfig();
-          setRuntimeConfigSnapshot(fresh, committedSourceConfig, committedSource);
-          return;
-        }
-        if (hadRuntimeSnapshot) {
-          clearRuntimeConfigSnapshot();
-        }
+        });
       },
     );
   } catch (error) {

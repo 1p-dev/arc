@@ -46,6 +46,7 @@ import { startGatewayModelCatalogueRefresh } from "../catalog/catalogue-gateway.
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import type { EasyConfig } from "../config/types.easy.js";
+import { sweepDeadConfigLockCandidates } from "../config/write-transaction.js";
 import { projectConnectionBrokerMaterial } from "../connections/material-projector.js";
 import { initializePluginEvents } from "../events/init.js";
 import { bootTime, bootTimeLate, bootTimeSync, bootRun, setBootLogger } from "../infra/boot-profiler.js";
@@ -115,6 +116,12 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   // ── Model catalogue: confirm the cache once, before anything serves a model.
   // Synchronous and never fatal: a missing or bad cache is re-seeded from this
   // build's catalogue (src/catalog/catalogue-cache.ts).
+  // Dead owner-candidate files beside the config's write lock, from a pod or a
+  // process killed mid-acquire: removed when provably dead, named when not.
+  // Background, and never fatal (#879).
+  void bootTime("config-lock:sweep-candidates", () => sweepDeadConfigLockCandidates(resolveEasyConfigPath())).catch(
+    () => {},
+  );
   bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
   // Then check the published catalogue in the background, now and every 30
   // minutes; a newer verified one replaces it without a restart.
