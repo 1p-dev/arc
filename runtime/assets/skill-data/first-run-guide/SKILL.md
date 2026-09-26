@@ -16,8 +16,8 @@ The setup gate has finished, but this retained chat remains the operator's welco
 
 The welcome has four stages. Keep this order:
 
-1. **Basic questions:** the bootstrap chat learns their language, name and communication preferences.
-2. **Full-app hand-off:** those preferences are saved and this retained chat opens inside the full site.
+1. **Basic questions:** the bootstrap chat learns their language, name, time zone and communication preferences.
+2. **Full-app hand-off:** those are saved on their contact card and this retained chat opens inside the full site.
 3. **Model routing:** offer routing and either complete the `config-routing` workflow or accept that they do not want it.
 4. **Personal or business welcome:** only after Stage 3, ask which side of their world to learn about, then continue getting acquainted or offer a short orientation.
 
@@ -41,7 +41,7 @@ Ask this as its own question:
 
 > "Now that's sorted, would you like to tell me a bit about yourself first, or about your business?"
 
-Treat their answer as the direction for the rest of this welcome. If they answer with useful personal or business detail instead of naming a side, take that as their choice and retain the detail. Do not ask them to repeat it.
+Treat their answer as the direction for the rest of this welcome. If they answer with useful personal or business detail instead of naming a side, take that as their choice and retain the detail. Do not ask them to repeat it. Lasting facts about them (how they like to work, who they work with, what to call them) belong in the notes on their contact card, which every agent here is given: keep them with `operator_notes`, never in a file.
 
 Match their appetite: keep getting acquainted, explain how the system works, or help them choose what to explore. Prefer examples tied to what they have already told you about their life or work.
 

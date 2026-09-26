@@ -30,6 +30,7 @@ import {
 } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
 import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
+import { readOperatorLanguageHint } from "../../infra/operator-language.js";
 import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { checkSpeechLanguage, speechLanguageName } from "../../infra/speech-language.js";
 import { isAgentJailed } from "../policy/local-resource-principal.js";
@@ -144,6 +145,7 @@ function readState() {
   const stored = readOperatorCardNotes(card.id);
   const notes = stored?.agentNotes ?? "";
   const hint = readOperatorTimeZoneHint();
+  const languageHint = readOperatorLanguageHint();
   return {
     card,
     notes,
@@ -160,6 +162,9 @@ function readState() {
       // The browser's zone: a hint, never the card's. Offered so an agent can
       // confirm it with the operator before setting it.
       ...(hint ? { timezoneHint: hint } : {}),
+      // The browser's language (its primary subtag, `en-GB` -> `en`): a hint
+      // too, never the card's, for the same confirmation.
+      ...(languageHint ? { languageHint } : {}),
     },
   };
 }
@@ -188,7 +193,7 @@ export function createOperatorNotesTool(registrationCtx?: { agentId?: string; se
     name: OPERATOR_NOTES_TOOL_NAME,
     label: "Operator notes",
     description:
-      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's time zone and language. action=read returns the notes, their revision and sections. replace_section and append need the revision from your last read and are refused if the notes changed since. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
+      "Read and keep the notes about the operator that every agent here is given (Markdown on the operator's own card), and set the operator's time zone and language. action=read returns the notes, their revision and sections, the card's time zone and language, and the browser's timezoneHint and languageHint (hints to confirm with the operator, never the card's). replace_section and append need the revision from your last read and are refused if the notes changed since. set_timezone takes a canonical IANA name such as Europe/Malta only. set_language takes the ISO 639-1 code of the language you and the operator actually speak together, such as en or mt, and their voice notes are then transcribed in it; change it only when they have switched language for good, never because of one message in another language.",
     parameters: {
       type: "object",
       required: ["action"],

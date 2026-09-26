@@ -193,6 +193,45 @@ describe("ensureAgentWorkspace", () => {
     expect(state.setupCompletedAt).toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
 
+  // A workspace seeded by an older build and never finished follows whatever
+  // playbook it was given. Before 0.3.257 that playbook wrote the operator's
+  // facts to USER.md, which nothing reads, so a person who came back to finish
+  // setting up got an empty contact card and no language.
+  it("replaces a stale BOOTSTRAP.md with this build's while onboarding is unfinished", async () => {
+    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
+    const current = await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8");
+    expect(current).not.toContain("USER.md");
+    expect(current).toContain("onboarding_complete(name:");
+
+    const stale = "# BOOTSTRAP.md\n\nSave their name and preferences to `USER.md`, then call onboarding_complete.\n";
+    await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_BOOTSTRAP_FILENAME, content: stale });
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
+
+    expect(await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toBe(current);
+    await expect(fs.access(path.join(tempDir, DEFAULT_USER_FILENAME))).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await readWorkspaceState(tempDir)).setupCompletedAt).toBeUndefined();
+  });
+
+  it("leaves a BOOTSTRAP.md alone once setup is recorded as complete", async () => {
+    const tempDir = await makeTempWorkspace("openclaw-workspace-");
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
+    const statePath = path.join(tempDir, ...WORKSPACE_STATE_PATH_SEGMENTS);
+    await fs.writeFile(
+      statePath,
+      JSON.stringify({
+        version: 1,
+        bootstrapSeededAt: "2026-01-01T00:00:00Z",
+        setupCompletedAt: "2026-01-02T00:00:00Z",
+      }),
+    );
+    await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_BOOTSTRAP_FILENAME, content: "# kept\n" });
+
+    await ensureAgentWorkspace({ dir: tempDir, ensureBootstrapFiles: true, agentId: "main" });
+
+    expect(await fs.readFile(path.join(tempDir, DEFAULT_BOOTSTRAP_FILENAME), "utf-8")).toBe("# kept\n");
+  });
+
   it("does not re-seed BOOTSTRAP.md for legacy completed workspaces without state marker", async () => {
     const tempDir = await makeTempWorkspace("openclaw-workspace-");
     await writeWorkspaceFile({ dir: tempDir, name: DEFAULT_USER_FILENAME, content: "custom" });

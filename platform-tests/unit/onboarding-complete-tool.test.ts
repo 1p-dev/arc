@@ -9,6 +9,14 @@
  *
  * The identity writer is doubled at its runtime owner
  * (`agents/tools/site-admin.ts`), so the same double bites after the move.
+ *
+ * THE OPERATOR'S CARD. The first-run chat (BOOTSTRAP.md) used to write what a
+ * new operator said about themselves to USER.md; the card replaced it, and
+ * its language is what their voice notes are transcribed in. So finishing
+ * that chat fills the card (name, language, time zone, notes) through the
+ * store, never a file; needs a language; and never overwrites a card that
+ * already has something. These run against the real contacts store, in
+ * memory, with the sandbox and hosted-chat rules doubled.
  */
 import * as fs from "node:fs";
 import * as os from "node:os";
@@ -30,7 +38,31 @@ vi.mock("../../runtime/src/agents/tools/site-admin.js", async (importOriginal) =
   },
 }));
 
+vi.mock("../../runtime/src/agents/policy/local-resource-principal.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/agents/policy/local-resource-principal.js")>()),
+  isAgentJailed: (agentId: string | null | undefined) => agentId === "jailbot",
+}));
+vi.mock("../../runtime/src/a2a/conversation/hosted-turn.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime/src/a2a/conversation/hosted-turn.js")>()),
+  resolveA2aHostedTurn: (sessionKey: string | null | undefined) =>
+    sessionKey?.startsWith("agent:main:a2a:") ? { context: null } : null,
+}));
+
 import { createOnboardingCompleteTool } from "../../runtime/src/agents/tools/onboarding-complete.js";
+import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
+import {
+  getContact,
+  getPrimaryContact,
+  MAIN_LIST_ID,
+  readOperatorCardNotes,
+  updateContact,
+} from "../../runtime/src/flowdown/runtime/contacts.js";
+import { ensureOperatorCard, OPERATOR_CARD_PLACEHOLDER_NAME } from "../../runtime/src/flowdown/runtime/operator-card.js";
+import {
+  resetOperatorLanguageForTests,
+  setOperatorLanguageHintForTests,
+} from "../../runtime/src/infra/operator-language.js";
+import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
 
 let ws: string;
 
@@ -45,17 +77,28 @@ beforeEach(() => {
   siteAdmin.calls = [];
   siteAdmin.fail = null;
   siteAdmin.changed = [];
+  setOrchestrationDbPathForTests(":memory:");
+  resetOperatorLanguageForTests();
+  resetOperatorTimeZoneForTests();
 });
 
 afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  resetOperatorLanguageForTests();
+  resetOperatorTimeZoneForTests();
   fs.rmSync(ws, { recursive: true, force: true });
 });
+
+/** The primary operator card, or null when nothing has made one yet. */
+const card = () => getPrimaryContact({ listId: MAIN_LIST_ID }, "operator");
 
 describe("onboarding_complete", () => {
   it("keeps its surface and refuses without an agent id", async () => {
     const t = createOnboardingCompleteTool("", undefined, ws);
     expect(t.name).toBe("onboarding_complete");
-    expect(Object.keys(t.parameters.properties)).toEqual(["name", "emoji"]);
+    expect(Object.keys(t.parameters.properties)).toEqual(["name", "emoji", "operator"]);
+    expect(Object.keys(t.parameters.properties.operator.properties)).toEqual(["name", "language", "timezone", "notes"]);
     expect(payload(await t.execute("t", {}))).toEqual({ ok: false, reason: "no_agent_id" });
   });
 
@@ -83,6 +126,8 @@ describe("onboarding_complete", () => {
     expect(typeof written.setupCompletedAt).toBe("string");
     // No identity params -> the config writer is never touched.
     expect(siteAdmin.calls).toEqual([]);
+    // A sandboxed agent finishing its own docs never reads or makes the operator's card.
+    expect(card()).toBeNull();
   });
 
   it("hands the identity writer exactly the name/emoji field set", async () => {
@@ -96,18 +141,29 @@ describe("onboarding_complete", () => {
     ]);
   });
 
-  it("rolls everything back when the identity write fails: docs byte-identical, fresh marker unlinked", async () => {
+  it("rolls everything back when the identity write fails: docs byte-identical, fresh marker unlinked, card empty again", async () => {
     fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), "# original bytes\n");
     siteAdmin.fail = "config write refused";
 
     const t = createOnboardingCompleteTool("main", "agent:main:aa:k", ws);
-    const out = payload(await t.execute("t", { name: "Maple" }));
+    const out = payload(
+      await t.execute("t", {
+        name: "Maple",
+        operator: { name: "Ada", language: "en", timezone: "Europe/London", notes: "## About\n\nCall her Ada.\n" },
+      }),
+    );
     expect(out.ok).toBe(false);
     expect(out.reason).toContain("finalize_failed");
     expect(out.reason).toContain("config write refused");
     // The doc is back with its exact bytes, and the marker this call created is gone.
     expect(fs.readFileSync(path.join(ws, "BOOTSTRAP.md"), "utf-8")).toBe("# original bytes\n");
     expect(fs.existsSync(stateFile())).toBe(false);
+    // The card is as it was before the call: the placeholder, and nothing else.
+    const after = card()!;
+    expect(after.displayName).toBe(OPERATOR_CARD_PLACEHOLDER_NAME);
+    expect(after).not.toHaveProperty("language");
+    expect(after).not.toHaveProperty("timezone");
+    expect(readOperatorCardNotes(after.id)?.agentNotes).toBeNull();
   });
 
   it("restores a pre-existing marker's exact bytes on rollback", async () => {
@@ -130,5 +186,171 @@ describe("onboarding_complete", () => {
     const written = JSON.parse(fs.readFileSync(stateFile(), "utf-8"));
     expect(written.version).toBe(1);
     expect(typeof written.setupCompletedAt).toBe("string");
+  });
+});
+
+describe("onboarding_complete fills the operator's card", () => {
+  const bootstrap = fs.readFileSync(path.join(__dirname, "../../ops/deploy/templates/BOOTSTRAP.md"), "utf-8");
+  const facts = {
+    name: "Ada Lovelace",
+    language: "it",
+    timezone: "Europe/Rome",
+    notes: "## About\n\nCall her Ada.\n\n## Communication preferences\n\nItalian, plain words, short replies.\n",
+  };
+
+  /** A main workspace mid-onboarding, with the real playbook in it. */
+  function firstRunWorkspace() {
+    fs.writeFileSync(path.join(ws, "BOOTSTRAP.md"), bootstrap);
+  }
+
+  /** Every file in the workspace, relative, so a stray USER.md anywhere shows. */
+  function workspaceFiles(dir = ws, prefix = ""): string[] {
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+      entry.isDirectory()
+        ? workspaceFiles(path.join(dir, entry.name), `${prefix}${entry.name}/`)
+        : [`${prefix}${entry.name}`],
+    );
+  }
+
+  it("creates the card with their name, language, time zone and notes, and writes no USER.md", async () => {
+    firstRunWorkspace();
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+    const out = payload(await t.execute("t", { name: "Easy", emoji: "✨", operator: facts }));
+
+    expect(out).toMatchObject({
+      ok: true,
+      deleted: ["BOOTSTRAP.md"],
+      operatorCard: { set: ["name", "language", "timezone", "notes"], kept: [] },
+    });
+    const filled = card()!;
+    expect(filled).toMatchObject({ displayName: "Ada Lovelace", language: "it", timezone: "Europe/Rome" });
+    expect(readOperatorCardNotes(filled.id)?.agentNotes).toBe(facts.notes);
+    // Nothing about the operator lands in a file: the workspace holds the marker only.
+    expect(workspaceFiles()).toEqual([".openclaw/workspace-state.json"]);
+    expect(workspaceFiles().some((file) => /user\.md$/iu.test(file))).toBe(false);
+  });
+
+  it("refuses to finish the first-run chat without a language, and changes nothing", async () => {
+    firstRunWorkspace();
+    setOperatorLanguageHintForTests("it-IT");
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+
+    for (const operator of [undefined, { name: "Ada" }]) {
+      const out = payload(await t.execute("t", { name: "Easy", ...(operator ? { operator } : {}) }));
+      // The browser's language comes back as a hint to confirm, never as the answer.
+      expect(out).toMatchObject({ ok: false, reason: "language_required", languageHint: "it" });
+    }
+    expect(fs.readFileSync(path.join(ws, "BOOTSTRAP.md"), "utf-8")).toBe(bootstrap);
+    expect(fs.existsSync(stateFile())).toBe(false);
+    expect(card()!.displayName).toBe(OPERATOR_CARD_PLACEHOLDER_NAME);
+    expect(card()).not.toHaveProperty("language");
+    expect(siteAdmin.calls).toEqual([]);
+  });
+
+  it("refuses a language or zone the card would not take, with suggestions, before anything changes", async () => {
+    firstRunWorkspace();
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+
+    const byName = payload(await t.execute("t", { operator: { ...facts, language: "English" } }));
+    expect(byName).toMatchObject({ ok: false, reason: "invalid_language" });
+    expect(byName.suggestions).toContain("en");
+    const regional = payload(await t.execute("t", { operator: { ...facts, language: "en-GB" } }));
+    expect(regional).toMatchObject({ ok: false, reason: "invalid_language" });
+    expect(regional.suggestions).toContain("en");
+    const zone = payload(await t.execute("t", { operator: { ...facts, timezone: "CET" } }));
+    expect(zone).toMatchObject({ ok: false, reason: "invalid_timezone" });
+    expect(payload(await t.execute("t", { operator: "Ada, Italian" }))).toMatchObject({
+      ok: false,
+      reason: "invalid_operator",
+    });
+
+    expect(fs.readFileSync(path.join(ws, "BOOTSTRAP.md"), "utf-8")).toBe(bootstrap);
+    expect(fs.existsSync(stateFile())).toBe(false);
+    // Refused before the store is even read.
+    expect(card()).toBeNull();
+  });
+
+  it("leaves a card that is already filled exactly as it was", async () => {
+    const existing = ensureOperatorCard();
+    const notes = "## About\n\nCall her Grace.\n";
+    updateContact(existing.id, {
+      displayName: "Grace Hopper",
+      language: "en",
+      timezone: "America/New_York",
+      agentNotes: notes,
+    });
+    const before = getContact(existing.id);
+    firstRunWorkspace();
+
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+    const out = payload(await t.execute("t", { operator: facts }));
+
+    expect(out).toMatchObject({
+      ok: true,
+      operatorCard: { set: [], kept: ["name", "language", "timezone", "notes"] },
+    });
+    expect(getContact(existing.id)).toEqual(before);
+    expect(readOperatorCardNotes(existing.id)?.agentNotes).toBe(notes);
+  });
+
+  it("fills only what a partly filled card is missing", async () => {
+    const existing = ensureOperatorCard();
+    updateContact(existing.id, { displayName: "Grace Hopper", language: "en" });
+    firstRunWorkspace();
+
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+    const out = payload(await t.execute("t", { operator: facts }));
+
+    expect(out.operatorCard).toEqual({ set: ["timezone", "notes"], kept: ["name", "language"] });
+    expect(getContact(existing.id)).toMatchObject({
+      displayName: "Grace Hopper",
+      language: "en",
+      timezone: "Europe/Rome",
+    });
+    expect(readOperatorCardNotes(existing.id)?.agentNotes).toBe(facts.notes);
+  });
+
+  it("finishes the first-run chat on a card that already has a language, with nothing to add", async () => {
+    updateContact(ensureOperatorCard().id, { language: "mt" });
+    firstRunWorkspace();
+    const t = createOnboardingCompleteTool("main", "agent:main:aa:onboarding", ws);
+    expect(payload(await t.execute("t", {}))).toMatchObject({ ok: true, deleted: ["BOOTSTRAP.md"] });
+    expect(card()).toMatchObject({ language: "mt" });
+  });
+
+  it("does not require or touch the card after onboarding, when there is no playbook", async () => {
+    const t = createOnboardingCompleteTool("main", "agent:main:main", ws);
+    expect(payload(await t.execute("t", {}))).toMatchObject({ ok: true, deleted: [] });
+    expect(card()).toBeNull();
+  });
+
+  it("never writes the card from a sandboxed agent or a chat another instance started", async () => {
+    firstRunWorkspace();
+    for (const [agentId, sessionKey] of [
+      ["jailbot", "agent:jailbot:webchat:1"],
+      ["main", "agent:main:a2a:abc123"],
+    ] as const) {
+      const t = createOnboardingCompleteTool(agentId, sessionKey, ws);
+      expect(payload(await t.execute("t", { operator: facts }))).toMatchObject({
+        ok: false,
+        reason: "access_denied",
+      });
+    }
+    expect(fs.existsSync(stateFile())).toBe(false);
+    expect(card()).toBeNull();
+  });
+
+  it("is what the first-run playbook saves the card with, and the playbook never names USER.md", () => {
+    expect(bootstrap).not.toMatch(/USER\.md/u);
+    const finish = bootstrap.split("## Stage 2: save and open the full site")[1] ?? "";
+    expect(finish).toMatch(/onboarding_complete\(name: "[^"]*", emoji: "[^"]*", operator: \{ name: /u);
+    expect(finish).toContain('language: "<ISO 639-1 code');
+    // The language is asked (or taken from the browser and confirmed), never assumed.
+    expect(bootstrap).toContain("`languageHint`");
+    expect(bootstrap).toContain("`timezoneHint`");
+    expect(bootstrap).toContain("A hint is a guess to confirm with them, never a fact.");
+    // The card is written by the finishing call, not by separate writes a model can skip.
+    expect(bootstrap).not.toContain("contacts_manage");
+    expect(bootstrap).not.toContain("set_timezone");
   });
 });
