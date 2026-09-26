@@ -1,7 +1,10 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { acquireFileLock } from "../plugin-sdk/file-lock.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+import { acquireFileLock, sweepDeadLockCandidates } from "../plugin-sdk/file-lock.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { resolveProcessScopedMap } from "../shared/process-scoped-map.js";
 
 export type ConfigSourceFileIdentity = {
@@ -35,12 +38,18 @@ export type ConfigWriteLease = {
 type InternalConfigWriteLease = ConfigWriteLease & {
   readonly label: string;
   readonly assertOwned: () => void;
+  /** Settles once the lease's turn and file lock are released. */
+  readonly released: Promise<void>;
+  /** Work registered to run after that release; the lease's creator awaits it. */
+  readonly afterRelease: Promise<void>[];
 };
 
 type ConfigWriteQueueState = {
   tail: Promise<void>;
   waiting: number;
   activeLease: InternalConfigWriteLease | null;
+  /** Whoever holds the process turn now, and since when: what a refused waiter is told. */
+  holder: { label: string; since: number } | null;
 };
 
 type LineageBucket = {
@@ -49,6 +58,16 @@ type LineageBucket = {
 };
 
 const CONFIG_WRITE_QUEUES = resolveProcessScopedMap<ConfigWriteQueueState>(Symbol.for("openclaw.configWriteQueues"));
+/** Per config path, the tail of the work that runs after a lease is released, in commit order. */
+const CONFIG_AFTER_RELEASE_TAILS = resolveProcessScopedMap<Promise<void>>(
+  Symbol.for("openclaw.configAfterReleaseTails"),
+);
+/** The config path whose released work is running on this async path, if any. */
+const RELEASED_WORK_CONTEXT = resolveGlobalSingleton(
+  Symbol.for("openclaw.configAfterReleaseContext"),
+  () => new AsyncLocalStorage<string>(),
+);
+const log = createSubsystemLogger("config/write-lock");
 const CONFIG_SOURCE_LINEAGE = resolveProcessScopedMap<LineageBucket>(Symbol.for("openclaw.configSourceLineage"));
 const CONFIG_SOURCE_IDENTITY = Symbol.for("openclaw.configSourceIdentity");
 const CONFIG_SOURCE_TOKENS_KEY = Symbol.for("openclaw.configSourceIdentityTokens");
@@ -342,7 +361,7 @@ export function nextConfigRevision(previous: unknown, nowMs = Date.now()): strin
 function queueState(canonicalPath: string): ConfigWriteQueueState {
   let state = CONFIG_WRITE_QUEUES.get(canonicalPath);
   if (!state) {
-    state = { tail: Promise.resolve(), waiting: 0, activeLease: null };
+    state = { tail: Promise.resolve(), waiting: 0, activeLease: null, holder: null };
     CONFIG_WRITE_QUEUES.set(canonicalPath, state);
   }
   return state;
@@ -355,17 +374,31 @@ function scheduleQueueCleanup(canonicalPath: string, state: ConfigWriteQueueStat
       CONFIG_WRITE_QUEUES.get(canonicalPath) === state &&
       state.tail === observedTail &&
       state.waiting === 0 &&
-      state.activeLease === null
+      state.activeLease === null &&
+      state.holder === null
     ) {
       CONFIG_WRITE_QUEUES.delete(canonicalPath);
     }
   });
 }
 
+/**
+ * The refusal a waiter gets, naming the holder: which writer has the turn and
+ * for how long. Without it a boot-time refusal said only "busy", and nothing
+ * in the log could say who (#879).
+ */
+function busyError(state: ConfigWriteQueueState, waitedMs: number, label: string | undefined): Error {
+  const holder = state.holder;
+  const heldBy = holder ? `held by ${holder.label} for ${Math.max(0, Date.now() - holder.since)} ms` : "holder unknown";
+  log.warn(`${label ?? "config-write"} gave up after ${waitedMs} ms waiting for the config write lock, ${heldBy}`);
+  return new Error(`config write lock is busy; try again (${heldBy})`);
+}
+
 async function acquireProcessTurn(
   canonicalPath: string,
   state: ConfigWriteQueueState,
   timeoutMs: number,
+  label?: string,
 ): Promise<() => void> {
   let release!: () => void;
   const held = new Promise<void>((resolve) => {
@@ -385,7 +418,7 @@ async function acquireProcessTurn(
       state.waiting -= 1;
       release();
       scheduleQueueCleanup(canonicalPath, state);
-      reject(new Error("config write lock is busy; try again"));
+      reject(busyError(state, timeoutMs, label));
     }, timeoutMs);
     void previous.then(() => {
       if (settled) {
@@ -420,9 +453,54 @@ export type WithConfigWriteLeaseOptions = {
 };
 
 /**
+ * Run `work` once the lease is released, in commit order with every other
+ * lease's released work on the same config path, and before the lease's
+ * creator returns: the creator awaits it and throws its failure.
+ *
+ * For what a config write needs done but must not hold the lock for. The
+ * runtime snapshot refresh after a write resolves secrets and applies channel
+ * changes behind the hot-reload queue, and at boot that can take seconds; held
+ * inside the lease, every other boot writer waited behind it and one was
+ * refused (#879). Commit order is kept by the chain, so a later write's refresh
+ * never runs before an earlier one's. A nested writer registers on the outer
+ * lease, so the work waits for the outermost release.
+ */
+export function deferUntilConfigWriteLeaseReleased(lease: ConfigWriteLease, work: () => Promise<void>): Promise<void> {
+  assertActiveLease(lease.configPath, lease);
+  const internal = lease;
+  const configPath = lease.configPath;
+  // A write made FROM released work (a refresh whose hot reload writes the
+  // config) is part of that work: it must not queue behind it, or each would
+  // wait for the other for good. It runs after its own release, inside the
+  // outer work, and leaves the chain's tail where it was.
+  const nested = RELEASED_WORK_CONTEXT.getStore() === configPath;
+  const previous = nested ? Promise.resolve() : (CONFIG_AFTER_RELEASE_TAILS.get(configPath) ?? Promise.resolve());
+  const run = Promise.all([previous, internal.released]).then(() => RELEASED_WORK_CONTEXT.run(configPath, work));
+  if (!nested) {
+    const tail = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    CONFIG_AFTER_RELEASE_TAILS.set(configPath, tail);
+    void tail.then(() => {
+      if (CONFIG_AFTER_RELEASE_TAILS.get(configPath) === tail) {
+        CONFIG_AFTER_RELEASE_TAILS.delete(configPath);
+      }
+    });
+  }
+  internal.afterRelease.push(run);
+  // The creator's await is the handler; this keeps an early rejection from
+  // being reported as unhandled before it gets there.
+  run.catch(() => undefined);
+  return run;
+}
+
+/**
  * Serialize config work through one process-global FIFO and the shared,
  * heartbeat-refreshed owner-file lock. Only the exact active opaque lease may
- * nest; independent same-process callers queue like other processes.
+ * nest; independent same-process callers queue like other processes. Work a
+ * holder defers (`deferUntilConfigWriteLeaseReleased`) runs after the release
+ * and before this returns.
  */
 export async function withConfigWriteLease<T>(
   options: WithConfigWriteLeaseOptions,
@@ -439,12 +517,21 @@ export async function withConfigWriteLease<T>(
   const timeoutMs = Math.max(1, options.timeoutMs ?? DEFAULT_LOCK_TIMEOUT_MS);
   const startedAt = Date.now();
   const state = queueState(canonicalPath);
-  const releaseTurn = await acquireProcessTurn(canonicalPath, state, timeoutMs);
+  const label = options.label ?? "config-write";
+  const releaseTurn = await acquireProcessTurn(canonicalPath, state, timeoutMs, label);
+  state.holder = { label, since: Date.now() };
   let fileLock: Awaited<ReturnType<typeof acquireFileLock>> | null = null;
   let operationError: unknown;
+  let markReleased!: () => void;
+  const released = new Promise<void>((resolve) => {
+    markReleased = resolve;
+  });
+  const afterRelease: Promise<void>[] = [];
   const lease = Object.freeze({
     configPath: canonicalPath,
-    label: options.label ?? "config-write",
+    label,
+    released,
+    afterRelease,
     assertOwned: () => {
       if (!fileLock) {
         throw new Error("config write lease has no cross-process lock");
@@ -484,11 +571,43 @@ export async function withConfigWriteLease<T>(
     } catch (error) {
       releaseError = error;
     }
+    state.holder = null;
     releaseTurn();
     scheduleQueueCleanup(canonicalPath, state);
+    markReleased();
+    // Outside the lock now: the next writer already has its turn.
+    const deferred = await Promise.allSettled(afterRelease);
     if (operationError === undefined && releaseError !== undefined) {
       // oxlint-disable-next-line no-unsafe-finally -- guarded on the try having succeeded, so no original error is replaced.
       throw releaseError;
     }
+    const deferredFailure = deferred.find((outcome) => outcome.status === "rejected");
+    if (operationError === undefined && deferredFailure) {
+      // oxlint-disable-next-line no-unsafe-finally -- same guard: the try succeeded, so this is the only error there is.
+      throw deferredFailure.reason;
+    }
+  }
+}
+
+/**
+ * The boot's sweep of dead owner-candidate files beside the config's write
+ * lock (`sweepDeadLockCandidates`), with the config lock's own stale window.
+ * Removed ones and kept ones are both logged, so a candidate nothing could
+ * prove dead is still named. Never throws: a sweep that cannot read is only a
+ * missed cleanup.
+ */
+export async function sweepDeadConfigLockCandidates(configPath: string): Promise<void> {
+  try {
+    const sweep = await sweepDeadLockCandidates(await canonicalizeConfigPath(configPath), {
+      staleMs: CONFIG_LOCK_STALE_MS,
+    });
+    for (const removed of sweep.removed) {
+      log.info(`removed a dead owner's config lock candidate: ${path.basename(removed)}`);
+    }
+    for (const kept of sweep.kept) {
+      log.warn(`kept a config lock candidate (${kept.reason}): ${path.basename(kept.path)}`);
+    }
+  } catch (error) {
+    log.warn(`config lock candidate sweep failed: ${error instanceof Error ? error.message : String(error)}`);
   }
 }

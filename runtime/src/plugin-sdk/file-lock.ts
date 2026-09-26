@@ -717,3 +717,81 @@ export async function withFileLock<T>(filePath: string, options: FileLockOptions
     await lock.release();
   }
 }
+
+export type LockCandidateSweep = {
+  /** Candidates removed: their owner is provably dead and they hold nothing. */
+  removed: string[];
+  /** Candidates left alone, each with why. */
+  kept: Array<{ path: string; reason: string }>;
+};
+
+/**
+ * Take away the owner-candidate files a dead acquirer left beside a lock.
+ *
+ * An acquirer writes `<lock>.candidate-<digest>` and hard-links it to the lock
+ * to take it; release and reclaim remove it. A process killed between the two
+ * (an evicted pod, a SIGKILL) leaves it for good: ai.host.example.com still carried one
+ * from the 2026-09-10 dead-pod incident sixteen days later (#879). A candidate
+ * is removed only when it is PROVABLY dead, by the same proof reclaim uses:
+ * it is not the lock or the reclaim barrier (not the same inode as either), its
+ * owner is provably dead (a gone PID on this host, eight missed heartbeats on
+ * another), and it is older than the stale window. Anything else is kept and
+ * named: an unreadable one, one a live owner may still link, the live lock's
+ * own. Removing a dead owner's candidate cannot affect a live owner, whose
+ * candidate carries its own generation's name; and an owner wrongly thought
+ * dead that later tries to link its candidate finds it gone and fails closed.
+ */
+export async function sweepDeadLockCandidates(
+  filePath: string,
+  options: { staleMs: number },
+): Promise<LockCandidateSweep> {
+  const lockPath = resolveFileLockPath(await resolveNormalizedFilePath(filePath));
+  const dir = path.dirname(lockPath);
+  const prefix = `${path.basename(lockPath)}.candidate-`;
+  const sweep: LockCandidateSweep = { removed: [], kept: [] };
+  let names: string[];
+  try {
+    names = (await fs.readdir(dir)).filter((name) => name.startsWith(prefix));
+  } catch {
+    return sweep;
+  }
+  if (names.length === 0) {
+    return sweep;
+  }
+  const [mainRead, barrierRead] = await Promise.all([
+    readLockRecord(lockPath),
+    readLockRecord(resolveReclaimBarrierPath(lockPath)),
+  ]);
+  for (const name of names) {
+    const candidatePath = path.join(dir, name);
+    const read = await readLockRecord(candidatePath);
+    if (read.kind === "missing") {
+      continue;
+    }
+    if (read.kind !== "valid") {
+      sweep.kept.push({ path: candidatePath, reason: "unreadable owner record" });
+      continue;
+    }
+    const record = read.record;
+    if (
+      (mainRead.kind === "valid" && sameLockRecord(mainRead.record, record)) ||
+      (barrierRead.kind === "valid" && sameLockRecord(barrierRead.record, record))
+    ) {
+      sweep.kept.push({ path: candidatePath, reason: "it is the lock's own owner record" });
+      continue;
+    }
+    // By mtime, which a live owner's heartbeat moves (the candidate is the
+    // lock's inode while held); ctime moves with any metadata change.
+    if (record.mtimeMs >= Date.now() - options.staleMs) {
+      sweep.kept.push({ path: candidatePath, reason: "younger than the stale window" });
+      continue;
+    }
+    if (!isOwnerProvablyDead(record, options.staleMs)) {
+      sweep.kept.push({ path: candidatePath, reason: "its owner is not provably dead" });
+      continue;
+    }
+    await unlinkIfPresent(candidatePath);
+    sweep.removed.push(candidatePath);
+  }
+  return sweep;
+}
