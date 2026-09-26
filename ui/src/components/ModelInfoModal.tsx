@@ -239,7 +239,7 @@ function useRankingSources(): RankingSource[] {
  * from. "On <provider>": the model on this provider (power at its default
  * effort, cost from its list price, speed at its quickest setting, relative cost
  * against the provider's other models; on a plan this installation pays
- * nothing per token, so cost reads as included). Then the sources, with their
+ * nothing per token, so cost reads as in your plan). Then the sources, with their
  * credits.
  */
 function ModelGradesBlock({
@@ -279,7 +279,8 @@ function ModelGradesBlock({
     ? (() => {
         const cost =
           subscription === true
-            ? { value: "Included", note: "in your plan" }
+            ? // "Included" is an account kind (provided with Easy), never a cost.
+              { value: "In your plan", note: "drawn from your plan" }
             : onProvider.cost === undefined
               ? { value: "Unknown", note: "No list price" }
               : onProvider.cost === 0

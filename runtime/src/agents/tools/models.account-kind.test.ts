@@ -181,6 +181,33 @@ describe("models pick: each entry's account", () => {
   });
 });
 
+describe("models pick: an entry pinned to one account", () => {
+  it("says that account's kind: API for the API key, though a sign-in makes the provider a subscription", async () => {
+    const work = `${SIGN_IN_PLAN.provider}:work`;
+    const max = `${SIGN_IN_PLAN.provider}:max`;
+    writeStore({ [work]: API_KEY(SIGN_IN_PLAN.provider), [max]: SIGN_IN(SIGN_IN_PLAN.provider) });
+    state.route = {
+      primary: { provider: SIGN_IN_PLAN.provider, model: SIGN_IN_PLAN.id },
+      fallbacks: [
+        `${SIGN_IN_PLAN.ref}@${work}`,
+        `${SIGN_IN_PLAN.ref}@${max}`,
+        `${SIGN_IN_PLAN.ref}@${SIGN_IN_PLAN.provider}:gone`,
+      ],
+      source: "platform",
+    };
+    const result = await run({ action: "pick", need: "default" });
+    expect((result.picks as Record<string, unknown>[]).map((pick) => pick.account)).toEqual([
+      // Unpinned: the provider, which the sign-in makes a subscription.
+      "Subscription",
+      // Pinned to the API key: API.
+      "API",
+      "Subscription",
+      // A profile the store does not hold: the provider's kind.
+      "Subscription",
+    ]);
+  });
+});
+
 describe("models list kind=...: each provider's account", () => {
   it("relays the kind models.purposes gives, in the same words, the platform's own provider as Included", async () => {
     const answer: ModelPurposesPayload["purposes"]["transcription"] = {

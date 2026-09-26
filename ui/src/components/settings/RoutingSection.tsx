@@ -19,7 +19,6 @@ import {
 } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
-import { collapseProviderRows, providerRow } from "@/components/modelProviders";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
@@ -37,7 +36,7 @@ import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
 import type { AccountKind } from "@/lib/accountKind";
 import { resolveChainEntryState } from "@/lib/modelAvailability";
-import { accountKindFor, chainEntryProvider } from "@/lib/providerAccountKind";
+import { chainEntryAccountKind } from "@/lib/providerAccountKind";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   catalogueRouteLabel,
@@ -969,16 +968,14 @@ export function RoutingSection() {
   const { status } = useGatewayStatus();
   const agents = useAgentList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
-  // The kind of account behind a chain entry's provider ("API", "Subscription"
-  // or "Included"), from the same onboard.status row the pickers read; a bare
+  // The kind of account a chain entry runs on ("API", "Subscription" or
+  // "Included"): the pinned account's own for `provider/model@profile`, else
+  // the provider's, from the same onboard.status rows the pickers read; a bare
   // id finds its provider among the connected models.
-  const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
   const chainAccountKind = useCallback(
-    (raw: string): AccountKind | undefined => {
-      const provider = chainEntryProvider(raw, connectedModels);
-      return provider ? accountKindFor(providerRow(providerRows, provider)) : undefined;
-    },
-    [connectedModels, providerRows],
+    (raw: string): AccountKind | undefined =>
+      chainEntryAccountKind(raw, { models: connectedModels, rows: connectedProviders }),
+    [connectedModels, connectedProviders],
   );
 
   // URL-driven sub-tabs under /admin/models. Each is its own route, and the

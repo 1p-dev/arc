@@ -333,6 +333,26 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     expect(within(second).getByText("Off")).toBeTruthy();
   });
 
+  it("says what kind of account each agent's voice runs on, and nothing where the list gives no kind", async () => {
+    const speech = voiceProvider("speech");
+    state.agents = [
+      { id: "fixture-agent-a", name: "Fixture Agent A" },
+      { id: "fixture-agent-b", name: "Fixture Agent B" },
+    ];
+    state.voiceConfigs = {
+      "fixture-agent-a": { ttsProvider: speech.provider, ttsVoiceName: "Fixture Voice" },
+      "fixture-agent-b": { ttsProvider: "easy-fixture-voice-unlisted", ttsVoiceName: "Other Voice" },
+    };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    await waitFor(() => expect(within(table).getByText("Fixture Voice")).toBeTruthy());
+    const [, first, second] = within(table).getAllByRole("row");
+    // A live call's voice reads a key of its own, so it is that key's kind (the runtime's answer on the fixture).
+    expect(speech.accountKind).toBe("api");
+    expect(first.querySelector("[data-account-kind]")?.textContent).toBe("API");
+    expect(second.querySelector("[data-account-kind]")).toBeNull();
+  });
+
   it("shows the gender and accent the catalogue states for a fixed voice", async () => {
     const speech = voiceProvider("speech");
     const row = speech.rows.find((entry) => entry.voices?.length)!;

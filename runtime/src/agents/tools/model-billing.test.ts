@@ -7,7 +7,7 @@ import { accountField } from "../../canon/account-kind.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 import { isSubscriptionServedByStore } from "../subscription-served.js";
-import { accountKindServed, isSubscriptionServed } from "./model-billing.js";
+import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "./model-billing.js";
 
 /**
  * The auth-store PATH is stubbed so each case can point at its own fixture.
@@ -339,6 +339,20 @@ describe("accountKindServed: the provider's account kind, the same answer as isS
     expect(accountKindServed(ALWAYS())).toBe("subscription");
     expect(accountKindServed(PER_TOKEN())).toBe("api");
     expect(vi.mocked(resolveAuthStorePathForDisplay)).not.toHaveBeenCalled();
+  });
+
+  it("gives one pinned account its own kind: API for the API key beside a sign-in, nothing for an unknown profile", () => {
+    writeStore({
+      [`${OAUTH_PLAN()}:work`]: API_KEY(OAUTH_PLAN()),
+      [`${OAUTH_PLAN()}:max`]: OAUTH(OAUTH_PLAN()),
+      [`${PER_TOKEN()}:other`]: OAUTH(PER_TOKEN()),
+    });
+    expect(accountKindServed(OAUTH_PLAN())).toBe("subscription");
+    expect(accountKindOfProfile(OAUTH_PLAN(), `${OAUTH_PLAN()}:work`)).toBe("api");
+    expect(accountKindOfProfile(OAUTH_PLAN(), `${OAUTH_PLAN()}:max`)).toBe("subscription");
+    expect(accountKindOfProfile(OAUTH_PLAN(), `${OAUTH_PLAN()}:gone`)).toBeUndefined();
+    // Another provider's account is not this provider's.
+    expect(accountKindOfProfile(OAUTH_PLAN(), `${PER_TOKEN()}:other`)).toBeUndefined();
   });
 
   it("has no kind for a provider the catalogue has no file for", () => {

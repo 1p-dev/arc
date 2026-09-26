@@ -30,7 +30,7 @@
 // account still proves the instance HAS the subscription.
 
 import * as fs from "node:fs";
-import { type AccountKind, impliedBilling, providerAccountKind } from "../../canon/account-kind.js";
+import { type AccountKind, accountKindOf, impliedBilling, providerAccountKind } from "../../canon/account-kind.js";
 import { credentialPlanFacts } from "../../canon/account-plan.js";
 import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
@@ -42,15 +42,16 @@ function normalizeProviderKey(value: unknown): string {
 }
 
 /**
- * Every credential stored for this provider. The credential's own `provider`
- * field decides which provider a row belongs to; the profile-id prefix is only
- * a fallback for legacy rows that carry no provider, because ids are
- * operator-nameable and a renamed row must still resolve. Env and config
- * credentials never appear here and so can neither establish nor deny a
- * subscription: they carry no credential type. Missing or unreadable auth state
- * is no credentials, and leaves the provider unclassified.
+ * Every credential stored for this provider, with its profile id. The
+ * credential's own `provider` field decides which provider a row belongs to;
+ * the profile-id prefix is only a fallback for legacy rows that carry no
+ * provider, because ids are operator-nameable and a renamed row must still
+ * resolve. Env and config credentials never appear here and so can neither
+ * establish nor deny a subscription: they carry no credential type. Missing or
+ * unreadable auth state is no credentials, and leaves the provider
+ * unclassified.
  */
-function storedCredentialsOf(provider: string): StoredCredentialShape[] {
+function storedProfilesOf(provider: string): Array<[string, StoredCredentialShape]> {
   const target = normalizeProviderKey(provider);
   if (!target) {
     return [];
@@ -67,16 +68,22 @@ function storedCredentialsOf(provider: string): StoredCredentialShape[] {
     if (!profiles || typeof profiles !== "object") {
       return [];
     }
-    return Object.entries(profiles).flatMap(([profileId, credential]) => {
+    return Object.entries(profiles).flatMap(([profileId, credential]): Array<[string, StoredCredentialShape]> => {
       if (!credential || typeof credential !== "object") {
         return [];
       }
       const owner = normalizeProviderKey(credential.provider);
-      return (owner ? owner === target : normalizeProviderKey(profileId.split(":")[0]) === target) ? [credential] : [];
+      return (owner ? owner === target : normalizeProviderKey(profileId.split(":")[0]) === target)
+        ? [[profileId, credential]]
+        : [];
     });
   } catch {
     return [];
   }
+}
+
+function storedCredentialsOf(provider: string): StoredCredentialShape[] {
+  return storedProfilesOf(provider).map(([, credential]) => credential);
 }
 
 /**
@@ -101,6 +108,19 @@ export function accountKindServed(provider: string): AccountKind | undefined {
     facts,
     storedCredentialsOf(provider).map((credential) => credentialPlanFacts(credential)),
   );
+}
+
+/**
+ * The kind of ONE stored account of this provider, the one a chain entry pins
+ * (`provider/model@profile`, the profile id exactly as stored). An entry pinned
+ * to an API key is "api" even where a sign-in of the same provider makes the
+ * provider a subscription. Undefined when the store holds no account of the
+ * provider with that id, or the catalogue has no file for the provider.
+ */
+export function accountKindOfProfile(provider: string, profileId: string): AccountKind | undefined {
+  const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
+  const stored = facts ? storedProfilesOf(provider).find(([id]) => id === profileId.trim()) : undefined;
+  return stored ? accountKindOf(facts, credentialPlanFacts(stored[1])) : undefined;
 }
 
 /**

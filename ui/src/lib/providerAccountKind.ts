@@ -1,4 +1,9 @@
-import { SIGN_IN_CREDENTIAL_TYPES, type BillingEvidence } from "@/components/modelProviders";
+import {
+  SIGN_IN_CREDENTIAL_TYPES,
+  collapseProviderRows,
+  providerRow,
+  type BillingEvidence,
+} from "@/components/modelProviders";
 import { accountKindOf, type AccountKind, type BillingFacts, type CredentialFacts } from "@/lib/accountKind";
 import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
 
@@ -83,15 +88,62 @@ export function sharedAccountKind(kinds: readonly (AccountKind | undefined)[]): 
 }
 
 /**
+ * A chain entry's ref split from the account it pins: `provider/model@profile`
+ * is the model `provider/model` on the stored account `profile` (a full
+ * profile id, such as `<provider>:work`). A copy of the runtime's
+ * `splitTrailingAuthProfile` (agents/model-ref-profile.ts), including its one
+ * exception: an `@` followed by eight digits is a dated model id, not an
+ * account. src/test/routing-chain-account-kind.test.tsx holds it to the
+ * runtime's cases.
+ */
+export function splitEntryProfile(ref: string): { model: string; profile?: string } {
+  const trimmed = ref.trim();
+  if (!trimmed) return { model: "" };
+  const lastSlash = trimmed.lastIndexOf("/");
+  let delimiter = trimmed.indexOf("@", lastSlash + 1);
+  if (delimiter <= 0) return { model: trimmed };
+  if (/^\d{8}(?:@|$)/.test(trimmed.slice(delimiter + 1))) {
+    const next = trimmed.indexOf("@", delimiter + 9);
+    if (next < 0) return { model: trimmed };
+    delimiter = next;
+  }
+  const model = trimmed.slice(0, delimiter).trim();
+  const profile = trimmed.slice(delimiter + 1).trim();
+  return model && profile ? { model, profile } : { model: trimmed };
+}
+
+/**
  * The provider a routing chain entry names, for the label beside it:
- * `provider/model` with its level aside, or, for a bare id, the connected
- * model that carries it. Undefined when neither says.
+ * `provider/model` with its level and pinned account aside, or, for a bare
+ * id, the connected model that carries it. Undefined when neither says.
  */
 export function chainEntryProvider(
   raw: string,
   models: readonly { provider: string; id: string }[],
 ): string | undefined {
-  const ref = splitTrailingThinkingLevel(raw).ref;
+  const ref = splitEntryProfile(splitTrailingThinkingLevel(raw).ref).model;
   const slash = ref.indexOf("/");
   return slash > 0 ? ref.slice(0, slash) : models.find((model) => model.id === ref)?.provider;
+}
+
+/**
+ * The kind of the account a chain entry runs on. An entry pinned to one
+ * account (`provider/model@profile`) says THAT account's kind, from its own
+ * onboard.status row: an entry pinned to an API key reads "API" even where a
+ * sign-in of the same provider makes the provider a subscription. Otherwise,
+ * or when no connected account of the provider has that id, the provider's
+ * kind, read off its most telling row as the pickers read it.
+ */
+export function chainEntryAccountKind<T extends AccountKindEvidence & { provider: string; id?: string }>(
+  raw: string,
+  context: { models: readonly { provider: string; id: string }[]; rows: readonly T[] | null | undefined },
+): AccountKind | undefined {
+  const provider = chainEntryProvider(raw, context.models);
+  if (!provider) return undefined;
+  const { profile } = splitEntryProfile(splitTrailingThinkingLevel(raw).ref);
+  const target = provider.trim().toLowerCase();
+  const pinned = profile
+    ? (context.rows ?? []).find((row) => row.id === profile && row.provider.trim().toLowerCase() === target)
+    : undefined;
+  return accountKindFor(pinned ?? providerRow(collapseProviderRows(context.rows), provider));
 }

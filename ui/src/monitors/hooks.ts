@@ -733,6 +733,8 @@ export function useModelList(): { models: ModelChoice[]; loading: boolean; error
 // ---------------------------------------------------------------------------
 
 export interface ProviderMeta {
+  /** The account's id: the auth profile id (`<provider>:<label>`) for a stored account. */
+  id?: string;
   provider: string;
   source: "profile" | "env" | "config";
   type?: string;

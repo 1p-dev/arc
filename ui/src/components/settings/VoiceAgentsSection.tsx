@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useModelPurposes, type ModelPurposes, type PurposeVoiceDetail } from "@/gateway/modelPurposesApi";
+import type { AccountKind } from "@/lib/accountKind";
 import { listProviderVoices, listVoiceCredentials } from "@/gateway/voiceGatewayApi";
 import { voiceProviderLabel } from "@/lib/voice-providers";
 import { useAgentList } from "@/monitors/hooks";
@@ -75,6 +77,18 @@ function catalogueVoiceLabels(purposes: ModelPurposes | null, provider: string):
     .filter((entry) => entry.provider === provider)
     .flatMap((entry) => entry.rows);
   return Object.assign({}, ...rows.map((row) => row.voiceDetails ?? {}));
+}
+
+/**
+ * The kind of account an agent's voice runs on at a provider ("API",
+ * "Subscription" or "Included"), as models.purposes gives it for spoken
+ * replies: a live call's voice reads a key of its own there, so it is that
+ * key's kind, whatever the provider's chat accounts are.
+ */
+function voiceAccountKind(purposes: ModelPurposes | null, provider: string): AccountKind | undefined {
+  return [...(purposes?.purposes.speech.providers ?? []), ...(purposes?.purposes["realtime-voice"].providers ?? [])].find(
+    (entry) => (entry.settingId ?? entry.provider) === provider || entry.provider === provider,
+  )?.accountKind;
 }
 
 function PinnedModel({ id }: { id?: string }) {
@@ -192,8 +206,9 @@ export function VoiceAgentsSection() {
                         <span>
                           {voice.ttsVoiceName ?? voiceId ?? "Default voice"}
                           {label ? <span className="text-muted-foreground"> · {label}</span> : null}
-                          <span className="block text-xs text-muted-foreground">
+                          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                             {voiceProviderLabel(provider)}
+                            <AccountKindLabel kind={voiceAccountKind(purposes, provider)} />
                           </span>
                         </span>
                       ) : (

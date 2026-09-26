@@ -68,9 +68,10 @@ import { getSessionContextUsage } from "../../sessions/context-usage.js";
 import { resolveSessionAgentIds } from "../agent-scope.js";
 import { checkOnboardStatus } from "../auth-profiles/onboard-status.js";
 import { configuredModelPick } from "../model-picks.js";
+import { splitTrailingAuthProfile } from "../model-ref-profile.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
 import { modelRefusalFromResolverError, resolveNamedEffortChoice } from "../session-model-authority.js";
-import { accountKindServed, isSubscriptionServed } from "./model-billing.js";
+import { accountKindOfProfile, accountKindServed, isSubscriptionServed } from "./model-billing.js";
 import { applyResolvedModelDefault, resolveModelDefault } from "./model-defaults.js";
 import {
   compactGradeTokens,
@@ -1142,6 +1143,16 @@ interface RouteSimulation {
   effort?: { model: string; level?: string; source?: string }[];
 }
 
+/**
+ * The kind of the account a chain entry runs on: the pinned account's own for
+ * `provider/model@profile` (an API key reads "API" even beside a sign-in of the
+ * same provider), else, or when no such account is stored, the provider's.
+ */
+function entryAccountKind(provider: string, ref: string) {
+  const { profile } = splitTrailingAuthProfile(ref);
+  return (profile ? accountKindOfProfile(provider, profile) : undefined) ?? accountKindServed(provider);
+}
+
 /** Why one model is in a need's chain, in a line. */
 function pickReason(params: {
   need: RankedModelNeed;
@@ -1207,7 +1218,7 @@ async function executePick(params: Record<string, unknown>) {
       effort: effort?.level ?? null,
       ...(shown ? { grades: shown } : {}),
       subscription: isSubscriptionServed(provider),
-      ...accountField(accountKindServed(provider)),
+      ...accountField(entryAccountKind(provider, ref)),
       ...(need === "default" || route?.source !== "need"
         ? {}
         : { why: pickReason({ need, ref, provider, grades, operatorPick: operatorRef }) }),

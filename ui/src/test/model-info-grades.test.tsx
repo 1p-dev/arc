@@ -89,10 +89,12 @@ describe("the model card's grades on this provider", () => {
     expect(screen.getByText(/one scale across every provider/)).toBeTruthy();
   });
 
-  it("reads the cost as included when this installation's plan pays for the model", () => {
+  it("reads the cost as in your plan when this installation's plan pays for the model, never as included", () => {
     render(<ModelInfoModal model={MODEL} subscription onClose={vi.fn()} />);
-    expect(tile("cost")).toContain("Included");
-    expect(tile("cost")).toContain("in your plan");
+    expect(tile("cost")).toContain("In your plan");
+    expect(tile("cost")).toContain("drawn from your plan");
+    // "Included" means only "provided with Easy", the account kind (ruling of 2026-09-26).
+    expect(tile("cost")).not.toContain("Included");
     expect(tile("cost")).not.toContain("/ 10");
   });
 
