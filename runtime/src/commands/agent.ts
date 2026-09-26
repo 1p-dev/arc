@@ -174,9 +174,8 @@ import { isToolsLoadContinuationInputProvenance } from "../sessions/input-proven
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
+import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
-import { preferSubscriptionForSessionModelPin } from "../sessions/subscription-preferred-pin.js";
-import { supersedeSessionModelPin } from "../sessions/superseded-model-pin.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -1590,10 +1589,9 @@ async function agentCommandInternalAdmitted(
     const hasAllowlist = agentCfg?.models && Object.keys(agentCfg.models).length > 0;
     // A chat pinned to a superseded model moves to its successor before the pin
     // is read (this entry in memory now, the stored entry off the turn's path).
-    supersedeSessionModelPin({ entry: sessionEntry, storePath, sessionKey });
-    // A pin on a per-token key moves to a subscription serving the same model
-    // when the operator's provider order puts that subscription first.
-    preferSubscriptionForSessionModelPin({ entry: sessionEntry, cfg, storePath, sessionKey });
+    // A pin on a per-token key then moves to a subscription serving the same
+    // model when the operator's provider order puts that subscription first.
+    reconcileSessionModelPin({ entry: sessionEntry, cfg, storePath, sessionKey });
     const hasStoredOverride = Boolean(sessionEntry?.modelOverride || sessionEntry?.providerOverride);
     const shouldApplyStoredOverride = hasStoredOverride && !voiceRouteOverridesSessionModel;
     const explicitProviderOverride =

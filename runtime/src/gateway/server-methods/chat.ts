@@ -50,6 +50,7 @@ import {
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { stripInlineDirectiveTagsFromMessageForDisplay } from "../../utils/directive-tags.js";
@@ -765,6 +766,12 @@ export async function isSessionWorkInFlight(sessionKey: string, context: Gateway
 
 export async function resolveChatActivitySnapshot(sessionKey: string, context: GatewayRequestContext) {
   const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  // The page opening a chat reads its pin here (chat.activity, and the atomic
+  // sessions.messages.open), so the pin is brought up to date on the row in
+  // hand before it is reported: a superseded model shows as its successor and
+  // an API-key pin as the subscription the next turn will run on. Persisted
+  // once, off this response, while the stored entry still names the old pin.
+  reconcileSessionModelPin({ entry, cfg, storePath, sessionKey: canonicalKey ?? sessionKey });
   const sessionId = entry?.sessionId;
   const rawMessages = readSessionActivityTailMessages(sessionId, storePath, entry?.sessionFile);
   const activeRunId = findActiveChatRunId(context, sessionKey);
@@ -889,6 +896,9 @@ export const chatHandlers: GatewayRequestHandlers = {
     const perfLog = process.env.EASY_CHAT_HISTORY_PERF === "1";
     const perfStart = perfLog ? Date.now() : 0;
     const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+    // The same pin reconciliation as the activity read, for the clients that
+    // still open a chat through chat.history.
+    reconcileSessionModelPin({ entry, cfg, storePath, sessionKey: canonicalKey ?? sessionKey });
     const sessionId = entry?.sessionId;
     const hardMax = 1000;
     const defaultLimit = 200;
