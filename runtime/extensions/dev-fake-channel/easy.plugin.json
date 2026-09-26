@@ -1,0 +1,9 @@
+{
+  "id": "dev-fake-channel",
+  "channels": ["dev-fake-channel"],
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
