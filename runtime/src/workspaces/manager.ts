@@ -314,9 +314,10 @@ export async function ensureAgentWorkspaces(
  *
  * Each row goes the way `workspaceDelete` takes one: Fold detached (best
  * effort), its mount points, sync state and project links with it, and the
- * deletion published. A project's default workspace is not protected here, as
- * it is not in the forge's teardown (`agents/registry/delete.ts`), whose step
- * 6 removes the same rows. Answers the ids removed.
+ * deletion published. A project's default workspace is not protected here: the
+ * agent is gone either way. The one removal for both deletes, `agents.delete`
+ * and the forge's teardown (`agents/registry/delete.ts`, step 6). Answers the
+ * ids removed.
  */
 export function forgetAgentWorkspaces(agentId: string): string[] {
   if (agentId === ENGRAM_AGENT_ID) {

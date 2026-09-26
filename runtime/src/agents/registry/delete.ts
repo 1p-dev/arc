@@ -352,18 +352,15 @@ export async function teardownAgentRegistration(params: {
     record("plugin_db_rows", false, "plugin database unavailable after commit");
   } else {
     try {
-      const wsRows = db.prepare("SELECT id FROM workspaces WHERE agentId = ?").all(agentId) as Array<{ id: string }>;
-      // Imported dynamically to match this file's deferred-db idiom: agent teardown
-      // must not drag the plugin DB module in when the registration prune is all
-      // that runs.
-      const { forgetSyncStateForWorkspace } = await import("../../workspaces/sync-baselines.js");
-      for (const ws of wsRows) {
-        db.prepare("DELETE FROM workspace_mount_points WHERE workspaceId = ?").run(ws.id);
-        // #467: the baseline and the sync log for this workspace go together.
-        forgetSyncStateForWorkspace(ws.id);
-        deleteLinksForEntity("workspace", ws.id);
-      }
-      db.prepare("DELETE FROM workspaces WHERE agentId = ?").run(agentId);
+      // The agent's workspace rows go through their owner, the one removal
+      // `agents.delete` uses too (`forgetAgentWorkspaces`): each row with its
+      // mount points, its sync baseline and log (#467), its project links, a
+      // Fold detach (a no-op here, step 2 has detached) and the published
+      // deletion. Imported dynamically to match this file's deferred-db idiom:
+      // agent teardown must not drag the workspace module in when the
+      // registration prune is all that runs.
+      const { forgetAgentWorkspaces } = await import("../../workspaces/manager.js");
+      forgetAgentWorkspaces(agentId);
       db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
       db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
       deleteLinksForEntity("agent", agentId);

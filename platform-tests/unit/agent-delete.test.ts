@@ -485,6 +485,57 @@ describe("agent_delete confirm lock", () => {
     expect(fs.existsSync(path.join(stateDir, ".trash", stateTrash!, ".deleted"))).toBe(false);
   });
 
+  it("takes the agent's workspace rows through their one owner, mount points included, and no other agent's", async () => {
+    // The same removal `agents.delete` uses (`forgetAgentWorkspaces`), so the
+    // two deletes cannot drift: each row goes with its mount points and its
+    // links, and the deletion is published, which the inline copy never did.
+    const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
+    const { subscribeDomainEvents } = await import("../../runtime/src/infra/domain-events/bus.js");
+    const id = "scratch-ws-rows";
+    const sibling = "scratch-ws-sibling";
+    const fixture = await seedFailedDeleteFixture(id);
+    const now = new Date().toISOString();
+    getDb()
+      .prepare(
+        `INSERT OR REPLACE INTO workspaces
+           (id, slug, name, localPath, isDefault, createdAt, updatedAt, agentId, kind)
+         VALUES (?, ?, ?, ?, 0, ?, ?, ?, 'agent')`,
+      )
+      .run(`ws-${sibling}`, `ws-${sibling}`, sibling, path.join(stateDir, "ws", sibling), now, now, sibling);
+    getDb()
+      .prepare(
+        "INSERT INTO workspace_mount_points (id, workspaceId, remoteId, remotePath, createdAt) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run(`mount-${id}`, `ws-${id}`, "remote-1", "/drive", now);
+    const deleted: string[] = [];
+    const unsubscribe = subscribeDomainEvents((event) => {
+      if (event.type === "workspace.deleted") {
+        deleted.push(String(event.entityId));
+      }
+    });
+
+    try {
+      const report = await teardownAgentRegistration({
+        agentId: id,
+        agentEntry: { id, workspace: fixture.workspace },
+        trashData: false,
+      });
+
+      expect(report.steps.find((step) => step.step === "plugin_db_rows")).toMatchObject({ ok: true });
+      expect(getDb().prepare("SELECT id FROM workspaces WHERE agentId = ?").all(id)).toEqual([]);
+      expect(getDb().prepare("SELECT id FROM workspace_mount_points WHERE workspaceId = ?").all(`ws-${id}`)).toEqual(
+        [],
+      );
+      expect(deleted).toContain(`ws-${id}`);
+      // THE CONTROL: another agent's row is untouched.
+      expect(getDb().prepare("SELECT id FROM workspaces WHERE agentId = ?").all(sibling)).toEqual([
+        { id: `ws-${sibling}` },
+      ]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
   it("continues independent post-commit cleanup when the plugin database cannot open", async () => {
     const { teardownAgentRegistration } = await import("../../runtime/src/agents/registry/delete.js");
     const { getMemorySystem } = await import("../../runtime/src/knowledge/memory-systems.js");
