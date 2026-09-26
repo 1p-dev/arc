@@ -13,10 +13,13 @@
 //   - `accountPlan: true`: an account the operator marked on a plan when
 //     connecting it is one;
 //   - otherwise (openai, google, openrouter, moonshot, ...) per token.
-// The same answer prices a turn at $0 (agents/account-plan-cost.ts), and the
-// UI reads the same catalogue fields off each onboard.status row
-// (ui/src/components/modelProviders.ts isSubscriptionServed). No list of
-// provider ids lives here.
+// The rule itself is the account-kind canon (canon/account-kind.ts): a provider
+// is plan-billed here exactly when its account kind is "subscription". This
+// module gathers the facts that rule reads (the provider's catalogue file and
+// every credential stored for it) and asks it. The same rule prices a turn at
+// $0 (agents/account-plan-predicate.ts), answers from a store already in hand
+// (agents/subscription-served.ts), and labels every model and account choice
+// in the UI (ui/src/lib/accountKind.ts). No list of provider ids lives here.
 //
 // The question is asked of the PROVIDER, so it must be answered from every
 // credential the provider has, not from a representative one (#524, Zendesk
@@ -28,13 +31,8 @@
 
 import * as fs from "node:fs";
 import { type AccountKind, impliedBilling, providerAccountKind } from "../../canon/account-kind.js";
-import {
-  authProfileDeclinedPlan,
-  authProfileOnPlan,
-  credentialPlanFacts,
-  isSignInCredentialType,
-} from "../../canon/account-plan.js";
-import { curatedProviderAccount, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
+import { credentialPlanFacts } from "../../canon/account-plan.js";
+import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
@@ -81,41 +79,12 @@ function storedCredentialsOf(provider: string): StoredCredentialShape[] {
   }
 }
 
-/** True when ANY credential stored for this provider answers `proves`. */
-function hasStoredCredential(provider: string, proves: (stored: StoredCredentialShape) => boolean): boolean {
-  return storedCredentialsOf(provider).some(proves);
-}
-
-const isStoredSignIn = (credential: StoredCredentialShape) =>
-  isSignInCredentialType(normalizeProviderKey(credential.type));
-const isMarkedOnPlan = (credential: StoredCredentialShape) => authProfileOnPlan(credential);
-const isNotDeclined = (credential: StoredCredentialShape) => !authProfileDeclinedPlan(credential);
-
-/** True when models of this provider are plan-billed on this instance. */
-export function isSubscriptionServed(provider: string): boolean {
-  const normalized = normalizeProviderKey(provider);
-  const account = curatedProviderAccount(normalized);
-  if (account?.plan === "always") {
-    // On a plan unless declined: until every stored account of the provider
-    // has declined it (an env key cannot decline).
-    return (
-      account.planUnlessDeclined !== true ||
-      !hasStoredCredential(normalized, () => true) ||
-      hasStoredCredential(normalized, isNotDeclined)
-    );
-  }
-  if (account?.plan === "oauth" && hasStoredCredential(normalized, isStoredSignIn)) {
-    return true;
-  }
-  return account?.accountPlan === true && hasStoredCredential(normalized, isMarkedOnPlan);
-}
-
 /**
  * The provider's account kind on this instance ("api", "subscription" or
  * "included", canon/account-kind.ts), from its catalogue file and every
  * credential stored for it: the word the models tool and the admin model lists
- * show beside the provider. "subscription" exactly when `isSubscriptionServed`
- * is true. Undefined when the catalogue has no file for the provider.
+ * show beside the provider. Undefined when the catalogue has no file for the
+ * provider.
  */
 export function accountKindServed(provider: string): AccountKind | undefined {
   const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
@@ -132,4 +101,15 @@ export function accountKindServed(provider: string): AccountKind | undefined {
     facts,
     storedCredentialsOf(provider).map((credential) => credentialPlanFacts(credential)),
   );
+}
+
+/**
+ * True when models of this provider are plan-billed on this instance: its
+ * account kind is "subscription". Every account is on the plan (`plan:
+ * "always"`, with `planUnlessDeclined` until every stored account declined
+ * it); or any stored sign-in, where a sign-in is the plan (`plan: "oauth"`); or
+ * any stored account the operator marked on (`accountPlan`).
+ */
+export function isSubscriptionServed(provider: string): boolean {
+  return accountKindServed(provider) === "subscription";
 }

@@ -10,33 +10,24 @@
  */
 
 import { type AccountKind, accountKindOf } from "../canon/account-kind.js";
-import {
-  authProfileDeclinedPlan,
-  authProfileOnPlan,
-  credentialPlanFacts,
-  isSignInCredentialType,
-} from "../canon/account-plan.js";
-import { curatedProviderAccount, curatedProviderBillingFacts } from "../catalog/curated-models.js";
+import { credentialPlanFacts } from "../canon/account-plan.js";
+import { curatedProviderBillingFacts } from "../catalog/curated-models.js";
 
 /**
  * True when turns this credential serves on this provider cost nothing per
- * token: the provider's catalogue says every account is on a plan; or that a
- * sign-in is one, and this credential is a sign-in (OAuth, or a static sign-in
- * token such as a Claude setup token); or it declares the per-account switch,
- * and the operator marked this account on.
+ * token: the account's kind (canon/account-kind.ts) is "subscription". The
+ * provider's catalogue says every account is on a plan (unless this one
+ * declined it, where accounts may); or that a sign-in is one, and this
+ * credential is a sign-in (OAuth, or a static sign-in token such as a Claude
+ * setup token); or it declares the per-account switch, and the operator marked
+ * this account on. The credential's type is read trimmed and lower-cased, as
+ * the subscription lookups read it.
  */
 export function accountPlanZeroesCost(
   provider: string,
   credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
 ): boolean {
-  const account = curatedProviderAccount(provider);
-  if (account?.plan === "always") {
-    return !(account.planUnlessDeclined === true && authProfileDeclinedPlan(credential));
-  }
-  if (account?.plan === "oauth" && isSignInCredentialType(credential?.type)) {
-    return true;
-  }
-  return account?.accountPlan === true && authProfileOnPlan(credential);
+  return accountKindForCredential(provider, credential) === "subscription";
 }
 
 /**
