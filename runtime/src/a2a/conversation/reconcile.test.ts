@@ -40,6 +40,7 @@ import type { A2aContext } from "../store/types.js";
 import type { A2aInboundEvent, A2aTransport } from "../transport/types.js";
 import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
 import { a2aTaskKey } from "./correlation.js";
+import { receiveA2aPeerMessage } from "./ingress.js";
 import { sendA2aConversationMessage } from "./outbound.js";
 import { reconcileA2aExchange } from "./reconcile.js";
 import type { A2aPublicTaskState } from "./task-state.js";
@@ -188,14 +189,26 @@ async function finishedExchange(transport: A2aTransport): Promise<A2aContext> {
   return context;
 }
 
-const pull = (context: A2aContext, transport: A2aTransport) =>
+const pull = (context: A2aContext, transport: A2aTransport, receive?: typeof receiveA2aPeerMessage) =>
   reconcileA2aExchange({
     context,
     peerTaskId: PEER_TASK,
     messageId: `pull:${PEER_TASK}`,
     transport,
     publishedAgentName: AGENT_NAME,
+    ...(receive ? { receive } : {}),
   });
+
+/** The real ingress, with a note of every message id it was handed. */
+function countingIngress(handed: string[], refuse?: string): typeof receiveA2aPeerMessage {
+  return async (message, deps) => {
+    handed.push(message.event.peerMessageId);
+    if (message.event.peerMessageId === refuse) {
+      throw new Error("the chat could not be written just now");
+    }
+    return await receiveA2aPeerMessage(message, deps);
+  };
+}
 
 beforeEach(() => {
   peerContextId = "";
@@ -256,6 +269,54 @@ describe("asking again after an exchange that has already finished", () => {
 
     expect(resubscribed).toBe(2);
     expect(agentRows(), "a replayed send was appended twice").toEqual(["all done", "the figures moved"]);
+  });
+
+  /**
+   * THE REPLAY NO LONGER LEANS ON THE SCAN. A pull of a finished task is
+   * answered with that task's own sends beside anything new, and until now
+   * every one of them went back through the ingress, whose "already here" is a
+   * scan of the chat's last megabyte: a chat that had grown past it took the
+   * answer twice. This instance remembers what it took, exactly, and hands
+   * the ingress only what it has not. `{tclate}` named it.
+   */
+  it("hands the ingress none of the replies it has already taken when a pull replays them", async () => {
+    const context = await finishedExchange(hostThatFinished("completed", []));
+    const handed: string[] = [];
+
+    await pull(
+      context,
+      hostThatFinished("completed", [
+        status("completed"),
+        message("entry-done", "all done"),
+        status("completed"),
+        message("entry-late-1", "the figures moved"),
+      ]),
+      countingIngress(handed),
+    );
+
+    expect(handed, "a reply this instance already had went to the ingress again").toEqual(["entry-late-1"]);
+    expect(agentRows()).toEqual(["all done", "the figures moved"]);
+  });
+
+  it("still hands over a reply that never made it into the chat, on the pull after", async () => {
+    const context = await finishedExchange(hostThatFinished("completed", []));
+    const replay = hostThatFinished("completed", [
+      status("completed"),
+      message("entry-done", "all done"),
+      status("completed"),
+      message("entry-late-1", "the figures moved"),
+    ]);
+    const first: string[] = [];
+    const answer = await pull(context, replay, countingIngress(first, "entry-late-1"));
+    expect(answer.state).toBe("unknown");
+    expect(agentRows()).toEqual(["all done"]);
+
+    // Only what was recorded as taken is skipped, so the one that failed is
+    // asked for again and arrives.
+    const second: string[] = [];
+    await pull(context, replay, countingIngress(second));
+    expect(second).toEqual(["entry-late-1"]);
+    expect(agentRows()).toEqual(["all done", "the figures moved"]);
   });
 
   it("leaves a `canceled` exchange canceled, and still takes what was sent after it", async () => {

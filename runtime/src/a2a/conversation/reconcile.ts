@@ -33,12 +33,22 @@
  * exchange in the conversation. That holds for a FINISHED task too, which is
  * read once from its mark and never watched: it is how a message the other
  * side's agent sends after our request has ended is collected, so a pull of a
- * finished task replays that task's own sends beside anything new and leans on
- * this rule each time. (A finished task used to be answered with its state
- * alone; a durable "carried up to" mark on the conversation is what would end
- * the replay, and it is not built.) Raised by the independent review of chunk C
- * part 1 (K5 and K7); the mark is the durable half of K5 and it landed in
- * part 2.
+ * finished task replays that task's own sends beside anything new. Raised by
+ * the independent review of chunk C part 1 (K5 and K7); the mark is the durable
+ * half of K5 and it landed in part 2.
+ *
+ * THE REPLAY NO LONGER LEANS ON THE SCAN. This instance remembers, on the
+ * conversation's row, the host entry ids it has already taken into the chat
+ * (the newest `A2A_RECEIVED_REPLY_IDS_KEPT`), and a frame carrying one of them
+ * is not handed to the ingress again (`absorbA2aInboundEvent`). The HOST cannot
+ * be the one to skip, though it keeps a "carried up to" mark: carried there
+ * means handed to a stream, and no frame on this wire says it arrived. The
+ * question a finished task is asked after a lost stream and the question a
+ * late pull asks are the same request, so a host that skipped what it had
+ * carried would answer the first with nothing, and the answer the lost stream
+ * held would be gone. Only this side knows what it holds, so this side
+ * decides, and it skips only what it recorded taking. The ingress's own lookup
+ * stays behind it for anything older than the list.
  *
  * THE RESUBSCRIBE IS ASKED WHATEVER `tasks/get` SAID, a terminal state
  * included, and that is load-bearing for the same reason: a finished task is
@@ -54,6 +64,7 @@
  */
 
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { hasA2aContextReceivedReply, recordA2aContextReceivedReply } from "../store/contexts.js";
 import { recordA2aTaskState } from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import type { A2aInboundEvent, A2aTransport } from "../transport/types.js";
@@ -77,6 +88,13 @@ const log = createSubsystemLogger("a2a-conversation");
  * and nothing else a peer's artifact says is of use to anybody. Because both the
  * live stream and the reconnect come through here, a reply that arrives late by
  * the pull carries its files the same way the stream would have.
+ *
+ * A MESSAGE THIS INSTANCE HAS ALREADY TAKEN IS NOT TAKEN AGAIN. Its id is the
+ * host's transcript entry id, remembered on the conversation's row once the
+ * ingress has it in the chat (appended, queued, or already there). A replay --
+ * a late pull answered with the task's own sends, a reconnect -- hands those
+ * to nobody. Only what was recorded is skipped, so a frame that never made it
+ * in is still handed over however old it is.
  */
 export async function absorbA2aInboundEvent(params: {
   event: A2aInboundEvent;
@@ -88,10 +106,20 @@ export async function absorbA2aInboundEvent(params: {
 }): Promise<void> {
   const { event } = params;
   if (event.kind === "message") {
-    await params.receive(
+    const contextKey = params.context.contextKey;
+    if (hasA2aContextReceivedReply(contextKey, event.peerMessageId)) {
+      return;
+    }
+    const outcome = await params.receive(
       { grantId: params.grantId, event, publishedAgentName: params.publishedAgentName },
       { now: params.now },
     );
+    // In the chat: appended as the remote agent's row (`accepted`), handed to a
+    // local agent's queue (`delivered`), or found already there (`duplicate`).
+    const status = outcome.state.status;
+    if (status === "accepted" || status === "delivered" || status === "duplicate") {
+      await recordA2aContextReceivedReply({ contextKey, entryId: event.peerMessageId, now: params.now });
+    }
     return;
   }
   if (event.kind === "task_status") {
