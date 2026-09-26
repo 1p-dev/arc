@@ -31,6 +31,14 @@ describe("core boot marks", () => {
     expect(log).not.toHaveBeenCalled();
   });
 
+  it("records the mark on every boot, switch or no switch, for the boot timing summary", async () => {
+    const { coreBootMark } = await loadTracer(undefined);
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const { coreBootMarks } = await import("../infra/core-boot-marks.js");
+    coreBootMark("recorded-without-the-switch");
+    expect(coreBootMarks().map((mark) => mark.phase)).toContain("recorded-without-the-switch");
+  });
+
   it("prints the mark with its delta when EASY_BOOT_MARKS is on", async () => {
     const { coreBootMark, isCoreBootTraceEnabled } = await loadTracer("1");
     const log = vi.spyOn(console, "log").mockImplementation(() => {});

@@ -30,6 +30,7 @@ import {
   setBootTimingReportPathForTests,
   type BootSpan,
 } from "./boot-profiler.js";
+import { recordCoreBootMark } from "./core-boot-marks.js";
 
 const lines: string[] = [];
 /** Every call the profiler made, before a multi-line record is split into `lines`. */
@@ -330,6 +331,38 @@ describe("the summary tells overlapping spans from sequential ones", () => {
     expect(rowFor(one).length).toBeGreaterThan(0);
     expect(rowFor(one).some((l) => l.endsWith(" ~"))).toBe(false);
     expect(rowFor(two).some((l) => l.endsWith(" ~"))).toBe(false);
+  });
+});
+
+/**
+ * The `[core-boot]` marks ride in the summary (restoring them after they went
+ * silent in 0.3.253). They print as lines only with EASY_BOOT_MARKS=1, and
+ * nothing else carried them, so no boot said where the window between process
+ * start and the first plugin went: ~11 s unattributed on ai.host.example.com at
+ * 0.3.258. They are recorded on every boot and the summary prints them as ONE
+ * line, which keeps the one-record summary of #824.
+ */
+describe("the summary carries the core boot marks", () => {
+  it("prints every mark with its time and delta in the summary record, and writes them to the JSON", () => {
+    recordCoreBootMark("marks-test-entry");
+    recordCoreBootMark("marks-test-cli-entry");
+    bootRecord({ name: spanName("with-marks"), startOffsetMs: 12_000_000, wallMs: 10 });
+
+    records.length = 0;
+    bootEmitNow("marks-test");
+
+    const summary = records.find((r) => r.startsWith("[boot] ===== boot timing summary (reason=marks-test)")) ?? "";
+    const markLines = summary
+      .split("\n")
+      .filter((line) => line.startsWith("[boot] core marks (ms since process start): "));
+    expect(markLines).toHaveLength(1);
+    expect(markLines[0]).toMatch(/marks-test-entry \+\d+/);
+    expect(markLines[0]).toMatch(/marks-test-cli-entry \+\d+ \(\+\d+\)/);
+
+    const report = JSON.parse(readFileSync(bootTimingReportPath(), "utf-8")) as { coreMarks?: { phase: string }[] };
+    expect(report.coreMarks?.map((mark) => mark.phase)).toEqual(
+      expect.arrayContaining(["marks-test-entry", "marks-test-cli-entry"]),
+    );
   });
 });
 

@@ -44,6 +44,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { coreBootMarks, formatCoreBootMarks } from "./core-boot-marks.js";
 import { getGate, gateWidthFromEnv } from "./request-gate.js";
 
 const MB = 1024 * 1024;
@@ -702,6 +703,13 @@ function logSummary(st: ProfilerState, reason: string): void {
       `cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
   );
 
+  // The pre-plugin window, which no span covers: the `[core-boot]` marks,
+  // recorded on every boot and printed here as one line (infra/core-boot-marks.ts).
+  const marks = coreBootMarks();
+  if (marks.length > 0) {
+    lines.push(formatCoreBootMarks(marks));
+  }
+
   const overlapping = overlappingSpanNames(st.spans);
   if (overlapping.size > 0) {
     lines.push(
@@ -762,6 +770,7 @@ function writeJsonReport(st: ProfilerState, reason: string): void {
     nowRssMb: rssMb(),
     cpuTotalMs: st.spans.reduce((a, s) => a + s.cpuMs, 0),
     spanCount: st.spans.length,
+    coreMarks: coreBootMarks(),
     spans: st.spans,
     rssTimeline: st.samples,
   };

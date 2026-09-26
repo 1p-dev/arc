@@ -16,6 +16,7 @@ import { applyCliProfileEnv, parseCliProfileArgs } from "./cli/profile.js";
 import { normalizeWindowsArgv } from "./cli/windows-argv.js";
 import { buildCliRespawnPlan } from "./entry.respawn.js";
 import { installBootModuleTrace } from "./infra/boot-module-trace.js";
+import { recordCoreBootMark } from "./infra/core-boot-marks.js";
 import { ensureEasyExecMarkerOnProcess } from "./infra/easy-exec-env.js";
 import { isTruthyEnvValue, normalizeEnv } from "./infra/env.js";
 import { isMainModule } from "./infra/is-main.js";
@@ -68,6 +69,8 @@ if (
   // rest, in the same `[core-boot]` shape. Inline on purpose: importing the
   // tracer here would pull its chunk into the entry. Behind the same switch as
   // the tracer (`EASY_BOOT_MARKS=1`, read once at the top): off, none print.
+  // Recorded on every boot for the boot timing summary; printed only with the switch.
+  recordCoreBootMark("entry");
   if (BOOT_MARKS) {
     console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms entry`);
   }
@@ -202,11 +205,13 @@ function runMainOrRootHelp(argv: string[]): void {
   if (tryHandleRootHelpFastPath(argv)) {
     return;
   }
+  recordCoreBootMark("cli-import");
   if (BOOT_MARKS) {
     console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-import`);
   }
   import("./cli/run-main.js")
     .then(({ runCli }) => {
+      recordCoreBootMark("cli-loaded");
       if (BOOT_MARKS) {
         console.log(`[core-boot] +${Math.round(process.uptime() * 1000)}ms cli-loaded`);
       }
