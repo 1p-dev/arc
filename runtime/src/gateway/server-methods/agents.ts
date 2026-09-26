@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { listAgentIds, resolveAgentDir, resolveAgentWorkspaceDir } from "../../agents/agent-scope.js";
 import { workspaceFileSaveRefusal } from "../../agents/always-on-workspace-files.js";
+import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
 import { trashAgentData } from "../../agents/registry/trash-agent-data.js";
 import {
   DEFAULT_AGENTS_FILENAME,
@@ -26,6 +27,7 @@ import {
 } from "../../config/config.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
 import { DEFAULT_LOCK_TIMEOUT_MS } from "../../config/write-transaction.js";
+import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
 import { assertNoPathAliasEscape } from "../../infra/path-alias-guards.js";
@@ -36,7 +38,7 @@ import { ENGRAM_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { resolveUserPath } from "../../utils.js";
-import { ensureAgentWorkspaces, forgetAgentWorkspaces } from "../../workspaces/manager.js";
+import { ensureAgentWorkspaces } from "../../workspaces/manager.js";
 import {
   ErrorCodes,
   errorShape,
@@ -883,15 +885,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    // The agent's `workspaces` row goes with it, files kept or not: a row left
-    // behind is what a re-created agent of the same id found and kept, answering
-    // the old directory (`forgetAgentWorkspaces`). After the prune, which is
-    // what defines the delete; a failure is said and not thrown, because the
-    // agent is already gone and a retry could only answer "not found".
+    // The rows the agent leaves in the catalogues go with it, files kept or
+    // not, through the forge teardown's own removal (`forgetDeletedAgentRows`):
+    // its workspace row, which a re-created agent of the same id found and kept
+    // (D10), and its project memberships, which kept a project listing and
+    // counting it (#875), with its tags and applied updates. After the prune,
+    // which is what defines the delete; a failure is said and not thrown,
+    // because the agent is already gone and a retry could only answer
+    // "not found".
     try {
-      forgetAgentWorkspaces(agentId);
+      await forgetDeletedAgentRows(getOrchestrationDb(), agentId);
     } catch (error) {
-      log.warn(`agents.delete: workspace row removal failed for ${agentId}: ${textFromUnknown(error)}`);
+      log.warn(`agents.delete: catalogue row removal failed for ${agentId}: ${textFromUnknown(error)}`);
     }
 
     let trashed: Awaited<ReturnType<typeof trashAgentData>> | undefined;

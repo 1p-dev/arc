@@ -43,6 +43,36 @@ export interface TeardownReport {
   softConfigWarning?: string;
 }
 
+/**
+ * The rows a deleted agent leaves in the catalogues, removed: its workspace
+ * rows (through their owner, `forgetAgentWorkspaces`: mount points, sync
+ * baseline and log (#467), project links, a Fold detach, the published
+ * deletion), its applied updates, its tags, its PROJECT MEMBERSHIPS and global
+ * links, and its legacy context defaults.
+ *
+ * THE ONE REMOVAL FOR BOTH DELETES: this teardown's step 6 and the
+ * `agents.delete` RPC. The RPC removed only the workspace row (D10), so a
+ * project still listed and counted the deleted agent (#875), and a re-created
+ * agent of the same id inherited its memberships and tags.
+ *
+ * `db` is the orchestration store the caller opened. The modules are imported
+ * dynamically to match this file's deferred-db idiom: agent teardown must not
+ * drag them in when the registration prune is all that runs. A throw is the
+ * caller's to report.
+ */
+export async function forgetDeletedAgentRows(
+  db: DatabaseSync,
+  agentId: string,
+): Promise<{ legacyDefaultCount: number }> {
+  const { forgetAgentWorkspaces } = await import("../../workspaces/manager.js");
+  forgetAgentWorkspaces(agentId);
+  db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
+  db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
+  deleteLinksForEntity("agent", agentId);
+  const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
+  return { legacyDefaultCount: cleanupDeletedAgentLegacyContextDefaults(agentId).legacyDefaultCount };
+}
+
 export async function teardownAgentRegistration(params: {
   agentId: string;
   /** Preflight/provisional entry. Real deletes replace this with the exact
@@ -352,20 +382,7 @@ export async function teardownAgentRegistration(params: {
     record("plugin_db_rows", false, "plugin database unavailable after commit");
   } else {
     try {
-      // The agent's workspace rows go through their owner, the one removal
-      // `agents.delete` uses too (`forgetAgentWorkspaces`): each row with its
-      // mount points, its sync baseline and log (#467), its project links, a
-      // Fold detach (a no-op here, step 2 has detached) and the published
-      // deletion. Imported dynamically to match this file's deferred-db idiom:
-      // agent teardown must not drag the workspace module in when the
-      // registration prune is all that runs.
-      const { forgetAgentWorkspaces } = await import("../../workspaces/manager.js");
-      forgetAgentWorkspaces(agentId);
-      db.prepare("DELETE FROM applied_updates WHERE agentId = ?").run(agentId);
-      db.prepare("DELETE FROM agent_tags WHERE agentId = ?").run(agentId);
-      deleteLinksForEntity("agent", agentId);
-      const { cleanupDeletedAgentLegacyContextDefaults } = await import("../../context-sources/service.js");
-      const legacyCleanup = cleanupDeletedAgentLegacyContextDefaults(agentId);
+      const legacyCleanup = await forgetDeletedAgentRows(db, agentId);
       record("plugin_db_rows", true, `${legacyCleanup.legacyDefaultCount} legacy context default(s) removed`);
     } catch (err) {
       record("plugin_db_rows", false, String(err));
