@@ -38,8 +38,13 @@
  * send. So the brake's own entry remembers that it turned a poke away, and ONE
  * pull runs when the interval has passed, however many pokes were turned away.
  * It meets every brake again, so it buys nobody a pull the brakes would refuse,
- * and a forged poke still costs at most one pull per interval. In memory: a
- * restart forgets it, as the host's restart forgets its watcher.
+ * and a forged poke still costs at most one pull per interval.
+ *
+ * AND THE CONVERSATION'S ROW OWES IT TOO, so a restart does not forget it. The
+ * timer that runs the owed pull is in memory; `pull_owed_at` on the row is
+ * what a boot finds (`boot-sweep.ts` takes those first). It clears once a pull
+ * that started after it has been answered, when nobody is waiting for a reply
+ * any more (the window has closed), and when the conversation ends.
  *
  * REUSE. `registerSubscription` / `registerSubscriptionCallback` (the webhook
  * system), `mintEndpointName` (its 128-bit name), `resolveA2aExpectedOrigin`
@@ -60,7 +65,12 @@ import { mintEndpointName } from "../../infra/webhook-endpoints.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveA2aExpectedOrigin } from "../http/request-url.js";
 import { normalizeA2aOrigin } from "../origin.js";
-import { getA2aContext } from "../store/contexts.js";
+import {
+  clearA2aContextPullOwed,
+  getA2aContext,
+  markA2aContextPullOwed,
+  readA2aContextPullOwedAt,
+} from "../store/contexts.js";
 import { getA2aGrant } from "../store/grants.js";
 import { getA2aPublishedAgent } from "../store/publications.js";
 import { listA2aTasksForContext } from "../store/tasks.js";
@@ -251,8 +261,9 @@ async function pull(
   exchanges: readonly A2aTask[],
   transport: A2aTransport,
   deps: A2aReplyPokeDeps,
-): Promise<void> {
+): Promise<boolean> {
   const reconcile = deps.reconcile ?? reconcileA2aExchange;
+  let answered = true;
   for (const task of exchanges) {
     const reconciled = await reconcile({
       context,
@@ -264,8 +275,27 @@ async function pull(
       publishedAgentName: publishedAgentNameFor(context.grantId),
       ...(deps.now ? { now: deps.now } : {}),
     });
+    // `unknown` is the one answer that says the host could not be heard, or
+    // part of what it said could not be kept; every other one is its answer.
+    answered &&= reconciled.state !== "unknown";
     log.info(
       `evt=a2a_reply_poke_pulled context=${context.contextKey} task=${task.peerTaskId} state=${reconciled.state}`,
+    );
+  }
+  return answered;
+}
+
+/**
+ * The durable half of an owed pull. Never throws: the row is a boot's reminder,
+ * and a poke that could not write it is still owed by the brake in memory.
+ */
+async function writeOwed(what: "mark" | "clear", contextKey: string, write: () => Promise<void>): Promise<void> {
+  try {
+    await write();
+  } catch (error) {
+    log.warn(
+      `evt=a2a_reply_poke_owed_unwritten context=${contextKey} what=${what}` +
+        ` detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
     );
   }
 }
@@ -322,23 +352,41 @@ export function pullA2aLateReplies(
     unregisterSubscriptionsByOwnerTag(ownerTag(context.contextKey));
     return { outcome: "conversation_ended", settled: done };
   }
+  const contextKey = context.contextKey;
+  const owed = () =>
+    writeOwed("mark", contextKey, () => markA2aContextPullOwed({ contextKey, ...(deps.now ? { now: deps.now } : {}) }));
   if (!isA2aReplyWindowOpen(context, now)) {
-    return { outcome: "window_closed", settled: done };
+    // Nobody is waiting for a reply any more, so nothing is owed one: the next
+    // send opens the window again and its own exchange carries what is there.
+    // Read before it is written, so a poke at a closed window costs no write.
+    return {
+      outcome: "window_closed",
+      settled:
+        readA2aContextPullOwedAt(contextKey) === undefined
+          ? done
+          : writeOwed("clear", contextKey, () => clearA2aContextPullOwed({ contextKey })),
+    };
   }
-  const last = pulls.get(context.contextKey);
+  // The row is marked once per owed pull, not once per poke: a brake that
+  // already owes one has marked it, so a flood of pokes costs no writes.
+  const last = pulls.get(contextKey);
   if (last?.running) {
-    owePull(context.contextKey, last, deps, now);
-    return { outcome: "pull_in_flight", settled: done };
+    const marked = last.again;
+    owePull(contextKey, last, deps, now);
+    return { outcome: "pull_in_flight", settled: marked ? done : owed() };
   }
   if (last && now() - last.startedAtMs < A2A_REPLY_POKE_MIN_INTERVAL_MS) {
-    owePull(context.contextKey, last, deps, now);
-    return { outcome: "too_soon", settled: done };
+    const marked = last.again;
+    owePull(contextKey, last, deps, now);
+    return { outcome: "too_soon", settled: marked ? done : owed() };
   }
   const transport = deps.transport === undefined ? getA2aTransport() : deps.transport;
   if (!transport) {
-    return { outcome: "no_transport", settled: done };
+    // Heard and not served. Nothing in memory runs it later; the row does, at
+    // the next boot.
+    return { outcome: "no_transport", settled: owed() };
   }
-  const exchanges = exchangesToPull(context.contextKey);
+  const exchanges = exchangesToPull(contextKey);
   if (exchanges.length === 0) {
     return { outcome: "nothing_outstanding", settled: done };
   }
@@ -346,18 +394,27 @@ export function pullA2aLateReplies(
   // what that poke was about and the owed pull is called off with it.
   last?.cancelOwed?.();
   const brake: A2aPullBrake = { running: true, startedAtMs: now(), again: false };
-  pulls.set(context.contextKey, brake);
+  pulls.set(contextKey, brake);
   const settled = pull(context, exchanges, transport, deps)
+    .then(async (answered) => {
+      // HONOURED: the host answered for every exchange, so every poke owed
+      // before this pull started has had its pull. One owed since is left.
+      if (answered) {
+        await writeOwed("clear", contextKey, () =>
+          clearA2aContextPullOwed({ contextKey, startedAtMs: brake.startedAtMs }),
+        );
+      }
+    })
     .catch((error: unknown) => {
       log.warn(
-        `evt=a2a_reply_poke_pull_failed context=${context.contextKey}` +
+        `evt=a2a_reply_poke_pull_failed context=${contextKey}` +
           ` detail=${JSON.stringify(error instanceof Error ? error.message : String(error))}`,
       );
     })
     .finally(() => {
       brake.running = false;
       if (brake.again) {
-        owePull(context.contextKey, brake, deps, now);
+        owePull(contextKey, brake, deps, now);
       }
     });
   return { outcome: "pulled", settled };
