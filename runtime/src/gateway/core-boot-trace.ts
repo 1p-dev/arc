@@ -13,6 +13,8 @@
 // startup so these still carry a wall-clock time. Wrapped so a trace can never
 // throw during boot.
 
+import { recordCoreBootMark } from "../infra/core-boot-marks.js";
+
 let lastMarkMs: number | null = null;
 
 /**
@@ -33,6 +35,9 @@ export function isCoreBootTraceEnabled(): boolean {
 }
 
 export function coreBootMark(phase: string): void {
+  // Recorded on every boot for the boot timing summary, which prints them as
+  // one line; printed one per line only with the switch (infra/core-boot-marks.ts).
+  recordCoreBootMark(phase);
   if (!BOOT_TRACE_ENABLED) {
     return;
   }

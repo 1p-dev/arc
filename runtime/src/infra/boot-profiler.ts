@@ -44,6 +44,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { coreBootMarks, formatCoreBootMarks } from "./core-boot-marks.js";
 import { getGate, gateWidthFromEnv } from "./request-gate.js";
 
 const MB = 1024 * 1024;
@@ -147,6 +148,13 @@ type ProfilerState = {
    * place rather than read as corrupt.
    */
   openSteps?: Map<string, number>;
+  /**
+   * The part of `openSteps` opened through `bootTimeLate`, name -> in-flight
+   * count. A late step runs after boot on purpose, so the readiness wait
+   * (`waitForBootStepsToClose`) must not wait for it; the lag monitor's
+   * context line still names it through `openSteps`.
+   */
+  openLateSteps?: Map<string, number>;
 };
 
 function nowMs(): number {
@@ -268,21 +276,33 @@ export function bootStartOffsetMs(): number {
   return getState().anchorOffsetMs;
 }
 
-function markStepOpen(st: ProfilerState, name: string): void {
-  const open = (st.openSteps ??= new Map<string, number>());
-  open.set(name, (open.get(name) ?? 0) + 1);
+function countUp(counts: Map<string, number>, name: string): void {
+  counts.set(name, (counts.get(name) ?? 0) + 1);
 }
 
-function markStepClosed(st: ProfilerState, name: string): void {
-  const open = st.openSteps;
-  if (!open) {
+function countDown(counts: Map<string, number> | undefined, name: string): void {
+  if (!counts) {
     return;
   }
-  const remaining = (open.get(name) ?? 0) - 1;
+  const remaining = (counts.get(name) ?? 0) - 1;
   if (remaining > 0) {
-    open.set(name, remaining);
+    counts.set(name, remaining);
   } else {
-    open.delete(name);
+    counts.delete(name);
+  }
+}
+
+function markStepOpen(st: ProfilerState, name: string, late = false): void {
+  countUp((st.openSteps ??= new Map<string, number>()), name);
+  if (late) {
+    countUp((st.openLateSteps ??= new Map<string, number>()), name);
+  }
+}
+
+function markStepClosed(st: ProfilerState, name: string, late = false): void {
+  countDown(st.openSteps, name);
+  if (late) {
+    countDown(st.openLateSteps, name);
   }
 }
 
@@ -297,6 +317,86 @@ function markStepClosed(st: ProfilerState, name: string): void {
  */
 export function openBootStepNames(): string[] {
   return [...(getState().openSteps ?? new Map<string, number>()).keys()];
+}
+
+/**
+ * The open steps that belong to the boot itself: `openBootStepNames` less any
+ * name that is open only as a `bootTimeLate` step.
+ */
+export function openBootWorkNames(): string[] {
+  const st = getState();
+  const late = st.openLateSteps;
+  return [...(st.openSteps ?? new Map<string, number>())]
+    .filter(([name, count]) => count > (late?.get(name) ?? 0))
+    .map(([name]) => name);
+}
+
+/** How long readiness waits for the boot steps before it is written anyway. */
+export const BOOT_STEPS_WAIT_CAP_MS = 60_000;
+
+export type BootStepsWait = {
+  /** The boot steps open when the wait began, in the order they started. */
+  openAtStart: string[];
+  /** The boot steps still open when the wait ended; empty unless it hit the cap. */
+  stillOpen: string[];
+  waitedMs: number;
+  capped: boolean;
+};
+
+export type BootStepsWaitOptions = {
+  capMs?: number;
+  pollMs?: number;
+  /** Consecutive polls that must find nothing open: one step often starts as the one before it ends. */
+  quietPolls?: number;
+};
+
+function sleepUnref(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const t = setTimeout(resolve, ms);
+    // The wait holds back a readiness write, never the process's exit.
+    (t as unknown as { unref?: () => void }).unref?.();
+  });
+}
+
+/**
+ * Wait, up to a cap, until no boot step is open (#878).
+ *
+ * The gateway wrote its readiness marker as soon as the model catalogue
+ * loaded, and on ai.host.example.com at 0.3.258 that was 27 s before the boot's own
+ * steps finished: skills sync and prune, prompt-mode enforcement, profile
+ * hydration, the routing check and agent provisioning kept the loop blocked
+ * for 200 to 1700 ms at a time. Kubernetes routed traffic on the marker, and
+ * both WebSocket connects in that window timed out at 10 s, the owner's
+ * browser among them. Readiness now means the boot's work is done, so the
+ * probe keeps traffic away until it is.
+ *
+ * Returns at once when nothing is open. Steps opened through `bootTimeLate`
+ * do not count: they run after boot on purpose. The cap is the safety
+ * property: a step that never closes delays readiness by the cap, never for
+ * the life of the process, and the result names it.
+ */
+export async function waitForBootStepsToClose(opts: BootStepsWaitOptions = {}): Promise<BootStepsWait> {
+  const capMs = opts.capMs ?? BOOT_STEPS_WAIT_CAP_MS;
+  const pollMs = opts.pollMs ?? 250;
+  const quietPolls = opts.quietPolls ?? 2;
+  const startedAt = Date.now();
+  const openAtStart = openBootWorkNames();
+  if (openAtStart.length === 0) {
+    return { openAtStart, stillOpen: [], waitedMs: 0, capped: false };
+  }
+  let quiet = 0;
+  for (;;) {
+    await sleepUnref(pollMs);
+    const open = openBootWorkNames();
+    quiet = open.length === 0 ? quiet + 1 : 0;
+    const waitedMs = Date.now() - startedAt;
+    if (quiet >= quietPolls) {
+      return { openAtStart, stillOpen: [], waitedMs, capped: false };
+    }
+    if (waitedMs >= capMs) {
+      return { openAtStart, stillOpen: open, waitedMs, capped: open.length > 0 };
+    }
+  }
 }
 
 function ensureSampler(st: ProfilerState): void {
@@ -428,7 +528,7 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
   if (firstTime) {
     st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
   }
-  markStepOpen(st, name);
+  markStepOpen(st, name, late);
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
   const mem0 = process.memoryUsage();
@@ -441,7 +541,7 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
     error = err instanceof Error ? err.message : String(err);
     throw err;
   } finally {
-    markStepClosed(st, name);
+    markStepClosed(st, name, late);
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
     if (late) {
       span.late = true;
@@ -702,6 +802,13 @@ function logSummary(st: ProfilerState, reason: string): void {
       `cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
   );
 
+  // The pre-plugin window, which no span covers: the `[core-boot]` marks,
+  // recorded on every boot and printed here as one line (infra/core-boot-marks.ts).
+  const marks = coreBootMarks();
+  if (marks.length > 0) {
+    lines.push(formatCoreBootMarks(marks));
+  }
+
   const overlapping = overlappingSpanNames(st.spans);
   if (overlapping.size > 0) {
     lines.push(
@@ -762,6 +869,7 @@ function writeJsonReport(st: ProfilerState, reason: string): void {
     nowRssMb: rssMb(),
     cpuTotalMs: st.spans.reduce((a, s) => a + s.cpuMs, 0),
     spanCount: st.spans.length,
+    coreMarks: coreBootMarks(),
     spans: st.spans,
     rssTimeline: st.samples,
   };
