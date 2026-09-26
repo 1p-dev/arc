@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router-dom";
 import type { GatewayClient } from "@/gateway/client";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { getCachedUiPrefs, loadUiPrefs, patchCachedUiPrefs } from "@/gateway/uiPrefsCache";
@@ -21,6 +22,9 @@ import { getCachedUiPrefs, loadUiPrefs, patchCachedUiPrefs } from "@/gateway/uiP
 
 /** The ui.prefs key holding the newest revision whose news the operator has seen. */
 const SEEN_REVISION_KEY = "modelNews.seenRevision";
+
+/** How long after one check a page change checks for news again: two small reads, at most twice a minute. */
+export const NEWS_RECHECK_MS = 30_000;
 
 /** One news item: a revision's Markdown, as the catalogue published it. */
 export type ModelNewsItem = { revision: number; text: string };
@@ -84,23 +88,46 @@ async function recordModelNewsSeen(gateway: GatewayClient, revision: number): Pr
 export function useUnseenModelNews(): { news: ModelNews | null; markSeen: () => void } {
   const gateway = useGateway();
   const { status } = useGatewayStatus();
+  const { pathname } = useLocation();
   const [news, setNews] = useState<ModelNews | null>(null);
-
+  // Read by the check, not a trigger of it: closing the news must not check at
+  // once, or the check could read the prefs before the seen write lands.
+  const showing = useRef(false);
+  showing.current = news !== null;
+  // When the last check went out, so a page change checks again only after
+  // NEWS_RECHECK_MS. A check is not cancelled by a page change, or news found
+  // just as the operator moved on would wait for the next check.
+  const lastCheck = useRef(0);
+  const mounted = useRef(true);
   useEffect(() => {
-    if (status !== "connected") return;
-    let cancelled = false;
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  // Checked when the gateway connects and again on a later page change, so a
+  // revision the catalogue refreshes to while the app is open shows on the
+  // next page the operator opens (operator, 2026-09-26: "i would expect it to
+  // show - maybe next time i went to a new page"). Not while the news is open.
+  useEffect(() => {
+    if (status !== "connected") {
+      lastCheck.current = 0;
+      return;
+    }
+    if (showing.current) return;
+    const now = Date.now();
+    if (lastCheck.current !== 0 && now - lastCheck.current < NEWS_RECHECK_MS) return;
+    lastCheck.current = now;
     readUnseenModelNews(gateway).then(
       (next) => {
-        if (!cancelled) setNews(next);
+        if (mounted.current && next) setNews(next);
       },
       () => {
         // Nothing to show is the safe reading of a failed check.
       },
     );
-    return () => {
-      cancelled = true;
-    };
-  }, [gateway, status]);
+  }, [gateway, status, pathname]);
 
   // Seen on another tab or device: the gateway echoes the write to every client.
   const revision = news?.revision;
@@ -115,6 +142,8 @@ export function useUnseenModelNews(): { news: ModelNews | null; markSeen: () => 
   const markSeen = useCallback(() => {
     if (revision === undefined) return;
     setNews(null);
+    // The next page change waits a full interval, by when the write has landed.
+    lastCheck.current = Date.now();
     recordModelNewsSeen(gateway, revision).catch(() => {
       // Shown again next visit: better twice than never.
     });

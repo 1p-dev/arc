@@ -57,7 +57,6 @@ import { EasySwoosh } from "@/components/EasySwoosh";
 import { ExamplePromptBox } from "@/components/chat-home/ExamplePromptBox";
 import { ChatPageLoadingState } from "@/components/chat/OpenedChatLoadingState";
 import HomeAnnouncementModal from "@/components/HomeAnnouncementModal";
-import ModelNewsModal from "@/components/ModelNewsModal";
 import {
   parseEntryNavigationTarget,
   type EntryNavigationTarget,
@@ -1292,7 +1291,6 @@ export default function Dashboard() {
               // the hero sits where it did relative to the composer.
               <div className="w-full space-y-10 pb-10 pt-[15vh] md:pt-0">
                 <HomeAnnouncementModal />
-                <ModelNewsModal />
                 {/* Hero: the three brand swooshes, then the big serif greeting
                     with the current agent's name as a clickable, underlined
                     picker. The swooshes are the ones trailing the "y" of the

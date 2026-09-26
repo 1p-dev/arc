@@ -1,4 +1,4 @@
-// The model catalogue's news, once per revision, on the home page.
+// The model catalogue's news, once per revision, on whichever page the operator opens next.
 //
 // The words are the operator's, written into the catalogue's index with the
 // revision they belong to, and rendered as Markdown by the renderer the chat
@@ -10,7 +10,6 @@
 // routing button. What has been seen is useUnseenModelNews's business, kept
 // per operator on the gateway, so it shows once across every device.
 
-import { useState } from "react";
 import { MarkdownText } from "@/components/assistant-ui/thread/markdown";
 import { UpdateRoutingButton } from "@/components/settings/UpdateRoutingButton";
 import { Button } from "@/components/ui/button";
@@ -28,9 +27,11 @@ import { useUnseenModelNews } from "@/lib/modelNews";
 
 export default function ModelNewsModal() {
   // One modal at a time: while this browser still owes the home announcement,
-  // the news waits for a later visit. It is recorded as seen only when shown,
-  // so waiting loses nothing.
-  const [announcementPending] = useState(isHomeAnnouncementPending);
+  // the news waits for a later page. It is recorded as seen only when shown,
+  // so waiting loses nothing. Read at each render, not once: the news box
+  // sits in the layout and outlives the home page where the announcement is
+  // dismissed.
+  const announcementPending = isHomeAnnouncementPending();
   const { news, markSeen } = useUnseenModelNews();
   if (announcementPending || !news) return null;
 

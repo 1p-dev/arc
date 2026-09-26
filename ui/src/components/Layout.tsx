@@ -1,6 +1,7 @@
 import { Search, ArrowLeft, SlidersHorizontal, Check, X, ChevronLeft, ChevronRight, ChevronDown, Activity, ExternalLink, RefreshCw, Snowflake, Volume2, VolumeX, MoreVertical } from "lucide-react";
 import { useMemo, useState, useEffect, useLayoutEffect, useRef, useCallback, Suspense } from "react";
 import { Outlet, useLocation, useNavigate, useSearchParams } from "react-router-dom";
+import ModelNewsModal from "@/components/ModelNewsModal";
 import { useAgentList } from "@/monitors/hooks";
 import { useJobHealthCheck, useJobsApi, useHeaderStats, useProviderUsage, useProviderAccounts, useProviderCooldownState, useProviderHealth, clearAccountCooldown, type SearchIndexerStatus, type ProviderUsageSummary, type ProviderUsageSnapshot, type ProviderAccount, type ProviderAccountsMap } from "@/gateway/jobsApi";
 import {
@@ -1889,7 +1890,15 @@ function ProviderUsagePanel({ provider }: { provider: ProviderUsageSnapshot }) {
  */
 export default function Layout() {
   const { compact } = usePresentation();
-  return compact ? <CompactLayout /> : <AppShellLayout />;
+  // The model news sits here, beside every page, so a catalogue revision that
+  // arrives while the app is open shows on the next page opened, not only on
+  // the home page.
+  return (
+    <>
+      {compact ? <CompactLayout /> : <AppShellLayout />}
+      <ModelNewsModal />
+    </>
+  );
 }
 
 function AppShellLayout() {

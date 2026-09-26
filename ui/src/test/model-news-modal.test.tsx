@@ -2,7 +2,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { Context } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useNavigate } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as gatewayHooks from "@/gateway/hooks";
 import { patchCachedUiPrefs } from "@/gateway/uiPrefsCache";
@@ -52,6 +52,7 @@ vi.mock("@/components/HomeAnnouncementModal", () => ({
 }));
 
 import ModelNewsModal from "@/components/ModelNewsModal";
+import { NEWS_RECHECK_MS } from "@/lib/modelNews";
 
 const TabGateway = (gatewayHooks as unknown as { TabGateway: Context<unknown> }).TabGateway;
 
@@ -358,6 +359,84 @@ describe("the model news modal", () => {
     await settle(tab);
     expect(dialog()).not.toBeInTheDocument();
     expect(server.writes).toEqual([]);
+  });
+});
+
+describe("news that arrives while the app is open", () => {
+  /** One tab whose page can change, as moving around the app does. */
+  function renderTabWithPages(gateway: Tab) {
+    function GoTo({ to }: { to: string }) {
+      const navigate = useNavigate();
+      return (
+        <button type="button" onClick={() => navigate(to)}>
+          {`open ${to}`}
+        </button>
+      );
+    }
+    return render(
+      <TabGateway.Provider value={gateway}>
+        <MemoryRouter initialEntries={["/"]}>
+          <GoTo to="/agents" />
+          <GoTo to="/activity" />
+          <ModelNewsModal />
+        </MemoryRouter>
+      </TabGateway.Provider>,
+    );
+  }
+  const newsChecks = (tab: Tab) => tab.request.mock.calls.filter(([method]) => method === "models.news").length;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it(`shows on the next page opened once ${NEWS_RECHECK_MS / 1000} s have passed, not on one opened sooner`, async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const catalogue: Catalogue = { revision: 101, news: null };
+    const server = fakeServer(catalogue, 101);
+    const tab = server.client();
+    renderTabWithPages(tab);
+    await settle(tab);
+    expect(dialog()).not.toBeInTheDocument();
+    expect(newsChecks(tab)).toBe(1);
+
+    // The catalogue refreshes to a revision with news while the app is open.
+    catalogue.revision = 102;
+    catalogue.news = NEWS;
+
+    // A page opened soon after the last check does not ask again.
+    now += NEWS_RECHECK_MS - 1;
+    fireEvent.click(screen.getByRole("button", { name: "open /agents" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(newsChecks(tab)).toBe(1);
+    expect(dialog()).not.toBeInTheDocument();
+
+    // The next page after the interval does, and the news shows there.
+    now += 2;
+    fireEvent.click(screen.getByRole("button", { name: "open /activity" }));
+    await waitFor(() => expect(dialog()).toBeInTheDocument());
+    expect(newsChecks(tab)).toBe(2);
+  });
+
+  it("does not ask again the moment the news is closed, so a check cannot race the seen write", async () => {
+    let now = 1_000_000;
+    vi.spyOn(Date, "now").mockImplementation(() => now);
+    const server = fakeServer({ revision: 102, news: NEWS }, 101);
+    const tab = server.client();
+    renderTabWithPages(tab);
+    await waitFor(() => expect(dialog()).toBeInTheDocument());
+
+    now += NEWS_RECHECK_MS * 2;
+    fireEvent.click(screen.getByRole("button", { name: "Got it" }));
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: "open /agents" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(newsChecks(tab)).toBe(1);
+    expect(server.writes).toEqual([{ [SEEN_KEY]: 102 }]);
   });
 });
 
