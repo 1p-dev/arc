@@ -86,6 +86,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
+import { INLINE_USER_TURN_LIMIT_BYTES } from "../../gateway/inline-user-turn-limit.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { a2aContextKey, a2aTaskKey } from "../conversation/correlation.js";
@@ -462,7 +463,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    *      cannot depend on whether an id was real. Then the ids. Then the
    *      agent's principal, once more (design decision D4): admission asked
    *      it at the door, and an operator can take the agent out of the jail
-   *      at any moment after that.
+   *      at any moment after that. Then the message's size.
    *   2  THE ACCEPTANCE POINT, which is here and nowhere else: the operator's
    *      own limits, checked and counted in one write, and then the flood
    *      guard's one recorded send. A met limit has spent nothing and reset
@@ -484,6 +485,21 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       // The same word as a link that is not there, which is what the next
       // request will find: admission suspends the publication when it asks.
       throw refuseUnknown("not_sandboxed", exchange.contextStoredId);
+    }
+
+    // THE VISITOR'S WORDS, AND THEIR SIZE, BEFORE ANYTHING IS SPENT. The input
+    // queue refuses a turn over its inline limit, but it sits below this
+    // point: a long message used to be counted, open a chat for a first
+    // message, drop a notice into it, and come back as "no such task", a word
+    // that told the visitor nothing (the public endpoint review's N2). Measured
+    // here, in the queue's own number, on the text exactly as it is delivered,
+    // and said in words. It depends on nothing but the text, so it is no
+    // oracle for which ids are real.
+    const text = a2aSdkPartsText(message.parts);
+    if (Buffer.byteLength(text, "utf8") > INLINE_USER_TURN_LIMIT_BYTES) {
+      return {
+        refusal: refusalMessage(call, "message_too_large", exchange.conversation ? exchange.contextId : undefined),
+      };
     }
 
     // A CONTACT KEY, NEVER AUTHORITY (`visitor-declaration.ts`). Read only
@@ -555,7 +571,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
           // THE DIGEST, because that is what the row is keyed by.
           peerContextId: conversation.peerContextId,
           peerTaskId: exchange.taskStoredId,
-          text: a2aSdkPartsText(message.parts),
+          text,
           // NO ENVELOPE, EVER, and this is the value that says so rather than a
           // comment. A visitor sends none -- the route strips the key before
           // anything parses the body -- and there is nothing here to degrade to

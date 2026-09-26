@@ -20,6 +20,7 @@ import type { Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { DeliverSessionInputParams, DeliverSessionInputResult } from "../../agents/session-input/types.js";
+import { INLINE_USER_TURN_LIMIT_BYTES } from "../../gateway/inline-user-turn-limit.js";
 import { buildVisitorRemoteAuthor } from "../../sessions/remote-author.js";
 import { TEAM_CHAT_MAX_CAUSAL_HOPS } from "../../sessions/team-chat.js";
 import { receiveA2aPeerMessage } from "../conversation/ingress.js";
@@ -599,5 +600,55 @@ describe("a messageId the conversation has already used (public endpoint review,
       const answer = await handler().sendMessage(said({ contextId, messageId: "1" }), contextFrom(address));
       expect("status" in answer, contextId).toBe(true);
     }
+  });
+});
+
+describe("a message over the inline limit (public endpoint review, N2)", () => {
+  it("is refused in words BEFORE anything is spent, in a conversation and as a first message", async () => {
+    await open();
+    const first = await accepted();
+    const before = {
+      turns: turnsOf(),
+      contexts: countOf("a2a_contexts"),
+      tasks: countOf("a2a_tasks"),
+      delivered: delivered.length,
+    };
+
+    const long = "x".repeat(INLINE_USER_TURN_LIMIT_BYTES + 1);
+    expect(
+      asRefusal(await handler().sendMessage(said({ contextId: first.contextId, text: long }), contextFrom(HOME))),
+    ).toEqual({
+      text: A2A_OPEN_VISITOR_REFUSALS.message_too_large,
+      reason: "message_too_large",
+      contextId: first.contextId,
+    });
+    // A FIRST message opens nothing, so its refusal names no conversation.
+    expect(asRefusal(await handler().sendMessage(said({ text: long }), contextFrom(HOME)))).toMatchObject({
+      reason: "message_too_large",
+      contextId: "",
+    });
+    // BYTES, not characters: two-byte letters past the limit in bytes and far
+    // inside it in characters are refused the same way.
+    const accented = "é".repeat(Math.floor(INLINE_USER_TURN_LIMIT_BYTES / 2) + 1);
+    expect(accented.length).toBeLessThan(INLINE_USER_TURN_LIMIT_BYTES);
+    expect(
+      asRefusal(await handler().sendMessage(said({ contextId: first.contextId, text: accented }), contextFrom(HOME)))
+        .reason,
+    ).toBe("message_too_large");
+
+    // Nothing counted, opened, minted or delivered, and the operator is told.
+    expect({
+      turns: turnsOf(),
+      contexts: countOf("a2a_contexts"),
+      tasks: countOf("a2a_tasks"),
+      delivered: delivered.length,
+    }).toEqual(before);
+    expect(pendingA2aOpenRefusals(harness.publicationId)).toBe(3);
+
+    // THE CONTROL: exactly at the limit, it is taken and delivered whole.
+    const atLimit = "y".repeat(INLINE_USER_TURN_LIMIT_BYTES);
+    const taken = await handler().sendMessage(said({ contextId: first.contextId, text: atLimit }), contextFrom(HOME));
+    expect("status" in taken).toBe(true);
+    expect(delivered.at(-1)?.input).toMatchObject({ kind: "user", text: atLimit });
   });
 });
