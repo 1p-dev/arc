@@ -214,3 +214,29 @@ describe("what the journal holds after a stranger has tried everything", () => {
     expect(journal).not.toContain("do you ship to Spain?");
   });
 });
+
+describe("how many lines a refused admission costs (public endpoint review, N4)", () => {
+  it("writes ONE line per refused request, carrying the operator's reason and the link's handle", async () => {
+    // A stranger knocking with made-up tokens, and a known link once suspended.
+    const madeUp = [1, 2, 3].map((index) => `${link.token.slice(0, -4)}AAA${index}`);
+    for (const token of madeUp) {
+      await rpc("SendMessage", message(), token);
+    }
+    await suspendOpenPublication({ publicationId: harness.publicationId, caller: OPERATOR });
+    await rpc("SendMessage", message());
+
+    const lines = records.filter((record) => record.includes("evt=a2a_refused stage=open_admission"));
+    // PRESENT, FIRST: one line each, and each is the one worth having.
+    expect(lines).toHaveLength(madeUp.length + 1);
+    for (const token of [...madeUp, link.token]) {
+      expect(
+        lines.filter((line) => line.includes(`link=${a2aOpenTokenHandle(token)}`)),
+        token,
+      ).toHaveLength(1);
+    }
+    expect(lines.filter((line) => line.includes("reason=unknown_open_token"))).toHaveLength(madeUp.length);
+    expect(lines.filter((line) => line.includes("reason=publication_suspended"))).toHaveLength(1);
+    // And the wire's one token, which says nothing an operator needs, is not a line of its own.
+    expect(lines.filter((line) => line.includes("reason=unknown_open_publication"))).toEqual([]);
+  });
+});

@@ -192,6 +192,19 @@ function logOpenRefusal(params: { stage: string; reason: string; token?: string;
  */
 function refuseOpen(res: ServerResponse, status: number, reason: string, stage: string, token?: string): void {
   logOpenRefusal({ stage: `open_${stage}`, reason, ...(token ? { token } : {}) });
+  answerOpenRefusal(res, status, reason);
+}
+
+/**
+ * The caller's half of a refusal, and no log line.
+ *
+ * For the one refusal whose line has already been written, with more in it than
+ * `refuseOpen` would put there: the admission's own reason, the link's handle
+ * and the operator's detail. Writing `refuseOpen`'s line after it as well gave
+ * every refused admission two lines, so a stranger knocking with made-up tokens
+ * grew the log twice as fast as it knocked (the public endpoint review's N4).
+ */
+function answerOpenRefusal(res: ServerResponse, status: number, reason: string): void {
   if (res.headersSent) {
     return;
   }
@@ -371,15 +384,16 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
   }
   const admitted = await admitOpenA2aRequest({ token });
   if (!admitted.ok) {
-    // The operator's detail is a function, so it cannot reach this body; it is
-    // read here for the log and nowhere else.
+    // ONE LINE, and it is this one: the operator's detail is a function, so it
+    // cannot reach this body; it is read here for the log and nowhere else. The
+    // caller's answer below writes none of its own (`answerOpenRefusal`).
     logOpenRefusal({
       stage: "open_admission",
       reason: admitted.reason,
       token,
       detail: admitted.operatorDetail?.(),
     });
-    refuseOpen(res, admitted.status, a2aOpenAdmissionWireRefusal(admitted.reason), "admission");
+    answerOpenRefusal(res, admitted.status, a2aOpenAdmissionWireRefusal(admitted.reason));
     return;
   }
   let parsed: unknown;
