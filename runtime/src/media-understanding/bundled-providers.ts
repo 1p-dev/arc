@@ -28,8 +28,10 @@ import {
 import { mistralMediaUnderstandingProvider } from "../../extensions/mistral/media-understanding-provider.js";
 import { moonshotMediaUnderstandingProvider } from "../../extensions/moonshot/media-understanding-provider.js";
 import { openaiMediaUnderstandingProvider } from "../../extensions/openai/media-understanding-provider.js";
+import { xaiMediaUnderstandingProvider } from "../../extensions/xai/media-understanding-provider.js";
 import { zaiMediaUnderstandingProvider } from "../../extensions/zai/media-understanding-provider.js";
 import { easyVoiceMediaUnderstandingProvider } from "./easy-voice-provider.js";
+import { elevenLabsMediaUnderstandingProvider } from "./elevenlabs-provider.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingProvider[] = [
@@ -37,6 +39,8 @@ export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingP
   deepgramMediaUnderstandingProvider,
   // Runtime-owned, not an extension: the platform's voice-only provider (canon/easy-voice.ts).
   easyVoiceMediaUnderstandingProvider,
+  // Runtime-owned, not an extension: ElevenLabs' voice stack, whose key is a voice key (voice/transcription-key.ts).
+  elevenLabsMediaUnderstandingProvider,
   googleMediaUnderstandingProvider,
   groqMediaUnderstandingProvider,
   minimaxMediaUnderstandingProvider,
@@ -44,5 +48,6 @@ export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingP
   mistralMediaUnderstandingProvider,
   moonshotMediaUnderstandingProvider,
   openaiMediaUnderstandingProvider,
+  xaiMediaUnderstandingProvider,
   zaiMediaUnderstandingProvider,
 ];

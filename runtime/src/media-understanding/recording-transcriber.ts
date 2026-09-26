@@ -6,6 +6,7 @@ import { resolveProviderConnectivity } from "../agents/routing/router.js";
 import { readRoutingTable } from "../agents/routing/store.js";
 import { curatedDefaultsFor } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
+import { voiceKeyProviders } from "../voice/transcription-key.js";
 import { buildMediaUnderstandingRegistry, normalizeMediaProviderId } from "./provider-registry.js";
 import { RECORDING_TRANSCRIBER_REFUSAL } from "./recording-transcription-messages.js";
 import { resolveModelEntries } from "./resolve.js";
@@ -26,7 +27,9 @@ import type { MediaUnderstandingProvider } from "./types.js";
  *    2026-09-26: the platform's transcriber is the default).
  * 3. The operator's connected providers, in the operator's own provider order
  *    (the Model Router's, as a bare model id is read), then in the order the
- *    providers are connected.
+ *    providers are connected. A provider whose transcriber runs on its voice
+ *    key (`transcribesOnVoiceKey`: ElevenLabs) is connected when it holds one
+ *    (voice/transcription-key.ts).
  * With none of them, the caller refuses with `RECORDING_TRANSCRIBER_REFUSAL`
  * (recording-transcription-messages.ts).
  *
@@ -50,6 +53,8 @@ export type RecordingTranscriberDeps = {
   managedProviders: () => string[];
   connectedProviders: (cfg: EasyConfig) => string[];
   providerOrder: () => string[];
+  /** Providers holding a voice key. Absent: none. */
+  voiceKeyProviders?: () => string[];
 };
 
 /** The providers holding a key the platform supplies (Easy Provider, when present). */
@@ -76,6 +81,7 @@ const productionDeps: RecordingTranscriberDeps = {
       return [];
     }
   },
+  voiceKeyProviders: () => voiceKeyProviders(),
 };
 
 /** The providers that may transcribe a recording, in the order they are tried (see above). */
@@ -115,7 +121,13 @@ export function resolveRecordingTranscribers(
   if (platform) {
     push({ provider: platform });
   }
-  const connected = deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id));
+  const voiceKeys = new Set((deps.voiceKeyProviders?.() ?? []).map((id) => normalizeMediaProviderId(id)));
+  const onVoiceKey = media
+    .filter((provider) => provider.transcribesOnVoiceKey && voiceKeys.has(normalizeMediaProviderId(provider.id)))
+    .map((provider) => normalizeMediaProviderId(provider.id));
+  const connected = [
+    ...new Set([...deps.connectedProviders(cfg).map((id) => normalizeMediaProviderId(id)), ...onVoiceKey]),
+  ];
   const order = deps.providerOrder().map((id) => normalizeProviderId(id));
   const rank = (provider: string) => {
     const inOrder = order.indexOf(normalizeProviderId(provider));

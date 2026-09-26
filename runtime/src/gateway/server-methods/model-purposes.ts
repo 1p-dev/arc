@@ -464,6 +464,13 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const transcribers = mediaWith((provider) => typeof provider.transcribeAudio === "function")
     .filter((provider) => !isVoiceOnlyProvider(provider) || isPlatform(provider))
     .toSorted((a, b) => Number(isPlatform(b)) - Number(isPlatform(a)));
+  const voiceKeys = deps.voiceKeyProviders();
+  // A provider with no account whose transcriber runs on its voice key (ElevenLabs,
+  // voice/transcription-key.ts) is connected by that key, an API key.
+  const onVoiceKey = (provider: string) =>
+    !deps.hasProviderAuth(provider) &&
+    mediaRegistry.get(provider)?.transcribesOnVoiceKey === true &&
+    voiceKeys.has(provider);
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
       .map((provider) =>
@@ -471,7 +478,9 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
         // is the fact that makes it included, so its label reads "Included" through AccountKindLabel.
         isPlatform(provider)
           ? entry(purpose, provider, { usable: true }, { label: EASY_VOICE_DISPLAY_NAME, ...platformKind })
-          : entry(purpose, provider, accountFor(provider), accountsKind(provider)),
+          : onVoiceKey(provider)
+            ? entry(purpose, provider, { usable: true }, ownKeyKind(provider))
+            : entry(purpose, provider, accountFor(provider), accountsKind(provider)),
       )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
@@ -488,7 +497,6 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   });
 
   // Voice: the providers a live call uses, with their own voice key.
-  const voiceKeys = deps.voiceKeyProviders();
   const voiceAnswer = (purpose: VoicePurpose): PurposeAnswer => ({
     providers: deps
       .voiceProviders()

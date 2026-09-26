@@ -6,6 +6,7 @@ import type { MsgContext } from "../auto-reply/templating.js";
 import { applyTemplate } from "../auto-reply/templating.js";
 import { curatedDispatchModelId, curatedKindDispatchId } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
+import type { ModelProviderConfig } from "../config/types.models.js";
 import type { MediaUnderstandingConfig, MediaUnderstandingModelConfig } from "../config/types.tools.js";
 import { logVerbose, shouldLogVerbose } from "../globals.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
@@ -347,20 +348,61 @@ async function resolveProviderExecutionAuth(params: {
   };
 }
 
+/**
+ * The provider's own account, as above; for a transcriber that runs on its
+ * voice key (types.ts `transcribesOnVoiceKey`) and has no account, the voice
+ * key and the base URL stored with it (voice/transcription-key.ts), read only
+ * here so no other path loads the store. An entry naming a profile gets that
+ * profile or its failure.
+ */
+async function resolveProviderExecutionAuthOrVoiceKey(params: {
+  providerId: string;
+  cfg: EasyConfig;
+  entry: MediaUnderstandingModelConfig;
+  agentDir?: string;
+  voiceKey?: boolean;
+}): Promise<{
+  apiKeys: string[];
+  providerConfig: ModelProviderConfig | undefined;
+  /** The base URL stored with the voice key, when the voice key is the one sent. */
+  voiceKeyBaseUrl?: string;
+}> {
+  try {
+    return await resolveProviderExecutionAuth(params);
+  } catch (error) {
+    if (!params.voiceKey || params.entry.profile) {
+      throw error;
+    }
+    const { resolveVoiceTranscriptionKey } = await import("../voice/transcription-key.js");
+    const voiceKey = await resolveVoiceTranscriptionKey(params.providerId);
+    if (!voiceKey) {
+      throw error;
+    }
+    return {
+      apiKeys: [voiceKey.apiKey], // secret-scan-ok -- typed runtime value, not a literal secret
+      providerConfig: params.cfg.models?.providers?.[params.providerId],
+      ...(voiceKey.baseUrl ? { voiceKeyBaseUrl: voiceKey.baseUrl } : {}),
+    };
+  }
+}
+
 async function resolveProviderExecutionContext(params: {
   providerId: string;
   cfg: EasyConfig;
   entry: MediaUnderstandingModelConfig;
   config?: MediaUnderstandingConfig;
   agentDir?: string;
+  voiceKey?: boolean;
 }) {
-  const { apiKeys, providerConfig } = await resolveProviderExecutionAuth({
+  const { apiKeys, providerConfig, voiceKeyBaseUrl } = await resolveProviderExecutionAuthOrVoiceKey({
     providerId: params.providerId,
     cfg: params.cfg,
     entry: params.entry,
     agentDir: params.agentDir,
+    voiceKey: params.voiceKey,
   });
-  const baseUrl = params.entry.baseUrl ?? params.config?.baseUrl ?? providerConfig?.baseUrl;
+  // A voice key is bound to the host it was stored with, ahead of any shared setting.
+  const baseUrl = params.entry.baseUrl ?? voiceKeyBaseUrl ?? params.config?.baseUrl ?? providerConfig?.baseUrl;
   const mergedHeaders = {
     ...sanitizeProviderHeaders(providerConfig?.headers as Record<string, unknown> | undefined),
     ...sanitizeProviderHeaders(params.config?.headers as Record<string, unknown> | undefined),
@@ -494,6 +536,7 @@ export async function runProviderEntry(params: {
       entry,
       config: params.config,
       agentDir: params.agentDir,
+      voiceKey: provider.transcribesOnVoiceKey === true,
     });
     const providerQuery = resolveProviderQuery({
       providerId,

@@ -230,13 +230,20 @@ export function VoiceModelsSection() {
   );
 
   // Files: the transcription rows and, for a provider that transcribes with a chat model, its marked row.
+  // Only providers the operator has connected are offered, as in the chat's model picker; one that is
+  // connected but switched off or unavailable stays, greyed, and so does one holding the saved pick.
   const files: PurposeAnswer | undefined = useMemo(() => {
     if (!purposes) return undefined;
     const transcription = purposes.purposes.transcription;
     const described = purposes.purposes["audio-description"];
     const seen = new Set(transcription.providers.map((provider) => provider.provider));
+    const offered = (provider: PurposeProvider) =>
+      provider.usable || provider.reason !== "not-connected" || provider.current !== undefined;
     return {
-      providers: [...transcription.providers, ...described.providers.filter((provider) => !seen.has(provider.provider))],
+      providers: [
+        ...transcription.providers,
+        ...described.providers.filter((provider) => !seen.has(provider.provider)),
+      ].filter(offered),
       ...(transcription.custom || described.custom ? { custom: true as const } : {}),
     };
   }, [purposes]);

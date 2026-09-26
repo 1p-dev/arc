@@ -270,6 +270,53 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("offers only providers the operator has connected, each labelled with its account kind", async () => {
+    const files = voiceProvider("transcription");
+    const copy = (provider: string, extra: Partial<PurposeProvider>): PurposeProvider => ({
+      ...structuredClone(files),
+      provider,
+      ...extra,
+    });
+    // As models.purposes answers for a signed-in provider, one never connected, and one connected but switched off.
+    answer("transcription").providers.push(
+      copy("easy-fixture-subscribed", { accountKind: "subscription" }),
+      copy("easy-fixture-unconnected", { usable: false, reason: "not-connected", accountKind: "api" }),
+      copy("easy-fixture-switched-off", { usable: false, reason: "switched-off", accountKind: "api" }),
+    );
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
+
+    const own = cardFor(list, files.provider, files.default!).closest("section") as HTMLElement;
+    expect(within(own).getByText("API")).toBeTruthy();
+    const subscribed = cardFor(list, "easy-fixture-subscribed", files.default!);
+    expect(subscribed.disabled).toBe(false);
+    expect(within(subscribed.closest("section") as HTMLElement).getByText("Subscription")).toBeTruthy();
+
+    // Never connected: not offered at all.
+    expect(cardFor(list, "easy-fixture-unconnected", files.default!)).toBeNull();
+    // Connected but switched off: still shown, greyed, and says why.
+    const off = cardFor(list, "easy-fixture-switched-off", files.default!);
+    expect(off.disabled).toBe(true);
+    expect(within(off.closest("section") as HTMLElement).getByText("Switched off.")).toBeTruthy();
+  });
+
+  it("keeps the provider holding the saved pick in view after it is disconnected", async () => {
+    const files = voiceProvider("transcription");
+    answer("transcription").providers.push({
+      ...structuredClone(files),
+      provider: "easy-fixture-unconnected",
+      usable: false,
+      reason: "not-connected",
+      current: { saved: files.default!, row: files.default!, status: "current" },
+    });
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "File transcription models" }));
+    const saved = cardFor(list, "easy-fixture-unconnected", files.default!);
+    expect(saved).toBeTruthy();
+    expect(saved.getAttribute("aria-pressed")).toBe("true");
+    expect(within(list).getByRole("button", { name: /^Automatic/ }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("asks before replacing a hand-made audio list, and writes only on Replace", async () => {
     const files = voiceProvider("transcription");
     answer("transcription").custom = true;
