@@ -1,3 +1,4 @@
+import type { AccountKind } from "@/lib/accountKind";
 import type { GatewayClient } from "./client";
 
 /**
@@ -24,6 +25,8 @@ export type PermissionRequestChange =
       model: string;
       label: string;
       effort?: string;
+      /** The kind of account the job would run on, as the runtime's resolver found it. */
+      accountKind?: AccountKind;
     };
 
 /**

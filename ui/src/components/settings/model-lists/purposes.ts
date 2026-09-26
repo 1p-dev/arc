@@ -41,7 +41,6 @@ export function purposeGroups(
     .map((provider) => ({
       provider: provider.provider,
       ...(provider.label ? { label: provider.label } : {}),
-      ...(provider.badge ? { badge: provider.badge } : {}),
       rows: provider.rows.map(
         (row): ModelChoiceRow => ({
           id: row.id,
@@ -58,6 +57,7 @@ export function purposeGroups(
         ? {}
         : { unusableText: unusableText(provider.reason, opts.noKeyText ?? "Connected, but this needs its own key.") }),
       ...(!provider.usable && provider.reason === "no-key" && opts.noKeyFix !== undefined ? { fix: opts.noKeyFix } : {}),
+      ...(provider.accountKind ? { accountKind: provider.accountKind } : {}),
     }));
 }
 

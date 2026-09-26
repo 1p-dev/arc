@@ -251,7 +251,7 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     answer("transcription").providers.unshift({
       provider: "easy-voice",
       label: "Easy Provider",
-      badge: "Included",
+      accountKind: "included",
       rows: [{ id: "whisper-large-v3-turbo", name: "Whisper Large v3 Turbo", realtime: false }],
       default: "whisper-large-v3-turbo",
       usable: true,
@@ -262,6 +262,8 @@ describe("Admin > Voice Models > Models: files, one pick for the installation", 
     const [first] = within(list).getAllByRole("region");
     expect(first.getAttribute("aria-label")).toBe("Easy Provider");
     expect(within(first).getByText("Included")).toBeTruthy();
+    // The one account-kind label, not a badge of its own.
+    expect(first.querySelector('[data-account-kind="included"]')).not.toBeNull();
     // Never Groq, and never the key: the name is the platform's.
     expect(within(list).queryByText(/groq/i)).toBeNull();
     expect(cardFor(list, "easy-voice", "whisper-large-v3-turbo").getAttribute("aria-pressed")).toBe("true");

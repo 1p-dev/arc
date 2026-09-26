@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { useModelList } from "@/monitors/hooks";
+import { useConnectedModels, useModelList } from "@/monitors/hooks";
+import { collapseProviderRows, providerRow } from "@/components/modelProviders";
+import { accountKindFor } from "@/lib/providerAccountKind";
 import { useModelPurposes } from "@/gateway/modelPurposesApi";
 import {
   ModelChoiceList,
@@ -162,6 +164,10 @@ function ImageGenerationList() {
   const gw = useGateway();
   const { status } = useGatewayStatus();
   const { models, loading: modelsLoading } = useModelList();
+  // The accounts behind each provider, for the kind beside its name ("API",
+  // "Subscription" or "Included"), read as the model pickers read them.
+  const { providers: connectedProviders } = useConnectedModels();
+  const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
   const [currentRef, setCurrentRef] = useState<string | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [saving, setSaving] = useState<string | null>(null);
@@ -193,11 +199,13 @@ function ImageGenerationList() {
       const curatedImage = m.capabilities?.image === "native";
       const imported = !curatedProviders.has(m.provider) && m.connected === true;
       if (!curatedImage && !imported) continue;
+      const accountKind = accountKindFor(providerRow(providerRows, m.provider));
       const group = byProvider.get(m.provider) ?? {
         provider: m.provider,
         rows: [],
         usable: m.connected === true,
         unusableText: "Not connected.",
+        ...(accountKind ? { accountKind } : {}),
       };
       group.rows.push({
         id: m.id,
@@ -212,7 +220,7 @@ function ImageGenerationList() {
     // Connected providers first, each keeping the catalogue's order.
     const all = [...byProvider.values()];
     return [...all.filter((group) => group.usable), ...all.filter((group) => !group.usable)];
-  }, [models]);
+  }, [models, providerRows]);
 
   const apply = useCallback(
     async (pick: ModelChoicePick | null) => {

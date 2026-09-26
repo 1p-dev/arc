@@ -85,6 +85,17 @@ describe("the model default request card", () => {
     );
   });
 
+  it("says what kind of account the job would run on, beside the provider, and nothing when the request does not say", () => {
+    const { container, unmount } = render(card({ ...speech, accountKind: "api" }));
+    const label = container.querySelector("[data-account-kind]");
+    expect(label?.textContent).toBe("API");
+    expect(label?.getAttribute("title")).toBe("API: an API key, billed per token by the provider.");
+    unmount();
+    expect(render(card(speech)).container.querySelector("[data-account-kind]")).toBeNull();
+    // A kind the card does not know is not drawn.
+    expect(render(card({ ...speech, accountKind: "free" })).container.querySelector("[data-account-kind]")).toBeNull();
+  });
+
   it("answers through permission.request.resolve", async () => {
     render(card(speech));
     fireEvent.click(screen.getByRole("button", { name: /approve/i }));

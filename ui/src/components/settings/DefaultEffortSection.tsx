@@ -2,12 +2,17 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Brain, Check, ChevronDown, Loader2, Plus, Search, X } from "lucide-react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import type { ModelChoice } from "@/monitors/hooks";
+import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import type { AccountKind } from "@/lib/accountKind";
+import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { cn } from "@/lib/utils";
 import {
+  collapseProviderRows,
   displayModelName,
   groupModelsByFamily,
+  providerRow,
   resolveProviderFamily,
 } from "@/components/modelProviders";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -87,11 +92,14 @@ export function EffortModelPicker({
   value,
   onValueChange,
   disabled,
+  accountKindOf,
 }: {
   models: EffortModelChoice[];
   value: string;
   onValueChange: (value: string) => void;
   disabled?: boolean;
+  /** The kind of account behind a provider ("API", "Subscription" or "Included"), for the label beside it. */
+  accountKindOf?: (provider: string) => AccountKind | undefined;
 }) {
   const isMobile = useIsMobile();
   const [open, setOpen] = useState(false);
@@ -180,6 +188,12 @@ export function EffortModelPicker({
                   <span className="h-2 w-2 rounded-full bg-muted-foreground/40" />
                 )}
                 {family.label}
+                <AccountKindLabel
+                  kind={sharedAccountKind(
+                    [...new Set(familyModels.map((model) => model.provider))].map((provider) => accountKindOf?.(provider)),
+                  )}
+                  className="normal-case tracking-normal"
+                />
               </div>
               {familyModels.map((model) => {
                 const levels = model.effort?.levels ?? [];
@@ -204,6 +218,7 @@ export function EffortModelPicker({
                             Recommended
                           </span>
                         )}
+                        <AccountKindLabel kind={accountKindOf?.(model.provider)} />
                       </div>
                       <div className="mt-0.5 truncate font-mono text-[10px] text-muted-foreground">
                         {model.ref}
@@ -239,9 +254,21 @@ export function EffortModelPicker({
   );
 }
 
-export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelChoice[] }) {
+export function DefaultEffortCard({
+  connectedModels,
+  connectedProviders,
+}: {
+  connectedModels: ModelChoice[];
+  /** The connected accounts, for the kind beside each provider in the model picker. */
+  connectedProviders?: ProviderMeta[];
+}) {
   const gw = useGateway();
   const { status } = useGatewayStatus();
+  const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
+  const accountKindOf = useCallback(
+    (provider: string) => accountKindFor(providerRow(providerRows, provider)),
+    [providerRows],
+  );
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -464,6 +491,7 @@ export function DefaultEffortCard({ connectedModels }: { connectedModels: ModelC
                 value={addingRef}
                 onValueChange={setAddingRef}
                 disabled={saving}
+                accountKindOf={accountKindOf}
               />
               <span className="flex items-center gap-1 shrink-0">
                 <Select

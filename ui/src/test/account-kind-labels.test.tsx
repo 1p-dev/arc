@@ -1,0 +1,247 @@
+/** @vitest-environment jsdom */
+
+// Every surface that chooses or shows a model or an account says what kind of
+// account it is: "API" (an API key, billed per token by the provider),
+// "Subscription" (a plan or sign-in, not a pay-per-token key) or "Included"
+// (provided with Easy). On mai (2026-09-25) the picker listed the OpenAI API
+// group above ChatGPT with the same logo, and an API key was spent by accident.
+// The label is one quiet element (AccountKindLabel), and the kind is read off
+// the same onboard.status row the pickers rank their groups by. Fixture
+// providers and models only.
+
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const routing = vi.hoisted(() => ({
+  getRouting: vi.fn(async () => ({ table: {}, unavailable: [] })),
+  getTable: vi.fn(async () => ({})),
+  setModelIgnored: vi.fn(),
+}));
+vi.mock("@/gateway/routing", () => ({ useRoutingApi: () => routing }));
+vi.mock("@/gateway/jobsApi", () => ({
+  useProviderAccounts: () => ({ data: null, loading: false, refetch: vi.fn() }),
+  useProviderUsage: () => ({ data: null, loading: false, refreshing: false, error: null, refetch: vi.fn() }),
+}));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { ModelInfoModal } from "@/components/ModelInfoModal";
+import { ModelPickerModal } from "@/components/ModelPickerModal";
+import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
+import { collapseProviderRows, isSubscriptionServed, providerRow, resolveProviderFamily } from "@/components/modelProviders";
+import { ModelChoiceList } from "@/components/settings/model-lists/ModelChoiceList";
+import { impliedBilling } from "@/lib/accountKind";
+import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
+import type { ProviderMeta } from "@/monitors/hooks";
+import { FIXTURE_CATALOGUE_DIR, fixtureModel, fixtureModels, fixtureProviders, parseJsonc } from "@/test/helpers/models";
+
+// A provider each way the catalogue bills: per token, every account on a plan,
+// a sign-in is the plan, an account the operator marks, on a plan unless
+// declined, and the platform's own.
+const METERED = fixtureModel("api-flagship");
+const ALWAYS = fixtureModel("always-default");
+const SIGN_IN_PLAN = fixtureModel("oauth-priced").provider;
+const INCLUDED = "easy-fixture-l18";
+
+type Credential = { source?: "profile" | "env"; type?: string; accountPlan?: boolean; accountPlanDeclined?: boolean };
+
+/** An onboard.status row as the gateway sends it: the credential, and its provider's catalogue facts (withCatalogueAccounts). */
+function gatewayRow(provider: string, credential: Credential = { source: "profile", type: "api_key" }): ProviderMeta {
+  const file = parseJsonc(readFileSync(join(FIXTURE_CATALOGUE_DIR, `${provider}.jsonc`), "utf8")) as {
+    account?: Record<string, unknown>;
+    billing?: { perToken: boolean; plan: boolean };
+    included?: boolean;
+  };
+  const account = file.account;
+  const onPlanUnlessDeclined =
+    account?.planUnlessDeclined === true && (credential.source ?? "profile") === "profile" && credential.accountPlanDeclined !== true;
+  return {
+    provider,
+    source: credential.source ?? "profile",
+    ...(credential.type ? { type: credential.type } : {}),
+    ...(credential.accountPlan || onPlanUnlessDeclined ? { accountPlan: true } : {}),
+    ...(credential.accountPlanDeclined ? { accountPlanDeclined: true } : {}),
+    ...(account ? { catalogueAccount: account } : {}),
+    catalogueBilling: file.billing ?? impliedBilling(account as never),
+    ...(file.included ? { catalogueIncluded: true } : {}),
+  };
+}
+
+const HELD: Credential[] = [
+  { source: "profile", type: "api_key" },
+  { source: "profile", type: "oauth" },
+  { source: "profile", type: "token" },
+  { source: "env" },
+  { source: "profile", type: "api_key", accountPlan: true },
+  { source: "profile", type: "api_key", accountPlanDeclined: true },
+];
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("the account kind of an onboard.status row", () => {
+  it("is Subscription exactly where isSubscriptionServed says a row is plan-billed, on every fixture provider", () => {
+    for (const provider of fixtureProviders()) {
+      for (const credential of HELD) {
+        const row = gatewayRow(provider, credential);
+        const kind = accountKindFor(row);
+        expect(kind, JSON.stringify(row)).toBeDefined();
+        if (kind !== "included") {
+          expect(kind === "subscription", JSON.stringify(row)).toBe(isSubscriptionServed(row));
+        }
+      }
+    }
+  });
+
+  it("tells an API key from a sign-in on a provider that bills both ways", () => {
+    expect(accountKindFor(gatewayRow(SIGN_IN_PLAN, { type: "api_key" }))).toBe("api");
+    expect(accountKindFor(gatewayRow(SIGN_IN_PLAN, { type: "oauth" }))).toBe("subscription");
+    expect(accountKindFor(gatewayRow(METERED.provider, { type: "oauth" }))).toBe("api");
+    expect(accountKindFor(gatewayRow(ALWAYS.provider))).toBe("subscription");
+    expect(accountKindFor(gatewayRow(INCLUDED))).toBe("included");
+  });
+
+  it("reads the provider's most telling row, so a named sign-in beside an API key makes a Subscription", () => {
+    const rows = collapseProviderRows([
+      gatewayRow(SIGN_IN_PLAN, { type: "api_key" }),
+      gatewayRow(SIGN_IN_PLAN, { type: "oauth" }),
+    ]);
+    expect(accountKindFor(providerRow(rows, SIGN_IN_PLAN))).toBe("subscription");
+  });
+
+  it("has no kind for a provider the catalogue has no file for, and a group shares a kind only when all agree", () => {
+    expect(accountKindFor({ type: "api_key" })).toBeUndefined();
+    expect(accountKindFor(undefined)).toBeUndefined();
+    expect(sharedAccountKind(["api", "api"])).toBe("api");
+    expect(sharedAccountKind(["api", "subscription"])).toBeUndefined();
+    expect(sharedAccountKind(["subscription", undefined])).toBeUndefined();
+  });
+});
+
+describe("AccountKindLabel", () => {
+  it("says the word, quietly, with what it means on hover", () => {
+    const { container } = render(
+      <>
+        <AccountKindLabel kind="api" />
+        <AccountKindLabel kind="subscription" />
+        <AccountKindLabel kind="included" />
+        <AccountKindLabel kind={undefined} />
+      </>,
+    );
+    const labels = [...container.querySelectorAll("[data-account-kind]")];
+    expect(labels.map((label) => [label.textContent, label.getAttribute("title")])).toEqual([
+      ["API", "API: an API key, billed per token by the provider."],
+      ["Subscription", "Subscription: a plan or sign-in, not a pay-per-token key."],
+      ["Included", "Included: provided with Easy, at no cost to you."],
+    ]);
+    // One neutral tone for all three: the muted tag the admin model lists use for "Default".
+    for (const label of labels) {
+      expect(label.className).toContain("bg-muted");
+      expect(label.className).toContain("text-muted-foreground");
+    }
+  });
+});
+
+/** The label inside an element, as its word. */
+function kindIn(element: Element | null | undefined): string | undefined {
+  return element?.querySelector("[data-account-kind]")?.textContent ?? undefined;
+}
+
+describe("the full-screen model picker", () => {
+  it("labels each provider group and each row with its account's kind", () => {
+    render(
+      <ModelPickerModal
+        models={[...fixtureModels(METERED.provider), ...fixtureModels(ALWAYS.provider)]}
+        connectedProviders={[gatewayRow(METERED.provider), gatewayRow(ALWAYS.provider)]}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    const header = (provider: string) =>
+      screen.getByRole("heading", { name: resolveProviderFamily(provider).label }).parentElement;
+    expect(kindIn(header(METERED.provider))).toBe("API");
+    expect(kindIn(header(ALWAYS.provider))).toBe("Subscription");
+    // The rows say it too, where the green Subscription pill once sat.
+    expect(kindIn(screen.getByRole("button", { name: `Use ${METERED.name}` }))).toBe("API");
+    expect(kindIn(screen.getByRole("button", { name: `Use ${ALWAYS.name}` }))).toBe("Subscription");
+  });
+
+  it("shows no group label where the group's providers differ, and each row its own", () => {
+    // Local Ollama (no catalogue file: no kind) and a plan provider, as one family.
+    const local = { ...METERED, provider: "ollama", id: "local-fixture", name: "Local Fixture" };
+    const cloud = { ...ALWAYS, provider: "cloud-ollama", id: "cloud-fixture", name: "Cloud Fixture" };
+    render(
+      <ModelPickerModal
+        models={[local, cloud]}
+        connectedProviders={[
+          { provider: "ollama", source: "config" },
+          { ...gatewayRow(ALWAYS.provider), provider: "cloud-ollama" },
+        ]}
+        onSelect={vi.fn()}
+        onClose={vi.fn()}
+      />,
+    );
+    expect(kindIn(screen.getByRole("heading", { name: "Ollama" }).parentElement)).toBeUndefined();
+    expect(kindIn(screen.getByRole("button", { name: "Use Cloud Fixture" }))).toBe("Subscription");
+    expect(kindIn(screen.getByRole("button", { name: "Use Local Fixture" }))).toBeUndefined();
+  });
+});
+
+describe("the Default list and fallback chain (the routing editor)", () => {
+  it("puts the kind beside each entry's provider", () => {
+    render(
+      <ModelRoutingEditor
+        modelList={[`${ALWAYS.provider}/${ALWAYS.id}`, `${METERED.provider}/${METERED.id}[low]`]}
+        onChange={vi.fn()}
+        connectedModels={[ALWAYS, METERED]}
+        connectedProviders={[gatewayRow(ALWAYS.provider), gatewayRow(METERED.provider)]}
+      />,
+    );
+    const row = (name: string) => screen.getByRole("button", { name: `${name} — model information` });
+    expect(kindIn(row(ALWAYS.name))).toBe("Subscription");
+    expect(kindIn(row(METERED.name))).toBe("API");
+    expect(within(row(METERED.name)).getByText(resolveProviderFamily(METERED.provider).label)).toBeTruthy();
+  });
+});
+
+describe("the model info card", () => {
+  it("names the provider with its account's kind", () => {
+    render(<ModelInfoModal model={METERED} accountKind="api" onClose={vi.fn()} />);
+    const line = document.body.querySelector("[data-model-info-provider]");
+    expect(line?.textContent).toBe(`${resolveProviderFamily(METERED.provider).label}API`);
+  });
+
+  it("shows the kind the caller gives, once", () => {
+    render(<ModelInfoModal model={ALWAYS} accountKind="subscription" onClose={vi.fn()} />);
+    expect(kindIn(document.body.querySelector("[data-model-info-provider]"))).toBe("Subscription");
+    expect(document.body.querySelectorAll("[data-account-kind]")).toHaveLength(1);
+  });
+});
+
+describe("the admin model lists (Voice, Image, Embedding, Judgement, Web Search)", () => {
+  it("label each provider group with the kind the runtime gives", () => {
+    render(
+      <MemoryRouter>
+        <ModelChoiceList
+          label="Transcription models"
+          groups={[
+            { provider: INCLUDED, label: "Easy Provider", rows: [{ id: "included-transcribe", name: "Included" }], usable: true, accountKind: "included" },
+            { provider: METERED.provider, rows: [{ id: "fixture-a", name: "Fixture A" }], usable: true, accountKind: "api" },
+            { provider: "self-hosted", rows: [{ id: "fixture-b", name: "Fixture B" }], usable: true },
+          ]}
+          selected={null}
+          onPick={vi.fn()}
+          saving={null}
+          empty="Nothing"
+        />
+      </MemoryRouter>,
+    );
+    expect(kindIn(screen.getByRole("region", { name: "Easy Provider" }))).toBe("Included");
+    expect(kindIn(screen.getByRole("region", { name: resolveProviderFamily(METERED.provider).label }))).toBe("API");
+    expect(kindIn(screen.getByRole("region", { name: resolveProviderFamily("self-hosted").label }))).toBeUndefined();
+  });
+});

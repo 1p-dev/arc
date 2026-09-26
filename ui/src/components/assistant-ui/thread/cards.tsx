@@ -49,7 +49,11 @@ import {
   compareOllamaModels,
   compareModelsByRelease,
   displayModelName,
+  collapseProviderRows,
+  providerRow,
 } from "@/components/modelProviders";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { accountKindFor } from "@/lib/providerAccountKind";
 import {
   useChatModelOptional,
   useChatModelSendRef,
@@ -593,7 +597,10 @@ const ErrorBubbleCard = ({
   const sessionKeyRef = useChatModelSessionKeyRef();
   const gateway = useGateway();
   const [resetFailed, setResetFailed] = useState(false);
-  const { models: connectedModels } = useConnectedModels();
+  const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
+  // Each switch target's account kind ("API", "Subscription" or "Included"),
+  // so an escape from a failed model never lands on an API key unseen.
+  const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
 
   const failureSummary = useMemo(
     () => (modelFailure ? null : parseModelFailureSummary(message)),
@@ -841,10 +848,11 @@ const ErrorBubbleCard = ({
                   onClick={() => {
                     chatModel?.selectModel(`${m.provider}/${m.id}`);
                   }}
-                  className="inline-flex items-center px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
+                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-info/30 bg-info/5 text-info text-[11px] font-medium hover:bg-info/10 transition-colors"
                   title={`Switch to ${m.name}`}
                 >
                   {m.name}
+                  <AccountKindLabel kind={accountKindFor(providerRow(providerRows, m.provider))} />
                 </button>
               ))}
             </div>

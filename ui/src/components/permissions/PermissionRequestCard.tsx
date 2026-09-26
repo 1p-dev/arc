@@ -33,6 +33,8 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { PermissionModeBadge, PermissionModeIcon } from "@/components/permissions/PermissionModeBadge";
 import { resolveProviderFamily } from "@/components/modelProviders";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { ACCOUNT_KINDS, type AccountKind } from "@/lib/accountKind";
 import { ProviderLogo } from "@/components/ProviderLogo";
 import {
   MODEL_DEFAULT_SETTING_LABELS,
@@ -64,7 +66,15 @@ type Change =
   | { kind: "tools"; group?: string; allow: string[]; deny: string[] }
   | { kind: "workspaces"; share: string[]; unshare: string[] }
   | { kind: "sandbox-admin"; enabled: boolean }
-  | { kind: "model-default"; setting: string; provider: string; model: string; label: string; effort?: string }
+  | {
+      kind: "model-default";
+      setting: string;
+      provider: string;
+      model: string;
+      label: string;
+      effort?: string;
+      accountKind?: AccountKind;
+    }
   | { kind: "unknown" };
 
 function readChange(value: unknown): Change {
@@ -93,8 +103,17 @@ function readChange(value: unknown): Change {
       const model = field("model");
       const label = field("label");
       const effort = field("effort");
+      const accountKind = ACCOUNT_KINDS.find((kind) => kind === raw.accountKind);
       return setting && provider && model && label
-        ? { kind: "model-default", setting, provider, model, label, ...(effort ? { effort } : {}) }
+        ? {
+            kind: "model-default",
+            setting,
+            provider,
+            model,
+            label,
+            ...(effort ? { effort } : {}),
+            ...(accountKind ? { accountKind } : {}),
+          }
         : { kind: "unknown" };
     }
     default:
@@ -172,6 +191,7 @@ function ChangeDetail({ change }: { change: Change }) {
         >
           {resolveProviderFamily(change.provider).label}
         </span>
+        <AccountKindLabel kind={change.accountKind} className="self-center" />
         <span
           data-permission-request-setting={change.setting}
           className="inline-flex items-center rounded bg-muted/60 px-1.5 py-0.5 text-[11px] text-foreground/75"

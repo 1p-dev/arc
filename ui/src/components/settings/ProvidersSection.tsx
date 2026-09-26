@@ -16,6 +16,7 @@ import { useProviderCooldowns, useProviderHealth, useProviderUsage } from "@/gat
 import { ProviderDetailModal } from "@/components/ProviderDetailModal";
 import { ProviderSetupScreen } from "@/components/setup/ProviderSetupScreen";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ProviderHelpVideo } from "@/components/setup/ProviderHelpVideo";
 import {
   Dialog,
@@ -42,6 +43,8 @@ import {
 } from "@/lib/modelAvailability";
 import { isDisableStanding } from "@/gateway/providerAccounts";
 import { parseAccountNotes, type ProviderAccountNotes } from "@/lib/providerConnectCards";
+import type { AccountKind } from "@/lib/accountKind";
+import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
@@ -99,6 +102,10 @@ type ProviderInfo = {
   catalogueAccount?: ProviderAccountNotes;
   /** The catalogue's links to the provider's own pages, parsed so only https URLs remain. */
   catalogueLinks?: ProviderPageLinks;
+  /** This account's kind ("API", "Subscription" or "Included"), from its own
+   *  credential and its provider's catalogue facts, read before the account
+   *  block is cut down to its notes. */
+  accountKind?: AccountKind;
 };
 
 type TestResult = {
@@ -163,9 +170,12 @@ export function formatCooldownRemaining(until: number, now: number = Date.now())
 // ---------------------------------------------------------------------------
 
 const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
-  anthropic: { name: "Claude Subscription", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
-  "openai-codex": { name: "ChatGPT Subscription", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
-  openai: { name: "OpenAI API", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
+  // Names only: whether an account is an API key or a subscription is its own
+  // fact, shown beside the name by AccountKindLabel. "Claude Subscription"
+  // named an Anthropic API-key account a subscription.
+  anthropic: { name: "Claude", color: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]" },
+  "openai-codex": { name: "ChatGPT", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
+  openai: { name: "OpenAI", color: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]" },
   openrouter: { name: "OpenRouter", color: "bg-brand-icon/12 text-brand-icon" },
   gemini: { name: "Google Gemini", color: "bg-blue-500/10 text-blue-600" },
   google: { name: "Google", color: "bg-blue-500/10 text-blue-600" },
@@ -175,7 +185,7 @@ const PROVIDER_DISPLAY: Record<string, { name: string; color: string }> = {
   together: { name: "Together", color: "bg-cyan-500/10 text-cyan-600" },
   deepseek: { name: "DeepSeek", color: "bg-indigo-500/10 text-indigo-600" },
   groq: { name: "Groq", color: "bg-destructive/12 text-destructive" },
-  xai: { name: "xAI Subscription", color: "bg-neutral-500/10 text-neutral-600" },
+  xai: { name: "xAI", color: "bg-neutral-500/10 text-neutral-600" },
   "cloud-ollama": { name: "Ollama Cloud", color: "bg-[hsl(var(--status-running)/0.12)] text-[hsl(var(--status-running))]" },
   fal: { name: "fal (image generation)", color: "bg-sky-500/10 text-sky-600" },
   typesafe: { name: "TypeSafe (judgement)", color: "bg-emerald-500/10 text-emerald-600" },
@@ -535,7 +545,15 @@ export function ProvidersSection({
         const { catalogueAccount, catalogueLinks, ...rest } = row;
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
-        return { ...rest, ...(notes ? { catalogueAccount: notes } : {}), ...(links ? { catalogueLinks: links } : {}) };
+        // The card's kind comes from its own credential: two accounts of one
+        // provider (an API key and a Claude Max sign-in) say different things.
+        const accountKind = accountKindFor(row as AccountKindEvidence);
+        return {
+          ...rest,
+          ...(notes ? { catalogueAccount: notes } : {}),
+          ...(links ? { catalogueLinks: links } : {}),
+          ...(accountKind ? { accountKind } : {}),
+        };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
 
@@ -1451,8 +1469,9 @@ export function ProvidersSection({
                     />
 
                     <div className="flex-1 min-w-0">
-                      <div className="text-sm font-medium text-foreground truncate">
-                        {providerName}
+                      <div className="flex min-w-0 items-center gap-1.5">
+                        <span className="text-sm font-medium text-foreground truncate">{providerName}</span>
+                        <AccountKindLabel kind={p.accountKind} />
                       </div>
                       {/* The provider's default pick: what routing leads with
                           when nothing is specified (recommended row, else the
@@ -2024,6 +2043,7 @@ export function ProvidersSection({
           customName={detailProvider.customName}
           catalogueAccount={detailProvider.catalogueAccount}
           catalogueLinks={detailProvider.catalogueLinks}
+          accountKind={detailProvider.accountKind}
           onPlan={detailProvider.source === "profile" ? detailProvider.accountPlan === true : undefined}
           onRename={
             detailProvider.source === "profile"

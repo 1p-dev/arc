@@ -139,10 +139,10 @@ describe("providers: the operator disable on an account row", () => {
 
     expect(await screen.findByText(/^Off until \d/)).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Turn ChatGPT Subscription back on" }),
+      screen.getByRole("button", { name: "Turn ChatGPT back on" }),
     ).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Turn ChatGPT Subscription off" }),
+      screen.queryByRole("button", { name: "Turn ChatGPT off" }),
     ).not.toBeInTheDocument();
   });
 
@@ -166,7 +166,7 @@ describe("providers: the operator disable on an account row", () => {
     expect(await screen.findByRole("button", { name: "Test" })).toBeInTheDocument();
     expect(screen.queryByText(/^Off/)).not.toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Turn ChatGPT Subscription off" }),
+      screen.getByRole("button", { name: "Turn ChatGPT off" }),
     ).toBeInTheDocument();
   });
 
@@ -204,7 +204,7 @@ describe("providers: the operator disable on an account row", () => {
     render(<ProvidersSection />);
 
     fireEvent.click(
-      await screen.findByRole("button", { name: "Turn ChatGPT Subscription back on" }),
+      await screen.findByRole("button", { name: "Turn ChatGPT back on" }),
     );
 
     await waitFor(() => {

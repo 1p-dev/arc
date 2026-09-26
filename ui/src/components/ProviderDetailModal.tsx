@@ -9,6 +9,8 @@ import {
 } from "@/components/ui/dialog";
 import { ProviderAccountNotesBox } from "@/components/ProviderAccountNotes";
 import { ProviderLogo } from "@/components/ProviderLogo";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import type { AccountKind } from "@/lib/accountKind";
 import { useProviderUsage, type ProviderAccount } from "@/gateway/jobsApi";
 import { formatProviderUsageBalance } from "@/gateway/providerUsage";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
@@ -286,6 +288,7 @@ export function ProviderDetailModal({
   catalogueAccount,
   catalogueLinks,
   onPlan,
+  accountKind,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -295,7 +298,7 @@ export function ProviderDetailModal({
    *  account's live usage. Without it the modal behaves exactly as before,
    *  which is what keeps callers that have no account context unaffected. */
   profileId?: string;
-  /** Branded title, e.g. "Claude Subscription" or "Google Gemini". */
+  /** Branded title, e.g. "Claude" or "Google Gemini". */
   title: string;
   /** OAuth account, when the provider has one. */
   account?: ProviderAccount | null;
@@ -315,6 +318,8 @@ export function ProviderDetailModal({
   /** Whether the operator marked this account as on a plan; left out where the
    *  account is not a saved connection. */
   onPlan?: boolean;
+  /** This account's kind ("API", "Subscription" or "Included"), shown beside the title. */
+  accountKind?: AccountKind;
 }) {
   const [editingName, setEditingName] = useState(false);
   const [nameDraft, setNameDraft] = useState("");
@@ -430,7 +435,10 @@ export function ProviderDetailModal({
           <div className="flex items-center gap-3 pr-8">
             <ProviderLogo providerId={providerId} name={title} className="h-10 w-10" />
             <div className="min-w-0 flex-1">
-              <DialogTitle className="truncate text-base">{title}</DialogTitle>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <DialogTitle className="truncate text-base">{title}</DialogTitle>
+                <AccountKindLabel kind={accountKind} />
+              </div>
               <DialogDescription className="truncate">{subtitle}</DialogDescription>
             </div>
             {badge && (

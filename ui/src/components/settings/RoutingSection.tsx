@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useLocation } from "react-router-dom";
 import { toast } from "sonner";
@@ -17,7 +17,9 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
+import { collapseProviderRows, providerRow } from "@/components/modelProviders";
 import { ModelRoutingEditor } from "@/components/ModelRoutingEditor";
 import { DefaultEffortCard } from "@/components/settings/DefaultEffortSection";
 import { RoutingDiagnostics } from "@/components/settings/RoutingDiagnostics";
@@ -33,7 +35,9 @@ import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { splitTrailingThinkingLevel } from "@/lib/chainEntry";
 import { AssistPromptButton } from "@/site-assist/AssistPrompt";
 import { defineAssist } from "@/site-assist/schema";
+import type { AccountKind } from "@/lib/accountKind";
 import { resolveChainEntryState } from "@/lib/modelAvailability";
+import { accountKindFor, chainEntryProvider } from "@/lib/providerAccountKind";
 import { useAssistDefinitions, useSiteAssist } from "@/site-assist/SiteAssistContext";
 import {
   catalogueRouteLabel,
@@ -125,6 +129,26 @@ function chainCapabilities(
     if (m?.capabilities?.coding === "native") merged.coding = "native";
   }
   return Object.keys(merged).length > 0 ? merged : undefined;
+}
+
+/**
+ * A chain as the router names it (`provider/model`, a bare id, a level on
+ * either), each entry followed by the kind of account behind its provider:
+ * "API", "Subscription" or "Included". An entry whose provider is unknown
+ * carries no label.
+ */
+export function ChainRefs({ refs, accountKindOf }: { refs: readonly string[]; accountKindOf: (raw: string) => AccountKind | undefined }) {
+  return (
+    <>
+      {refs.map((raw, i) => (
+        <Fragment key={`${i}-${raw}`}>
+          {i > 0 ? " → " : null}
+          {raw}
+          <AccountKindLabel kind={accountKindOf(raw)} className="ml-1 font-sans align-middle" />
+        </Fragment>
+      ))}
+    </>
+  );
 }
 
 function clone<T>(value: T): T {
@@ -566,7 +590,11 @@ function RuleEditModal(props: {
 
 // ── Simulate box ────────────────────────────────────────────────────────────
 
-function SimulateBox(props: { agents: { id: string }[] }) {
+function SimulateBox(props: {
+  agents: { id: string }[];
+  /** The kind of account behind a chain entry's provider, for the label beside it. */
+  accountKindOf: (raw: string) => AccountKind | undefined;
+}) {
   const routing = useRoutingApi();
   const [agentId, setAgentId] = useState("");
   const [surface, setSurface] = useState("");
@@ -721,13 +749,17 @@ function SimulateBox(props: { agents: { id: string }[] }) {
             <span className="text-xs text-muted-foreground w-20 shrink-0">Model</span>
             <span className="text-sm font-semibold text-foreground font-mono">
               {result.primary.provider}/{result.primary.model}
+              <AccountKindLabel
+                kind={props.accountKindOf(`${result.primary.provider}/${result.primary.model}`)}
+                className="ml-1.5 font-sans align-middle"
+              />
             </span>
           </div>
           {result.fallbacks.length > 0 && (
             <div className="flex items-baseline gap-2">
               <span className="text-xs text-muted-foreground w-20 shrink-0">Fallbacks</span>
               <span className="text-sm font-mono text-foreground">
-                {result.fallbacks.join(" → ")}
+                <ChainRefs refs={result.fallbacks} accountKindOf={props.accountKindOf} />
               </span>
             </div>
           )}
@@ -937,6 +969,17 @@ export function RoutingSection() {
   const { status } = useGatewayStatus();
   const agents = useAgentList();
   const { models: connectedModels, providers: connectedProviders } = useConnectedModels();
+  // The kind of account behind a chain entry's provider ("API", "Subscription"
+  // or "Included"), from the same onboard.status row the pickers read; a bare
+  // id finds its provider among the connected models.
+  const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
+  const chainAccountKind = useCallback(
+    (raw: string): AccountKind | undefined => {
+      const provider = chainEntryProvider(raw, connectedModels);
+      return provider ? accountKindFor(providerRow(providerRows, provider)) : undefined;
+    },
+    [connectedModels, providerRows],
+  );
 
   // URL-driven sub-tabs under /admin/models. Each is its own route, and the
   // page owns the tab strip that navigates between them.
@@ -1309,7 +1352,9 @@ export function RoutingSection() {
       )}
 
       {/* ── Effort: instance-wide defaults ───────────────── */}
-      {subTab === "effort" && <DefaultEffortCard connectedModels={connectedModels} />}
+      {subTab === "effort" && (
+        <DefaultEffortCard connectedModels={connectedModels} connectedProviders={connectedProviders} />
+      )}
 
       {/* ── Advanced Routing: rules, lists, simulate ──────── */}
       {subTab === "advanced" && (
@@ -1414,7 +1459,12 @@ export function RoutingSection() {
                         </div>
                         <div className="flex items-center gap-2 mt-0.5">
                           <span className="text-[11px] text-muted-foreground font-mono truncate">
-                            {catalogueRoute ?? (chain.join(" → ") || "(no models)")}
+                            {catalogueRoute ??
+                              (chain.length > 0 ? (
+                                <ChainRefs refs={chain} accountKindOf={chainAccountKind} />
+                              ) : (
+                                "(no models)"
+                              ))}
                           </span>
                         </div>
                       </div>
@@ -1541,7 +1591,7 @@ export function RoutingSection() {
       )}
 
       {/* ── Simulate ──────────────────────────────────────── */}
-      {subTab === "simulate" && <SimulateBox agents={agents} />}
+      {subTab === "simulate" && <SimulateBox agents={agents} accountKindOf={chainAccountKind} />}
 
       {/* Changes auto-save (debounced); a quiet indicator beats a missable Apply. */}
       {saving && (

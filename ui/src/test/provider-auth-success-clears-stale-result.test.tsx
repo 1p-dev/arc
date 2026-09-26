@@ -179,7 +179,7 @@ describe("ProvidersSection credential changes", () => {
   it("removes the old failed probe as soon as a provider sign-in succeeds", async () => {
     render(<ProvidersSection />);
 
-    await screen.findByText("ChatGPT Subscription");
+    await screen.findByText("ChatGPT");
     fireEvent.click(screen.getByRole("button", { name: "Test" }));
     expect(await screen.findByText("ChatGPT sign-in expired")).toBeInTheDocument();
 
@@ -214,7 +214,7 @@ describe("ProvidersSection credential changes", () => {
   it("returns focus to Add provider when the provider picker closes", async () => {
     render(<ProvidersSection embedded />);
 
-    await screen.findByText("ChatGPT Subscription");
+    await screen.findByText("ChatGPT");
     const addProvider = screen.getByRole("button", { name: "Add provider" });
     addProvider.focus();
     fireEvent.click(addProvider);
@@ -308,7 +308,7 @@ describe("ProvidersSection credential changes", () => {
     });
 
     const { container } = render(<ProvidersSection />);
-    await screen.findByText("ChatGPT Subscription");
+    await screen.findByText("ChatGPT");
 
     vi.useFakeTimers();
     act(() => {
@@ -320,7 +320,7 @@ describe("ProvidersSection credential changes", () => {
     });
 
     expect(statusCalls).toBe(2);
-    expect(screen.getByText("ChatGPT Subscription")).toBeInTheDocument();
+    expect(screen.getByText("ChatGPT")).toBeInTheDocument();
     expect(container.querySelector(".animate-pulse")).toBeNull();
 
     await act(async () => {
@@ -330,6 +330,6 @@ describe("ProvidersSection credential changes", () => {
       });
       await Promise.resolve();
     });
-    expect(screen.getByText("ChatGPT Subscription")).toBeInTheDocument();
+    expect(screen.getByText("ChatGPT")).toBeInTheDocument();
   });
 });

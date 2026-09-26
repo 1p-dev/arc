@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Info, Loader2, X } from "lucide-react";
 import { toast } from "sonner";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { ModelCapabilityBadges, describeModelCapabilities } from "@/components/ModelCapabilityBadges";
 import { displayModelName, formatReleaseDate, resolveProviderFamily } from "@/components/modelProviders";
 import { formatContextWindow } from "@/components/ModelPickerModal";
@@ -12,6 +13,7 @@ import { formatProviderUsageBalance } from "@/gateway/providerUsage";
 import { useRoutingApi, type RoutingUnavailableModel } from "@/gateway/routing";
 import { ExtraUsageRow } from "@/components/ExtraUsageRow";
 import { UsageBar } from "@/components/UsageBar";
+import type { AccountKind } from "@/lib/accountKind";
 import { availabilityToneClasses } from "@/lib/modelAvailability";
 import { useGateway } from "@/gateway/hooks";
 import type {
@@ -349,15 +351,21 @@ function ModelGradesBlock({
 
 export function ModelInfoModal({
   model,
-  subscription,
+  subscription: subscriptionProp,
+  accountKind,
   onClose,
   container,
 }: {
   model: ModelChoice;
   /** Served under a connected subscription plan -- no per-token API cost.
    *  Derived by the caller from the provider's onboard.status row and its
-   *  catalogue account block (isSubscriptionServed in modelProviders). */
+   *  catalogue account block (isSubscriptionServed in modelProviders). When
+   *  absent, read from `accountKind`. */
   subscription?: boolean;
+  /** The kind of account behind the model's provider ("API", "Subscription"
+   *  or "Included"), read by the caller off the same row (accountKindFor in
+   *  lib/providerAccountKind); shown beside the provider's name. */
+  accountKind?: AccountKind;
   onClose: () => void;
   /**
    * Where to portal the modal. The page body by default. Pass the open sheet's
@@ -369,6 +377,7 @@ export function ModelInfoModal({
   container?: Element | null;
 }) {
   const meta = model;
+  const subscription = subscriptionProp ?? accountKind === "subscription";
   const routing = useRoutingApi();
   // Both the Ignored lookup below and setModelIgnored use this one value, so
   // the read and the write cannot disagree. Idempotent per #491: a model id
@@ -401,7 +410,7 @@ export function ModelInfoModal({
   const details = describeModelCapabilities({
     capabilities: model.capabilities,
     recommended: model.recommended,
-    subscription,
+    accountKind,
   });
 
   useEffect(() => {
@@ -500,17 +509,18 @@ export function ModelInfoModal({
           className="min-h-0 flex-1 overflow-y-auto p-5 space-y-4"
         >
           <div className="flex items-center gap-1.5 flex-wrap">
-            <ModelCapabilityBadges
-              capabilities={model.capabilities}
-              recommended={model.recommended}
-              subscription={subscription}
-            />
+            <ModelCapabilityBadges capabilities={model.capabilities} recommended={model.recommended} />
           </div>
 
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
             <dt className="text-muted-foreground">Model</dt>
             <dd className="font-mono text-[13px] text-foreground break-all">
               {model.provider}/{model.id}
+            </dd>
+            <dt className="text-muted-foreground">Provider</dt>
+            <dd className="flex flex-wrap items-center gap-1.5 text-foreground" data-model-info-provider>
+              {resolveProviderFamily(model.provider).label}
+              <AccountKindLabel kind={accountKind} />
             </dd>
             <dt className="text-muted-foreground">Context window</dt>
             <dd className="text-foreground">

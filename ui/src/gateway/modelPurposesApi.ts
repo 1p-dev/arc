@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import type { AccountKind } from "@/lib/accountKind";
 
 /**
  * `models.purposes`, the admin model pages' one read. For each job a model
@@ -72,14 +73,14 @@ export type PurposeProvider = {
   settingId?: string;
   /** A display name, for a provider the catalogue has no file for, or Easy Provider's. */
   label?: string;
-  /** A small label beside the name: Easy Provider's "Included", the platform supplies it. */
-  badge?: string;
   rows: PurposeRow[];
   /** The catalogue's default row for this purpose on this provider. */
   default?: string;
   usable: boolean;
   reason?: PurposeUnusableReason;
   current?: PurposeCurrent;
+  /** The kind of account this use runs on here ("api", "subscription" or "included"): a key of the use's own for voice and web search, the provider's accounts otherwise. Absent when the catalogue has no file for the provider. */
+  accountKind?: AccountKind;
 };
 
 export type PurposeAnswer = {

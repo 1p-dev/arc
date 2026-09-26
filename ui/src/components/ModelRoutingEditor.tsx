@@ -1,5 +1,5 @@
 import { modelKey as buildModelKey } from "@/lib/modelKey";
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useMemo } from "react";
 import {
   Loader2, Plus, Trash2, Check, GripVertical, RotateCcw,
   ArrowUp, ArrowDown, TriangleAlert,
@@ -9,7 +9,9 @@ import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { TriangleAlert as RouteWarnIcon } from "lucide-react";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
-import { displayModelName, resolveProviderFamily } from "@/components/modelProviders";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { collapseProviderRows, displayModelName, providerRow, resolveProviderFamily } from "@/components/modelProviders";
+import { accountKindFor } from "@/lib/providerAccountKind";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import type { ModelConfig } from "@/components/model-routing";
 import type { RoutingUnavailableModel } from "@/gateway/routing";
@@ -173,6 +175,13 @@ export function ModelRoutingEditor({
     const parts = bareRef(raw).split("/");
     return parts.length >= 2 ? parts[0] : undefined;
   };
+
+  // The kind of account behind each row's provider ("API", "Subscription" or
+  // "Included"), from the provider's most telling onboard.status row: the
+  // same row the model pickers label and rank their groups by.
+  const providerRows = useMemo(() => collapseProviderRows(connectedProviders), [connectedProviders]);
+  const accountKindOf = (provider: string | undefined) =>
+    provider ? accountKindFor(providerRow(providerRows, provider)) : undefined;
 
   // Timed windows expire by read-side derivation only (no runtime event):
   // one timer on the nearest deadline re-renders so a lapsed cooldown or
@@ -359,6 +368,7 @@ export function ModelRoutingEditor({
                             {resolveProviderFamily(provider).label}
                           </span>
                         )}
+                        <AccountKindLabel kind={accountKindOf(provider)} className="mr-1" />
                         {resolveModel(modelId) && (
                           <ModelCapabilityBadges
                             capabilities={resolveModel(modelId)?.capabilities}
@@ -542,6 +552,7 @@ export function ModelRoutingEditor({
       {infoModelId && resolveModel(infoModelId) && (
         <ModelInfoModal
           model={resolveModel(infoModelId)!}
+          accountKind={accountKindOf(resolveModel(infoModelId)!.provider)}
           onClose={() => setInfoModelId(null)}
         />
       )}

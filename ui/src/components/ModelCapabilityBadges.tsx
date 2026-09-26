@@ -1,9 +1,13 @@
-import { BadgeCheck, Bot, Code2, Star, TriangleAlert } from "lucide-react";
+import { Bot, Code2, Star, TriangleAlert } from "lucide-react";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ACCOUNT_KIND_LABELS, ACCOUNT_KIND_MEANINGS, type AccountKind } from "@/lib/accountKind";
 
 // Capability / usage markers shown on model rows (routing chains, rule rows,
 // pickers). One uniform pill shape, colour-coded by meaning. All are
-// click-for-info buttons (popover), not hover-only tooltips.
+// click-for-info buttons (popover), not hover-only tooltips. The account's
+// kind ("API", "Subscription" or "Included") is not a capability: it is the
+// quiet AccountKindLabel, drawn where the green "Subscription" pill once sat.
 //
 // The MASTER signal is `agentic`: every curated model carries it explicitly
 // (native or limited) so nothing has to be inferred from a blank.
@@ -21,8 +25,10 @@ export const NOT_AGENTIC_INFO =
 export const RECOMMENDED_INFO =
   "The provider's recommended default. When no model is specified, routing picks this one first.";
 
-export const SUBSCRIPTION_INFO =
-  "Included in a subscription you've connected (Claude/ChatGPT/X Premium plan or Ollama Cloud) — using it costs no extra per-token API money, only plan quota. Prefer subscription models in routing; per-token API models cost real dollars per message.";
+/** What the account kind means, for the model card's explanation list. */
+function accountKindInfo(kind: AccountKind): string {
+  return `The account behind this model is ${ACCOUNT_KIND_MEANINGS[kind]}.`;
+}
 
 /**
  * Role tags: a model's curated `native` capability grades become tags, so the
@@ -132,13 +138,13 @@ export function hasWarningCapability(capabilities: Capabilities): boolean {
 export function ModelCapabilityBadges({
   capabilities,
   recommended,
-  subscription,
+  accountKind,
   onBadgeClick,
 }: {
   capabilities: Capabilities;
   recommended?: boolean;
-  /** Served under a connected subscription plan -- no per-token API cost. */
-  subscription?: boolean;
+  /** The kind of account that serves the model here ("API", "Subscription" or "Included"); nothing when unknown. */
+  accountKind?: AccountKind;
   /** When set, clicking ANY badge opens the caller's model info surface
    *  instead of the badge's own mini popover. */
   onBadgeClick?: () => void;
@@ -155,15 +161,7 @@ export function ModelCapabilityBadges({
           onActivate={onBadgeClick}
         />
       )}
-      {subscription && (
-        <BadgeWithInfo
-          className="bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/20"
-          icon={<BadgeCheck className="w-3 h-3" strokeWidth={2} />}
-          label="Subscription"
-          info={SUBSCRIPTION_INFO}
-          onActivate={onBadgeClick}
-        />
-      )}
+      <AccountKindLabel kind={accountKind} />
       {agentic === "native" && (
         <BadgeWithInfo
           className="bg-emerald-600/12 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-600/20"
@@ -216,12 +214,12 @@ export function ModelCapabilityBadges({
  */
 export function ModelCapabilityPills({
   capabilities,
-  subscription,
+  accountKind,
   active,
 }: {
   capabilities: Capabilities;
-  /** Served under a connected subscription plan -- no per-token API cost. */
-  subscription?: boolean;
+  /** The kind of account that serves the model here ("API", "Subscription" or "Included"); nothing when unknown. */
+  accountKind?: AccountKind;
   /** Row is highlighted (dark background) -- raise pill contrast. */
   active?: boolean;
 }) {
@@ -235,8 +233,7 @@ export function ModelCapabilityPills({
     </span>
   );
   const out: React.ReactNode[] = [];
-  if (subscription)
-    out.push(pill("subscription", "Sub", "bg-emerald-600/15 text-emerald-700 dark:text-emerald-400", SUBSCRIPTION_INFO));
+  if (accountKind) out.push(<AccountKindLabel key="account-kind" kind={accountKind} />);
   const agentic = capabilities?.agentic;
   if (agentic === "native")
     out.push(pill("agentic", "Agentic", "bg-emerald-600/15 text-emerald-700 dark:text-emerald-400", AGENTIC_INFO));
@@ -262,11 +259,11 @@ export function ModelCapabilityPills({
 export function describeModelCapabilities(params: {
   capabilities: Capabilities;
   recommended?: boolean;
-  subscription?: boolean;
+  accountKind?: AccountKind;
 }): { title: string; body: string }[] {
   const out: { title: string; body: string }[] = [];
   if (params.recommended) out.push({ title: "Recommended", body: RECOMMENDED_INFO });
-  if (params.subscription) out.push({ title: "Subscription", body: SUBSCRIPTION_INFO });
+  if (params.accountKind) out.push({ title: ACCOUNT_KIND_LABELS[params.accountKind], body: accountKindInfo(params.accountKind) });
   const agentic = params.capabilities?.agentic;
   if (agentic === "native") out.push({ title: "Agentic", body: AGENTIC_INFO });
   if (agentic === "limited" || agentic === "unsupported")

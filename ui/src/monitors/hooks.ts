@@ -741,6 +741,12 @@ export interface ProviderMeta {
   accountPlan?: boolean;
   /** The provider's catalogue account block (notes, and how its accounts are billed), attached by the gateway. */
   catalogueAccount?: unknown;
+  /** Profile rows only: the operator unticked "this account is on a plan". */
+  accountPlanDeclined?: boolean;
+  /** How the provider bills, per token or by plan, attached by the gateway for every provider the catalogue has a file for. */
+  catalogueBilling?: unknown;
+  /** The provider is the platform's own, provided with Easy. */
+  catalogueIncluded?: boolean;
 }
 
 export interface ConnectedModelsResult {

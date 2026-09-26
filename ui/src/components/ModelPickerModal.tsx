@@ -5,6 +5,8 @@ import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info } from
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
 import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
+import { AccountKindLabel } from "@/components/AccountKindLabel";
+import { accountKindFor, sharedAccountKind } from "@/lib/providerAccountKind";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -589,6 +591,14 @@ export function ModelPickerModal({
                 (provider) => familyProviderIds.has(provider.toLowerCase()),
                 Date.now(),
               );
+              // The kind of account the group's providers share ("API",
+              // "Subscription" or "Included"), read off the same rows the
+              // group order ranks by; none where they differ.
+              const familyAccountKind = sharedAccountKind(
+                [...new Set(providerModels.map((entry) => entry.provider))].map((provider) =>
+                  accountKindFor(providerRow(providerMetaMap, provider)),
+                ),
+              );
               return (
                 <section key={family.id} className="min-w-0">
                   {/*
@@ -623,6 +633,7 @@ export function ModelPickerModal({
                         <h3 className="text-[15px] font-bold text-foreground leading-tight truncate">
                           {family.label}
                         </h3>
+                        <AccountKindLabel kind={familyAccountKind} />
                         {/* Every account of this provider is switched off by
                             the operator, so the group says so once instead of
                             leaving the reader to infer it from five identical
@@ -689,7 +700,7 @@ export function ModelPickerModal({
                       // here feed chat sessions and routing chains, so the
                       // "+" column is disabled -- row click (info) still works.
                       const notChat = m.capabilities?.chat === "unsupported";
-                      const subscription = isSubscriptionServed(providerRow(providerMetaMap, m.provider));
+                      const accountKind = accountKindFor(providerRow(providerMetaMap, m.provider));
                       const meta = m;
                       // Ruling 23: this picker NAMES an off state but never
                       // enforces it. It configures routing chains and admin
@@ -806,7 +817,7 @@ export function ModelPickerModal({
                                   )}
                                   <ModelCapabilityBadges
                                     capabilities={m.capabilities}
-                                    subscription={subscription}
+                                    accountKind={accountKind}
                                     onBadgeClick={() => setInfoModel(m)}
                                   />
                                 </div>
@@ -869,6 +880,7 @@ export function ModelPickerModal({
         <ModelInfoModal
           model={infoModel}
           subscription={isSubscriptionServed(providerRow(providerMetaMap, infoModel.provider))}
+          accountKind={accountKindFor(providerRow(providerMetaMap, infoModel.provider))}
           onClose={() => setInfoModel(null)}
         />
       )}
