@@ -1,8 +1,11 @@
 import { Suspense, useEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { FileX, ChevronRight } from "lucide-react";
+import { FileX, ChevronRight, Download, ExternalLink, FileText } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { formatBytes } from "@/lib/bytes";
+import { canShowPdfInFrame, pdfDownloadName } from "@/lib/inline-pdf";
 import { cn } from "@/lib/utils";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import CodeViewer from "@/components/workspace/CodeViewer";
@@ -229,36 +232,74 @@ function ViewerSpinner({ label }: { label: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// Authenticated binary fetch helper
-// ---------------------------------------------------------------------------
-async function fetchBinaryBlob(
-  directUrl: string,
-  directUrlToken?: string,
-): Promise<string> {
-  const headers: HeadersInit = directUrlToken
-    ? { Authorization: `Bearer ${directUrlToken}` }
-    : {};
-  const r = await fetch(directUrl, { headers });
-  const blob = await r.blob();
-  return URL.createObjectURL(blob);
-}
-
-// ---------------------------------------------------------------------------
 // PDF viewer
 // ---------------------------------------------------------------------------
+
+/**
+ * A PDF held as a blob is always typed as one, whatever the response said, so
+ * the frame shows it with the browser's PDF viewer (the CSP's
+ * `frame-src 'self' blob:` lets it in).
+ */
+async function fetchPdfBlob(directUrl: string, directUrlToken?: string): Promise<Blob> {
+  const headers: HeadersInit = directUrlToken ? { Authorization: `Bearer ${directUrlToken}` } : {};
+  const r = await fetch(directUrl, { headers });
+  return new Blob([await r.arrayBuffer()], { type: "application/pdf" });
+}
+
+function pdfBlobFromBase64(content: string): Blob {
+  const b64 = content.startsWith("data:") ? content.split(",")[1] : content;
+  const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+  return new Blob([bytes], { type: "application/pdf" });
+}
+
+type ResolvedPdf = {
+  /** What the frame and the Download link point at: the URL itself, or a blob of the bytes. */
+  src: string;
+  /** True when `src` is a blob: URL made here, which a new tab on a phone cannot open. */
+  isBlob: boolean;
+  /** Known only when the bytes are here. */
+  size?: number;
+};
+
+const PDF_ACTION_CLASS = "h-8 gap-1.5 px-3 text-xs";
+
+/** Open (a new tab: the platform's own PDF viewer) and Download, on every device. */
+function PdfActions({ pdf, fileName, canOpen }: { pdf: ResolvedPdf; fileName?: string; canOpen: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      {canOpen ? (
+        <Button asChild variant="outline" size="sm" className={PDF_ACTION_CLASS}>
+          <a href={pdf.src} target="_blank" rel="noopener noreferrer">
+            <ExternalLink />
+            Open
+          </a>
+        </Button>
+      ) : null}
+      <Button asChild variant="outline" size="sm" className={PDF_ACTION_CLASS}>
+        <a href={pdf.src} download={pdfDownloadName(fileName)}>
+          <Download />
+          Download
+        </a>
+      </Button>
+    </div>
+  );
+}
+
 function PdfViewer({
   directUrl,
   directUrlToken,
   content,
-  mime,
+  fileName,
 }: {
   directUrl?: string;
   directUrlToken?: string;
   content: string;
-  mime: string;
+  fileName?: string;
 }) {
-  const [src, setSrc] = useState("");
+  const [pdf, setPdf] = useState<ResolvedPdf | null>(null);
   const blobUrlRef = useRef<string | null>(null);
+  // Phones cannot show a PDF in a frame (#872); they get a card instead.
+  const inFrame = useMemo(() => canShowPdfInFrame(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -273,40 +314,38 @@ function PdfViewer({
       revoke();
 
       if (directUrl && !directUrlToken) {
-        if (!cancelled) setSrc(directUrl);
+        if (!cancelled) setPdf({ src: directUrl, isBlob: false });
         return;
       }
 
-      let url: string;
+      let blob: Blob;
       if (directUrl) {
-        url = await fetchBinaryBlob(directUrl, directUrlToken);
+        blob = await fetchPdfBlob(directUrl, directUrlToken);
       } else if (content) {
-        const b64 = content.startsWith("data:") ? content.split(",")[1] : content;
-        const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
-        const blob = new Blob([bytes], { type: mime });
-        url = URL.createObjectURL(blob);
+        blob = pdfBlobFromBase64(content);
       } else {
-        if (!cancelled) setSrc("");
+        if (!cancelled) setPdf(null);
         return;
       }
+      const url = URL.createObjectURL(blob);
       if (!cancelled) {
         blobUrlRef.current = url;
-        setSrc(url);
+        setPdf({ src: url, isBlob: true, size: blob.size });
       } else {
         URL.revokeObjectURL(url);
       }
     };
 
-    resolve().catch(() => { if (!cancelled) setSrc(""); });
+    resolve().catch(() => { if (!cancelled) setPdf(null); });
 
     return () => {
       cancelled = true;
       revoke();
-      setSrc("");
+      setPdf(null);
     };
-  }, [directUrl, directUrlToken, content, mime]);
+  }, [directUrl, directUrlToken, content]);
 
-  if (!src) {
+  if (!pdf) {
     return (
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <span className="animate-spin h-4 w-4 border-2 border-current border-t-transparent rounded-full inline-block" />
@@ -315,13 +354,40 @@ function PdfViewer({
     );
   }
 
+  // A blob: URL does not survive a new tab on a phone, so there it is Download
+  // only; a signed or direct URL opens anywhere.
+  const canOpen = inFrame || !pdf.isBlob;
+  const name = fileName?.split("/").pop() || "PDF document";
+
+  if (!inFrame) {
+    return (
+      <div className="flex w-full items-center justify-center p-6">
+        <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-border bg-card p-6 text-center">
+          <FileText className="h-10 w-10 text-muted-foreground/60" aria-hidden="true" />
+          <div className="min-w-0 max-w-full">
+            <p className="truncate text-sm font-medium text-foreground" title={name}>{name}</p>
+            <p className="text-xs text-muted-foreground">
+              {pdf.size !== undefined ? `PDF · ${formatBytes(pdf.size)}` : "PDF"}
+            </p>
+          </div>
+          <PdfActions pdf={pdf} fileName={fileName} canOpen={canOpen} />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <iframe
-      src={src}
-      title="PDF preview"
-      className="w-full h-full min-h-[80vh] rounded-lg"
-      style={{ border: "none" }}
-    />
+    <div className="flex h-full w-full min-w-0 flex-col gap-2">
+      <div className="flex justify-end px-2 pt-2">
+        <PdfActions pdf={pdf} fileName={fileName} canOpen={canOpen} />
+      </div>
+      <iframe
+        src={pdf.src}
+        title="PDF preview"
+        className="w-full flex-1 min-h-[80vh] rounded-lg"
+        style={{ border: "none" }}
+      />
+    </div>
   );
 }
 
@@ -747,7 +813,12 @@ export default function FileViewer({
   if (mime === "application/pdf") {
     return (
       <div className={cn("flex w-full h-full", className)}>
-        <PdfViewer directUrl={directUrl} directUrlToken={directUrlToken} content={content} mime={mime} />
+        <PdfViewer
+          directUrl={directUrl}
+          directUrlToken={directUrlToken} // secret-scan-ok: passes the prop through, holds no secret
+          content={content}
+          fileName={fileName}
+        />
       </div>
     );
   }

@@ -34,6 +34,17 @@ describe("buildControlUiCspHeader", () => {
     expect(csp).toContain("script-src 'self' 'sha256-aaa' 'sha256-bbb'");
   });
 
+  it("frames its own origin and blob: documents, and adds no other origin", () => {
+    const csp = buildControlUiCspHeader();
+    const frameSrc = csp.split("; ").filter((d) => d.startsWith("frame-src"));
+    // Exactly one: a PDF built from bytes in the page is framed as a blob:
+    // (FileViewer's PdfViewer), which default-src 'self' used to refuse.
+    expect(frameSrc).toEqual(["frame-src 'self' blob:"]);
+    // Adding frame-src must not loosen who may frame the UI itself.
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain("child-src");
+  });
+
   it("falls back to script-src self plus blob when hashes array is empty", () => {
     const csp = buildControlUiCspHeader({ inlineScriptHashes: [] });
     // blob: is required, not a loosening: the voice client loads its
