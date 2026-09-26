@@ -11,9 +11,13 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 167,
-  "news": "## Embedding Models, and two sets of grades for every model\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\\n- **How it does on each provider.** Its power, cost and speed there carry on, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\\n- **Speeds say where they come from.** Each provider's speeds are now marked as measured there, the provider's own figures, or borrowed from another host. A borrowed speed no longer gains a point for the lighter effort Easy runs a model at, so 25 models on hosts other than their maker's own read one point slower. GLM-5.3 Flash's borrowed timing on those hosts is too slow for the cheap default, so chat titles and other cheap jobs pick another model there.\\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work.",
+  "revision": 168,
+  "news": null,
   "newsHistory": [
+    {
+      "revision": 167,
+      "text": "## Embedding Models, and two sets of grades for every model\\n\\n- **Memory Models is now Embedding Models.** The page at Admin, Models sets the installation's model for anything that turns text into embeddings. Choosing one now saves at once: it no longer warns of a memory rebuild, which didn't happen, because memory search runs on Fold with its own settings.\\n- **A model's own grades.** Each model now has grades of its own, across every provider that serves it: overall, reasoning, coding and agent (tool-using, multi-step work), 0 to 10. They come from independent benchmark results where those exist (Epoch AI's), and from the maker's own published results until they do.\\n- **How it does on each provider.** Its power, cost and speed there carry on, and gain a relative cost: how dear the model is next to that provider's other models, and on a plan, how fast it uses the plan.\\n- **Speeds say where they come from.** Each provider's speeds are now marked as measured there, the provider's own figures, or borrowed from another host. A borrowed speed no longer gains a point for the lighter effort Easy runs a model at, so 25 models on hosts other than their maker's own read one point slower. GLM-5.3 Flash's borrowed timing on those hosts is too slow for the cheap default, so chat titles and other cheap jobs pick another model there.\\n- **Where to see them.** A model's details show both sets, with their sources. Agents read them too, to choose a model for a kind of work."
+    },
     {
       "revision": 161,
       "text": "## Grok caches your agent's prompt\\n\\n- **Grok now uses xAI's Responses API by default.** A new chat, and each later turn of a chat, reuses almost all of the agent's cached prompt: 99.5% on our test, on a SuperGrok sign-in. Before, a turn read little or nothing from the cache. An install connected earlier moves over by itself. If xAI refuses your account on this API, Easy falls back to the one it used before and says so once in the log.\\n- **Prompts stay cacheable from one turn to the next.** Parts of an agent's instructions that change while a chat runs (the voice status, the low-disk notice, an open question or a fresh upload) now sit after the part the provider caches, and a chat's first turn is shaped like every later one. This helps every provider, not just Grok."
@@ -75,13 +79,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openai",
-      "sha256": "16b0a89d6fdca7ab0e3f684045d4175a81bb29c5497f1bd0ceacd9be9f448b4c",
-      "url": "openai.16b0a89d6fdca7ab.json"
+      "sha256": "ef4275ceb2e63ddef086f3dca8d2357b3cfa47e930d33c6aba494a686ccef3ce",
+      "url": "openai.ef4275ceb2e63dde.json"
     },
     {
       "id": "openai-codex",
-      "sha256": "b7ac0ced3456f984574cc6047539d5f5257325aa429a2fa839ee77a2efc54cd9",
-      "url": "openai-codex.b7ac0ced3456f984.json"
+      "sha256": "7ad464d6c15912e44b90bfe5500bd7040c8deeaf57093ce02e75c7f951311d24",
+      "url": "openai-codex.7ad464d6c15912e4.json"
     },
     {
       "id": "xai",
@@ -125,8 +129,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "2e632223c793e594aabe47223f17f373c57d1c356ba7e4d1d394ab599e2c8ea7",
-      "url": "venice.2e632223c793e594.json"
+      "sha256": "35a8c93101d9d2c687ac0e5c9900c376939c5a92141232e91b86cdc507264f3f",
+      "url": "venice.35a8c93101d9d2c6.json"
     },
     {
       "id": "xiaomi",
@@ -175,8 +179,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "564ea66bc3c1817b24f623ec3dc7ba85eb012bfbff355f664e33c8de106f0639",
-      "url": "openrouter.564ea66bc3c1817b.json"
+      "sha256": "79c72ede9191c8ab47356207321982e9ba5ff47b73701c402243df521f7c0660",
+      "url": "openrouter.79c72ede9191c8ab.json"
     },
     {
       "id": "anthropic-vertex",
@@ -190,8 +194,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "7a7f59b2f32a23cddcff859dcad470872f19f028f25e212784b46ed458b914f7",
-      "url": "vercel-ai-gateway.7a7f59b2f32a23cd.json"
+      "sha256": "a306093af397781a51ea09869dbec79509c119aa39348d5cfd9b509826468d95",
+      "url": "vercel-ai-gateway.a306093af397781a.json"
     },
     {
       "id": "minimax",
@@ -210,13 +214,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "96178ca391c83dcd46d4876ee8e56a4f1d1137b927b82c424cfca612234c5c7b",
-      "url": "opencode.96178ca391c83dcd.json"
+      "sha256": "7a728617980ab112f2b830a97c5e4834259075e5f0fde8e96ec2e21005441f85",
+      "url": "opencode.7a728617980ab112.json"
     },
     {
       "id": "opencode-go",
-      "sha256": "5f790e3edd2b3bf0fb0ede8b8a2ec334d71e65f2965cdbd6fad3574118f989c6",
-      "url": "opencode-go.5f790e3edd2b3bf0.json"
+      "sha256": "5ec2c3832ccf1bfb1d60e3a7ed271e8e43c0e4fac525262d69c7e2971ec82923",
+      "url": "opencode-go.5ec2c3832ccf1bfb.json"
     },
     {
       "id": "huggingface",
@@ -225,8 +229,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "cfd0fe630ace1ae55d4aa046e8e9b5e2029918fc9c7bc02e6d5104b860c373f4",
-      "url": "github-copilot.cfd0fe630ace1ae5.json"
+      "sha256": "81476dd443a0af93f97f2928bd260ca352496c70cb1684fcf3666d86c8b0ec68",
+      "url": "github-copilot.81476dd443a0af93.json"
     },
     {
       "id": "elevenlabs",
@@ -1374,6 +1378,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
+      "defaultFor": [
+        "image-description"
+      ],
       "alias": "gpt",
       "recommended": true,
       "api": "openai-responses",
@@ -1431,13 +1438,51 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-20"
     },
     {
+      "id": "gpt-image-2",
+      "name": "GPT Image 2",
+      "reasoning": false,
+      "input": [
+        "text"
+      ],
+      "tokenizerFamily": "openai",
+      "capabilities": {
+        "agentic": "limited",
+        "vision": "unsupported",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-04-21",
+      "tagline": "OpenAI image generation",
+      "description": "gpt-image-2: OpenAI's current image generation model, billed per token on the API ($5 text in, $8 image in, $30 out per 1M). An image-generation specialist -- it does not chat or drive agent loops.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2"
+    }
+  ],
+  "superseded": {
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.4-mini": "gpt-6-sol",
+    "gpt-5.4-nano": "gpt-6-sol",
+    "gpt-5.4-pro": "gpt-6-astra",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.5-pro": "gpt-6-astra",
+    "gpt-image-1": "gpt-image-2",
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.6-luna": "gpt-6-sol"
+  },
+  "removed": [],
+  "disabled": [
+    {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
       "family": "gpt-6-luna",
-      "alias": "gpt-mini",
-      "defaultFor": [
-        "image-description"
-      ],
       "api": "openai-responses",
       "reasoning": true,
       "input": [
@@ -1492,48 +1537,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       "knowledgeCutoff": "2026-05-18"
     },
-    {
-      "id": "gpt-image-2",
-      "name": "GPT Image 2",
-      "reasoning": false,
-      "input": [
-        "text"
-      ],
-      "tokenizerFamily": "openai",
-      "capabilities": {
-        "agentic": "limited",
-        "vision": "unsupported",
-        "image": "native",
-        "chat": "unsupported",
-        "tool-use": "unsupported"
-      },
-      "effort": {
-        "levels": [
-          "off"
-        ],
-        "native": "off",
-        "default": "off"
-      },
-      "releasedAt": "2026-04-21",
-      "tagline": "OpenAI image generation",
-      "description": "gpt-image-2: OpenAI's current image generation model, billed per token on the API ($5 text in, $8 image in, $30 out per 1M). An image-generation specialist -- it does not chat or drive agent loops.",
-      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2"
-    }
-  ],
-  "superseded": {
-    "gpt-5.4": "gpt-6-sol",
-    "gpt-5.4-mini": "gpt-6-luna",
-    "gpt-5.4-nano": "gpt-6-luna",
-    "gpt-5.4-pro": "gpt-6-astra",
-    "gpt-5.5": "gpt-6-sol",
-    "gpt-5.5-pro": "gpt-6-astra",
-    "gpt-image-1": "gpt-image-2",
-    "gpt-5.6-sol": "gpt-6-sol",
-    "gpt-5.6-terra": "gpt-6-sol",
-    "gpt-5.6-luna": "gpt-6-luna"
-  },
-  "removed": [],
-  "disabled": [
     {
       "id": "gpt-5.3",
       "name": "GPT-5.3",
@@ -1958,6 +1961,54 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-20"
     },
     {
+      "id": "gpt-image-2",
+      "name": "GPT Image 2",
+      "reasoning": false,
+      "input": [
+        "text",
+        "image"
+      ],
+      "tokenizerFamily": "openai-codex",
+      "capabilities": {
+        "agentic": "limited",
+        "image": "native",
+        "chat": "unsupported",
+        "tool-use": "unsupported"
+      },
+      "effort": {
+        "levels": [
+          "off"
+        ],
+        "native": "off",
+        "default": "off"
+      },
+      "releasedAt": "2026-04-21",
+      "tagline": "ChatGPT-subscription image generation",
+      "description": "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2"
+    }
+  ],
+  "superseded": {
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.4-mini": "gpt-6-sol",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.6-luna": "gpt-6-sol"
+  },
+  "removed": [
+    {
+      "idPattern": "gpt-5[.-]3-codex",
+      "flags": "i"
+    },
+    {
+      "idPattern": "gpt-5[.-][45]-codex",
+      "flags": "i",
+      "anyProvider": true
+    }
+  ],
+  "disabled": [
+    {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
       "family": "gpt-6-luna",
@@ -2011,55 +2062,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "GPT-6 Luna (22 Sep 2026) on the ChatGPT subscription surface: OpenAI's most efficient model for focused, high-volume tasks, including summarisation, extraction and focused coding. On Plus, Pro, Business, Enterprise and Edu plans in ChatGPT Work and Codex, and in the desktop app for Free and Go. Reasoning effort from low through max, plus a Fast tier. Plan-billed, so no per-token price.",
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
       "knowledgeCutoff": "2026-05-18"
-    },
-    {
-      "id": "gpt-image-2",
-      "name": "GPT Image 2",
-      "reasoning": false,
-      "input": [
-        "text",
-        "image"
-      ],
-      "tokenizerFamily": "openai-codex",
-      "capabilities": {
-        "agentic": "limited",
-        "image": "native",
-        "chat": "unsupported",
-        "tool-use": "unsupported"
-      },
-      "effort": {
-        "levels": [
-          "off"
-        ],
-        "native": "off",
-        "default": "off"
-      },
-      "releasedAt": "2026-04-21",
-      "tagline": "ChatGPT-subscription image generation",
-      "description": "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
-      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2"
     }
-  ],
-  "superseded": {
-    "gpt-5.4": "gpt-6-sol",
-    "gpt-5.4-mini": "gpt-6-luna",
-    "gpt-5.5": "gpt-6-sol",
-    "gpt-5.6-sol": "gpt-6-sol",
-    "gpt-5.6-terra": "gpt-6-sol",
-    "gpt-5.6-luna": "gpt-6-luna"
-  },
-  "removed": [
-    {
-      "idPattern": "gpt-5[.-]3-codex",
-      "flags": "i"
-    },
-    {
-      "idPattern": "gpt-5[.-][45]-codex",
-      "flags": "i",
-      "anyProvider": true
-    }
-  ],
-  "disabled": []
+  ]
 }
 `,
   xai: `{
@@ -4763,50 +4767,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-20"
     },
     {
-      "id": "openai-gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 1050000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 0.125,
-        "output": 0.625,
-        "cacheRead": 0.0125,
-        "cacheWrite": 0.15625
-      },
-      "grades": {
-        "power": 6,
-        "speed": 6,
-        "cost": 3
-      },
-      "tokenizerFamily": "venice-openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "high",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high."
-      },
-      "releasedAt": "2026-09-22",
-      "tagline": "OpenAI's most efficient GPT-6, through Venice",
-      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
-      "docs": "https://venice.ai/models/openai-gpt-6-luna",
-      "knowledgeCutoff": "2026-05-18"
-    },
-    {
       "id": "z-ai-glm-5-3-flash",
       "name": "GLM 5.3 Flash",
       "family": "glm-5.3-flash",
@@ -5025,8 +4985,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-sonnet-4-5": "claude-sonnet-5",
     "claude-sonnet-4-6": "claude-sonnet-5",
     "openai-gpt-54": "openai-gpt-6-sol",
-    "openai-gpt-4o-2024-11-20": "openai-gpt-6-luna",
-    "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-luna",
+    "openai-gpt-4o-2024-11-20": "openai-gpt-6-sol",
+    "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-sol",
     "zai-org-glm-4.6": "z-ai-glm-5-3-flash",
     "zai-org-glm-4.7": "z-ai-glm-5-3-flash",
     "zai-org-glm-5": "z-ai-glm-5-3-flash",
@@ -5039,7 +4999,52 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "flags": "i"
     }
   ],
-  "disabled": []
+  "disabled": [
+    {
+      "id": "openai-gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.125,
+        "output": 0.625,
+        "cacheRead": 0.0125,
+        "cacheWrite": 0.15625
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "cost": 3
+      },
+      "tokenizerFamily": "venice-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high."
+      },
+      "releasedAt": "2026-09-22",
+      "tagline": "OpenAI's most efficient GPT-6, through Venice",
+      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
+      "docs": "https://venice.ai/models/openai-gpt-6-luna",
+      "knowledgeCutoff": "2026-05-18"
+    }
+  ]
 }
 `,
   xiaomi: `{
@@ -7489,52 +7494,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-20"
     },
     {
-      "id": "openai/gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 1050000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 0.1,
-        "output": 0.5,
-        "cacheRead": 0.01,
-        "cacheWrite": 0.125
-      },
-      "grades": {
-        "power": 6,
-        "speed": 6,
-        "powerOff": 3,
-        "cost": 3
-      },
-      "tokenizerFamily": "openrouter-openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "off",
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "high",
-        "note": "Effort is low, medium or high on OpenRouter; off sends none."
-      },
-      "releasedAt": "2026-09-22",
-      "tagline": "OpenAI's most efficient GPT-6, through OpenRouter",
-      "description": "GPT-6 Luna through OpenRouter: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
-      "docs": "https://openrouter.ai/openai/gpt-6-luna",
-      "knowledgeCutoff": "2026-05-18"
-    },
-    {
       "id": "google/gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
       "family": "gemini-3.8-flash",
@@ -8027,7 +7986,54 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "auto": "anthropic/claude-opus-5.5"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [
+    {
+      "id": "openai/gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "powerOff": 3,
+        "cost": 3
+      },
+      "tokenizerFamily": "openrouter-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is low, medium or high on OpenRouter; off sends none."
+      },
+      "releasedAt": "2026-09-22",
+      "tagline": "OpenAI's most efficient GPT-6, through OpenRouter",
+      "description": "GPT-6 Luna through OpenRouter: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
+      "docs": "https://openrouter.ai/openai/gpt-6-luna",
+      "knowledgeCutoff": "2026-05-18"
+    }
+  ]
 }
 `,
   "anthropic-vertex": `{
@@ -9135,50 +9141,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-20"
     },
     {
-      "id": "openai/gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 1050000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 0.1,
-        "output": 0.5,
-        "cacheRead": 0.01,
-        "cacheWrite": 0.125
-      },
-      "grades": {
-        "power": 6,
-        "speed": 6,
-        "cost": 3
-      },
-      "tokenizerFamily": "vercel-openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "high",
-        "note": "Effort is low, medium or high on Vercel."
-      },
-      "releasedAt": "2026-09-22",
-      "tagline": "OpenAI's most efficient GPT-6, through Vercel",
-      "description": "GPT-6 Luna through Vercel AI Gateway: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
-      "docs": "https://vercel.com/ai-gateway/models/gpt-6-luna",
-      "knowledgeCutoff": "2026-05-18"
-    },
-    {
       "id": "openai/gpt-6-astra",
       "name": "GPT-6 Astra",
       "family": "gpt-6-astra",
@@ -9435,9 +9397,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "openai/gpt-5.5": "openai/gpt-6-sol",
     "openai/gpt-5.6-sol": "openai/gpt-6-sol",
     "openai/gpt-5.6-terra": "openai/gpt-6-sol",
-    "openai/gpt-5.4-mini": "openai/gpt-6-luna",
-    "openai/gpt-5.4-nano": "openai/gpt-6-luna",
-    "openai/gpt-5.6-luna": "openai/gpt-6-luna",
+    "openai/gpt-5.4-mini": "openai/gpt-6-sol",
+    "openai/gpt-5.4-nano": "openai/gpt-6-sol",
+    "openai/gpt-5.6-luna": "openai/gpt-6-sol",
     "openai/gpt-5.4-pro": "openai/gpt-6-astra",
     "openai/gpt-5.5-pro": "openai/gpt-6-astra",
     "google/gemini-3.7-flash": "google/gemini-3.8-flash",
@@ -9445,7 +9407,52 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "google/gemini-3.5-flash": "google/gemini-3.8-flash"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [
+    {
+      "id": "openai/gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "cost": 3
+      },
+      "tokenizerFamily": "vercel-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is low, medium or high on Vercel."
+      },
+      "releasedAt": "2026-09-22",
+      "tagline": "OpenAI's most efficient GPT-6, through Vercel",
+      "description": "GPT-6 Luna through Vercel AI Gateway: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
+      "docs": "https://vercel.com/ai-gateway/models/gpt-6-luna",
+      "knowledgeCutoff": "2026-05-18"
+    }
+  ]
 }
 `,
   minimax: `{
@@ -10190,52 +10197,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-20"
     },
     {
-      "id": "gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      "api": "openai-responses",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 1050000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 0.1,
-        "output": 0.5,
-        "cacheRead": 0.01,
-        "cacheWrite": 0.125
-      },
-      "grades": {
-        "power": 6,
-        "speed": 6,
-        "powerOff": 3,
-        "cost": 3
-      },
-      "tokenizerFamily": "opencode-openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "off",
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max"
-        ],
-        "native": "medium",
-        "default": "high"
-      },
-      "releasedAt": "2026-09-22",
-      "tagline": "OpenAI's most efficient GPT-6, through Zen",
-      "description": "GPT-6 Luna through OpenCode Zen: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens up to 272K tokens.",
-      "knowledgeCutoff": "2026-05-18"
-    },
-    {
       "id": "gpt-6-astra",
       "name": "GPT-6 Astra",
       "family": "gpt-6-astra",
@@ -10463,9 +10424,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "gpt-5.5": "gpt-6-sol",
     "gpt-5.6-sol": "gpt-6-sol",
     "gpt-5.6-terra": "gpt-6-sol",
-    "gpt-5.4-mini": "gpt-6-luna",
-    "gpt-5.4-nano": "gpt-6-luna",
-    "gpt-5.6-luna": "gpt-6-luna",
+    "gpt-5.4-mini": "gpt-6-sol",
+    "gpt-5.4-nano": "gpt-6-sol",
+    "gpt-5.6-luna": "gpt-6-sol",
     "gpt-5.4-pro": "gpt-6-astra",
     "gpt-5.5-pro": "gpt-6-astra",
     "gemini-3.5-flash": "gemini-3.8-flash",
@@ -10476,7 +10437,54 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "glm-5": "glm-5.3-flash"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "powerOff": 3,
+        "cost": 3
+      },
+      "tokenizerFamily": "opencode-openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-09-22",
+      "tagline": "OpenAI's most efficient GPT-6, through Zen",
+      "description": "GPT-6 Luna through OpenCode Zen: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens up to 272K tokens.",
+      "knowledgeCutoff": "2026-05-18"
+    }
+  ]
 }
 `,
   "opencode-go": `{
@@ -10836,7 +10844,23 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "releasedAt": "2026-08-26",
       "tagline": "Alibaba's cost-efficient Qwen3.8 on the Go plan",
       "description": "Qwen3.8 Flash on OpenCode Go: the cost-efficient tier of the Qwen3.8 line, with a 1M-token context and image input. Covered by the Go subscription, with a $30 monthly limit (about 27,000 requests a month)."
-    },
+    }
+  ],
+  "superseded": {
+    "kimi-k2.5": "kimi-k2.7-code",
+    "kimi-k2.6": "kimi-k2.7-code",
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "glm-5": "glm-5.3-flash",
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash",
+    "mimo-v2-pro": "mimo-v2.6-pro",
+    "mimo-v2-omni": "mimo-v2.6-flash",
+    "qwen3.7-max": "qwen3.8-max",
+    "gpt-5.6-luna": "qwen3.8-flash"
+  },
+  "removed": [],
+  "disabled": [
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
@@ -10883,22 +10907,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "GPT-6 Luna on OpenCode Go: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K of it input), 128K output and vision. Covered by the Go subscription, with a $15 monthly limit (about 21,130 requests a month).",
       "knowledgeCutoff": "2026-05-18"
     }
-  ],
-  "superseded": {
-    "kimi-k2.5": "kimi-k2.7-code",
-    "kimi-k2.6": "kimi-k2.7-code",
-    "glm-5.2": "glm-5.3",
-    "glm-5.1": "glm-5.3",
-    "glm-5": "glm-5.3-flash",
-    "mimo-v2.5-pro": "mimo-v2.6-pro",
-    "mimo-v2.5": "mimo-v2.6-flash",
-    "mimo-v2-pro": "mimo-v2.6-pro",
-    "mimo-v2-omni": "mimo-v2.6-flash",
-    "qwen3.7-max": "qwen3.8-max",
-    "gpt-5.6-luna": "gpt-6-luna"
-  },
-  "removed": [],
-  "disabled": []
+  ]
 }
 `,
   huggingface: `{
@@ -11461,48 +11470,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-04-20"
     },
     {
-      "id": "gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      "api": "openai-responses",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 128000,
-      "maxTokens": 8192,
-      "cost": {
-        "input": 0.1,
-        "output": 0.5,
-        "cacheRead": 0.01,
-        "cacheWrite": 0.125
-      },
-      "grades": {
-        "power": 6,
-        "speed": 6,
-        "cost": 3
-      },
-      "tokenizerFamily": "openai-o200k",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "high"
-      },
-      "releasedAt": "2026-09-22",
-      "tagline": "The cheapest model on Copilot, for quick high-volume work",
-      "description": "GPT-6 Luna on GitHub Copilot: OpenAI's most efficient GPT-6, for quick, focused tasks. Draws your plan's AI credits at $0.10/$0.50 per 1M tokens in/out, the lowest rate on Copilot.",
-      "knowledgeCutoff": "2026-05-18"
-    },
-    {
       "id": "gemini-3.8-flash",
       "name": "Gemini 3.8 Flash",
       "family": "gemini-3.8-flash",
@@ -11655,15 +11622,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "gpt-5.1-codex-max": "gpt-5.3-codex",
     "gpt-5.1-codex-mini": "gpt-5.3-codex",
     "gpt-5-codex": "gpt-5.3-codex",
-    "gpt-5.6-luna": "gpt-6-luna",
-    "gpt-5.4-mini": "gpt-6-luna",
-    "gpt-5.4-nano": "gpt-6-luna",
-    "gpt-5-mini": "gpt-6-luna",
-    "o4-mini": "gpt-6-luna",
-    "o3-mini": "gpt-6-luna",
-    "o1-mini": "gpt-6-luna",
-    "gpt-4.1-mini": "gpt-6-luna",
-    "gpt-4.1-nano": "gpt-6-luna",
+    "gpt-5.6-luna": "gpt-6-sol",
+    "gpt-5.4-mini": "gpt-6-sol",
+    "gpt-5.4-nano": "gpt-6-sol",
+    "gpt-5-mini": "gpt-6-sol",
+    "o4-mini": "gpt-6-sol",
+    "o3-mini": "gpt-6-sol",
+    "o1-mini": "gpt-6-sol",
+    "gpt-4.1-mini": "gpt-6-sol",
+    "gpt-4.1-nano": "gpt-6-sol",
     "gemini-3.7-flash": "gemini-3.8-flash",
     "gemini-3.6-flash": "gemini-3.8-flash",
     "gemini-3.5-flash": "gemini-3.8-flash",
@@ -11676,7 +11643,50 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "kimi-k2.7-code": "kimi-k3"
   },
   "removed": [],
-  "disabled": []
+  "disabled": [
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 128000,
+      "maxTokens": 8192,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.125
+      },
+      "grades": {
+        "power": 6,
+        "speed": 6,
+        "cost": 3
+      },
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high"
+      },
+      "releasedAt": "2026-09-22",
+      "tagline": "The cheapest model on Copilot, for quick high-volume work",
+      "description": "GPT-6 Luna on GitHub Copilot: OpenAI's most efficient GPT-6, for quick, focused tasks. Draws your plan's AI credits at $0.10/$0.50 per 1M tokens in/out, the lowest rate on Copilot.",
+      "knowledgeCutoff": "2026-05-18"
+    }
+  ]
 }
 `,
   elevenlabs: `{

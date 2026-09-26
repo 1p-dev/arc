@@ -105,7 +105,7 @@ describe("buildOpenAIProvider", () => {
     // they named. Assert the capability where it actually lives, so this keeps
     // testing the behaviour rather than a hook that moved.
     expect(provider.supportsXHighThinking).toBeUndefined();
-    for (const modelId of ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna"]) {
+    for (const modelId of ["gpt-6-astra", "gpt-6-sol"]) {
       expect(supportsXHighThinking("openai", modelId)).toBe(true);
     }
     expect(supportsXHighThinking("openai", "gpt-4o")).toBe(false);

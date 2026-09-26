@@ -34,6 +34,6 @@ describe("resolveCompactionCharsPerToken", () => {
       4.0,
       10,
     );
-    expect(resolveCompactionCharsPerToken({ provider: "openai", id: "gpt-6-luna" } as ModelArg)).toBeCloseTo(4.0, 10);
+    expect(resolveCompactionCharsPerToken({ provider: "openai", id: "gpt-6-sol" } as ModelArg)).toBeCloseTo(4.0, 10);
   });
 });

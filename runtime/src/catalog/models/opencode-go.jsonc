@@ -301,6 +301,27 @@
       "tagline": "Alibaba's cost-efficient Qwen3.8 on the Go plan",
       "description": "Qwen3.8 Flash on OpenCode Go: the cost-efficient tier of the Qwen3.8 line, with a 1M-token context and image input. Covered by the Go subscription, with a $30 monthly limit (about 27,000 requests a month).",
     },
+  ],
+  "superseded": {
+    // The plan's price is level, so an older generation Go still serves moves to the newer row of its line where that
+    // matches or adds capability, as the makers' own files move them (zai.jsonc, xiaomi.jsonc, modelstudio-api.jsonc,
+    // openai.jsonc). Kimi K2.5, the old onboarding default, and K2.6 move to K2.7 Code, Moonshot's coding successor
+    // with the same context and inputs.
+    "kimi-k2.5": "kimi-k2.7-code",
+    "kimi-k2.6": "kimi-k2.7-code",
+    "glm-5.2": "glm-5.3",
+    "glm-5.1": "glm-5.3",
+    "glm-5": "glm-5.3-flash",
+    "mimo-v2.5-pro": "mimo-v2.6-pro",
+    "mimo-v2.5": "mimo-v2.6-flash",
+    "mimo-v2-pro": "mimo-v2.6-pro",
+    "mimo-v2-omni": "mimo-v2.6-flash",
+    "qwen3.7-max": "qwen3.8-max",
+    "gpt-5.6-luna": "qwen3.8-flash", // gpt-6-luna while it is paused
+  },
+  "removed": [],
+  "disabled": [
+    // Paused 2026-09-26 for a test of the model leaving; to restore it, move the row back into models.
     // On the Responses API. 1.05M context, 922K of it input, 128K output (models.dev). $15 monthly limit, about 21,130
     // requests a month. Effort none through max (models.dev); off sends "none".
     {
@@ -331,23 +352,4 @@
       "knowledgeCutoff": "2026-05-18",
     },
   ],
-  "superseded": {
-    // The plan's price is level, so an older generation Go still serves moves to the newer row of its line where that
-    // matches or adds capability, as the makers' own files move them (zai.jsonc, xiaomi.jsonc, modelstudio-api.jsonc,
-    // openai.jsonc). Kimi K2.5, the old onboarding default, and K2.6 move to K2.7 Code, Moonshot's coding successor
-    // with the same context and inputs.
-    "kimi-k2.5": "kimi-k2.7-code",
-    "kimi-k2.6": "kimi-k2.7-code",
-    "glm-5.2": "glm-5.3",
-    "glm-5.1": "glm-5.3",
-    "glm-5": "glm-5.3-flash",
-    "mimo-v2.5-pro": "mimo-v2.6-pro",
-    "mimo-v2.5": "mimo-v2.6-flash",
-    "mimo-v2-pro": "mimo-v2.6-pro",
-    "mimo-v2-omni": "mimo-v2.6-flash",
-    "qwen3.7-max": "qwen3.8-max",
-    "gpt-5.6-luna": "gpt-6-luna",
-  },
-  "removed": [],
-  "disabled": [],
 }

@@ -172,11 +172,11 @@ describe("resolveCompactorReasoningLevel", () => {
     ({ ...model, provider, id, reasoning }) as Model<"openai-responses">;
 
   it("does not send 'minimal' to a model whose ladder omits it", () => {
-    // The live failure: gpt-6-luna 400s on 'minimal' and the whole
-    // compaction dies before a single token is summarised.
-    const spec = curatedEffortSpec("openai-codex", "gpt-6-luna");
+    // The live failure: gpt-6-luna 400s on 'minimal' and the whole compaction
+    // dies before a single token is summarised. gpt-6-sol's ladder omits it too.
+    const spec = curatedEffortSpec("openai-codex", "gpt-6-sol");
     expect(spec?.levels).not.toContain("minimal");
-    expect(resolveCompactorReasoningLevel(modelFor("openai-codex", "gpt-6-luna"))).toBe("low");
+    expect(resolveCompactorReasoningLevel(modelFor("openai-codex", "gpt-6-sol"))).toBe("low");
   });
 
   it("keeps 'minimal' where the model supports it", () => {
@@ -191,7 +191,7 @@ describe("resolveCompactorReasoningLevel", () => {
   it("always returns a level the curated model actually declares", () => {
     for (const [provider, id] of [
       ["anthropic", "claude-haiku-4-5-20251001"],
-      ["openai-codex", "gpt-6-luna"],
+      ["openai-codex", "gpt-6-sol"],
       ["openai", "gpt-5.5"],
     ] as const) {
       const spec = curatedEffortSpec(provider, id);
