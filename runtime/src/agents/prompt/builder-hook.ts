@@ -307,12 +307,22 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // the operator's zone does, so it is cached context.
     const operatorTimeZoneLine = operatorFactsWithheld ? "" : buildOperatorTimeZoneLine();
 
+    // Questions from other chats delivered into this channel conversation and
+    // not answered yet, so the agent asks which one the operator means rather
+    // than guessing (channels/operator/open-questions.ts). Empty, and free,
+    // in every chat that is not an operator channel conversation. Computed
+    // here because it rides the custom base's tail as well as the others.
+    const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
+
     // Custom base prompt override
     const customBase = getCustomBasePrompt(promptConfig);
     if (customBase) {
       // The disk safeguard flips with disk state, so it rides the tail, not the
-      // cached base (#867; the tail's rule is spelled out below).
-      const diskSafeguardTail = [diskSafeguardDirective, diskSafeguardSkillPrompt].filter(Boolean).join("\n\n");
+      // cached base (#867; the tail's rule is spelled out below). So do the
+      // open operator questions, which come and go with each question.
+      const diskSafeguardTail = [openOperatorQuestionsSection, diskSafeguardDirective, diskSafeguardSkillPrompt]
+        .filter(Boolean)
+        .join("\n\n");
       return {
         systemPrompt: [updateGateDirective, customBase].filter(Boolean).join("\n\n"),
         appendFinalSystemContext:
@@ -518,11 +528,6 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
     // when no asks are open (the common case), so this is zero-cost.
     // See planning/runtime/SURFACE.md § 7.
     const pendingFlowAsksSection = sessionKey ? renderPendingAsksSectionV4(sessionKey) : "";
-    // Questions from other chats delivered into this channel conversation and
-    // not answered yet, so the agent asks which one the operator means rather
-    // than guessing (channels/operator/open-questions.ts). Empty, and free,
-    // in every chat that is not an operator channel conversation.
-    const openOperatorQuestionsSection = sessionKey ? renderOpenOperatorQuestionsSection(sessionKey) : "";
 
     // Large-attachment interrupt block (companion to the force-load above).
     // Empty string when nothing is pending, so it is zero-cost and stable for

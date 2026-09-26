@@ -33,6 +33,7 @@ const jobState = vi.hoisted(() => ({
 }));
 
 const promptMocks = vi.hoisted(() => ({
+  renderOpenOperatorQuestions: vi.fn((_sessionKey: string) => ""),
   getPromptConfig: vi.fn(),
   hasDynamicSurface: vi.fn(),
   readDiskSafeguard: vi.fn(),
@@ -164,6 +165,10 @@ vi.mock("../../runtime/src/workspaces/large-upload-tracker.js", async (importOri
 
 vi.mock("../../runtime/src/flowdown/runtime/pending-asks-prompt.js", () => ({
   renderPendingAsksSection: () => "",
+}));
+
+vi.mock("../../runtime/src/channels/operator/open-questions.js", () => ({
+  renderOpenOperatorQuestionsSection: promptMocks.renderOpenOperatorQuestions,
 }));
 
 vi.mock("../../runtime/src/update-gate/gate.js", async (importOriginal) => ({
@@ -776,6 +781,45 @@ describe("low-disk safeguard prompt", () => {
 // turn. In the cached system block they invalidated every message token behind
 // them -- 41 characters at 98.9% of the prompt rewrote a 730,000-token cache
 // entry on a live tenant. They belong in the model-bound message tail instead.
+describe("open operator questions in a channel conversation", () => {
+  it("ride the model-bound tail, never the cached prompt, for the chat they were delivered into", async () => {
+    promptState.customBase = "# Operator Custom Base";
+    promptMocks.renderOpenOperatorQuestions.mockImplementation((sessionKey: string) =>
+      sessionKey === "agent:owner:main" ? "## Open questions to the operator in this conversation\n1. Request op_1" : "",
+    );
+    const context = {
+      agentId: "owner",
+      sessionKey: "agent:owner:main",
+      config: { agents: { default: "owner", list: [{ id: "owner", workspace: "/workspaces/owner" }] } },
+    };
+
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "yes" }] }, context);
+
+    expect(promptMocks.renderOpenOperatorQuestions).toHaveBeenCalledWith("agent:owner:main");
+    expect(result.appendTrailingModelContext).toContain("## Open questions to the operator in this conversation");
+    expect(result.systemPrompt).not.toContain("Open questions to the operator");
+    expect(result.appendFinalSystemContext ?? "").not.toContain("Open questions to the operator");
+    promptMocks.renderOpenOperatorQuestions.mockReset().mockReturnValue("");
+  });
+
+  it("ride the tail on the default prompt path too", async () => {
+    promptMocks.renderOpenOperatorQuestions.mockImplementation((sessionKey: string) =>
+      sessionKey === "agent:owner:main" ? "## Open questions to the operator in this conversation\n1. Request op_1" : "",
+    );
+    const context = {
+      agentId: "owner",
+      sessionKey: "agent:owner:main",
+      config: { agents: { default: "owner", list: [{ id: "owner", workspace: "/workspaces/owner" }] } },
+    };
+
+    const result = await installPromptHandler()({ messages: [{ role: "user", content: "yes" }] }, context);
+
+    expect(result.appendTrailingModelContext).toContain("## Open questions to the operator in this conversation");
+    expect(result.appendFinalSystemContext ?? "").not.toContain("Open questions to the operator");
+    promptMocks.renderOpenOperatorQuestions.mockReset().mockReturnValue("");
+  });
+});
+
 describe("job context stays out of the cached system prompt", () => {
   const JOB_ID = "job-1";
   const SESSION_KEY = `agent:coordinator:subagent:job-${JOB_ID}-run-1`;

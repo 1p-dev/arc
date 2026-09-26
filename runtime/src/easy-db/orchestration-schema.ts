@@ -1497,6 +1497,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // `expiresAt` are pruned by the operator channel's sweep.
   migrateAddColumn(db, "operator_request_deliveries", "sessionKey", "TEXT");
   migrateAddColumn(db, "operator_request_deliveries", "expiresAt", "TEXT");
+  // Every prompt build asks which open questions were delivered into its chat.
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_operator_request_deliveries_session ON operator_request_deliveries(sessionKey)",
+  );
 
   // -- Migrations on existing databases --------------------------------
   // Add listId to contacts. Backfill from the legacy workspaceId path:
