@@ -29,6 +29,11 @@
   // publish gate refuses one that drops or edits a published item, unless that publish passes --replace-news.
   "newsHistory": [],
   "providers": [
+    // Transcription included with Easy, on the platform's Groq key. First, so it is the default transcription
+    // provider ahead of any account the customer connects (operator: "i want the default to be the platform one
+    // ofc"); an explicit choice on the Voice page still wins. It has only a transcription block, so its place
+    // decides no chat, image or judgement chain.
+    "easy-voice",
     "anthropic",
     "openai",
     "openai-codex",
@@ -66,9 +71,6 @@
     // Speech to text only; Groq's chat models stay on its live model list.
     "deepgram",
     "groq",
-    // Transcription included with Easy, on the platform's Groq key: last of the voice providers, so an account the
-    // customer connects for transcription leads it.
-    "easy-voice",
     // Embeddings only.
     "voyage",
     "synthetic",

@@ -16,6 +16,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "newsHistory": [],
   "providers": [
     {
+      "id": "easy-voice",
+      "sha256": "e7c3222453eecc188994d033f569c08fa3090d24415d804ac943f1186eb8c4a0",
+      "url": "easy-voice.e7c3222453eecc18.json"
+    },
+    {
       "id": "anthropic",
       "sha256": "9ac4ae5598806d6518c231fad0550433f9e4ff746b67f4cd32051978a7719c0d",
       "url": "anthropic.9ac4ae5598806d65.json"
@@ -189,11 +194,6 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "id": "groq",
       "sha256": "10cc1661d53ae1f416454ddb096bc7ed33c99ec65f9de7180e2049c65f2bf75d",
       "url": "groq.10cc1661d53ae1f4.json"
-    },
-    {
-      "id": "easy-voice",
-      "sha256": "e7c3222453eecc188994d033f569c08fa3090d24415d804ac943f1186eb8c4a0",
-      "url": "easy-voice.e7c3222453eecc18.json"
     },
     {
       "id": "voyage",
@@ -863,6 +863,40 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
 `;
 
 export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> = {
+  "easy-voice": `{
+  "provider": "easy-voice",
+  "links": {
+    "docs": "https://console.groq.com/docs/speech-to-text",
+    "status": "https://groqstatus.com/",
+    "terms": "https://console.groq.com/docs/legal/services-agreement",
+    "dataUse": "https://console.groq.com/docs/your-data"
+  },
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "whisper-large-v3-turbo",
+        "name": "Whisper Large v3 Turbo",
+        "defaultFor": [
+          "transcription"
+        ],
+        "realtime": false,
+        "price": {
+          "perHour": 0
+        },
+        "tagline": "Transcription included with Easy",
+        "docs": "https://console.groq.com/docs/model/whisper-large-v3-turbo"
+      }
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": []
+  }
+}
+`,
   anthropic: `{
   "provider": "anthropic",
   "links": {
@@ -11811,40 +11845,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "perHour": 0.04
         },
         "tagline": "Fast multilingual Whisper on Groq",
-        "docs": "https://console.groq.com/docs/model/whisper-large-v3-turbo"
-      }
-    ],
-    "superseded": {},
-    "removed": [],
-    "disabled": []
-  }
-}
-`,
-  "easy-voice": `{
-  "provider": "easy-voice",
-  "links": {
-    "docs": "https://console.groq.com/docs/speech-to-text",
-    "status": "https://groqstatus.com/",
-    "terms": "https://console.groq.com/docs/legal/services-agreement",
-    "dataUse": "https://console.groq.com/docs/your-data"
-  },
-  "models": [],
-  "superseded": {},
-  "removed": [],
-  "disabled": [],
-  "transcription": {
-    "models": [
-      {
-        "id": "whisper-large-v3-turbo",
-        "name": "Whisper Large v3 Turbo",
-        "defaultFor": [
-          "transcription"
-        ],
-        "realtime": false,
-        "price": {
-          "perHour": 0
-        },
-        "tagline": "Transcription included with Easy",
         "docs": "https://console.groq.com/docs/model/whisper-large-v3-turbo"
       }
     ],

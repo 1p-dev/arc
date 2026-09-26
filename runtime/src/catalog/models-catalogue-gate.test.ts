@@ -22,6 +22,21 @@ afterEach(() => {
   }
 });
 
+/**
+ * The first provider in `dir`'s index that serves chat rows. The tests that change a chat row take it, rather than
+ * the index's first provider, which may carry only a kind block (Easy Provider, transcription only, leads the index).
+ */
+function firstChatProvider(dir: string): string {
+  const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
+  const found = index.providers.find(
+    (provider) => ((readJsonc(path.join(dir, `${provider}.jsonc`)) as { models?: unknown[] }).models ?? []).length > 0,
+  );
+  if (found === undefined) {
+    throw new Error("no provider in the index serves chat rows");
+  }
+  return found;
+}
+
 function runCheck(...args: string[]): { status: number; output: string } {
   try {
     const stdout = execFileSync(process.execPath, [CHECK, ...args], { encoding: "utf8", stdio: "pipe" });
@@ -146,8 +161,7 @@ describe("the models-publish gate (check.mjs)", () => {
 
   it("refuses changed content under an unchanged revision (the revision lock)", () => {
     const dir = copySources();
-    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
-    const file = path.join(dir, `${index.providers[0]}.jsonc`);
+    const file = path.join(dir, `${firstChatProvider(dir)}.jsonc`);
     const doc = readJsonc(file) as { models: Array<Record<string, unknown>> };
     doc.models[0] = { ...doc.models[0], tagline: "Edited without raising the revision" };
     fs.writeFileSync(file, JSON.stringify(doc));
@@ -163,7 +177,7 @@ describe("the models-publish gate (check.mjs)", () => {
   it("refuses a cost grade written by hand, in the gate and in the lock, because publishing computes it", () => {
     const dir = copySources();
     const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
-    const provider = index.providers[0];
+    const provider = firstChatProvider(dir);
     const file = path.join(dir, `${provider}.jsonc`);
     const doc = readJsonc(file) as GateDoc;
     Object.assign(doc.models[0], { grades: { power: 5, speed: 5, cost: 5 } });
@@ -185,11 +199,11 @@ describe("the models-publish gate (check.mjs)", () => {
   it("refuses a row that dispatches and chats but carries no grades", () => {
     const dir = copySources();
     const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
-    const provider = index.providers[0];
+    const provider = firstChatProvider(dir);
     const file = path.join(dir, `${provider}.jsonc`);
     const doc = readJsonc(file) as GateDoc;
     const row = doc.models.find((candidate) => candidate.api !== undefined && candidate.grades !== undefined);
-    expect(row, "the first provider has a graded row").toBeDefined();
+    expect(row, "the first chat provider has a graded row").toBeDefined();
     delete row?.grades;
     fs.writeFileSync(file, JSON.stringify(doc));
     fs.writeFileSync(path.join(dir, "index.jsonc"), JSON.stringify({ ...index, revision: 100_000 }));
@@ -200,8 +214,7 @@ describe("the models-publish gate (check.mjs)", () => {
 
   it("refuses a file the strict schema refuses", () => {
     const dir = copySources();
-    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
-    const provider = index.providers[0];
+    const provider = firstChatProvider(dir);
     const file = path.join(dir, `${provider}.jsonc`);
     const doc = readJsonc(file) as { models: Array<Record<string, unknown>> };
     doc.models[0] = { ...doc.models[0], notAField: true };
@@ -264,8 +277,7 @@ describe("the models-publish gate (check.mjs)", () => {
     ],
   ])("refuses %s, which a runtime would set aside", (_label, change, message) => {
     const dir = copySources();
-    const index = readJsonc(path.join(dir, "index.jsonc")) as { providers: string[] };
-    const file = path.join(dir, `${index.providers[0]}.jsonc`);
+    const file = path.join(dir, `${firstChatProvider(dir)}.jsonc`);
     const doc = readJsonc(file) as GateDoc;
     change(doc);
     fs.writeFileSync(file, JSON.stringify(doc));

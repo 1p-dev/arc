@@ -1,7 +1,8 @@
 // Easy Provider: transcription included with Easy, on a Groq key the platform provides (shown as "Easy Provider",
-// labelled "Included"). It is VOICE ONLY: `models` stays empty, so it is never a chat model, a pick, a fallback, an
-// embedding model or a passthrough target, and the only block it carries is transcription. The runtime side (the
-// injected key and the provider's registration) lives with the voice code, not here.
+// labelled "Included"). It is the default transcription provider, being first in the index. It is VOICE ONLY:
+// `models` stays empty, so it is never a chat model, a pick, a fallback, an embedding model or a passthrough target,
+// and the only block it carries is transcription. The runtime side (the injected key and the provider's
+// registration) lives with the voice code, not here.
 //
 // The audio goes to Groq, so the terms and data links are Groq's own pages, read 2026-09-24 (see groq.jsonc).
 {
