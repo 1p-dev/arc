@@ -14,7 +14,7 @@ The notes live on the operator's own contact card, once for the whole instance, 
 
 `operator_notes` (load it with `tools_load` if it is not attached):
 
-- `read`: the notes, their `revision`, the section headings, the size against `maxBytes`, the card's `timezone` and, when the card has none, the browser's `timezoneHint`, and the card's `language`.
+- `read`: the notes, their `revision`, the section headings, the size against `maxBytes`, the card's `timezone` and `language`, and the browser's `timezoneHint` and `languageHint` (guesses from their browser, never the card's).
 - `replace_section`: `section` (a heading's text, any level) and `content` (the new body, without the heading). A heading that is not there is added at the end as `##`. Two sections with the same heading are refused (`not_unique`).
 - `append`: `content`, added at the end.
 - `set_timezone`: `timezone`, a canonical IANA name such as `Europe/Malta`.
@@ -34,7 +34,7 @@ Agents in the operator's own chats are told to use the operator's local time, fr
 
 ## The language
 
-The operator's voice notes are transcribed in the card's `language`; with none set, the transcriber guesses the language of each note, and a short note is easily guessed wrong. Set it from the language you and the operator actually speak together, and change it only when they have switched to another language for good: never because of one message, a quote or a name in another language. A code such as `en` or `mt` only: names (`English`), regional tags (`en-GB`) and three-letter codes are refused with the nearest valid codes. The operator sees it on their card but cannot change it there: when they ask for another language, set it for them.
+The operator's voice notes are transcribed in the card's `language`; with none set, the transcriber guesses the language of each note, and a short note is easily guessed wrong. Set it from the language you and the operator actually speak together, and change it only when they have switched to another language for good: never because of one message, a quote or a name in another language. A `languageHint` is only what their browser is set to: confirm it with them before setting it. The first-run chat sets it when a new operator joins, through `onboarding_complete`. A code such as `en` or `mt` only: names (`English`), regional tags (`en-GB`) and three-letter codes are refused with the nearest valid codes. The operator sees it on their card but cannot change it there: when they ask for another language, set it for them.
 
 ## The team message display
 

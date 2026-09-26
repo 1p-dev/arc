@@ -24,6 +24,7 @@ import {
   readOperatorCardNotes,
 } from "../../flowdown/runtime/contacts.js";
 import { ensureOperatorCard } from "../../flowdown/runtime/operator-card.js";
+import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
 import { resetOperatorTimeZoneForTests, setOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv } from "../../test-helpers/state-dir-env.js";
 import { appendToNotes, createOperatorNotesTool, listNoteSections, replaceNoteSection } from "./operator-notes.js";
@@ -45,12 +46,14 @@ beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "operator-notes-"));
   setStateDirEnv(stateDir);
   resetOperatorTimeZoneForTests();
+  resetOperatorLanguageForTests();
 });
 
 afterEach(() => {
   closeOrchestrationDb();
   setOrchestrationDbPathForTests(null);
   resetOperatorTimeZoneForTests();
+  resetOperatorLanguageForTests();
   restoreStateDirEnv(stateSnapshot);
   fs.rmSync(stateDir, { recursive: true, force: true });
 });
@@ -197,6 +200,14 @@ describe("operator_notes", () => {
   it("shows the browser's hint on a read while the card has no zone", async () => {
     setOperatorTimeZoneHint("Asia/Tokyo");
     expect(await call({ action: "read" })).toMatchObject({ timezone: null, timezoneHint: "Asia/Tokyo" });
+  });
+
+  it("shows the browser's language as a hint on a read, never as the card's", async () => {
+    expect(await call({ action: "read" })).not.toHaveProperty("languageHint");
+    setOperatorLanguageHintForTests("it-IT");
+    expect(await call({ action: "read" })).toMatchObject({ language: null, languageHint: "it" });
+    // Reading the hint never writes it to the card.
+    expect(getContact(ensureOperatorCard().id)).not.toHaveProperty("language");
   });
 
   it("is refused to a jailed agent and in a chat another instance started, whatever the action", async () => {

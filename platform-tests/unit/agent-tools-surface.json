@@ -38,15 +38,16 @@
   ],
   "onboarding_complete": [
     "Complete Onboarding",
-    "55bb13493c0aed94",
+    "95ec2f63456efde5",
     [
       "emoji",
-      "name"
+      "name",
+      "operator"
     ]
   ],
   "operator_notes": [
     "Operator notes",
-    "ce7fae12f93515d5",
+    "310b0fb3b74850e4",
     [
       "action",
       "content",

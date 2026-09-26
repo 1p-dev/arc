@@ -7,10 +7,36 @@
  *      `.openclaw/workspace-state.json` (the marker the runtime + UI read to
  *      decide onboarding is done and to stop re-seeding the bootstrap doc),
  *   2. removes the bootstrap doc the agent was following -- `BOOTSTRAP.md`
- *      (main first-run) and/or `ONBOARDING.md` (sandboxed/support agents), and
- *   3. (optionally) sets the agent's display identity (name/emoji) via the same
+ *      (main first-run) and/or `ONBOARDING.md` (sandboxed/support agents),
+ *   3. fills the operator's contact card from what the first-run chat learned
+ *      (`operator`: their name, language, time zone and notes for agents), and
+ *   4. (optionally) sets the agent's display identity (name/emoji) via the same
  *      validated config-write path `site_admin` uses -- the displayed name/emoji
  *      come from config, so this is what actually renames the agent in the UI.
+ *
+ * THE CARD, NOT A FILE. What a new operator tells the first-run chat about
+ * themselves used to be written to `USER.md`; the operator card replaced it
+ * (operator ruling, 2026-09-23), and the card's language is what their voice
+ * notes are transcribed in (#752). So the facts go through the card's own
+ * store write (`updateContact`, the same checks the Contacts page and
+ * `operator_notes` meet), never a workspace file.
+ *
+ * FILL, NEVER OVERWRITE. Only a card field that is still empty is written: the
+ * placeholder name, no language, no time zone, no notes. A field the card
+ * already has is kept and reported, so an instance whose card is already
+ * filled (restored, migrated or set by hand) keeps it.
+ *
+ * THE LANGUAGE IS REQUIRED to finish the first-run chat (`BOOTSTRAP.md`): the
+ * chat is held in some language, and a card without one leaves every short
+ * voice note to the transcriber's guess. Refused as `language_required`
+ * before anything changes when neither the card nor `operator` has one.
+ *
+ * A wrong language code or time zone is refused with the expected form and the
+ * nearest valid values before anything changes (`infra/speech-language.ts`,
+ * `infra/iana-time-zone.ts`), so the agent can correct it and call again.
+ *
+ * NEVER A SANDBOXED AGENT'S CARD WRITE, and never in a chat another instance
+ * started: `operator` is refused there, as `operator_notes` is.
  *
  * On success it returns the caller's session identifiers so the agent can form
  * the chat URL (via the `web-ui-pages` skill) and navigate the operator into the
@@ -22,10 +48,23 @@
 
 import * as fs from "fs/promises";
 import * as path from "path";
+import { resolveA2aHostedTurn } from "../../a2a/conversation/hosted-turn.js";
 import {
   resolveEasyWorkspacesDir as getWorkspacesDir,
   easyWorkspaceStatePath as workspaceStatePath,
 } from "../../canon/paths.js";
+import {
+  OPERATOR_AGENT_NOTES_MAX_BYTES,
+  readOperatorCardNotes,
+  type UpdateContactInput,
+  updateContact,
+} from "../../flowdown/runtime/contacts.js";
+import { ensureOperatorCard, operatorCardName } from "../../flowdown/runtime/operator-card.js";
+import { checkIanaTimeZone } from "../../infra/iana-time-zone.js";
+import { readOperatorLanguageHint } from "../../infra/operator-language.js";
+import { readOperatorTimeZoneHint } from "../../infra/operator-time-zone.js";
+import { checkSpeechLanguage } from "../../infra/speech-language.js";
+import { isAgentJailed } from "../policy/local-resource-principal.js";
 import { updateAgentFieldsSafely } from "./site-admin.js";
 
 const WORKSPACE_STATE_VERSION = 1;
@@ -83,12 +122,182 @@ function sessionIdFromKey(sessionKey: string): string | null {
   return last ? last : null;
 }
 
+// ---------------------------------------------------------------------------
+// The operator's card.
+// ---------------------------------------------------------------------------
+
+/** What the first-run chat learned about the operator, checked. */
+export type OnboardingOperatorFacts = {
+  name?: string;
+  language?: string;
+  timezone?: string;
+  notes?: string;
+};
+
+/** A refusal, returned as the tool's `{ ok: false, ... }` before anything changes. */
+type Refusal = { ok: false; reason: string; message: string } & Record<string, unknown>;
+
+function refusal(reason: string, message: string, details: Record<string, unknown> = {}): Refusal {
+  return { ok: false, reason, message, ...details };
+}
+
+/** A string field of `operator`: absent or blank is "not given"; any other type is refused. */
+function optionalText(value: unknown, field: string): { ok: true; text?: string } | Refusal {
+  if (value === undefined || value === null) {
+    return { ok: true };
+  }
+  if (typeof value !== "string") {
+    return refusal("invalid_operator", `operator.${field} must be a string.`);
+  }
+  return value.trim() ? { ok: true, text: value } : { ok: true };
+}
+
+/**
+ * Check `operator` before anything changes. The language and the time zone
+ * take the same rules as every other write to the card, so a code or a zone
+ * the card would refuse is refused here, with its suggestions, instead of
+ * after the marker and the docs have moved.
+ */
+export function checkOnboardingOperator(value: unknown): { ok: true; facts: OnboardingOperatorFacts | null } | Refusal {
+  if (value === undefined || value === null) {
+    return { ok: true, facts: null };
+  }
+  if (typeof value !== "object" || Array.isArray(value)) {
+    return refusal("invalid_operator", "operator must be an object: { name, language, timezone, notes }.");
+  }
+  const input = value as Record<string, unknown>;
+  const facts: OnboardingOperatorFacts = {};
+
+  const name = optionalText(input.name, "name");
+  if (!name.ok) {
+    return name;
+  }
+  if (name.text) {
+    // One line: the card's name is shown in chats and read out to connections.
+    facts.name = name.text.replace(/\s+/gu, " ").trim();
+  }
+
+  const language = optionalText(input.language, "language");
+  if (!language.ok) {
+    return language;
+  }
+  if (language.text !== undefined) {
+    const check = checkSpeechLanguage(language.text);
+    if (!check.ok) {
+      return refusal(check.code, check.message, { expected: check.expected, suggestions: check.suggestions });
+    }
+    facts.language = check.language;
+  }
+
+  const timezone = optionalText(input.timezone, "timezone");
+  if (!timezone.ok) {
+    return timezone;
+  }
+  if (timezone.text !== undefined) {
+    const hint = readOperatorTimeZoneHint();
+    const check = checkIanaTimeZone(timezone.text, hint ? { hint } : {});
+    if (!check.ok) {
+      return refusal(check.code, check.message, { expected: check.expected, suggestions: check.suggestions });
+    }
+    facts.timezone = check.timeZone;
+  }
+
+  const notes = optionalText(input.notes, "notes");
+  if (!notes.ok) {
+    return notes;
+  }
+  if (notes.text !== undefined) {
+    const bytes = Buffer.byteLength(notes.text, "utf8");
+    if (bytes > OPERATOR_AGENT_NOTES_MAX_BYTES) {
+      return refusal(
+        "notes_too_long",
+        `operator.notes is ${bytes} bytes; the most the card's notes may hold is ${OPERATOR_AGENT_NOTES_MAX_BYTES}. Shorten them and try again.`,
+        { bytes, maxBytes: OPERATOR_AGENT_NOTES_MAX_BYTES },
+      );
+    }
+    facts.notes = notes.text;
+  }
+  return { ok: true, facts };
+}
+
+/** The card fields this call may fill, as reported back to the agent. */
+type CardField = "name" | "language" | "timezone" | "notes";
+
+/** What to write to the card, and how to take it back. */
+export type OperatorCardFill = {
+  cardId: string;
+  /** Only the fields the card does not have yet. Empty when there is nothing to write. */
+  patch: UpdateContactInput;
+  /** The values the filled fields had before, for a rollback. */
+  undo: UpdateContactInput;
+  /** Fields written. */
+  set: CardField[];
+  /** Fields given but kept, because the card already had one. */
+  kept: CardField[];
+  /** The card's language once the fill is applied, or undefined when it will have none. */
+  language?: string;
+};
+
+/**
+ * Read the card and plan the fill: each given fact lands only where the card
+ * is still empty. Creates the card if there is none (`ensureOperatorCard`),
+ * which is the store's own "at least one" rule.
+ */
+export function planOperatorCardFill(facts: OnboardingOperatorFacts | null): OperatorCardFill {
+  const card = ensureOperatorCard();
+  const patch: UpdateContactInput = {};
+  const undo: UpdateContactInput = {};
+  const set: CardField[] = [];
+  const kept: CardField[] = [];
+  if (facts?.name) {
+    if (operatorCardName(card) === undefined) {
+      patch.displayName = facts.name;
+      undo.displayName = card.displayName;
+      set.push("name");
+    } else {
+      kept.push("name");
+    }
+  }
+  if (facts?.language) {
+    if (card.language) {
+      kept.push("language");
+    } else {
+      patch.language = facts.language;
+      undo.language = null;
+      set.push("language");
+    }
+  }
+  if (facts?.timezone) {
+    if (card.timezone) {
+      kept.push("timezone");
+    } else {
+      patch.timezone = facts.timezone;
+      undo.timezone = null;
+      set.push("timezone");
+    }
+  }
+  if (facts?.notes) {
+    const stored = readOperatorCardNotes(card.id);
+    if (stored?.agentNotes) {
+      kept.push("notes");
+    } else {
+      patch.agentNotes = facts.notes;
+      // Refused as a conflict if an agent writes the notes before this lands.
+      patch.agentNotesRevision = stored?.agentNotesRevision;
+      undo.agentNotes = null;
+      set.push("notes");
+    }
+  }
+  const language = card.language ?? patch.language ?? undefined;
+  return { cardId: card.id, patch, undo, set, kept, ...(language ? { language } : {}) };
+}
+
 export function createOnboardingCompleteTool(agentId: string, sessionKey?: string, workspaceDir?: string) {
   return {
     name: "onboarding_complete",
     label: "Complete Onboarding",
     description:
-      "Finish onboarding for yourself in one atomic step: records completion (so the app knows setup is done and won't show onboarding again), removes the bootstrap doc you were following (BOOTSTRAP.md / ONBOARDING.md), and -- if you pass name/emoji -- sets your display identity. On success returns your session key and id so you can form the chat URL with the web-ui-pages skill; on any failure it rolls back every change and returns a reason. Call this once, after you've saved everything.",
+      "Finish onboarding for yourself in one atomic step: records completion (so the app knows setup is done and won't show onboarding again), removes the bootstrap doc you were following (BOOTSTRAP.md / ONBOARDING.md), sets your display identity if you pass name/emoji, and at the end of the first-run BOOTSTRAP.md chat fills the operator's contact card from `operator` (their name, the language you speak together, their confirmed time zone and the notes for agents). Only card fields that are still empty are written; one the card already has is kept and reported under operatorCard.kept. Finishing BOOTSTRAP.md needs the operator's language: refused as language_required when neither the card nor operator.language has one. A language code or time zone the card would refuse is refused with suggestions before anything changes: correct it and call again. On success returns your session key and id so you can form the chat URL with the web-ui-pages skill; on any other failure it rolls back every change and returns a reason. Call this once, after you've saved everything.",
     parameters: {
       type: "object",
       properties: {
@@ -99,6 +308,29 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
         emoji: {
           type: "string",
           description: "Emoji to show next to your name (optional).",
+        },
+        operator: {
+          type: "object",
+          description:
+            "First-run BOOTSTRAP.md only: what you learned about the operator, for their contact card, which every agent here is given. Written only where the card is still empty.",
+          properties: {
+            name: { type: "string", description: "Their name, as their card should show it." },
+            language: {
+              type: "string",
+              description:
+                "The two-letter ISO 639-1 code, in lower case, of the language you and the operator speak together (en for any English, it, mt, de). Not a name (English) or a regional tag (en-GB). Their voice notes are transcribed in it.",
+            },
+            timezone: {
+              type: "string",
+              description:
+                "Their time zone as a canonical IANA name such as Europe/Malta, once they have confirmed it. Omit it when you do not know.",
+            },
+            notes: {
+              type: "string",
+              description:
+                "Markdown notes about them for every agent: how to address them, pronouns if mentioned, anything lasting they volunteered, and how they want you to communicate (language variety, technical fluency, tone, reply length, check first or get on with it).",
+            },
+          },
         },
       },
     } as const,
@@ -118,6 +350,12 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
         identityUpdates["identity.emoji"] = emoji;
       }
 
+      const operatorInput = checkOnboardingOperator(params.operator);
+      if (!operatorInput.ok) {
+        return jsonText(operatorInput);
+      }
+      const operatorFacts = operatorInput.facts;
+
       const dir = workspaceDir || path.join(getWorkspacesDir(), agentId);
       const stateFile = workspaceStatePath(dir);
       const bootstrapFile = path.join(dir, BOOTSTRAP_FILENAME);
@@ -133,6 +371,46 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
         priorOnboarding = await readFileOrNull(onboardingFile);
       } catch (err: any) {
         return jsonText({ ok: false, reason: `snapshot_failed: ${err?.message ?? err}` });
+      }
+
+      // The operator's card: read and planned before anything changes. Only a
+      // turn the operator is driving may write it (the `operator_notes` rule):
+      // a sandboxed agent, or a chat somebody on another instance started, is
+      // talking to somebody else. Asked only when the card is in play, so a
+      // sandboxed agent finishing its own ONBOARDING.md touches nothing here.
+      const cardInPlay = operatorFacts !== null || priorBootstrap !== null;
+      const withheld =
+        cardInPlay && (isAgentJailed(agentId) || Boolean(sessionKey && resolveA2aHostedTurn(sessionKey)));
+      if (operatorFacts && withheld) {
+        return jsonText(
+          refusal(
+            "access_denied",
+            "The operator's card is not written from a sandboxed agent or from a chat somebody on another instance started. Call onboarding_complete without operator.",
+          ),
+        );
+      }
+      // The first-run chat (BOOTSTRAP.md) must leave the card with a language.
+      const finishingFirstRun = priorBootstrap !== null && !withheld;
+      let cardFill: OperatorCardFill | null = null;
+      if (operatorFacts || finishingFirstRun) {
+        try {
+          cardFill = planOperatorCardFill(operatorFacts);
+        } catch (err) {
+          return jsonText({
+            ok: false,
+            reason: `operator_card_unavailable: ${err instanceof Error ? err.message : String(err)}`,
+          });
+        }
+        if (finishingFirstRun && !cardFill.language) {
+          const languageHint = readOperatorLanguageHint();
+          return jsonText(
+            refusal(
+              "language_required",
+              "Finishing onboarding records the operator's language on their card, and neither the card nor operator.language has one. Call again with operator.language: the two-letter ISO 639-1 code of the language you and the operator speak together (en for any English). If all you have is their browser's language, confirm it with them first.",
+              languageHint ? { languageHint } : {},
+            ),
+          );
+        }
       }
 
       // LIFO stack of undo actions for whatever we successfully applied.
@@ -165,9 +443,20 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
           deleted.push(ONBOARDING_FILENAME);
         }
 
-        // 3. Apply display identity LAST -- it's the only cross-store write
-        //    (openclaw.json) and the hardest to undo, so a failure here rolls
-        //    back the file changes above and reports, leaving nothing applied.
+        // 3. Fill the operator's card: one store write, checked by the store
+        //    like any other (a refusal throws before anything is stored), and
+        //    taken back field by field if the identity write below fails.
+        if (cardFill && cardFill.set.length > 0) {
+          const fill = cardFill;
+          updateContact(fill.cardId, fill.patch);
+          undo.push(async () => {
+            updateContact(fill.cardId, fill.undo);
+          });
+        }
+
+        // 4. Apply display identity LAST -- it's the only cross-store write
+        //    to openclaw.json and the hardest to undo, so a failure here rolls
+        //    back the changes above and reports, leaving nothing applied.
         let identityChanged: string[] = [];
         if (Object.keys(identityUpdates).length > 0) {
           const res = await updateAgentFieldsSafely(agentId, identityUpdates);
@@ -182,6 +471,7 @@ export function createOnboardingCompleteTool(agentId: string, sessionKey?: strin
           sessionId,
           deleted,
           identityChanged,
+          ...(operatorFacts && cardFill ? { operatorCard: { set: cardFill.set, kept: cardFill.kept } } : {}),
         });
       } catch (err: any) {
         // Roll back in reverse order; swallow rollback errors but surface the

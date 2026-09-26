@@ -219,6 +219,42 @@ async function fileExists(filePath: string): Promise<boolean> {
   }
 }
 
+/**
+ * Keep an unfinished first-run playbook current.
+ *
+ * BOOTSTRAP.md is the platform's, not the operator's: it is seeded once and
+ * followed until `onboarding_complete` removes it. A workspace seeded by an
+ * older build whose operator never finished onboarding would otherwise follow
+ * the old steps for ever: before 0.3.257 they wrote what the operator said
+ * about themselves to USER.md, which nothing reads any more, so a person who
+ * came back to finish setting up got an empty contact card and no language
+ * for their voice notes. So while setup is not complete, a copy that differs
+ * from this build's template is replaced by it. Skipped when this build has
+ * no template (a source build that never generated it), and never fatal: the
+ * old playbook still finishes onboarding.
+ */
+async function refreshUnfinishedBootstrap(bootstrapPath: string): Promise<void> {
+  let template: string;
+  try {
+    template = await loadTemplate(DEFAULT_BOOTSTRAP_FILENAME);
+  } catch {
+    return;
+  }
+  try {
+    const current = await fs.readFile(bootstrapPath, "utf-8");
+    if (current === template) {
+      return;
+    }
+    const temporary = `${bootstrapPath}.${process.pid}.tmp`;
+    await fs.writeFile(temporary, template, "utf-8");
+    await fs.rename(temporary, bootstrapPath);
+  } catch (err) {
+    console.warn(
+      `[workspace] could not refresh an unfinished BOOTSTRAP.md: ${err instanceof Error ? err.message : String(err)}`,
+    );
+  }
+}
+
 const resolveWorkspaceStatePath = easyWorkspaceStatePath;
 
 function parseWorkspaceSetupState(raw: string): WorkspaceSetupState | null {
@@ -491,6 +527,10 @@ export async function ensureAgentWorkspace(params: {
         }
       }
     }
+  }
+
+  if (!state.setupCompletedAt && bootstrapExists) {
+    await refreshUnfinishedBootstrap(bootstrapPath);
   }
 
   if (stateDirty) {
