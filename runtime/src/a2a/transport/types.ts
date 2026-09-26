@@ -39,21 +39,20 @@ import type { A2aWireAuthor, A2aWireChain, A2aWireEnvelopeRead } from "../wire/e
 import type { A2aWireReceipt } from "../wire/receipt.js";
 
 /**
- * A file this instance is OFFERING, as a reference and never as bytes.
+ * Files this instance is OFFERING, as a reference and never as bytes.
  *
  * A2A's file part can carry base64 inline and this deliberately cannot, because
  * `docs/files.md` requires transfer outside model context: an inline part would
  * put a megabyte through the SDK, the JSON-RPC envelope and the receiving
- * route's body cap, and the whole point of the content route is that the bytes
+ * route's body cap, and the whole point of the transfer route is that the bytes
  * never travel that way.
  *
- * `length` IS A COUNT OF BYTES AND IS NOT CALLED `bytes`. A2A's inline case is
- * spelled `bytes` and holds base64 CONTENT, so a field of that name sitting
- * next to a uri is the mapping mistake `wire/file-metadata.ts` exists to make
- * impossible. It is what the receiver admits storage against, before it asks
- * for a byte.
+ * ONE KIND, THE SET. The first implementation also sent one part per file with
+ * a length, a digest and a content version in its metadata; that path is gone,
+ * and a reader meeting such a part from an older peer ignores its Easy half
+ * (`sdk-mapping.ts`).
  */
-export type A2aOutboundFilePart = A2aOutboundTransferOffer | A2aOutboundPerFilePart;
+export type A2aOutboundFilePart = A2aOutboundTransferOffer;
 
 /**
  * A SET of files on offer: the instance transfer component's offer, carried whole.
@@ -65,22 +64,6 @@ export type A2aOutboundFilePart = A2aOutboundTransferOffer | A2aOutboundPerFileP
  */
 export type A2aOutboundTransferOffer = {
   offer: { manifestUrl: string } & Record<string, unknown>;
-};
-
-/** The per-file reference of the first implementation. Deleted with the per-file path. */
-export type A2aOutboundPerFilePart = {
-  /** Absolute, on this instance's own content route. The projection is what proves that. */
-  uri: string;
-  /** Display only, and untrusted at the far end. */
-  name: string;
-  /** Display only, and untrusted at the far end. */
-  mediaType: string;
-  /** The LENGTH the receiver admits storage against. Never content. */
-  length: number;
-  /** Lower-case hex, whole file, pinned at send time. */
-  sha256: string;
-  /** A reader that does not know this refuses rather than fetching blind. */
-  contentVersion: number;
 };
 
 /** A message this instance is sending. */
@@ -238,22 +221,15 @@ export type A2aInboundEvent =
  *
  * ALL OPTIONAL BUT THE ID, because a general A2A client may offer an artifact
  * with nothing Easy needs -- a data part, an inline blob, a name and no
- * location. A reader that wants to DOWNLOAD one requires `uri`, `length`,
- * `sha256` and a `contentVersion` it knows, and refuses rather than fetching
- * blind; absent is absent, never a default.
- *
- * `length` rather than `bytes`, for the reason `A2aOutboundFilePart` gives.
+ * location. What Easy takes is a set's `offer`; an artifact without one is
+ * reported and fetched by nobody. Absent is absent, never a default.
  */
 export type A2aTaskArtifact = {
   artifactId: string;
-  /** Section 03 resolves this. The transport never downloads. */
+  /** The part's own address. For a set, its manifest. The transport never downloads. */
   uri?: string;
   name?: string;
   mediaType?: string;
-  /** The LENGTH of the file behind the reference, in bytes. Never content. */
-  length?: number;
-  sha256?: string;
-  contentVersion?: number;
   /**
    * A transfer set's offer, exactly as the peer sent it (`wire/transfer-offer.ts`).
    *

@@ -4,8 +4,8 @@
  * A one-line module looks like ceremony until you count who needs this fact and
  * what they would otherwise have to import to get it. Three kinds of caller:
  *
- *   the WRITERS and READERS of the envelope (`envelope.ts`) and of file part
- *   metadata (`file-metadata.ts`), which put things under it;
+ *   the WRITERS and READERS of the envelope (`envelope.ts`) and of a file
+ *   set's offer (`transfer-offer.ts`), which put things under it;
  *
  *   the OPEN ROUTE, which deletes it from a stranger's body before anything
  *   parses that body for meaning -- and which must provably not reach the
@@ -19,11 +19,12 @@
  * the key in its owner and the strip goes on deleting a key nothing writes, with
  * nothing throwing and no test failing unless one thought to pin the literal.
  *
- * It also breaks a second edge that was costing more than it looked.
- * `file-metadata.ts` imported the key from `envelope.ts`, which put the envelope
- * reader in the VALUE graph of `transport/sdk-mapping.ts` -- the module that
- * turns SDK parts into text, which every route needs and which has nothing to
- * do with reading an Easy envelope. Same class of defect as
+ * It also broke a second edge that was costing more than it looked. The
+ * per-file part metadata reader (since removed) imported the key from
+ * `envelope.ts`, which put the envelope reader in the VALUE graph of
+ * `transport/sdk-mapping.ts` -- the module that turns SDK parts into text,
+ * which every route needs and which has nothing to do with reading an Easy
+ * envelope. Same class of defect as
  * `http/request-url.ts` importing through `service.ts`'s re-export: a
  * convenience import that moved a whole subsystem into somewhere it did not
  * belong.

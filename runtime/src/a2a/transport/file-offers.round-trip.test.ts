@@ -17,7 +17,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
-import { A2A_TEST_HOST_AGENT, startA2aRouteHarness, type A2aRouteHarness } from "../a2a-route.test-helpers.js";
+import {
+  A2A_TEST_HOST_AGENT,
+  a2aTestEnvelope,
+  startA2aRouteHarness,
+  type A2aRouteHarness,
+} from "../a2a-route.test-helpers.js";
 import { type A2aTestKeys } from "../a2a.test-helpers.js";
 import type { A2aIngressOutcome } from "../conversation/ingress.js";
 import {
@@ -298,6 +303,47 @@ describe("an importer's files, on the message that carries them", () => {
     expect(result.status).not.toBe("accepted");
     expect(delivered).toHaveLength(1);
     expect(artifacts).toEqual([]);
+  });
+
+  it("accepts an older peer's message carrying the per-file part, and ignores the part", async () => {
+    // THE PART THIS BUILD NO LONGER SENDS, exactly as the first implementation
+    // wrote it: a url part with `{ file: { cv, length, sha256 } }` under Easy's
+    // key. Sent through the real route with the real signature, because the
+    // client transport cannot shape it any more.
+    configureWith({ outputs: [SETTLED] });
+    const reply = await harness.post({
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "SendMessage",
+        params: {
+          message: {
+            messageId: "m-older-peer",
+            contextId: PEER_CONTEXT,
+            role: "ROLE_USER",
+            parts: [
+              { text: "here is the report" },
+              {
+                filename: "q3.csv",
+                mediaType: "text/csv",
+                url: "https://older.example/__files__/a2a_abc/q3.csv",
+                metadata: { "easy.a2a": { file: { cv: 1, length: 4096, sha256: "b".repeat(64) } } },
+              },
+            ],
+            metadata: a2aTestEnvelope(),
+          },
+        },
+      }),
+    });
+    const answer = JSON.parse(reply.body) as { result?: unknown; error?: unknown };
+    // ACCEPTED, not refused: the words are the message, delivered as the peer wrote them.
+    expect(reply.status).toBe(200);
+    expect(answer.error).toBeUndefined();
+    expect(answer.result).toBeDefined();
+    expect(delivered).toEqual([{ text: "here is the report" }]);
+    // AND THE PART IS IGNORED: it is no set's offer, so nobody is told a file is coming.
+    expect(artifacts).toEqual([]);
+    expect(findA2aContext({ grantId: harness.grantId, peerContextId: PEER_CONTEXT })).not.toBeNull();
   });
 
   it("says nothing extra, and notifies nobody, for a message with no files", async () => {

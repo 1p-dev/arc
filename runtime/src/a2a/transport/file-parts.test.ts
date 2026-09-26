@@ -1,12 +1,17 @@
 /**
- * The two halves of a file reference crossing the wire: what a transport that
- * cannot carry one does, and what the parts look like when one does.
+ * The two halves of a file set crossing the wire: what a transport that cannot
+ * carry one does, and what the parts look like when one does.
+ *
+ * And the part this build no longer sends: the per-file reference of the first
+ * implementation, a url part with a length, a digest and a content version in
+ * its Easy metadata. An older peer may still send one. It is read as the plain
+ * A2A file part it also is, and its Easy half is ignored rather than refused.
  */
 
 import type { Artifact, Part } from "@a2a-js/sdk";
 import { describe, expect, it, vi } from "vitest";
-import { A2A_CONTENT_VERSION } from "../files/content-contract.js";
-import { A2A_EASY_METADATA_KEY } from "../wire/envelope.js";
+import { A2A_EASY_METADATA_KEY } from "../wire/metadata-key.js";
+import { A2A_TRANSFER_OFFER_FILENAME, A2A_TRANSFER_OFFER_MEDIA_TYPE } from "../wire/transfer-offer.js";
 import { a2aOutboundFilePartJson } from "./client.js";
 import { loadA2aSdk } from "./sdk-load.js";
 import { a2aSdkArtifact, a2aSdkFileParts, a2aSdkTaskArtifacts } from "./sdk-mapping.js";
@@ -14,22 +19,35 @@ import { assertA2aTransportCarriesFiles, type A2aOutboundFilePart, type A2aTrans
 
 const SHA = "b".repeat(64);
 
-const FILE: A2aOutboundFilePart = {
-  uri: "https://here.example/__files__/a2a_abc/q3.csv",
-  name: "q3.csv",
+const OFFER = {
+  v: 1,
+  setId: "c".repeat(64),
+  manifestUrl: `https://here.example/__files__/xfer_${"c".repeat(64)}/manifest`,
+  manifestSha256: "d".repeat(64),
+  fileCount: 2,
+  totalBytes: 4096,
+};
+
+const SET: A2aOutboundFilePart = { offer: OFFER };
+
+/**
+ * The per-file part an older peer sends, exactly as that build wrote it: the
+ * url content case, and `{ file: { cv, length, sha256 } }` under Easy's key.
+ */
+const OLDER_PEER_PART: Part = {
+  content: { $case: "url", value: "https://older.example/__files__/a2a_abc/q3.csv" },
+  filename: "q3.csv",
   mediaType: "text/csv",
-  length: 4096,
-  sha256: SHA,
-  contentVersion: A2A_CONTENT_VERSION,
+  metadata: { [A2A_EASY_METADATA_KEY]: { file: { cv: 1, length: 4096, sha256: SHA } } },
 };
 
 function transport(carriesFiles?: true): Pick<A2aTransport, "carriesFiles"> {
   return carriesFiles ? { carriesFiles } : {};
 }
 
-describe("a transport that cannot carry a file part", () => {
+describe("a transport that cannot carry a file set", () => {
   it("refuses the send rather than dropping the attachment", () => {
-    const refusal = assertA2aTransportCarriesFiles(transport(), { files: [FILE] });
+    const refusal = assertA2aTransportCarriesFiles(transport(), { files: [SET] });
     expect(refusal).toMatchObject({ status: "refused", reason: "files_unsupported" });
     expect(refusal?.detail).toContain("was not sent");
   });
@@ -37,7 +55,7 @@ describe("a transport that cannot carry a file part", () => {
   it("says nothing about a message with no files, and nothing about one it can carry", () => {
     expect(assertA2aTransportCarriesFiles(transport(), {})).toBeNull();
     expect(assertA2aTransportCarriesFiles(transport(), { files: [] })).toBeNull();
-    expect(assertA2aTransportCarriesFiles(transport(true), { files: [FILE] })).toBeNull();
+    expect(assertA2aTransportCarriesFiles(transport(true), { files: [SET] })).toBeNull();
   });
 
   it("fails closed: a transport written before files existed declares nothing and carries nothing", () => {
@@ -48,105 +66,102 @@ describe("a transport that cannot carry a file part", () => {
     const send = vi.fn();
     const stream = vi.fn();
     const older = { send, stream } as unknown as A2aTransport;
-    expect(assertA2aTransportCarriesFiles(older, { files: [FILE] })).not.toBeNull();
+    expect(assertA2aTransportCarriesFiles(older, { files: [SET] })).not.toBeNull();
     expect(send).not.toHaveBeenCalled();
     expect(stream).not.toHaveBeenCalled();
   });
 });
 
-describe("an offered file on the wire", () => {
-  it("is the url content case, and the SDK's own parser reads it as one", async () => {
+describe("an offered set on the wire", () => {
+  it("is the url content case naming the manifest, and the SDK's own parser reads it as one", async () => {
     const sdk = await loadA2aSdk();
     const message = sdk.Message.fromJSON({
       messageId: "m-1",
       contextId: "c-1",
       role: "ROLE_USER",
-      parts: [{ text: "here it is" }, a2aOutboundFilePartJson(FILE)],
+      parts: [{ text: "here they are" }, a2aOutboundFilePartJson(SET)],
     });
     const part = message.parts[1];
-    expect(part?.content).toEqual({ $case: "url", value: FILE.uri });
-    expect(part?.filename).toBe("q3.csv");
-    expect(part?.mediaType).toBe("text/csv");
+    expect(part?.content).toEqual({ $case: "url", value: OFFER.manifestUrl });
+    expect(part?.filename).toBe(A2A_TRANSFER_OFFER_FILENAME);
+    expect(part?.mediaType).toBe(A2A_TRANSFER_OFFER_MEDIA_TYPE);
   });
 
-  it("puts the length nowhere a client would read as content", async () => {
-    // THE TRAP, PINNED. `4096` must not appear as `bytes`, which is A2A's
-    // inline base64 case: a part carrying a number there is one a general
-    // client tries to decode a file out of. Asserted over the whole
-    // round-tripped JSON, because the name is what is forbidden.
+  it("carries no file facts of its own, and nothing a client would read as inline content", async () => {
+    // THE TRAP THE PER-FILE PART WAS BUILT AROUND, pinned for the set: A2A's
+    // inline case is spelled `bytes` and holds base64, so nothing may appear
+    // there. And the per-file bag is gone: a set says what it holds in its
+    // manifest, which only the paired peer can fetch.
     const sdk = await loadA2aSdk();
-    const json = sdk.Message.toJSON(
-      sdk.Message.fromJSON({
-        messageId: "m-2",
-        contextId: "c-1",
-        role: "ROLE_USER",
-        parts: [a2aOutboundFilePartJson(FILE)],
-      }),
+    const json = JSON.stringify(
+      sdk.Message.toJSON(
+        sdk.Message.fromJSON({
+          messageId: "m-2",
+          contextId: "c-1",
+          role: "ROLE_USER",
+          parts: [a2aOutboundFilePartJson(SET)],
+        }),
+      ),
     );
-    expect(JSON.stringify(json)).not.toContain('"bytes"');
-    expect(JSON.stringify(json)).toContain(SHA);
+    expect(json).not.toContain('"bytes"');
+    expect(json).not.toContain('"file"');
+    expect(json).toContain(OFFER.manifestSha256);
   });
 
-  it("round-trips through the SDK into the same reference a receiver downloads from", async () => {
+  it("round-trips through the SDK into the same offer the far side accepts", async () => {
     const sdk = await loadA2aSdk();
     const message = sdk.Message.fromJSON({
       messageId: "m-3",
       contextId: "c-1",
       role: "ROLE_USER",
-      parts: [a2aOutboundFilePartJson(FILE)],
+      parts: [a2aOutboundFilePartJson(SET)],
     });
-    expect(a2aSdkFileParts(message.parts)[0]).toEqual({
-      name: FILE.name,
-      mediaType: FILE.mediaType,
-      uri: FILE.uri,
-      length: FILE.length,
-      sha256: FILE.sha256,
-      contentVersion: FILE.contentVersion,
-    });
+    expect(a2aSdkFileParts(message.parts)).toEqual([
+      {
+        name: A2A_TRANSFER_OFFER_FILENAME,
+        mediaType: A2A_TRANSFER_OFFER_MEDIA_TYPE,
+        uri: OFFER.manifestUrl,
+        offer: OFFER,
+      },
+    ]);
   });
 });
 
-describe("reading an Easy peer's file part back", () => {
+describe("an older peer's per-file part", () => {
+  it("is read as a plain file part: its Easy half is ignored, and it offers nothing", () => {
+    expect(a2aSdkFileParts([OLDER_PEER_PART])).toEqual([
+      { name: "q3.csv", mediaType: "text/csv", uri: "https://older.example/__files__/a2a_abc/q3.csv" },
+    ]);
+  });
+
+  it("is ignored the same way whatever content version it names, rather than refused for a new one", () => {
+    const newer: Part = {
+      ...OLDER_PEER_PART,
+      metadata: { [A2A_EASY_METADATA_KEY]: { file: { cv: 99, length: 4096, sha256: SHA } } },
+    };
+    const malformed: Part = { ...OLDER_PEER_PART, metadata: { [A2A_EASY_METADATA_KEY]: { file: "not a bag" } } };
+    expect(a2aSdkFileParts([newer])).toEqual(a2aSdkFileParts([OLDER_PEER_PART]));
+    expect(a2aSdkFileParts([malformed])).toEqual(a2aSdkFileParts([OLDER_PEER_PART]));
+  });
+});
+
+describe("reading an artifact back", () => {
   // Whole SDK shapes, not partial ones behind a cast: the point of the case
   // below is that the streamed reading and the polled reading agree, and a cast
   // that hid a missing field would let them agree about something else.
-  const part: Part = {
-    content: { $case: "url", value: FILE.uri },
-    filename: "q3.csv",
-    mediaType: "text/csv",
-    metadata: { [A2A_EASY_METADATA_KEY]: { file: { cv: A2A_CONTENT_VERSION, length: 4096, sha256: SHA } } },
+  const setPart: Part = {
+    content: { $case: "url", value: OFFER.manifestUrl },
+    filename: A2A_TRANSFER_OFFER_FILENAME,
+    mediaType: A2A_TRANSFER_OFFER_MEDIA_TYPE,
+    metadata: { [A2A_EASY_METADATA_KEY]: { transfer: OFFER } },
   };
-
-  it("carries the length, the digest and the version off the part's metadata", () => {
-    expect(a2aSdkFileParts([part])[0]).toEqual({
-      name: "q3.csv",
-      mediaType: "text/csv",
-      uri: FILE.uri,
-      length: 4096,
-      sha256: SHA,
-      contentVersion: A2A_CONTENT_VERSION,
-    });
-  });
-
-  it("carries a version it cannot read, and nothing else, so the refusal can name it", () => {
-    const newer = {
-      ...part,
-      metadata: { [A2A_EASY_METADATA_KEY]: { file: { cv: A2A_CONTENT_VERSION + 1, length: 4096, sha256: SHA } } },
-    };
-    expect(a2aSdkFileParts([newer])[0]).toEqual({
-      name: "q3.csv",
-      mediaType: "text/csv",
-      uri: FILE.uri,
-      contentVersion: A2A_CONTENT_VERSION + 1,
-    });
-  });
 
   it("gives an artifact the same reading whether it was streamed or polled", () => {
     const artifact: Artifact = {
       artifactId: "art-1",
-      name: "Q3",
+      name: "files",
       description: "",
-      parts: [part],
+      parts: [setPart],
       metadata: undefined,
       extensions: [],
     };
@@ -154,16 +169,31 @@ describe("reading an Easy peer's file part back", () => {
     const polled = a2aSdkTaskArtifacts({ artifacts: [artifact] });
     // ONE READER, PROVED BY EQUALITY rather than by two assertions that could
     // drift: a receiver recovering a lost transfer through a task read has to
-    // find the same reference the stream gave it.
+    // find the same offer the stream gave it.
     expect(polled).toEqual([streamed]);
     expect(streamed).toEqual({
       artifactId: "art-1",
+      name: "files",
+      uri: OFFER.manifestUrl,
+      mediaType: A2A_TRANSFER_OFFER_MEDIA_TYPE,
+      offer: OFFER,
+    });
+  });
+
+  it("reports an older peer's per-file artifact with nothing to take", () => {
+    const artifact: Artifact = {
+      artifactId: "art-old",
       name: "Q3",
-      uri: FILE.uri,
+      description: "",
+      parts: [OLDER_PEER_PART],
+      metadata: undefined,
+      extensions: [],
+    };
+    expect(a2aSdkArtifact(artifact)).toEqual({
+      artifactId: "art-old",
+      name: "Q3",
+      uri: "https://older.example/__files__/a2a_abc/q3.csv",
       mediaType: "text/csv",
-      length: 4096,
-      sha256: SHA,
-      contentVersion: A2A_CONTENT_VERSION,
     });
   });
 

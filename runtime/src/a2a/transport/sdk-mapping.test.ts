@@ -83,7 +83,7 @@ describe("reading a peer's message parts", () => {
         mediaType: "",
       },
     ]);
-    expect(files[0]).toEqual({ name: "notes.txt", mediaType: "text/plain", length: 4 });
+    expect(files[0]).toEqual({ name: "notes.txt", mediaType: "text/plain" });
     expect(files[1]).toEqual({ name: "linked", uri: "https://peer.example/f" });
     expect(JSON.stringify(files)).not.toContain("abcd");
   });
