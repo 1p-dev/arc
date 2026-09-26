@@ -47,6 +47,8 @@ import {
 /** One provider's part of the catalogue in hand. */
 export interface LoadedProvider {
   id: string;
+  /** The platform provides the account at no cost to the customer (the file's `included`). */
+  included?: true;
   /** The provider's own pages and its models endpoint, when the file declares any. */
   links?: ProviderLinks;
   /** The provider-level account notes and switches, when the file declares any. */
@@ -184,6 +186,7 @@ export function buildCatalogueSnapshot(params: {
     files.push(file);
     providers.push({
       id: entry.id,
+      ...(file.included ? { included: true as const } : {}),
       ...(file.links ? { links: file.links } : {}),
       ...(file.account ? { account: file.account } : {}),
       ...(file.billing ? { billing: file.billing } : {}),

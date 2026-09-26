@@ -27,8 +27,14 @@
 // account still proves the instance HAS the subscription.
 
 import * as fs from "node:fs";
-import { authProfileDeclinedPlan, authProfileOnPlan, isSignInCredentialType } from "../../canon/account-plan.js";
-import { curatedProviderAccount } from "../../catalog/curated-models.js";
+import { type AccountKind, impliedBilling, providerAccountKind } from "../../canon/account-kind.js";
+import {
+  authProfileDeclinedPlan,
+  authProfileOnPlan,
+  credentialPlanFacts,
+  isSignInCredentialType,
+} from "../../canon/account-plan.js";
+import { curatedProviderAccount, curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 
 type StoredCredentialShape = { type?: unknown; provider?: unknown; metadata?: Record<string, unknown> };
@@ -38,18 +44,18 @@ function normalizeProviderKey(value: unknown): string {
 }
 
 /**
- * True when ANY credential stored for this provider answers `proves`.
- *
- * The credential's own `provider` field decides which provider a row belongs
- * to; the profile-id prefix is only a fallback for legacy rows that carry no
- * provider, because ids are operator-nameable and a renamed row must still
- * resolve. Env and config credentials never appear here and so can neither
- * establish nor deny a subscription: they carry no credential type.
+ * Every credential stored for this provider. The credential's own `provider`
+ * field decides which provider a row belongs to; the profile-id prefix is only
+ * a fallback for legacy rows that carry no provider, because ids are
+ * operator-nameable and a renamed row must still resolve. Env and config
+ * credentials never appear here and so can neither establish nor deny a
+ * subscription: they carry no credential type. Missing or unreadable auth state
+ * is no credentials, and leaves the provider unclassified.
  */
-function hasStoredCredential(provider: string, proves: (credential: StoredCredentialShape) => boolean): boolean {
+function storedCredentialsOf(provider: string): StoredCredentialShape[] {
   const target = normalizeProviderKey(provider);
   if (!target) {
-    return false;
+    return [];
   }
   try {
     // turn-path: whole-read allowed because this is the auth-profile store, a
@@ -61,27 +67,23 @@ function hasStoredCredential(provider: string, proves: (credential: StoredCreden
     };
     const profiles = parsed.profiles;
     if (!profiles || typeof profiles !== "object") {
-      return false;
+      return [];
     }
-    for (const [profileId, credential] of Object.entries(profiles)) {
-      if (!credential || typeof credential !== "object" || !proves(credential)) {
-        continue;
+    return Object.entries(profiles).flatMap(([profileId, credential]) => {
+      if (!credential || typeof credential !== "object") {
+        return [];
       }
-      const credentialProvider = normalizeProviderKey(credential.provider);
-      if (credentialProvider) {
-        if (credentialProvider === target) {
-          return true;
-        }
-        continue;
-      }
-      if (normalizeProviderKey(profileId.split(":")[0]) === target) {
-        return true;
-      }
-    }
+      const owner = normalizeProviderKey(credential.provider);
+      return (owner ? owner === target : normalizeProviderKey(profileId.split(":")[0]) === target) ? [credential] : [];
+    });
   } catch {
-    // Missing or unreadable auth state leaves the provider unclassified.
+    return [];
   }
-  return false;
+}
+
+/** True when ANY credential stored for this provider answers `proves`. */
+function hasStoredCredential(provider: string, proves: (stored: StoredCredentialShape) => boolean): boolean {
+  return storedCredentialsOf(provider).some(proves);
 }
 
 const isStoredSignIn = (credential: StoredCredentialShape) =>
@@ -106,4 +108,28 @@ export function isSubscriptionServed(provider: string): boolean {
     return true;
   }
   return account?.accountPlan === true && hasStoredCredential(normalized, isMarkedOnPlan);
+}
+
+/**
+ * The provider's account kind on this instance ("api", "subscription" or
+ * "included", canon/account-kind.ts), from its catalogue file and every
+ * credential stored for it: the word the models tool and the admin model lists
+ * show beside the provider. "subscription" exactly when `isSubscriptionServed`
+ * is true. Undefined when the catalogue has no file for the provider.
+ */
+export function accountKindServed(provider: string): AccountKind | undefined {
+  const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
+  if (!facts) {
+    return undefined;
+  }
+  // The store is read only when the answer depends on the account: a provider
+  // billed one way only, or included, answers the same for every account.
+  const billing = facts.billing ?? impliedBilling(facts.account);
+  if (facts.included === true || !billing.perToken || !billing.plan) {
+    return providerAccountKind(facts, []);
+  }
+  return providerAccountKind(
+    facts,
+    storedCredentialsOf(provider).map((credential) => credentialPlanFacts(credential)),
+  );
 }

@@ -4,22 +4,34 @@ import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
+import { impliedBilling } from "../../canon/account-kind.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
-import { curatedProviderAccount, curatedProviderPageLinks } from "../../catalog/curated-models.js";
+import {
+  curatedProviderAccount,
+  curatedProviderBillingFacts,
+  curatedProviderPageLinks,
+} from "../../catalog/curated-models.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 /** Above this, a status read is worth telling the operator about. */
 const SLOW_STATUS_MS = 500;
 
 /**
- * Each row with the account notes and the page links of the catalogue
- * provider it belongs to.
+ * Each row with the account notes, the page links and the billing facts of the
+ * catalogue provider it belongs to.
  *
  * Resolved here, from the row's canonical id when it has one, so the provider
  * panel shows a provider's terms and billing notes and its pages (status,
  * pricing, terms and the rest) without re-deriving which catalogue file a
  * stored spelling belongs to. Read at call time, so a refreshed catalogue's
  * notes and links show on the next status read.
+ *
+ * `catalogueBilling` is on every row of a provider the catalogue has a file
+ * for: the file's `billing`, or what its account block implies when it
+ * declares none (a voice-only provider bills per token). With the account
+ * block and the row's own credential it decides the account's kind, "API",
+ * "Subscription" or "Included" (canon/account-kind.ts, and its UI copy the
+ * labels read). A provider with no file gets none, and shows no kind.
  */
 export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
   return {
@@ -28,7 +40,8 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       const provider = row.canonicalProvider ?? row.provider;
       const account = curatedProviderAccount(provider);
       const links = curatedProviderPageLinks(provider);
-      if (!account && !links) {
+      const facts = curatedProviderBillingFacts(provider);
+      if (!account && !links && !facts) {
         return row;
       }
       // On a provider whose accounts are on a plan unless declined, an account
@@ -39,6 +52,8 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
         ...row,
         ...(account ? { catalogueAccount: account } : {}),
         ...(links ? { catalogueLinks: links } : {}),
+        ...(facts ? { catalogueBilling: facts.billing ?? impliedBilling(facts.account) } : {}),
+        ...(facts?.included === true ? { catalogueIncluded: true as const } : {}),
         ...(onPlanUnlessDeclined ? { accountPlan: true as const } : {}),
       };
     }),

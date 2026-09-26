@@ -59,6 +59,16 @@ describe("a model-default request", () => {
     expect(normalizePermissionRequestChange(cheap)).toEqual({ ok: true, change: cheap });
   });
 
+  it("keeps the kind of account the job would run on, for the card, and drops one it does not know", () => {
+    for (const accountKind of ["api", "subscription", "included"] as const) {
+      expect(normalizePermissionRequestChange({ ...speech, accountKind })).toEqual({
+        ok: true,
+        change: { ...speech, accountKind },
+      });
+    }
+    expect(normalizePermissionRequestChange({ ...speech, accountKind: "free" })).toEqual({ ok: true, change: speech });
+  });
+
   it.each([
     [{ ...speech, setting: "video" }, "setting must be one of"],
     [{ ...speech, model: "two words" }, "catalogue provider id and model id"],

@@ -3,10 +3,11 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, useFixtureCatalogue } from "../../../test/helpers/models.js";
+import { accountField } from "../../canon/account-kind.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
 import { resolveAuthStorePathForDisplay } from "../auth-profiles/paths.js";
 import { isSubscriptionServedByStore } from "../subscription-served.js";
-import { isSubscriptionServed } from "./model-billing.js";
+import { accountKindServed, isSubscriptionServed } from "./model-billing.js";
 
 /**
  * The auth-store PATH is stubbed so each case can point at its own fixture.
@@ -274,5 +275,81 @@ describe("a provider on a plan unless declined, from the file and from the store
     writeStore(profiles);
     expect(isSubscriptionServed(provider())).toBe(false);
     expect(isSubscriptionServedByStore(provider(), { profiles })).toBe(false);
+  });
+});
+
+describe("accountKindServed: the provider's account kind, the same answer as isSubscriptionServed", () => {
+  useFixtureCatalogue();
+  const DECLINABLE = () => fixtureModel("declinable-default").provider;
+  const INCLUDED = "easy-fixture-l18";
+  const declinable = (plan: "on" | "off" | undefined) => ({
+    type: "api_key",
+    provider: DECLINABLE(),
+    ...(plan ? { metadata: { accountPlan: plan } } : {}),
+  });
+
+  const shapes = (): Array<Record<string, unknown>> => [
+    {},
+    { [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()) },
+    { [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()), [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()) },
+    { [`${OAUTH_PLAN()}:setup`]: { type: "token", provider: OAUTH_PLAN(), token: "t" } },
+    { [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()) },
+    { [`${OAUTH_PLAN()}:legacy`]: { type: "oauth", access: "x" } },
+    { [`${OAUTH_PLAN()}:borrowed-id`]: OAUTH(PER_TOKEN()) },
+    { [`${OAUTH_PLAN()}:frank`]: { type: "OAuth", provider: ` ${OAUTH_PLAN().toUpperCase()} ` } },
+    { [`${PER_TOKEN()}:default`]: OAUTH(PER_TOKEN()) },
+    { [`${SWITCH()}:flat`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(true) } },
+    { [`${SWITCH()}:metered`]: { ...API_KEY(SWITCH()), metadata: accountPlanMetadata(false) } },
+    { [`${DECLINABLE()}:a`]: declinable("off"), [`${DECLINABLE()}:b`]: declinable(undefined) },
+    { [`${DECLINABLE()}:a`]: declinable("off"), [`${DECLINABLE()}:b`]: declinable("off") },
+    { [`${OAUTH_PLAN()}:frank`]: { ...OAUTH(OAUTH_PLAN()), disabled: true } },
+  ];
+
+  it("is Subscription exactly where isSubscriptionServed is true, and API elsewhere, on every store shape", () => {
+    for (const profiles of shapes()) {
+      writeStore(profiles);
+      for (const provider of [
+        OAUTH_PLAN(),
+        OAUTH_PLAN().toUpperCase(),
+        ALWAYS(),
+        SWITCH(),
+        PER_TOKEN(),
+        DECLINABLE(),
+      ]) {
+        expect(accountKindServed(provider), JSON.stringify({ provider, profiles })).toBe(
+          isSubscriptionServed(provider) ? "subscription" : "api",
+        );
+      }
+    }
+  });
+
+  it("is a Subscription for a named sign-in beside an API key (#524), and API for the key alone", () => {
+    writeStore({
+      [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()),
+      [`${OAUTH_PLAN()}:frank`]: OAUTH(OAUTH_PLAN()),
+    });
+    expect(accountKindServed(OAUTH_PLAN())).toBe("subscription");
+    writeStore({ [`${OAUTH_PLAN()}:default`]: API_KEY(OAUTH_PLAN()) });
+    expect(accountKindServed(OAUTH_PLAN())).toBe("api");
+  });
+
+  it("is Included for the platform's own provider, and reads no store for a provider billed one way", () => {
+    vi.mocked(resolveAuthStorePathForDisplay).mockClear();
+    expect(accountKindServed(INCLUDED)).toBe("included");
+    expect(accountKindServed(ALWAYS())).toBe("subscription");
+    expect(accountKindServed(PER_TOKEN())).toBe("api");
+    expect(vi.mocked(resolveAuthStorePathForDisplay)).not.toHaveBeenCalled();
+  });
+
+  it("has no kind for a provider the catalogue has no file for", () => {
+    writeStore({ "self-hosted-endpoint:default": API_KEY("self-hosted-endpoint") });
+    expect(accountKindServed("self-hosted-endpoint")).toBeUndefined();
+  });
+
+  it("names the kind in the words every surface shows", () => {
+    expect(accountField("api")).toEqual({ account: "API" });
+    expect(accountField("subscription")).toEqual({ account: "Subscription" });
+    expect(accountField("included")).toEqual({ account: "Included" });
+    expect(accountField(undefined)).toEqual({});
   });
 });

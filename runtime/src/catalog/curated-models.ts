@@ -106,6 +106,7 @@
 // and needs explicit operator consent.
 
 import { normalizeProviderId } from "../agents/provider-id.js";
+import type { BillingFacts } from "../canon/account-kind.js";
 import {
   type CapabilityGrade,
   copyLinks,
@@ -1989,6 +1990,36 @@ export function curatedRankingSources(): RankingSource[] {
 export function curatedProviderBilling(provider: string): ProviderBilling | undefined {
   const billing = providerFilePart(provider, (entry) => entry.billing);
   return billing ? { ...billing } : undefined;
+}
+
+/**
+ * What a provider's file says about how its accounts are billed, for the
+ * account kind ("API", "Subscription" or "Included", canon/account-kind.ts):
+ * its `billing`, its `account` block's plan rule and `included`. Undefined
+ * when the catalogue has no file for the provider (a self-hosted endpoint, a
+ * custom provider), which has no kind. Matched as `curatedProviderAccount`
+ * matches, so a plan's rule never lands on the plain API account. A copy,
+ * read from the catalogue in hand at call time.
+ */
+export function curatedProviderBillingFacts(provider: string): BillingFacts | undefined {
+  const entry = providerFilePart(provider, (found) => found);
+  if (!entry) {
+    return undefined;
+  }
+  const account = entry.account;
+  return {
+    ...(entry.billing ? { billing: { perToken: entry.billing.perToken, plan: entry.billing.plan } } : {}), // secret-scan-ok -- typed runtime value, not a literal secret
+    ...(account
+      ? {
+          account: {
+            ...(account.plan !== undefined ? { plan: account.plan } : {}),
+            ...(account.accountPlan === true ? { accountPlan: true } : {}),
+            ...(account.planUnlessDeclined === true ? { planUnlessDeclined: true } : {}),
+          },
+        }
+      : {}),
+    ...(entry.included ? { included: true } : {}),
+  };
 }
 
 /** Where a provider's speeds come from, or undefined when its file does not say. */

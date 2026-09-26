@@ -119,6 +119,8 @@ vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({
 }));
 vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
   isSubscriptionServed: (pid: string) => pid === "anthropic",
+  // The kind every surface shows beside the provider, the same answer.
+  accountKindServed: (pid: string) => (pid === "anthropic" ? "subscription" : "api"),
 }));
 vi.mock("../../runtime/src/agents/tools/session-effort.js", () => ({
   getResolvedSessionEffort: async () => null,
@@ -140,7 +142,7 @@ import { createModelsTool } from "../../runtime/src/agents/tools/models.js";
 type ListResult = {
   status: string;
   format?: string;
-  providers?: Array<{ provider: string; connected: boolean; models: unknown[] }>;
+  providers?: Array<{ provider: string; connected: boolean; account?: string; models: unknown[] }>;
   totalModels?: number;
   page?: { page: number; pageSize: number; totalPages: number };
   legend?: string;
@@ -161,6 +163,12 @@ describe("models list compact/paged", () => {
     expect(result.page).toEqual({ page: 1, pageSize: 60, totalPages: 1 });
     expect(result.legend).toContain("sub=plan-billed");
     expect(result.note).toContain("1 more provider(s) (2 models)");
+    // Each provider says what kind of account is behind it, in the words every surface shows.
+    expect(result.providers?.map((p) => [p.provider, p.account])).toEqual([
+      ["anthropic", "Subscription"],
+      ["zai", "API"],
+    ]);
+    expect(result.legend).toContain("API (an API key, billed per token by the provider)");
 
     const rows = result.providers?.[0]?.models as string[];
     expect(rows.every((r) => typeof r === "string")).toBe(true);

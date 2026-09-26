@@ -13,6 +13,7 @@ import {
   installFixtureCatalogue,
   realCatalogue,
 } from "../../../test/helpers/models.js";
+import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
@@ -206,7 +207,7 @@ describe("models.purposes", () => {
       expect(first).toMatchObject({
         provider: KINDS,
         label: "Easy Provider",
-        badge: "Included",
+        accountKind: "included",
         usable: true,
         current: { row: "transcribe-file", status: "current" },
       });
@@ -482,6 +483,57 @@ describe("models.purposes", () => {
       // A choice on another provider says nothing about this one.
       expect(read("easy-fixture-judge-elsewhere/judge-x")).toBeUndefined();
     });
+  });
+});
+
+describe("models.purposes: the kind of account each list shows beside a provider", () => {
+  let restore: (() => void) | undefined;
+  beforeEach(() => {
+    restore = installFixtureCatalogue();
+  });
+  afterEach(() => {
+    restore?.();
+  });
+
+  const INCLUDED = "easy-fixture-l18"; // the platform's own provider, one file transcription row
+
+  it("gives a use on the provider's own accounts their kind, and says nothing where none is known", () => {
+    const kinds: Record<string, "api" | "subscription" | "included"> = {
+      [IMAGE]: "subscription",
+      [API]: "api",
+      [KINDS]: "subscription",
+      [JUDGE]: "api",
+    };
+    const payload = modelPurposesPayload(deps({ accountKind: (id) => kinds[id] }));
+    expect(provider(payload, "image-description", IMAGE).accountKind).toBe("subscription");
+    expect(provider(payload, "image-description", API).accountKind).toBe("api");
+    expect(provider(payload, "transcription", KINDS).accountKind).toBe("subscription");
+    expect(provider(payload, "embedding", KINDS).accountKind).toBe("subscription");
+    expect(provider(payload, "judgement", JUDGE).accountKind).toBe("api");
+    const unknown = modelPurposesPayload(deps());
+    expect(provider(unknown, "image-description", IMAGE)).not.toHaveProperty("accountKind");
+  });
+
+  it("gives a use that reads a key of its own the key's kind, an API key, whatever the chat accounts are", () => {
+    const payload = modelPurposesPayload(deps({ accountKind: () => "subscription" }));
+    expect(provider(payload, "speech", KINDS).accountKind).toBe("api");
+    expect(provider(payload, "realtime-transcription", KINDS).accountKind).toBe("api");
+    expect(provider(payload, "web-search", SEARCH).accountKind).toBe("api");
+    // A search service the catalogue has no file for shows no kind.
+    expect(provider(payload, "web-search", "keyless")).not.toHaveProperty("accountKind");
+  });
+
+  it("lists the platform's own provider as Included", () => {
+    const payload = modelPurposesPayload(
+      deps({
+        connected: [INCLUDED, KINDS],
+        mediaProviders: () => [mediaProvider(INCLUDED, ["audio"]), mediaProvider(KINDS, ["audio"])],
+        // The catalogue file decides for an included provider before any account is read.
+        accountKind: (id) => accountKindForCredential(id, undefined),
+      }),
+    );
+    expect(provider(payload, "transcription", INCLUDED)).toMatchObject({ usable: true, accountKind: "included" });
+    expect(provider(payload, "transcription", INCLUDED).rows.map((row) => row.id)).toEqual(["included-transcribe"]);
   });
 });
 

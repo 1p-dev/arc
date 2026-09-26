@@ -144,6 +144,21 @@ describe("resolving a model default", () => {
     expect(wrong.ok ? "" : wrong.reason).toContain("does not take 'max'");
   });
 
+  it("carries the kind of account the job would run on, for the approval card", async () => {
+    // A purpose list says it per provider; a key of the job's own (a voice key) is an API key.
+    const speech = speechAnswer();
+    state.purposes = { ...state.purposes, speech: { providers: [{ ...speech.providers[0], accountKind: "api" }] } };
+    const voice = await resolveModelDefault({ setting: "speech", model: `${VOICE}/am-speech-fast` });
+    expect(voice).toMatchObject({ ok: true, resolved: { change: { accountKind: "api" } } });
+    // A chat pick asks the provider's own accounts: this fixture provider bills per token.
+    state.models = [{ id: MINI.id, name: MINI.row.name, provider: MINI.provider, connected: true }];
+    const cheap = await resolveModelDefault({ setting: "cheap", model: MINI.ref });
+    expect(cheap).toMatchObject({ ok: true, resolved: { change: { accountKind: "api" } } });
+    // A list that names no kind leaves the change without one.
+    const judge = await resolveModelDefault({ setting: "judgement", model: JUDGE.ref });
+    expect(judge.ok ? judge.resolved.change : undefined).not.toHaveProperty("accountKind");
+  });
+
   it("refuses a pick or an image model on a provider with no account", async () => {
     state.models = [
       { id: MINI.id, provider: MINI.provider, connected: false },

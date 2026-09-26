@@ -5,6 +5,9 @@
  * browser capture, and the runtime resolves it inside the provider boundary.
  */
 
+import { ACCOUNT_KIND_LABELS, accountKindOf } from "../../canon/account-kind.js";
+import { isSignInCredentialType } from "../../canon/account-plan.js";
+import { curatedProviderBillingFacts } from "../../catalog/curated-models.js";
 import { withLoopbackGateway } from "../../gateway/loopback/client.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { VaultRef } from "../../vault/types.js";
@@ -112,6 +115,26 @@ function normalizeConnection(params: Record<string, unknown>) {
     api: isOllama ? "ollama" : "openai-completions",
     type: isOllama ? "ollama" : "openai_compat",
   };
+}
+
+/**
+ * An onboard.status account row with the kind of account it is ("API",
+ * "Subscription" or "Included", canon/account-kind.ts) as `account`: from its
+ * provider's catalogue file and the row's own credential (a sign-in, or the
+ * operator's plan answer). A row of a provider the catalogue has no file for
+ * is returned as it came.
+ */
+export function withAccountKind(row: Record<string, unknown>): Record<string, unknown> {
+  const provider = typeof row.canonicalProvider === "string" ? row.canonicalProvider : row.provider;
+  if (typeof provider !== "string") {
+    return row;
+  }
+  const kind = accountKindOf(curatedProviderBillingFacts(provider), {
+    signIn: isSignInCredentialType(typeof row.type === "string" ? row.type.trim().toLowerCase() : undefined),
+    onPlan: row.accountPlan === true,
+    declinedPlan: row.accountPlanDeclined === true,
+  });
+  return kind ? { ...row, account: ACCOUNT_KIND_LABELS[kind] } : row;
 }
 
 export function createProvidersTool() {
@@ -223,7 +246,8 @@ export function createProvidersTool() {
             });
             return ok({
               ...result,
-              note: "`providers` = connected provider rows, each carrying `enabled`. `enabled: false` means the operator switched the WHOLE provider off in Settings -> Providers: nothing routes to it and none of its models can be chosen to run. Its models stay LISTED so the operator can see what is off, so presence in a catalogue or picker is not evidence it is usable -- never report such a provider as live or available. Like an account disable it is deliberate operator intent: not a fault, nothing to repair, and not yours to change -- say it is switched off and point at Settings -> Providers. `accounts` = individual credentials, id '<provider>:<label>'. An account the operator has switched OFF carries `disabled` ({until, setAt, note?}); `until: null` means off until they turn it back on, a number means it comes back by itself then. Nothing routes to a disabled account, and that is deliberate operator intent -- not a fault, nothing to repair, and not yours to lift: switching accounts on and off is done by the operator in Settings -> Providers. Report it as off rather than as broken. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
+              accounts: result.accounts.map(withAccountKind),
+              note: "`providers` = connected provider rows, each carrying `enabled`. `enabled: false` means the operator switched the WHOLE provider off in Settings -> Providers: nothing routes to it and none of its models can be chosen to run. Its models stay LISTED so the operator can see what is off, so presence in a catalogue or picker is not evidence it is usable -- never report such a provider as live or available. Like an account disable it is deliberate operator intent: not a fault, nothing to repair, and not yours to change -- say it is switched off and point at Settings -> Providers. `accounts` = individual credentials, id '<provider>:<label>', each saying what kind of account it is in `account`: API (an API key, billed per token by the provider), Subscription (a plan or sign-in, not a pay-per-token key) or Included (provided with Easy, at no cost to you). An account the operator has switched OFF carries `disabled` ({until, setAt, note?}); `until: null` means off until they turn it back on, a number means it comes back by itself then. Nothing routes to a disabled account, and that is deliberate operator intent -- not a fault, nothing to repair, and not yours to lift: switching accounts on and off is done by the operator in Settings -> Providers. Report it as off rather than as broken. `issues` names active account failures and recovery actions. `unavailableModels` are skipped by automatic routing; operator_ignored and model_not_found entries remain manually selectable, while not_in_catalog entries do not. A provider with >1 account fails over in `accountOrder`; change that with action=set_order.",
             });
           }
           case "available": {

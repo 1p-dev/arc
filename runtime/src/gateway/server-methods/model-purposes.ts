@@ -1,8 +1,11 @@
+import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import { resolveEasyCodingAgentDir } from "../../agents/agent-paths.js";
 import { hasStaticProviderAuth } from "../../agents/model-auth.js";
 import { getProvider } from "../../agents/providers/store.js";
+import { accountKindServed } from "../../agents/tools/model-billing.js";
 import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-search-provider-config.js";
-import { EASY_VOICE_DISPLAY_NAME, EASY_VOICE_LABEL, isVoiceOnlyProvider } from "../../canon/easy-voice.js";
+import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
+import { EASY_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/easy-voice.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import { type ModelKind, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
@@ -125,14 +128,20 @@ export type PurposeProvider = {
   settingId?: string;
   /** A display name, for a provider the catalogue has no file for (a web-search provider that runs no model), or Easy Provider's. */
   label?: string;
-  /** A small label beside the name: Easy Provider's "Included" (canon/easy-voice.ts). */
-  badge?: string;
   rows: PurposeRow[];
   /** The catalogue's default row for this purpose on this provider. */
   default?: string;
   usable: boolean;
   reason?: PurposeUnusableReason;
   current?: PurposeCurrent;
+  /**
+   * The kind of account this use runs on here: "api", "subscription" or
+   * "included" (canon/account-kind.ts), the word the list shows beside the
+   * provider. A use that reads a key of its own (a live call's voice key, a
+   * web-search key) runs on that key, an API key; any other on the provider's
+   * own accounts. Absent for a provider the catalogue has no file for.
+   */
+  accountKind?: AccountKind;
 };
 
 export type PurposeAnswer = {
@@ -164,6 +173,8 @@ export type ModelPurposesDeps = {
   judgementProviders: () => string[];
   /** The account the judge would use on a provider (judge/service.ts). Absent: nothing is known against any account. */
   judgementAccount?: (provider: string) => JudgementAccount;
+  /** The provider's account kind from its stored accounts (agents/tools/model-billing.ts). Absent: none is known. */
+  accountKind?: (provider: string) => AccountKind | undefined;
   webSearchProviders: (cfg: EasyConfig) => ReturnType<typeof listWebSearchProviders>;
   activeWebSearchProvider: (cfg: EasyConfig) => string | undefined;
 };
@@ -201,6 +212,13 @@ function productionDeps(): ModelPurposesDeps {
     memoryEmbeddingProviders: () => MEMORY_REMOTE_EMBEDDING_PROVIDERS,
     judgementProviders: judgementAdapterProviders,
     judgementAccount: (provider) => judgementAccountFor(provider, { cfg, agentDir }),
+    accountKind: (provider) => {
+      try {
+        return accountKindServed(provider);
+      } catch {
+        return undefined;
+      }
+    },
     webSearchProviders: (config) => listWebSearchProviders({ config }),
     activeWebSearchProvider: (config) => {
       const selected = getActiveRuntimeWebToolsMetadata()?.search.selectedProvider;
@@ -355,6 +373,10 @@ function entry(
   };
 }
 
+function kindField(kind: AccountKind | undefined): { accountKind?: AccountKind } {
+  return kind ? { accountKind: kind } : {};
+}
+
 /** A judgement provider's accounts as the page says it: every one switched off reads as switched off. */
 function judgementAccountState(account: JudgementAccount | undefined): {
   usable: boolean;
@@ -377,8 +399,15 @@ function withCurrent(purpose: ModelPurpose, provider: PurposeProvider, saved: st
   return saved ? { ...provider, current: currentFor(purpose, provider.provider, provider.rows, saved) } : provider;
 }
 
+/** A key a use reads of its own (a voice key, a web-search key): an API key, whatever the provider's chat accounts are. */
+const OWN_KEY = { type: "api_key" } as const;
+
 export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps()): ModelPurposesPayload {
   const { cfg } = deps;
+  // The kind each list shows beside a provider: its own accounts' for a use
+  // that runs on them, an API key's for one that reads a key of its own.
+  const accountsKind = (provider: string) => kindField(deps.accountKind?.(provider));
+  const ownKeyKind = (provider: string) => kindField(accountKindForCredential(provider, OWN_KEY));
   const accountFor = (provider: string) =>
     deps.hasProviderAuth(provider) ? { usable: true } : { usable: false, reason: "not-connected" as const };
   const media = deps.mediaProviders();
@@ -396,7 +425,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   });
   const imageDescription: PurposeAnswer = {
     providers: mediaWith((provider) => typeof provider.describeImage === "function")
-      .map((provider) => entry("image-description", provider, accountFor(provider)))
+      .map((provider) => entry("image-description", provider, accountFor(provider), accountsKind(provider)))
       .filter((provider) => provider.rows.length > 0)
       .map((provider) =>
         withCurrent(
@@ -427,6 +456,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   // key it is not listed at all.
   const platform = new Set(deps.platformProviders().map((provider) => provider.trim().toLowerCase()));
   const isPlatform = (provider: string) => platform.has(provider.trim().toLowerCase());
+  const platformKind = kindField(accountKindOf({ included: true }, undefined));
   const chosenProvider = audioEntries.find(
     (candidate) =>
       (candidate.type ?? (candidate.command ? "cli" : "provider")) === "provider" && candidate.provider?.trim(),
@@ -437,9 +467,11 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const fileAnswer = (purpose: "transcription" | "audio-description"): PurposeAnswer => ({
     providers: transcribers
       .map((provider) =>
+        // Easy Provider's kind comes from the same rule as every other provider's: the platform supplying its key
+        // is the fact that makes it included, so its label reads "Included" through AccountKindLabel.
         isPlatform(provider)
-          ? entry(purpose, provider, { usable: true }, { label: EASY_VOICE_DISPLAY_NAME, badge: EASY_VOICE_LABEL })
-          : entry(purpose, provider, accountFor(provider)),
+          ? entry(purpose, provider, { usable: true }, { label: EASY_VOICE_DISPLAY_NAME, ...platformKind })
+          : entry(purpose, provider, accountFor(provider), accountsKind(provider)),
       )
       .filter((provider) => provider.rows.length > 0)
       .map((provider) => {
@@ -467,6 +499,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
           voiceKeys.has(provider)
             ? { usable: true }
             : { usable: false, reason: deps.hasProviderAuth(provider) ? "no-key" : "not-connected" },
+          ownKeyKind(provider),
         ),
       )
       .filter((provider) => provider.rows.length > 0)
@@ -497,12 +530,10 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       .memoryEmbeddingProviders()
       .map((memoryId) => {
         const provider = embeddingCatalogueProvider(memoryId);
-        const base = entry(
-          "embedding",
-          provider,
-          accountFor(provider),
-          memoryId === provider ? {} : { settingId: memoryId },
-        );
+        const base = entry("embedding", provider, accountFor(provider), {
+          ...(memoryId === provider ? {} : { settingId: memoryId }),
+          ...accountsKind(provider),
+        });
         const saved = memoryProvider === memoryId ? memoryModel || base.default : undefined;
         return withCurrent("embedding", base, saved);
       })
@@ -527,14 +558,12 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
             reason: (deps.hasProviderAuth(plugin.pluginId) ? "no-key" : "not-connected") as PurposeUnusableReason,
           };
       if (!runsModel) {
-        return { provider: plugin.id, label: plugin.label, rows: [], ...usable };
+        return { provider: plugin.id, label: plugin.label, rows: [], ...usable, ...ownKeyKind(plugin.pluginId) };
       }
-      const base = entry(
-        "web-search",
-        plugin.pluginId,
-        usable,
-        plugin.id === plugin.pluginId ? {} : { settingId: plugin.id },
-      );
+      const base = entry("web-search", plugin.pluginId, usable, {
+        ...(plugin.id === plugin.pluginId ? {} : { settingId: plugin.id }),
+        ...ownKeyKind(plugin.pluginId),
+      });
       const scoped = search?.[plugin.id] as { model?: unknown } | undefined;
       const pluginConfig = resolveProviderWebSearchPluginConfig(cfg, plugin.pluginId);
       const model = [scoped?.model, pluginConfig?.model].find(
@@ -570,6 +599,7 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
             : deps.isSwitchedOff(provider)
               ? { usable: false, reason: "switched-off" }
               : judgementAccountState(deps.judgementAccount?.(provider)),
+          accountsKind(provider),
         ),
       )
       .filter((provider) => provider.rows.length > 0)

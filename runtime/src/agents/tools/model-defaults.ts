@@ -34,6 +34,7 @@ import type {
   PurposeProvider,
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
+import { accountKindServed } from "./model-billing.js";
 
 export type ModelDefaultChange = Extract<PermissionRequestChange, { kind: "model-default" }>;
 
@@ -153,6 +154,7 @@ async function resolvePurposeSetting(
           provider: entry.provider,
           model: entry.provider,
           label: entry.label ?? entry.provider,
+          ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
         },
         settingId,
       },
@@ -180,6 +182,7 @@ async function resolvePurposeSetting(
         provider: entry.provider,
         model: row.id,
         label: modelDefaultLabel(row.name),
+        ...(entry.accountKind ? { accountKind: entry.accountKind } : {}),
       },
       settingId,
       ...(row.id !== asked ? { replaced: asked } : {}),
@@ -220,6 +223,7 @@ async function resolveListedSetting(
     };
   }
   const label = modelDefaultLabel(row.name ?? row.id);
+  const accountKind = accountKindServed(row.provider);
   let effort: string | undefined;
   let note: string | undefined;
   if (setting === "cheap" || setting === "fast") {
@@ -249,6 +253,7 @@ async function resolveListedSetting(
         model: row.id,
         label,
         ...(effort ? { effort } : {}),
+        ...(accountKind ? { accountKind } : {}),
       },
       settingId: row.provider,
       ...(row.id !== ref.id ? { replaced: ref.id } : {}),

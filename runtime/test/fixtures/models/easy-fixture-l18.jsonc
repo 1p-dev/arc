@@ -1,0 +1,27 @@
+// The platform's own provider (lane {L18}, 2026-09-26): `included: true`, so its account kind is "Included" (provided
+// with Easy, at no cost to the customer; canon/account-kind.ts). Voice only, as the real one is: no chat rows, and one
+// file transcription row that is nobody's default, so no default elsewhere in the fixture moves.
+//
+// Every id here is fake, like the rest of the fixture.
+{
+  "provider": "easy-fixture-l18",
+  "included": true,
+  "models": [],
+  "superseded": {},
+  "removed": [],
+  "disabled": [],
+  "transcription": {
+    "models": [
+      {
+        "id": "included-transcribe",
+        "name": "Fixture Included Transcribe",
+        "realtime": false,
+        "price": { "perHour": 0 },
+        "tagline": "Fixture transcription provided with the platform",
+      },
+    ],
+    "superseded": {},
+    "removed": [],
+    "disabled": [],
+  },
+}

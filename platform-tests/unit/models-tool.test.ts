@@ -124,6 +124,7 @@ vi.mock("../../runtime/src/agents/providers/provider-display.js", () => ({
 }));
 vi.mock("../../runtime/src/agents/tools/model-billing.js", () => ({
   isSubscriptionServed: () => false,
+  accountKindServed: () => "api",
 }));
 vi.mock("../../runtime/src/canon/paths.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

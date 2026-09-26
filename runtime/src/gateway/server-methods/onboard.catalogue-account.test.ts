@@ -137,6 +137,27 @@ describe("onboard.status rows, for the provider panel", () => {
     expect(rows.get(`${notes}:declined`)).not.toHaveProperty("accountPlan");
   });
 
+  it("carry the billing facts that decide the account's kind, for every provider the catalogue has a file for", async () => {
+    state.store.profiles = {
+      [`${api}:default`]: apiKey(api),
+      [`${declinable}:default`]: apiKey(declinable),
+      [`${plan}:default`]: apiKey(plan),
+      ["easy-fixture-l18:default"]: apiKey("easy-fixture-l18"),
+      ["self-hosted-endpoint:default"]: apiKey("self-hosted-endpoint"),
+    };
+    const rows = new Map((await status()).map((row) => [row.id, row]));
+    // No billing declared: what the account block implies (none: per token).
+    expect(rows.get(`${api}:default`)?.catalogueBilling).toEqual({ perToken: true, plan: false });
+    expect(rows.get(`${declinable}:default`)?.catalogueBilling).toEqual({ perToken: true, plan: true });
+    expect(rows.get(`${plan}:default`)?.catalogueBilling).toEqual({ perToken: true, plan: true });
+    expect(rows.get(`${api}:default`)).not.toHaveProperty("catalogueIncluded");
+    // The platform's own provider says so.
+    expect(rows.get("easy-fixture-l18:default")).toMatchObject({ catalogueIncluded: true });
+    // A provider the catalogue has no file for carries neither, so it shows no kind.
+    expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueBilling");
+    expect(rows.get("self-hosted-endpoint:default")).not.toHaveProperty("catalogueIncluded");
+  });
+
   it("resolve an env row by its canonical provider, not the name it was found under", () => {
     const envRow: Row = {
       id: "env:FIXTURE_NOTES_KEY",

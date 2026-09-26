@@ -23,7 +23,8 @@
           ],
           "default": "api-flagship",
           "usable": false,
-          "reason": "not-connected"
+          "reason": "not-connected",
+          "accountKind": "api"
         },
         {
           "provider": "easy-fixture-l2",
@@ -45,6 +46,7 @@
           ],
           "default": "l2-describer",
           "usable": true,
+          "accountKind": "api",
           "current": {
             "saved": "l2-flagship",
             "row": "l2-flagship",
@@ -68,7 +70,8 @@
           ],
           "default": "named-small",
           "usable": true,
-          "settingId": "fixture-search"
+          "settingId": "fixture-search",
+          "accountKind": "api"
         },
         {
           "provider": "fixture-keyless",
@@ -106,7 +109,8 @@
             }
           ],
           "default": "transcribe-file",
-          "usable": true
+          "usable": true,
+          "accountKind": "api"
         }
       ]
     },
@@ -122,7 +126,8 @@
             }
           ],
           "default": "transcribe-live",
-          "usable": true
+          "usable": true,
+          "accountKind": "api"
         }
       ]
     },
@@ -155,6 +160,7 @@
           ],
           "default": "speech-fast",
           "usable": true,
+          "accountKind": "api",
           "current": {
             "saved": "speech-classic",
             "row": "speech-classic",
@@ -192,6 +198,7 @@
           ],
           "default": "speech-expressive",
           "usable": true,
+          "accountKind": "api",
           "current": {
             "saved": "speech-old",
             "row": "speech-fast",
@@ -215,7 +222,8 @@
             }
           ],
           "default": "realtime-talk",
-          "usable": true
+          "usable": true,
+          "accountKind": "api"
         }
       ]
     },
@@ -250,6 +258,7 @@
           ],
           "default": "embed-text",
           "usable": true,
+          "accountKind": "api",
           "current": {
             "saved": "embed-text",
             "row": "embed-text",
@@ -270,7 +279,8 @@
             }
           ],
           "default": "media-judge",
-          "usable": true
+          "usable": true,
+          "accountKind": "api"
         }
       ]
     }

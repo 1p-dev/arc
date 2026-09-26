@@ -34,6 +34,7 @@
  * commands run there, so it has no `tools` or `mode` request.
  */
 
+import { ACCOUNT_KINDS, type AccountKind } from "./account-kind.js";
 import {
   PERMISSION_APPROVAL_WINDOW_MS,
   PERMISSION_MODE_LABELS,
@@ -110,6 +111,12 @@ export type PermissionRequestChange =
       label: string;
       /** `cheap` and `fast` only: the effort the pick runs at, one of the row's own levels. */
       effort?: string;
+      /**
+       * The kind of account the job would run on ("api", "subscription" or
+       * "included", canon/account-kind.ts), as the resolver found it: the card
+       * shows it beside the provider, so an API key is never approved unseen.
+       */
+      accountKind?: AccountKind;
     };
 
 /** Which kinds are for a sandboxed agent, and which for one that runs on this computer. */
@@ -230,9 +237,20 @@ export function normalizePermissionRequestChange(
       if (effort !== undefined && (!EFFORT.test(effort) || (raw.setting !== "cheap" && raw.setting !== "fast"))) {
         return { ok: false, reason: "effort is an effort level, and only the cheap and fast picks carry one" };
       }
+      const accountKind = (ACCOUNT_KINDS as readonly unknown[]).includes(raw.accountKind)
+        ? (raw.accountKind as AccountKind)
+        : undefined;
       return {
         ok: true,
-        change: { kind: "model-default", setting: raw.setting, provider, model, label, ...(effort ? { effort } : {}) },
+        change: {
+          kind: "model-default",
+          setting: raw.setting,
+          provider,
+          model,
+          label,
+          ...(effort ? { effort } : {}),
+          ...(accountKind ? { accountKind } : {}),
+        },
       };
     }
     default:

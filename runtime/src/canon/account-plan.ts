@@ -18,6 +18,8 @@
  * serves) is the runner's job, not this module's.
  */
 
+import type { CredentialFacts } from "./account-kind.js";
+
 export const ACCOUNT_PLAN_METADATA_KEY = "accountPlan";
 
 /** True when the operator marked this account as on a plan. */
@@ -62,4 +64,21 @@ export const SIGN_IN_CREDENTIAL_TYPES = ["oauth", "token"] as const;
 /** True when a credential of this type is a sign-in. */
 export function isSignInCredentialType(type: unknown): boolean {
   return typeof type === "string" && (SIGN_IN_CREDENTIAL_TYPES as readonly string[]).includes(type);
+}
+
+/**
+ * What the account-kind rule (canon/account-kind.ts) reads about one stored
+ * credential: whether it is a sign-in, and the operator's plan answer for it.
+ * The type compares trimmed and lower-cased, as the subscription lookups read
+ * it.
+ */
+export function credentialPlanFacts(
+  credential: { type?: unknown; metadata?: Readonly<Record<string, unknown>> } | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
+): CredentialFacts {
+  const type = typeof credential?.type === "string" ? credential.type.trim().toLowerCase() : undefined;
+  return {
+    signIn: isSignInCredentialType(type),
+    onPlan: authProfileOnPlan(credential),
+    declinedPlan: authProfileDeclinedPlan(credential),
+  };
 }

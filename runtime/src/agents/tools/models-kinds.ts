@@ -17,6 +17,7 @@
  * filters (gender and accent are only what the provider states).
  */
 
+import { ACCOUNT_LEGEND, accountField } from "../../canon/account-kind.js";
 import { MODEL_DEFAULT_SETTINGS } from "../../canon/permission-requests.js";
 import {
   kindOfPurpose,
@@ -44,6 +45,7 @@ import type {
   PurposeUnusableReason,
 } from "../../gateway/server-methods/model-purposes.js";
 import { resolveProviderDisplay } from "../providers/provider-display.js";
+import { accountKindServed } from "./model-billing.js";
 import {
   compactGradeTokens,
   type GradeBounds,
@@ -328,12 +330,14 @@ export function imageGenerationAnswer(catalog: readonly ListedModel[]): PurposeA
     let group = groups.get(model.provider);
     if (!group) {
       const fallback = defaults.get(model.provider);
+      const accountKind = accountKindServed(model.provider);
       group = {
         provider: model.provider,
         rows: [],
         ...(fallback ? { default: fallback } : {}),
         usable: model.connected === true,
         ...(model.connected === true ? {} : { reason: "not-connected" as const }),
+        ...(accountKind ? { accountKind } : {}),
       };
       groups.set(model.provider, group);
     }
@@ -371,7 +375,8 @@ const KIND_LEGEND =
   "Row: id (name) · P C S rc and ov re cd ag sp grades (chat-model rows only, as in the chat list) · price · kind " +
   "facts (voices with the genders the provider " +
   "states, streams, dims) · default = the catalogue's default on that provider · current = what this instance uses " +
-  "there now · retires = the provider's announced shutdown date. A provider marked usable:false says why.";
+  "there now · retires = the provider's announced shutdown date. A provider marked usable:false says why. " +
+  ACCOUNT_LEGEND;
 
 /** `models list` for any kind but chat. */
 export async function executeListKind(params: KindListParams, fetchCatalog: () => Promise<ListedModel[]>) {
@@ -452,6 +457,7 @@ export async function executeListKind(params: KindListParams, fetchCatalog: () =
         provider: entry.provider,
         ...(entry.settingId ? { settingId: entry.settingId } : {}),
         name: entry.label ?? display.name,
+        ...accountField(entry.accountKind),
         usable: entry.usable,
         ...(entry.reason ? { reason: entry.reason, why: UNUSABLE_TEXT[entry.reason] } : {}),
         ...(entry.default ? { default: entry.default } : {}),

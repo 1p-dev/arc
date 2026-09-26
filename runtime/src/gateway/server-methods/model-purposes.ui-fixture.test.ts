@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFixtureCatalogue } from "../../../test/helpers/models.js";
+import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
 import type { EasyConfig } from "../../config/config.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
 import type { PluginWebSearchProviderEntry } from "../../plugins/types.js";
@@ -76,6 +77,8 @@ function fixturePayload() {
       search("fixture-keyed", "fixture-keyed", {}),
     ],
     activeWebSearchProvider: () => "fixture-keyless",
+    // Each provider's kind as its catalogue file gives it to an account that states nothing (no store is read).
+    accountKind: (provider) => accountKindForCredential(provider, undefined),
   });
 }
 

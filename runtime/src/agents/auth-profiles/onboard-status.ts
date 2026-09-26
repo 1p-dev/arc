@@ -297,6 +297,15 @@ export type ProviderInfo = {
    *  row's provider id, so a consumer never re-derives it; absent when the
    *  provider's catalogue file declares none. */
   catalogueAccount?: ProviderAccount;
+  /** How the catalogue provider this row belongs to bills (its `billing`, or
+   *  what its account block implies), attached by the same handler for every
+   *  provider the catalogue has a file for; absent for one it has none for.
+   *  With `catalogueAccount` and this row's own credential it decides the
+   *  account's kind, "API", "Subscription" or "Included". */
+  catalogueBilling?: { perToken: boolean; plan: boolean };
+  /** The catalogue provider is the platform's own, provided with Easy (its
+   *  file's `included`). Present only then. */
+  catalogueIncluded?: true;
   /** The page links of the catalogue provider this row belongs to (status,
    *  pricing, terms and the rest; never the models endpoint), attached by the
    *  same handler; absent when the provider's catalogue file declares none. */
