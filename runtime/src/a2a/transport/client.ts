@@ -59,7 +59,6 @@ import { A2A_OUTBOUND_CAPS, type A2aOutboundCaps, type A2aOutboundDestination } 
 import { A2aGrantRevokedError, createA2aSignedFetch } from "../signed-fetch.js";
 import type { A2aWireChain } from "../wire/envelope.js";
 import { readEasyWireEnvelope, writeEasyWireEnvelope } from "../wire/envelope.js";
-import { writeA2aWireFileMetadata } from "../wire/file-metadata.js";
 import { a2aTransferOfferPartJson } from "../wire/transfer-offer.js";
 import { classifyA2aCallFailure, type A2aCallObservation } from "./failure.js";
 import { loadA2aSdk, type A2aSdk } from "./sdk-load.js";
@@ -153,29 +152,17 @@ function refusedResult(reason: A2aSendResult & { status: "refused" }): A2aSendRe
  */
 
 /**
- * One offered file as a part any A2A 1.0 client can read.
+ * One offered set of files as a part any A2A 1.0 client can read.
  *
- * THE `url` CONTENT CASE, WHICH IS A VALID `FileWithUri`, with `filename` and
- * `mediaType` beside it. The length, the digest and the content version go in
- * the part's own METADATA and never into `content`: the inline case is spelled
- * `bytes` and holds base64, so a number put there is a part a general client
- * tries to decode a file out of. `wire/file-metadata.ts` owns that bag and is
- * where the reasoning lives.
+ * A SET, which is one part however many files it holds: the `url` content case
+ * naming its manifest, with the offer in the part's metadata.
+ * `wire/transfer-offer.ts` owns the shape.
  *
  * Module-level and pure, so the shape can be asserted against the SDK's own
  * parser without standing a transport up.
  */
 export function a2aOutboundFilePartJson(file: A2aOutboundFilePart): Record<string, unknown> {
-  if ("offer" in file) {
-    // A SET, which is one part however many files it holds. `wire/transfer-offer.ts` owns the shape.
-    return a2aTransferOfferPartJson(file.offer);
-  }
-  return {
-    filename: file.name,
-    mediaType: file.mediaType,
-    url: file.uri,
-    metadata: writeA2aWireFileMetadata({ length: file.length, sha256: file.sha256 }),
-  };
+  return a2aTransferOfferPartJson(file.offer);
 }
 
 export function a2aStreamTaskState(sdk: A2aSdk, task: Task): A2aPublicTaskState {
@@ -271,7 +258,7 @@ export function a2aInboundFromStreamFrame(
           // THE SAME READER AS THE POLLED ARM. A streamed artifact and one read
           // back off a retained task are the same offer seen twice, and a
           // receiver that recovers a lost transfer through `fetchTask` has to
-          // find the same uri, length, digest and version it was streamed.
+          // find the same offer it was streamed.
           ...a2aSdkArtifact(artifact),
         },
       ];

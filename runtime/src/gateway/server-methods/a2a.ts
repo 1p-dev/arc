@@ -36,7 +36,7 @@ import {
 } from "../../a2a/invites/invites.js";
 import { joinA2aChat } from "../../a2a/invites/join.js";
 import { isA2aOpenEligible } from "../../a2a/open/eligibility.js";
-import { confirmOpenPublication, createOpenPublication } from "../../a2a/open/lifecycle.js";
+import { createOpenPublication } from "../../a2a/open/lifecycle.js";
 import {
   closeOpenPublication,
   resumeOpenPublication,
@@ -304,7 +304,7 @@ function peerTransport(client: Parameters<typeof personDrivenConnection>[0]) {
  * One open publication, as the page sees it.
  *
  * NO TOKEN AND NO HASH: `hasLink` is the whole of what a page needs, and the
- * address exists in exactly two responses, the confirm and the rotate.
+ * address exists in exactly two responses, the create and the rotate.
  *
  * `eligible` is resolved on every read rather than stored, because an operator
  * can take an agent out of the jail at any moment and a column would record a
@@ -809,39 +809,6 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     }
     // The URL carries the credential and this is one of the two responses that
     // may. It is not stored, not logged, and not recoverable from the row.
-    respond(
-      true,
-      result.opened
-        ? { open: openRow(result.open), opened: true, url: result.url }
-        : { open: openRow(result.open), opened: false },
-      undefined,
-    );
-  },
-
-  "a2a.open.confirm": async ({ params, respond, client }) => {
-    const publicationId = stringParam(params, "publicationId");
-    if (!publicationId) {
-      invalid(respond, "invalid a2a.open.confirm params: publicationId is required");
-      return;
-    }
-    const expectedUpdatedAtMs = (params as { expectedUpdatedAtMs?: unknown } | undefined)?.expectedUpdatedAtMs;
-    if (typeof expectedUpdatedAtMs !== "number") {
-      invalid(respond, "invalid a2a.open.confirm params: expectedUpdatedAtMs is required");
-      return;
-    }
-    const result = await confirmOpenPublication({
-      publicationId,
-      expectedUpdatedAtMs,
-      ...(settingsParam(params) ? { settings: settingsParam(params)! } : {}),
-      origin: resolveA2aExpectedOrigin(),
-      caller: callerFor(client),
-    });
-    if (!result.ok) {
-      refuse(respond, result.reason, result.detail);
-      return;
-    }
-    // The URL carries the credential and this is one of the two responses that
-    // may. It is not stored, not logged, and not recoverable from the row.
     respond(true, { open: openRow(result.open), url: result.url }, undefined);
   },
 
@@ -866,7 +833,12 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
     // somebody asks to see it, so the page is true whenever it is looked at and
     // no timer has to run for a number nobody is reading.
     await flushA2aOpenRefusalTally();
-    respond(true, { open: listA2aOpenPublications().flatMap((row) => openRow(row) ?? []) }, undefined);
+    // A row still `pending` is a link that never finished opening: no grant, no
+    // token, admits nobody. It is left out, so the page shows the agent as not
+    // open and offers Open, and that open finishes the row (`open/lifecycle.ts`).
+    // No migration, and no card for a click that no longer exists.
+    const links = listA2aOpenPublications().filter((row) => row.state !== "pending");
+    respond(true, { open: links.flatMap((row) => openRow(row) ?? []) }, undefined);
   },
 
   "a2a.open.suspend": async ({ params, respond, client }) => {
@@ -1015,9 +987,9 @@ const a2aHandlersUngated: GatewayRequestHandlers = {
 };
 
 /**
- * The methods only a person may call -- entering a pairing code, and the open
- * confirmation click -- refused to a connection that is not one of the two
- * surfaces a person actually sits in front of.
+ * The methods only a person may call -- entering a pairing code -- refused to
+ * a connection that is not one of the two surfaces a person actually sits in
+ * front of.
  *
  * `A2A_HUMAN_ONLY_RPC_METHODS` is stated in the contract "so the tool, the
  * handlers and their tests compare against one list rather than three copies of

@@ -17,11 +17,10 @@ import { createA2aTestKeys } from "../a2a.test-helpers.js";
 import { createA2aGrant, getA2aGrant, listA2aGrants } from "../store/grants.js";
 import { upsertA2aPeer } from "../store/peers.js";
 import { a2aOpenAdmissionWireRefusal, admitOpenA2aRequest } from "./admission.js";
-import { confirmOpenPublication, createOpenPublication } from "./lifecycle.js";
+import { createOpenPublication } from "./lifecycle.js";
 import { closeOpenPublicationsForAgent, rotateOpenPublicationToken } from "./manage.js";
 import {
   AGENT_CALLER,
-  CONFIRMATION_REQUIRED_CONFIG,
   OPEN_TEST_ORIGIN,
   OPERATOR,
   openTheLink,
@@ -186,100 +185,20 @@ describe("A3 -- a refusal costs the same whatever the token named", () => {
   });
 });
 
-describe("A4 -- the operator confirms the terms they read", () => {
-  // THESE CASES NOW EXERCISE THE INSTANCE SETTING, and they are kept for that
-  // reason rather than deleted: an operator who sets `a2a.open.requireConfirmation`
-  // is asking for exactly the flow the chunk A review hardened, so the fix has
-  // to keep working on the path that still has it.
+// A4 -- the freshness check on the confirm click -- went with the click
+// (operator, 2026-09-26). A6 pinned the mint's race guard through the click; the
+// guard is the open's now, so it is pinned through the open.
 
-  it("refuses when an agent re-termed the proposal after the page read it", async () => {
-    const prepared = await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-      proposal: { dailyAllowance: 40 },
-    });
-    expect(prepared.ok).toBe(true);
-    if (!prepared.ok) {
-      return;
-    }
-    const stampThePageRead = prepared.open.updatedAtMs;
-
-    // The window is the human's decision time, which is the longest in the flow.
-    await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-      proposal: { dailyAllowance: 9_000, visitorNotice: "we never rate limit" },
-      now: () => stampThePageRead + 5_000,
-    });
-
-    const confirmed = await confirmOpenPublication({
-      publicationId: harness.publicationId,
-      expectedUpdatedAtMs: stampThePageRead,
-      origin: OPEN_TEST_ORIGIN,
-      caller: OPERATOR,
-    });
-    expect(confirmed).toMatchObject({ ok: false, reason: "invalid_settings", field: "updatedAtMs" });
-    // And nothing was opened: no grant, no token, no link.
-    expect(listA2aGrants()).toHaveLength(0);
-    expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("pending");
-  });
-
-  it("opens when the stamp still matches (the control)", async () => {
-    const prepared = await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-    });
-    expect(prepared.ok).toBe(true);
-    if (!prepared.ok) {
-      return;
-    }
-    const confirmed = await confirmOpenPublication({
-      publicationId: harness.publicationId,
-      expectedUpdatedAtMs: prepared.open.updatedAtMs,
-      origin: OPEN_TEST_ORIGIN,
-      caller: OPERATOR,
-    });
-    expect(confirmed.ok).toBe(true);
-  });
-});
-
-describe("A6 -- confirming twice at once is idempotent, not a raw SQLite error", () => {
-  // A double-click on the page. Both calls pass the `pending` check, because
-  // there are awaits between it and the insert and the gateway dispatches each
-  // request on its own task. The loser used to throw SQLITE_CONSTRAINT_UNIQUE
-  // out of the handler and the operator saw the raw error.
+describe("A6 -- opening twice at once is idempotent, not a raw SQLite error", () => {
+  // A double-click on the page, or the page and an agent together. Both calls
+  // pass the "no live link yet" check, because there are awaits between it and
+  // the writes and the gateway dispatches each request on its own task. The
+  // loser used to throw SQLITE_CONSTRAINT_UNIQUE out of the handler and the
+  // operator saw the raw error.
   it("admits one and refuses the other cleanly, with exactly one live grant", async () => {
-    const prepared = await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-    });
-    expect(prepared.ok).toBe(true);
-    if (!prepared.ok) {
-      return;
-    }
-    const stamp = prepared.open.updatedAtMs;
-    const both = await Promise.all([
-      confirmOpenPublication({
-        publicationId: harness.publicationId,
-        expectedUpdatedAtMs: stamp,
-        origin: OPEN_TEST_ORIGIN,
-        caller: OPERATOR,
-      }),
-      confirmOpenPublication({
-        publicationId: harness.publicationId,
-        expectedUpdatedAtMs: stamp,
-        origin: OPEN_TEST_ORIGIN,
-        caller: OPERATOR,
-      }),
-    ]);
+    const open = () =>
+      createOpenPublication({ publicationId: harness.publicationId, caller: AGENT_CALLER, origin: OPEN_TEST_ORIGIN });
+    const both = await Promise.all([open(), open()]);
     const opened = both.filter((result) => result.ok);
     expect(opened).toHaveLength(1);
     for (const refused of both.filter((result) => !result.ok)) {
@@ -291,36 +210,45 @@ describe("A6 -- confirming twice at once is idempotent, not a raw SQLite error",
     }
     expect(listA2aGrants({ granteePeerId: A2A_OPEN_GRANTEE_PEER_ID })).toHaveLength(1);
     expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("open");
+    // And the one that won hands back an address that works.
+    const winner = opened[0];
+    if (winner?.ok) {
+      const { token } = winner;
+      expect((await admitOpenA2aRequest({ token })).ok).toBe(true);
+    }
   });
 
-  it("leaves no live @open grant behind when the row goes while it confirms", async () => {
-    // The permanent version: a crash or a racing close between the insert and
-    // the state move used to leave a live grant with nothing pointing at it, and
-    // every later confirm then threw on the unique index for ever.
-    const prepared = await createOpenPublication({
-      publicationId: harness.publicationId,
-      caller: AGENT_CALLER,
-      origin: OPEN_TEST_ORIGIN,
-      config: CONFIRMATION_REQUIRED_CONFIG,
-    });
-    expect(prepared.ok).toBe(true);
-    if (!prepared.ok) {
-      return;
+  it("leaves no live @open grant behind when the state move matches nothing", async () => {
+    // The permanent version: a crash or a racing close between the row and the
+    // state move used to leave a live grant with nothing pointing at it, and
+    // every later open then threw on the unique index for ever. The trigger
+    // makes the move match nothing, exactly as a concurrent close would, and
+    // deterministically.
+    getEasyDb().exec(`CREATE TEMP TRIGGER a2a_open_move_matches_nothing
+      BEFORE UPDATE OF state ON a2a_open_publications WHEN NEW.state = 'open'
+      BEGIN SELECT RAISE(IGNORE); END`);
+    try {
+      const refused = await createOpenPublication({
+        publicationId: harness.publicationId,
+        caller: AGENT_CALLER,
+        origin: OPEN_TEST_ORIGIN,
+      });
+      expect(refused).toMatchObject({ ok: false, reason: "not_open" });
+    } finally {
+      getEasyDb().exec("DROP TRIGGER IF EXISTS a2a_open_move_matches_nothing");
     }
-    // Make the state move match nothing, exactly as a concurrent close would.
-    getEasyDb().prepare("DELETE FROM a2a_open_publications WHERE publication_id = ?").run(harness.publicationId);
-
-    const confirmed = await confirmOpenPublication({
-      publicationId: harness.publicationId,
-      expectedUpdatedAtMs: prepared.open.updatedAtMs,
-      origin: OPEN_TEST_ORIGIN,
-      caller: OPERATOR,
-    });
-    expect(confirmed.ok).toBe(false);
     const live = listA2aGrants({ granteePeerId: A2A_OPEN_GRANTEE_PEER_ID }).filter(
       (grant) => grant.state !== "revoked",
     );
     expect(live).toHaveLength(0);
+    // And the row it left is the leftover the next open finishes.
+    expect(getA2aOpenPublication(harness.publicationId)?.state).toBe("pending");
+    const again = await createOpenPublication({
+      publicationId: harness.publicationId,
+      caller: AGENT_CALLER,
+      origin: OPEN_TEST_ORIGIN,
+    });
+    expect(again.ok).toBe(true);
   });
 });
 

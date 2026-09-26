@@ -19,13 +19,7 @@ import { A2A_OPEN_SSE_KEEP_ALIVE, a2aOpenHttpHandler, resetA2aOpenRouteForTests 
 import { upsertA2aPublishedAgent } from "../store/publications.js";
 import { db } from "../store/rows.js";
 import { writeEasyWireEnvelope } from "../wire/envelope.js";
-import {
-  openTheLink,
-  openTheLinkWithConfirmation,
-  startOpenTestHarness,
-  type OpenedLink,
-  type OpenTestHarness,
-} from "./open.test-helpers.js";
+import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { A2A_OPEN_UNKNOWN_MESSAGE } from "./request-handler.js";
 import {
   call,
@@ -35,7 +29,8 @@ import {
   request,
   type LitOpenRoute,
 } from "./route.test-helpers.js";
-import { A2A_OPEN_GRANTEE_PEER_ID, A2A_OPEN_ROUTE_PREFIX } from "./types.js";
+import { createPendingA2aOpenPublication } from "./store.js";
+import { A2A_OPEN_DEFAULT_CAPS, A2A_OPEN_GRANTEE_PEER_ID, A2A_OPEN_ROUTE_PREFIX } from "./types.js";
 import { mintA2aOpenTaskId, storedA2aOpenVisitorId } from "./visitor-ids.js";
 
 let harness: OpenTestHarness;
@@ -170,27 +165,29 @@ describe("a stranger's complete Easy envelope changes nothing", () => {
   });
 });
 
-describe("the two ways a link is opened answer alike (operator rulings, 2026-09-20)", () => {
+describe("a link opened in one step answers, and so does one finished from a leftover row", () => {
   it("takes a message on a link an AGENT opened with no person involved, and with no limit anybody set", async () => {
-    // `beforeEach` opened this one as an agent, on an instance that never set
-    // `a2a.open.requireConfirmation`: the default is off, and nothing is capped.
+    // `beforeEach` opened this one as an agent, in one step (operator rulings,
+    // 2026-09-20 and 2026-09-26: no approval and no confirm click), and nothing is capped.
     for (let turn = 0; turn < 3; turn += 1) {
       expect(taskOf(await rpc("SendMessage", message())).id).toBeTruthy();
     }
     expect(lit.delivered).toHaveLength(3);
   });
 
-  it("takes a message on a link a PERSON confirmed, on an instance that asked for the click", async () => {
-    // A second jailed agent on the same instance, published and then opened the
-    // other way: an agent prepares, a person clicks.
+  it("takes a message on a link left `pending` and then finished by the next open", async () => {
+    // A second jailed agent on the same instance, whose row was left `pending`
+    // (a crash between the row and the mint, or a row from the days of the
+    // confirm click). No migration: the next open finishes it, and it answers.
     harness.register([
       { id: harness.agentId, sandbox: { mode: "all" } },
       { id: "helpdesk", sandbox: { mode: "all" } },
     ]);
     const helpdesk = await upsertA2aPublishedAgent({ hostPeerId: harness.selfPeerId, hostAgentId: "helpdesk" });
-    const confirmed = await openTheLinkWithConfirmation({ ...harness, publicationId: helpdesk.publicationId });
+    await createPendingA2aOpenPublication({ publicationId: helpdesk.publicationId, caps: A2A_OPEN_DEFAULT_CAPS });
+    const finished = await openTheLink({ ...harness, publicationId: helpdesk.publicationId });
 
-    expect(taskOf(await rpc("SendMessage", message(), confirmed.token)).id).toBeTruthy();
+    expect(taskOf(await rpc("SendMessage", message(), finished.token)).id).toBeTruthy();
     expect(lit.delivered).toHaveLength(1);
   });
 });

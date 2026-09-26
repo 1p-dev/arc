@@ -132,9 +132,11 @@ export function a2aOpenUrl(params: { origin: string; token: string }): string {
 /**
  * What an open publication is doing.
  *
- * `pending` admits nobody and is what an AGENT may create: it is a proposal with
- * the terms filled in, waiting for a person. `open` admits anyone within the
- * caps. `suspended` admits nobody and keeps its conversations, which is why it
+ * `pending` admits nobody: it is a link being opened, written before its grant
+ * and token are minted, and a row left in it (by a crash between the two, or
+ * from the days of the confirm click) is finished by the next open rather than
+ * migrated (`lifecycle.ts`). A page shows it as not open. `open` admits anyone
+ * within the caps. `suspended` admits nobody and keeps its conversations, which is why it
  * is a state on this row rather than a revocation of the grant: `revoked` stays
  * terminal (`canon/a2a-grant-state.ts`) and suspending must be undoable.
  *
@@ -408,7 +410,7 @@ export type A2aOpenPublication = {
   /** The `a2a_published_agents` row this opens. One open row per publication. */
   publicationId: string;
   state: A2aOpenPublicationState;
-  /** The `@open` grant, once a person has confirmed. Absent while pending. */
+  /** The `@open` grant, once the link is minted. Absent while pending. */
   grantId?: string;
   /** SHA-256 of the open token, hex. Absent while pending. */
   tokenHash?: string;

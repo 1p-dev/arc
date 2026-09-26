@@ -57,7 +57,6 @@ const ADVERTISED = [
   "a2a.pair.reject",
   "a2a.pair.request",
   "a2a.open.close",
-  "a2a.open.confirm",
   "a2a.open.create",
   "a2a.open.list",
   "a2a.open.resume",

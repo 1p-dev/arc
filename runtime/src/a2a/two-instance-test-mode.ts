@@ -17,7 +17,8 @@
  * (`conversation/reply-source.ts`, which reads the variable's VALUE), and the
  * private-network opening for the two fetches made to a grant's return origin:
  * the late-reply poke (`transport/late-reply-watch.ts`) and the speaking
- * agent's picture (`profile/peer-picture.ts`).
+ * agent's picture (`profile/peer-picture.ts`), and for the pairing calls the
+ * agent tool makes to a link a model supplied (`agents/tools/a2a-connections.ts`).
  */
 
 import { isTestHarnessProviderEnabled } from "../agents/test-harness/catalog.js";

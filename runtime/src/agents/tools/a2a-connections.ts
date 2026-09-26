@@ -86,6 +86,7 @@ import { listA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { getA2aPeer, getSelfA2aPeer, listA2aPeers } from "../../a2a/store/peers.js";
 import { getA2aPublishedAgent } from "../../a2a/store/publications.js";
 import type { A2aPublishedAgent } from "../../a2a/store/types.js";
+import { isA2aTwoInstanceTestMode } from "../../a2a/two-instance-test-mode.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
 import { getProject, getSessionProjectId } from "../../projects/store.js";
 import { resolveAgentLocalResourcePrincipal } from "../policy/local-resource-principal.js";
@@ -240,9 +241,14 @@ function codeAnswer(lead: string, params: { requestId: string; code: string; exp
  * before it opens a socket, which is what stops this tool being a way to read
  * the shape of the network this instance sits in. A person doing the same thing
  * on the Connections page is a different call with a different answer.
+ *
+ * THE ONE EXCEPTION IS TWO INSTANCES ON ONE MACHINE UNDER TEST
+ * (`a2a/two-instance-test-mode.ts`), where the other side can only be on
+ * loopback and a pairing the tool drives could not be proved end to end at all.
+ * No deployment sets that switch, so everywhere else this stays false.
  */
 function agentPairingTransport(identity: A2aInstanceIdentity): A2aPeerPairingTransport {
-  return createHttpA2aPeerPairingTransport({ identity, personApprovedOrigin: false });
+  return createHttpA2aPeerPairingTransport({ identity, personApprovedOrigin: isA2aTwoInstanceTestMode() });
 }
 
 export type A2aConnectionsToolDeps = {
@@ -754,12 +760,6 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
               );
             }
             return text(openFailureText("open it", result.reason, result.detail));
-          }
-          if (!result.opened) {
-            return text(
-              "Prepared, and it admits nobody yet: this instance is set to ask a person before a link opens. " +
-                `Tell your operator to open ${A2A_CONNECTIONS_PAGE_LABEL} and confirm it. Only they can turn it into a link, and only they see the address.`,
-            );
           }
           return textWithCopyBox(
             `Open. The address is ${result.url} -- give it to your operator or put it where it was going, because it is not shown again; ` +

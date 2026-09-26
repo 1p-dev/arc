@@ -117,7 +117,7 @@ export const A2A_OPEN_GUARDS_BEFORE_OPENING =
 const A2A_OPEN_DENIAL_SENTENCES: Record<string, string> = {
   unknown_open_token: "an address that is not this one, or one that has been rotated away",
   publication_suspended: "the link is suspended, so it turned them away",
-  publication_pending: "the link has not been confirmed here yet, so it admits nobody",
+  publication_pending: "the link never finished opening, so it admits nobody",
   grant_unusable: "the access behind the link has ended",
   unknown_publication: "the shared agent behind the link has gone",
   not_sandboxed: "the agent left the jail, so the link stopped admitting anyone",
@@ -133,9 +133,7 @@ export function a2aOpenDenialSentence(reason: string | undefined): string | null
 
 /** What a link is doing, in the operator's terms rather than the column's. */
 export function a2aOpenStateWords(state: A2aOpenState): string {
-  if (state === "open") return "Live";
-  if (state === "suspended") return "Suspended";
-  return "Waiting for someone here to confirm";
+  return state === "open" ? "Live" : "Suspended";
 }
 
 /**

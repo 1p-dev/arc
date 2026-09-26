@@ -15,9 +15,11 @@
  * different surface and keeps the sentence that tells them what to do.
  */
 
+import http from "node:http";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { A2A_CONNECTIONS_PATHS } from "../../a2a/contract.js";
 import { startOpenTestHarness, type OpenTestHarness } from "../../a2a/open/open.test-helpers.js";
+import { A2A_TWO_INSTANCE_TEST_ENV } from "../../a2a/two-instance-test-mode.js";
 import { createA2aConnectionsTool } from "./a2a-connections.js";
 
 const TOKEN = "t".repeat(43);
@@ -67,6 +69,68 @@ describe("what `request` tells a model about an address", () => {
     // nothing about the network, and it must stay readable.
     expect(await run({ action: "request", url: "not a share link" })).toContain("bad_url");
   });
+});
+
+describe("a loopback link from a model, and the one switch that opens it", () => {
+  // The production guard refuses a loopback link a model supplied BEFORE any
+  // socket. Two instances on one machine under test can only be on loopback,
+  // so there, and only there (`a2a/two-instance-test-mode.ts`), the tool's
+  // pairing calls may reach it. Proved by whether a socket reached a real
+  // listener, which is the thing the guard exists to prevent.
+  const TEST_MODE_KEYS = ["EASY_TEST_HARNESS_PROVIDER", A2A_TWO_INSTANCE_TEST_ENV] as const;
+  let saved: Record<string, string | undefined> = {};
+  let server: http.Server;
+  let requests = 0;
+  let origin = "";
+
+  beforeEach(async () => {
+    saved = Object.fromEntries(TEST_MODE_KEYS.map((key) => [key, process.env[key]]));
+    for (const key of TEST_MODE_KEYS) {
+      delete process.env[key];
+    }
+    requests = 0;
+    server = http.createServer((_req, res) => {
+      requests += 1;
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string") {
+      throw new Error("the loopback owner did not bind a port");
+    }
+    origin = `http://127.0.0.1:${address.port}`;
+  });
+
+  afterEach(async () => {
+    for (const key of TEST_MODE_KEYS) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it("never opens a socket to it outside the two-instance test mode", async () => {
+    await run({ action: "request", url: `${origin}/__a2a__/share/${TOKEN}` });
+    expect(requests).toBe(0);
+  }, 30_000);
+
+  it("never opens one on the harness provider alone, without the two-instance switch", async () => {
+    // A development host may run with the harness provider on; that must not
+    // open a private address to a model.
+    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+    await run({ action: "request", url: `${origin}/__a2a__/share/${TOKEN}` });
+    expect(requests).toBe(0);
+  }, 30_000);
+
+  it("reaches it in the two-instance test mode, which no deployment sets", async () => {
+    process.env.EASY_TEST_HARNESS_PROVIDER = "1";
+    process.env[A2A_TWO_INSTANCE_TEST_ENV] = "40000";
+    await run({ action: "request", url: `${origin}/__a2a__/share/${TOKEN}` });
+    expect(requests).toBeGreaterThan(0);
+  }, 30_000);
 });
 
 describe("how the runner calls this tool", () => {

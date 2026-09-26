@@ -21,6 +21,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import { listAgentEntries } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
 import { clearConfigCache } from "../../config/io.js";
+import { resetDomainEventBusForTests, subscribeDomainEvents } from "../../infra/domain-events/bus.js";
+import type { DomainEvent } from "../../infra/domain-events/types.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { createA2aTestKeys } from "../a2a.test-helpers.js";
 import { a2aProtocolUrl } from "../pairing/peer-client.js";
@@ -261,5 +263,103 @@ describe("refreshing an imported agent's picture", () => {
     await refreshImportedA2aProfile({ localAgentId });
     expect(pictureRequests).toBe(2);
     expect(readA2aSharedAvatarVersion(localAgentId)).toBeNull();
+  });
+});
+
+describe("telling the roster about a refresh", () => {
+  // Through the REAL publisher and bus, as `pairing/roster-events.test.ts` does:
+  // a spy on the module would prove the call was made, not that a page could
+  // ever receive it.
+  const V1 = "version-one-0123456789";
+  const V2 = "version-two-0123456789";
+  let received: DomainEvent[] = [];
+  let unsubscribe: (() => void) | null = null;
+
+  beforeEach(() => {
+    resetDomainEventBusForTests();
+    received = [];
+    unsubscribe = subscribeDomainEvents((event) => {
+      received.push(event);
+    });
+  });
+
+  afterEach(() => {
+    unsubscribe?.();
+    unsubscribe = null;
+    resetDomainEventBusForTests();
+  });
+
+  function rosterEvents(): DomainEvent[] {
+    return received.filter((event) => event.type === "agents.updated");
+  }
+
+  /** An imported agent named Rae, whose picture was kept at V1. Its own arrival is not counted. */
+  async function importedRae(): Promise<string> {
+    card = { v: 1, displayName: "Rae", picture: true, pictureVersion: V1 };
+    const localAgentId = await importLikeAClaim();
+    received = [];
+    return localAgentId;
+  }
+
+  it("announces a new picture under the same name, once", async () => {
+    const localAgentId = await importedRae();
+    pictureBytes = TWO_PIXEL_RED_PNG;
+    card = { v: 1, displayName: "Rae", picture: true, pictureVersion: V2 };
+
+    const refreshed = await refreshImportedA2aProfile({ localAgentId });
+
+    expect(refreshed.ok && refreshed.card.fetched).toBe(true);
+    expect(readA2aSharedAvatarVersion(localAgentId)).toBe(V2);
+    expect(rosterEvents()).toHaveLength(1);
+    expect(rosterEvents()[0]).toMatchObject({
+      type: "agents.updated",
+      scopeKey: "agents",
+      entityType: "agents",
+      entityId: "all",
+      payload: { action: "a2a_import_refreshed", agentId: localAgentId },
+    });
+  });
+
+  it("announces a picture the other side took down, once", async () => {
+    const localAgentId = await importedRae();
+    card = { v: 1, displayName: "Rae", picture: false };
+
+    await refreshImportedA2aProfile({ localAgentId });
+
+    expect(findA2aSharedAvatar(localAgentId)).toBeNull();
+    expect(rosterEvents()).toHaveLength(1);
+    expect(rosterEvents()[0]).toMatchObject({ payload: { action: "a2a_import_refreshed", agentId: localAgentId } });
+  });
+
+  it("says nothing when neither the name nor the picture changed", async () => {
+    // The control for the two above: a refresh that fetched the same card must
+    // not make every open page read the roster again.
+    const localAgentId = await importedRae();
+
+    const refreshed = await refreshImportedA2aProfile({ localAgentId });
+
+    expect(refreshed.ok && refreshed.card.fetched).toBe(true);
+    expect(rosterEvents()).toHaveLength(0);
+  });
+
+  it("announces a new name and a new picture together as one change, not two", async () => {
+    const localAgentId = await importedRae();
+    pictureBytes = TWO_PIXEL_RED_PNG;
+    card = { v: 1, displayName: "Rae the second", picture: true, pictureVersion: V2 };
+
+    await refreshImportedA2aProfile({ localAgentId });
+
+    expect(rosterEvents()).toHaveLength(1);
+  });
+
+  it("says nothing when the other installation could not be reached, which changes nothing here", async () => {
+    const localAgentId = await importedRae();
+    reachable = false;
+
+    const refreshed = await refreshImportedA2aProfile({ localAgentId });
+
+    expect(refreshed.ok && refreshed.card.fetched).toBe(false);
+    expect(findA2aSharedAvatar(localAgentId)).not.toBeNull();
+    expect(rosterEvents()).toHaveLength(0);
   });
 });

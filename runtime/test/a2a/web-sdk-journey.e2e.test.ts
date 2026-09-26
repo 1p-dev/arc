@@ -85,8 +85,7 @@ describe("a public link, used through Easy's web SDK", () => {
     });
     publicationId = published.publication?.publicationId ?? "";
     expect(publicationId).toBeTruthy();
-    const opened = await instance.rpc<{ opened?: boolean; url?: string }>("a2a.open.create", { publicationId });
-    expect(opened.opened).toBe(true);
+    const opened = await instance.rpc<{ url?: string }>("a2a.open.create", { publicationId });
     address = opened.url ?? "";
     expect(address).toContain(`${instance.httpUrl}${A2A_OPEN_ROUTE_PREFIX}/`);
   }, SETUP_TIMEOUT_MS);

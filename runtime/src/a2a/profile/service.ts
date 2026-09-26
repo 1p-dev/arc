@@ -31,6 +31,7 @@
  * `gateway/session-utils.ts` able to find it with one stat and no database.
  */
 
+import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { normalizeA2aOrigin } from "../origin.js";
 import { A2A_PAIRING_CODE_TTL_MS } from "../pairing-code.js";
 import { parseA2aShareUrl, type A2aPeerTarget } from "../pairing/peer-client.js";
@@ -157,7 +158,7 @@ export async function refreshImportedA2aProfile(input: { localAgentId: string })
   if (!publication) {
     return { ok: false, reason: "unknown_publication" };
   }
-  const refreshed = await refreshProfileOnto({ avatarKey: row.localAgentId, publication });
+  const { result: refreshed, faceChanged } = await refreshProfileOnto({ avatarKey: row.localAgentId, publication });
   // THE ROW IS NOT THE ROSTER. The publication row above is what the
   // Connections page reads and what this refresh updated; the roster reads the
   // agent's config entry, written once at registration, and without this a
@@ -168,7 +169,18 @@ export async function refreshImportedA2aProfile(input: { localAgentId: string })
   // the row already had, and renaming on that would let somebody else's box
   // being switched off rewrite what the operator approved.
   if (refreshed.ok && refreshed.card.fetched) {
-    await renameImportedAgentEntry({ localAgentId: row.localAgentId, publication: refreshed.publication });
+    const { renamed } = await renameImportedAgentEntry({
+      localAgentId: row.localAgentId,
+      publication: refreshed.publication,
+    });
+    // A NEW FACE IS A ROSTER CHANGE TOO. The roster draws an imported agent's
+    // picture from the copy kept here, and the `?v=` stamp on its path is what
+    // tells a browser the file changed. A refresh that changed the picture and
+    // kept the name has to say so as a rename does, or every open page goes on
+    // asking for the old address. A rename has already said it, once.
+    if (faceChanged && !renamed) {
+      emitAgentsUpdated({ action: "a2a_import_refreshed", agentId: row.localAgentId });
+    }
   }
   return refreshed;
 }
@@ -187,19 +199,25 @@ export async function refreshImportedA2aProfile(input: { localAgentId: string })
 export async function importA2aShareProfileBeforeRegistration(input: {
   publication: A2aPublishedAgent;
 }): Promise<A2aProfileRefreshResult> {
-  return await refreshProfileOnto({ avatarKey: null, publication: input.publication });
+  return (await refreshProfileOnto({ avatarKey: null, publication: input.publication })).result;
 }
 
+/**
+ * `faceChanged` is true when the copy under `avatarKey` was replaced or taken
+ * away, which is what moves the face every surface draws. Said by the writes
+ * this makes rather than read back off the file's stamp, which has a
+ * millisecond's grain and would miss a second write inside the first one's.
+ */
 async function refreshProfileOnto(params: {
   /** Where the picture belongs, or null when the caller will store it itself. */
   avatarKey: string | null;
   publication: A2aPublishedAgent;
-}): Promise<A2aProfileRefreshResult> {
+}): Promise<{ result: A2aProfileRefreshResult; faceChanged: boolean }> {
   const { publication } = params;
   // Through the one owner of the spelling (`../origin.ts`), never a second parse.
   const origin = normalizeA2aOrigin(publication.cardUrl);
   if (!publication.shareToken || !origin) {
-    return { ok: false, reason: "no_share_token" };
+    return { result: { ok: false, reason: "no_share_token" }, faceChanged: false };
   }
   // A PERSON APPROVED THIS ORIGIN, and more firmly than a paste: it is on the
   // publication because two people read a ten-character code to each other over
@@ -207,21 +225,24 @@ async function refreshProfileOnto(params: {
   // what lets two instances on one box refresh each other's cards. A stored
   // NAME that has since moved to a private address is still refused.
   // The version of the copy already kept, so an unchanged picture is not fetched.
-  const knownPictureVersion =
-    params.avatarKey && findA2aSharedAvatar(params.avatarKey) ? readA2aSharedAvatarVersion(params.avatarKey) : null;
+  const kept = params.avatarKey ? findA2aSharedAvatar(params.avatarKey) : null;
+  const knownPictureVersion = params.avatarKey && kept ? readA2aSharedAvatarVersion(params.avatarKey) : null;
   const fetched = await fetchA2aShareProfile(
     { origin, shareToken: publication.shareToken },
     { personApprovedOrigin: true, knownPictureVersion },
   );
   if (!fetched.ok) {
     return {
-      ok: true,
-      publication,
-      card: {
-        displayName: publication.displayName ?? neutralA2aShareCard().displayName,
-        ...(publication.description ? { description: publication.description } : {}),
-        fetched: false,
+      result: {
+        ok: true,
+        publication,
+        card: {
+          displayName: publication.displayName ?? neutralA2aShareCard().displayName,
+          ...(publication.description ? { description: publication.description } : {}),
+          fetched: false,
+        },
       },
+      faceChanged: false,
     };
   }
   const { card, picture, pictureUnchanged } = fetched.profile;
@@ -243,6 +264,8 @@ async function refreshProfileOnto(params: {
     // like any other failed refresh.
     await removeA2aSharedAvatar(params.avatarKey);
   }
+  // Written, or a copy that was here taken away. An unchanged picture is neither.
+  const faceChanged = params.avatarKey !== null && (Boolean(picture) || (!card.picture && kept !== null));
   const updated = await upsertA2aPublishedAgent({
     hostPeerId: publication.hostPeerId,
     hostAgentId: publication.hostAgentId,
@@ -252,16 +275,19 @@ async function refreshProfileOnto(params: {
     shareToken: publication.shareToken,
   });
   return {
-    ok: true,
-    publication: updated,
-    ...(picture && !params.avatarKey
-      ? { picture: { ...picture, ...(card.pictureVersion ? { version: card.pictureVersion } : {}) } }
-      : {}),
-    card: {
-      displayName: card.displayName,
-      ...(card.description ? { description: card.description } : {}),
-      ...(stored && params.avatarKey ? { avatarPath: a2aSharedAvatarPath(params.avatarKey, stored.modifiedMs) } : {}),
-      fetched: true,
+    result: {
+      ok: true,
+      publication: updated,
+      ...(picture && !params.avatarKey
+        ? { picture: { ...picture, ...(card.pictureVersion ? { version: card.pictureVersion } : {}) } }
+        : {}),
+      card: {
+        displayName: card.displayName,
+        ...(card.description ? { description: card.description } : {}),
+        ...(stored && params.avatarKey ? { avatarPath: a2aSharedAvatarPath(params.avatarKey, stored.modifiedMs) } : {}),
+        fetched: true,
+      },
     },
+    faceChanged,
   };
 }

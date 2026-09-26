@@ -135,7 +135,7 @@ async function openAnotherLink(agentId: string): Promise<OpenedLink> {
     origin: OPEN_TEST_ORIGIN,
     caller: AGENT_CALLER,
   });
-  if (!created.ok || !created.opened) {
+  if (!created.ok) {
     throw new Error("the second link did not open");
   }
   return { token: created.token, url: created.url, grantId: created.grant.grantId };

@@ -17,8 +17,9 @@
  * WHY IT CARRIES ITS OWN VERSION ANYWAY. The receipt is part of the CONTENT
  * contract -- it names a share and a digest -- and that contract moves for
  * different reasons than the conversation envelope's. `A2A_CONTENT_VERSION`
- * covers the route's headers, the file part's metadata and this, exactly as
- * `wire/file-metadata.ts` argues.
+ * covers the route's headers and this, so a peer that gains a part kind has not
+ * changed its content contract and a receiver is never made to refuse a
+ * conversation because a file header gained a field.
  *
  * NO FREE TEXT, WHICH IS HOW THE PATH RULE IS KEPT. `docs/files.md` forbids a
  * private filesystem path or an unrelated storage detail crossing with a failure

@@ -61,7 +61,13 @@ function requireManagement(caller: A2aPairingCaller): A2aOpenRefusal | null {
     : refuse("missing_scope", { scope: "scope" in authorized ? authorized.scope : undefined });
 }
 
-/** The operator's edit: any cap, the allowlist, the notice, the tool switch. */
+/**
+ * The operator's edit: any cap, the allowlist, the notice, the tool switch.
+ *
+ * A row still `pending` is not a link (`lifecycle.ts`), so there is nothing to
+ * edit: the page shows it as not open, and the open that finishes it takes that
+ * call's terms whole.
+ */
 export async function updateOpenPublicationSettings(input: {
   publicationId: string;
   settings: A2aOpenSettingsPatch;
@@ -72,7 +78,8 @@ export async function updateOpenPublicationSettings(input: {
   if (denied) {
     return denied;
   }
-  if (!getA2aOpenPublication(input.publicationId)) {
+  const existing = getA2aOpenPublication(input.publicationId);
+  if (!existing || existing.state === "pending") {
     return refuse("not_open");
   }
   const validated = validateA2aOpenSettings(input.settings);

@@ -79,7 +79,7 @@ describe("the A2A contract and the UI copy agree", () => {
     expect(connections.A2A_RPC).toEqual({ ...A2A_RPC_METHODS });
   });
 
-  it("agrees on which two only a person may call", () => {
+  it("agrees on which calls only a person may make", () => {
     expect([...connections.A2A_HUMAN_ONLY_RPC].toSorted()).toEqual([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted());
   });
 

@@ -26,7 +26,6 @@
 
 import type { Artifact, Message, Part, Task } from "@a2a-js/sdk";
 import { type A2aPublicTaskState, normalizeA2aPublicTaskState } from "../conversation/task-state.js";
-import { readA2aWireFileMetadata } from "../wire/file-metadata.js";
 import { readA2aWireTransferOffer } from "../wire/transfer-offer.js";
 import type { A2aTaskArtifact } from "./types.js";
 
@@ -79,19 +78,18 @@ export function a2aSdkPartsText(parts: readonly Part[] | undefined): string {
 /**
  * Every file-shaped part in a list, as the notice shape section 03 consumes.
  *
- * `length` IS A COUNT AND IS NOT CALLED `bytes`, for the reason
- * `wire/file-metadata.ts` gives at length: the field A2A spells `bytes` is
- * base64 content, and a number of that name beside a uri is the one mapping
- * mistake that produces an invalid file part.
+ * FILES CROSS AS SETS, and a set's offer is the one thing of Easy's a file part
+ * carries (`wire/transfer-offer.ts`). The per-file reference of the first
+ * implementation also put a length, a digest and a content version in the
+ * part's metadata; nothing sends it any more, and a part an older peer still
+ * sends that way is read as the plain A2A file part it also is. Its Easy bag is
+ * IGNORED rather than refused: the message it came with is delivered, and the
+ * file is not fetched, because nothing here fetches a single file any more.
  */
 export type A2aSdkFilePart = {
   name?: string;
   mediaType?: string;
   uri?: string;
-  /** Byte LENGTH: what an Easy peer declared, or what an inline part measured. */
-  length?: number;
-  sha256?: string;
-  contentVersion?: number;
   /** A transfer set's offer, exactly as it arrived. Read by nobody but the component's `accept()`. */
   offer?: unknown;
 };
@@ -100,24 +98,6 @@ export type A2aSdkFilePart = {
 function transferOfferOf(part: Pick<Part, "metadata">): Pick<A2aSdkFilePart, "offer"> {
   const offer = readA2aWireTransferOffer(part.metadata);
   return offer === undefined ? {} : { offer };
-}
-
-/**
- * Easy's own facts off a part, when the part carries them and this build reads
- * the version they are written under.
- *
- * A malformed or too-new bag contributes NOTHING rather than a partial
- * reference: the downloader requires the length, the digest and a known version
- * together, and half of them is a reference it must refuse anyway. It refuses
- * for having nothing rather than for having the wrong thing, which is the same
- * decision arrived at one step earlier.
- */
-function easyFileFacts(part: Pick<Part, "metadata">): Pick<A2aSdkFilePart, "length" | "sha256" | "contentVersion"> {
-  const read = readA2aWireFileMetadata(part.metadata);
-  if (!read.ok) {
-    return read.observedVersion === undefined ? {} : { contentVersion: read.observedVersion };
-  }
-  return { length: read.file.length, sha256: read.file.sha256, contentVersion: read.file.contentVersion };
 }
 
 export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFilePart[] {
@@ -132,7 +112,6 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
         ...(part.filename ? { name: part.filename } : {}),
         ...(part.mediaType ? { mediaType: part.mediaType } : {}),
         uri: content.value,
-        ...easyFileFacts(part),
         ...transferOfferOf(part),
       });
       continue;
@@ -140,18 +119,10 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
     if (content.$case === "raw") {
       // The bytes are NOT carried into Easy's vocabulary here: the transport
       // never becomes a downloader (`transport/types.ts`). Only the fact that a
-      // file arrived, and how big it was, cross.
-      const raw = content.value as unknown;
-      const size = raw instanceof Uint8Array ? raw.byteLength : undefined;
+      // file arrived crosses.
       files.push({
         ...(part.filename ? { name: part.filename } : {}),
         ...(part.mediaType ? { mediaType: part.mediaType } : {}),
-        ...(size === undefined ? {} : { length: size }),
-        // An inline part's own metadata is still read: a peer that sent bytes
-        // AND a digest has said something checkable about them, and dropping it
-        // because the bytes came the wrong way would discard the only fact that
-        // could catch a mismatch.
-        ...easyFileFacts(part),
       });
     }
   }
@@ -162,7 +133,7 @@ export function a2aSdkFileParts(parts: readonly Part[] | undefined): A2aSdkFileP
  * One SDK artifact as the shape a task snapshot carries.
  *
  * THE FIRST FILE-SHAPED PART AND NO OTHER. An artifact may hold several parts,
- * and an Easy share is exactly one file: taking the first is what the streaming
+ * and an Easy file set is exactly one part: taking the first is what the streaming
  * arm already does, so a polled artifact and a streamed one describe the same
  * thing rather than two readings of it. An artifact with no file part crosses as
  * its id and its name, which is honest -- the peer offered something this build
@@ -175,9 +146,6 @@ export function a2aSdkArtifact(artifact: Pick<Artifact, "artifactId" | "name" | 
     ...(artifact.name ? { name: artifact.name } : {}),
     ...(file?.uri ? { uri: file.uri } : {}),
     ...(file?.mediaType ? { mediaType: file.mediaType } : {}),
-    ...(file?.length === undefined ? {} : { length: file.length }),
-    ...(file?.sha256 ? { sha256: file.sha256 } : {}),
-    ...(file?.contentVersion === undefined ? {} : { contentVersion: file.contentVersion }),
     ...(file?.offer === undefined ? {} : { offer: file.offer }),
   };
 }

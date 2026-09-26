@@ -83,7 +83,7 @@ describe("reading one stream frame", () => {
       kind: "task_artifact",
       artifactId: "art-1",
       name: "Returned file",
-      length: 12,
+      mediaType: "text/plain",
     });
     // Section 03 resolves the transfer; the transport never downloads, so the
     // bytes must not be anywhere in the event it emits.

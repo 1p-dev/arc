@@ -119,10 +119,10 @@ describe("the A2A operator surface", () => {
   });
 
   it("marks the calls only a person may make, and no others", () => {
-    // ENTERING a code, and the open confirmation click. Operator ruling,
-    // 2026-09-21: "the only thing they cant do is enter the code - that's the
-    // ONLY stage that requires a manual step".
-    expect([...A2A_HUMAN_ONLY_RPC_METHODS].toSorted()).toEqual(["a2a.open.confirm", "a2a.pair.approve"]);
+    // ENTERING a code. Operator ruling, 2026-09-21: "the only thing they cant
+    // do is enter the code - that's the ONLY stage that requires a manual step".
+    // The open confirmation click left with the click itself on 2026-09-26.
+    expect([...A2A_HUMAN_ONLY_RPC_METHODS]).toEqual(["a2a.pair.approve"]);
     expect(isHumanOnlyA2aRpcMethod(A2A_RPC_METHODS.pairApprove)).toBe(true);
     // Showing the code of a request this instance made, and finishing the
     // import, left the list with that ruling.

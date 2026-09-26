@@ -37,7 +37,6 @@ export function OpenLinkCard({
   name,
   face,
   busy,
-  onConfirm,
   onSuspend,
   onResume,
   onRotate,
@@ -50,7 +49,6 @@ export function OpenLinkCard({
   /** The agent's face, drawn by the section the same way for every row. */
   face?: ReactNode;
   busy: boolean;
-  onConfirm: () => void;
   onSuspend: () => void;
   onResume: () => void;
   onRotate: () => void;
@@ -93,11 +91,6 @@ export function OpenLinkCard({
           </div>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
-          {row.state === "pending" ? (
-            <RowAction primary busy={busy} disabled={busy} onClick={onConfirm}>
-              Confirm and get the address
-            </RowAction>
-          ) : null}
           {live ? (
             <RowAction icon={PauseCircle} disabled={busy} onClick={onSuspend}>
               Suspend
