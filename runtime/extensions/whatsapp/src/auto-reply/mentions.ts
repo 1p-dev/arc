@@ -87,10 +87,10 @@ export function debugMention(
 ): { wasMentioned: boolean; details: Record<string, unknown> } {
   const mentionTargets = resolveMentionTargets(msg, authDir);
   const result = isBotMentionedFromTargets(msg, mentionCfg, mentionTargets);
+  // These details are logged, so they carry ids and sizes, never the message text.
   const details = {
     from: msg.from,
-    body: msg.body,
-    bodyClean: normalizeMentionText(msg.body),
+    bodyLength: msg.body.length,
     mentionedJids: msg.mentionedJids ?? null,
     normalizedMentionedJids: mentionTargets.normalizedMentions.length ? mentionTargets.normalizedMentions : null,
     selfJid: msg.selfJid ?? null,

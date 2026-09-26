@@ -434,7 +434,7 @@ export class EmailChannelRuntime {
               console.log(`[email-channel] dispatched accepted message via host callback account=${acct.accountId}`);
             } else {
               console.log(
-                `[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subject=${JSON.stringify(outcome.message.subject)}`,
+                `[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subjectLength=${outcome.message.subject.length}`,
               );
             }
           }

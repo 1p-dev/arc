@@ -130,13 +130,14 @@ describe("web monitor inbox", () => {
     expect(sock.ws.close).toHaveBeenCalledTimes(1);
   });
 
-  it("logs inbound bodies through the inbound child logger", async () => {
+  it("logs inbound metadata through the inbound child logger, never the body", async () => {
+    const sentinel = "SENTINEL-whatsapp-inbound-body";
     const { listener } = await runSingleUpsertAndCapture({
       type: "notify",
       messages: [
         {
           key: { id: "abc", fromMe: false, remoteJid: "999@s.whatsapp.net" },
-          message: { conversation: "ping" },
+          message: { conversation: sentinel },
           messageTimestamp: 1_700_000_000,
           pushName: "Tester",
         },
@@ -145,11 +146,13 @@ describe("web monitor inbox", () => {
 
     expect(inboundLoggerInfoMock).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: "ping",
+        id: "abc",
+        bodyLength: sentinel.length,
         from: "+999",
       }),
       "inbound message",
     );
+    expect(JSON.stringify(inboundLoggerInfoMock.mock.calls)).not.toContain(sentinel);
     await listener.close();
   });
 

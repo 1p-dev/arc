@@ -14,7 +14,6 @@ import {
   createLocationMessage,
   createQuickReplyItems,
   createTextMessageWithQuickReplies,
-  getUserDisplayName,
   pushMessageLine,
   pushMessagesLine,
   pushTextMessageWithQuickReplies,
@@ -157,16 +156,11 @@ export async function monitorLineProvider(opts: MonitorLineProviderOptions): Pro
 
       const shouldShowLoading = Boolean(ctx.userId && !ctx.isGroup);
 
-      const displayNamePromise = ctx.userId
-        ? getUserDisplayName(ctx.userId, { accountId: ctx.accountId })
-        : Promise.resolve(ctxPayload.From);
-
       const stopLoading = shouldShowLoading
         ? startLineLoadingKeepalive({ userId: ctx.userId!, accountId: ctx.accountId })
         : null;
 
-      const displayName = await displayNamePromise;
-      logVerbose(`line: received message from ${displayName} (${ctxPayload.From})`);
+      logVerbose(`line: received message from ${ctxPayload.From}`);
 
       try {
         const textLimit = 5000;

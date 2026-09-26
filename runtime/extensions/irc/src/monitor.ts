@@ -4,7 +4,7 @@ import { connectIrcClient, type IrcClient } from "./client.js";
 import { buildIrcConnectOptions } from "./connect-options.js";
 import { handleIrcInbound } from "./inbound.js";
 import { isChannelTarget } from "./normalize.js";
-import { makeIrcMessageId } from "./protocol.js";
+import { makeIrcMessageId, summarizeIrcLineForLog } from "./protocol.js";
 import type { RuntimeEnv } from "./runtime-api.js";
 import { getIrcRuntime } from "./runtime.js";
 import type { CoreConfig, IrcInboundMessage } from "./types.js";
@@ -59,12 +59,12 @@ export async function monitorIrcProvider(opts: IrcMonitorOptions): Promise<{ sto
       abortSignal: opts.abortSignal,
       onLine: (line) => {
         if (core.logging.shouldLogVerbose()) {
-          logger.debug?.(`[${account.accountId}] << ${line}`);
+          logger.debug?.(`[${account.accountId}] << ${summarizeIrcLineForLog(line)}`);
         }
       },
       onNotice: (text, target) => {
         if (core.logging.shouldLogVerbose()) {
-          logger.debug?.(`[${account.accountId}] notice ${target ?? ""}: ${text}`);
+          logger.debug?.(`[${account.accountId}] notice ${target ?? ""} (${text.length} chars)`);
         }
       },
       onError: (error) => {

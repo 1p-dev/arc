@@ -5,6 +5,7 @@ import {
   DM_GROUP_ACCESS_REASON,
   createChannelPairingController,
   createChannelReplyPipeline,
+  formatMessageLogSummary,
   logInboundDrop,
   logTypingFailure,
   buildPendingHistoryContextFromMap,
@@ -1303,8 +1304,9 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       });
     }
 
-    const previewLine = bodyText.slice(0, 200).replace(/\n/g, "\\n");
-    logVerboseMessage(`mattermost inbound: from=${ctxPayload.From} len=${bodyText.length} preview="${previewLine}"`);
+    logVerboseMessage(
+      formatMessageLogSummary("mattermost inbound", { body: bodyText, fields: { from: ctxPayload.From } }),
+    );
 
     const textLimit = core.channel.text.resolveTextChunkLimit(cfg, "mattermost", account.accountId, {
       fallbackLimit: account.textChunkLimit ?? 4000,
@@ -1495,7 +1497,7 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       contextKey: `mattermost:reaction:${postId}:${emojiName}:${userId}:${action}`,
     });
 
-    logVerboseMessage(`mattermost reaction: ${action} :${emojiName}: by ${senderName} on ${postId}`);
+    logVerboseMessage(`mattermost reaction: ${action} by ${userId} on ${postId}`);
   };
 
   const inboundDebounceMs = core.channel.debounce.resolveInboundDebounceMs({

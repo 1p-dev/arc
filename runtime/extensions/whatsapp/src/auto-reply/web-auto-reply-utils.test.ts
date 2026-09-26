@@ -6,7 +6,7 @@ import { withTempDir } from "../../../../test/helpers/extensions/temp-dir.js";
 import { debugMention, isBotMentionedFromTargets, resolveMentionTargets, resolveOwnerList } from "./mentions.js";
 import { getSessionSnapshot } from "./session-snapshot.js";
 import type { WebInboundMsg } from "./types.js";
-import { elide, isLikelyWhatsAppCryptoError } from "./util.js";
+import { isLikelyWhatsAppCryptoError } from "./util.js";
 
 const makeMsg = (overrides: Partial<WebInboundMsg>): WebInboundMsg =>
   ({
@@ -174,7 +174,8 @@ describe("web auto-reply util", () => {
       });
       const result = debugMention(msg, { mentionRegexes: [/\bopenclaw\b/i] });
       expect(result.wasMentioned).toBe(true);
-      expect(result.details.bodyClean).toBe("openclaw ping");
+      expect(result.details.bodyLength).toBe("openclaw ping".length);
+      expect(JSON.stringify(result.details)).not.toContain("openclaw ping");
       expect(result.details.normalizedMentionedJids).toBeNull();
     });
 
@@ -189,20 +190,6 @@ describe("web auto-reply util", () => {
         ),
       ).toEqual(["+15550001111"]);
       expect(resolveOwnerList({ mentionRegexes: [] }, "+1 555 000 2222")).toEqual(["+15550002222"]);
-    });
-  });
-
-  describe("elide", () => {
-    it("returns undefined for undefined input", () => {
-      expect(elide(undefined)).toBe(undefined);
-    });
-
-    it("returns input when under limit", () => {
-      expect(elide("hi", 10)).toBe("hi");
-    });
-
-    it("truncates and annotates when over limit", () => {
-      expect(elide("abcdef", 3)).toBe("abc… (truncated 3 chars)");
     });
   });
 

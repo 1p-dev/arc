@@ -137,7 +137,7 @@ export function applyGroupGating(params: ApplyGroupGatingParams) {
   if (!shouldBypassMention && requireMention && mentionGate.shouldSkip) {
     return skipGroupMessageAndStoreHistory(
       params,
-      `Group message stored for context (no mention detected) in ${params.conversationId}: ${params.msg.body}`,
+      `Group message stored for context (no mention detected) in ${params.conversationId} (${params.msg.body.length} chars)`,
     );
   }
 

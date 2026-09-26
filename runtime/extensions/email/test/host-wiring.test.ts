@@ -356,6 +356,78 @@ describe("EmailChannelRuntime — end-to-end", () => {
     });
   });
 
+  it("logs inbound mail by account, outcome and sender id, never its subject, body or file names", async () => {
+    const { captureVerboseLogs } = await import("../../../test/helpers/extensions/log-capture.js");
+    const SENTINEL = "SENTINEL-email-content";
+    await withEnv("pw", async () => {
+      const dispatched: string[] = [];
+      const fake = new FakeImap();
+      fake.queue([
+        {
+          uid: 1,
+          raw: `From: alice@example.org\nTo: support@example.com\nMessage-ID: <ok@h>\nSubject: ${SENTINEL} subject\n\n${SENTINEL} body`,
+        },
+        {
+          uid: 2,
+          raw: [
+            "From: bob@example.org",
+            "To: support@example.com",
+            "Message-ID: <att@h>",
+            `Subject: ${SENTINEL} attached`,
+            "MIME-Version: 1.0",
+            'Content-Type: multipart/mixed; boundary="b1"',
+            "",
+            "--b1",
+            "Content-Type: text/plain",
+            "",
+            `${SENTINEL} see attached`,
+            "--b1",
+            `Content-Type: application/pdf; name="${SENTINEL}.pdf"`,
+            `Content-Disposition: attachment; filename="${SENTINEL}.pdf"`,
+            "Content-Transfer-Encoding: base64",
+            "",
+            "JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK",
+            "--b1--",
+            "",
+          ].join("\n"),
+        },
+      ]);
+      const config = baseConfig();
+      config.accounts.support!.filters!.attachment = { maxSizeMb: 0.00001, blockExt: [] };
+      const capture = captureVerboseLogs();
+      try {
+        const rt = new EmailChannelRuntime({
+          channelConfig: config,
+          agentIdFor: () => "main",
+          alerts: new InMemoryAlertEmitter(),
+          dispatch: async (o) => {
+            dispatched.push(o.peer.id);
+          },
+          transportFor: () => fakeTransport(),
+          threadStoreFor: () => new InMemoryThreadStore(),
+          imapClientFactory: () => fake,
+          stateDir: mkdtempSync(join(tmpdir(), "email-ch-log-privacy-")),
+        });
+
+        await rt.start();
+        const deadline = Date.now() + 2000;
+        while (!capture.text().includes("stage=filter") && Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 10));
+        }
+        await rt.stop();
+
+        expect(dispatched).toEqual(["alice@example.org"]);
+        const logged = capture.text();
+        // Controls: the accept and the attachment reject were both logged, so the absence below means something.
+        expect(logged).toContain("pipeline outcome=accept");
+        expect(logged).toContain("reason=attachment of");
+        expect(logged).not.toContain(SENTINEL);
+      } finally {
+        capture.restore();
+      }
+    });
+  });
+
   it("retries a failed monitor dispatch without rerunning the accepted pipeline", async () => {
     await withEnv("pw", async () => {
       const fake = new FakeImap();

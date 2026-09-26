@@ -265,7 +265,7 @@ class OpenAIRealtimeSTTSession implements RealtimeSTTSession {
 
       case "conversation.item.input_audio_transcription.completed":
         if (event.transcript) {
-          console.log(`[RealtimeSTT] Transcript: ${event.transcript}`);
+          console.log(`[RealtimeSTT] Transcript (chars=${event.transcript.length})`);
           this.onTranscriptCallback?.(event.transcript);
         }
         this.pendingTranscript = "";

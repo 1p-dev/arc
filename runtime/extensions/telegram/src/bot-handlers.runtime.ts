@@ -904,7 +904,9 @@ export const registerTelegramHandlers = ({
           sessionKey,
           contextKey: `telegram:reaction:add:${chatId}:${messageId}:${user?.id ?? "anon"}:${emoji}`,
         });
-        logVerbose(`telegram: reaction event enqueued: ${text}`);
+        logVerbose(
+          `telegram: reaction event enqueued chatId=${chatId} messageId=${messageId} fromId=${user?.id ?? "anon"}`,
+        );
       }
     } catch (err) {
       runtime.error?.(danger(`telegram reaction handler failed: ${String(err)}`));

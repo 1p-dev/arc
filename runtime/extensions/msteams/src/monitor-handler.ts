@@ -49,7 +49,7 @@ async function handleFileConsentInvoke(context: MSTeamsTurnContext, log: MSTeams
 
   const consentResponse = parseFileConsentInvoke(activity);
   if (!consentResponse) {
-    log.debug?.("invalid file consent invoke", { value: activity.value });
+    log.debug?.("invalid file consent invoke", { activityId: activity.id });
     return false;
   }
 
@@ -75,7 +75,6 @@ async function handleFileConsentInvoke(context: MSTeamsTurnContext, log: MSTeams
     if (pendingFile) {
       log.debug?.("user accepted file consent, uploading", {
         uploadId,
-        filename: pendingFile.filename,
         size: pendingFile.buffer.length,
       });
 
@@ -102,7 +101,6 @@ async function handleFileConsentInvoke(context: MSTeamsTurnContext, log: MSTeams
 
         log.info("file upload complete", {
           uploadId,
-          filename: consentResponse.uploadInfo.name,
           uniqueId: consentResponse.uploadInfo.uniqueId,
         });
       } catch (err) {

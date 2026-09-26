@@ -9,7 +9,11 @@ import {
   shouldAckReaction as shouldAckReactionGate,
   type StatusReactionAdapter,
 } from "easy/plugin-sdk/channel-feedback";
-import { formatInboundEnvelope, resolveEnvelopeFormatOptions } from "easy/plugin-sdk/channel-inbound";
+import {
+  formatInboundEnvelope,
+  formatMessageLogSummary,
+  resolveEnvelopeFormatOptions,
+} from "easy/plugin-sdk/channel-inbound";
 import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
 import { isDangerousNameMatchingEnabled } from "easy/plugin-sdk/config-runtime";
 import { resolveDiscordPreviewStreamMode } from "easy/plugin-sdk/config-runtime";
@@ -29,7 +33,6 @@ import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
 import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
 import { convertMarkdownTables } from "easy/plugin-sdk/text-runtime";
 import { stripReasoningTagsFromText } from "easy/plugin-sdk/text-runtime";
-import { truncateUtf16Safe } from "easy/plugin-sdk/text-runtime";
 import { resolveDiscordMaxLinesPerMessage } from "../accounts.js";
 import { chunkDiscordTextWithMode } from "../chunk.js";
 import { resolveDiscordDraftStreamingChunking } from "../draft-chunking.js";
@@ -395,9 +398,11 @@ export async function processDiscordMessage(ctx: DiscordMessagePreflightContext)
   });
 
   if (shouldLogVerbose()) {
-    const preview = truncateUtf16Safe(combinedBody, 200).replace(/\n/g, "\\n");
     logVerbose(
-      `discord inbound: channel=${messageChannelId} deliver=${deliverTarget} from=${ctxPayload.From} preview="${preview}"`,
+      formatMessageLogSummary("discord inbound", {
+        body: combinedBody,
+        fields: { channel: messageChannelId, deliver: deliverTarget, from: ctxPayload.From, id: message.id },
+      }),
     );
   }
 

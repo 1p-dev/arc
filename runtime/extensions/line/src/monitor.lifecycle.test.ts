@@ -63,7 +63,6 @@ vi.mock("./send.js", () => ({
   createLocationMessage: vi.fn(),
   createQuickReplyItems: vi.fn(),
   createTextMessageWithQuickReplies: vi.fn(),
-  getUserDisplayName: vi.fn(),
   pushMessageLine: vi.fn(),
   pushMessagesLine: vi.fn(),
   pushTextMessageWithQuickReplies: vi.fn(),

@@ -119,14 +119,19 @@ function logLineHttpError(err: unknown, context: string): void {
   if (!err || typeof err !== "object") {
     return;
   }
-  const { status, statusText, body } = err as {
+  // The LINE API error response describes what was rejected (a reason and a property path), not the message text.
+  const {
+    status,
+    statusText,
+    body: errorResponse,
+  } = err as {
     status?: number;
     statusText?: string;
     body?: string;
   };
-  if (typeof body === "string") {
+  if (typeof errorResponse === "string") {
     const summary = status ? `${status} ${statusText ?? ""}`.trim() : "unknown status";
-    logVerbose(`line: ${context} failed (${summary}): ${body}`);
+    logVerbose(`line: ${context} failed (${summary}): ${errorResponse}`);
   }
 }
 
@@ -398,12 +403,4 @@ export async function getUserProfile(
     logVerbose(`line: failed to fetch profile for ${userId}: ${String(err)}`);
     return null;
   }
-}
-
-export async function getUserDisplayName(
-  userId: string,
-  opts: { channelAccessToken?: string; accountId?: string } = {},
-): Promise<string> {
-  const profile = await getUserProfile(userId, opts);
-  return profile?.displayName ?? userId;
 }

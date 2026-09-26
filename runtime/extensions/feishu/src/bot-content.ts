@@ -436,7 +436,8 @@ export async function resolveFeishuMediaList(params: {
       contentType: saved.contentType,
       placeholder: inferPlaceholder(messageType),
     });
-    log?.(`feishu: downloaded ${messageType} media, saved to ${saved.path}`);
+    // The saved path embeds the attachment's file name, so only the type and size are logged.
+    log?.(`feishu: downloaded ${messageType} media (${saved.size} bytes)`);
   } catch (err) {
     log?.(`feishu: failed to download ${messageType} media: ${String(err)}`);
   }

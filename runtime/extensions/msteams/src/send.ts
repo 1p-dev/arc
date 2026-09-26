@@ -112,8 +112,8 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
     const fallbackFileName = await extractFilename(mediaUrl);
     const fileName = media.fileName ?? fallbackFileName;
 
+    // File names are message content: the log carries type and size only.
     log.debug?.("processing media", {
-      fileName,
       contentType: media.contentType,
       size: media.buffer.length,
       isLargeFile,
@@ -136,7 +136,7 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
         description: messageText || undefined,
       });
 
-      log.debug?.("sending file consent card", { uploadId, fileName, size: media.buffer.length });
+      log.debug?.("sending file consent card", { uploadId, size: media.buffer.length });
 
       const messageId = await sendProactiveActivity({
         adapter,
@@ -176,7 +176,6 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
       if (sharePointSiteId) {
         // Use SharePoint upload + Graph API for native file card
         log.debug?.("uploading to SharePoint for native file card", {
-          fileName,
           conversationType,
           siteId: sharePointSiteId,
         });
@@ -207,7 +206,6 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
 
         log.debug?.("driveItem properties retrieved", {
           eTag: driveItem.eTag,
-          webDavUrl: driveItem.webDavUrl,
         });
 
         // Build native Teams file card attachment and send via Bot Framework
@@ -227,7 +225,6 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
         log.info("sent native file card", {
           conversationId,
           messageId,
-          fileName: driveItem.name,
         });
 
         return { messageId, conversationId };
@@ -235,7 +232,6 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
 
       // Fallback: no SharePoint site configured, use OneDrive with markdown link
       log.debug?.("uploading to OneDrive (no SharePoint site configured)", {
-        fileName,
         conversationType,
       });
 

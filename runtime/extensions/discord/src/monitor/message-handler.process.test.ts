@@ -413,6 +413,27 @@ describe("processDiscordMessage ack reactions", () => {
   });
 });
 
+describe("processDiscordMessage logging", () => {
+  it("never logs message content with verbose logging on", async () => {
+    // Imported after this file's module reset, so verbose switches on in the instance the handler uses.
+    const { captureVerboseLogs } = await import("../../../../test/helpers/extensions/log-capture.js");
+    const SENTINEL = "SENTINEL-discord-content";
+    const ctx = await createBaseContext({ baseText: `${SENTINEL} body`, messageText: `${SENTINEL} body` });
+    const capture = captureVerboseLogs();
+    try {
+      await runProcessDiscordMessage(ctx);
+
+      expect(dispatchInboundMessage).toHaveBeenCalledTimes(1);
+      const logged = capture.text();
+      // Control: the inbound line was written, so the absence below means something.
+      expect(logged).toContain("discord inbound: channel=c1");
+      expect(logged).not.toContain(SENTINEL);
+    } finally {
+      capture.restore();
+    }
+  });
+});
+
 describe("processDiscordMessage session routing", () => {
   it("stores DM lastRoute with user target for direct-session continuity", async () => {
     const ctx = await createBaseContext({

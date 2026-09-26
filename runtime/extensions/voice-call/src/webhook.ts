@@ -17,25 +17,12 @@ import { startStaleCallReaper } from "./webhook/stale-call-reaper.js";
 const MAX_WEBHOOK_BODY_BYTES = WEBHOOK_BODY_READ_DEFAULTS.preAuth.maxBytes;
 const WEBHOOK_BODY_TIMEOUT_MS = WEBHOOK_BODY_READ_DEFAULTS.preAuth.timeoutMs;
 const STREAM_DISCONNECT_HANGUP_GRACE_MS = 2000;
-const TRANSCRIPT_LOG_MAX_CHARS = 200;
-
 type WebhookHeaderGateResult =
   | { ok: true }
   | {
       ok: false;
       reason: string;
     };
-
-function sanitizeTranscriptForLog(value: string): string {
-  const sanitized = value
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-  if (sanitized.length <= TRANSCRIPT_LOG_MAX_CHARS) {
-    return sanitized;
-  }
-  return `${sanitized.slice(0, TRANSCRIPT_LOG_MAX_CHARS)}...`;
-}
 
 type WebhookResponsePayload = {
   statusCode: number;
@@ -178,8 +165,8 @@ export class VoiceCallWebhookServer {
         return true;
       },
       onTranscript: (providerCallId, transcript) => {
-        const safeTranscript = sanitizeTranscriptForLog(transcript);
-        console.log(`[voice-call] Transcript for ${providerCallId}: ${safeTranscript} (chars=${transcript.length})`);
+        // What the caller said never reaches the log: the call id and the transcript's size only.
+        console.log(`[voice-call] Transcript for ${providerCallId} (chars=${transcript.length})`);
         const call = this.manager.getCallByProviderCallId(providerCallId);
         if (!call) {
           console.warn(`[voice-call] No active call found for provider ID: ${providerCallId}`);
@@ -230,8 +217,7 @@ export class VoiceCallWebhookServer {
         (this.provider as TwilioProvider).clearTtsQueue(providerCallId);
       },
       onPartialTranscript: (callId, partial) => {
-        const safePartial = sanitizeTranscriptForLog(partial);
-        console.log(`[voice-call] Partial for ${callId}: ${safePartial} (chars=${partial.length})`);
+        console.log(`[voice-call] Partial for ${callId} (chars=${partial.length})`);
       },
       onConnect: (callId, streamSid) => {
         console.log(`[voice-call] Media stream connected: ${callId} -> ${streamSid}`);
@@ -562,7 +548,7 @@ export class VoiceCallWebhookServer {
    * Supports tool calling for richer voice interactions.
    */
   private async handleInboundResponse(callId: string, userMessage: string): Promise<void> {
-    console.log(`[voice-call] Auto-responding to inbound call ${callId}: "${userMessage}"`);
+    console.log(`[voice-call] Auto-responding to inbound call ${callId} (chars=${userMessage.length})`);
 
     // Get call context for conversation history
     const call = this.manager.getCall(callId);
@@ -599,7 +585,7 @@ export class VoiceCallWebhookServer {
       }
 
       if (result.text) {
-        console.log(`[voice-call] AI response: "${result.text}"`);
+        console.log(`[voice-call] AI response for ${callId} (chars=${result.text.length})`);
         await this.manager.speak(callId, result.text);
       }
     } catch (err) {

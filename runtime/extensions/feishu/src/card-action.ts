@@ -274,7 +274,7 @@ export async function handleFeishuCardAction(params: {
 
     const content = buildFeishuCardActionTextFallback(event);
 
-    log(`feishu[${account.accountId}]: handling card action from ${event.operator.open_id}: ${content}`);
+    log(`feishu[${account.accountId}]: handling card action from ${event.operator.open_id} (${content.length} chars)`);
 
     await dispatchSyntheticCommand({
       cfg,

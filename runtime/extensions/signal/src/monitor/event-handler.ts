@@ -9,7 +9,11 @@ import {
   resolveEnvelopeFormatOptions,
   shouldDebounceTextInbound,
 } from "easy/plugin-sdk/channel-inbound";
-import { logInboundDrop, resolveMentionGatingWithBypass } from "easy/plugin-sdk/channel-inbound";
+import {
+  formatMessageLogSummary,
+  logInboundDrop,
+  resolveMentionGatingWithBypass,
+} from "easy/plugin-sdk/channel-inbound";
 import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
 import { resolveControlCommandGate } from "easy/plugin-sdk/command-auth";
 import { hasControlCommand } from "easy/plugin-sdk/command-auth";
@@ -244,8 +248,7 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     });
 
     if (shouldLogVerbose()) {
-      const preview = body.slice(0, 200).replace(/\\n/g, "\\\\n");
-      logVerbose(`signal inbound: from=${ctxPayload.From} len=${body.length} preview="${preview}"`);
+      logVerbose(formatMessageLogSummary("signal inbound", { body, fields: { from: ctxPayload.From } }));
     }
 
     const { onModelSelected, typingCallbacks, ...replyPipeline } = createChannelReplyPipeline({
@@ -390,9 +393,7 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     if (params.reaction.isRemove) {
       return true; // Ignore reaction removals
     }
-    const emojiLabel = params.reaction.emoji?.trim() || "emoji";
-    const senderName = params.envelope.sourceName ?? params.senderDisplay;
-    logVerbose(`signal reaction: ${emojiLabel} from ${senderName}`);
+    logVerbose(`signal reaction: from ${params.senderDisplay}`);
     const groupId = params.reaction.groupInfo?.groupId ?? undefined;
     const groupName = params.reaction.groupInfo?.groupName ?? undefined;
     const isGroup = Boolean(groupId);
@@ -447,7 +448,9 @@ export function createSignalEventHandler(deps: SignalEventHandlerDeps) {
     try {
       payload = JSON.parse(event.data) as SignalReceivePayload;
     } catch (err) {
-      deps.runtime.error?.(`failed to parse event: ${String(err)}`);
+      // A JSON parse error quotes the input, which is the message itself: log its size and the error type.
+      const errorName = err instanceof Error ? err.name : "error";
+      deps.runtime.error?.(`failed to parse event (${event.data.length} chars): ${errorName}`);
       return;
     }
     if (payload?.exception?.message) {

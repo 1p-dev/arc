@@ -102,6 +102,34 @@ describe("msteams monitor handler authz", () => {
     expect(conversationStore.upsert).not.toHaveBeenCalled();
   });
 
+  it("never logs message text or the sender's name, even for a dropped message", async () => {
+    const SENTINEL = "SENTINEL-msteams-content";
+    const { deps } = createDeps({
+      channels: { msteams: { dmPolicy: "allowlist", allowFrom: ["someone-else"] } },
+    } as EasyConfig);
+
+    const handler = createMSTeamsMessageHandler(deps);
+    await handler({
+      activity: {
+        id: "msg-9",
+        type: "message",
+        text: `${SENTINEL} body`,
+        from: { id: "sender-id", aadObjectId: "sender-aad", name: `${SENTINEL} Mallory` },
+        recipient: { id: "bot-id", name: "Bot" },
+        conversation: { id: "a:personal-chat", conversationType: "personal" },
+        channelData: {},
+        attachments: [],
+      },
+      sendActivity: vi.fn(async () => undefined),
+    } as unknown as Parameters<typeof handler>[0]);
+
+    const log = deps.log as unknown as Record<"info" | "debug" | "error", ReturnType<typeof vi.fn>>;
+    const logged = JSON.stringify([log.info.mock.calls, log.debug.mock.calls, log.error.mock.calls]);
+    // Control: the arrival was logged, so the absence below means something.
+    expect(logged).toContain("received message");
+    expect(logged).not.toContain(SENTINEL);
+  });
+
   it("does not widen sender auth when only a teams route allowlist is configured", async () => {
     const { conversationStore, deps } = createDeps({
       channels: {

@@ -3,6 +3,7 @@ import {
   createTypingCallbacks,
   ensureConfiguredAcpBindingReady,
   formatAllowlistMatchMeta,
+  formatMessageLogSummary,
   getAgentScopedMediaLocalRoots,
   getSessionBindingService,
   logInboundDrop,
@@ -396,8 +397,8 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
                 });
                 logVerboseMessage(
                   created
-                    ? `matrix pairing request sender=${senderId} name=${senderName ?? "unknown"} (${allowMatchMeta})`
-                    : `matrix pairing reminder sender=${senderId} name=${senderName ?? "unknown"} (${allowMatchMeta})`,
+                    ? `matrix pairing request sender=${senderId} (${allowMatchMeta})`
+                    : `matrix pairing reminder sender=${senderId} (${allowMatchMeta})`,
                 );
                 try {
                   await sendMessageMatrix(
@@ -749,8 +750,12 @@ export function createMatrixRoomMessageHandler(params: MatrixMonitorHandlerParam
         },
       });
 
-      const preview = bodyText.slice(0, 200).replace(/\n/g, "\\n");
-      logVerboseMessage(`matrix inbound: room=${roomId} from=${senderId} preview="${preview}"`);
+      logVerboseMessage(
+        formatMessageLogSummary("matrix inbound", {
+          body: bodyText,
+          fields: { room: roomId, from: senderId, event: event.event_id },
+        }),
+      );
 
       const { ackReaction, ackReactionScope: ackScope } = resolveMatrixAckReactionConfig({
         cfg,

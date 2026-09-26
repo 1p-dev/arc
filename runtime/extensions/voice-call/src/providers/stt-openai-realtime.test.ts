@@ -169,6 +169,33 @@ describe("the GA Realtime transcription session (#818)", () => {
     session.close();
   });
 
+  it("logs a finished transcript by its size, never its words", async () => {
+    const consoleLog = vi.spyOn(console, "log").mockImplementation(() => {});
+    try {
+      const { session, socket } = await openSession();
+      const finals: string[] = [];
+      session.onTranscript((text) => finals.push(text));
+      socket.emit(
+        "message",
+        Buffer.from(
+          JSON.stringify({
+            type: "conversation.item.input_audio_transcription.completed",
+            item_id: "item_9",
+            transcript: "SENTINEL-stt-content words",
+          }),
+        ),
+      );
+
+      expect(finals).toEqual(["SENTINEL-stt-content words"]);
+      const logged = JSON.stringify(consoleLog.mock.calls);
+      expect(logged).toContain("[RealtimeSTT] Transcript (chars=26)");
+      expect(logged).not.toContain("SENTINEL-stt-content");
+      session.close();
+    } finally {
+      consoleLog.mockRestore();
+    }
+  });
+
   it("builds the same payload the session sends", () => {
     expect(
       buildTranscriptionSessionUpdate({ model: "m", vadThreshold: 0.5, silenceDurationMs: 800 }).session.audio.input,

@@ -280,8 +280,11 @@ async function appendResolvedMediaFromAttachments(params: {
         placeholder: inferPlaceholder(attachment),
       });
     } catch (err) {
-      const id = attachment.id ?? attachment.url;
-      logVerbose(`${params.errorPrefix} ${id}: ${String(err)}`);
+      // The attachment URL, and a fetch error's message, carry the file name: log the id and error code only.
+      const code = (err as { code?: unknown } | undefined)?.code;
+      logVerbose(
+        `${params.errorPrefix} ${attachment.id ?? "(no id)"}: ${typeof code === "string" ? code : err instanceof Error ? err.name : "error"}`,
+      );
       // Preserve attachment context even when remote fetch is blocked/fails.
       params.out.push({
         path: attachment.url,

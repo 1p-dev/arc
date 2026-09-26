@@ -1,5 +1,6 @@
 import {
   formatInboundEnvelope,
+  formatMessageLogSummary,
   resolveEnvelopeFormatOptions,
   toLocationContext,
   type NormalizedLocation,
@@ -275,22 +276,25 @@ export async function buildTelegramInboundContextPayload(params: {
   });
 
   if (replyTarget && shouldLogVerbose()) {
-    const preview = replyTarget.body.replace(/\s+/g, " ").slice(0, 120);
     logVerbose(
-      `telegram reply-context: replyToId=${replyTarget.id} replyToSender=${replyTarget.sender} replyToBody="${preview}"`,
+      formatMessageLogSummary("telegram reply-context", {
+        body: replyTarget.body,
+        fields: { replyToId: replyTarget.id },
+      }),
     );
   }
 
   if (forwardOrigin && shouldLogVerbose()) {
-    logVerbose(`telegram forward-context: forwardedFrom="${forwardOrigin.from}" type=${forwardOrigin.fromType}`);
+    logVerbose(`telegram forward-context: type=${forwardOrigin.fromType}`);
   }
 
   if (shouldLogVerbose()) {
-    const preview = body.slice(0, 200).replace(/\n/g, "\\n");
-    const mediaInfo = allMedia.length > 1 ? ` mediaCount=${allMedia.length}` : "";
-    const topicInfo = resolvedThreadId != null ? ` topic=${resolvedThreadId}` : "";
     logVerbose(
-      `telegram inbound: chatId=${chatId} from=${ctxPayload.From} len=${body.length}${mediaInfo}${topicInfo} preview="${preview}"`,
+      formatMessageLogSummary("telegram inbound", {
+        body,
+        mediaCount: allMedia.length > 1 ? allMedia.length : undefined,
+        fields: { chatId, from: ctxPayload.From, topic: resolvedThreadId },
+      }),
     );
   }
 

@@ -285,4 +285,40 @@ describe("signal createSignalEventHandler inbound context", () => {
     expect(capture.ctx).toBeUndefined();
     expect(dispatchInboundMessageMock).not.toHaveBeenCalled();
   });
+
+  it("never logs message content with verbose logging on", async () => {
+    // Imported after this file's module reset, so verbose switches on in the instance the handler uses.
+    const { captureVerboseLogs } = await import("../../../../test/helpers/extensions/log-capture.js");
+    const SENTINEL = "SENTINEL-signal-content";
+    const runtime = { log: vi.fn(), error: vi.fn() };
+    const handler = createSignalEventHandler(
+      createBaseSignalEventHandlerDeps({
+        // oxlint-disable-next-line typescript/no-explicit-any
+        runtime: runtime as any,
+        // oxlint-disable-next-line typescript/no-explicit-any
+        cfg: { messages: { inbound: { debounceMs: 0 } } } as any,
+        historyLimit: 0,
+      }),
+    );
+    const logs = captureVerboseLogs();
+    try {
+      await handler(
+        createSignalReceiveEvent({
+          sourceName: `${SENTINEL} Alice`,
+          dataMessage: { message: `${SENTINEL} body`, attachments: [] },
+        }),
+      );
+      // A malformed event: the parse error must not quote the payload.
+      await handler({ event: "receive", data: `{"envelope":{"dataMessage":{"message":"${SENTINEL}"` });
+
+      expect(capture.ctx).toBeTruthy();
+      const logged = logs.text(runtime.log, runtime.error);
+      // Controls: both lines were written, so the absence below means something.
+      expect(logged).toContain("signal inbound: from=");
+      expect(logged).toContain("failed to parse event");
+      expect(logged).not.toContain(SENTINEL);
+    } finally {
+      logs.restore();
+    }
+  });
 });

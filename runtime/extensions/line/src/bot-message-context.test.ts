@@ -4,6 +4,7 @@ import path from "node:path";
 import type { MessageEvent, PostbackEvent } from "@line/bot-sdk";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { captureVerboseLogs } from "../../../test/helpers/extensions/log-capture.js";
 import { buildLineMessageContext, buildLinePostbackContext } from "./bot-message-context.js";
 import type { ResolvedLineAccount } from "./types.js";
 
@@ -78,6 +79,42 @@ describe("buildLineMessageContext", () => {
 
     expect(context.ctxPayload.OriginatingTo).toBe("line:group:group-1");
     expect(context.ctxPayload.To).toBe("line:group:group-1");
+  });
+
+  it("never logs message or postback content with verbose logging on", async () => {
+    const SENTINEL = "SENTINEL-line-content";
+    const capture = captureVerboseLogs();
+    try {
+      const messageContext = await buildLineMessageContext({
+        event: createMessageEvent(
+          { type: "user", userId: "user-9" },
+          { message: { id: "9", type: "text", text: `${SENTINEL} body`, quoteToken: "q" } as MessageEvent["message"] },
+        ),
+        allMedia: [],
+        cfg,
+        account,
+        commandAuthorized: true,
+      });
+      const postbackContext = await buildLinePostbackContext({
+        event: createPostbackEvent(
+          { type: "user", userId: "user-9" },
+          { postback: { data: `${SENTINEL}=choice` } as PostbackEvent["postback"] },
+        ),
+        cfg,
+        account,
+        commandAuthorized: true,
+      });
+
+      expect(messageContext).not.toBeNull();
+      expect(postbackContext).not.toBeNull();
+      const logged = capture.text();
+      // Controls: both lines were written, so the absence below means something.
+      expect(logged).toContain("line inbound: from=");
+      expect(logged).toContain("line postback: from=");
+      expect(logged).not.toContain(SENTINEL);
+    } finally {
+      capture.restore();
+    }
   });
 
   it("routes group postback replies to the group id", async () => {

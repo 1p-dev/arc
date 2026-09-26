@@ -863,7 +863,7 @@ export class AgentComponentButton extends Button {
 
     const eventText = `[Discord component: ${componentId} clicked by ${username} (${userId})]`;
 
-    logDebug(`agent button: enqueuing event for channel ${channelId}: ${eventText}`);
+    logDebug(`agent button: enqueuing event for channel ${channelId} component=${componentId} user=${userId}`);
 
     enqueueSystemEvent(eventText, {
       sessionKey: route.sessionKey,
@@ -947,7 +947,7 @@ export class AgentSelectMenu extends StringSelectMenu {
 
     const eventText = `[Discord select menu: ${componentId} interacted by ${username} (${userId})${valuesText}]`;
 
-    logDebug(`agent select: enqueuing event for channel ${channelId}: ${eventText}`);
+    logDebug(`agent select: enqueuing event for channel ${channelId} component=${componentId} user=${userId}`);
 
     enqueueSystemEvent(eventText, {
       sessionKey: route.sessionKey,

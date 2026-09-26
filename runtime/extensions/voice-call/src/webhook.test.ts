@@ -6,6 +6,9 @@ import type { VoiceCallProvider } from "./providers/base.js";
 import type { CallRecord, NormalizedEvent } from "./types.js";
 import { VoiceCallWebhookServer } from "./webhook.js";
 
+const { generateVoiceResponseMock } = vi.hoisted(() => ({ generateVoiceResponseMock: vi.fn() }));
+vi.mock("./response-generator.js", () => ({ generateVoiceResponse: generateVoiceResponseMock }));
+
 const provider: VoiceCallProvider = {
   name: "mock",
   verifyWebhook: () => ({ ok: true, verifiedRequestKey: "mock:req:base" }),
@@ -741,6 +744,65 @@ describe("VoiceCallWebhookServer barge-in suppression during initial message", (
       expect(calledCallId).toBe(call.callId);
       expect(calledTranscript).toBe("hello after greeting");
     } finally {
+      await server.stop();
+    }
+  });
+
+  it("never logs what the caller said or what the agent answered", async () => {
+    const SENTINEL = "SENTINEL-voice-content";
+    const call = createCall(Date.now() - 1_000);
+    call.callId = "call-log-privacy";
+    call.providerCallId = "CA-log-privacy";
+    call.direction = "inbound";
+    call.state = "listening";
+    generateVoiceResponseMock.mockResolvedValueOnce({ text: `${SENTINEL} answer` });
+    const speak = vi.fn(async () => {});
+    const manager = {
+      getActiveCalls: () => [call],
+      getCallByProviderCallId: (providerCallId: string) => (providerCallId === call.providerCallId ? call : undefined),
+      getCall: (callId: string) => (callId === call.callId ? call : undefined),
+      endCall: vi.fn(async () => ({ success: true })),
+      speakInitialMessage: vi.fn(async () => {}),
+      processEvent: vi.fn(),
+      speak,
+    } as unknown as CallManager;
+    const config = createConfig({
+      provider: "twilio",
+      streaming: { ...createConfig().streaming, enabled: true, openaiApiKey: "test-key" },
+    });
+    const server = new VoiceCallWebhookServer(
+      config,
+      manager,
+      createTwilioProvider(vi.fn()) as unknown as VoiceCallProvider,
+      {} as never,
+      {} as never,
+    );
+    const consoleSpies = (["log", "info", "warn", "error"] as const).map((method) =>
+      vi.spyOn(console, method).mockImplementation(() => {}),
+    );
+
+    try {
+      const media = server.getMediaStreamHandler() as unknown as {
+        config: {
+          onTranscript?: (providerCallId: string, transcript: string) => void;
+          onPartialTranscript?: (callId: string, partial: string) => void;
+        };
+      };
+      media.config.onPartialTranscript?.("CA-log-privacy", `${SENTINEL} partial`);
+      media.config.onTranscript?.("CA-log-privacy", `${SENTINEL} final`);
+      await vi.waitFor(() => expect(speak).toHaveBeenCalledWith("call-log-privacy", `${SENTINEL} answer`));
+
+      const logged = JSON.stringify(consoleSpies.map((spy) => spy.mock.calls));
+      // Controls: each line was written, so the absence below means something.
+      expect(logged).toContain("Partial for CA-log-privacy");
+      expect(logged).toContain("Transcript for CA-log-privacy");
+      expect(logged).toContain("Auto-responding to inbound call call-log-privacy");
+      expect(logged).toContain("AI response for call-log-privacy");
+      expect(logged).not.toContain(SENTINEL);
+    } finally {
+      for (const spy of consoleSpies) {
+        spy.mockRestore();
+      }
       await server.stop();
     }
   });

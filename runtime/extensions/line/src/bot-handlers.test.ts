@@ -5,12 +5,13 @@ import type { LineAccountConfig } from "./types.js";
 
 // Avoid pulling in globals/pairing/media dependencies; this suite only asserts
 // allowlist/groupPolicy gating and message-context wiring.
+const { logVerboseMock } = vi.hoisted(() => ({ logVerboseMock: vi.fn() }));
 vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("easy/plugin-sdk/runtime-env")>();
   return {
     ...actual,
     danger: (text: string) => text,
-    logVerbose: () => {},
+    logVerbose: logVerboseMock,
     shouldLogVerbose: () => false,
   };
 });
@@ -647,9 +648,10 @@ describe("handleLineWebhookEvents", () => {
       isGroup: false,
       accountId: "default",
     });
+    logVerboseMock.mockClear();
     const event = {
       type: "postback",
-      postback: { data: "action=confirm" },
+      postback: { data: "action=SENTINEL-line-postback" },
       replyToken: "reply-token-1",
       timestamp: Date.now(),
       source: { type: "user", userId: "user-postback" },
@@ -688,6 +690,9 @@ describe("handleLineWebhookEvents", () => {
 
     expect(buildLinePostbackContextMock).toHaveBeenCalledTimes(1);
     expect(processMessage).toHaveBeenCalledTimes(1);
+    // The postback's data is message content: the log says it arrived and how long it was.
+    expect(JSON.stringify(logVerboseMock.mock.calls)).toContain("line: received postback");
+    expect(JSON.stringify(logVerboseMock.mock.calls)).not.toContain("SENTINEL-line-postback");
   });
 
   it("skips group messages by default when requireMention is not configured", async () => {

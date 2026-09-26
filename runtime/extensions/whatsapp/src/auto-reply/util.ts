@@ -1,13 +1,3 @@
-export function elide(text?: string, limit = 400) {
-  if (!text) {
-    return text;
-  }
-  if (text.length <= limit) {
-    return text;
-  }
-  return `${text.slice(0, limit)}… (truncated ${text.length - limit} chars)`;
-}
-
 export function isLikelyWhatsAppCryptoError(reason: unknown) {
   const formatReason = (value: unknown): string => {
     if (value == null) {

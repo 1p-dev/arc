@@ -1,3 +1,4 @@
+import { formatMessageLogSummary } from "easy/plugin-sdk/channel-inbound";
 import { ensureConfiguredBindingRouteReady, resolveConfiguredBindingRoute } from "easy/plugin-sdk/conversation-runtime";
 import { getSessionBindingService } from "easy/plugin-sdk/conversation-runtime";
 import { deriveLastRoutePolicy } from "easy/plugin-sdk/routing";
@@ -609,7 +610,6 @@ export async function handleFeishuMessage(params: {
       }
     }
 
-    const preview = ctx.content.replace(/\s+/g, " ").slice(0, 160);
     const inboundLabel = isGroup
       ? `Feishu[${account.accountId}] message in group ${ctx.chatId}`
       : `Feishu[${account.accountId}] DM from ${ctx.senderOpenId}`;
@@ -617,7 +617,12 @@ export async function handleFeishuMessage(params: {
     // Do not enqueue inbound user previews as system events.
     // System events are prepended to future prompts and can be misread as
     // authoritative transcript turns.
-    log(`feishu[${account.accountId}]: ${inboundLabel}: ${preview}`);
+    log(
+      formatMessageLogSummary(`feishu[${account.accountId}]: ${inboundLabel}`, {
+        body: ctx.content,
+        fields: { messageId: ctx.messageId, type: event.message.message_type },
+      }),
+    );
 
     // Resolve media from message
     const mediaMaxBytes = (feishuCfg?.mediaMaxMb ?? 30) * 1024 * 1024; // 30MB default
@@ -644,7 +649,9 @@ export async function handleFeishuMessage(params: {
         });
         if (quotedMessageInfo) {
           quotedContent = quotedMessageInfo.content;
-          log(`feishu[${account.accountId}]: fetched quoted message: ${quotedContent?.slice(0, 100)}`);
+          log(
+            `feishu[${account.accountId}]: fetched quoted message ${ctx.parentId} (${quotedContent?.length ?? 0} chars)`,
+          );
         }
       } catch (err) {
         log(`feishu[${account.accountId}]: failed to fetch quoted message: ${String(err)}`);

@@ -52,9 +52,7 @@ export async function authorizeSlackDirectMessage(params: {
       meta: { name: senderName },
       sendPairingReply: params.sendPairingReply,
       onCreated: () => {
-        params.log(
-          `slack pairing request sender=${params.senderId} name=${senderName ?? "unknown"} (${allowMatchMeta})`,
-        );
+        params.log(`slack pairing request sender=${params.senderId} (${allowMatchMeta})`);
       },
       onReplyError: (err) => {
         params.log(`slack pairing reply failed for ${params.senderId}: ${String(err)}`);

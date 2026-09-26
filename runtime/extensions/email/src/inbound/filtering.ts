@@ -311,7 +311,8 @@ export const FILTER_STAGES: readonly FilterStageDefinition[] = [
         if (att.sizeBytes > maxBytes) {
           return {
             outcome: "reject",
-            reason: `attachment ${att.filename} exceeds ${cfg.attachment.maxSizeMb}MB`,
+            // The reason is logged, so it gives the size and never the attachment's file name.
+            reason: `attachment of ${att.sizeBytes} bytes exceeds ${cfg.attachment.maxSizeMb}MB`,
           };
         }
         const ext = extname(att.filename).toLowerCase();

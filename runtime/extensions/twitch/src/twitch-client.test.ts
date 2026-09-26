@@ -440,6 +440,37 @@ describe("TwitchClientManager", () => {
       expect(capturedMessage?.chatType).toBe("group");
     });
 
+    it("logs an incoming message by ids and length, never its text", async () => {
+      await manager.getClient(testAccount);
+      const onMessageCallback = messageHandlers[0];
+      if (!onMessageCallback) {
+        throw new Error("onMessageCallback not found");
+      }
+
+      onMessageCallback("#testchannel", "testuser", "SENTINEL-twitch-content hello", {
+        userInfo: {
+          userName: "testuser",
+          displayName: "TestUser",
+          userId: "12345",
+          isMod: false,
+          isBroadcaster: false,
+          isVip: false,
+          isSubscriber: false,
+        },
+        id: "msg-log-privacy",
+      });
+
+      expect(capturedMessage?.message).toBe("SENTINEL-twitch-content hello");
+      const logged = JSON.stringify(
+        [mockLogger.debug, mockLogger.info, mockLogger.warn, mockLogger.error].map(
+          (fn) => (fn as ReturnType<typeof vi.fn>).mock.calls,
+        ),
+      );
+      // Control: the inbound line was written, so the absence below means something.
+      expect(logged).toContain("twitch inbound: channel=testchannel");
+      expect(logged).not.toContain("SENTINEL-twitch-content");
+    });
+
     it("should normalize channel names without # prefix", async () => {
       await manager.getClient(testAccount);
 

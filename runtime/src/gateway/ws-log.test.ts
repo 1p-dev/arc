@@ -45,14 +45,15 @@ describe("gateway ws log helpers", () => {
     expect(out).toContain("…");
   });
 
-  test("summarizeAgentEventForWsLog compacts assistant payloads", () => {
+  test("summarizeAgentEventForWsLog logs an assistant reply's size, never its text", () => {
+    const text = "SENTINEL-ws-reply\n\nworld ".repeat(20);
     const summary = summarizeAgentEventForWsLog({
       runId: "12345678-1234-1234-1234-123456789abc",
       sessionKey: "agent:main:main",
       stream: "assistant",
       seq: 2,
       data: {
-        text: "hello\n\nworld ".repeat(20),
+        text,
         mediaUrls: ["a", "b"],
       },
     });
@@ -64,9 +65,9 @@ describe("gateway ws log helpers", () => {
       stream: "assistant",
       aseq: 2,
       media: 2,
+      textLen: text.length,
     });
-    expect(summary.text).toBeTypeOf("string");
-    expect(summary.text).not.toContain("\n");
+    expect(JSON.stringify(summary)).not.toContain("SENTINEL-ws-reply");
   });
 
   test("summarizeAgentEventForWsLog includes tool metadata", () => {

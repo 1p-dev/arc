@@ -7,6 +7,7 @@ import { expectChannelInboundContextContract as expectInboundContextContract } f
 import type { EasyConfig } from "../../../../../src/config/config.js";
 import { resolveAgentRoute } from "../../../../../src/routing/resolve-route.js";
 import { resolveThreadSessionKeys } from "../../../../../src/routing/session-key.js";
+import { captureVerboseLogs } from "../../../../../test/helpers/extensions/log-capture.js";
 import type { ResolvedSlackAccount } from "../../accounts.js";
 import type { SlackMessageEvent } from "../../types.js";
 import type { SlackMonitorContext } from "../context.js";
@@ -211,6 +212,27 @@ describe("slack prepareSlackMessage inbound contract", () => {
     expect(prepared).toBeTruthy();
     // oxlint-disable-next-line typescript/no-explicit-any
     expectInboundContextContract(prepared!.ctxPayload as any);
+  });
+
+  it("never logs message content with verbose logging on", async () => {
+    const SENTINEL = "SENTINEL-slack-content";
+    const capture = captureVerboseLogs();
+    try {
+      const prepared = await prepareWithDefaultCtx(
+        createSlackMessage({
+          text: `${SENTINEL} body`,
+          attachments: [{ is_share: true, author_name: `${SENTINEL} Bob`, text: `${SENTINEL} forwarded` }],
+        }),
+      );
+
+      expect(prepared).toBeTruthy();
+      const logged = capture.text();
+      // Control: the inbound line was written, so the absence below means something.
+      expect(logged).toContain("slack inbound: channel=D123");
+      expect(logged).not.toContain(SENTINEL);
+    } finally {
+      capture.restore();
+    }
   });
 
   it("includes forwarded shared attachment text in raw body", async () => {

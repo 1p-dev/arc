@@ -90,9 +90,6 @@ export async function enforceTelegramDmAccess(params: {
             {
               chatId: String(chatId),
               senderUserId: sender.userId ?? undefined,
-              username: sender.username || undefined,
-              firstName: sender.firstName,
-              lastName: sender.lastName,
               matchKey: allowMatch.matchKey ?? "none",
               matchSource: allowMatch.matchSource ?? "none",
             },

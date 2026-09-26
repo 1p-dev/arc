@@ -318,6 +318,32 @@ describe("createWebhookHandler", () => {
     );
   });
 
+  it("logs the message and the reply by ids and length, never their text", async () => {
+    const SENTINEL = "SENTINEL-synology-content";
+    const deliver = vi.fn().mockResolvedValue(`${SENTINEL} reply`);
+    const handler = createWebhookHandler({
+      account: makeAccount({ accountId: "log-privacy-" + Date.now() }),
+      deliver,
+      log,
+    });
+
+    const req = makeReq(
+      "POST",
+      makeFormBody({ token: "valid-token", user_id: "123", username: "testuser", text: `${SENTINEL} body` }),
+    );
+    const res = makeRes();
+    await handler(req, res);
+
+    await vi.waitFor(() =>
+      expect(sendMessage).toHaveBeenCalledWith(expect.any(String), `${SENTINEL} reply`, "123", true),
+    );
+    const logged = JSON.stringify([log.info.mock.calls, log.warn.mock.calls, log.error.mock.calls]);
+    // Controls: both lines were written, so the absence below means something.
+    expect(logged).toContain("Message from testuser (123)");
+    expect(logged).toContain("Reply sent to testuser (123)");
+    expect(logged).not.toContain(SENTINEL);
+  });
+
   it("keeps replies bound to payload.user_id by default", async () => {
     const deliver = vi.fn().mockResolvedValue("Bot reply");
     const handler = createWebhookHandler({

@@ -3,6 +3,7 @@ import { shouldAckReaction as shouldAckReactionGate, type AckReactionScope } fro
 import {
   buildMentionRegexes,
   formatInboundEnvelope,
+  formatMessageLogSummary,
   logInboundDrop,
   matchesMentionWithExplicit,
   resolveEnvelopeFormatOptions,
@@ -719,7 +720,13 @@ export async function prepareSlackMessage(params: {
   }
 
   if (shouldLogVerbose()) {
-    logVerbose(`slack inbound: channel=${message.channel} from=${slackFrom} preview="${preview}"`);
+    logVerbose(
+      formatMessageLogSummary("slack inbound", {
+        body: rawBody,
+        mediaCount: effectiveMedia?.length,
+        fields: { channel: message.channel, from: slackFrom, ts: message.ts },
+      }),
+    );
   }
 
   return {

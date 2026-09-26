@@ -51,7 +51,8 @@ async function runCliEntry(params: {
   const argv = [command, ...args].map((part, index) => (index === 0 ? part : applyTemplate(part, templCtx)));
 
   if (shouldLogVerbose()) {
-    logVerbose(`Link understanding via CLI: ${argv.join(" ")}`);
+    // The arguments carry the link from the message: name the command only.
+    logVerbose(`Link understanding via CLI: ${argv[0]} (${argv.length - 1} args)`);
   }
 
   const { stdout } = await runExec(argv[0], argv.slice(1), {
@@ -83,12 +84,14 @@ async function runLinkEntries(params: {
     } catch (err) {
       lastError = err;
       if (shouldLogVerbose()) {
-        logVerbose(`Link understanding failed for ${params.url}: ${String(err)}`);
+        // The link came from the message, and an exec error repeats the command line with it.
+        const code = (err as NodeJS.ErrnoException | undefined)?.code ?? (err instanceof Error ? err.name : "error");
+        logVerbose(`Link understanding failed: ${code}`);
       }
     }
   }
   if (lastError && shouldLogVerbose()) {
-    logVerbose(`Link understanding exhausted for ${params.url}`);
+    logVerbose("Link understanding exhausted for a link");
   }
   return null;
 }
