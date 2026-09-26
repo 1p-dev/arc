@@ -61,7 +61,19 @@ export type WebhookCreateDeps = {
   resolveTarget?: typeof resolveDeliveryTarget;
   create?: typeof createEndpoint;
   publicBaseUrl?: () => string | null;
+  /** Whether the `/webhooks/` ingress already serves a name (a flow trigger, a consumer, a one-shot wait). */
+  ingressServesName?: (name: string) => Promise<boolean>;
 };
+
+/**
+ * The ingress's own answer, imported when a NAMED endpoint is created: the
+ * module carries the Flowdown runtime and the vault, which nothing else here
+ * needs.
+ */
+async function defaultIngressServesName(name: string): Promise<boolean> {
+  const { webhookIngressServesName } = await import("./easy-registrations/webhooks/webhookIngress.js");
+  return await webhookIngressServesName(name);
+}
 
 const AGENT_CREATABLE_KINDS = new Set<WebhookCreateKind>(["notify", "agent_turn"]);
 
@@ -193,6 +205,19 @@ export async function createWebhookEndpoint(
         reason: `delivery target is not a configured/allowed channel or recipient: ${resolved.error.message}`,
       };
     }
+  }
+
+  // THE SHARED PREFIX. This endpoint is served on `/webhooks/<name>`, where the
+  // runtime answers first for a name it owns, so a name the Flowdown ingress
+  // already serves would be taken from it: a flow's trigger, a phone line's
+  // callback, an open wait, all silently rerouted to this endpoint. A minted
+  // name cannot collide; a chosen one is refused like a duplicate.
+  if (input.name && (await (deps.ingressServesName ?? defaultIngressServesName)(input.name))) {
+    return {
+      ok: false,
+      error: "name_in_use",
+      reason: `webhook name already in use by a Flowdown webhook on the same address: ${input.name}`,
+    };
   }
 
   const now = deps.now ?? Date.now();
