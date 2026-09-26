@@ -14,9 +14,10 @@
  * (`sdk.test.mjs`), because only that side can hold a real A2A client.
  */
 
-import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
+import { type ChildProcessByStdio, spawn } from "node:child_process";
 import fsSync from "node:fs";
 import path from "node:path";
+import type { Readable } from "node:stream";
 import { fileURLToPath } from "node:url";
 import { sleep } from "../../src/utils.js";
 
@@ -28,6 +29,9 @@ const START_TIMEOUT_MS = 20_000;
 const STOP_TIMEOUT_MS = 3_000;
 const READY_TIMEOUT_MS = 10_000;
 const READY_POLL_MS = 100;
+
+/** The peer as it is spawned here: stdin ignored, stdout and stderr piped. Nothing writes to it. */
+type PeerChild = ChildProcessByStdio<null, Readable, Readable>;
 
 /** One scripted reply, by the turn it answers. `turn` counts messages received. */
 export type PeerScriptStep = {
@@ -51,7 +55,7 @@ export type DeterministicPeer = {
   readonly url: string;
   /** The port it holds, so a restart can come back to the same address. */
   readonly port: number;
-  readonly child: ChildProcessWithoutNullStreams;
+  readonly child: PeerChild;
   /** What the peer has been sent since it last started, oldest first. */
   received: () => Promise<PeerReceivedMessage[]>;
   /**
@@ -85,12 +89,12 @@ async function spawnPeer(params: {
   name: string;
   port: number;
   startTimeoutMs: number;
-}): Promise<{ child: ChildProcessWithoutNullStreams; url: string }> {
+}): Promise<{ child: PeerChild; url: string }> {
   const child = spawn(
     process.execPath,
     [peerEntry, "--script", JSON.stringify(params.script), "--name", params.name, "--port", String(params.port)],
     { cwd: peerDir, stdio: ["ignore", "pipe", "pipe"] },
-  ) as ChildProcessWithoutNullStreams;
+  );
   child.stdout.setEncoding("utf8");
   child.stderr.setEncoding("utf8");
   const stderr: string[] = [];
@@ -153,7 +157,7 @@ async function spawnPeer(params: {
   return { child, url };
 }
 
-async function stopPeerProcess(child: ChildProcessWithoutNullStreams): Promise<void> {
+async function stopPeerProcess(child: PeerChild): Promise<void> {
   if (child.exitCode === null && !child.killed) {
     child.kill("SIGTERM");
   }

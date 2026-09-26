@@ -57,7 +57,8 @@ export function observe(
   } else if (type === "arrived" || type === "failed" || type === "recovered") {
     states.delete(setId);
   }
-  const status = projected;
+  // An outbound set's offer and reference are for a consumer's status read, never an event.
+  const { offer: _offer, ref: _ref, ...status } = projected;
   // No names, paths, peer ids, purpose text or caught errors enter the log.
   if (type !== "fetching") {
     log.info(`evt=instance_transfer_${type} transfer=${digest(setId).slice(0, 12)} direction=${status.direction}`);

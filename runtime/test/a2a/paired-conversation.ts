@@ -14,6 +14,7 @@
  */
 
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
 import path from "node:path";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
 import { startEasyInstance, waitForProvisionedAgent, type EasyInstance } from "./easy-instance.js";
@@ -26,6 +27,7 @@ import {
   waitForResponsiveInstance,
   type HarnessProvider,
 } from "./harness-provider.js";
+import { newestBootSummary, recordRunLine } from "./instance-process.js";
 import { pairInstances, PROVISIONED_AGENT_ID, stopPeople, type PairedAgents } from "./pairing-steps.js";
 import { startRecordingProxy, type RecordingProxy } from "./recording-proxy.js";
 
@@ -36,6 +38,12 @@ export type PairedConversation = {
   requesterHarness: HarnessProvider;
   /** In front of the OWNER, so a test can assert on what actually crossed. */
   proxy: RecordingProxy;
+  /**
+   * In front of the REQUESTER, when `requesterBehindProxy` asked for it: every
+   * request the owner makes to the requester crosses it, file GETs included.
+   * Started either way, and idle when not asked for.
+   */
+  requesterProxy: RecordingProxy;
   paired: PairedAgents;
   /** The chat on the importer where a person talks to the imported agent. */
   directChatKey: string;
@@ -258,6 +266,27 @@ export function sessionKeysOf(list: SessionsList): string[] {
     .filter((key): key is string => Boolean(key));
 }
 
+/**
+ * The last lines of an instance's own log that name A2A or say something went
+ * wrong, for a setup failure's message. In CI the kept homes go with the
+ * runner, so a path to a log is no evidence at all there: the lines are. The
+ * paired setup's "hosted chat" step fails now and then in CI on main with
+ * nothing else to go on (battery runs 36194571024 and 36197008203).
+ */
+function a2aLogTail(instance: EasyInstance, lines = 30): string {
+  try {
+    return fs
+      .readFileSync(instance.logPath, "utf8")
+      .split("\n")
+      .filter((line) => /a2a|pair|"logLevelName":"(ERROR|WARN)"/i.test(line))
+      .slice(-lines)
+      .map((line) => line.slice(0, 400))
+      .join("\n");
+  } catch {
+    return "(no log file)";
+  }
+}
+
 /** Every chat on this instance that a hosted A2A conversation opened. */
 export async function hostedChatKeys(instance: EasyInstance): Promise<string[]> {
   const list = await instance.rpc<SessionsList>("sessions.list", { limit: 100 });
@@ -274,9 +303,11 @@ export async function hostedChatKeys(instance: EasyInstance): Promise<string[]> 
 async function waitForHostedChat(owner: EasyInstance, deadlineMs: number): Promise<string> {
   const until = Date.now() + deadlineMs;
   let seen: string[] = [];
+  let listed: string[] = [];
   while (Date.now() < until) {
     try {
-      seen = await hostedChatKeys(owner);
+      listed = sessionKeysOf(await owner.rpc<SessionsList>("sessions.list", { limit: 100 }));
+      seen = listed.filter((key) => key.startsWith(`agent:${PROVISIONED_AGENT_ID}:a2a:`));
       if (seen[0]) {
         return seen[0];
       }
@@ -286,7 +317,10 @@ async function waitForHostedChat(owner: EasyInstance, deadlineMs: number): Promi
     }
     await new Promise((resolve) => setTimeout(resolve, 2_000));
   }
-  throw new Error(`a2a setup step "hosted chat" found none within ${deadlineMs}ms; saw ${JSON.stringify(seen)}`);
+  throw new Error(
+    `a2a setup step "hosted chat" found none within ${deadlineMs}ms; saw ${JSON.stringify(seen)} ` +
+      `among the ${listed.length} chats the host listed: ${JSON.stringify(listed.slice(0, 12))}`,
+  );
 }
 
 /**
@@ -383,6 +417,29 @@ export async function startPairedConversation(options: {
    * accepts files on loopback has to be in that mode just as the host is.
    */
   requesterEnv?: Record<string, string>;
+  /**
+   * Put a recording proxy in front of the REQUESTER. OFF by default.
+   *
+   * The requester is told the proxy's URL is its public URL, so the origin it
+   * gives the owner at pairing, and the one the owner then signs for and
+   * fetches from, is the proxy's. That is how the restart journey counts the
+   * file requests the owner makes. Unlike the owner's proxy above, this one is
+   * not in the path of the share link: the requester is the side that pastes
+   * it.
+   */
+  requesterBehindProxy?: boolean;
+  /**
+   * Make the pairing some other way than the Connections page's RPCs, for a
+   * journey whose point is WHO pairs (`agent-tool-pairing.e2e.test.ts`). Handed
+   * both instances and both harnesses once they are ready and responsive, and
+   * returns what `pairInstances` does. The rest of the setup is unchanged.
+   */
+  pair?: (ready: {
+    owner: EasyInstance;
+    requester: EasyInstance;
+    ownerHarness: HarnessProvider;
+    requesterHarness: HarnessProvider;
+  }) => Promise<PairedAgents>;
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
   const capture = options.capture ?? false;
@@ -390,7 +447,7 @@ export async function startPairedConversation(options: {
   // default port share one scenario space and one capture store, and steps are
   // consumed in arrival order, so a suite reads as flaky rather than as wrong.
   const [ownerHarness, requesterHarness] = await Promise.all([reserveHarnessProvider(), reserveHarnessProvider()]);
-  const proxy = await startRecordingProxy();
+  const [proxy, requesterProxy] = await Promise.all([startRecordingProxy(), startRecordingProxy()]);
 
   const [owner, requester] = await Promise.all([
     startEasyInstance({
@@ -410,10 +467,15 @@ export async function startPairedConversation(options: {
       name: requesterName,
       boot: "full",
       startTimeoutMs: options.timeoutMs,
-      env: ({ httpUrl }) => ({ ...options.requesterEnv, EASY_GATEWAY_PUBLIC_URL: httpUrl, ...requesterHarness.env }),
+      env: ({ httpUrl }) => ({
+        ...options.requesterEnv,
+        EASY_GATEWAY_PUBLIC_URL: options.requesterBehindProxy ? requesterProxy.url : httpUrl,
+        ...requesterHarness.env,
+      }),
     }),
   ]);
   proxy.setTarget(owner.httpUrl);
+  requesterProxy.setTarget(requester.httpUrl);
 
   const describeHomes = (): string =>
     [owner, requester].map((instance) => `  ${instance.name}: ${instance.logPath}`).join("\n");
@@ -429,7 +491,12 @@ export async function startPairedConversation(options: {
     // takes the RST on a `ws` instance that has dropped its error handler,
     // which ends the whole test process.
     await stopPeople(owner, requester);
-    await Promise.allSettled([owner.stop({ keepHome }), requester.stop({ keepHome }), proxy.stop()]);
+    await Promise.allSettled([
+      owner.stop({ keepHome }),
+      requester.stop({ keepHome }),
+      proxy.stop(),
+      requesterProxy.stop(),
+    ]);
   };
 
   try {
@@ -442,13 +509,20 @@ export async function startPairedConversation(options: {
     // that window queues behind it while the websocket dies of its own ping
     // timeout. Every long-lived client is taken after this.
     await Promise.all([waitForResponsiveInstance(owner), waitForResponsiveInstance(requester)]);
+    // The boot each instance just had, in the run's own log: how long a full boot takes between
+    // two instances on one machine is a question this fixture is the only one placed to answer.
+    for (const instance of [owner, requester]) {
+      recordRunLine(`[instance ${instance.name}] boot summary:\n${newestBootSummary(instance) || "(none written)"}`);
+    }
 
-    const paired = await pairInstances({
-      owner,
-      requester,
-      agentId: PROVISIONED_AGENT_ID,
-      displayName: "Owner general",
-    });
+    const paired = options.pair
+      ? await options.pair({ owner, requester, ownerHarness, requesterHarness })
+      : await pairInstances({
+          owner,
+          requester,
+          agentId: PROVISIONED_AGENT_ID,
+          displayName: "Owner general",
+        });
     const directChatKey = `agent:${paired.importedAgentId}:main`;
 
     // The first message a peer ever sends opens the hosted chat, which is what
@@ -496,6 +570,7 @@ export async function startPairedConversation(options: {
       ownerHarness,
       requesterHarness,
       proxy,
+      requesterProxy,
       paired,
       directChatKey,
       hostedChatKey,
@@ -516,7 +591,10 @@ export async function startPairedConversation(options: {
     throw new Error(
       `${error instanceof Error ? error.message : String(error)}\n` +
         `proxy saw ${proxy.requests.length} requests${capture ? "" : " (capture off, so none is expected)"}:\n  ${seen}\n` +
-        `gateway logs (homes kept):\n${homes}`,
+        `gateway logs (homes kept):\n${homes}\n` +
+        [owner, requester]
+          .map((instance) => `--- ${instance.name}: its log's last A2A lines ---\n${a2aLogTail(instance)}`)
+          .join("\n"),
       { cause: error },
     );
   }

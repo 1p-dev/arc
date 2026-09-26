@@ -10,6 +10,7 @@ import type {
   TransferRefusalToken,
   TransferState,
   TransferStatus,
+  TransferSummary,
 } from "./contract.js";
 import type { PinnedSource } from "./source.js";
 
@@ -42,7 +43,11 @@ export type SetRow = {
   updatedAt?: number;
   failure?: TransferRefusalToken;
   servingRevoked?: boolean;
+  /** The consumer's own reference on an outbound set; also its own indexed column. Written once. */
+  ref?: string;
 };
+
+type SetCounts = Pick<TransferStatus, "filesDone" | "filesFailed" | "bytesDone">;
 
 const UPDATED = "json_extract(data, '$.updatedAt')";
 const EXPIRES = "json_extract(data, '$.expiresAt')";
@@ -97,6 +102,10 @@ export class TransferStore {
       clauses.push("direction = ?");
       values.push(q.direction);
     }
+    if (q.ref !== undefined) {
+      clauses.push("ref = ?");
+      values.push(q.ref);
+    }
     if (q.active !== undefined) {
       clauses.push(q.active ? ACTIVE : `NOT ${ACTIVE}`);
       values.push(this.now());
@@ -145,6 +154,24 @@ export class TransferStore {
         throw error;
       }
     });
+  }
+  /**
+   * The counts a summary needs, for many sets in ONE grouped statement over the
+   * file table's state and byte columns. No file document is read or parsed.
+   */
+  counts(setIds: readonly string[]): Map<string, SetCounts> {
+    const counts = new Map<string, SetCounts>();
+    if (setIds.length === 0) {
+      return counts;
+    }
+    const rows = this.db
+      .prepare(`SELECT set_id, SUM(state='arrived') AS done, SUM(state='failed') AS failed, SUM(bytes_done) AS bytes
+      FROM instance_transfer_files WHERE set_id IN (SELECT value FROM json_each(?)) GROUP BY set_id`)
+      .all(JSON.stringify(setIds)) as Array<{ set_id: string; done: number; failed: number; bytes: number }>;
+    for (const row of rows) {
+      counts.set(row.set_id, { filesDone: row.done, filesFailed: row.failed, bytesDone: row.bytes });
+    }
+    return counts;
   }
   files(setId: string): FileRow[] {
     return (
@@ -219,42 +246,88 @@ export class TransferStore {
       );
     }
   }
-  async insert(row: SetRow, files: FileRow[] = []): Promise<boolean> {
+  /**
+   * The newest OUTBOUND set this peer and purpose were offered under `ref` that
+   * is still live: offered or fetching, and not past its time. One indexed read.
+   */
+  liveByRef(peerId: string, purpose: TransferPurpose, ref: string, now: number): SetRow | null {
+    const row = this.db
+      .prepare(`SELECT data, revision, manifest FROM instance_transfer_sets
+        WHERE peer_id = ? AND purpose_kind = ? AND purpose_ref = ? AND ref = ?
+          AND direction = 'outbound' AND state IN ('offered','fetching') AND ${EXPIRES} > ?
+        ORDER BY rowid DESC LIMIT 1`)
+      .get(peerId, purpose.kind, purpose.ref, ref, now) as StoredRow | undefined;
+    return row ? decode(row) : null;
+  }
+  /**
+   * Insert a new outbound set unless a live one with the same peer, purpose and
+   * `ref` exists, and hand back that one instead. The check and the insert are
+   * one transaction under the write lock, so two offers of the same thing at
+   * once make one set, across processes too.
+   */
+  async insertUnlessLive(row: SetRow, files: FileRow[], now: number): Promise<{ inserted: boolean; row: SetRow }> {
+    const ref = row.ref;
+    if (ref === undefined) {
+      return { inserted: await this.insert(row, files), row };
+    }
     return this.write(() => {
-      row.updatedAt = this.now();
       this.db.exec("BEGIN IMMEDIATE");
       try {
-        const result = this.db
-          .prepare(`INSERT OR IGNORE INTO instance_transfer_sets
-          (set_id,direction,peer_id,purpose_kind,purpose_ref,state,manifest_sha256,file_count,total_bytes,attempts,next_attempt_at,receipt_state,revision,data,manifest)
-          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
-          .run(
-            row.setId,
-            row.direction,
-            row.peerId,
-            row.purpose.kind,
-            row.purpose.ref,
-            row.state,
-            row.offer.manifestSha256,
-            row.offer.fileCount,
-            row.offer.totalBytes,
-            row.attempts,
-            row.nextAttemptAt,
-            row.receiptState,
-            0,
-            encode(row),
-            row.manifest ?? null,
-          );
-        if (result.changes) {
-          this.putFiles(row.setId, files);
+        const live = this.liveByRef(row.peerId, row.purpose, ref, now);
+        if (live) {
+          this.db.exec("COMMIT");
+          return { inserted: false, row: live };
         }
+        const inserted = this.insertInTransaction(row, files);
         this.db.exec("COMMIT");
-        return Number(result.changes) === 1;
+        return { inserted, row };
       } catch (error) {
         this.db.exec("ROLLBACK");
         throw error;
       }
     });
+  }
+  async insert(row: SetRow, files: FileRow[] = []): Promise<boolean> {
+    return this.write(() => {
+      this.db.exec("BEGIN IMMEDIATE");
+      try {
+        const inserted = this.insertInTransaction(row, files);
+        this.db.exec("COMMIT");
+        return inserted;
+      } catch (error) {
+        this.db.exec("ROLLBACK");
+        throw error;
+      }
+    });
+  }
+  private insertInTransaction(row: SetRow, files: FileRow[]): boolean {
+    row.updatedAt = this.now();
+    const result = this.db
+      .prepare(`INSERT OR IGNORE INTO instance_transfer_sets
+          (set_id,direction,peer_id,purpose_kind,purpose_ref,state,manifest_sha256,file_count,total_bytes,attempts,next_attempt_at,receipt_state,revision,data,manifest,ref)
+          VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(
+        row.setId,
+        row.direction,
+        row.peerId,
+        row.purpose.kind,
+        row.purpose.ref,
+        row.state,
+        row.offer.manifestSha256,
+        row.offer.fileCount,
+        row.offer.totalBytes,
+        row.attempts,
+        row.nextAttemptAt,
+        row.receiptState,
+        0,
+        encode(row),
+        row.manifest ?? null,
+        row.ref ?? null,
+      );
+    if (result.changes) {
+      this.putFiles(row.setId, files);
+    }
+    return Number(result.changes) === 1;
   }
   async change(setId: string, update: (row: SetRow, files: FileRow[]) => boolean | void): Promise<boolean> {
     return this.write(() => {
@@ -305,7 +378,10 @@ export class TransferStore {
   }
 }
 
-export function projectStatus(row: SetRow, files: FileRow[]): TransferStatus {
+const NO_FILES: SetCounts = { filesDone: 0, filesFailed: 0, bytesDone: 0 };
+
+/** One set's status without its files, from the set row and its counts. */
+export function projectSummary(row: SetRow, counts: SetCounts = NO_FILES): TransferSummary {
   return {
     setId: row.setId,
     direction: row.direction,
@@ -319,13 +395,25 @@ export function projectStatus(row: SetRow, files: FileRow[]): TransferStatus {
           : row.state === "offered"
             ? row.nextAttemptAt
             : null,
-    filesDone: files.filter((f) => f.state === "arrived").length,
-    filesFailed: files.filter((f) => f.state === "failed").length,
+    filesDone: counts.filesDone,
+    filesFailed: counts.filesFailed,
     filesTotal: row.offer.fileCount,
-    bytesDone: files.reduce((n, f) => n + f.bytesDone, 0),
+    bytesDone: counts.bytesDone,
     bytesTotal: row.offer.totalBytes,
     receipt: row.receiptState,
     ...(row.failure ? { reason: row.failure } : {}),
+    ...(row.direction === "outbound" ? { offer: { ...row.offer } } : {}),
+    ...(row.direction === "outbound" && row.ref !== undefined ? { ref: row.ref } : {}),
+  };
+}
+
+export function projectStatus(row: SetRow, files: FileRow[]): TransferStatus {
+  return {
+    ...projectSummary(row, {
+      filesDone: files.filter((f) => f.state === "arrived").length,
+      filesFailed: files.filter((f) => f.state === "failed").length,
+      bytesDone: files.reduce((n, f) => n + f.bytesDone, 0),
+    }),
     files: files.map((f) => ({
       index: f.index,
       state: f.state,

@@ -1,5 +1,5 @@
 import fs from "node:fs";
-import { TestRunner, type RunnerTestSuite, vi } from "vitest";
+import { TestRunner, type RunnerTestFile, type RunnerTestSuite, vi } from "vitest";
 
 type EvaluatedModuleNode = {
   promise?: unknown;
@@ -31,8 +31,19 @@ function resetEvaluatedModules(modules: EvaluatedModules, resetMocks: boolean) {
   });
 }
 
+/**
+ * The two runner fields the cleanup below reaches. Vitest's TestRunner declares
+ * both private, and untyped, in its .d.ts, yet they are plain instance fields at
+ * runtime and vitest offers no public way to get at either. So this names the
+ * exact shape read here instead of loosening the whole runner.
+ */
+type RunnerInternals = {
+  moduleRunner?: { mocker?: { reset?: () => void } };
+  workerState: { evaluatedModules: EvaluatedModules };
+};
+
 export default class EasyNonIsolatedRunner extends TestRunner {
-  override onCollectStart(file: { filepath: string }) {
+  override onCollectStart(file: RunnerTestFile) {
     super.onCollectStart(file);
     const orderLogPath = process.env.OPENCLAW_VITEST_FILE_ORDER_LOG?.trim();
     if (orderLogPath) {
@@ -62,7 +73,8 @@ export default class EasyNonIsolatedRunner extends TestRunner {
     vi.unstubAllEnvs();
     vi.clearAllMocks();
     vi.resetModules();
-    this.moduleRunner?.mocker?.reset?.();
-    resetEvaluatedModules(this.workerState.evaluatedModules as EvaluatedModules, true);
+    const internals = this as unknown as RunnerInternals;
+    internals.moduleRunner?.mocker?.reset?.();
+    resetEvaluatedModules(internals.workerState.evaluatedModules, true);
   }
 }

@@ -6,7 +6,7 @@ import { LIMITS } from "./contract.js";
 import { observe } from "./observation.js";
 import { Partials } from "./partials.js";
 import { TransferStore, initialRow, projectStatus, type SetRow, type FileRow } from "./store.js";
-import { pair } from "./transfer.test-helpers.js";
+import { accept, offer, pair } from "./transfer.test-helpers.js";
 
 const cleanups: Array<() => void | Promise<void>> = [];
 afterEach(async () => {
@@ -170,6 +170,68 @@ it("lists bounded newest-first statuses after restart with combined filters and 
   expect(p.a.component.list({ active: false }).every((item) => item.setId !== pending.setId)).toBe(true);
 });
 
+it("summarises sets with their counts from one grouped statement and reads no file document", async () => {
+  const p = await pair();
+  cleanups.push(() => p.close());
+  const store = new TransferStore(p.a.db, p.a.ports.now);
+  const pending = (index: number, bytesDone: number): FileRow => ({
+    ...file(index),
+    state: "pending",
+    bytesDone,
+    outcome: undefined,
+  });
+  const failed = (index: number): FileRow => ({
+    ...file(index),
+    state: "failed",
+    reason: "content_missing",
+    bytesDone: 0,
+    outcome: undefined,
+  });
+  await store.insert(row(1, p.a.ports.now!(), { state: "fetching" }), [file(0), pending(1, 40), failed(2)]);
+  p.a.advance(1);
+  await store.insert(row(2, p.a.ports.now!(), { state: "arrived", receiptState: "confirmed" }), [file(0), file(1)]);
+  p.a.advance(1);
+  // A set whose manifest has not arrived yet has no file rows at all.
+  await store.insert(row(3, p.a.ports.now!()));
+  const full = p.a.component.list({});
+  const prepare = vi.spyOn(p.a.db, "prepare");
+  const summaries = p.a.component.list({ summary: true });
+  const statements = prepare.mock.calls.map(([sql]) => sql);
+  prepare.mockRestore();
+
+  expect(summaries).toEqual(full.map(({ files: _files, ...summary }) => summary));
+  expect(summaries.map((summary) => [summary.filesDone, summary.filesFailed, summary.bytesDone])).toEqual([
+    [0, 0, 0],
+    [2, 0, 200],
+    [1, 1, 140],
+  ]);
+  expect(summaries.every((summary) => !("files" in summary))).toBe(true);
+  expect(statements).toHaveLength(2);
+  const fileStatements = statements.filter((sql) => sql.includes("instance_transfer_files"));
+  expect(fileStatements).toHaveLength(1);
+  expect(fileStatements[0]).not.toMatch(/\bdata\b/);
+  const plan = JSON.stringify(
+    p.a.db.prepare(`EXPLAIN QUERY PLAN ${fileStatements[0]}`).all(JSON.stringify(full.map((set) => set.setId))),
+  );
+  expect(plan).not.toContain("SCAN instance_transfer_files");
+});
+
+it("carries an outbound set's offer in its status and list entries, across a restart, and never inbound or in events", async () => {
+  const p = await pair();
+  cleanups.push(() => p.close());
+  const made = await offer(p.a, p.b, { "notes/one.txt": "one", "two.txt": "two" });
+  expect(p.a.component.status(made.setId)?.offer).toEqual(made);
+  p.a.restart();
+  expect(p.a.component.status(made.setId)?.offer).toEqual(made);
+  expect(p.a.component.list({ direction: "outbound" }).map((set) => set.offer)).toEqual([made]);
+  expect(p.a.component.list({ direction: "outbound", summary: true }).map((set) => set.offer)).toEqual([made]);
+  await accept(p.b, p.a, made);
+  expect(p.b.component.status(made.setId)).not.toHaveProperty("offer");
+  expect(p.b.component.list({ summary: true }).every((set) => !("offer" in set))).toBe(true);
+  expect([...p.a.events, ...p.b.events].length).toBeGreaterThan(0);
+  expect([...p.a.events, ...p.b.events].every((event) => !("offer" in event))).toBe(true);
+});
+
 it("shares the running touch promise and performs one indexed query when nothing is due", async () => {
   const p = await pair();
   cleanups.push(() => p.close());
@@ -302,7 +364,20 @@ it("reaps abandoned partials on an otherwise idle boot pass", async () => {
   const partials = new Partials(p.a.id, p.a.tempRoot);
   const abandoned = partials.path("e".repeat(64), 0);
   await fsp.writeFile(abandoned, "abandoned");
-  p.a.advance(LIMITS.stalePartialMs + 1000);
+  // The reaper ages a partial by its REAL filesystem times, and the peer's clock
+  // is a fake one based when the pair was built. Advancing that clock by a fixed
+  // amount made the case depend on how much real time passed between the two,
+  // and a busy run (more than a second) left the partial too young to reap. So
+  // the fake clock is set from the file's own times, and the case holds however
+  // slowly it runs.
+  const stat = await fsp.stat(abandoned);
+  const written = Math.max(stat.mtimeMs, stat.ctimeMs, stat.birthtimeMs);
+  const advanceTo = (at: number) => p.a.advance(at - p.a.ports.now!());
+  advanceTo(written + LIMITS.stalePartialMs - 60_000);
+  await p.a.component.touch();
+  expect(await fsp.readFile(abandoned, "utf8")).toBe("abandoned");
+  // The reaper looks at most once an hour; the next look finds the partial stale.
+  advanceTo(written + LIMITS.stalePartialMs - 60_000 + LIMITS.reapIntervalMs);
   await p.a.component.touch();
   await expect(fsp.stat(abandoned)).rejects.toMatchObject({ code: "ENOENT" });
 });

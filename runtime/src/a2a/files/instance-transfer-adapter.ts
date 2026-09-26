@@ -20,9 +20,10 @@
  * out of time. So this module calls `void touch()` about once a minute WHILE
  * the component says something is active, and stops when nothing is. It is
  * armed at boot and by every event, and the first tick after either asks
- * `list({ active: true })` whether to go on. `touch()` is NEVER awaited here or
- * on any boot or request path: its promise resolves only when that pass's
- * downloads finish (N5).
+ * `list({ active: true, summary: true })` whether to go on. Every list here is
+ * the summary form (follow-up 10): it reads no file row's document. `touch()`
+ * is NEVER awaited here or on any boot or request path: its promise resolves
+ * only when that pass's downloads finish (N5).
  *
  * THE CAP (N4). `accept` starts a job at once and the component has no bound
  * across sets, so a peer sending many offers would hold four descriptors and
@@ -41,13 +42,13 @@
  * the peer its caller read off the AUTHENTICATED request's grant, and the two
  * must agree.
  *
- * AN OFFER NOBODY HAS ANSWERED IS KEPT IN MEMORY, per conversation, because an
- * instance that HOSTS a conversation cannot begin a message: its offer rides
- * the next reply stream (`transport/reply-stream.ts`), and every later one,
- * until the set leaves `offered`. The component's status does not carry the
- * offer back, so THE EDGE IS A RESTART: an offer made and not yet taken when
- * the process stops is never sent, and its set fails `expired` in the sending
- * chat when its time runs out. Asked of the builder; until then, said here.
+ * AN OFFER NOBODY HAS ANSWERED IS READ BACK FROM THE COMPONENT, per
+ * conversation, because an instance that HOSTS a conversation cannot begin a
+ * message: its offer rides the next reply stream (`transport/reply-stream.ts`),
+ * and every later one, until the set leaves `offered`. An outbound set's status
+ * carries its own offer (the builder's follow-up 11), so an offer made and not
+ * yet taken when the process stops is sent again on the first reply stream
+ * after the restart. Nothing about it is kept in memory here.
  *
  * THE PERSON'S OWN FILE NAMES are remembered per set, bounded, for the sending
  * chat's entry only (`transfer-notice.ts` drops them on the receiving side
@@ -118,11 +119,8 @@ export const A2A_TRANSFER_TOUCH_INTERVAL_MS = 60_000;
 /** How many sets' purposes are remembered for `signedFetch`. Beyond it the oldest is asked for again. */
 const REMEMBERED_PURPOSES = 256;
 
-/** How many unanswered offers ONE conversation keeps for its next reply stream. Beyond it the oldest is dropped. */
+/** How many unanswered offers ONE conversation's reply stream carries: the newest, oldest first. */
 export const A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION = 16;
-
-/** How many conversations' unanswered offers are kept at all. */
-const REMEMBERED_OFFERING_CONVERSATIONS = 256;
 
 /** One file of a set this instance offers: where it is (`transfer-storage.ts`) and what it is called in the set. */
 export type A2aTransferOfferFile = { sourceRef: string; relativePath: string; mediaType?: string };
@@ -154,6 +152,12 @@ export type A2aInstanceTransferAdapter = {
     names?: readonly string[];
     /** How many files the sender named and could not read, so they were left out. Said in the sending chat's entry. */
     skipped?: number;
+    /**
+     * This instance's own name for what is being sent (the component's `ref`),
+     * so the same thing offered again, after a restart too, is the set it
+     * already made while that set is open. Scoped to the conversation.
+     */
+    ref?: string;
   }): Promise<{ ok: true; offer: TransferOffer } | TransferRefusal>;
   /** The offers this conversation has made that the peer has not answered for, as reply-stream frames. */
   unansweredOffers(contextKey: string): A2aOfferedFileSet[];
@@ -212,7 +216,6 @@ export function createA2aInstanceTransferAdapter(deps: {
   let component: InstanceTransfer | null = null;
   const purposes = new Map<string, TransferPurpose>();
   const names = new Map<string, { own?: readonly string[]; skipped?: number }>();
-  const unanswered = new Map<string, Map<string, TransferOffer>>();
   // The names of the ONE offer being made right now: the component says `offered` before it
   // has told anybody the set's id, and offers are taken one at a time so this is never two.
   let namesBeingOffered: { own?: readonly string[]; skipped?: number } | undefined;
@@ -266,7 +269,7 @@ export function createA2aInstanceTransferAdapter(deps: {
 
   function somethingIsActive(): boolean {
     try {
-      return (component?.list({ active: true }).length ?? 0) > 0;
+      return (component?.list({ active: true, summary: true }).length ?? 0) > 0;
     } catch {
       // A store that cannot be read is not a reason to stop retrying.
       return true;
@@ -325,7 +328,7 @@ export function createA2aInstanceTransferAdapter(deps: {
 
   function openInboundSets(peerId: string): number {
     return built
-      .list({ peerId, direction: "inbound", active: true })
+      .list({ peerId, direction: "inbound", active: true, summary: true })
       .filter((set) => set.state === "offered" || set.state === "fetching").length;
   }
 
@@ -372,10 +375,10 @@ export function createA2aInstanceTransferAdapter(deps: {
         toPeerId,
         purpose: a2aTransferPurpose(p.contextKey),
         files: p.files.map((file) => ({ ...file })),
+        ...(p.ref !== undefined ? { ref: p.ref } : {}),
       });
       if (made.ok) {
         rememberNames(made.offer.setId, said);
-        rememberUnanswered(p.contextKey, made.offer);
       }
       return made;
     } finally {
@@ -383,49 +386,24 @@ export function createA2aInstanceTransferAdapter(deps: {
     }
   }
 
-  function rememberUnanswered(contextKey: string, offer: TransferOffer): void {
-    let offers = unanswered.get(contextKey);
-    if (!offers) {
-      offers = new Map();
-      unanswered.set(contextKey, offers);
-      if (unanswered.size > REMEMBERED_OFFERING_CONVERSATIONS) {
-        const oldest = unanswered.keys().next().value;
-        if (oldest !== undefined) {
-          unanswered.delete(oldest);
-        }
-      }
-    }
-    offers.set(offer.setId, offer);
-    if (offers.size > A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION) {
-      const oldest = offers.keys().next().value;
-      if (oldest !== undefined) {
-        offers.delete(oldest);
-      }
-    }
-  }
-
   function unansweredOffers(contextKey: string): A2aOfferedFileSet[] {
-    const offers = unanswered.get(contextKey);
-    if (!offers?.size) {
-      return [];
-    }
+    const purpose = a2aTransferPurpose(contextKey);
+    // `offered` is the one state in which the peer has not asked for anything yet. Newest first
+    // from the component, so the cap keeps the newest and the stream carries them oldest first.
+    const offered = built
+      .list({ purpose, direction: "outbound", active: true, summary: true })
+      .flatMap((set) => (set.state === "offered" && set.offer ? [{ setId: set.setId, offer: set.offer }] : []))
+      .slice(0, A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION)
+      .toReversed();
     // Asked again at the moment of crossing: a grant revoked since the offer was made carries nothing.
-    if (!resolveA2aTransferConversation(a2aTransferPurpose(contextKey))) {
+    if (offered.length === 0 || !resolveA2aTransferConversation(purpose)) {
       return [];
     }
-    const sets: A2aOfferedFileSet[] = [];
-    for (const [setId, offer] of offers) {
-      // `offered` is the one state in which the peer has not asked for anything yet.
-      if (built.status(setId)?.state !== "offered") {
-        offers.delete(setId);
-        continue;
-      }
-      sets.push({ artifactId: setId, name: "files", part: a2aTransferOfferPartJson(offer) });
-    }
-    if (offers.size === 0) {
-      unanswered.delete(contextKey);
-    }
-    return sets;
+    return offered.map(({ setId, offer }) => ({
+      artifactId: setId,
+      name: "files",
+      part: a2aTransferOfferPartJson(offer),
+    }));
   }
 
   return {

@@ -28,6 +28,9 @@
       "openclaw/plugin-sdk/account-id": ["./src/plugin-sdk/account-id.ts"]
     }
   },
-  "include": ["src/**/*", "ui/**/*", "extensions/**/*"],
-  "exclude": ["node_modules", "dist"]
+  "include": ["src/**/*", "ui/**/*", "extensions/**/*", "test/**/*"],
+  // The web SDK journey imports `packages/web-sdk` from source, and that package
+  // resolves its own dependencies from its own install, which only the e2e lane
+  // makes. Its sources and tests are checked by their own lane (tc-web-sdk).
+  "exclude": ["node_modules", "dist", "test/a2a/web-sdk-journey.e2e.test.ts"]
 }

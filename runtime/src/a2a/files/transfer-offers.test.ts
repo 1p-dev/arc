@@ -29,6 +29,7 @@ import {
 } from "../conversation/native-state.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "../conversation/return-route.js";
 import { A2A_OPEN_GRANTEE_PEER_ID } from "../open/types.js";
+import { signA2aRequest } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { openA2aContext } from "../store/contexts.js";
 import { createA2aGrant } from "../store/grants.js";
@@ -295,17 +296,88 @@ describe("offering a set out of a conversation", () => {
     expect(transfer.unansweredOffers(conversation.contextKey)).toEqual([]);
   });
 
+  it("hands on no set the peer has begun to fetch, although the set is still open", async () => {
+    // `offered` IS THE ONE STATE IN WHICH THE PEER HAS NOT ASKED FOR ANYTHING YET (`unansweredOffers`). A revoked
+    // set is closed and the component lists it as nothing; a set the peer is FETCHING is still open, so only its
+    // state keeps its answered offer off the next reply stream.
+    const conversation = await hostedConversation();
+    const transfer = await adapter();
+    const route = createServer((req, res) => {
+      void transfer.component.handleRequest(req, res).then((handled) => {
+        if (!handled) {
+          res.writeHead(404).end();
+        }
+      });
+    });
+    await new Promise<void>((resolve) => route.listen(0, "127.0.0.1", resolve));
+    try {
+      const routeOrigin = `http://127.0.0.1:${(route.address() as AddressInfo).port}`;
+      // The origin a peer's signature is checked against is the one this route answers on.
+      process.env.EASY_GATEWAY_PUBLIC_URL = routeOrigin;
+      const made = await transfer.offer({ contextKey: conversation.contextKey, files: [shared("kb/a.txt", "a")] });
+      if (!made.ok) {
+        throw new Error(`refused: ${made.reason}`);
+      }
+      expect(transfer.unansweredOffers(conversation.contextKey)).toHaveLength(1);
+
+      // The conversation's own peer asks for the first file, signed, as its fetch would.
+      const url = `${routeOrigin}/__files__/xfer_${made.offer.setId}/f/0`;
+      const headers = await signA2aRequest({
+        method: "GET",
+        url,
+        body: "",
+        keyId: PEERS[0].keyId,
+        privateKeyPem: PEERS[0].privateKeyPem,
+      });
+      const response = await fetch(url, { headers });
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("a");
+
+      // THE CONTROL: the set is open, and fetching.
+      expect(
+        transfer.component.list({
+          purpose: { kind: "a2a-conversation", ref: conversation.contextKey },
+          direction: "outbound",
+          active: true,
+        }),
+      ).toMatchObject([{ setId: made.offer.setId, state: "fetching" }]);
+      expect(transfer.unansweredOffers(conversation.contextKey)).toEqual([]);
+    } finally {
+      await new Promise<void>((resolve) => route.close(() => resolve()));
+    }
+  });
+
   it("keeps a bounded number of unanswered offers for one conversation", async () => {
     const conversation = await hostedConversation();
     const transfer = await adapter();
     const file = shared("kb/a.txt", "a");
+    const setIds: string[] = [];
     for (let index = 0; index <= A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION; index += 1) {
       const made = await transfer.offer({ contextKey: conversation.contextKey, files: [file] });
-      expect(made.ok).toBe(true);
+      if (!made.ok) {
+        throw new Error(`refused: ${made.reason}`);
+      }
+      setIds.push(made.offer.setId);
     }
-    expect(transfer.unansweredOffers(conversation.contextKey)).toHaveLength(
-      A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION,
-    );
+    const sets = transfer.unansweredOffers(conversation.contextKey);
+    expect(sets).toHaveLength(A2A_TRANSFER_MAX_UNANSWERED_OFFERS_PER_CONVERSATION);
+    expect(sets.every((set) => setIds.includes(set.artifactId))).toBe(true);
+  });
+
+  it("offers an unanswered set again after a restart, from the component's own record", async () => {
+    const conversation = await hostedConversation();
+    const before = await adapter();
+    const made = await before.offer({ contextKey: conversation.contextKey, files: [shared("kb/a.txt", "a")] });
+    if (!made.ok) {
+      throw new Error(`refused: ${made.reason}`);
+    }
+    before.stop();
+    // A second adapter over the same database is what a restart leaves: nothing of the first one's memory.
+    const after = await adapter();
+    const sets = after.unansweredOffers(conversation.contextKey);
+    expect(sets.map((set) => set.artifactId)).toEqual([made.offer.setId]);
+    expect(sets[0].part).toEqual(before.unansweredOffers(conversation.contextKey)[0].part);
+    expect(sets[0].part).toMatchObject({ metadata: { "easy.a2a": { transfer: made.offer } } });
   });
 });
 

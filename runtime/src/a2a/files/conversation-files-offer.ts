@@ -45,10 +45,11 @@
  *
  * ONE SET PER ASSISTANT ROW, keyed by the row's transcript entry id. The same
  * row is read again by a reconnect and by the late-reply pull, and it must
- * offer the SAME set, never a second one. The memory of which row made which
- * set is this process's: after a restart a row streamed again makes a new set
- * (the far end then holds the files twice, in two inbox folders). Bounded, and
- * said here rather than hidden.
+ * offer the SAME set, never a second one. Within a process the memory below
+ * answers at once; across a restart the component does, because each text part
+ * of a row is offered under its own reference (`<entry id>#<part>`, the
+ * component's `ref`, follow-up 13), and the same reference while the set is
+ * open is the same set.
  *
  * REUSE. `a2aSafeTransferRelativePaths`, `encodeA2aTransferSourceRef`,
  * `openA2aTransferSource`, `parseWorkspaceMediaReference`, the adapter's
@@ -126,6 +127,8 @@ export async function offerA2aConversationFiles(p: {
   sessionKey: string;
   actorAgentId: string;
   files: readonly A2aConversationFile[];
+  /** What is being sent, in this instance's own words: the same ref while its set is open is the same set. */
+  ref?: string;
 }): Promise<A2aConversationFilesOffer> {
   const adapter = await getA2aInstanceTransfer();
   if (!adapter) {
@@ -177,6 +180,7 @@ export async function offerA2aConversationFiles(p: {
     })),
     names: readable.map(({ file }, index) => file.fileName?.trim() || relativePaths[index]),
     ...(skipped > 0 ? { skipped } : {}),
+    ...(p.ref !== undefined ? { ref: p.ref } : {}),
   });
   if (!made.ok) {
     return made;
@@ -225,6 +229,7 @@ async function offerAndRewrite(p: {
   actorAgentId: string;
   text: string;
   attachments?: readonly A2aConversationFile[];
+  ref?: string;
 }): Promise<{ ok: true; text: string; offer?: TransferOffer } | { ok: false; reason: string }> {
   const attachments = (p.attachments ?? []).map((file) => ({ ...file, required: true }));
   const attached = new Set(attachments.map(fileKey));
@@ -291,7 +296,7 @@ export function resetA2aConversationFileOffersForTests(): void {
 
 async function offerWhatTheReplyNames(conversation: A2aContext, reply: A2aConversationReply): Promise<A2aPublicPart[]> {
   const parts: A2aPublicPart[] = [];
-  for (const part of reply.parts) {
+  for (const [index, part] of reply.parts.entries()) {
     if (part.kind !== "text") {
       parts.push(part);
       continue;
@@ -302,6 +307,8 @@ async function offerWhatTheReplyNames(conversation: A2aContext, reply: A2aConver
       // THE HOSTED AGENT'S OWN, never the default agent's: its jail is the bound on what it can share.
       actorAgentId: conversation.localAgentId,
       text: part.text,
+      // The row and the part: the same text streamed again, after a restart too, is the same set.
+      ref: `${reply.entryId}#${index}`,
     });
     // No attachment is ever required of a reply, so this cannot refuse; the belt keeps the words.
     parts.push({ kind: "text", text: prepared.ok ? prepared.text : part.text });

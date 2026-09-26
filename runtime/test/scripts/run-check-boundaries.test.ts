@@ -30,7 +30,10 @@ describe("run-check-boundaries derives the lane's list from `pnpm check`", () =>
     // match here would silently drop nineteen boundary guards.
     expect(OWNED_BY_ANOTHER_LANE.get("lint")).toBe("runtime-lint");
     expect(OWNED_BY_ANOTHER_LANE.get("typecheck")).toBe("tc-runtime");
-    expect([...OWNED_BY_ANOTHER_LANE.keys()].toSorted()).toEqual(["lint", "typecheck"]);
+    expect([...OWNED_BY_ANOTHER_LANE.keys()].toSorted((left, right) => left.localeCompare(right))).toEqual([
+      "lint",
+      "typecheck",
+    ]);
   });
 
   it("refuses a step it cannot read, naming it, instead of skipping it", () => {

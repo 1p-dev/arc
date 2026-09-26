@@ -433,6 +433,70 @@ describe("every covered component is required, not merely offered", () => {
   });
 });
 
+/**
+ * Staleness is held TWICE, and each belt must hold on its own.
+ *
+ * The library refuses a signature whose `created` is older than `maxAge`, and
+ * separately one whose signed `expires` has passed. Every other case here signs
+ * both from the same clock, so either belt alone refuses them, and a mutation
+ * that dropped `maxAge` from the verifier stayed green. The PEER chooses what it
+ * signs: a far-future `expires` must not keep an old signature alive, and a
+ * fresh `created` must not revive an expired one.
+ */
+describe("the freshness window has two belts, and each holds alone", () => {
+  async function signAt(createdMs: number, expiresMs: number) {
+    const signer = createSigner(crypto.createPrivateKey(ALICE.privateKeyPem), "ed25519", ALICE.keyId);
+    const message = await httpbis.signMessage(
+      {
+        key: signer,
+        name: A2A_SIGNATURE_NAME,
+        fields: [...A2A_SIGNED_FIELDS],
+        params: [...A2A_SIGNATURE_PARAMS],
+        paramValues: {
+          created: new Date(createdMs),
+          expires: new Date(expiresMs),
+          nonce: `belt-${createdMs}-${expiresMs}`,
+          tag: A2A_SIGNATURE_TAG,
+        },
+      },
+      {
+        method: "POST",
+        url: URL_UNDER_TEST,
+        headers: { "content-type": "application/json", "content-digest": contentDigestHeaderValue(BODY) },
+      },
+    );
+    const headers: Record<string, string> = {};
+    for (const [name, value] of Object.entries(message.headers)) {
+      headers[name.toLowerCase()] = Array.isArray(value) ? value.join(", ") : value;
+    }
+    return await verifyA2aRequestSignature({
+      method: "POST",
+      url: URL_UNDER_TEST,
+      headers,
+      body: BODY,
+      lookupPeerPublicKey: directory(ALICE),
+    });
+  }
+  const YEAR_MS = 365 * 24 * 60 * 60 * 1000;
+
+  it("accepts a fresh signature with a far-future expires (control: the long expiry alone is not refused)", async () => {
+    const now = Date.now();
+    expect(await signAt(now, now + YEAR_MS)).toMatchObject({ ok: true });
+  });
+
+  it("refuses an old created even when the peer signed an expires a year away (the maxAge belt)", async () => {
+    const now = Date.now();
+    const result = await signAt(now - 30 * 60 * 1000, now + YEAR_MS);
+    expect(result).toMatchObject({ ok: false, reason: "stale_signature" });
+  });
+
+  it("refuses an expires that has passed even when created is fresh (the expires belt)", async () => {
+    const now = Date.now();
+    const result = await signAt(now, now - (A2A_SIGNATURE_CLOCK_TOLERANCE_SECONDS + 60) * 1000);
+    expect(result).toMatchObject({ ok: false, reason: "stale_signature" });
+  });
+});
+
 describe("content digest", () => {
   it("matches its own body and nothing else", () => {
     expect(contentDigestMatches(contentDigestHeaderValue("abc"), "abc")).toBe(true);

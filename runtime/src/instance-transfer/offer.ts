@@ -23,6 +23,13 @@ export async function offerFiles(
     purpose: TransferPurpose;
     files: Array<{ sourceRef: string; relativePath: string; mediaType?: string }>;
     ttlMs?: number;
+    /**
+     * The consumer's own reference for what it is sending (opaque, at most
+     * `LIMITS.refBytes`). While a set this peer and purpose were offered under
+     * the same `ref` is still offered or fetching, that set's offer comes back
+     * unchanged and no new set is made, across a restart too.
+     */
+    ref?: string;
   },
   allowLoopbackHttp = false,
 ): Promise<{ ok: true; offer: TransferOffer } | TransferRefusal> {
@@ -44,8 +51,16 @@ export async function offerFiles(
   ) {
     return refuse("invalid_offer");
   }
+  if (p.ref !== undefined && (typeof p.ref !== "string" || !p.ref || Buffer.byteLength(p.ref) > LIMITS.refBytes)) {
+    return refuse("invalid_offer");
+  }
   if (p.files.some((f) => !safeRelativePath(f.relativePath))) {
     return refuse("unsafe_path");
+  }
+  // THE SAME THING OFFERED AGAIN is the first set, before any source is read.
+  const live = p.ref === undefined ? null : store.liveByRef(p.toPeerId, p.purpose, p.ref, now());
+  if (live) {
+    return { ok: true, offer: live.offer };
   }
   if (p.files.some((f) => f.mediaType !== undefined && !safeMediaType(f.mediaType))) {
     return refuse("invalid_manifest");
@@ -101,8 +116,13 @@ export async function offerFiles(
     });
     row.manifest = manifest;
     row.expiresAt = now() + ttl;
-    if (!(await store.insert(row, files))) {
-      return refuse("unavailable");
+    if (p.ref !== undefined) {
+      row.ref = p.ref;
+    }
+    // A second offer under the same ref that raced this one made its set first: that set is the answer.
+    const stored = await store.insertUnlessLive(row, files, now());
+    if (!stored.inserted) {
+      return stored.row.setId === setId ? refuse("unavailable") : { ok: true, offer: stored.row.offer };
     }
     observe(ports, store, setId, "offered");
     return { ok: true, offer };

@@ -10,6 +10,7 @@
  */
 
 import { type ChildProcessByStdio, spawn } from "node:child_process";
+import fs from "node:fs";
 import net from "node:net";
 import path from "node:path";
 import type { Readable } from "node:stream";
@@ -26,6 +27,35 @@ const PORT_RELEASE_TIMEOUT_MS = 10_000;
 /** A gateway child as it is spawned here: stdin ignored, stdout and stderr piped. */
 export type GatewayChild = ChildProcessByStdio<null, Readable, Readable>;
 
+/**
+ * Whether the child has exited, either way. A child killed by a signal keeps
+ * `exitCode` null for good and carries `signalCode` instead, so a check on
+ * `exitCode` alone waits for an `exit` event that has already fired.
+ */
+function hasExited(child: GatewayChild): boolean {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+
+/**
+ * One line of evidence about the run itself: when an instance was ready, what
+ * its boot cost, when a journey killed it. The e2e config runs vitest `silent`,
+ * so a `console.log` never reaches a CI lane's log; when the battery names its
+ * output directory (`TEST_ALL_OUT`), the line is also appended to
+ * `a2a-run-timeline.log` there, which the battery uploads with the lane's log.
+ */
+export function recordRunLine(line: string): void {
+  const stamped = `[${new Date().toISOString()}] ${line}`;
+  console.log(stamped);
+  const out = process.env.TEST_ALL_OUT?.trim();
+  if (out) {
+    try {
+      fs.appendFileSync(path.join(out, "a2a-run-timeline.log"), `${stamped}\n`);
+    } catch {
+      // Evidence is best effort; the run itself must not fail over it.
+    }
+  }
+}
+
 /** Every child this process started, so a crash cannot leave a gateway behind. */
 const liveChildren = new Set<GatewayChild>();
 let exitHookInstalled = false;
@@ -37,7 +67,7 @@ function installExitHook(): void {
   exitHookInstalled = true;
   process.on("exit", () => {
     for (const child of liveChildren) {
-      if (child.exitCode === null) {
+      if (!hasExited(child)) {
         signalGroup(child, "SIGKILL");
       }
     }
@@ -128,14 +158,17 @@ export async function spawnGateway(params: {
   child.stderr.on("data", (chunk: string) => stderr.push(chunk));
 
   try {
-    const deadline = Date.now() + params.startTimeoutMs;
+    const spawnedAt = Date.now();
+    const deadline = spawnedAt + params.startTimeoutMs;
     while (Date.now() < deadline) {
-      if (child.exitCode !== null) {
+      if (hasExited(child)) {
         throw new Error(
           `instance "${name}" exited before listening (code=${String(child.exitCode)} signal=${String(child.signalCode)})\n${describeChild({ stdout, stderr })}`,
         );
       }
       if ((await isPortOpen(port)) && (await isHealthy(port))) {
+        // One line per boot, so a slow boot in a CI run is a number and not a feeling.
+        recordRunLine(`[instance ${name}] ready on ${port} in ${Date.now() - spawnedAt} ms (spawn to /healthz)`);
         return child;
       }
       await sleep(POLL_MS);
@@ -143,7 +176,7 @@ export async function spawnGateway(params: {
     throw new Error(`instance "${name}" was not ready on ${port} in time\n${describeChild({ stdout, stderr })}`);
   } catch (error) {
     // Never guarded on `killed`; see stopGateway. The group, not the child.
-    if (child.exitCode === null) {
+    if (!hasExited(child)) {
       signalGroup(child, "SIGKILL");
     }
     liveChildren.delete(child);
@@ -191,12 +224,12 @@ function signalGroup(child: GatewayChild, signal: NodeJS.Signals): void {
  * and the listener is released when the process is really gone.
  */
 export async function stopGateway(child: GatewayChild, port: number): Promise<void> {
-  if (child.exitCode === null && !child.killed) {
+  if (!hasExited(child) && !child.killed) {
     signalGroup(child, "SIGTERM");
   }
   const exited = await Promise.race([
     new Promise<boolean>((resolve) => {
-      if (child.exitCode !== null) {
+      if (hasExited(child)) {
         resolve(true);
         return;
       }
@@ -204,7 +237,7 @@ export async function stopGateway(child: GatewayChild, port: number): Promise<vo
     }),
     sleep(STOP_TIMEOUT_MS).then(() => false),
   ]);
-  if (!exited && child.exitCode === null) {
+  if (!exited && !hasExited(child)) {
     signalGroup(child, "SIGKILL");
     await Promise.race([new Promise<void>((resolve) => child.once("exit", () => resolve())), sleep(STOP_TIMEOUT_MS)]);
   }
@@ -223,4 +256,49 @@ export async function stopGateway(child: GatewayChild, port: number): Promise<vo
         "(`pgrep -af 'index.ts gateway'`.)",
     );
   }
+}
+
+/**
+ * A crash, not a shutdown: SIGKILL the child's whole group and wait until it is
+ * gone. Nothing is flushed and no shutdown hook runs, so what is on disk
+ * afterwards is what a power cut would leave. The port is NOT awaited here:
+ * `stopGateway`, which a restart calls first, does that.
+ */
+export async function killGateway(child: GatewayChild): Promise<void> {
+  if (hasExited(child)) {
+    return;
+  }
+  const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+  signalGroup(child, "SIGKILL");
+  await Promise.race([gone, sleep(STOP_TIMEOUT_MS)]);
+  if (!hasExited(child)) {
+    throw new Error(`pid ${String(child.pid)} was sent SIGKILL and has not exited`);
+  }
+}
+
+/**
+ * The newest boot timing summary a gateway has written (`infra/boot-profiler.ts`,
+ * printed once boot settles and again at ready): its header line and the
+ * slowest rows by wall time, read from the instance's own log file and its
+ * captured output. Empty when it has written none yet.
+ */
+export function newestBootSummary(params: { logPath: string; stdout: string[]; rows?: number }): string {
+  let text = params.stdout.join("");
+  try {
+    text += `\n${fs.readFileSync(params.logPath, "utf8")}`;
+  } catch {
+    // No log file yet: the captured output is all there is.
+  }
+  // The file logger escapes the record's newlines inside one JSON line; undo that first.
+  const lines = text.replaceAll("\\n", "\n").split("\n");
+  const at = lines.findLastIndex((line) => line.includes("===== boot timing summary"));
+  if (at === -1) {
+    return "";
+  }
+  // A record in the JSON file log ends in `"` and the logger's own fields: keep the text only.
+  const clean = (line: string) => line.replace(/"[,}].*$/, "");
+  const header = clean(lines[at].slice(lines[at].indexOf("[boot] =====")));
+  const byWall = lines.findIndex((line, index) => index > at && line.includes("-- by wall time --"));
+  const rows = byWall === -1 ? [] : lines.slice(byWall + 2, byWall + 2 + (params.rows ?? 8));
+  return [header, ...rows.map(clean)].join("\n");
 }
