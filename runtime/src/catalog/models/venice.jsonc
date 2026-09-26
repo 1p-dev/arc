@@ -198,6 +198,38 @@
       // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
       "knowledgeCutoff": "2026-04-20",
     },
+    {
+      "id": "openai-gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // https://api.venice.ai/api/v1/models: availableContextTokens 1050000, maxCompletionTokens 128000.
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // https://api.venice.ai/api/v1/models: $0.125 in, $0.625 out, $0.0125 cache read, $0.15625 cache write.
+      "cost": { "input": 0.125, "output": 0.625, "cacheRead": 0.0125, "cacheWrite": 0.15625 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
+      // 6.18 s for 500 tokens on OpenAI.
+      "grades": { "power": 6, "speed": 6 },
+      "tokenizerFamily": "venice-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      // https://api.venice.ai/api/v1/models: reasoningEffortOptions none to max; defaultReasoningEffort high.
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "high",
+        "default": "high",
+        "note": "Effort is reasoning_effort low, medium or high.",
+      },
+      // GPT-6 Luna's public release, as openai.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tagline": "OpenAI's most efficient GPT-6, through Venice",
+      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
+      "docs": "https://venice.ai/models/openai-gpt-6-luna",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
+    },
     // Private. On Venice's own recommendation list; the cheapest current row that beats Venice's older GLMs.
     {
       "id": "z-ai-glm-5-3-flash",
@@ -370,8 +402,8 @@
     "openai-gpt-54": "openai-gpt-6-sol",
     // GPT-4o ($3.125/$12.50) and GPT-4o mini ($0.1875/$0.75, $0.094 read), both 128K. GPT-6 Luna is $0.125/$0.625,
     // $0.0125 read, $0.156 write, with a 1.05M context and reasoning.
-    "openai-gpt-4o-2024-11-20": "openai-gpt-6-sol", // openai-gpt-6-luna while it is paused
-    "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-sol", // openai-gpt-6-luna while it is paused
+    "openai-gpt-4o-2024-11-20": "openai-gpt-6-luna",
+    "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-luna",
     // GLM 4.6 ($0.43/$1.75), GLM 4.7 ($0.55/$2.65) and GLM 5 ($1/$3.20), all text only. GLM 5.3 Flash is $0.15/$0.50
     // with vision and a 1M context, and Z.ai's own benchmarks put it above GLM 5.2 (zai.jsonc).
     "zai-org-glm-4.6": "z-ai-glm-5-3-flash",
@@ -392,39 +424,5 @@
       "flags": "i",
     },
   ],
-  "disabled": [
-    // Paused 2026-09-26 for a test of the model leaving; to restore it, move the row back into models.
-    {
-      "id": "openai-gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": ["text", "image"],
-      // https://api.venice.ai/api/v1/models: availableContextTokens 1050000, maxCompletionTokens 128000.
-      "contextWindow": 1050000,
-      "maxTokens": 128000,
-      // https://api.venice.ai/api/v1/models: $0.125 in, $0.625 out, $0.0125 cache read, $0.15625 cache write.
-      "cost": { "input": 0.125, "output": 0.625, "cacheRead": 0.0125, "cacheWrite": 0.15625 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
-      // 6.18 s for 500 tokens on OpenAI.
-      "grades": { "power": 6, "speed": 6 },
-      "tokenizerFamily": "venice-openai-o200k",
-      "capabilities": { "agentic": "native", "coding": "native" },
-      // https://api.venice.ai/api/v1/models: reasoningEffortOptions none to max; defaultReasoningEffort high.
-      "effort": {
-        "levels": ["low", "medium", "high"],
-        "native": "high",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high.",
-      },
-      // GPT-6 Luna's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-22",
-      "tagline": "OpenAI's most efficient GPT-6, through Venice",
-      "description": "GPT-6 Luna on Venice: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context (922K input, 128K output) and vision. Anonymized: Venice proxies it to OpenAI with identifying metadata stripped. $0.125/$0.625 per 1M tokens; requests above 272K input tokens are billed at $0.25/$0.9375.",
-      "docs": "https://venice.ai/models/openai-gpt-6-luna",
-      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
-      "knowledgeCutoff": "2026-05-18",
-    },
-  ],
+  "disabled": [],
 }

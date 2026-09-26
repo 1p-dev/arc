@@ -106,8 +106,6 @@
       "id": "gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
-      // The API's image-description model while gpt-6-luna is paused; it goes back to Luna on restore.
-      "defaultFor": ["image-description"],
       // The short name a config labels this row with and an operator types (`/model gpt`); it moves with the tier.
       "alias": "gpt",
       // The OpenAI API default since 2026-09-23 (operator ruling), replacing GPT-5.6 Terra: cheaper than Terra and
@@ -142,6 +140,45 @@
       "docs": "https://developers.openai.com/api/docs/models/gpt-6-sol",
       // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
       "knowledgeCutoff": "2026-04-20",
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      // The small tier's short name (`/model gpt-mini`), on the successor of the old mini tier; it moves with the tier.
+      "alias": "gpt-mini",
+      // The API's image-description model: the cheapest current tier that takes images. A short description needs
+      // no flagship. It replaces a hardcoded id the catalogue no longer carried.
+      "defaultFor": ["image-description"],
+      "api": "openai-responses",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
+      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
+      // 6.18 s for 500 tokens on OpenAI; powerOff 3, the non-reasoning index.
+      "grades": { "power": 6, "speed": 6, "powerOff": 3 },
+      // Unverified, exactly as GPT-6 Astra's note says.
+      "tokenizerFamily": "openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
+        "native": "medium",
+        "default": "high",
+        "toggles": { "verbosity": true },
+      },
+      "fast": { "kind": "service-tier", "tier": "priority" },
+      // prompt_cache_options and explicit breakpoints: OpenAI documents them for GPT-5.6 and later
+      // (https://developers.openai.com/api/docs/guides/prompt-caching, read 2026-09-25; #849).
+      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
+      "releasedAt": "2026-09-22",
+      "tagline": "OpenAI's most efficient model for high-volume work",
+      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
     },
     // Image-generation specialist. Display-only like the Google image rows: NO `api`/`cost`, so toRegistryModels
     // drops it from chat dispatch and `chat: "unsupported"` gates it out of chat selection. This is the id the
@@ -182,8 +219,8 @@
     //
     // So: the GPT-5.4 family and GPT-5.5 -> GPT-6 Sol, small tiers -> GPT-6 Luna, and both Pro tiers -> GPT-6 Astra.
     "gpt-5.4": "gpt-6-sol",
-    "gpt-5.4-mini": "gpt-6-sol", // gpt-6-luna while it is paused
-    "gpt-5.4-nano": "gpt-6-sol", // gpt-6-luna while it is paused
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.4-nano": "gpt-6-luna",
     "gpt-5.4-pro": "gpt-6-astra",
     "gpt-5.5": "gpt-6-sol",
     "gpt-5.5-pro": "gpt-6-astra",
@@ -192,53 +229,13 @@
     // GPT-5.6 (dropped 2026-09-23 on both surfaces): Sol and Terra -> GPT-6 Sol, Luna -> GPT-6 Luna.
     "gpt-5.6-sol": "gpt-6-sol",
     "gpt-5.6-terra": "gpt-6-sol",
-    "gpt-5.6-luna": "gpt-6-sol", // gpt-6-luna while it is paused
+    "gpt-5.6-luna": "gpt-6-luna",
   },
   "removed": [],
   // Paused rows, kept here in FULL so they come back cleanly. They are not current rows, so they are neither
   // registered nor shown anywhere, and a pin on one is pruned. This is the reversible cousin of `removed` (a
   // deliberate pause, not a permanent withdrawal). To re-enable a model, move its row from here back into `models`.
   "disabled": [
-    // Paused 2026-09-26 for a test of the model leaving; to restore it, move the row back into models.
-    {
-      "id": "gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      // While paused, its alias "gpt-mini" is set aside and its defaultFor ["image-description"] is on gpt-6-sol: a
-      // disabled row can carry neither. On restore, put both back here and take defaultFor off gpt-6-sol.
-      // The small tier's short name (`/model gpt-mini`), on the successor of the old mini tier; it moves with the tier.
-      // The API's image-description model: the cheapest current tier that takes images. A short description needs
-      // no flagship. It replaces a hardcoded id the catalogue no longer carried.
-      "api": "openai-responses",
-      "reasoning": true,
-      "input": ["text", "image"],
-      "contextWindow": 1050000,
-      "maxTokens": 128000,
-      // GPT-6 Sol and Luna (22 Sep 2026): cache writes are published at 1.25x input.
-      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
-      // 6.18 s for 500 tokens on OpenAI; powerOff 3, the non-reasoning index.
-      "grades": { "power": 6, "speed": 6, "powerOff": 3 },
-      // Unverified, exactly as GPT-6 Astra's note says.
-      "tokenizerFamily": "openai-o200k",
-      "capabilities": { "agentic": "native", "coding": "native" },
-      "effort": {
-        "levels": ["off", "low", "medium", "high", "xhigh", "max"],
-        "native": "medium",
-        "default": "high",
-        "toggles": { "verbosity": true },
-      },
-      "fast": { "kind": "service-tier", "tier": "priority" },
-      // prompt_cache_options and explicit breakpoints: OpenAI documents them for GPT-5.6 and later
-      // (https://developers.openai.com/api/docs/guides/prompt-caching, read 2026-09-25; #849).
-      "compat": { "supportsToolSearch": true, "supportsExplicitPromptCacheMode": true },
-      "releasedAt": "2026-09-22",
-      "tagline": "OpenAI's most efficient model for high-volume work",
-      "description": "GPT-6 Luna (22 Sep 2026): OpenAI's most efficient model for focused, high-volume tasks such as summarisation, extraction and focused coding, built on GPT-6 Astra's advances. 1.05M-token context (922k of it input), 128k-token output cap and reasoning effort from none through max. $0.10/$0.50 per 1M tokens.",
-      "docs": "https://developers.openai.com/api/docs/models/gpt-6-luna",
-      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
-      "knowledgeCutoff": "2026-05-18",
-    },
     // PULLED 2026-07-05 (effort-control research): "gpt-5.3" is not a real API model id -- the Responses API 404s it.
     // GPT-5.3 shipped as gpt-5.3-chat-latest (non-reasoning, deprecated, SHUTDOWN 2026-08-10, replacement gpt-5.5)
     // and gpt-5.3-codex. Verified: developers.openai.com/api/docs/models/all + /deprecations (see

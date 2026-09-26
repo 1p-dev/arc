@@ -146,52 +146,6 @@
       // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
       "knowledgeCutoff": "2026-04-20",
     },
-    // Image-generation specialist on the ChatGPT subscription. Display-only in the same way as openai/gpt-image-2 (no
-    // `api`/`cost`, `chat: "unsupported"`), so it reaches the Images selector without ever entering chat dispatch.
-    //
-    // This is the SAME model the paid Images API serves, reached down a different road: the codex image adapter
-    // spends the connected ChatGPT plan's quota via OAuth, where the `openai` row spends API credits. Surfaced here
-    // so connecting ChatGPT alone makes the provider image-capable. Verified live 2026-08-13.
-    {
-      "id": "gpt-image-2",
-      "name": "GPT Image 2",
-      "reasoning": false,
-      "input": ["text", "image"],
-      "tokenizerFamily": "openai-codex",
-      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
-      "effort": {
-        "levels": ["off"],
-        "native": "off",
-        "default": "off",
-      },
-      "releasedAt": "2026-04-21",
-      "tagline": "ChatGPT-subscription image generation",
-      "description": "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
-      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2",
-    },
-  ],
-  "superseded": {
-    // ChatGPT subscription: the same moves as on the OpenAI API surface.
-    "gpt-5.4": "gpt-6-sol",
-    "gpt-5.4-mini": "gpt-6-sol", // gpt-6-luna while it is paused
-    "gpt-5.5": "gpt-6-sol",
-    "gpt-5.6-sol": "gpt-6-sol",
-    "gpt-5.6-terra": "gpt-6-sol",
-    "gpt-5.6-luna": "gpt-6-sol", // gpt-6-luna while it is paused
-  },
-  "removed": [
-    // OpenAI withdrew GPT-5.3 Codex; it no longer resolves on a Codex/ChatGPT subscription. (Legacy
-    // `gpt-5.3-codex-spark` etc. are handled by ordinary curated-list staleness, not this list.) Scoped to this
-    // provider since 2026-09-24: GitHub Copilot still serves GPT-5.3-Codex as its base and long-term-support model
-    // (github-copilot.jsonc), so the id is no longer withdrawn under every provider.
-    { "idPattern": "gpt-5[.-]3-codex", "flags": "i" },
-    // gpt-5.5-codex / gpt-5.4-codex were briefly curated (2026-06-12) but do NOT resolve for ChatGPT-subscription
-    // accounts on the Codex surface. The inject step had already written them into deployed configs; this strips
-    // those rows (and any pins) at boot. `anyProvider` as above.
-    { "idPattern": "gpt-5[.-][45]-codex", "flags": "i", "anyProvider": true },
-  ],
-  "disabled": [
-    // Paused 2026-09-26 for a test of the model leaving; to restore it, move the row back into models.
     {
       "id": "gpt-6-luna",
       "name": "GPT-6 Luna",
@@ -222,5 +176,49 @@
       // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
       "knowledgeCutoff": "2026-05-18",
     },
+    // Image-generation specialist on the ChatGPT subscription. Display-only in the same way as openai/gpt-image-2 (no
+    // `api`/`cost`, `chat: "unsupported"`), so it reaches the Images selector without ever entering chat dispatch.
+    //
+    // This is the SAME model the paid Images API serves, reached down a different road: the codex image adapter
+    // spends the connected ChatGPT plan's quota via OAuth, where the `openai` row spends API credits. Surfaced here
+    // so connecting ChatGPT alone makes the provider image-capable. Verified live 2026-08-13.
+    {
+      "id": "gpt-image-2",
+      "name": "GPT Image 2",
+      "reasoning": false,
+      "input": ["text", "image"],
+      "tokenizerFamily": "openai-codex",
+      "capabilities": { "agentic": "limited", "image": "native", "chat": "unsupported", "tool-use": "unsupported" },
+      "effort": {
+        "levels": ["off"],
+        "native": "off",
+        "default": "off",
+      },
+      "releasedAt": "2026-04-21",
+      "tagline": "ChatGPT-subscription image generation",
+      "description": "gpt-image-2: OpenAI's image generation model, billed to the connected ChatGPT plan's quota rather than API credits. Supports reference-image edits. An image-generation specialist -- it does not chat or drive agent loops. The ChatGPT surface serves a fixed size and quality: size, aspect-ratio and resolution overrides are not honoured.",
+      "docs": "https://developers.openai.com/api/docs/models/gpt-image-2",
+    },
   ],
+  "superseded": {
+    // ChatGPT subscription: the same moves as on the OpenAI API surface.
+    "gpt-5.4": "gpt-6-sol",
+    "gpt-5.4-mini": "gpt-6-luna",
+    "gpt-5.5": "gpt-6-sol",
+    "gpt-5.6-sol": "gpt-6-sol",
+    "gpt-5.6-terra": "gpt-6-sol",
+    "gpt-5.6-luna": "gpt-6-luna",
+  },
+  "removed": [
+    // OpenAI withdrew GPT-5.3 Codex; it no longer resolves on a Codex/ChatGPT subscription. (Legacy
+    // `gpt-5.3-codex-spark` etc. are handled by ordinary curated-list staleness, not this list.) Scoped to this
+    // provider since 2026-09-24: GitHub Copilot still serves GPT-5.3-Codex as its base and long-term-support model
+    // (github-copilot.jsonc), so the id is no longer withdrawn under every provider.
+    { "idPattern": "gpt-5[.-]3-codex", "flags": "i" },
+    // gpt-5.5-codex / gpt-5.4-codex were briefly curated (2026-06-12) but do NOT resolve for ChatGPT-subscription
+    // accounts on the Codex surface. The inject step had already written them into deployed configs; this strips
+    // those rows (and any pins) at boot. `anyProvider` as above.
+    { "idPattern": "gpt-5[.-][45]-codex", "flags": "i", "anyProvider": true },
+  ],
+  "disabled": [],
 }

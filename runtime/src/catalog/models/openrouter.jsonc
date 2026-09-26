@@ -153,6 +153,36 @@
       // "Apr 20, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-sol)
       "knowledgeCutoff": "2026-04-20",
     },
+    // Closed: the OpenAI endpoint at OpenAI's price.
+    {
+      "id": "openai/gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6-luna",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      "contextWindow": 1050000,
+      "maxTokens": 128000,
+      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
+      // 6.18 s for 500 tokens on OpenAI; powerOff 3, the non-reasoning index.
+      "grades": { "power": 6, "speed": 6, "powerOff": 3 },
+      "tokenizerFamily": "openrouter-openai-o200k",
+      "capabilities": { "agentic": "native", "coding": "native" },
+      "effort": {
+        "levels": ["off", "low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+        "note": "Effort is low, medium or high on OpenRouter; off sends none.",
+      },
+      // GPT-6 Luna's public release, as openai.jsonc records it.
+      "releasedAt": "2026-09-22",
+      "tagline": "OpenAI's most efficient GPT-6, through OpenRouter",
+      "description": "GPT-6 Luna through OpenRouter: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
+      "docs": "https://openrouter.ai/openai/gpt-6-luna",
+      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
+      "knowledgeCutoff": "2026-05-18",
+    },
     // Closed: Google's endpoints. OpenRouter lists $0.75/$3.75 with a 0.5 `discount` on every Google endpoint, a
     // promotion; the row carries the durable rate, $1.50/$7.50 ($0.15 cache reads, $0.083 cache writes), which is
     // also Google's own list price (google.jsonc). Reasoning is mandatory.
@@ -468,37 +498,5 @@
     "auto": "anthropic/claude-opus-5.5",
   },
   "removed": [],
-  "disabled": [
-    // Paused 2026-09-26 for a test of the model leaving; to restore it, move the row back into models.
-    // Closed: the OpenAI endpoint at OpenAI's price.
-    {
-      "id": "openai/gpt-6-luna",
-      "name": "GPT-6 Luna",
-      "family": "gpt-6-luna",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": ["text", "image"],
-      "contextWindow": 1050000,
-      "maxTokens": 128000,
-      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.125 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, GPT-6 Luna high index 32.1; speed 6 at low,
-      // 6.18 s for 500 tokens on OpenAI; powerOff 3, the non-reasoning index.
-      "grades": { "power": 6, "speed": 6, "powerOff": 3 },
-      "tokenizerFamily": "openrouter-openai-o200k",
-      "capabilities": { "agentic": "native", "coding": "native" },
-      "effort": {
-        "levels": ["off", "low", "medium", "high"],
-        "native": "medium",
-        "default": "high",
-        "note": "Effort is low, medium or high on OpenRouter; off sends none.",
-      },
-      // GPT-6 Luna's public release, as openai.jsonc records it.
-      "releasedAt": "2026-09-22",
-      "tagline": "OpenAI's most efficient GPT-6, through OpenRouter",
-      "description": "GPT-6 Luna through OpenRouter: OpenAI's most efficient GPT-6 model, for high-volume and lightweight agentic work, with a 1.05M-token context, 128K output and vision, at OpenAI's own price. $0.10/$0.50 per 1M tokens.",
-      "docs": "https://openrouter.ai/openai/gpt-6-luna",
-      // "May 18, 2026 knowledge cutoff" (developers.openai.com/api/docs/models/gpt-6-luna)
-      "knowledgeCutoff": "2026-05-18",
-    },
-  ],
+  "disabled": [],
 }
