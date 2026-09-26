@@ -7,8 +7,10 @@
  *
  *   - the LIMITS (`runtime/src/a2a/open/limits.ts`, `A2A_OPEN_VISITOR_REFUSALS`)
  *     arrive as an ordinary agent message whose `metadata.reason` names the
- *     limit. The message text is what the operator wrote for their visitors,
- *     or the server's own sentence, so it is kept as `notice` for a person.
+ *     limit. The message text is what the operator wrote for their visitors
+ *     (for their own two limits), or the server's own sentence, so it is kept
+ *     as `notice` for a person. A message that was too long, or that repeated
+ *     an id already used in the conversation, is refused the same way.
  *   - the DOOR (`runtime/src/a2a/http/open-route.ts`, `A2A_OPEN_ROUTE_REFUSALS`)
  *     answers with an HTTP status and `{ "error": "<word>" }`. A link that was
  *     suspended, rotated, closed or never existed gets ONE word on purpose
@@ -26,6 +28,12 @@ export const LIMIT_REFUSAL_CODES = [
   "daily_allowance",
   "too_many_messages",
   "too_many_streams",
+  /** Too many conversations started from this network in the last hour. */
+  "too_many_conversations",
+  /** The message is over the link's size for one message, about 30 KB of text. */
+  "message_too_large",
+  /** A message with this id was already sent in this conversation. This client makes a new id for every message. */
+  "duplicate_message",
 ] as const;
 export type LimitRefusalCode = (typeof LIMIT_REFUSAL_CODES)[number];
 
@@ -85,8 +93,9 @@ export class EasyAgentError extends Error {
 }
 
 /**
- * A limit on the link was met. Nothing was taken, and the conversation is
- * still there: `notice` is what to show the person.
+ * A limit on the link was met, or the message was refused as it stands (too
+ * long, or a repeat). Nothing was taken, and the conversation is still there:
+ * `notice` is what to show the person.
  */
 export class LimitReachedError extends EasyAgentError {
   declare readonly code: LimitRefusalCode;
