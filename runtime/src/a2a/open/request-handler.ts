@@ -169,6 +169,29 @@ export type A2aOpenAuthorizedCall = {
   flood: A2aOpenFloodGuard;
 };
 
+/**
+ * A visitor's text with every attachment-manifest marker made plain text.
+ *
+ * A `<chat-attachments>[...]</chat-attachments>` block in a user message is how
+ * this platform's own composer says which files came with it, and more than one
+ * reader believes it: the operator's chat draws a file card from it, the chat
+ * list and search leave it out, and the inline limit does not count it. A
+ * stranger's text is none of those, so a well-shaped block in it drew a file
+ * card of the visitor's choosing in the operator's chat and carried whatever it
+ * held into a paid turn uncounted (the public endpoint review's N3).
+ *
+ * THE WORDS STAY; ONLY THE MARKERS CHANGE, `<` and `>` to `[` and `]`, in any
+ * case. The operator and the agent read what the visitor sent, it is counted
+ * byte for byte (the same bytes, so the size check does not care which side of
+ * this it runs), and no parser finds a block. ONE PASS IS ENOUGH, which a
+ * deleting loop would not be: deleting can join the text around a marker into a
+ * new one (`<chat-<chat-attachments>attachments>`), but every replacement holds
+ * a `[`, which no marker contains, so no marker can form across one.
+ */
+export function withoutA2aOpenManifestMarkers(text: string): string {
+  return text.replace(/<(\/?)(chat-attachments)>/gi, "[$1$2]");
+}
+
 export function readA2aOpenAuthorizedCall(context: ServerCallContext): A2aOpenAuthorizedCall | null {
   const value = context.state.get(A2A_OPEN_CALL_STATE_KEY);
   return value && typeof value === "object" ? (value as A2aOpenAuthorizedCall) : null;
@@ -494,8 +517,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
     // that told the visitor nothing (the public endpoint review's N2). Measured
     // here, in the queue's own number, on the text exactly as it is delivered,
     // and said in words. It depends on nothing but the text, so it is no
-    // oracle for which ids are real.
-    const text = a2aSdkPartsText(message.parts);
+    // oracle for which ids are real. An attachment manifest in it is plain
+    // text by now, and counted (`withoutA2aOpenManifestMarkers`).
+    const text = withoutA2aOpenManifestMarkers(a2aSdkPartsText(message.parts));
     if (Buffer.byteLength(text, "utf8") > INLINE_USER_TURN_LIMIT_BYTES) {
       return {
         refusal: refusalMessage(call, "message_too_large", exchange.conversation ? exchange.contextId : undefined),
