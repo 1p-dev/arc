@@ -25,6 +25,7 @@ import { modelKey } from "./model-key.js";
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
 import { preferredSubscription } from "../canon/provider-preference.js";
+import { ensureAuthProfileStore } from "./auth-profiles/store.js";
 import { pickFor, type NeedPick } from "./model-picks.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
@@ -36,7 +37,7 @@ import {
 import { readProviders } from "./providers/store.js";
 import { resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
-import { isSubscriptionServed } from "./tools/model-billing.js";
+import { isSubscriptionServedByStore } from "./subscription-served.js";
 
 export type ModelRef = {
   provider: string;
@@ -252,12 +253,21 @@ export function subscriptionAlternativeFor(ref: ModelRef, cfg: EasyConfig | unde
         !unavailable.has(modelKey(candidate.provider, candidate.id))
       );
     });
-    if (reachable.length === 0 || isSubscriptionServed(ref.provider)) {
+    if (reachable.length === 0) {
+      return undefined;
+    }
+    // From the auth profile store the runtime already holds, never a file read:
+    // this runs on the turn path (scripts/check-turn-path-whole-reads.mjs).
+    const store = ensureAuthProfileStore(undefined, { allowKeychainPrompt: false });
+    if (isSubscriptionServedByStore(ref.provider, store)) {
       return undefined;
     }
     const best = preferredSubscription(
       { provider: ref.provider, subscription: false },
-      reachable.map((candidate) => ({ ...candidate, subscription: isSubscriptionServed(candidate.provider) })),
+      reachable.map((candidate) => ({
+        ...candidate,
+        subscription: isSubscriptionServedByStore(candidate.provider, store),
+      })),
       readRoutingTable().providerOrder ?? [],
     );
     return best ? normalizeModelRef(best.provider, best.id) : undefined;
