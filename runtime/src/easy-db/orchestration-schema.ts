@@ -669,7 +669,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       cancelledAt   TEXT,
       cancelReason  TEXT,
       expectsReply  INTEGER,
-      options       TEXT
+      options       TEXT,
+      noticeUnread  INTEGER,
+      readAt        TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_operator_requests_status   ON operator_requests(status);
@@ -1244,6 +1246,15 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "operator_requests", "expectsReply", "INTEGER");
   // A question's choices, a JSON array of strings (operator_ask's `options`).
   migrateAddColumn(db, "operator_requests", "options", "TEXT");
+  // A notice the in-app bell still shows (1) until the operator reads or
+  // dismisses it (#880), and when they did. Notices are closed at once, so the
+  // bell cannot find them by status.
+  migrateAddColumn(db, "operator_requests", "noticeUnread", "INTEGER");
+  migrateAddColumn(db, "operator_requests", "readAt", "TEXT");
+  // The bell asks for these every few seconds; only a handful are ever unread.
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_operator_requests_unread_notices ON operator_requests(createdAt) WHERE noticeUnread = 1",
+  );
 
   db.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_operator_requests_pending_dedupe

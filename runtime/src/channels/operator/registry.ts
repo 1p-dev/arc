@@ -125,6 +125,18 @@ export type OperatorRequest = {
   action?: OperatorRequestAction;
   /** The choices a question offers; the answer is one of them, or free text. */
   options?: string[];
+  /**
+   * Whether anything waits for an answer: false for a notice or a bell. Absent
+   * on rows from before the store recorded it.
+   */
+  expectReply?: boolean;
+  /**
+   * A notice the in-app bell still shows: true until the operator reads or
+   * dismisses it. Absent on everything that is not an unread notice.
+   */
+  unread?: boolean;
+  /** When the operator read or dismissed a notice in the bell. */
+  readAt?: string;
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
@@ -488,6 +500,9 @@ type Row = {
   cancelledAt: string | null;
   cancelReason: string | null;
   options?: string | null;
+  expectsReply?: number | null;
+  noticeUnread?: number | null;
+  readAt?: string | null;
 };
 
 function rowToRequest(row: Row): OperatorRequest {
@@ -502,6 +517,9 @@ function rowToRequest(row: Row): OperatorRequest {
     status: row.status as OperatorRequestStatus,
     action: row.action ? (JSON.parse(row.action) as OperatorRequestAction) : undefined,
     ...(row.options ? { options: JSON.parse(row.options) as string[] } : {}),
+    ...(row.expectsReply === 0 || row.expectsReply === 1 ? { expectReply: row.expectsReply === 1 } : {}),
+    ...(row.noticeUnread === 1 ? { unread: true } : {}),
+    ...(row.readAt ? { readAt: row.readAt } : {}),
     answer: row.answer ?? undefined,
     answeredAt: row.answeredAt ?? undefined,
     answeredVia: row.answeredVia ?? undefined,
@@ -893,6 +911,13 @@ export type NotifyOperatorParams = {
   channels?: string[];
   /** Recorded on the closed row. Default `notify_only`. */
   reason?: string;
+  /**
+   * Show the notice in the in-app bell as unread until the operator reads it
+   * (#880). Default true whenever in-app is among the channels, which it
+   * always is unless the caller named others; a test send to another channel
+   * passes false.
+   */
+  showInBell?: boolean;
 };
 
 export type NotifyOperatorResult = {
@@ -925,7 +950,37 @@ export async function notifyOperator(params: NotifyOperatorParams): Promise<Noti
     expectReply: false,
   });
   await cancelOperatorRequest({ requestId, reason: params.reason ?? "notify_only" });
+  // Closed at once, because nothing waits on it; but the bell lists only open
+  // questions, so a notice routed to in-app alone reached nobody (#880). It is
+  // an unread notice until the operator reads or dismisses it, and stays in
+  // the Alerts history after that.
+  if (params.showInBell !== false && notifiedChannels.includes("in-app")) {
+    getDb()
+      .prepare("UPDATE operator_requests SET noticeUnread = 1 WHERE id = ?")
+      .run(...sqlParams(requestId));
+  }
   return { requestId, notifiedChannels, failedChannels };
+}
+
+/**
+ * Mark notices read: the bell stops showing them and its badge stops counting
+ * them. The rows stay, with their read time, in the Alerts history. Anything
+ * that is not an unread notice is left alone. Returns how many changed.
+ */
+export function markOperatorNoticesRead(requestIds: readonly string[]): { marked: number } {
+  const ids = [...new Set(requestIds.map((id) => (typeof id === "string" ? id.trim() : "")).filter(Boolean))];
+  if (ids.length === 0) {
+    return { marked: 0 };
+  }
+  const readAt = new Date().toISOString();
+  const statement = getDb().prepare(
+    "UPDATE operator_requests SET noticeUnread = 0, readAt = ? WHERE id = ? AND noticeUnread = 1",
+  );
+  let marked = 0;
+  for (const id of ids.slice(0, 200)) {
+    marked += Number(statement.run(...sqlParams(readAt, id)).changes);
+  }
+  return { marked };
 }
 
 // ---------------------------------------------------------------------------
@@ -1445,10 +1500,19 @@ export function listOperatorRequests(
     status?: OperatorRequestStatus;
     limit?: number;
     after?: OperatorRequestCursor;
+    /** Only the notices the bell still shows, newest first (#880). */
+    unreadNotices?: boolean;
   } = {},
 ): OperatorRequest[] {
   const db = getDb();
   const limit = params.limit ?? 100;
+  if (params.unreadNotices) {
+    return (
+      db
+        .prepare("SELECT * FROM operator_requests WHERE noticeUnread = 1 ORDER BY createdAt DESC LIMIT ?")
+        .all(...sqlParams(limit)) as Row[]
+    ).map(rowToRequest);
+  }
   if (params.after) {
     const { createdAt, id } = params.after;
     const rows = db

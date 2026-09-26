@@ -2060,7 +2060,7 @@ export function useJobsApi() {
 
       // ----- Operator channel --------------------------------------------------
       listOperatorRequests: async (
-        params: { status?: OperatorRequest["status"]; limit?: number } = {},
+        params: { status?: OperatorRequest["status"]; limit?: number; unreadNotices?: boolean } = {},
       ): Promise<OperatorRequest[]> => {
         const res = await gw.request("operator.listRequests", params);
         if (!res.ok || !res.payload) return [];
@@ -2109,6 +2109,13 @@ export function useJobsApi() {
         if (!res.ok) {
           throw new Error(payload?.error ?? res.error?.message ?? "Could not finish this action.");
         }
+      },
+
+      /** The operator read or dismissed these notices in the bell (#880). */
+      markOperatorNoticesRead: async (requestIds: string[]): Promise<boolean> => {
+        if (requestIds.length === 0) return true;
+        const res = await gw.request("operator.markNoticesRead", { requestIds });
+        return res.ok;
       },
 
       releaseOperatorRequestAction: async (
@@ -2164,6 +2171,12 @@ export type OperatorRequest = {
   action?: OperatorRequestAction;
   /** A question's choices: answering with one resolves it on every channel it went to. */
   options?: string[];
+  /** False for a notice, which waits for no answer. Absent on old rows. */
+  expectReply?: boolean;
+  /** A notice the bell still shows (#880). */
+  unread?: boolean;
+  /** When the operator read or dismissed a notice. */
+  readAt?: string;
   answer?: string;
   answeredAt?: string;
   answeredVia?: string;
@@ -2189,14 +2202,23 @@ export function useOperatorRequests(
     limit?: number;
     poll?: boolean;
     pollIntervalMs?: number;
+    /** Also fetch the unread notices the bell shows (#880). */
+    includeUnreadNotices?: boolean;
   } = {},
 ) {
   const api = useJobsApi();
   const { status: gwStatus } = useGatewayStatus();
   const [requests, setRequests] = useState<OperatorRequest[]>([]);
+  const [notices, setNotices] = useState<OperatorRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const connected = gwStatus === "connected";
-  const { status = "pending", limit = 50, poll = true, pollIntervalMs = POLL_INTERVAL } = options;
+  const {
+    status = "pending",
+    limit = 50,
+    poll = true,
+    pollIntervalMs = POLL_INTERVAL,
+    includeUnreadNotices = false,
+  } = options;
 
   const refresh = useCallback(() => {
     if (!connected) return;
@@ -2207,7 +2229,13 @@ export function useOperatorRequests(
         setLoading(false);
       })
       .catch(() => setLoading(false));
-  }, [api, connected, status, limit]);
+    if (includeUnreadNotices) {
+      api
+        .listOperatorRequests({ unreadNotices: true, limit })
+        .then(setNotices)
+        .catch(() => {});
+    }
+  }, [api, connected, status, limit, includeUnreadNotices]);
 
   useEffect(() => {
     refresh();
@@ -2228,6 +2256,16 @@ export function useOperatorRequests(
   const cancel = useCallback(
     async (requestId: string, reason = "dismissed_by_operator") => {
       const ok = await api.cancelOperatorRequest({ requestId, reason });
+      if (ok) refresh();
+      return ok;
+    },
+    [api, refresh],
+  );
+
+  const markNoticesRead = useCallback(
+    async (requestIds: string[]) => {
+      if (requestIds.length === 0) return true;
+      const ok = await api.markOperatorNoticesRead(requestIds);
       if (ok) refresh();
       return ok;
     },
@@ -2255,10 +2293,12 @@ export function useOperatorRequests(
 
   return {
     requests,
+    notices,
     loading,
     refresh,
     respond,
     cancel,
+    markNoticesRead,
     claimAction,
     finaliseAction,
     releaseAction,

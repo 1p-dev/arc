@@ -146,7 +146,7 @@ afterEach(() => {
 });
 
 describe("the operator.* method set (A12)", () => {
-  it("is exactly these twelve core handlers", () => {
+  it("is exactly these thirteen core handlers", () => {
     expect(Object.keys(handlers).toSorted()).toEqual([
       "operator.ask",
       "operator.cancelRequest",
@@ -155,6 +155,7 @@ describe("the operator.* method set (A12)", () => {
       "operator.getConfig",
       "operator.getRequest",
       "operator.listRequests",
+      "operator.markNoticesRead",
       "operator.notify",
       "operator.releaseAction",
       "operator.respondToRequest",
@@ -663,6 +664,97 @@ describe("operator.setConfig (A10)", () => {
     expect(await call("operator.setConfig", { channels: {} })).toEqual({
       ok: false,
       payload: { error: "set_config_failed", message: "read-only fs" },
+    });
+  });
+});
+
+/**
+ * #880: a notice (operator_notify) is closed the moment it is sent, since
+ * nothing waits on it, and the bell listed only open questions, so an instance
+ * routing notices to in-app alone told the operator nothing. A notice is now
+ * unread in the bell until the operator reads or dismisses it, and stays in the
+ * history either way.
+ */
+describe("notices in the bell (#880)", () => {
+  type Listed = { requests: Array<Record<string, unknown>> };
+
+  async function notice(message = "the build is green"): Promise<string> {
+    const { payload } = await call("operator.notify", { message });
+    return (payload as { requestId: string }).requestId;
+  }
+
+  it("lists a notice sent to in-app as unread, marked as expecting no answer", async () => {
+    const requestId = await notice();
+
+    const { ok, payload } = await call("operator.listRequests", { unreadNotices: true });
+
+    expect(ok).toBe(true);
+    expect((payload as Listed).requests).toEqual([
+      expect.objectContaining({
+        id: requestId,
+        question: "the build is green",
+        status: "cancelled",
+        cancelReason: "notify_only",
+        expectReply: false,
+        unread: true,
+      }),
+    ]);
+  });
+
+  it("reading it takes it out of the bell and keeps it in the history, with when it was read", async () => {
+    const requestId = await notice();
+
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] })).toEqual({
+      ok: true,
+      payload: { marked: 1 },
+    });
+
+    const bell = await call("operator.listRequests", { unreadNotices: true });
+    expect((bell.payload as Listed).requests).toEqual([]);
+    const history = await call("operator.listRequests", { status: "cancelled" });
+    const row = (history.payload as Listed).requests.find((request) => request.id === requestId);
+    expect(row).toMatchObject({ id: requestId, expectReply: false, readAt: expect.any(String) });
+    expect(row).not.toHaveProperty("unread");
+    // Reading it again changes nothing.
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] })).toEqual({
+      ok: true,
+      payload: { marked: 0 },
+    });
+  });
+
+  it("leaves questions as they were: pending, expecting an answer, never in the notices", async () => {
+    const { requestId } = await askOperator({ question: "ship it?", source: { kind: "agent", agentId: "a" } });
+    await notice();
+
+    const pending = await call("operator.listRequests", { status: "pending" });
+    expect((pending.payload as Listed).requests).toEqual([
+      expect.objectContaining({ id: requestId, status: "pending", expectReply: true }),
+    ]);
+    const bell = await call("operator.listRequests", { unreadNotices: true });
+    expect((bell.payload as Listed).requests.map((request) => request.id)).not.toContain(requestId);
+    // Marking a question "read" does nothing to it.
+    expect(await call("operator.markNoticesRead", { requestIds: [requestId] })).toEqual({
+      ok: true,
+      payload: { marked: 0 },
+    });
+    expect(getOperatorRequest(requestId)).toMatchObject({ status: "pending" });
+  });
+
+  it("puts no test send to another channel in the bell, and does put an in-app test there", async () => {
+    mocks.readOperatorChannelConfig.mockReturnValue({ channels: { telegram: [{ chat_id: "1" }] } });
+    await call("operator.testChannel", { channel: "telegram" });
+    expect(((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests).toEqual([]);
+
+    await call("operator.testChannel", { channel: "in-app" });
+    expect(
+      ((await call("operator.listRequests", { unreadNotices: true })).payload as Listed).requests,
+    ).toHaveLength(1);
+  });
+
+  it("refuses to mark nothing", async () => {
+    expect(await call("operator.markNoticesRead", {})).toEqual({
+      ok: false,
+      payload: { error: "missing_param", message: "requestIds is required" },
     });
   });
 });

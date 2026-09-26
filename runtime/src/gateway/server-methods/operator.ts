@@ -5,6 +5,7 @@ import {
   finaliseOperatorRequestAction,
   getOperatorRequest,
   listOperatorRequests,
+  markOperatorNoticesRead,
   normaliseChannelTargets,
   notifyOperator,
   releaseOperatorRequestAction,
@@ -221,10 +222,30 @@ export const operatorHandlers: GatewayRequestHandlers = {
         status: params?.status,
         limit: typeof params?.limit === "number" ? params.limit : undefined,
         ...(after ? { after } : {}),
+        // The notices the bell still shows (#880); they are closed rows, so no
+        // status finds them.
+        ...(params?.unreadNotices === true ? { unreadNotices: true } : {}),
       }).map(withProjectId);
       respond(true, { requests });
     } catch (e: any) {
       respond(false, { error: "list_failed", message: e?.message ?? String(e) });
+    }
+  },
+
+  // The operator read or dismissed notices in the bell (#880). They leave the
+  // bell and stay in the Alerts history.
+  "operator.markNoticesRead": async ({ params: raw, respond }) => {
+    const params = readParams(raw);
+    const requestIds = Array.isArray(params?.requestIds)
+      ? params.requestIds.filter((id: unknown): id is string => typeof id === "string")
+      : [];
+    if (requestIds.length === 0) {
+      return respond(false, { error: "missing_param", message: "requestIds is required" });
+    }
+    try {
+      respond(true, markOperatorNoticesRead(requestIds));
+    } catch (e: any) {
+      respond(false, { error: "mark_read_failed", message: e?.message ?? String(e) });
     }
   },
 
@@ -319,6 +340,10 @@ export const operatorHandlers: GatewayRequestHandlers = {
         urgency: "fyi",
         channels: [channel],
         reason: "test_send",
+        // Testing another channel mirrors to in-app as every send does, and
+        // that copy is no news for the bell; testing in-app, the bell is the
+        // thing being tested.
+        showInBell: channel === "in-app",
       });
       const ok_ = notifiedChannels.includes(channel);
       respond(true, {

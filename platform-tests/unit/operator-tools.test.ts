@@ -314,6 +314,18 @@ describe("operator_notify (B2)", () => {
     expect(row).toEqual({ status: "cancelled", cancelReason: "notify_only" });
   });
 
+  it("leaves the notice unread in the bell until the operator reads it (#880)", async () => {
+    configure({}, {});
+
+    await createOperatorNotifyTool("main").execute("id", { message: "in-app only" });
+
+    const row = getDb()
+      .prepare("SELECT status, cancelReason, expectsReply, noticeUnread FROM operator_requests")
+      .get() as Record<string, unknown>;
+    // Still closed at once, since nothing waits on it; unread for the bell.
+    expect(row).toEqual({ status: "cancelled", cancelReason: "notify_only", expectsReply: 0, noticeUnread: 1 });
+  });
+
   it("reports the failure while still counting the in-app mirror as notified", async () => {
     configure({ telegram: [{ chat_id: "1" }] }, { critical: ["telegram"] });
     setOperatorOutboundSender(async () => ({ ok: false, error: "offline" }));

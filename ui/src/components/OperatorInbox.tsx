@@ -81,6 +81,17 @@ import { useProject } from "@/contexts/ProjectContext";
 import { useSiteAssist } from "@/site-assist/SiteAssistContext";
 import { assignInitialSessionProject } from "@/monitors/projects";
 
+/**
+ * A notice (operator_notify): closed as soon as it is sent, because nothing
+ * waits on it, so it reaches the bell only as an unread notice (#880). Read
+ * only: no answer box, no expiry.
+ */
+function isNotice(req: OperatorRequest): boolean {
+  return req.expectReply === false && req.status !== "pending";
+}
+
+const NO_NOTICES: OperatorRequest[] = [];
+
 /** Open-chat nudge: a notification whose click opens a chat and starts a prompt. */
 function isOpenChatNudge(req: OperatorRequest): boolean {
   return req.action?.kind === "open_chat";
@@ -413,12 +424,37 @@ export default function OperatorInbox() {
   });
   const {
     requests: pendingRequests,
+    notices: unreadNotices = NO_NOTICES,
     respond: respondToRequest,
     cancel: cancelRequest,
+    markNoticesRead,
     claimAction,
     finaliseAction,
     releaseAction,
-  } = useOperatorRequests({ status: "pending", limit: 50 });
+  } = useOperatorRequests({ status: "pending", limit: 50, includeUnreadNotices: true });
+  // Notices marked read by opening the bell stay listed until it closes, so
+  // opening it clears the badge without whisking away what it was opened for.
+  const [heldNotices, setHeldNotices] = useState<OperatorRequest[]>(NO_NOTICES);
+  const shownNotices = useMemo(() => {
+    const byId = new Map<string, OperatorRequest>();
+    for (const notice of heldNotices) byId.set(notice.id, notice);
+    for (const notice of unreadNotices) byId.set(notice.id, notice);
+    return [...byId.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }, [heldNotices, unreadNotices]);
+  const readNotices = useCallback(
+    (ids: string[]) => {
+      if (ids.length === 0 || !markNoticesRead) return;
+      void markNoticesRead(ids);
+    },
+    [markNoticesRead],
+  );
+  const dismissNotice = useCallback(
+    (id: string) => {
+      setHeldNotices((current) => current.filter((notice) => notice.id !== id));
+      readNotices([id]);
+    },
+    [readNotices],
+  );
   // A card waits in its chat first: the bell, the sound and this list take an
   // approval up only once it has gone unanswered for two minutes
   // (planning/exec-approvals/agent-permission-modes.md, section 8).
@@ -491,10 +527,12 @@ export default function OperatorInbox() {
   const replyRequests = pendingRequests.filter((r) => !isOpenChatNudge(r) && !isSiteAssistNudge(r));
   const nudgeRequests = pendingRequests.filter(isOpenChatNudge);
   const siteAssistRequests = pendingRequests.filter(isSiteAssistNudge);
-  const effectiveUnread = activeMessages.length + pendingRequests.length + execApprovals.length;
+  const effectiveUnread =
+    activeMessages.length + pendingRequests.length + unreadNotices.length + execApprovals.length;
+  const bellRequests = useMemo(() => [...pendingRequests, ...shownNotices], [pendingRequests, shownNotices]);
   const notificationGroups = useMemo(
-    () => groupNotificationsByProject(pendingRequests, messages, projects),
-    [messages, pendingRequests, projects],
+    () => groupNotificationsByProject(bellRequests, messages, projects),
+    [messages, bellRequests, projects],
   );
 
   // Classify each unread message as "needs attention" (negative) vs
@@ -517,16 +555,24 @@ export default function OperatorInbox() {
   const negativeUnreadMessages = activeMessages.filter(isNegativeMailboxAlert);
   // Positive = good-news messages + open-chat nudges (informational, click to
   // learn). Negative = failure/needs-action messages + pending reply-requests.
+  // A notice is news, not a demand: it counts as good news unless it was
+  // sent as critical.
+  const criticalNoticeCount = unreadNotices.filter((notice) => notice.urgency === "critical").length;
   const positiveUnreadCount =
-    activeMessages.length - negativeUnreadMessages.length + nudgeRequests.length;
+    activeMessages.length -
+    negativeUnreadMessages.length +
+    nudgeRequests.length +
+    (unreadNotices.length - criticalNoticeCount);
   const negativeUnread =
     negativeUnreadMessages.length +
     replyRequests.length +
     siteAssistRequests.length +
+    criticalNoticeCount +
     execApprovals.length;
   const notificationKeys = [
     ...activeMessages.map((message) => `message:${message.id}`),
     ...pendingRequests.map((request) => `request:${request.id}`),
+    ...unreadNotices.map((notice) => `notice:${notice.id}`),
     ...execApprovals.map((approval) => `approval:${approval.id}`),
   ];
   const hasUnseenNotifications = notificationKeys.some(
@@ -536,6 +582,13 @@ export default function OperatorInbox() {
   const handleOpenChange = (nextOpen: boolean) => {
     setOpen(nextOpen);
     if (!nextOpen) return;
+
+    // Opening the bell reads its notices: the badge stops counting them now,
+    // and they stay in the list until the bell closes.
+    if (unreadNotices.length > 0) {
+      setHeldNotices(unreadNotices.map((notice) => ({ ...notice, unread: false })));
+      readNotices(unreadNotices.map((notice) => notice.id));
+    }
 
     setAcknowledgedNotificationKeys((current) => {
       if (
@@ -597,6 +650,26 @@ export default function OperatorInbox() {
       }
     }
   }, [replyRequests.length, nudgeRequests.length, siteAssistRequests.length, open, soundEnabled]);
+
+  // A new notice flashes the bell and rings like a nudge; a critical one
+  // rings the negative cue.
+  const prevNoticeIdsRef = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const previous = prevNoticeIdsRef.current;
+    prevNoticeIdsRef.current = new Set(unreadNotices.map((notice) => notice.id));
+    if (previous === null) return;
+    const fresh = unreadNotices.filter((notice) => !previous.has(notice.id));
+    if (fresh.length === 0) return;
+    if (!open) setHasFreshUnread(true);
+    if (soundEnabled) {
+      void playAlertSound(fresh.some((notice) => notice.urgency === "critical") ? "negative" : "positive");
+    }
+  }, [unreadNotices, open, soundEnabled]);
+
+  // Read notices leave the bell once it closes, however it was closed.
+  useEffect(() => {
+    if (!open) setHeldNotices(NO_NOTICES);
+  }, [open]);
 
   useEffect(() => {
     const previous = prevExecApprovalCountRef.current;
@@ -1201,6 +1274,61 @@ export default function OperatorInbox() {
                 {group.requests.length > 0 ? (
                   <div className="border-b border-border">
                     {group.requests.map((req) => {
+                      // A notice: read only, no answer box (#880). Opening
+                      // its source or dismissing it marks it read.
+                      if (isNotice(req)) {
+                        const critical = req.urgency === "critical";
+                        return (
+                          <div
+                            key={req.id}
+                            data-operator-notice={req.id}
+                            className="px-4 py-3 border-b border-border/50"
+                          >
+                            <div className="flex items-start gap-2">
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full shrink-0 mt-1.5 ${
+                                  req.unread
+                                    ? critical
+                                      ? "bg-destructive"
+                                      : "bg-[hsl(var(--status-done))]"
+                                    : "bg-muted-foreground/40"
+                                }`}
+                              />
+                              <div className="flex-1 min-w-0">
+                                <p className="text-xs text-foreground mb-0.5 whitespace-pre-wrap break-words">
+                                  {req.question}
+                                </p>
+                                <p className="text-[11px] text-muted-foreground">
+                                  {req.source.kind} · {timeAgo(req.createdAt)}
+                                </p>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    readNotices([req.id]);
+                                    void openOperatorRequestContext(req);
+                                  }}
+                                  disabled={openingRequestId === req.id}
+                                  className="mt-1 inline-flex items-center gap-1 rounded-xl border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-50"
+                                  title="Open the chat or job this notice came from"
+                                >
+                                  <ExternalLink className="h-3 w-3" />
+                                  Open source
+                                </button>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  dismissNotice(req.id);
+                                }}
+                                className="shrink-0 p-0.5 rounded hover:bg-muted transition-colors"
+                                title="Dismiss"
+                              >
+                                <X className="w-3 h-3 text-muted-foreground" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
                       // Critical repair nudge: open Help and send the repair
                       // request. It stays red because background services are down.
                       if (isSiteAssistNudge(req)) {

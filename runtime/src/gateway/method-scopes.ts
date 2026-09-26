@@ -533,6 +533,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "operator.finaliseAction",
     "operator.releaseAction",
     "operator.listRequests",
+    // The operator read or dismissed notices in the bell (#880).
+    "operator.markNoticesRead",
     "operator.getRequest",
     "operator.getConfig",
     "operator.setConfig",
