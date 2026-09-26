@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  *
  * `workspaceGet` and `transcribeAudioFileWithProvider` are doubled AT THE RUNTIME
  * MODULE so the doubles survive the move, and so is who transcribes
- * (`resolveRecordingTranscriber`, the one owner the three recorder paths ask); `resolveAgentDir` was doubled at the
+ * (`resolveRecordingTranscribers`, the one owner the three recorder paths ask); `resolveAgentDir` was doubled at the
  * seam before the move (`agent-runtime` is one of the seven subpaths the tests
  * lane aliases to `runtime/dist`, so a source double would not have bitten) and
  * is re-aimed at `agents/agent-scope.ts` here, which is what the runtime module
@@ -27,8 +27,8 @@ const mocks = vi.hoisted(() => ({
   workspaceGet: vi.fn(async (_id: string) => undefined as { localPath?: string } | undefined),
   transcribeAudioFileWithProvider: vi.fn(async () => ({ text: "" }) as { text?: string }),
   resolveAgentDir: vi.fn(() => "/agents/ada"),
-  // A fixture provider as the recording transcriber's answer.
-  resolveRecordingTranscriber: vi.fn(() => ({ provider: "easy-fixture-am" }) as { provider: string } | undefined),
+  // A fixture provider as the recording transcriber's answer: the order a recording is tried in.
+  resolveRecordingTranscribers: vi.fn(() => [{ provider: "easy-fixture-am" }] as Array<{ provider: string; model?: string }>),
 }));
 
 vi.mock("../../runtime/src/workspaces/manager.js", async (importOriginal) => ({
@@ -42,7 +42,7 @@ vi.mock("../../runtime/src/media-understanding/runtime.js", () => ({
 
 vi.mock("../../runtime/src/media-understanding/recording-transcriber.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
-  resolveRecordingTranscriber: mocks.resolveRecordingTranscriber,
+  resolveRecordingTranscribers: mocks.resolveRecordingTranscribers,
 }));
 
 vi.mock("../../runtime/src/agents/agent-scope.js", async (importOriginal) => ({
@@ -202,8 +202,8 @@ describe("transcribeAudioAttachmentRefs", () => {
     mocks.transcribeAudioFileWithProvider.mockReset();
     mocks.transcribeAudioFileWithProvider.mockResolvedValue({ text: "hello there" });
     mocks.resolveAgentDir.mockClear();
-    mocks.resolveRecordingTranscriber.mockReset();
-    mocks.resolveRecordingTranscriber.mockReturnValue({ provider: "easy-fixture-am" });
+    mocks.resolveRecordingTranscribers.mockReset();
+    mocks.resolveRecordingTranscribers.mockReturnValue([{ provider: "easy-fixture-am" }]);
   });
 
   afterEach(() => {
@@ -224,7 +224,7 @@ describe("transcribeAudioAttachmentRefs", () => {
       // No model: the media runner reads the provider's catalogue default.
       provider: "easy-fixture-am",
     });
-    expect(mocks.resolveRecordingTranscriber).toHaveBeenCalledWith({});
+    expect(mocks.resolveRecordingTranscribers).toHaveBeenCalledWith({});
     expect(logger.info).toHaveBeenCalledWith(
       "chat.appendMessage: transcribed audio attachment note.webm -> 11 chars",
     );
@@ -265,7 +265,7 @@ describe("transcribeAudioAttachmentRefs", () => {
   });
 
   it("hands on the model the recording transcriber names", async () => {
-    mocks.resolveRecordingTranscriber.mockReturnValue({ provider: "easy-fixture-am", model: "am-transcribe-file" } as never);
+    mocks.resolveRecordingTranscribers.mockReturnValue([{ provider: "easy-fixture-am", model: "am-transcribe-file" }]);
     const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
     await transcribeAudioAttachmentRefs([audio], options());
     expect(mocks.transcribeAudioFileWithProvider).toHaveBeenCalledWith(
@@ -274,7 +274,7 @@ describe("transcribeAudioAttachmentRefs", () => {
   });
 
   it("refuses, naming the setting, and transcribes nothing when no provider can", async () => {
-    mocks.resolveRecordingTranscriber.mockReturnValue(undefined);
+    mocks.resolveRecordingTranscribers.mockReturnValue([]);
     const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
     await expect(transcribeAudioAttachmentRefs([audio, audio], options())).resolves.toEqual([]);
     expect(mocks.transcribeAudioFileWithProvider).not.toHaveBeenCalled();
@@ -285,10 +285,10 @@ describe("transcribeAudioAttachmentRefs", () => {
   it("asks who transcribes once for many references, and not at all without audio", async () => {
     const audio = ref({ mimeType: "audio/webm", path: "media/note.webm" });
     await transcribeAudioAttachmentRefs([audio, audio, audio], options());
-    expect(mocks.resolveRecordingTranscriber).toHaveBeenCalledTimes(1);
-    mocks.resolveRecordingTranscriber.mockClear();
+    expect(mocks.resolveRecordingTranscribers).toHaveBeenCalledTimes(1);
+    mocks.resolveRecordingTranscribers.mockClear();
     await transcribeAudioAttachmentRefs([ref()], options());
-    expect(mocks.resolveRecordingTranscriber).not.toHaveBeenCalled();
+    expect(mocks.resolveRecordingTranscribers).not.toHaveBeenCalled();
   });
 
   it("skips every non-audio reference without touching the provider", async () => {

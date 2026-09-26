@@ -122,8 +122,13 @@ describe("resolveRecordingTranscribers: the order a recording is tried in", () =
   });
 
   it("an explicit choice leads, then Easy Provider, then the operator's providers, each once", () => {
-    const picked = { tools: { media: { audio: { models: [{ provider: FIRST, model: "transcribe-file" }] } } } } as EasyConfig;
-    const chain = resolveRecordingTranscribers(picked, deps({ ...platform, connectedProviders: () => [FIRST, SECOND] }));
+    const picked = {
+      tools: { media: { audio: { models: [{ provider: FIRST, model: "transcribe-file" }] } } },
+    } as EasyConfig;
+    const chain = resolveRecordingTranscribers(
+      picked,
+      deps({ ...platform, connectedProviders: () => [FIRST, SECOND] }),
+    );
     expect(chain).toEqual([{ provider: FIRST, model: "transcribe-file" }, { provider: SECOND }]);
   });
 
@@ -141,7 +146,9 @@ describe("transcribeWithRecordingChain: the next provider only on billing or quo
     const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
       seen.push({ provider: transcriber.provider });
       if (transcriber.provider === "easy-voice") {
-        throw new Error("Audio transcription failed (HTTP 429): You exceeded your current quota, please check your plan and billing details.");
+        throw new Error(
+          "Audio transcription failed (HTTP 429): You exceeded your current quota, please check your plan and billing details.",
+        );
       }
       if (transcriber.provider === "openai") {
         throw new Error("Audio transcription failed (HTTP 402): insufficient credits");

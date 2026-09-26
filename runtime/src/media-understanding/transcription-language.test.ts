@@ -31,6 +31,12 @@ function request(fetchFn: typeof fetch, extra: Partial<AudioTranscriptionRequest
   } as AudioTranscriptionRequest;
 }
 
+/** The multipart form a request sent, or undefined when it sent something else. */
+function formOf(init: RequestInit | undefined): FormData | undefined {
+  const body = init?.body;
+  return body instanceof FormData ? body : undefined;
+}
+
 describe("the language hint on each provider's request", () => {
   it.each([
     ["Easy Provider", easyVoiceMediaUnderstandingProvider],
@@ -39,8 +45,7 @@ describe("the language hint on each provider's request", () => {
   ])("%s sends it as the form's language", async (_name, provider) => {
     const { fetchFn, getRequest } = createRequestCaptureJsonFetch({ text: "Bonġu." });
     await provider.transcribeAudio!(request(fetchFn));
-    const form = getRequest().init?.body as FormData;
-    expect(form.get("language")).toBe("mt");
+    expect(formOf(getRequest().init)?.get("language")).toBe("mt");
   });
 
   it("Easy Provider always calls the platform's endpoint, whatever a config row says", async () => {
@@ -54,7 +59,7 @@ describe("the language hint on each provider's request", () => {
   it("sends no language when there is none, so the provider detects it", async () => {
     const { fetchFn, getRequest } = createRequestCaptureJsonFetch({ text: "ok" });
     await groqMediaUnderstandingProvider.transcribeAudio!(request(fetchFn, { language: undefined }));
-    expect((getRequest().init?.body as FormData).get("language")).toBeNull();
+    expect(formOf(getRequest().init)?.get("language")).toBeNull();
   });
 
   it("Gemini gets it in the prompt, by name and code", async () => {
@@ -62,7 +67,9 @@ describe("the language hint on each provider's request", () => {
       candidates: [{ content: { parts: [{ text: "Bonġu." }] } }],
     });
     await transcribeGeminiAudio(request(fetchFn, { model: "gemini-3-flash-preview" }));
-    const body = JSON.parse(String(getRequest().init?.body)) as {
+    const raw = getRequest().init?.body;
+    expect(typeof raw).toBe("string");
+    const body = JSON.parse(raw as string) as {
       contents: Array<{ parts: Array<{ text?: string }> }>;
     };
     expect(body.contents[0]?.parts[0]?.text).toBe(

@@ -428,7 +428,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
   const platform = new Set(deps.platformProviders().map((provider) => provider.trim().toLowerCase()));
   const isPlatform = (provider: string) => platform.has(provider.trim().toLowerCase());
   const chosenProvider = audioEntries.find(
-    (candidate) => (candidate.type ?? (candidate.command ? "cli" : "provider")) === "provider" && candidate.provider?.trim(),
+    (candidate) =>
+      (candidate.type ?? (candidate.command ? "cli" : "provider")) === "provider" && candidate.provider?.trim(),
   );
   const transcribers = mediaWith((provider) => typeof provider.transcribeAudio === "function")
     .filter((provider) => !isVoiceOnlyProvider(provider) || isPlatform(provider))

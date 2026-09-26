@@ -4,6 +4,7 @@ import {
   resolveOperatorDisabledProviderIds,
   resolveOperatorIgnoredModelKeys,
 } from "../canon/availability.js";
+import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/easy-voice.js";
 import { isCatalogueModelIdOf } from "../catalog/catalogue-model-ids.js";
 import {
   CURATED,
@@ -16,7 +17,6 @@ import {
   isCuratedProvider,
   type RankedModelNeed,
 } from "../catalog/curated-models.js";
-import { isVoiceOnlyProvider, voiceOnlyProviderRefusal } from "../canon/easy-voice.js";
 import type { EasyConfig } from "../config/config.js";
 import { resolveAgentConfig } from "./agent-scope.js";
 import type { ModelCatalogEntry } from "./model-catalog.js";

@@ -163,9 +163,7 @@ export async function transcribeWithRecordingChain<T>(
       if (!next || !isExhaustedAccountFailure(error)) {
         throw error;
       }
-      log?.warn?.(
-        `audio: ${transcriber.provider} cannot transcribe (billing or quota); trying ${next.provider}`,
-      );
+      log?.warn?.(`audio: ${transcriber.provider} cannot transcribe (billing or quota); trying ${next.provider}`);
     }
   }
 }

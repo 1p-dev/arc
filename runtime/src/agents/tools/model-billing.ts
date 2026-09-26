@@ -52,6 +52,10 @@ function hasStoredCredential(provider: string, proves: (credential: StoredCreden
     return false;
   }
   try {
+    // turn-path: whole-read allowed because this is the auth-profile store, a
+    // few kilobytes of credential metadata, never a transcript or a session
+    // store; the fallback walk and the chat-pin check ask it once per candidate
+    // provider (openai-api-order), which is the scale it was written for.
     const parsed = JSON.parse(fs.readFileSync(resolveAuthStorePathForDisplay(), "utf-8")) as {
       profiles?: Record<string, StoredCredentialShape>;
     };

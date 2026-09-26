@@ -146,7 +146,7 @@ describe("the fixture half", () => {
 
 describe("the real half", () => {
   it("answers a role with a row that has it, in catalogue order", () => {
-    const [provider] = realCatalogue.providers();
+    const [provider] = realCatalogue.chatProviders();
     const recommended = realCatalogue.recommended(provider);
     expect(recommended.row.recommended).toBe(true);
     expect(recommended.provider).toBe(provider);

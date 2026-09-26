@@ -41,13 +41,11 @@ export const ChainEntrySchema = z
   });
 
 /** A provider in the operator's provider order: any chat provider, never a voice-only one. */
-const ProviderOrderEntrySchema = z
-  .string()
-  .superRefine((value, ctx) => {
-    if (isVoiceOnlyProvider(value)) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: voiceOnlyProviderRefusal(value) });
-    }
-  });
+const ProviderOrderEntrySchema = z.string().superRefine((value, ctx) => {
+  if (isVoiceOnlyProvider(value)) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, message: voiceOnlyProviderRefusal(value) });
+  }
+});
 
 const RoutingPredicateSchema = z
   .object({

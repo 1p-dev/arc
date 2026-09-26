@@ -194,8 +194,14 @@ describe("models.purposes", () => {
 
     it("lists the platform's voice provider first as Easy Provider, Included, in effect while nothing is chosen", () => {
       // KINDS stands in for easy-voice: the provider holding the platform's key.
-      const media = () => [mediaProvider(IMAGE, ["image"]), mediaProvider(API, ["audio"]), mediaProvider(KINDS, ["audio"])];
-      const payload = modelPurposesPayload(deps({ platformProviders: () => [KINDS], mediaProviders: media, connected: [] }));
+      const media = () => [
+        mediaProvider(IMAGE, ["image"]),
+        mediaProvider(API, ["audio"]),
+        mediaProvider(KINDS, ["audio"]),
+      ];
+      const payload = modelPurposesPayload(
+        deps({ platformProviders: () => [KINDS], mediaProviders: media, connected: [] }),
+      );
       const [first] = payload.purposes.transcription.providers;
       expect(first).toMatchObject({
         provider: KINDS,
