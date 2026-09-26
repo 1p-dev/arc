@@ -38,6 +38,20 @@ function lockOwner(pid: number, generation: string): Record<string, unknown> {
   };
 }
 
+/**
+ * Event-loop turns (not wall time) until `count` writers are queued for the
+ * config's turn; a waiter that never queues fails here rather than hanging.
+ */
+async function untilQueued(target: string, count: number): Promise<void> {
+  for (let turn = 0; turn < 100_000; turn += 1) {
+    if (writeTransaction.configWriteWaitersForTest(target) >= count) {
+      return;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+  throw new Error(`no ${count} writer(s) queued for ${target}`);
+}
+
 function legacyLockFile(): string {
   return `${fs.realpathSync(configPath())}.lock`;
 }
@@ -153,15 +167,17 @@ describe("acquireConfigLock", () => {
         settled = "rejected";
         return error;
       });
-      // Let the waiter resolve its path (real I/O) and queue its timer.
-      for (let turn = 0; turn < 50; turn += 1) {
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      }
+      // The waiter first resolves its path with real I/O and only then arms its
+      // (fake) timeout; advancing the clock before that tick advanced nothing,
+      // which is how this flaked under load after a fixed fifty turns. Wait for
+      // the queue to count it instead: the count and the timer are one tick.
+      await untilQueued(configPath(), 1);
       await vi.advanceTimersByTimeAsync(writeTransaction.DEFAULT_LOCK_TIMEOUT_MS - 1_000);
       expect(settled).toBe("pending");
       await vi.advanceTimersByTimeAsync(2_000);
+      const outcome = await waiter;
       expect(settled).toBe("rejected");
-      expect(String(await waiter)).toMatch(/held by slow-holder/u);
+      expect(String(outcome)).toMatch(/held by slow-holder/u);
     } finally {
       vi.useRealTimers();
       await release();
