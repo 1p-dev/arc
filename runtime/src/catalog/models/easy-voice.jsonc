@@ -7,6 +7,8 @@
 // The audio goes to Groq, so the terms and data links are Groq's own pages, read 2026-09-24 (see groq.jsonc).
 {
   "provider": "easy-voice",
+  // Easy's own provider, on the platform's account: labelled "Included" wherever an account kind shows.
+  "included": true,
   "links": {
     "docs": "https://console.groq.com/docs/speech-to-text",
     "status": "https://groqstatus.com/",
