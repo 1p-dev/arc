@@ -40,11 +40,13 @@ vi.mock("../../gateway/session-utils.lookup.js", async (importOriginal) => ({
   loadSessionEntry: doubles.loadSessionEntry,
 }));
 
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { createSessionTranscriptHeader } from "../../config/sessions.js";
 import {
   appendAssistantTranscriptMessage,
   appendUserTranscriptMessage,
 } from "../../gateway/server-methods/chat-transcript-append.js";
+import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
@@ -556,6 +558,112 @@ describe("one bounded read, which is what a finished task is owed", () => {
 
     expect(outputs).toHaveLength(1);
     expect(outputs[0]?.kind).toBe("settled");
+  });
+});
+
+/** The words of every reply a watch handed over, in order. */
+const repliedTexts = (outputs: A2aConversationOutput[]): string[] =>
+  outputs.flatMap((output) =>
+    output.kind === "reply" ? output.reply.parts.map((part) => ("text" in part ? part.text : "")) : [],
+  );
+
+/** A send to this conversation's other side, as the running session's own guard appends it. */
+function sendRow(message: string): TranscriptAppendableMessage {
+  return buildTeamChatTranscriptMessage({
+    message,
+    teamChat: buildA2aPeerSendRecord({ conversation: HOSTED, replyId: `reply-${message}` }),
+    provenance: { kind: "inter_session", sourceSessionKey: SESSION_KEY, sourceTool: "teammate" },
+  }) as TranscriptAppendableMessage;
+}
+
+/** A system entry appended by somebody other than the run, at the file's end: a file crossed. */
+function appendSecondWriterEntry(text: string): string {
+  return appendTranscriptMessage(
+    transcriptPath,
+    buildSystemEntryMessage({ type: "a2a-transfer", text }) as TranscriptAppendableMessage,
+  );
+}
+
+/** Every line of the transcript, parsed, keyed by the words it carries. */
+function linesByText(): Map<string, { id: string; parentId: string | null }> {
+  const lines = new Map<string, { id: string; parentId: string | null }>();
+  for (const line of fs.readFileSync(transcriptPath, "utf8").split("\n")) {
+    if (!line.trim()) {
+      continue;
+    }
+    const parsed = JSON.parse(line) as { id?: string; parentId?: string | null; message?: { content?: unknown } };
+    const content = parsed.message?.content;
+    if (parsed.id && typeof content === "string") {
+      lines.set(content, { id: parsed.id, parentId: parsed.parentId ?? null });
+    }
+  }
+  return lines;
+}
+
+/**
+ * THE MARK WHILE A TURN RUNS, with a second writer in the chat.
+ *
+ * `readTranscriptTailBranch` takes the last line in file order as the leaf. A
+ * system entry written while the run is going (an `a2a-transfer` today) is that
+ * line for an instant, and the run writes its next row under its OWN leaf, so a
+ * moment later the entry is off the branch. A watch that took it as its mark
+ * then found the mark gone, resynchronised, and sent the tail again: every
+ * send in the last sixty rows it had not sent itself, which is the other
+ * side's OLDER replies, duplicated. Found by `{whisper}`.
+ */
+describe("the mark while a turn is running and something else writes in the chat", () => {
+  it("never takes a second writer's row as its mark, so nothing older is sent again", async () => {
+    appendUser("their first request");
+    appendSend("the first exchange's answer");
+    appendAssistant("I have answered them.");
+    appendUser("their second request");
+    const mark = markA2aConversationLeaf(SESSION_KEY, { turnInFlight: () => false });
+    // The run opens the chat as the embedded runner does and keeps its leaf in memory.
+    const run = SessionManager.open(transcriptPath);
+    run.appendMessage(sendRow("the second answer, part one") as never);
+    appendSecondWriterEntry("report.pdf arrived");
+
+    let polls = 0;
+    const outputs: A2aConversationOutput[] = [];
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      contextKey: CONTEXT_KEY,
+      ...(mark ? { sinceEntryId: mark } : {}),
+      deps: {
+        turnInFlight: () => polls < 2,
+        sleep: async () => {
+          polls += 1;
+          if (polls === 1) {
+            run.appendMessage(sendRow("the second answer, part two") as never);
+          }
+        },
+      },
+    })) {
+      outputs.push(output);
+    }
+
+    // The control: the entry really did leave the branch. The run's next row
+    // hangs from the run's own last row, not from the entry after it in the file.
+    const lines = linesByText();
+    const partOne = lines.get("the second answer, part one");
+    expect(lines.get("the second answer, part two")?.parentId).toBe(partOne?.id);
+    expect(lines.get("[system] report.pdf arrived")?.parentId).toBe(partOne?.id);
+
+    // Each send once, and nothing from the first exchange.
+    expect(repliedTexts(outputs)).toEqual(["the second answer, part one", "the second answer, part two"]);
+    const settled = outputs.at(-1);
+    expect(settled?.kind === "settled" ? settled.resynced : "not settled").toBeUndefined();
+  });
+
+  it("takes the run's newest row as a task's mark while a turn is in flight, and the last line between turns", () => {
+    appendUser("their request");
+    const answer = appendTranscriptMessage(transcriptPath, sendRow("an answer"));
+    const entry = appendSecondWriterEntry("report.pdf arrived");
+
+    // Between turns the file's end is the branch the next run opens.
+    expect(markA2aConversationLeaf(SESSION_KEY, { turnInFlight: () => false })).toBe(entry);
+    // During one, the entry may be off the branch a moment from now.
+    expect(markA2aConversationLeaf(SESSION_KEY, { turnInFlight: () => true })).toBe(answer);
   });
 });
 

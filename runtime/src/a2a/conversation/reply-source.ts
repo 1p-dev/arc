@@ -101,6 +101,17 @@
  * caller's, because the same door keeps a hosted chat to one writer. A
  * duplicate is recoverable and a lost answer is not. Raised by the independent
  * re-review of chunk B (R6).
+ *
+ * A MARK IS A ROW THE RUN WROTE, WHILE A RUN IS WRITING. The leaf this module
+ * reads is the last line in file order, and a second writer -- a system entry
+ * such as `a2a-transfer`, a delivery mirror -- appends at the file's end while
+ * the run keeps its own leaf in memory and writes its next row under that. For
+ * an instant the second writer's row is the last line; a mark taken then sat
+ * OFF the branch a moment later, the next poll resynchronised, and the tail it
+ * fell back to re-sent up to sixty rows' worth of older sends. So while a turn
+ * is in flight the mark is the newest row the run itself wrote
+ * (`isRunRow`), and between turns, when the file's end is the branch the next
+ * run opens, it is the leaf as before. Found by `{whisper}`.
  */
 
 import { hasPendingSessionTurn } from "../../agents/pi-embedded-runner/runs.js";
@@ -153,8 +164,12 @@ export type A2aConversationReply = {
 };
 
 export type A2aReplyReadResult =
-  /** `rowsRead` counts the entries WALKED, including those the projection refused. */
-  | { ok: true; replies: A2aConversationReply[]; leafEntryId?: string; rowsRead: number }
+  /**
+   * `rowsRead` counts the entries WALKED, including those the projection
+   * refused. `runEntryId` is the newest walked row the chat's own run wrote
+   * (`isRunRow`), which is the mark to take while a turn is in flight.
+   */
+  | { ok: true; replies: A2aConversationReply[]; leafEntryId?: string; runEntryId?: string; rowsRead: number }
   /**
    * The chat is gone, or its transcript could not be read within the bound.
    *
@@ -186,6 +201,50 @@ function parentId(entry: unknown): string | undefined {
 }
 
 /**
+ * The provider Easy stamps on an assistant row that is not model output: a
+ * delivery mirror or a gateway-injected notice, both written from outside the
+ * run (`agents/pi-embedded-subscribe.handlers.messages.ts` reads the same pair).
+ */
+const EASY_TRANSCRIPT_ONLY_PROVIDER = "openclaw";
+
+/**
+ * Did the chat's own run write this row, so that it stays on the branch the run
+ * goes on writing under?
+ *
+ * Only the run writes model output, a tool result and a send (`teammate`'s
+ * rows are appended by the running session's own guard). Everything else may
+ * come from a second writer at the file's end -- a system entry in either
+ * shape, a delivery mirror, an injected notice, a person's row appended
+ * without a turn -- and such a row is off the branch the moment the run writes
+ * its next one. Nothing a reader here would send is ever among the rows this
+ * answers false for, except an injected assistant row in a jailed agent's
+ * chat, which the watch's `sent` set already holds.
+ */
+function isRunRow(entry: unknown, localSessionKey: string): boolean {
+  const message = transcriptMessage(entry);
+  if (!message || typeof message !== "object") {
+    return false;
+  }
+  const row = message as { role?: unknown; provider?: unknown; openclawSystem?: unknown };
+  if (row.openclawSystem !== undefined) {
+    return false;
+  }
+  if (row.role === "assistant") {
+    return row.provider !== EASY_TRANSCRIPT_ONLY_PROVIDER;
+  }
+  if (row.role === "toolResult") {
+    return true;
+  }
+  return readA2aPeerSendText(message, { localSessionKey }) !== null;
+}
+
+/** The newest of these rows (walked leaf first) the run wrote, or undefined. */
+function newestRunRowId(walked: readonly unknown[], localSessionKey: string): string | undefined {
+  const row = walked.find((entry) => isRunRow(entry, localSessionKey));
+  return row === undefined ? undefined : entryId(row);
+}
+
+/**
  * The newest transcript entry id, or undefined for a chat with no rows yet.
  *
  * Taken as a MARK when a peer's message is admitted, so everything the agent
@@ -193,8 +252,17 @@ function parentId(entry: unknown): string | undefined {
  * history, which is private -- is never walked at all. An unreadable transcript
  * answers undefined, and a caller that then reads from no mark is bounded by
  * the entry limit rather than by the file.
+ *
+ * WHILE A TURN IS IN FLIGHT it is the newest row the run wrote, not the last
+ * line: a second writer's row there is off the branch a moment later (see the
+ * header). Between turns the last line is the branch the next run opens, and it
+ * is taken as it always was. With no run row in reach the leaf is taken, which
+ * is what this answered before.
  */
-export function markA2aConversationLeaf(localSessionKey: string): string | undefined {
+export function markA2aConversationLeaf(
+  localSessionKey: string,
+  deps: { turnInFlight?: (sessionKey: string) => boolean } = {},
+): string | undefined {
   const { entry, storePath, cfg } = loadSessionEntry(localSessionKey);
   void cfg;
   const sessionId = entry?.sessionId;
@@ -209,8 +277,24 @@ export function markA2aConversationLeaf(localSessionKey: string): string | undef
   if (!transcriptPath) {
     return undefined;
   }
-  const branch = readTranscriptTailBranch({ transcriptPath, maxEntries: 1 });
-  return "reader" in branch ? entryId(branch.reader.getLeafEntry()) : undefined;
+  const inFlight = (deps.turnInFlight ?? hasPendingSessionTurn)(localSessionKey);
+  const branch = readTranscriptTailBranch({ transcriptPath, maxEntries: inFlight ? REPLY_TAIL_ENTRY_LIMIT : 1 });
+  if (!("reader" in branch)) {
+    return undefined;
+  }
+  const leaf = branch.reader.getLeafEntry();
+  if (!inFlight) {
+    return entryId(leaf);
+  }
+  let current: unknown = leaf;
+  for (let hop = 0; hop < REPLY_TAIL_ENTRY_LIMIT && current; hop += 1) {
+    if (isRunRow(current, localSessionKey)) {
+      return entryId(current);
+    }
+    const parent = parentId(current);
+    current = parent ? branch.reader.getEntry(parent) : undefined;
+  }
+  return entryId(leaf);
 }
 
 /**
@@ -321,7 +405,14 @@ export function readA2aConversationReplies(params: {
       replies.push({ entryId: id, parts });
     }
   }
-  return { ok: true, replies, rowsRead: walked.length, ...(entryId(leaf) ? { leafEntryId: entryId(leaf) } : {}) };
+  const runEntryId = newestRunRowId(walked, params.localSessionKey);
+  return {
+    ok: true,
+    replies,
+    rowsRead: walked.length,
+    ...(entryId(leaf) ? { leafEntryId: entryId(leaf) } : {}),
+    ...(runEntryId ? { runEntryId } : {}),
+  };
 }
 
 /**
@@ -513,10 +604,13 @@ export async function* watchA2aConversationReplies(params: {
         sent.add(reply.entryId);
         yield { kind: "reply", reply };
       }
-      // Advance the mark to the leaf, so the next walk is one hop rather than
-      // the distance back to admission. The sent set is what keeps a row from
-      // going twice when the mark falls out of the bound.
-      mark = read.leafEntryId ?? mark;
+      // Advance the mark, so the next walk is one hop rather than the distance
+      // back to admission. The sent set is what keeps a row from going twice
+      // when the mark falls out of the bound. WHILE A TURN IS IN FLIGHT the
+      // leaf may be a second writer's row that is off the branch a moment
+      // later, so the mark is the newest row the run wrote, and stays where it
+      // was when this read walked none; between turns the leaf is the branch.
+      mark = pending ? (read.runEntryId ?? mark) : (read.leafEntryId ?? mark);
     }
 
     if (seenInFlight && !pending) {
