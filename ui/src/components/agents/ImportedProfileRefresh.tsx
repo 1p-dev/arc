@@ -25,10 +25,10 @@ import { agentsMonitor } from "@/monitors/instances";
  * THE ROSTER IS READ AGAIN HERE, because the roster is where the face lives.
  * A new picture is a new file under the same key, and what tells a browser so
  * is the `?v=` stamp on the roster row's avatar path. The runtime announces a
- * roster change only when the refresh changed the agent's NAME, so a picture
- * that changed on its own left every surface asking for the old address, which
- * the browser holds as immutable. Same as the avatar upload on the agent's
- * page: change the picture, then read the roster.
+ * refresh that changed the name or the picture to every open page; this page
+ * also reads the roster itself before it says "Up to date", so the face it
+ * shows beside that toast is already the new one. Same as the avatar upload on
+ * the agent's page: change the picture, then read the roster.
  */
 export function ImportedProfileRefresh({
   localAgentId,
