@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { X, Search, Check, Brain, Shield, Globe, Key, AlertTriangle, Info } from "lucide-react";
 import type { ModelChoice, ProviderMeta } from "@/monitors/hooks";
 import { groupModelsByFamily, resolveProviderFamily, displayModelName, compareOllamaModels, compareModelsByRelease, isSubscriptionServed, collapseProviderRows, providerRow, formatReleaseDate, NON_REASONING_AGENTIC_WARNING } from "@/components/modelProviders";
+import { useOperatorProviderOrder } from "@/hooks/useOperatorProviderOrder";
 import { ModelCapabilityBadges } from "@/components/ModelCapabilityBadges";
 import { ModelInfoModal } from "@/components/ModelInfoModal";
 import { ProviderLogo } from "@/components/ProviderLogo";
@@ -299,6 +300,16 @@ export function ModelPickerModal({
     () => collapseProviderRows<ProviderMeta>(connectedProviders),
     [connectedProviders],
   );
+  // Provider groups follow the operator's provider order, with a subscription
+  // above a per-token key the order leaves level (canon/provider-preference).
+  const providerOrder = useOperatorProviderOrder();
+  const ranking = useMemo(
+    () => ({
+      providerOrder,
+      isSubscriptionProvider: (provider: string) => isSubscriptionServed(providerRow(providerMetaMap, provider)),
+    }),
+    [providerOrder, providerMetaMap],
+  );
 
   // Auto-focus search
   useEffect(() => {
@@ -325,8 +336,8 @@ export function ModelPickerModal({
   // columns use (and the chat popover uses), in family order, so chips and
   // columns line up and the two pickers label providers identically.
   const allProviders = useMemo(() => {
-    return groupModelsByFamily(models.filter(isModelFresh)).map((g) => g.family.label);
-  }, [models]);
+    return groupModelsByFamily(models.filter(isModelFresh), ranking).map((g) => g.family.label);
+  }, [models, ranking]);
 
   // Filtered models (provider filter + search only). No client-side curation --
   // the runtime is the sole curator.
@@ -381,7 +392,7 @@ export function ModelPickerModal({
   // current-session size is known, sink "too small" models below the fitting
   // ones so the user sees viable options first.
   const grouped = useMemo(() => {
-    return groupModelsByFamily(filtered).map(({ family, models: famModels }) => {
+    return groupModelsByFamily(filtered, ranking).map(({ family, models: famModels }) => {
       // Ollama sorts by largest context window first; every other family by
       // release date, newest first.
       const sorted =
@@ -401,7 +412,7 @@ export function ModelPickerModal({
       }
       return { family, models: [...fits, ...tooSmall] };
     });
-  }, [filtered, currentSessionTokens, sourceContextWindow]);
+  }, [filtered, currentSessionTokens, sourceContextWindow, ranking]);
 
   /*
    * Vibrant Figma mirror for the model picker:

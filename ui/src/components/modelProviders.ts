@@ -13,6 +13,7 @@
  */
 
 import { PROVIDER_LOGOS } from "@/lib/providerLogos";
+import { compareServingProviders, providerOrderRank, type ServingProvider } from "@/lib/providerPreference";
 
 /** A display family collapses one or more raw provider ids under a single
  *  operator-facing label + brand logo (e.g. `openai` and `openai-codex` both
@@ -119,8 +120,27 @@ export function resolveProviderFamily(provider: string): ProviderFamily {
  * credential / freshness filters before grouping so the two pickers share one
  * membership rule.
  */
+/**
+ * How the operator ranks providers, for the pickers' group order. `providerOrder`
+ * is the routing store's (the Providers page writes it); `isSubscriptionProvider`
+ * says whether a provider's models are plan-billed here.
+ */
+export type OperatorProviderRanking = {
+  providerOrder: readonly string[];
+  isSubscriptionProvider: (provider: string) => boolean;
+};
+
+
+/**
+ * Group models by provider family. Families come in the operator's provider
+ * order when `ranking` is given (a family ranks by its best-ranked provider, and
+ * a subscription family before a per-token one the order leaves level with it),
+ * and otherwise, and between families the rule leaves level, in the built-in
+ * order below.
+ */
 export function groupModelsByFamily<T extends { provider: string }>(
   models: T[],
+  ranking?: OperatorProviderRanking,
 ): { family: ProviderFamily; models: T[] }[] {
   const byFamily = new Map<string, { family: ProviderFamily; models: T[] }>();
   for (const m of models) {
@@ -130,14 +150,33 @@ export function groupModelsByFamily<T extends { provider: string }>(
     else byFamily.set(family.id, { family, models: [m] });
   }
   const order = new Map(PROVIDER_FAMILIES.map((f, i) => [f.id, i] as const));
-  return [...byFamily.values()].sort((a, b) => {
+  const builtIn = (a: { family: ProviderFamily }, b: { family: ProviderFamily }) => {
     const ai = order.get(a.family.id);
     const bi = order.get(b.family.id);
     if (ai !== undefined && bi !== undefined) return ai - bi;
     if (ai !== undefined) return -1; // known families before unknown
     if (bi !== undefined) return 1;
     return a.family.label.localeCompare(b.family.label); // unknown: alphabetical
-  });
+  };
+  if (!ranking) {
+    return [...byFamily.values()].sort(builtIn);
+  }
+  const serving = new Map<string, ServingProvider>();
+  for (const [id, group] of byFamily) {
+    const providers = [...new Set(group.models.map((m) => m.provider))];
+    const best = providers.reduce((a, b) =>
+      providerOrderRank(b, ranking.providerOrder) < providerOrderRank(a, ranking.providerOrder) ? b : a,
+    );
+    serving.set(id, {
+      provider: best,
+      subscription: providers.some((provider) => ranking.isSubscriptionProvider(provider)),
+    });
+  }
+  return [...byFamily.values()].sort(
+    (a, b) =>
+      compareServingProviders(serving.get(a.family.id)!, serving.get(b.family.id)!, ranking.providerOrder) ||
+      builtIn(a, b),
+  );
 }
 
 /* -------------------------------------------------------------------------- */

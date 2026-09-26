@@ -24,6 +24,7 @@ import { modelKey } from "./model-key.js";
 // Re-exported so the seven existing importers keep their path; the derivation
 // itself lives in the leaf module that the routing store can also afford.
 export { modelKey };
+import { preferredSubscription } from "../canon/provider-preference.js";
 import { pickFor, type NeedPick } from "./model-picks.js";
 import { splitTrailingAuthProfile } from "./model-ref-profile.js";
 import {
@@ -35,6 +36,7 @@ import {
 import { readProviders } from "./providers/store.js";
 import { resolveProviderConnectivity, resolveRoute } from "./routing/router.js";
 import { readRoutingTable, readUnavailableModels } from "./routing/store.js";
+import { isSubscriptionServed } from "./tools/model-billing.js";
 
 export type ModelRef = {
   provider: string;
@@ -214,6 +216,55 @@ function firstInOperatorProviderOrder<T extends { provider: string }>(candidates
     }
   }
   return best?.candidate;
+}
+
+/**
+ * The subscription that should serve `ref` instead of the per-token key it
+ * names: another connected provider, not switched off, that serves the same
+ * model and that the operator's provider order puts first, or that the order
+ * leaves level while it is plan-billed (canon/provider-preference.ts). The
+ * model must not be flagged unavailable or ignored there. Undefined when `ref`
+ * is itself plan-billed, or when nothing outranks it.
+ *
+ * Cheap when it cannot apply: a model that only one catalogue provider serves
+ * returns before any store or credential is read.
+ */
+export function subscriptionAlternativeFor(ref: ModelRef, cfg: EasyConfig | undefined): ModelRef | undefined {
+  if (!cfg) {
+    return undefined;
+  }
+  const current = normalizeProviderId(ref.provider);
+  const others = curatedBareModelCandidates(ref.model).filter(
+    (candidate) => normalizeProviderId(candidate.provider) !== current,
+  );
+  if (others.length === 0) {
+    return undefined;
+  }
+  try {
+    const { ids, disabled } = resolveProviderConnectivity(cfg);
+    const connected = new Set(ids.map((id) => normalizeProviderId(id)));
+    const unavailable = new Set(readUnavailableModels().map((row) => row.modelKey));
+    const reachable = others.filter((candidate) => {
+      const provider = normalizeProviderId(candidate.provider);
+      return (
+        connected.has(provider) &&
+        !isProviderSwitchedOff(candidate.provider, disabled, normalizeProviderIdForAuth) &&
+        !unavailable.has(modelKey(candidate.provider, candidate.id))
+      );
+    });
+    if (reachable.length === 0 || isSubscriptionServed(ref.provider)) {
+      return undefined;
+    }
+    const best = preferredSubscription(
+      { provider: ref.provider, subscription: false },
+      reachable.map((candidate) => ({ ...candidate, subscription: isSubscriptionServed(candidate.provider) })),
+      readRoutingTable().providerOrder ?? [],
+    );
+    return best ? normalizeModelRef(best.provider, best.id) : undefined;
+  } catch {
+    // An optimisation of whose account pays, never a reason to fail a turn.
+    return undefined;
+  }
 }
 
 /**
