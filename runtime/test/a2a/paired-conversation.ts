@@ -17,7 +17,12 @@ import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { requireNodeSqlite } from "../../src/memory/sqlite.js";
-import { startEasyInstance, waitForProvisionedAgent, type EasyInstance } from "./easy-instance.js";
+import {
+  startEasyInstance,
+  waitForProvisionedAgent,
+  type EasyInstance,
+  type EasyInstanceOptions,
+} from "./easy-instance.js";
 import {
   HARNESS_RESPONSES_MODEL,
   putHarnessScenario,
@@ -440,6 +445,15 @@ export async function startPairedConversation(options: {
     ownerHarness: HarnessProvider;
     requesterHarness: HarnessProvider;
   }) => Promise<PairedAgents>;
+  /**
+   * Extra config for the REQUESTER's first boot (`startEasyInstance`'s `config`).
+   * A fresh test home has no `main`: the agent every real install is seeded
+   * with (`ops/deploy/easy.json`, `default: true`) exists here only through the
+   * default-id fallback, and the default falls to whichever agent provisioning
+   * lists first. A journey whose point is what the operator's own agent does
+   * seeds it here.
+   */
+  requesterConfig?: EasyInstanceOptions["config"];
 }): Promise<PairedConversation> {
   const [ownerName, requesterName] = options.names ?? ["owner", "requester"];
   const capture = options.capture ?? false;
@@ -467,6 +481,7 @@ export async function startPairedConversation(options: {
       name: requesterName,
       boot: "full",
       startTimeoutMs: options.timeoutMs,
+      ...(options.requesterConfig ? { config: options.requesterConfig } : {}),
       env: ({ httpUrl }) => ({
         ...options.requesterEnv,
         EASY_GATEWAY_PUBLIC_URL: options.requesterBehindProxy ? requesterProxy.url : httpUrl,
