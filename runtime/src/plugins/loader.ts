@@ -37,6 +37,7 @@ import { createEmptyPluginRegistry, createPluginRegistry, type PluginRecord, typ
 import { resolvePluginCacheInputs } from "./roots.js";
 import { setActivePluginRegistry } from "./runtime.js";
 import type { CreatePluginRuntimeOptions } from "./runtime/index.js";
+import { publishedPluginRuntimeFactory } from "./runtime/published-factory.js";
 import type { PluginRuntime } from "./runtime/types.js";
 import { validateJsonSchemaValue } from "./schema-validator.js";
 import {
@@ -875,6 +876,15 @@ function registerCandidates(options: PluginLoadOptions, build: RegistryBuild): v
   const resolveCreatePluginRuntime = (): ((options?: CreatePluginRuntimeOptions) => PluginRuntime) => {
     if (createPluginRuntimeFactory) {
       return createPluginRuntimeFactory;
+    }
+    // The process's own plugin runtime, when its graph holds one (the
+    // gateway's does). Loading the module through jiti instead transpiled its
+    // whole graph from source, about 3,000 modules synchronously, on the first
+    // turn's tool build: five minutes of blocked event loop cold (#874).
+    const published = publishedPluginRuntimeFactory();
+    if (published) {
+      createPluginRuntimeFactory = published;
+      return published;
     }
     const runtimeModulePath = resolvePluginRuntimeModulePath();
     if (!runtimeModulePath) {

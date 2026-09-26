@@ -13,6 +13,7 @@ import {
 } from "../../shared/lazy-runtime.js";
 import { listWebSearchProviders, runWebSearch } from "../../web-search/runtime.js";
 import { getCoreRegistrarIdentity } from "../plugin-instance.js";
+import { publishPluginRuntimeFactory } from "./published-factory.js";
 import { createRuntimeAgent } from "./runtime-agent.js";
 import { createRuntimeChannel } from "./runtime-channel.js";
 import { createRuntimeConfig } from "./runtime-config.js";
@@ -360,3 +361,8 @@ export function createPluginRuntime(_options: CreatePluginRuntimeOptions = {}): 
 }
 
 export type { PluginRuntime } from "./types.js";
+
+// The plugin loader takes this copy's factory rather than loading the module
+// through jiti, which from source transpiled this whole graph on a plugin's
+// first touch of `api.runtime` (#874). See published-factory.ts.
+publishPluginRuntimeFactory(createPluginRuntime);
