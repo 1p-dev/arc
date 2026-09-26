@@ -226,8 +226,10 @@ export async function startOutgoingPairingRequest(input: {
   // working, and every try with it would cost the owner's person one of five.
   // Neither person could see why. Caught here, before the network call, on the
   // URL that was pasted, so a double click costs the other instance nothing at
-  // all, and the page shows the code that is already live.
-  const alreadyLive = findLiveOutgoingRequestForShareToken(target.shareToken, now);
+  // all, and the page shows the code that is already live. The same LINK is
+  // its origin and its token: a token alone would let a forged link that
+  // quoted the friend's token, pasted first, answer for the genuine one.
+  const alreadyLive = findLiveOutgoingRequestForLink(target, now);
   if (alreadyLive) {
     return { ok: false, reason: "already_requested", requestId: alreadyLive.requestId };
   }
@@ -342,9 +344,20 @@ export async function startOutgoingPairingRequest(input: {
   // The same check as the one before the call, now that the reply has named
   // the agent: two different links to one agent meet here and not above. The
   // request that is live is the one named, and it is not touched.
+  //
+  // THE SAME PAIRING IS THE CLAIMED KEY, THE AGENT AND THE ORIGIN THE LINK LED
+  // TO (operator, 2026-09-26). The key and the agent are the reply's unsigned
+  // word, so on those two alone a forged link that named a friend's key and
+  // agent, pasted FIRST, answered the genuine paste `already_requested` for as
+  // long as the forged row lived, ten minutes at most. The origin is the one
+  // part our own person chose. A forged link from elsewhere is now a pairing of
+  // its own, which cannot prove itself and goes; a second paste of one link, or
+  // two spellings of it, still meets the live request here.
   const livePending = listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find(
     (candidate) =>
-      candidate.claimed?.hostAgentId === hostAgentId && candidate.claimed.peerPublicKey === claimed.peerPublicKey,
+      candidate.claimed?.hostAgentId === hostAgentId &&
+      candidate.claimed.peerPublicKey === claimed.peerPublicKey &&
+      candidate.claimed.origin === claimed.origin,
   );
   if (livePending) {
     return { ok: false, reason: "already_requested", requestId: livePending.requestId };
@@ -861,18 +874,23 @@ export async function claimOutgoingPairingRequest(input: {
 }
 
 /**
- * A live outgoing request for the publication this SHARE TOKEN names, if there
- * is one.
+ * A live outgoing request for this LINK, if there is one: the same origin and
+ * the same share token.
  *
- * Keyed on the token rather than on the pasted string, which is strictly
+ * Keyed on the parsed link rather than on the pasted string, which is strictly
  * better than the `cardUrl` match it replaced: two spellings of one link (a
- * trailing slash, a query string) now agree before any network call, where
- * before only the second check after the owner's reply caught them.
+ * trailing slash, a query string, an upper-case host, a default port) agree
+ * before any network call, because `parseA2aShareUrl` writes the origin one
+ * way. The origin is in the key because the token alone is a string a forged
+ * link can quote.
  */
-function findLiveOutgoingRequestForShareToken(shareToken: string, now: () => number): A2aPairingRequest | null {
+function findLiveOutgoingRequestForLink(
+  target: { origin: string; shareToken: string },
+  now: () => number,
+): A2aPairingRequest | null {
   return (
     listA2aPairingRequests({ direction: A2A_OUTGOING_GRANT_DIRECTION, now }).find(
-      (request) => request.claimed?.shareToken === shareToken,
+      (request) => request.claimed?.shareToken === target.shareToken && request.claimed.origin === target.origin,
     ) ?? null
   );
 }

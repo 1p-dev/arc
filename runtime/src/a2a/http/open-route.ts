@@ -192,6 +192,19 @@ function logOpenRefusal(params: { stage: string; reason: string; token?: string;
  */
 function refuseOpen(res: ServerResponse, status: number, reason: string, stage: string, token?: string): void {
   logOpenRefusal({ stage: `open_${stage}`, reason, ...(token ? { token } : {}) });
+  answerOpenRefusal(res, status, reason);
+}
+
+/**
+ * The caller's half of a refusal, and no log line.
+ *
+ * For the one refusal whose line has already been written, with more in it than
+ * `refuseOpen` would put there: the admission's own reason, the link's handle
+ * and the operator's detail. Writing `refuseOpen`'s line after it as well gave
+ * every refused admission two lines, so a stranger knocking with made-up tokens
+ * grew the log twice as fast as it knocked (the public endpoint review's N4).
+ */
+function answerOpenRefusal(res: ServerResponse, status: number, reason: string, options?: { head?: boolean }): void {
   if (res.headersSent) {
     return;
   }
@@ -201,17 +214,29 @@ function refuseOpen(res: ServerResponse, status: number, reason: string, stage: 
     "content-length": Buffer.byteLength(body),
     ...corsHeaders(),
   });
-  res.end(body);
+  res.end(options?.head ? undefined : body);
 }
 
-function sendJson(res: ServerResponse, status: number, payload: unknown, contentType: string): void {
+/**
+ * One JSON answer. With `head`, the status and every header a GET would get,
+ * the length included, and no body: what HEAD is (RFC 9110, 9.3.2). The card
+ * used to be written out whole for a HEAD, and only Node's own server kept it
+ * off the wire (the public endpoint review's N11).
+ */
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  payload: unknown,
+  contentType: string,
+  options?: { head?: boolean },
+): void {
   const body = JSON.stringify(payload);
   res.writeHead(status, {
     "content-type": contentType,
     "content-length": Buffer.byteLength(body),
     ...corsHeaders(),
   });
-  res.end(body);
+  res.end(options?.head ? undefined : body);
 }
 
 /**
@@ -263,9 +288,11 @@ export function stripEasyEnvelopeFromOpenBody(body: unknown): unknown {
 }
 
 async function handleOpenCard(req: IncomingMessage, res: ServerResponse, token: string): Promise<void> {
+  const head = (req.method ?? "").toUpperCase() === "HEAD";
   const origin = resolveA2aRequestUrl(req);
   if (!origin.ok) {
-    refuseOpen(res, 400, "wrong_origin", "card_origin");
+    logOpenRefusal({ stage: "open_card_origin", reason: "wrong_origin" });
+    answerOpenRefusal(res, 400, "wrong_origin", { head });
     return;
   }
   const admitted = await admitOpenA2aRequest({ token });
@@ -290,6 +317,7 @@ async function handleOpenCard(req: IncomingMessage, res: ServerResponse, token: 
     // The IANA-registered media type, which a client that content-negotiates
     // has a reason to accept. The paired card still sends `application/json`.
     "application/a2a+json",
+    { head },
   );
 }
 
@@ -371,15 +399,16 @@ async function handleOpenRpc(req: IncomingMessage, res: ServerResponse, token: s
   }
   const admitted = await admitOpenA2aRequest({ token });
   if (!admitted.ok) {
-    // The operator's detail is a function, so it cannot reach this body; it is
-    // read here for the log and nowhere else.
+    // ONE LINE, and it is this one: the operator's detail is a function, so it
+    // cannot reach this body; it is read here for the log and nowhere else. The
+    // caller's answer below writes none of its own (`answerOpenRefusal`).
     logOpenRefusal({
       stage: "open_admission",
       reason: admitted.reason,
       token,
       detail: admitted.operatorDetail?.(),
     });
-    refuseOpen(res, admitted.status, a2aOpenAdmissionWireRefusal(admitted.reason), "admission");
+    answerOpenRefusal(res, admitted.status, a2aOpenAdmissionWireRefusal(admitted.reason));
     return;
   }
   let parsed: unknown;

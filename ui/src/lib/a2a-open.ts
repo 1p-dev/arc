@@ -88,7 +88,8 @@ export function describeA2aOpenBusinessLimits(caps: A2aOpenBusinessCaps): A2aOpe
 export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
   return (
     `Flood protection is always on and is not affected by any of that: ` +
-    `from one network address, 60 messages a minute ` +
+    `from one network address, 60 messages a minute, ` +
+    `${caps.newConversationsPerHourPerAddress} new conversations an hour ` +
     `and ${caps.concurrentStreamsPerAddress} replies open at once.`
   );
 }

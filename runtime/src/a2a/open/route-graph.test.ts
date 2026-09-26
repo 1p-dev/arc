@@ -433,4 +433,25 @@ describe("the open route's module graph", () => {
       );
     }
   });
+
+  it("has no dynamic import at all in a module the request path owns", () => {
+    // The case above looks for the two forbidden files BY NAME, so a dynamic
+    // import of anything that reaches them, the paired handler for one, would
+    // pass it, and the walk follows static specifiers only (the public endpoint
+    // review's N7). None of these modules needs one, so none may have one, and
+    // the walk above stays the whole truth about what they reach.
+    const dynamicImport = /\bimport\s*\(/;
+    // THE CONTROLS: the pattern finds the shapes it must, and the owned set is
+    // the request path, not an empty list that passes by finding nothing.
+    for (const shape of ['await import("../transport/server-handler.js")', "import (specifier)", "import(\n  x)"]) {
+      expect(shape).toMatch(dynamicImport);
+    }
+    expect(dynamicImport.test('import type { A2aContext } from "../store/types.js";')).toBe(false);
+    const owned = openOwnedModules().map(rel);
+    expect(owned).toEqual(expect.arrayContaining(["a2a/http/open-route.ts", "a2a/open/request-handler.ts"]));
+
+    for (const file of openOwnedModules()) {
+      expect(readFileSync(file, "utf8"), `${rel(file)} has a dynamic import`).not.toMatch(dynamicImport);
+    }
+  });
 });

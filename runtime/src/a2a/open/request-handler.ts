@@ -50,11 +50,13 @@
  * WHAT THE ACCEPTANCE POINT ENFORCES, AND WHAT IT DOES NOT. The two turn
  * counts an OPERATOR may have chosen: turns in one conversation and turns a
  * day across the link (`acceptA2aOpenTurn`). Null means unlimited and is the
- * default; nothing here invents a number (operator ruling, 2026-09-20). The
- * always-on flood guards in `A2A_OPEN_DEFAULT_CAPS` (per minute, per address,
- * concurrency, the stream deadline, the round-trip ceiling) are NOT enforced
- * by anything yet: they need the vouched address and a window store, and they
- * go at this same point when they are built.
+ * default; nothing here invents a number (operator ruling, 2026-09-20). Beside
+ * them, the flood guard per vouched address (`flood-guard.ts`): sends a
+ * minute, conversations opened an hour, replies open at once. The other
+ * always-on numbers in `A2A_OPEN_DEFAULT_CAPS` (per conversation and per
+ * publication a minute, concurrency, the stream deadline, the round-trip
+ * ceiling) are NOT enforced by anything yet, and go at this same point when
+ * they are built.
  *
  * THE PLAINTEXT IDS ARE THREADED, NEVER READ BACK. The row holds a digest, so
  * every frame this handler emits carries the id the CALLER presented or the one
@@ -86,6 +88,7 @@
 import { randomUUID } from "node:crypto";
 import type { AgentCard, Message, SendMessageRequest, StreamResponse, Task } from "@a2a-js/sdk";
 import type { A2ARequestHandler, ServerCallContext } from "@a2a-js/sdk/server";
+import { INLINE_USER_TURN_LIMIT_BYTES } from "../../gateway/inline-user-turn-limit.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import type { TeamChatRemoteAuthor } from "../../sessions/team-chat.js";
 import { a2aContextKey, a2aTaskKey } from "../conversation/correlation.js";
@@ -96,7 +99,13 @@ import { isTerminalA2aTaskState, type A2aPublicTaskState } from "../conversation
 import { rewriteA2aWorkspaceLinksForCrossing } from "../files/workspace-links-crossing.js";
 import { projectForPeer as realProjectForPeer, type A2aProjectable, type A2aPublicPart } from "../projection/public.js";
 import { findA2aContext } from "../store/contexts.js";
-import { getA2aTask, markA2aTaskCancelRequested, recordA2aTaskReplyMark, touchA2aTask } from "../store/tasks.js";
+import {
+  getA2aTask,
+  markA2aTaskCancelRequested,
+  recordA2aTaskReplyMark,
+  recordA2aTaskState,
+  touchA2aTask,
+} from "../store/tasks.js";
 import type { A2aContext } from "../store/types.js";
 import { findA2aConversationForTask } from "../transport/hosted-task.js";
 import { streamA2aConversationReplies, type A2aReplyWatcher } from "../transport/reply-stream.js";
@@ -109,7 +118,7 @@ import { resolveA2aOpenEligibility } from "./eligibility.js";
 import type { A2aOpenFloodGuard } from "./flood-guard.js";
 import {
   A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY,
-  A2A_OPEN_VISITOR_REFUSALS,
+  a2aOpenVisitorRefusalText,
   type A2aOpenVisitorRefusalReason,
 } from "./limits.js";
 import { recordA2aOpenRefusal } from "./refusal-tally.js";
@@ -161,6 +170,29 @@ export type A2aOpenAuthorizedCall = {
   /** The flood guard, already bound to the address a trusted proxy vouched for. */
   flood: A2aOpenFloodGuard;
 };
+
+/**
+ * A visitor's text with every attachment-manifest marker made plain text.
+ *
+ * A `<chat-attachments>[...]</chat-attachments>` block in a user message is how
+ * this platform's own composer says which files came with it, and more than one
+ * reader believes it: the operator's chat draws a file card from it, the chat
+ * list and search leave it out, and the inline limit does not count it. A
+ * stranger's text is none of those, so a well-shaped block in it drew a file
+ * card of the visitor's choosing in the operator's chat and carried whatever it
+ * held into a paid turn uncounted (the public endpoint review's N3).
+ *
+ * THE WORDS STAY; ONLY THE MARKERS CHANGE, `<` and `>` to `[` and `]`, in any
+ * case. The operator and the agent read what the visitor sent, it is counted
+ * byte for byte (the same bytes, so the size check does not care which side of
+ * this it runs), and no parser finds a block. ONE PASS IS ENOUGH, which a
+ * deleting loop would not be: deleting can join the text around a marker into a
+ * new one (`<chat-<chat-attachments>attachments>`), but every replacement holds
+ * a `[`, which no marker contains, so no marker can form across one.
+ */
+export function withoutA2aOpenManifestMarkers(text: string): string {
+  return text.replace(/<(\/?)(chat-attachments)>/gi, "[$1$2]");
+}
 
 export function readA2aOpenAuthorizedCall(context: ServerCallContext): A2aOpenAuthorizedCall | null {
   const value = context.state.get(A2A_OPEN_CALL_STATE_KEY);
@@ -424,8 +456,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
   /**
    * "No", said so that a person can read it: an ordinary agent `Message`.
    *
-   * The operator's own line when they wrote one, this build's sentence when
-   * they did not, and the token either way. The operator is told through the
+   * For the operator's own two limits, their line when they wrote one; for
+   * everything else, and when they did not, this build's sentence
+   * (`a2aOpenVisitorRefusalText`); and the token either way. The operator is told through the
    * refusal tally the page reads. The conversation id rides along only when
    * the conversation exists, so a refused FIRST message names nothing.
    */
@@ -440,7 +473,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       messageId: randomUUID(),
       role: "ROLE_AGENT",
       ...(contextId ? { contextId } : {}),
-      parts: [{ text: call.open.visitorNotice ?? A2A_OPEN_VISITOR_REFUSALS[reason] }],
+      parts: [{ text: a2aOpenVisitorRefusalText(reason, call.open.visitorNotice) }],
       metadata: { [A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY]: reason },
     });
   }
@@ -455,11 +488,13 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
    *      cannot depend on whether an id was real. Then the ids. Then the
    *      agent's principal, once more (design decision D4): admission asked
    *      it at the door, and an operator can take the agent out of the jail
-   *      at any moment after that.
+   *      at any moment after that. Then the message's size, and for a first
+   *      message the address's conversations this hour.
    *   2  THE ACCEPTANCE POINT, which is here and nowhere else: the operator's
    *      own limits, checked and counted in one write, and then the flood
-   *      guard's one recorded send. A met limit has spent nothing and reset
-   *      nothing, so asking again is free and buys nothing.
+   *      guard's one recorded send, and for a first message its one opened
+   *      conversation. A met limit has spent nothing and reset nothing, so
+   *      asking again is free and buys nothing.
    *   3  THE COST OF AN ACCEPTED MESSAGE: the conversation and its chat for a
    *      first message, the delivery, the task row.
    */
@@ -477,6 +512,38 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       // The same word as a link that is not there, which is what the next
       // request will find: admission suspends the publication when it asks.
       throw refuseUnknown("not_sandboxed", exchange.contextStoredId);
+    }
+
+    // THE VISITOR'S WORDS, AND THEIR SIZE, BEFORE ANYTHING IS SPENT. The input
+    // queue refuses a turn over its inline limit, but it sits below this
+    // point: a long message used to be counted, open a chat for a first
+    // message, drop a notice into it, and come back as "no such task", a word
+    // that told the visitor nothing (the public endpoint review's N2). Measured
+    // here, in the queue's own number, on the text exactly as it is delivered,
+    // and said in words. It depends on nothing but the text, so it is no
+    // oracle for which ids are real. An attachment manifest in it is plain
+    // text by now, and counted (`withoutA2aOpenManifestMarkers`).
+    const text = withoutA2aOpenManifestMarkers(a2aSdkPartsText(message.parts));
+    if (Buffer.byteLength(text, "utf8") > INLINE_USER_TURN_LIMIT_BYTES) {
+      return {
+        refusal: refusalMessage(call, "message_too_large", exchange.conversation ? exchange.contextId : undefined),
+      };
+    }
+
+    // A FIRST MESSAGE OPENS A CONVERSATION, and a chat in the operator's own
+    // list with it, so an address may open only so many an hour on one link
+    // (`flood-guard.ts`, the public endpoint review's N8). Whether a message is
+    // a first one was settled above without reading any row, so this is no
+    // oracle either.
+    if (
+      !exchange.conversation &&
+      !call.flood.mayOpenConversation({
+        publicationId: call.open.publicationId,
+        perHour: call.open.caps.newConversationsPerHourPerAddress,
+        atMs: now(),
+      })
+    ) {
+      return { refusal: refusalMessage(call, "too_many_conversations") };
     }
 
     // A CONTACT KEY, NEVER AUTHORITY (`visitor-declaration.ts`). Read only
@@ -508,6 +575,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       };
     }
     call.flood.recordAcceptedSend();
+    if (!exchange.conversation) {
+      call.flood.recordOpenedConversation({ publicationId: call.open.publicationId, atMs: now() });
+    }
     // ----------------------------------------------------------------------
 
     const conversation =
@@ -548,7 +618,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
           // THE DIGEST, because that is what the row is keyed by.
           peerContextId: conversation.peerContextId,
           peerTaskId: exchange.taskStoredId,
-          text: a2aSdkPartsText(message.parts),
+          text,
           // NO ENVELOPE, EVER, and this is the value that says so rather than a
           // comment. A visitor sends none -- the route strips the key before
           // anything parses the body -- and there is nothing here to degrade to
@@ -559,6 +629,30 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       },
       { now },
     );
+    if (outcome.state.status === "duplicate") {
+      // A `messageId` THIS CONVERSATION HAS ALREADY USED, which the ingress
+      // keys on and delivers once (`conversation/correlation.ts`). It used to
+      // fall through to a fresh `working` task that no turn would ever answer:
+      // a widget that numbers messages from one and keeps its conversation
+      // across a reload met exactly that, all day, with nothing to say why (the
+      // public endpoint review's N1). So it is answered in words, with the
+      // conversation it belongs to, and no task is handed out. The ingress has
+      // already made the minted task's row (it does for every message it is
+      // given a task on), so that row is settled `rejected`, which is true:
+      // nothing will run for it, and a `working` row nobody can name would
+      // read as a turn in flight for ever. No mark is written. It is below the
+      // acceptance point, so it has cost one counted turn; telling a repeat
+      // from a new message above that point would mean reading the input
+      // queue's receipts from here, a second owner of them.
+      await recordA2aTaskState({
+        contextKey: conversation.contextKey,
+        grantId: call.grantId,
+        peerTaskId: exchange.taskStoredId,
+        state: "rejected",
+        now,
+      });
+      return { refusal: refusalMessage(call, "duplicate_message", exchange.contextId) };
+    }
     if (outcome.state.status === "refused" || outcome.state.status === "failed") {
       // NO TASK ROW AND NO MARK ON A REFUSAL, and the same word as every other
       // refusal on this surface: an ingress reason is an operator fact, and

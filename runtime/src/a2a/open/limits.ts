@@ -96,14 +96,16 @@ export function describeA2aOpenBusinessLimits(caps: A2aOpenCaps): A2aOpenProtect
  *
  * IT NAMES WHAT IS ENFORCED AND NOTHING ELSE. It used to list six guards, from
  * the numbers on the row, while nothing read five of them: a sentence an
- * operator would have relied on and that no code stood behind. The one guard
- * that exists is per client address (`flood-guard.ts`). When another is built
- * it joins this sentence in the same commit.
+ * operator would have relied on and that no code stood behind. The guard that
+ * exists is per client address (`flood-guard.ts`), in three halves, and all
+ * three are here. When another is built it joins this sentence in the same
+ * commit.
  */
 export function describeA2aOpenAlwaysOnGuards(caps: A2aOpenCaps): string {
   return (
     `Flood protection is always on and is not affected by any of that: ` +
-    `from one network address, ${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute ` +
+    `from one network address, ${A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS} messages a minute, ` +
+    `${caps.newConversationsPerHourPerAddress} new conversations an hour ` +
     `and ${caps.concurrentStreamsPerAddress} replies open at once.`
   );
 }
@@ -137,8 +139,9 @@ export function a2aOpenCapMayBeUnlimited(key: keyof A2aOpenCaps): boolean {
  * it, the conversation is not destroyed, and `metadata.reason` carries the
  * token for a client that wants its own words or its own language.
  *
- * The operator's `visitorNotice` replaces the sentence whenever they wrote one.
- * These are the fallback, and they say nothing about whose limit it was.
+ * The operator's `visitorNotice` replaces the sentence for THEIR limits only
+ * (`a2aOpenVisitorRefusalText`). For those these are the fallback, and they say
+ * nothing about whose limit it was.
  */
 export const A2A_OPEN_VISITOR_REFUSALS = {
   conversation_turn_limit:
@@ -146,9 +149,36 @@ export const A2A_OPEN_VISITOR_REFUSALS = {
   daily_allowance: "This assistant has answered as many messages as it can today. Please try again later.",
   too_many_messages: "You are sending messages too quickly. Please wait a minute and try again.",
   too_many_streams: "Too many replies are open from your network at once. Please close one and try again.",
+  too_many_conversations:
+    "Too many conversations have been started from your network in the last hour. Please carry on in one you have, or try again later.",
+  message_too_large: "This message is too long to send. Please shorten it and try again.",
+  duplicate_message:
+    "This message has the same id as one already sent in this conversation, so it was not sent again. Each message needs an id of its own.",
 } as const;
 
 export type A2aOpenVisitorRefusalReason = keyof typeof A2A_OPEN_VISITOR_REFUSALS;
 
 /** The metadata key the reason rides under on the refusing `Message`. */
 export const A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY = "reason";
+
+/**
+ * The refusals the operator's own line speaks for: the two limits THEY chose.
+ *
+ * `visitorNotice` is the operator's answer to "what should somebody be told
+ * when my limit stops them", and it is usually written for exactly that: "we
+ * have answered all we can today, call us". Shown for a flood guard it greeted
+ * somebody who had only typed fast, or opened a third tab, with a sentence
+ * about a limit they had not met, and without the one thing they could do about
+ * it (the public endpoint review's N10). Every other refusal is this build's
+ * guard, and says this build's sentence.
+ */
+export const A2A_OPEN_OPERATOR_LIMIT_REFUSALS = [
+  "conversation_turn_limit",
+  "daily_allowance",
+] as const satisfies readonly A2aOpenVisitorRefusalReason[];
+
+/** What a visitor refused for `reason` reads: the operator's line for their limits, this build's otherwise. */
+export function a2aOpenVisitorRefusalText(reason: A2aOpenVisitorRefusalReason, visitorNotice?: string): string {
+  const operators = (A2A_OPEN_OPERATOR_LIMIT_REFUSALS as readonly string[]).includes(reason);
+  return (operators ? visitorNotice : undefined) ?? A2A_OPEN_VISITOR_REFUSALS[reason];
+}

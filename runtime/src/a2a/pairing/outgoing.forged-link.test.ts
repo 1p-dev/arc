@@ -178,9 +178,18 @@ describe("a forged link pasted while a genuine request is pending", () => {
 
     const forged = forgedOwner({ publicKey: OWNER.publicKey, hostAgentId: "researcher", requestId: "forged-2" });
     const result = await startOutgoingPairingRequest({ url: FORGED_URL, caller: AGENT, transport: forged.transport });
-    // The pairing that is live is the genuine one, and it is the one named.
-    expect(result).toMatchObject({ ok: false, reason: "already_requested", requestId: started.request.requestId });
-    expect(snapshot()).toEqual(before);
+    // ANOTHER ORIGIN IS ANOTHER PAIRING (operator, 2026-09-26): the forged link
+    // gets a request row of its own, which it cannot prove, and NOTHING of the
+    // genuine request's moves. Everything else is as it was.
+    if (!result.ok) {
+      throw new Error(`the forged link was refused outright: ${result.reason}`);
+    }
+    expect(result.request.requestId).not.toBe(started.request.requestId);
+    expect(result.request.claimed?.origin).toBe("https://evil.example");
+    const after = snapshot();
+    expect({ ...after, a2a_pairing_requests: [] }).toEqual({ ...before, a2a_pairing_requests: [] });
+    expect(after.a2a_pairing_requests).toEqual(expect.arrayContaining(before.a2a_pairing_requests));
+    expect(after.a2a_pairing_requests).toHaveLength(before.a2a_pairing_requests.length + 1);
 
     // Where the genuine request's next poll goes, and about which token.
     const asked: Array<{ origin: string; shareToken: string }> = [];
@@ -336,5 +345,91 @@ describe("a forged link under a key and an agent this instance has never seen", 
     expect(listA2aImportedAgents()).toHaveLength(1);
     // Byte for byte what it was before the link was pasted.
     expect(snapshot()).toEqual(before);
+  });
+});
+
+/**
+ * WHAT "THE SAME PAIRING" IS: the claimed key, the agent and the ORIGIN the
+ * pasted link led to (operator, 2026-09-26).
+ *
+ * On the key and the agent alone, both of which are the reply's unsigned word,
+ * a forged link that named a friend's key and agent and was pasted FIRST
+ * answered the genuine paste `already_requested` until the forged row burned or
+ * expired, ten minutes at most. No breach, and a person who could not pair with
+ * their friend for ten minutes without any way to see why.
+ */
+describe("the same pairing is the key, the agent and the link's origin", () => {
+  it("does not let a forged link from another origin, pasted first, block the genuine one", async () => {
+    const forged = forgedOwner({ publicKey: OWNER.publicKey, hostAgentId: "researcher", requestId: "forged-4" });
+    const first = await startOutgoingPairingRequest({ url: FORGED_URL, caller: AGENT, transport: forged.transport });
+    expect(first.ok).toBe(true);
+
+    // The genuine paste is its own pairing, and it finishes at the genuine address.
+    const owner = honestA2aOwner({ keys: OWNER, hostAgentId: "researcher" });
+    const genuine = await startOutgoingPairingRequest({ url: GENUINE_URL, caller: HUMAN, transport: owner.transport });
+    if (!genuine.ok) {
+      throw new Error(`the genuine request was blocked: ${genuine.reason}`);
+    }
+    expect(genuine.request.claimed?.origin).toBe("https://acme.example");
+    const shown = readOutgoingPairingCode({ requestId: genuine.request.requestId, caller: HUMAN });
+    expect(shown.ok && owner.enter(shown.code)).toBe(true);
+    const claimed = await claimOutgoingPairingRequest({
+      requestId: genuine.request.requestId,
+      caller: HUMAN,
+      transport: owner.transport,
+    });
+    expect(claimed).toMatchObject({ ok: true, state: "approved", publication: { cardUrl: GENUINE_ENDPOINT } });
+    expect(listA2aImportedAgents()).toHaveLength(1);
+  });
+
+  it("does not let a forged link that QUOTES the genuine token from another origin block it either", async () => {
+    // The check before the network call, which keys on the pasted link: the
+    // token alone is a string a forger who once saw the link can copy.
+    const quoting = `https://evil.example/__a2a__/share/${GENUINE_TOKEN}`;
+    const forged = forgedOwner({ publicKey: OWNER.publicKey, hostAgentId: "researcher", requestId: "forged-5" });
+    expect((await startOutgoingPairingRequest({ url: quoting, caller: AGENT, transport: forged.transport })).ok).toBe(
+      true,
+    );
+
+    const owner = honestA2aOwner({ keys: OWNER, hostAgentId: "researcher" });
+    const genuine = await startOutgoingPairingRequest({ url: GENUINE_URL, caller: HUMAN, transport: owner.transport });
+    expect(genuine).toMatchObject({ ok: true, request: { claimed: { origin: "https://acme.example" } } });
+    // It reached the genuine owner, which is the only way a code can come of it.
+    expect(owner.bodies.request).toHaveLength(1);
+  });
+
+  it("still takes the same link pasted twice, in two spellings, as one pairing", async () => {
+    const owner = honestA2aOwner({ keys: OWNER, hostAgentId: "researcher" });
+    const first = await startOutgoingPairingRequest({ url: GENUINE_URL, caller: HUMAN, transport: owner.transport });
+    if (!first.ok) {
+      throw new Error(`the genuine request was refused: ${first.reason}`);
+    }
+    for (const again of [GENUINE_URL, `https://ACME.example:443/__a2a__/share/${GENUINE_TOKEN}/?from=chat`]) {
+      expect(await startOutgoingPairingRequest({ url: again, caller: HUMAN, transport: owner.transport })).toEqual({
+        ok: false,
+        reason: "already_requested",
+        requestId: first.request.requestId,
+      });
+    }
+    // Caught before the network call: the owner was asked once.
+    expect(owner.bodies.request).toHaveLength(1);
+    expect(listA2aPairingRequests()).toHaveLength(1);
+  });
+
+  it("still takes a second link at the same origin, naming the same key and agent, as the same pairing", async () => {
+    // Two links to one agent (a person was sent the link twice, once after a
+    // rotation their side never saw): they meet at the check after the reply.
+    const owner = honestA2aOwner({ keys: OWNER, hostAgentId: "researcher" });
+    const first = await startOutgoingPairingRequest({ url: GENUINE_URL, caller: HUMAN, transport: owner.transport });
+    if (!first.ok) {
+      throw new Error(`the genuine request was refused: ${first.reason}`);
+    }
+    const second = `https://acme.example/__a2a__/share/${"s".repeat(43)}`;
+    expect(await startOutgoingPairingRequest({ url: second, caller: HUMAN, transport: owner.transport })).toEqual({
+      ok: false,
+      reason: "already_requested",
+      requestId: first.request.requestId,
+    });
+    expect(listA2aPairingRequests()).toHaveLength(1);
   });
 });
