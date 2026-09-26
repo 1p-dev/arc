@@ -49,6 +49,8 @@ import {
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
 import { buildTeamChatTranscriptMessage } from "../../sessions/team-chat.js";
 import { appendTranscriptMessage, type TranscriptAppendableMessage } from "../../sessions/transcript-append.js";
+import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { markA2aContextDeleted, openA2aContext, readA2aContextCarriedMark } from "../store/contexts.js";
 import { A2A_TWO_INSTANCE_TEST_ENV } from "../two-instance-test-mode.js";
 import { a2aHostedSessionKey } from "./hosted-session-key.js";
 import { buildA2aPeerSendRecord } from "./peer-send.js";
@@ -61,6 +63,7 @@ import {
   watchA2aConversationReplies,
   type A2aConversationOutput,
 } from "./reply-source.js";
+import { A2A_LOCAL_ONLY_RETURN_ROUTE } from "./return-route.js";
 
 const CONTEXT_KEY = "grant-1:ctx-1";
 const SESSION_KEY = a2aHostedSessionKey({ localAgentId: "general", contextKey: CONTEXT_KEY });
@@ -69,6 +72,12 @@ const HOSTED = { contextKey: CONTEXT_KEY, localSessionKey: SESSION_KEY, localAge
 
 let home: string;
 let transcriptPath: string;
+/**
+ * A real easy.db, for the conversation's carried mark. Every watch that names
+ * its conversation reads and moves it, so without this a case would reach the
+ * developer's own state directory.
+ */
+let env: A2aTestEnvironment;
 
 function appendAssistant(message: string): void {
   const written = appendAssistantTranscriptMessage({
@@ -116,6 +125,7 @@ function appendUser(message: string): void {
 }
 
 beforeEach(() => {
+  env = createA2aTestEnvironment("a2a-reply-source-db-");
   home = fs.mkdtempSync(path.join(os.tmpdir(), "a2a-reply-source-"));
   transcriptPath = path.join(home, `${SESSION_ID}.jsonl`);
   fs.writeFileSync(
@@ -135,6 +145,7 @@ afterEach(() => {
   doubles.jailed = false;
   vi.clearAllMocks();
   fs.rmSync(home, { recursive: true, force: true });
+  env.dispose();
 });
 
 describe("what the conversation's agent has sent the other side", () => {
@@ -664,6 +675,153 @@ describe("the mark while a turn is running and something else writes in the chat
     expect(markA2aConversationLeaf(SESSION_KEY, { turnInFlight: () => false })).toBe(entry);
     // During one, the entry may be off the branch a moment from now.
     expect(markA2aConversationLeaf(SESSION_KEY, { turnInFlight: () => true })).toBe(answer);
+  });
+});
+
+/**
+ * THE LATE SEND THEIR PERSON OVERTOOK.
+ *
+ * Their request has ended; the owner asks the agent to write to them, and it
+ * sends. Before their pull runs, their person writes again: a new task, whose
+ * mark is the leaf at its admission, AFTER the send. That task's stream and
+ * every pull naming it read from there, so the send was never walked by
+ * anybody. The conversation's carried mark is what the new task reaches back
+ * to. `{tclate}` named it; this is the host's half of the cure.
+ */
+describe("a send made after the last one carried, and before the next task's mark", () => {
+  async function openHosted(): Promise<void> {
+    await openA2aContext({
+      grantId: "grant-1",
+      role: "server",
+      peerContextId: "ctx-1",
+      localSessionKey: SESSION_KEY,
+      localAgentId: "general",
+      returnRoute: A2A_LOCAL_ONLY_RETURN_ROUTE,
+    });
+  }
+
+  /** One task's stream: in flight on the first look, settled on the second. */
+  async function stream(
+    sinceEntryId: string | undefined,
+    extra: { project?: () => null; sleep?: () => Promise<void> } = {},
+  ): Promise<A2aConversationOutput[]> {
+    let polls = 0;
+    const outputs: A2aConversationOutput[] = [];
+    for await (const output of watchA2aConversationReplies({
+      localSessionKey: SESSION_KEY,
+      contextKey: CONTEXT_KEY,
+      ...(sinceEntryId ? { sinceEntryId } : {}),
+      ...(extra.project ? { project: extra.project } : {}),
+      deps: {
+        turnInFlight: () => (polls += 1) === 1,
+        sleep: extra.sleep ?? (async () => {}),
+      },
+    })) {
+      outputs.push(output);
+    }
+    return outputs;
+  }
+
+  it("is walked by the next task, which reaches back to what the conversation last carried", async () => {
+    await openHosted();
+    appendUser("their first request");
+    const first = markA2aConversationLeaf(SESSION_KEY);
+    appendSend("the answer to the first");
+    expect(repliedTexts(await stream(first))).toEqual(["the answer to the first"]);
+    // Carried up to the send the first task's stream took.
+    expect(readA2aContextCarriedMark(CONTEXT_KEY)).toBe(linesByText().get("the answer to the first")?.id);
+
+    // Their request has ended. The owner asks the agent to write to them.
+    appendUser("tell them the figures moved");
+    appendSend("the figures moved");
+    // THEIR PERSON WRITES before their pull has run.
+    appendUser("their second request");
+    const second = markA2aConversationLeaf(SESSION_KEY);
+
+    // The late send, once, and nothing the first task already carried.
+    expect(repliedTexts(await stream(second))).toEqual(["the figures moved"]);
+  });
+
+  it("carries nothing for a watch that hands nothing over, which is the late-send watcher's shape", async () => {
+    await openHosted();
+    appendUser("their request");
+    const mark = markA2aConversationLeaf(SESSION_KEY);
+    appendSend("sent while nobody was reading");
+
+    await stream(mark, { project: () => null });
+
+    // Moving it here would put the mark past a send that no stream carried,
+    // and the next task would never reach back to it.
+    expect(readA2aContextCarriedMark(CONTEXT_KEY)).toBeUndefined();
+  });
+
+  it("neither reaches back nor moves the mark in a jailed agent's chat, which crosses by its replies", async () => {
+    doubles.jailed = true;
+    await openHosted();
+    appendUser("their request");
+    const mark = markA2aConversationLeaf(SESSION_KEY);
+    appendAssistant("Nine to five.");
+
+    expect(repliedTexts(await stream(mark))).toEqual(["Nine to five."]);
+    expect(readA2aContextCarriedMark(CONTEXT_KEY)).toBeUndefined();
+  });
+
+  it("still reaches back when the first look could not read the chat at all", async () => {
+    await openHosted();
+    appendUser("their first request");
+    const first = markA2aConversationLeaf(SESSION_KEY);
+    appendSend("the answer to the first");
+    await stream(first);
+    appendSend("the figures moved");
+    appendUser("their second request");
+    const second = markA2aConversationLeaf(SESSION_KEY);
+    // A writer mid-line: the first look is refused whole.
+    fs.appendFileSync(transcriptPath, '{"half a line');
+
+    const outputs = await stream(second, {
+      sleep: async () => {
+        fs.appendFileSync(transcriptPath, "\n");
+      },
+    });
+
+    expect(repliedTexts(outputs)).toEqual(["the figures moved"]);
+  });
+
+  it("reaches back only further than the task's own mark, and only as far as one read walks", () => {
+    appendSend("before the mark");
+    appendUser("their request");
+    const mark = markA2aConversationLeaf(SESSION_KEY);
+    const nearer = appendTranscriptMessage(transcriptPath, sendRow("after the mark"));
+    appendSend("and after that");
+
+    const read = (reachBackTo: string) =>
+      readA2aConversationReplies({
+        localSessionKey: SESSION_KEY,
+        ...(mark ? { sinceEntryId: mark } : {}),
+        reachBackTo,
+      });
+    const texts = (result: ReturnType<typeof read>) =>
+      result.ok
+        ? result.replies.flatMap((reply) => reply.parts.map((part) => ("text" in part ? part.text : "")))
+        : null;
+
+    // Nearer the leaf than the mark: the mark's own answer.
+    expect(texts(read(nearer))).toEqual(["after the mark", "and after that"]);
+    // Not on this branch at all: the mark's own answer, never the tail.
+    expect(texts(read("an-entry-this-branch-never-had"))).toEqual(["after the mark", "and after that"]);
+  });
+
+  it("is kept by nobody once the conversation has ended", async () => {
+    await openHosted();
+    appendUser("their request");
+    const mark = markA2aConversationLeaf(SESSION_KEY);
+    appendSend("an answer");
+    await stream(mark);
+    expect(readA2aContextCarriedMark(CONTEXT_KEY)).toBeTruthy();
+
+    await markA2aContextDeleted(CONTEXT_KEY);
+
+    expect(readA2aContextCarriedMark(CONTEXT_KEY)).toBeUndefined();
   });
 });
 
