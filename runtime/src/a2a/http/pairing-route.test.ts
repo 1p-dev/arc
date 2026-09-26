@@ -22,7 +22,7 @@ import { A2A_PAIRING_SCOPE } from "../pairing/authz.js";
 import { approveIncomingPairingRequest } from "../pairing/incoming.js";
 import { setA2aPairingNoticeSinkForTests } from "../pairing/notices.js";
 import { a2aPairingProof, a2aPairingProofMatches, type A2aPairingProofTranscript } from "../pairing/proof.js";
-import { signA2aRequest } from "../request-auth.js";
+import { A2A_NONCE_RETENTION_MS, signA2aRequest } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { mintA2aShareToken } from "../share-token.js";
 import { createA2aGrant, listA2aGrants } from "../store/grants.js";
@@ -30,8 +30,9 @@ import { deleteA2aPairingRequest, getA2aPairingRequest, listA2aPairingRequests }
 import { listA2aPeers, upsertA2aPeer } from "../store/peers.js";
 import { pruneUnapprovedA2aPeers } from "../store/peers.js";
 import { upsertA2aPublishedAgent } from "../store/publications.js";
+import { db } from "../store/rows.js";
 import { resetA2aPairingDecoysForTests } from "./pairing-decoy.js";
-import { a2aHttpHandler, resetA2aPairingRateLimitForTests } from "./pairing-route.js";
+import { A2A_PAIRING_MAX_NONCE_CHARS, a2aHttpHandler, resetA2aPairingRateLimitForTests } from "./pairing-route.js";
 
 let env: A2aTestEnvironment;
 let server: http.Server;
@@ -988,5 +989,157 @@ describe("the owner's proof, on an approved status answer", () => {
       shareToken: researcher.shareToken,
     });
     expect(straight.body.proof).toBe(researcherProof);
+  });
+});
+
+/**
+ * THE SAME SIGNED REQUEST TWICE, and what the second one gets (operator ruling
+ * D4, 2026-09-26).
+ *
+ * `pair/request` and `pair/prove` spend the signature's nonce, durably, as every
+ * other signed A2A request does; `pair/status` spends nothing, because it is
+ * the call an honest asker makes every five seconds and a poll must write no
+ * row. Found by the independent review of wire 4: with no nonce, a captured
+ * prove sent again inside the signature window put an OLDER proof back on the
+ * owner's row, and the friend's correct code was then refused.
+ */
+describe("a signed pairing request is single-use", () => {
+  type Signed = { url: string; headers: Record<string, string>; raw: string };
+
+  /** Sign once. `send` puts the same bytes on the wire as many times as asked. */
+  async function sign(path: string, keys: Keys, body: Record<string, unknown>, nonce?: string): Promise<Signed> {
+    const url = `${origin}${path}`;
+    const raw = JSON.stringify({ v: A2A_PAIRING_WIRE_VERSION, ...body });
+    const headers = await signA2aRequest({
+      method: "POST",
+      url,
+      body: raw,
+      keyId: keys.keyId,
+      privateKeyPem: keys.privateKeyPem,
+      ...(nonce ? { nonce } : {}),
+    });
+    return { url, headers, raw };
+  }
+
+  async function send(signed: Signed): Promise<{ status: number; body: RouteReply }> {
+    const response = await fetch(signed.url, { method: "POST", headers: signed.headers, body: signed.raw });
+    const text = await response.text();
+    return { status: response.status, body: text ? (JSON.parse(text) as RouteReply) : {} };
+  }
+
+  function spentNonces(): Array<{ key_id: string; nonce: string; expires_at: number }> {
+    return db().prepare("SELECT key_id, nonce, expires_at FROM a2a_seen_nonces").all() as Array<{
+      key_id: string;
+      nonce: string;
+      expires_at: number;
+    }>;
+  }
+
+  it("refuses a replayed `pair/request`, for a token it publishes and for one it does not, alike", async () => {
+    const researcher = await publish("researcher", "Rae");
+    for (const link of [researcher.shareToken ?? "", unknownShareToken()]) {
+      const keys = createA2aTestKeys();
+      const signed = await sign("/__a2a__/pair/request", keys, { publicKey: keys.publicKey, shareToken: link });
+      const first = await send(signed);
+      expect(first.status).toBe(200);
+      expect(typeof first.body.requestId).toBe("string");
+      // The same bytes again: one answer whether or not the token names
+      // anything, so the refusal is no oracle for which agents are published.
+      expect(await send(signed)).toEqual({ status: 401, body: { error: "replayed_nonce" } });
+    }
+  });
+
+  it("refuses a replayed `pair/prove`, so an older proof cannot be put back over the latest", async () => {
+    const researcher = await publish("researcher", "Rae");
+    const link = researcher.shareToken ?? "";
+    const keys = createA2aTestKeys();
+    const asked = await ask(keys, link);
+    const older = getA2aPairingRequest(asked.requestId)?.requesterProof;
+    expect(older).toBeTruthy();
+
+    // The asking side proves again under a fresh secret (a retried start), and
+    // the owner keeps that LATEST proof.
+    const code = generateA2aPairingSecret();
+    const latest = a2aPairingProof({ secret: code, transcript: { role: "requester", ...asked.seen } });
+    const again = await sign("/__a2a__/pair/prove", keys, {
+      publicKey: keys.publicKey,
+      requestId: asked.requestId,
+      shareToken: link,
+      proof: latest,
+    });
+    expect((await send(again)).body).toMatchObject({ state: "waiting" });
+    expect(getA2aPairingRequest(asked.requestId)?.requesterProof).toBe(latest);
+
+    // A copy of that same prove, sent again, is refused and moves nothing.
+    expect(await send(again)).toEqual({ status: 401, body: { error: "replayed_nonce" } });
+    expect(getA2aPairingRequest(asked.requestId)?.requesterProof).toBe(latest);
+    // And the friend's code for the latest proof still works.
+    expect((await enter(asked.requestId, code)).ok).toBe(true);
+  });
+
+  it("spends one bounded row per request and prove, and none for any number of status polls", async () => {
+    const researcher = await publish("researcher", "Rae");
+    const link = researcher.shareToken ?? "";
+    const keys = createA2aTestKeys();
+    const before = Date.now();
+    const asked = await ask(keys, link);
+    expect(asked.proved.body).toMatchObject({ state: "waiting" });
+    const rows = spentNonces();
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.key_id).toBe(keys.keyId);
+      // Expires: the whole acceptance window and both tolerances, and no longer.
+      expect(row.expires_at).toBeGreaterThanOrEqual(before + A2A_NONCE_RETENTION_MS);
+      expect(row.expires_at).toBeLessThanOrEqual(Date.now() + A2A_NONCE_RETENTION_MS);
+    }
+
+    // The honest poll, a fresh signature each beat, and the SAME signed poll
+    // twice: every one answered, and not one row written.
+    const poll = await sign("/__a2a__/pair/status", keys, {
+      publicKey: keys.publicKey,
+      requestId: asked.requestId,
+      shareToken: link,
+    });
+    for (let beat = 0; beat < 3; beat += 1) {
+      expect((await send(poll)).body).toMatchObject({ state: "pending" });
+      expect(
+        (
+          await post("/__a2a__/pair/status", keys, {
+            publicKey: keys.publicKey,
+            requestId: asked.requestId,
+            shareToken: link,
+          })
+        ).body,
+      ).toMatchObject({ state: "pending" });
+    }
+    expect(spentNonces()).toEqual(rows);
+  });
+
+  it("sweeps a spent nonce once it has expired, on the next spend", async () => {
+    // What bounds the table on a route anybody can sign for: every spend
+    // deletes what has outlived the window.
+    db()
+      .prepare("INSERT INTO a2a_seen_nonces (key_id, nonce, expires_at) VALUES (?, ?, ?)")
+      .run("old-key", "old-nonce", Date.now() - 1);
+    const link = (await publish("researcher", "Rae")).shareToken ?? "";
+    const keys = createA2aTestKeys();
+    expect((await post("/__a2a__/pair/request", keys, { publicKey: keys.publicKey, shareToken: link })).status).toBe(
+      200,
+    );
+    expect(spentNonces().map((row) => row.key_id)).toEqual([keys.keyId]);
+  });
+
+  it("refuses a nonce longer than any Easy signer sends, and writes nothing for it", async () => {
+    const link = (await publish("researcher", "Rae")).shareToken ?? "";
+    const keys = createA2aTestKeys();
+    const signed = await sign(
+      "/__a2a__/pair/request",
+      keys,
+      { publicKey: keys.publicKey, shareToken: link },
+      "n".repeat(A2A_PAIRING_MAX_NONCE_CHARS + 1),
+    );
+    expect(await send(signed)).toEqual({ status: 401, body: { error: "replayed_nonce" } });
+    expect(spentNonces()).toEqual([]);
+    expect(listA2aPairingRequests()).toEqual([]);
   });
 });

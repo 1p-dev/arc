@@ -60,6 +60,7 @@ import { verifyA2aRequestSignature } from "../request-auth.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { a2aShareTokenFingerprint } from "../share-token.js";
 import { findLiveA2aGrant } from "../store/grants.js";
+import { consumeA2aNonce } from "../store/nonces.js";
 import { getA2aPairingRequest } from "../store/pairing-requests.js";
 import { deriveA2aPeerKeyId, getA2aPeerByKeyId } from "../store/peers.js";
 import { listA2aPublishedAgents } from "../store/publications.js";
@@ -173,6 +174,46 @@ type VerifiedPeerRequest<TBody> = {
 };
 
 /**
+ * The longest signature nonce this route will write down.
+ *
+ * Every Easy signer sends 16 random bytes, 22 characters of base64url
+ * (`generateA2aNonce`). The nonce is the caller's own string, inside a header
+ * Node lets grow to 16 KiB, and on this route the caller is anybody with a key
+ * it minted a moment ago, so the row it buys is bounded here. A longer one is
+ * refused as spent without being written.
+ */
+export const A2A_PAIRING_MAX_NONCE_CHARS = 128;
+
+/**
+ * Spend a signature's nonce, once, durably: the single-use half of the replay
+ * defence every other signed A2A request already has (operator ruling D4,
+ * 2026-09-26).
+ *
+ * Without it a captured `pair/prove` could be sent again inside the signature
+ * window, and because the owner keeps the LATEST proof, an older one sent again
+ * put back a stale proof and the friend's correct code was then refused (proved
+ * by the review of pairing wire 4).
+ *
+ * WHAT THE WRITE COSTS, AND WHAT BOUNDS IT, because this route is
+ * unauthenticated and its keys are self-certifying. One row, only once a
+ * signature has verified, and only on `pair/request` and `pair/prove`, which are
+ * already charged on arrival at ten a minute an address and already write a
+ * row of their own. The row carries its expiry, the acceptance window and both
+ * clock tolerances (`A2A_NONCE_RETENTION_MS`, twenty minutes), and every spend
+ * sweeps the expired rows through the expiry index (`store/nonces.ts`), so the
+ * table holds the charged calls of the last twenty minutes, and a quiet spell
+ * leaves only what the next spend deletes first. The status poll spends
+ * nothing: it is the one call an honest asker makes every five seconds, and it
+ * writes no row of any kind.
+ */
+function spendPairingNonce(params: { keyId: string; nonce: string; expiresAtMs: number }): Promise<boolean> {
+  if (params.nonce.length > A2A_PAIRING_MAX_NONCE_CHARS) {
+    return Promise.resolve(false);
+  }
+  return consumeA2aNonce(params);
+}
+
+/**
  * Read, verify and self-certify one pairing request.
  *
  * The order matters: the origin is checked before the crypto, so a request
@@ -192,6 +233,12 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
    * its handler at every exit but one (`withinRateLimit` says which and why).
    */
   chargeOnArrival: boolean;
+  /**
+   * TRUE for `pair/request` and `pair/prove`: the signature's nonce is spent,
+   * so the same signed request a second time is refused `replayed_nonce`.
+   * FALSE for `pair/status` only, which writes nothing (`spendPairingNonce`).
+   */
+  spendsNonce: boolean;
 }): Promise<VerifiedPeerRequest<TBody> | null> {
   const { req, res, origin } = params;
   if ((req.method ?? "").toUpperCase() !== "POST") {
@@ -265,6 +312,7 @@ async function verifyPeerRequest<TBody extends { publicKey?: unknown }>(params: 
     // The key the caller presents IS the key we verify against. Self-certifying
     // on purpose: at first contact there is nothing else to check it with.
     lookupPeerPublicKey: (keyId) => (keyId === deriveKeyIdSafely(publicKey) ? publicKey : null),
+    ...(params.spendsNonce ? { consumeNonce: spendPairingNonce } : {}),
   });
   if (!verification.ok) {
     return refuseCharged(401, verification.reason);
@@ -320,7 +368,13 @@ export async function a2aHttpHandler(req: IncomingMessage, res: ServerResponse):
 
 async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = resolveA2aRequestUrl(req);
-  const verified = await verifyPeerRequest<A2aPairingRequestBody>({ req, res, origin, chargeOnArrival: true });
+  const verified = await verifyPeerRequest<A2aPairingRequestBody>({
+    req,
+    res,
+    origin,
+    chargeOnArrival: true,
+    spendsNonce: true,
+  });
   if (!verified) {
     return;
   }
@@ -417,7 +471,13 @@ async function handlePairRequest(req: IncomingMessage, res: ServerResponse): Pro
  */
 async function handlePairProve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const origin = resolveA2aRequestUrl(req);
-  const verified = await verifyPeerRequest<A2aPairingProveBody>({ req, res, origin, chargeOnArrival: true });
+  const verified = await verifyPeerRequest<A2aPairingProveBody>({
+    req,
+    res,
+    origin,
+    chargeOnArrival: true,
+    spendsNonce: true,
+  });
   if (!verified) {
     return;
   }
@@ -447,8 +507,14 @@ async function handlePairStatus(req: IncomingMessage, res: ServerResponse): Prom
   const origin = resolveA2aRequestUrl(req);
   // NOT CHARGED ON ARRIVAL, the one call that is not: see `withinRateLimit`.
   // From here every exit charges, except the one further down that is about
-  // the caller's own request.
-  const verified = await verifyPeerRequest<A2aPairingStatusBody>({ req, res, origin, chargeOnArrival: false });
+  // the caller's own request. And no nonce is spent: a poll writes no row.
+  const verified = await verifyPeerRequest<A2aPairingStatusBody>({
+    req,
+    res,
+    origin,
+    chargeOnArrival: false,
+    spendsNonce: false,
+  });
   if (!verified) {
     return;
   }
