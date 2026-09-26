@@ -360,3 +360,19 @@ describe("who lights the exchange, and what an unlit process answers", () => {
     }
   });
 });
+
+describe("HEAD on the card (public endpoint review, N11)", () => {
+  it("answers with the status and headers a GET gets, the length included, and no body", async () => {
+    const { token } = await openTheLink(harness);
+    for (const url of [`${A2A_OPEN_ROUTE_PREFIX}/${token}`, `${A2A_OPEN_ROUTE_PREFIX}/${"z".repeat(43)}`]) {
+      const got = await call({ method: "GET", url });
+      const head = await call({ method: "HEAD", url });
+      expect(head.owned).toBe(true);
+      expect(head.status).toBe(got.status);
+      expect(head.headers).toEqual(got.headers);
+      expect(head.headers["content-length"]).toBe(Buffer.byteLength(got.body));
+      expect(head.body).toBe("");
+      expect(head.ended).toBe(true);
+    }
+  });
+});
