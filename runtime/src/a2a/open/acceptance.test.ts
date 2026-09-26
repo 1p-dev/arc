@@ -30,7 +30,7 @@ import { db } from "../store/rows.js";
 import { loadA2aSdk, type A2aSdk } from "../transport/sdk-load.js";
 import { buildA2aOpenCard } from "./card.js";
 import { a2aOpenFloodGuardFor, resetA2aOpenFloodGuardForTests } from "./flood-guard.js";
-import { A2A_OPEN_VISITOR_REFUSALS } from "./limits.js";
+import { A2A_OPEN_VISITOR_REFUSALS, a2aOpenVisitorRefusalText, type A2aOpenVisitorRefusalReason } from "./limits.js";
 import { openTheLink, startOpenTestHarness, type OpenedLink, type OpenTestHarness } from "./open.test-helpers.js";
 import { pendingA2aOpenRefusals, resetA2aOpenRefusalTallyForTests } from "./refusal-tally.js";
 import {
@@ -473,5 +473,44 @@ describe("the agent's principal, asked once more before anything is spent (D4)",
     expect(delivered).toHaveLength(1);
     expect(turnsOf()).toEqual([1]);
     expect(countOf("a2a_contexts")).toBe(1);
+  });
+});
+
+describe("the operator's own line, for the operator's own limits only (public endpoint review, N10)", () => {
+  const NOTICE = "We have answered all we can today. Call us on the number on our website.";
+
+  it("answers somebody who only typed fast in this build's words, and a met limit in the operator's", async () => {
+    await open({ visitorNotice: NOTICE });
+    const first = await accepted();
+    for (let sent = 1; sent < A2A_OPEN_SENDS_PER_MINUTE_PER_ADDRESS; sent += 1) {
+      await accepted({ contextId: first.contextId });
+    }
+    // A flood guard is this build's, and says what to do about it.
+    expect(await refusedPolitely({ contextId: first.contextId })).toMatchObject({
+      reason: "too_many_messages",
+      text: A2A_OPEN_VISITOR_REFUSALS.too_many_messages,
+    });
+
+    // THE CONTROL: the operator's own limit still speaks in their words.
+    await updateA2aOpenPublicationSettings({
+      publicationId: harness.publicationId,
+      patch: { turnsPerConversation: 1 },
+    });
+    const other = await accepted({}, ELSEWHERE);
+    expect(await refusedPolitely({ contextId: other.contextId }, ELSEWHERE)).toMatchObject({
+      reason: "conversation_turn_limit",
+      text: NOTICE,
+    });
+  });
+
+  it("gives the operator's line to their two limits and to nothing else, reason by reason", () => {
+    for (const reason of Object.keys(A2A_OPEN_VISITOR_REFUSALS) as A2aOpenVisitorRefusalReason[]) {
+      const operators = reason === "conversation_turn_limit" || reason === "daily_allowance";
+      expect(a2aOpenVisitorRefusalText(reason, NOTICE), reason).toBe(
+        operators ? NOTICE : A2A_OPEN_VISITOR_REFUSALS[reason],
+      );
+      // With no line written, every reason has this build's sentence.
+      expect(a2aOpenVisitorRefusalText(reason), reason).toBe(A2A_OPEN_VISITOR_REFUSALS[reason]);
+    }
   });
 });

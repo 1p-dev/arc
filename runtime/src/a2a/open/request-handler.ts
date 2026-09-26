@@ -109,7 +109,7 @@ import { resolveA2aOpenEligibility } from "./eligibility.js";
 import type { A2aOpenFloodGuard } from "./flood-guard.js";
 import {
   A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY,
-  A2A_OPEN_VISITOR_REFUSALS,
+  a2aOpenVisitorRefusalText,
   type A2aOpenVisitorRefusalReason,
 } from "./limits.js";
 import { recordA2aOpenRefusal } from "./refusal-tally.js";
@@ -424,8 +424,9 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
   /**
    * "No", said so that a person can read it: an ordinary agent `Message`.
    *
-   * The operator's own line when they wrote one, this build's sentence when
-   * they did not, and the token either way. The operator is told through the
+   * For the operator's own two limits, their line when they wrote one; for
+   * everything else, and when they did not, this build's sentence
+   * (`a2aOpenVisitorRefusalText`); and the token either way. The operator is told through the
    * refusal tally the page reads. The conversation id rides along only when
    * the conversation exists, so a refused FIRST message names nothing.
    */
@@ -440,7 +441,7 @@ export function createA2aOpenRequestHandler(deps: A2aOpenHandlerDeps): A2AReques
       messageId: randomUUID(),
       role: "ROLE_AGENT",
       ...(contextId ? { contextId } : {}),
-      parts: [{ text: call.open.visitorNotice ?? A2A_OPEN_VISITOR_REFUSALS[reason] }],
+      parts: [{ text: a2aOpenVisitorRefusalText(reason, call.open.visitorNotice) }],
       metadata: { [A2A_OPEN_VISITOR_REFUSAL_METADATA_KEY]: reason },
     });
   }
