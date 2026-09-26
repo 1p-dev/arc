@@ -17,6 +17,7 @@ import {
   A2A_NEUTRAL_SHARE_NAME,
   A2A_SHARE_DESCRIPTION_MAX_CHARS,
   A2A_SHARE_NAME_MAX_CHARS,
+  isSharedPublication,
   ownPublicationAgent,
   publicationCard,
   publicationName,
@@ -131,7 +132,10 @@ export function PublishSection({
   const [formProjectId, setFormProjectId] = useState("");
   const formProject = newChatsProjectId(formProjectId || projectContext?.requireProjectId() || undefined, projects);
 
-  const ours = useMemo(() => publications.filter((row) => row.isLocal), [publications]);
+  // Shared ones only. An agent whose sharing was stopped keeps its row for the
+  // approvals and chats that point at it, with no link; it leaves this list and
+  // goes back to the picker, and publishing it again gives it a new link.
+  const ours = useMemo(() => publications.filter(isSharedPublication), [publications]);
   // Publishing offers an agent this instance HOSTS, so the test is the positive
   // one. The old `!== "a2a"` read the vocabulary itself, which made this a
   // second owner of the decision, and it answered "yes, local" for a roster row
@@ -250,8 +254,8 @@ export function PublishSection({
       const result = await a2aUnpublish(gateway, row.publicationId);
       toast.success(
         result.revokedGrants > 0
-          ? `Stopped sharing ${name}. ${result.revokedGrants} ${result.revokedGrants === 1 ? "connection" : "connections"} ended.`
-          : `Stopped sharing ${name}.`,
+          ? `Stopped sharing ${name}. ${result.revokedGrants} ${result.revokedGrants === 1 ? "connection" : "connections"} ended. Choose it above to share it again.`
+          : `Stopped sharing ${name}. Choose it above to share it again.`,
       );
       setFreshUrl(null);
       await onChanged();

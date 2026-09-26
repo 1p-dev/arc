@@ -16,11 +16,17 @@ import http from "node:http";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
+import { A2A_PAIRING_SCOPE } from "../pairing/authz.js";
+import { unpublishLocalAgent } from "../pairing/publish.js";
 import { a2aPictureVersionOfBytes } from "../profile/picture-version.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
 import { ensureSelfA2aPeer } from "../service.js";
 import { mintA2aShareToken } from "../share-token.js";
-import { upsertA2aPublishedAgent } from "../store/publications.js";
+import {
+  findA2aPublishedAgentByShareToken,
+  getA2aPublishedAgent,
+  upsertA2aPublishedAgent,
+} from "../store/publications.js";
 import { resetA2aPeerRateLimitsForTests } from "./peer-rate-limit.js";
 import { a2aShareHttpHandler } from "./share-route.js";
 
@@ -116,6 +122,38 @@ async function publishWithFace(params: {
   });
   return token;
 }
+
+describe("a link whose agent was unpublished", () => {
+  it("answers exactly as a link that never existed, card and picture alike", async () => {
+    const token = await publishWithFace({ hostAgentId: "researcher", displayName: "Rae", withPicture: true });
+    // The control: the link works before, or the refusal below proves nothing.
+    expect(JSON.parse((await get(`/__a2a__/share/${token}`)).text)).toMatchObject({ displayName: "Rae" });
+    const publicationId = findA2aPublishedAgentByShareToken(token)?.publicationId ?? "";
+
+    const stopped = await unpublishLocalAgent({
+      publicationId,
+      caller: { kind: "human", role: "operator", scopes: [A2A_PAIRING_SCOPE] },
+    });
+    expect(stopped.ok).toBe(true);
+
+    const unknown = mintA2aShareToken();
+    const card = await get(`/__a2a__/share/${token}`);
+    const never = await get(`/__a2a__/share/${unknown}`);
+    expect(card.status).toBe(never.status);
+    expect(card.text).toBe(never.text);
+    expect(JSON.parse(card.text)).toMatchObject({ displayName: A2A_NEUTRAL_SHARE_NAME });
+    const picture = await get(`/__a2a__/share/${token}/picture`);
+    const noPicture = await get(`/__a2a__/share/${unknown}/picture`);
+    expect(picture.status).toBe(noPicture.status);
+    // AND NO OTHER LINK EITHER. Unpublishing used to rotate the token, which
+    // refused the old link above and left a fresh one that worked.
+    const current = getA2aPublishedAgent(publicationId)?.shareToken;
+    if (current) {
+      expect((await get(`/__a2a__/share/${current}`)).text, "a link still works after unpublishing").toBe(never.text);
+    }
+    expect(current).toBeUndefined();
+  });
+});
 
 describe("GET /__a2a__/share/<token>", () => {
   it("shows the profile its operator authored", async () => {

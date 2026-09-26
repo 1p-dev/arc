@@ -119,6 +119,12 @@ export type A2aPublicationRow = {
   hostAgentId: string;
   /** True when this instance hosts it, i.e. it is one of ours. */
   isLocal: boolean;
+  /**
+   * Ours only: false once the operator stopped sharing it. No link answers and
+   * nobody can ask for it; the row stays for the approvals and chats that point
+   * at it. Read it through `isSharedPublication`.
+   */
+  shared?: boolean;
   /** The name on the share card, authored for the people it is shared with. */
   displayName?: string;
   /** The light description on the same card. */
@@ -145,6 +151,17 @@ export type A2aPublicationRow = {
   cardUrl?: string;
   createdAtMs: number;
 };
+
+/**
+ * One of ours that is shared right now.
+ *
+ * An agent whose sharing was stopped has no link and appears nowhere a shared
+ * agent does: not under Agents you share, where it goes back to the picker to be
+ * shared again, and not on Public links, which offers only what is shared.
+ */
+export function isSharedPublication(row: A2aPublicationRow): boolean {
+  return row.isLocal && row.shared !== false;
+}
 
 export type A2aGrantRow = {
   grantId: string;

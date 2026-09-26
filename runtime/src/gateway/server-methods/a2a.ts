@@ -119,6 +119,11 @@ function peerRow(peer: A2aPeer) {
  *
  * `avatarPath` is a path on THIS instance for a picture this instance imported
  * and keeps. Only for a peer's publication, and never an absolute URL.
+ *
+ * `shared` is for OURS only: false once the operator stopped sharing it, when
+ * the row has no token and no link answers (`pairing/publish.ts`). The row
+ * stays for the grants and chats that point at it; the page shows it as not
+ * shared and publishing it again gives it a new link.
  */
 function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | undefined) {
   const isLocal = publication.hostPeerId === selfPeerId;
@@ -138,6 +143,7 @@ function publicationRow(publication: A2aPublishedAgent, selfPeerId: string | und
     hostPeerId: publication.hostPeerId,
     hostAgentId: publication.hostAgentId,
     isLocal,
+    ...(isLocal ? { shared: Boolean(publication.shareToken) } : {}),
     ...(publication.displayName ? { displayName: publication.displayName } : {}),
     ...(publication.description ? { description: publication.description } : {}),
     ...(publication.projectId ? { projectId: publication.projectId } : {}),

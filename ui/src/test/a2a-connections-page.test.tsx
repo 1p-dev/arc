@@ -874,8 +874,38 @@ describe("Connections page", () => {
     await waitFor(() => expect(methodsCalled()).toContain("a2a.unpublish"));
     expect(paramsFor("a2a.unpublish")).toEqual({ publicationId: "pub_1" });
     await waitFor(() =>
-      expect(h.toastSuccess).toHaveBeenCalledWith("Stopped sharing Researcher. 2 connections ended."),
+      expect(h.toastSuccess).toHaveBeenCalledWith(
+        "Stopped sharing Researcher. 2 connections ended. Choose it above to share it again.",
+      ),
     );
+  });
+
+  it("shows an agent whose sharing was stopped as not shared: no link, and back in the picker to share again", async () => {
+    // The runtime keeps the row for the approvals and chats that point at it,
+    // with no link (`shared: false`). It used to rotate the link instead, and
+    // the page listed the agent as shared with a fresh link that still worked.
+    answers["a2a.publication.list"] = {
+      ok: true,
+      payload: {
+        publications: [{ ...OUR_PUBLICATION, shared: false, shareUrl: undefined }, THEIR_PUBLICATION],
+      },
+    };
+    answers["a2a.publish"] = {
+      ok: true,
+      payload: { publication: OUR_PUBLICATION, shareUrl: OUR_PUBLICATION.shareUrl },
+    };
+    renderPage(TAB.sharedByYou);
+    await settled();
+
+    // Nothing offers its link or its sharing controls any more.
+    expect(screen.queryByRole("button", { name: "Stop sharing" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "New link" })).toBeNull();
+    expect(screen.queryByText(OUR_PUBLICATION.shareUrl)).toBeNull();
+    // It is back in the picker, and choosing it shares it again.
+    fireEvent.click(screen.getByRole("button", { name: /^Researcher/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish" }));
+    await waitFor(() => expect(methodsCalled()).toContain("a2a.publish"));
+    expect(paramsFor("a2a.publish")).toMatchObject({ agentId: "researcher" });
   });
 
   it("ends one grant through a2a.grant.revoke", async () => {

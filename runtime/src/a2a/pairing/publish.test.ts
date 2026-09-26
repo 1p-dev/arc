@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createProject, linkEntity } from "../../projects/store.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { isA2aShareTokenShape } from "../share-token.js";
-import { getA2aPublicationProjectId } from "../store/publications.js";
+import { findA2aPublishedAgentByShareToken, getA2aPublicationProjectId } from "../store/publications.js";
 import { A2A_PAIRING_SCOPE, type A2aPairingCaller } from "./authz.js";
 import { listA2aPublications, publishLocalAgent, unpublishLocalAgent } from "./publish.js";
 
@@ -108,21 +108,38 @@ describe("the share link and the profile on its card", () => {
     expect(listA2aPublications()).toHaveLength(0);
   });
 
-  it("rotates the link when the operator stops sharing", async () => {
-    // "Stop sharing this" means the LINK stops working too. Revoking the
-    // grants stops the peers who were approved; rotating stops everyone who
-    // was merely sent the link, which is the larger group.
+  it("leaves NO working link when the operator stops sharing, and a new one when it is published again", async () => {
+    // "Stop sharing this" means no link works. Revoking the grants stops the
+    // peers who were approved; clearing the token stops everyone who was
+    // merely sent the link. It used to ROTATE the token, which left a fresh
+    // working link on a row the page still listed as shared.
     const published = await publishLocalAgent({ agentId: "researcher", origin: ORIGIN, caller: OPERATOR });
     expect(published.ok).toBe(true);
     if (!published.ok) {
       return;
     }
-    const before = published.publication.shareToken;
-    const stopped = await unpublishLocalAgent({ publicationId: published.publication.publicationId, caller: OPERATOR });
+    const publicationId = published.publication.publicationId;
+    const before = published.publication.shareToken ?? "";
+    expect(findA2aPublishedAgentByShareToken(before)?.publicationId).toBe(publicationId);
+
+    const stopped = await unpublishLocalAgent({ publicationId, caller: OPERATOR });
     expect(stopped.ok).toBe(true);
-    const after = listA2aPublications().find((row) => row.publicationId === published.publication.publicationId);
-    expect(after?.shareToken).not.toBe(before);
-    expect(isA2aShareTokenShape(after?.shareToken)).toBe(true);
+
+    // The row stays, for the grants and chats that point at it, with no token:
+    // the old link names nothing, and there is no new one to find.
+    const after = listA2aPublications().find((row) => row.publicationId === publicationId);
+    expect(after).toBeDefined();
+    expect(after?.shareToken).toBeUndefined();
+    expect(findA2aPublishedAgentByShareToken(before)).toBeNull();
+
+    // Publishing it again shares the same row with a NEW link.
+    const again = await publishLocalAgent({ agentId: "researcher", origin: ORIGIN, caller: OPERATOR });
+    expect(again.ok && again.publication.publicationId).toBe(publicationId);
+    const fresh = again.ok ? (again.publication.shareToken ?? "") : "";
+    expect(isA2aShareTokenShape(fresh)).toBe(true);
+    expect(fresh).not.toBe(before);
+    expect(findA2aPublishedAgentByShareToken(before)).toBeNull();
+    expect(findA2aPublishedAgentByShareToken(fresh)?.publicationId).toBe(publicationId);
   });
 });
 

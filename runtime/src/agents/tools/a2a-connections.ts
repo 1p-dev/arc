@@ -298,7 +298,11 @@ function describeConnections(): string {
     `Published here: ${
       publications
         .filter((publication) => publication.hostPeerId === (listA2aPeers().find((peer) => peer.isSelf)?.peerId ?? ""))
-        .map((publication) => `${publication.hostAgentId} (new chats go to ${hostedProjectPhrase(publication)})`)
+        .map((publication) =>
+          publication.shareToken
+            ? `${publication.hostAgentId} (new chats go to ${hostedProjectPhrase(publication)})`
+            : `${publication.hostAgentId} (not shared: no link works; \`publish\` shares it again)`,
+        )
         .join(", ") || "none"
     }`,
   );
@@ -456,11 +460,14 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
                 ? `\nNew chats with it go to ${hostedProjectPhrase(publication)}.`
                 : ""
             }`;
-            return link
-              ? textWithCopyBox(`${named}\n${link}\n${HOW_TO_SHOW_IT}`, { kind: "share_link", value: link })
-              : text(
-                  `${named}\nNo link: this instance has no configured public URL, or this publication has never been given one.`,
-                );
+            if (link) {
+              return textWithCopyBox(`${named}\n${link}\n${HOW_TO_SHOW_IT}`, { kind: "share_link", value: link });
+            }
+            return text(
+              publication.hostPeerId === getSelfA2aPeer()?.peerId && !publication.shareToken
+                ? `${named}\nNot shared: it was unpublished, so no link works and nobody can ask for it. \`publish\` shares it again with a new link.`
+                : `${named}\nNo link: this instance has no configured public URL.`,
+            );
           }
           if (args.requestId) {
             const request = listA2aPairingRequests().find((row) => row.requestId === args.requestId);
@@ -522,7 +529,7 @@ export function createA2aConnectionsTool(deps: A2aConnectionsToolDeps = {}) {
           const result = await unpublishLocalAgent({ publicationId: args.publicationId, caller: AGENT_CALLER });
           return text(
             result.ok
-              ? `Stopped sharing it. ${result.revokedGrants} grant(s) ended. Anything already sent to them stays with them.`
+              ? `Stopped sharing it. No link works now, and ${result.revokedGrants} grant(s) ended. Anything already sent to them stays with them. \`publish\` shares it again with a new link.`
               : `Could not unpublish: ${result.reason}`,
           );
         }
