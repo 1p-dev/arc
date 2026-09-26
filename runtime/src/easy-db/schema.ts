@@ -88,7 +88,15 @@ const INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VERSION = INSTANCE_TRANSFER_SCHEMA_VE
  * was in flight under wire 3. Chained off whatever came last, never a literal.
  */
 const A2A_PAIRING_PROOF_SCHEMA_VERSION = INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VERSION + 1;
-export const EASY_DB_SCHEMA_VERSION = A2A_PAIRING_PROOF_SCHEMA_VERSION;
+/**
+ * A consumer's own reference on an outbound transfer set
+ * (`instance_transfer_sets.ref` and its index), so the same thing offered again
+ * after a restart finds the set it already made (the builder's follow-up 13,
+ * operator decision D11). Additive: a nullable column and a partial index.
+ * Chained off whatever came last, never a literal.
+ */
+const INSTANCE_TRANSFER_REF_SCHEMA_VERSION = A2A_PAIRING_PROOF_SCHEMA_VERSION + 1;
+export const EASY_DB_SCHEMA_VERSION = INSTANCE_TRANSFER_REF_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -2287,6 +2295,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
       next_attempt_at INTEGER NOT NULL DEFAULT 0,
       receipt_state TEXT NOT NULL DEFAULT 'none',
       manifest TEXT,
+      ref TEXT,
       revision INTEGER NOT NULL DEFAULT 0,
       data TEXT NOT NULL
     );
@@ -2454,6 +2463,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
   }
   db.exec(`UPDATE instance_transfer_sets SET manifest=json_extract(data, '$.manifest'), data=json_remove(data, '$.manifest')
     WHERE json_type(data, '$.manifest') IS NOT NULL`);
+  // Follow-up 13: a consumer's reference, looked up among one peer's sets for one purpose.
+  if (!transferColumns.some((column) => column.name === "ref")) {
+    db.exec("ALTER TABLE instance_transfer_sets ADD COLUMN ref TEXT");
+  }
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_instance_transfer_ref
+    ON instance_transfer_sets(peer_id, purpose_kind, purpose_ref, ref) WHERE ref IS NOT NULL`);
   ensureApiKeyStorePreviewColumn(db);
   ensureApiKeyContactColumn(db);
   ensureA2aPairingRequesterColumns(db);

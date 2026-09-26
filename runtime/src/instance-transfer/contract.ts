@@ -15,6 +15,7 @@ export const LIMITS = {
   idleMs: 30_000,
   jsonBytes: 16 * 1024 * 1024,
   pathBytes: 1024,
+  refBytes: 256,
   refusalWindowMs: 60_000,
   refusals: 30,
   retentionMs: 30 * 24 * 60 * 60_000,
@@ -94,6 +95,8 @@ export type TransferListQuery = {
   peerId?: string;
   direction?: "inbound" | "outbound";
   active?: boolean;
+  /** A consumer's own reference on an outbound set (`offer({ ref })`). */
+  ref?: string;
 };
 export type TransferStatus = {
   setId: string;
@@ -118,10 +121,12 @@ export type TransferStatus = {
   reason?: TransferRefusalToken;
   /** An OUTBOUND set's own offer, so a consumer can send it again after a restart. Never on an inbound set. */
   offer?: TransferOffer;
+  /** The consumer's own reference an OUTBOUND set was offered under, when it was given one. */
+  ref?: string;
 };
 /** A set-level status without its per-file picture: what `list({ summary: true })` returns. */
 export type TransferSummary = Omit<TransferStatus, "files">;
-export type TransferEvent = Omit<TransferStatus, "files" | "offer"> & {
+export type TransferEvent = Omit<TransferStatus, "files" | "offer" | "ref"> & {
   files: Array<Omit<TransferStatus["files"][number], "publishedRef">>;
   type: "offered" | "fetching" | "arrived" | "failed" | "recovered" | "retrying";
 };
