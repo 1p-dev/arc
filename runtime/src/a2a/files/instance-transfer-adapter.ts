@@ -152,6 +152,12 @@ export type A2aInstanceTransferAdapter = {
     names?: readonly string[];
     /** How many files the sender named and could not read, so they were left out. Said in the sending chat's entry. */
     skipped?: number;
+    /**
+     * This instance's own name for what is being sent (the component's `ref`),
+     * so the same thing offered again, after a restart too, is the set it
+     * already made while that set is open. Scoped to the conversation.
+     */
+    ref?: string;
   }): Promise<{ ok: true; offer: TransferOffer } | TransferRefusal>;
   /** The offers this conversation has made that the peer has not answered for, as reply-stream frames. */
   unansweredOffers(contextKey: string): A2aOfferedFileSet[];
@@ -369,6 +375,7 @@ export function createA2aInstanceTransferAdapter(deps: {
         toPeerId,
         purpose: a2aTransferPurpose(p.contextKey),
         files: p.files.map((file) => ({ ...file })),
+        ...(p.ref !== undefined ? { ref: p.ref } : {}),
       });
       if (made.ok) {
         rememberNames(made.offer.setId, said);

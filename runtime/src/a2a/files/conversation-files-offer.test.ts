@@ -242,6 +242,19 @@ describe("a hosted agent's reply", () => {
     expect(said.text).not.toContain("secret");
   });
 
+  it("offers the same row as the same set after a restart: the component holds the row's reference", async () => {
+    const conversation = await hostedConversation();
+    const mine = write(HOST_AGENT, "out/report.pdf", "the report");
+    const reply = { entryId: "row-restart", parts: [{ kind: "text" as const, text: `Done: ${mine.link}` }] };
+    const first = await a2aOfferedFilesFor(conversation, reply);
+    expect(first.sets).toHaveLength(1);
+    // A RESTART forgets this module's memory of the row; only the component's record is left.
+    resetA2aConversationFileOffersForTests();
+    const again = await a2aOfferedFilesFor(conversation, reply);
+    expect(again).toEqual(first);
+    expect(await setsOf(conversation.contextKey)).toMatchObject([{ ref: "row-restart#0", state: "offered" }]);
+  });
+
   it("still crosses when nothing it names is its own to share, and offers nothing", async () => {
     const conversation = await hostedConversation();
     const theirs = write(OTHER_AGENT, "private/secret.txt", "not the hosted agent's to share");
