@@ -4,6 +4,7 @@ import * as nodePath from "node:path";
 import { resolveDefaultAgentWorkspaceDirSync } from "../../agents/registry/agent-workspace.js";
 import { easyWorkspaceStatePath } from "../../canon/paths.js";
 import { loadConfig } from "../../config/config.js";
+import { isDevFakeProviderEnabled } from "../../dev-fake/gate.js";
 import {
   isOnboardingDone,
   setOnboardingDone,
@@ -69,7 +70,7 @@ function validPreviewVersion(value: unknown): value is string {
 }
 
 function isDevUpdatePreviewEnabled(): boolean {
-  return (process.env.EASY_DEV_FAKE_PROVIDER ?? "").trim() === "1";
+  return isDevFakeProviderEnabled();
 }
 
 /**

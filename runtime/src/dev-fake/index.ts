@@ -32,6 +32,7 @@ import {
   resolveDevFakePort,
   type DevFakeModel,
 } from "./catalog.js";
+import { isDevFakeProviderEnabled } from "./gate.js";
 import { reconcileDevFakeRouting } from "./routing.js";
 import { createDevFakeServer } from "./server.js";
 
@@ -42,10 +43,6 @@ type Logger = { info: (m: string) => void; warn: (m: string) => void };
 // dev-fake agents group under the same System tab rather than mixing in with
 // the operator's own agents.
 const SYSTEM_TAG = "System";
-
-export function isDevFakeProviderEnabled(): boolean {
-  return (process.env.EASY_DEV_FAKE_PROVIDER ?? "").trim() === "1";
-}
 
 // Path helpers: config + agent dir come from the runtime canon state-dir
 // helper (so EASY_STATE_DIR / EASY_CONFIG_PATH overrides are honoured),

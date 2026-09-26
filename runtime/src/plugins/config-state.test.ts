@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEV_FAKE_CHANNEL_GATE_REASON } from "../dev-fake/gate.js";
 import { normalizePluginsConfig, resolveEffectiveEnableState, resolveEnableState } from "./config-state.js";
 
 describe("normalizePluginsConfig", () => {
@@ -474,5 +475,67 @@ describe("resolveEffectiveEnableState for a bundled extension every instance run
       rootConfig: {},
     });
     expect(state).toEqual({ enabled: false, reason: "not in allowlist" });
+  });
+});
+
+describe("resolveEffectiveEnableState for the dev fake channel (a development fixture)", () => {
+  // The same allowlist as mai's above: `dev-fake-channel` is not on it, and on
+  // a development box the dev-fake gate alone must load it.
+  const maiAllowlist = ["acpx", "easy-models", "email", "voice-call", "nostr"];
+  const resolveFakeChannel = (
+    config: Parameters<typeof normalizePluginsConfig>[0],
+    origin: Parameters<typeof resolveEffectiveEnableState>[0]["origin"] = "bundled",
+  ) =>
+    resolveEffectiveEnableState({
+      id: "dev-fake-channel",
+      origin,
+      config: normalizePluginsConfig(config),
+      rootConfig: { channels: { "dev-fake-channel": { enabled: true } } } as never,
+    });
+  const devBox = () => {
+    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "1");
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+  };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("stays out wherever the gate is shut, whatever the plugin settings say", () => {
+    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "");
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "");
+    const shut = { enabled: false, reason: DEV_FAKE_CHANNEL_GATE_REASON };
+    expect(resolveFakeChannel({})).toEqual(shut);
+    expect(resolveFakeChannel({ enabled: true, allow: ["dev-fake-channel"] })).toEqual(shut);
+    expect(resolveFakeChannel({ enabled: true, entries: { "dev-fake-channel": { enabled: true } } })).toEqual(shut);
+    expect(resolveFakeChannel({ enabled: true, allow: ["dev-fake-channel"] }, "config")).toEqual(shut);
+  });
+
+  it("stays out of a Kubernetes pod even with the dev-fake variable set, as on a tenant that wrote it into env.vars", () => {
+    vi.stubEnv("EASY_DEV_FAKE_PROVIDER", "1");
+    vi.stubEnv("KUBERNETES_SERVICE_HOST", "10.96.0.1");
+    expect(resolveFakeChannel({ enabled: true, allow: ["dev-fake-channel"] })).toEqual({
+      enabled: false,
+      reason: DEV_FAKE_CHANNEL_GATE_REASON,
+    });
+  });
+
+  it("loads on a development box from the gate alone, past an allowlist that leaves it out", () => {
+    devBox();
+    expect(resolveFakeChannel({ enabled: true, allow: maiAllowlist })).toEqual({ enabled: true });
+    expect(resolveFakeChannel({})).toEqual({ enabled: true });
+  });
+
+  it("still lets plugins off, the denylist and entries.<id>.enabled=false keep it out on a development box", () => {
+    devBox();
+    expect(resolveFakeChannel({ enabled: false })).toEqual({ enabled: false, reason: "plugins disabled" });
+    expect(resolveFakeChannel({ enabled: true, deny: ["dev-fake-channel"] })).toEqual({
+      enabled: false,
+      reason: "blocked by denylist",
+    });
+    expect(resolveFakeChannel({ enabled: true, entries: { "dev-fake-channel": { enabled: false } } })).toEqual({
+      enabled: false,
+      reason: "disabled in config",
+    });
   });
 });

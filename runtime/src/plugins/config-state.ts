@@ -1,6 +1,7 @@
 import { MCP_CHANNEL_ID } from "../canon/channel-ids.js";
 import { normalizeChatChannelId } from "../channels/registry.js";
 import type { EasyConfig } from "../config/config.js";
+import { DEV_FAKE_CHANNEL_GATE_REASON, DEV_FAKE_CHANNEL_ID, isDevFakeChannelEnabled } from "../dev-fake/gate.js";
 import type { PluginRecord } from "./registry.js";
 import { defaultSlotIdForKey } from "./slots.js";
 
@@ -381,6 +382,24 @@ export function resolveEffectiveEnableState(params: {
   rootConfig?: EasyConfig;
   enabledByDefault?: boolean;
 }): { enabled: boolean; reason?: string } {
+  // The fake operator channel (`extensions/dev-fake-channel`) is a development
+  // fixture, so the dev-fake gate decides it and no plugin setting can: an
+  // allowlist is neither needed on a development box nor enough anywhere else.
+  // It is decided by id whatever the origin, so a copy loaded from a path is
+  // held to the same gate. Plugins switched off, the denylist and
+  // `entries.<id>.enabled: false` still keep it out.
+  if (params.id === DEV_FAKE_CHANNEL_ID) {
+    const settings = resolveEnableState(
+      params.id,
+      params.origin,
+      { ...params.config, allow: [...params.config.allow, params.id] },
+      true,
+    );
+    if (!settings.enabled || isDevFakeChannelEnabled()) {
+      return settings;
+    }
+    return { enabled: false, reason: DEV_FAKE_CHANNEL_GATE_REASON };
+  }
   const base = resolveEnableState(params.id, params.origin, params.config, params.enabledByDefault);
   // A bundled extension that is part of the product (`ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS`)
   // is not the operator's choice to list: an allowlist that leaves it out is

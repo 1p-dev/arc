@@ -309,6 +309,8 @@ importers:
 
   extensions/deepseek: {}
 
+  extensions/dev-fake-channel: {}
+
   extensions/diagnostics-otel:
     dependencies:
       '@opentelemetry/api':
