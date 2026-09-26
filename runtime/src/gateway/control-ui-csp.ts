@@ -88,11 +88,12 @@ export function buildControlUiCspHeader(opts?: {
     // origin an operator adds, which is where the caller passes
     // frameAncestors (control-ui.ts).
     frameAncestors.length ? `frame-ancestors ${frameAncestors.join(" ")}` : "frame-ancestors 'none'",
-    // What the UI may frame: its own origin, and blob: for documents built
-    // from bytes in the page, such as a PDF preview (FileViewer's PdfViewer).
-    // Without it, frames fell back to default-src 'self' and those previews
-    // showed nothing. No other origins are added here.
-    "frame-src 'self' blob:",
+    // What the UI may frame: its own origin, blob: for documents built from
+    // bytes in the page, such as a PDF preview (FileViewer's PdfViewer), and
+    // the Vimeo player for the "Watch: adding a provider" video
+    // (ProviderHelpVideo). Without it, frames fell back to default-src 'self'
+    // and those showed nothing. No other origins, by the operator's ruling.
+    "frame-src 'self' blob: https://player.vimeo.com",
     // blob: AudioWorklet processors are loaded with
     // audioWorklet.addModule(URL.createObjectURL(...)), which blob: covers on
     // its own (ui/src/components/voice/wsClient.ts).
