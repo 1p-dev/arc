@@ -2065,18 +2065,6 @@ function AppShellLayout() {
     return "0 0% 100%"; // last-resort default: white text
   }, [siteSettings.accentColor, siteSettings.topbarColor]);
 
-  // `--topbar-icon-color`: operator's manual pick wins; otherwise the
-  // auto triplet above. We always set the var (instead of removing it
-  // when there's no override) so `.topbar-frost` doesn't fall through
-  // to `--foreground` — that's the LEFT-side contrast and picks the
-  // wrong side of the gradient for these buttons.
-  useEffect(() => {
-    const triplet = colorToHslTriplet(siteSettings.topbarIconColor) ?? frostIconAutoTriplet;
-    const root = document.documentElement;
-    root.style.setProperty("--topbar-icon-color", triplet);
-    return () => { root.style.removeProperty("--topbar-icon-color"); };
-  }, [siteSettings.topbarIconColor, frostIconAutoTriplet]);
-
   const topbarBg = siteSettings.topbarColor || "hsl(var(--brand-950))";
   // In Admin the header is the ordinary page surface -- white in light mode --
   // rather than the branded navy gradient. The dark full-height menu beside it
@@ -2086,7 +2074,11 @@ function AppShellLayout() {
   // The primary topbar colour follows the operator's persisted sidebar width,
   // then fades into the accent over the same 296px span as the original design.
   // This keeps the topbar's visual split aligned with the draggable sidebar seam.
-  const topbarBackground = `linear-gradient(to right, ${topbarBg} 0px, ${topbarBg} var(--sidebar-user-width), hsl(var(--brand-icon)) calc(var(--sidebar-user-width) + 296px))`;
+  // On a phone the header is one plain colour, its left-hand colour, so the
+  // status-bar strip and the app root above it read as one surface with it
+  // (#873); the gradient is a desktop design.
+  const topbarGradient = `linear-gradient(to right, ${topbarBg} 0px, ${topbarBg} var(--sidebar-user-width), hsl(var(--brand-icon)) calc(var(--sidebar-user-width) + 296px))`;
+  const topbarBackground = isMobile ? "none" : topbarGradient;
 
   const topbarIsDark = useMemo(() => {
     const color = siteSettings.topbarColor?.trim();
@@ -2108,6 +2100,21 @@ function AppShellLayout() {
     const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     return luminance < 0.72;
   }, [siteSettings.topbarColor]);
+
+  // `--topbar-icon-color`: operator's manual pick wins; otherwise the
+  // auto triplet above. We always set the var (instead of removing it
+  // when there's no override) so `.topbar-frost` doesn't fall through
+  // to `--foreground` — that's the LEFT-side contrast and picks the
+  // wrong side of the gradient for these buttons. On a phone there is no
+  // gradient: the buttons sit on the topbar colour itself, so they take its
+  // contrast (white on the navy default).
+  const topbarIconAutoTriplet = isMobile ? (topbarIsDark ? "0 0% 100%" : "232 21% 6%") : frostIconAutoTriplet;
+  useEffect(() => {
+    const triplet = colorToHslTriplet(siteSettings.topbarIconColor) ?? topbarIconAutoTriplet;
+    const root = document.documentElement;
+    root.style.setProperty("--topbar-icon-color", triplet);
+    return () => { root.style.removeProperty("--topbar-icon-color"); };
+  }, [siteSettings.topbarIconColor, topbarIconAutoTriplet]);
   const isChatRoute = location.pathname === "/" || location.pathname.startsWith("/chat/");
 
   const searchScopeTitles: Record<string, string> = {
@@ -2353,7 +2360,9 @@ function AppShellLayout() {
     <div
       className={`flex flex-col bg-background overflow-hidden${assistTransitionCls}`}
       style={{
-        height: "calc(100dvh - var(--debug-panel-h, 0px))",
+        // --app-shell-top is the status-bar inset in the installed app, where
+        // #root holds that padding (index.css, #873), and 0 elsewhere.
+        height: "calc(100dvh - var(--debug-panel-h, 0px) - var(--app-shell-top, 0px))",
         marginTop: "var(--debug-panel-h, 0px)",
         // Site-assist push: the whole shell (topbar included) shifts left
         // so the panel gets a full-height column.
@@ -2408,7 +2417,12 @@ function AppShellLayout() {
         // overshoot "bounce" when Chat reveals it again (invisible on the way
         // out). The bottom tab bar slides down at the same time.
         className={`${adminTopbarIsDark ?? topbarIsDark ? "topbar-dark" : "topbar-light"}${isAdminSurface ? " topbar-admin" : ""} group/header peer/header relative h-[var(--topbar-height)] shrink-0 border-b border-border shadow-sm flex items-center px-4 md:px-6 gap-3 md:gap-4 z-30 transition-[margin-top] duration-300 [transition-timing-function:cubic-bezier(0.34,1.56,0.64,1)]${mobilePreviewActive ? " mt-[calc(var(--topbar-height)*-1)]" : ""}`}
-        style={{ background: isAdminSurface ? adminTopbarBackground : topbarBackground }}
+        // A plain background-color under the gradient (none on a phone).
+        style={
+          isAdminSurface
+            ? { background: adminTopbarBackground }
+            : { backgroundColor: topbarBg, backgroundImage: topbarBackground }
+        }
       >
         {offlineReadingMode ? null : (
           <div className="flex h-full min-w-0 -translate-x-1 shrink items-center md:w-[calc(var(--sidebar-user-width)_-_2.5rem)] md:-translate-x-3 md:shrink-0">

@@ -1,8 +1,12 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
+import { markInstalledApp } from "./lib/installed-app";
 import { AppCrashScreen } from "./components/AppCrashScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
+
+// Before the first render: the installed app's fixed shell (index.css, #873).
+markInstalledApp();
 
 const rootEl = document.getElementById("root")!;
 // The last boundary: without it an uncaught render error blanks the whole app,

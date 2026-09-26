@@ -443,6 +443,40 @@
       hsl(var(--card));
   }
 
+  /* The installed app's shell (#873). There the page runs under the status bar
+   * (viewport-fit=cover, black-translucent), and html's top padding made the
+   * document taller than the screen by the inset: the root could scroll by
+   * that much, and iOS 26 drew its scroll-edge blur under the status bar as a
+   * faded band. Here #root is the page instead: fixed, full screen, holding
+   * the insets html held, and painted behind the status bar with the header's
+   * own colour (--status-bar-colour, from StatusBarFill; the navy on pages
+   * without it). The document is then never taller than the screen. Pages
+   * sized to the viewport are shortened by the inset so they fit exactly.
+   * main.tsx sets the class (lib/installed-app.ts); a browser tab is as before. */
+  html.installed-app {
+    --app-shell-top: env(safe-area-inset-top, 0px);
+    padding: 0;
+  }
+  html.installed-app #root {
+    position: fixed;
+    inset: 0;
+    overflow-y: auto;
+    overscroll-behavior: none;
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-left: env(safe-area-inset-left, 0px);
+    padding-right: env(safe-area-inset-right, 0px);
+    background-color: var(--status-bar-colour, hsl(var(--brand-950)));
+  }
+  html.installed-app #root .min-h-screen {
+    min-height: calc(100vh - var(--app-shell-top));
+  }
+  html.installed-app #root .h-screen {
+    height: calc(100vh - var(--app-shell-top));
+  }
+  html.installed-app #root .h-dvh {
+    height: calc(100dvh - var(--app-shell-top));
+  }
+
   body {
     @apply bg-background text-foreground font-sans;
     font-size: var(--font-size-body);
