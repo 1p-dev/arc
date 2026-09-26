@@ -4,6 +4,7 @@ import {
   formatSelectedModelDisplacementReason,
   type TraceStep,
 } from "../canon/displacement.js";
+import { orderSubscriptionsFirst } from "../canon/provider-preference.js";
 import { doesReasonStopWalk, isPersistentProviderAuthReason } from "../canon/reason-policy.js";
 import { capabilitiesDeclareNoToolUse } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
@@ -70,6 +71,7 @@ import {
   normalizeModelRef,
   resolveConfiguredModelRef,
   resolveModelRefFromString,
+  subscriptionAlternativeFor,
 } from "./model-selection.js";
 import type { FailoverReason } from "./pi-embedded-helpers.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
@@ -814,7 +816,19 @@ function resolveFallbackCandidates(params: {
     addExplicitCandidate({ provider: primary.provider, model: primary.model });
   }
 
-  return candidates;
+  // No per-token key is tried before a subscription that serves the same model
+  // and that the operator's provider order puts first; the key stays in the
+  // walk after it (canon/provider-preference.ts).
+  return orderSubscriptionsFirst(candidates, {
+    key: (candidate) => modelKey(candidate.provider, candidate.model),
+    subscriptionFor: (candidate) => {
+      const alternative = subscriptionAlternativeFor(
+        { provider: candidate.provider, model: candidate.model },
+        params.cfg,
+      );
+      return alternative ? { provider: alternative.provider, model: alternative.model } : undefined;
+    },
+  });
 }
 
 const lastProbeAttempt = new Map<string, number>();

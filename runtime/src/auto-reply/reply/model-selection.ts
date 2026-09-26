@@ -20,6 +20,7 @@ import { SessionStore } from "../../config/sessions/session-store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { applyModelOverrideToSessionEntry } from "../../sessions/model-overrides.js";
 import { resolveThreadParentSessionKey } from "../../sessions/session-key-utils.js";
+import { preferSubscriptionForSessionModelPin } from "../../sessions/subscription-preferred-pin.js";
 import { supersedeSessionModelPin } from "../../sessions/superseded-model-pin.js";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 import type { ThinkLevel } from "./directives.js";
@@ -102,9 +103,18 @@ export function resolveStoredModelOverride(params: {
   storePath?: string;
   sessionKey?: string;
   parentSessionKey?: string;
+  /** Without it a per-token pin is read as stored (no subscription preference). */
+  cfg?: EasyConfig;
 }): StoredModelOverride | null {
-  // A pin on a superseded model moves to its successor before it is read.
+  // A pin on a superseded model moves to its successor before it is read, and
+  // a pin on a per-token key to a subscription the operator's order puts first.
   supersedeSessionModelPin({ entry: params.sessionEntry, storePath: params.storePath, sessionKey: params.sessionKey });
+  preferSubscriptionForSessionModelPin({
+    entry: params.sessionEntry,
+    cfg: params.cfg,
+    storePath: params.storePath,
+    sessionKey: params.sessionKey,
+  });
   const direct = resolveModelOverrideFromEntry(params.sessionEntry);
   if (direct) {
     return { ...direct, source: "session" };
@@ -119,6 +129,12 @@ export function resolveStoredModelOverride(params: {
   // Point-query the parent entry (O(1)) rather than materialising the whole store.
   const parentEntry = SessionStore.get(params.storePath, parentKey);
   supersedeSessionModelPin({ entry: parentEntry, storePath: params.storePath, sessionKey: parentKey });
+  preferSubscriptionForSessionModelPin({
+    entry: parentEntry,
+    cfg: params.cfg,
+    storePath: params.storePath,
+    sessionKey: parentKey,
+  });
   const parentOverride = resolveModelOverrideFromEntry(parentEntry);
   if (!parentOverride) {
     return null;
@@ -283,6 +299,7 @@ export async function createModelSelectionState(params: {
     storePath,
     sessionKey,
     parentSessionKey,
+    cfg,
   });
   const hasStoredOverride = Boolean(initialStoredOverride);
   const configuredModelCatalog = buildConfiguredModelCatalog({ cfg });
@@ -389,6 +406,7 @@ export async function createModelSelectionState(params: {
     storePath,
     sessionKey,
     parentSessionKey,
+    cfg,
   });
   // Skip stored session model override only when an explicit heartbeat.model
   // was resolved. Heartbeat runs without heartbeat.model should still inherit
