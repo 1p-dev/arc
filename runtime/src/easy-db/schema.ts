@@ -96,7 +96,15 @@ const A2A_PAIRING_PROOF_SCHEMA_VERSION = INSTANCE_TRANSFER_MAINTENANCE_SCHEMA_VE
  * Chained off whatever came last, never a literal.
  */
 const INSTANCE_TRANSFER_REF_SCHEMA_VERSION = A2A_PAIRING_PROOF_SCHEMA_VERSION + 1;
-export const EASY_DB_SCHEMA_VERSION = INSTANCE_TRANSFER_REF_SCHEMA_VERSION;
+/**
+ * What a late send needs remembered on the conversation's own row
+ * (`ensureA2aLateSendColumns`): how far the host has carried its sends, which
+ * replies the importer has already taken, and a poke the importer heard and
+ * could not serve yet. Four nullable columns and two partial indexes; no new
+ * table and no new row. Chained after the transfer ref, which landed first.
+ */
+const A2A_LATE_SENDS_SCHEMA_VERSION = INSTANCE_TRANSFER_REF_SCHEMA_VERSION + 1;
+export const EASY_DB_SCHEMA_VERSION = A2A_LATE_SENDS_SCHEMA_VERSION;
 
 function normalizeFoldEndpointUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) {
@@ -967,6 +975,56 @@ function ensureA2aContextReplyPokeColumn(db: DatabaseSync): void {
   if (!columns.some((column) => column.name === "reply_poke_url")) {
     db.exec("ALTER TABLE a2a_contexts ADD COLUMN reply_poke_url TEXT");
   }
+}
+
+/**
+ * What a message sent after the other side's request has ended needs
+ * remembered, on the conversation's own row (`a2a/store/contexts.ts` is the one
+ * reader and writer).
+ *
+ * `carried_up_to` (server rows): the host's transcript entry id up to which
+ * every send to this conversation has been handed to a stream. A new task's
+ * read reaches back to it, so a send made after the last one carried is walked
+ * even when the other side's person wrote before their pull ran.
+ *
+ * `received_reply_ids` (client rows): a JSON array of the host entry ids this
+ * instance has already taken into the chat from this conversation, the newest
+ * sixty-four. A pull that is answered with them again hands none of them to the
+ * ingress, so a replay no longer leans on the transcript scan's megabyte.
+ *
+ * `pull_owed_at` (client rows): a poke this instance heard and could not serve
+ * at once. The boot sweep takes those first; it clears once a pull has
+ * honoured it.
+ *
+ * `late_mark_at`: when any of the three last moved. It is what bounds them. A
+ * conversation that ends has all four emptied in the same statement, and the
+ * hourly maintenance pass empties the ones that have not moved for a week, the
+ * longest an importer keeps its reply window open
+ * (`pruneA2aLateSendMarks`). Both indexes are partial, so they hold only the
+ * rows that carry something and the sweep never reads a quiet conversation.
+ *
+ * ALL NULLABLE AND NONE BACKFILLED. A conversation from before this migration
+ * has carried nothing that anybody recorded, and its next exchange starts from
+ * its own mark, as it always did.
+ */
+function ensureA2aLateSendColumns(db: DatabaseSync): void {
+  const columns = db.prepare("PRAGMA table_info(a2a_contexts)").all() as Array<{ name: string }>;
+  for (const [name, type] of [
+    ["carried_up_to", "TEXT"],
+    ["received_reply_ids", "TEXT"],
+    ["pull_owed_at", "INTEGER"],
+    ["late_mark_at", "INTEGER"],
+  ] as const) {
+    if (!columns.some((column) => column.name === name)) {
+      db.exec(`ALTER TABLE a2a_contexts ADD COLUMN ${name} ${type}`);
+    }
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_a2a_contexts_late_mark
+      ON a2a_contexts(late_mark_at) WHERE late_mark_at IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_a2a_contexts_pull_owed
+      ON a2a_contexts(pull_owed_at) WHERE pull_owed_at IS NOT NULL;
+  `);
 }
 
 /**
@@ -2231,6 +2289,12 @@ export function migrateEasyDb(db: DatabaseSync): void {
       -- Server role only: where the importer asked to be poked when a reply is
       -- ready after its stream has ended. See ensureA2aContextReplyPokeColumn.
       reply_poke_url    TEXT,
+      -- A late send's marks, one role's each, bounded by late_mark_at. See
+      -- ensureA2aLateSendColumns.
+      carried_up_to      TEXT,
+      received_reply_ids TEXT,
+      pull_owed_at       INTEGER,
+      late_mark_at       INTEGER,
       return_route_json TEXT NOT NULL CHECK (json_valid(return_route_json)),
       state             TEXT NOT NULL CHECK (state IN ('active', 'revoked', 'deleted')),
       created_at        INTEGER NOT NULL,
@@ -2479,6 +2543,7 @@ export function migrateEasyDb(db: DatabaseSync): void {
   ensureA2aPairingClaimedColumns(db);
   ensureA2aContextChainColumns(db);
   ensureA2aContextReplyPokeColumn(db);
+  ensureA2aLateSendColumns(db);
   ensureA2aGrantReturnOriginColumn(db);
   ensureA2aShareProfileColumns(db);
   ensureA2aOpenPublications(db);

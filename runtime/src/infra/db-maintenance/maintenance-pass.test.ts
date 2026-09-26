@@ -25,6 +25,13 @@ import * as nodePath from "node:path";
  * This calls `runDbMaintenance`, which is what the orchestrator's tick calls.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  listA2aContextsWithPullOwed,
+  markA2aContextPullOwed,
+  openA2aContext,
+  readA2aContextCarriedMark,
+  recordA2aContextCarriedMark,
+} from "../../a2a/store/contexts.js";
 import { createA2aPairingRequest } from "../../a2a/store/pairing-requests.js";
 import { listA2aPeers, upsertA2aPeer } from "../../a2a/store/peers.js";
 import { A2A_OUTGOING_GRANT_DIRECTION } from "../../canon/a2a-grant-state.js";
@@ -224,6 +231,35 @@ describe("runDbMaintenance", () => {
     // expired, not for what is in progress.
     expect(listA2aPeers()).toHaveLength(1);
     expect(log.info[0]).toMatchObject({ deletedPairingRequests: 0, deletedPairingPeers: 0 });
+  });
+
+  /**
+   * A late send's marks, which the operator approved on the condition that
+   * they are cleaned up and never gather: the pass is what does it, so the
+   * pass is what is called here, not the prune.
+   */
+  it("empties a late send's marks that have not moved for a week, and leaves a fresh one", async () => {
+    const open = (grantId: string, role: "client" | "server") =>
+      openA2aContext({
+        grantId,
+        role,
+        peerContextId: "ctx-1",
+        localSessionKey: `agent:general:${grantId}`,
+        localAgentId: "general",
+        returnRoute: { delivery: { deliver: false } },
+      });
+    const quiet = await open("grant-quiet", "client");
+    const fresh = await open("grant-fresh", "server");
+    await markA2aContextPullOwed({ contextKey: quiet.contextKey, now: () => Date.now() - 8 * 24 * 60 * 60 * 1000 });
+    await recordA2aContextCarriedMark({ contextKey: fresh.contextKey, entryId: "entry-1" });
+
+    const log = recordingLogger();
+    await runDbMaintenance(log.logger);
+
+    expect(listA2aContextsWithPullOwed()).toEqual([]);
+    expect(readA2aContextCarriedMark(fresh.contextKey)).toBe("entry-1");
+    expect(log.warn).toEqual([]);
+    expect(log.info[0]).toMatchObject({ clearedLateSendMarks: 1 });
   });
 
   it("claims the hourly window before doing the work", async () => {

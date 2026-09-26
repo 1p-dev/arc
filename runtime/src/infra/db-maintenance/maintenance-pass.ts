@@ -15,6 +15,7 @@
  * else.
  */
 
+import { pruneA2aLateSendMarks } from "../../a2a/store/contexts.js";
 import { pruneExpiredA2aPairingRequests } from "../../a2a/store/pairing-requests.js";
 import { checkpointOrchestrationWal } from "../../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -61,7 +62,10 @@ const state = resolveGlobalSingleton<DbMaintenanceState>(STATE_KEY, () => ({ las
  * is not a fault worth a warn on the whole pass. What it removes is pairing
  * requests past their expiry and the peer rows they stranded -- the rows an
  * unauthenticated caller can make this instance write. Expiry itself is a
- * read-time filter in the store; this is what reclaims.
+ * read-time filter in the store; this is what reclaims. It also empties the
+ * late-send marks of conversations that ended or went quiet a week ago
+ * (`pruneA2aLateSendMarks`): columns on rows that already exist, read by a
+ * partial index that holds only the rows carrying one.
  */
 export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
   const now = Date.now();
@@ -76,6 +80,7 @@ export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
     const deletedSyncOperations = await pruneSyncOperations();
     checkpointOrchestrationWal();
     const pairing = await pruneA2aPairingLeftovers(log);
+    const lateSendMarks = await pruneA2aLateSendLeftovers(log);
     log?.info({
       evt: "db-maintenance",
       deletedEvents,
@@ -83,6 +88,7 @@ export async function runDbMaintenance(log?: MaintenanceLogger): Promise<void> {
       walTruncated: true,
       deletedPairingRequests: pairing.requests,
       deletedPairingPeers: pairing.peers,
+      clearedLateSendMarks: lateSendMarks,
     });
   } catch (err) {
     log?.warn({ evt: "db-maintenance-error", error: String(err) });
@@ -96,6 +102,16 @@ async function pruneA2aPairingLeftovers(log?: MaintenanceLogger): Promise<{ requ
   } catch (err) {
     log?.warn({ evt: "db-maintenance-a2a-error", error: String(err) });
     return { requests: 0, peers: 0 };
+  }
+}
+
+/** The late-send marks, on their own catch so neither A2A prune costs the other. */
+async function pruneA2aLateSendLeftovers(log?: MaintenanceLogger): Promise<number> {
+  try {
+    return await pruneA2aLateSendMarks();
+  } catch (err) {
+    log?.warn({ evt: "db-maintenance-a2a-late-send-error", error: String(err) });
+    return 0;
   }
 }
 

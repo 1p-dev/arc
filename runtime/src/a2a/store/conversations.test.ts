@@ -1,18 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { getEasyDb } from "../../easy-db/database.js";
 import { type A2aTestEnvironment, createA2aTestEnvironment } from "../a2a.test-helpers.js";
 import { a2aContextKey, a2aTaskKey } from "../conversation/correlation.js";
 import { A2A_MAX_CAUSAL_HOPS } from "../conversation/hop-guard.js";
+import { A2A_REPLY_WINDOW_MAX_MS } from "../conversation/reply-window.js";
 import { A2A_LOCAL_ONLY_RETURN_ROUTE, type A2aReturnRoute } from "../conversation/return-route.js";
 import {
+  A2A_LATE_SEND_MARK_TTL_MS,
+  A2A_RECEIVED_REPLY_IDS_KEPT,
   advanceA2aContextChain,
   findA2aContext,
   getA2aContext,
+  hasA2aContextReceivedReply,
   listA2aContextsForGrant,
   listA2aContextsForSession,
+  listA2aContextsWithPullOwed,
   markA2aContextDeleted,
+  markA2aContextPullOwed,
   markA2aContextsRevoked,
   openA2aContext,
+  pruneA2aLateSendMarks,
+  readA2aContextCarriedMark,
+  recordA2aContextCarriedMark,
   recordA2aContextChain,
+  recordA2aContextReceivedReply,
   resetA2aContextChain,
 } from "./contexts.js";
 import {
@@ -514,5 +525,115 @@ describe("task rows", () => {
     const key = a2aContextKey("grant-a", "ctx-1");
     await markA2aContextDeleted(key);
     expect(await advanceA2aContextChain(key, { newChainId: () => "chain-1" })).toMatchObject({ ok: false });
+  });
+});
+
+/**
+ * A late send's marks, and what keeps them from gathering.
+ *
+ * THE CASE THAT BITES is the prune: the operator approved these marks on the
+ * condition that they are cleaned up and never gather volume or dust, so the
+ * sweep that empties them, and the index it reads, are pinned here rather than
+ * taken on trust. They are columns on the conversation's own row: no row is
+ * ever added for them.
+ */
+describe("a late send's marks on the conversation row", () => {
+  const HOST = a2aContextKey("grant-b", "ctx-1");
+  const IMPORTER = a2aContextKey("grant-a", "ctx-1");
+  const DAY = 24 * 60 * 60 * 1000;
+
+  function marksOf(contextKey: string): Record<string, unknown> {
+    return getEasyDb()
+      .prepare(
+        "SELECT carried_up_to, received_reply_ids, pull_owed_at, late_mark_at FROM a2a_contexts WHERE context_key = ?",
+      )
+      .get(contextKey) as Record<string, unknown>;
+  }
+
+  const EMPTY = { carried_up_to: null, received_reply_ids: null, pull_owed_at: null, late_mark_at: null };
+
+  async function markBoth(at: number): Promise<void> {
+    await recordA2aContextCarriedMark({ contextKey: HOST, entryId: "entry-1", now: () => at });
+    await recordA2aContextReceivedReply({ contextKey: IMPORTER, entryId: "entry-1", now: () => at });
+    await markA2aContextPullOwed({ contextKey: IMPORTER, now: () => at });
+  }
+
+  it("empties every one of a conversation's marks, and only its, once a week has passed without a move", async () => {
+    await openBoth();
+    const start = 1_800_000_000_000;
+    await recordA2aContextCarriedMark({ contextKey: HOST, entryId: "entry-1", now: () => start });
+    await markA2aContextPullOwed({ contextKey: IMPORTER, now: () => start + 6 * DAY });
+
+    expect(await pruneA2aLateSendMarks({ now: () => start + A2A_LATE_SEND_MARK_TTL_MS + 1 })).toBe(1);
+
+    expect(marksOf(HOST)).toEqual(EMPTY);
+    // Six days old is inside the week, and is kept.
+    expect(listA2aContextsWithPullOwed()).toEqual([{ contextKey: IMPORTER, owedAtMs: start + 6 * DAY }]);
+    // The rows themselves stay: the marks are columns, never rows of their own.
+    expect(getA2aContext(HOST)?.state).toBe("active");
+    // And a prune with nothing left to empty touches nothing.
+    expect(await pruneA2aLateSendMarks({ now: () => start + A2A_LATE_SEND_MARK_TTL_MS + 1 })).toBe(0);
+  });
+
+  it("empties them in the same statement that ends the conversation, by revocation or a deleted chat", async () => {
+    await openBoth();
+    await markBoth(Date.now());
+    expect(marksOf(IMPORTER)).toMatchObject({ pull_owed_at: expect.any(Number), received_reply_ids: '["entry-1"]' });
+
+    await markA2aContextsRevoked("grant-a");
+    await markA2aContextDeleted(HOST);
+
+    expect(marksOf(IMPORTER)).toEqual(EMPTY);
+    expect(marksOf(HOST)).toEqual(EMPTY);
+    // An ended conversation takes none again.
+    await markBoth(Date.now());
+    expect(marksOf(IMPORTER)).toEqual(EMPTY);
+    expect(marksOf(HOST)).toEqual(EMPTY);
+  });
+
+  it("empties what an ended conversation still carries, whatever its age", async () => {
+    await openBoth();
+    await markBoth(Date.now());
+    // As an older build would have left it: ended, with its marks.
+    getEasyDb().prepare("UPDATE a2a_contexts SET state = 'deleted' WHERE context_key = ?").run(IMPORTER);
+
+    expect(await pruneA2aLateSendMarks()).toBe(1);
+    expect(marksOf(IMPORTER)).toEqual(EMPTY);
+    expect(readA2aContextCarriedMark(HOST)).toBe("entry-1");
+  });
+
+  it("is read by the partial index, which holds only the rows that carry a mark", async () => {
+    await openBoth();
+    const plan = getEasyDb()
+      .prepare(
+        `EXPLAIN QUERY PLAN SELECT context_key FROM a2a_contexts
+          WHERE late_mark_at IS NOT NULL AND (state <> 'active' OR late_mark_at < ?)`,
+      )
+      .all(0) as Array<{ detail: string }>;
+    expect(plan.map((step) => step.detail).join(" ")).toContain("idx_a2a_contexts_late_mark");
+    const owedPlan = getEasyDb()
+      .prepare("EXPLAIN QUERY PLAN SELECT context_key FROM a2a_contexts WHERE pull_owed_at IS NOT NULL")
+      .all() as Array<{ detail: string }>;
+    expect(owedPlan.map((step) => step.detail).join(" ")).toContain("idx_a2a_contexts_pull_owed");
+  });
+
+  it("keeps the replies an importer has taken to the newest few, however many arrive", async () => {
+    await openBoth();
+    for (let index = 0; index < A2A_RECEIVED_REPLY_IDS_KEPT + 6; index += 1) {
+      await recordA2aContextReceivedReply({ contextKey: IMPORTER, entryId: `entry-${index}` });
+    }
+    const kept = JSON.parse(String(marksOf(IMPORTER).received_reply_ids)) as string[];
+    expect(kept).toHaveLength(A2A_RECEIVED_REPLY_IDS_KEPT);
+    expect(hasA2aContextReceivedReply(IMPORTER, "entry-0")).toBe(false);
+    expect(hasA2aContextReceivedReply(IMPORTER, `entry-${A2A_RECEIVED_REPLY_IDS_KEPT + 5}`)).toBe(true);
+    // Each role keeps its own: a host row takes no received list, an importer row no carried mark.
+    await recordA2aContextReceivedReply({ contextKey: HOST, entryId: "entry-x" });
+    await recordA2aContextCarriedMark({ contextKey: IMPORTER, entryId: "entry-x" });
+    expect(marksOf(HOST).received_reply_ids).toBeNull();
+    expect(marksOf(IMPORTER).carried_up_to).toBeNull();
+  });
+
+  it("outlives its last move by exactly the longest reply window an importer keeps", () => {
+    expect(A2A_LATE_SEND_MARK_TTL_MS).toBe(A2A_REPLY_WINDOW_MAX_MS);
   });
 });
