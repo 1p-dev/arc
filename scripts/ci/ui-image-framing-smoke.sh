@@ -203,12 +203,22 @@ check "/chat/main?presentation=compactly" "$GENERATED_LOCKED" "DENY"
 echo "== the served document matches the hashes the CSP pins"
 
 # The inline <script> bodies of an HTML document, one SHA-256 per line, in the
-# same way computeInlineScriptHashes does it: scripts without a src attribute.
+# same way computeInlineScriptHashes does it: scripts without a src attribute,
+# and one scan that passes over comments and style blocks, so a "<script>" in a
+# comment's prose is text, not a script (INLINE_SCRIPT_SCAN in control-ui-csp.ts).
 inline_script_hashes() {
   python3 - "$1" <<'PYEOF'
 import base64, hashlib, re, sys
 html = open(sys.argv[1], encoding="utf-8").read()
-for m in re.finditer(r"<script(?:\s[^>]*)?>(.*?)</script>", html, re.I | re.S):
+scan = re.compile(
+    r"<!--(?:-?>|.*?(?:--!?>|$))"
+    r"|<style(?:\s[^>]*)?>.*?(?:</style\s*>|$)"
+    r"|<script(?:\s[^>]*)?>(.*?)</script>",
+    re.I | re.S,
+)
+for m in scan.finditer(html):
+    if m.group(1) is None:
+        continue
     open_tag = m.group(0)[: m.group(0).index(">") + 1]
     if re.search(r"\bsrc\s*=", open_tag, re.I):
         continue
