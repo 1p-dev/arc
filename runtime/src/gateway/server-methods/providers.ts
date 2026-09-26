@@ -47,6 +47,7 @@ import {
 } from "../../agents/providers/store.js";
 import { validateTypeSafeProviderCredential } from "../../agents/providers/typesafe-credential-validation.js";
 import { accountPlanMetadata } from "../../canon/account-plan.js";
+import { EASY_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/easy-voice.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import type { ProviderAccount } from "../../catalog/catalogue-format.js";
 import {
@@ -138,6 +139,14 @@ function parseProviderPayload(raw: unknown):
   const parsed = ProviderWriteSchema.safeParse(raw);
   if (!parsed.success) {
     return { ok: false, message: `invalid provider: ${parsed.error.message}` };
+  }
+  // Easy Provider is the platform's, linked at boot from the key it supplies:
+  // nobody connects, edits or re-keys it (canon/easy-voice.ts).
+  if (isVoiceOnlyProvider(parsed.data.id)) {
+    return {
+      ok: false,
+      message: `${parsed.data.id} is ${EASY_VOICE_DISPLAY_NAME}, which the platform supplies for voice; it cannot be connected or changed here.`,
+    };
   }
   return { ok: true, value: parsed.data };
 }
@@ -975,6 +984,12 @@ export const providersHandlers: GatewayRequestHandlers = {
       // `providers` tool answers "unknown_provider" for a brand the Providers
       // page connects happily.
       available.push(...knownProvidersWithoutPlugin(seen));
+      // Easy Provider is never an operator's to connect (canon/easy-voice.ts).
+      for (let index = available.length - 1; index >= 0; index -= 1) {
+        if (isVoiceOnlyProvider(String(available[index]?.id))) {
+          available.splice(index, 1);
+        }
+      }
       for (const row of available) {
         Object.assign(row, connectCardFields(String(row.id)));
       }

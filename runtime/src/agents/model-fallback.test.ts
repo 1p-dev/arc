@@ -404,14 +404,18 @@ describe("run-level fallback failure event", () => {
   // it as a managed infrastructure account. That account is not a chat provider
   // the operator connected, so the hint must never offer it; an operator's own
   // Groq account, identical apart from the marker, still is.
-  async function outsideChainHintFor(groqProfile: { profileId: string; metadata?: Record<string, string> }) {
+  async function outsideChainHintFor(groqProfile: {
+    profileId: string;
+    provider?: string;
+    metadata?: Record<string, string>;
+  }) {
     return withTempAuthStore(
       {
         version: AUTH_STORE_VERSION,
         profiles: {
           [groqProfile.profileId]: {
             type: "api_key",
-            provider: "groq",
+            provider: groqProfile.provider ?? "groq",
             key: "test-groq-key",
             ...(groqProfile.metadata ? { metadata: groqProfile.metadata } : {}),
           },
@@ -452,7 +456,7 @@ describe("run-level fallback failure event", () => {
 
   it("never names the platform's managed Groq transcription account as a connected provider (#764)", async () => {
     const data = await outsideChainHintFor({
-      profileId: MANAGED_GROQ_PROFILE_ID,
+      profileId: "groq:easy-infrastructure",
       metadata: { vaultManaged: MANAGED_GROQ_PROFILE_MARKER },
     });
 
@@ -460,6 +464,32 @@ describe("run-level fallback failure event", () => {
     expect(failure).toBeDefined();
     expect(failure?.availableProviders ?? []).toEqual([]);
     expect(String(data?.error)).not.toMatch(/groq/i);
+  });
+
+  it("never names Easy Provider, where the platform's key now lives, as a connected provider", async () => {
+    const data = await outsideChainHintFor({
+      profileId: MANAGED_GROQ_PROFILE_ID,
+      provider: "easy-voice",
+      metadata: { vaultManaged: MANAGED_GROQ_PROFILE_MARKER },
+    });
+
+    const failure = data?.modelFailure as { availableProviders?: unknown[] } | undefined;
+    expect(failure?.availableProviders ?? []).toEqual([]);
+    expect(String(data?.error)).not.toMatch(/easy-voice|easy provider/i);
+  });
+
+  it("never falls back to Easy Provider, even when a chain names it", async () => {
+    const run = vi.fn().mockRejectedValueOnce(new Error("bad request")).mockResolvedValueOnce("ok");
+
+    await runWithModelFallback({
+      cfg: makeCfg(),
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      fallbacksOverride: ["easy-voice/whisper-large-v3-turbo", "anthropic/claude-haiku-3-5"],
+      run,
+    });
+
+    expect(run.mock.calls.map((call) => call[0])).toEqual(["openai", "anthropic"]);
   });
 
   it("still names an operator's own Groq account outside the chain (#764)", async () => {

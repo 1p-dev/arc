@@ -29,11 +29,14 @@ import { mistralMediaUnderstandingProvider } from "../../extensions/mistral/medi
 import { moonshotMediaUnderstandingProvider } from "../../extensions/moonshot/media-understanding-provider.js";
 import { openaiMediaUnderstandingProvider } from "../../extensions/openai/media-understanding-provider.js";
 import { zaiMediaUnderstandingProvider } from "../../extensions/zai/media-understanding-provider.js";
+import { easyVoiceMediaUnderstandingProvider } from "./easy-voice-provider.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
 export const BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS: readonly MediaUnderstandingProvider[] = [
   anthropicMediaUnderstandingProvider,
   deepgramMediaUnderstandingProvider,
+  // Runtime-owned, not an extension: the platform's voice-only provider (canon/easy-voice.ts).
+  easyVoiceMediaUnderstandingProvider,
   googleMediaUnderstandingProvider,
   groqMediaUnderstandingProvider,
   minimaxMediaUnderstandingProvider,

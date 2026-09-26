@@ -24,7 +24,7 @@ import {
   type AudioSourceProbe,
   type LongAudioSegment,
 } from "./long-audio.js";
-import { RECORDING_TRANSCRIBER_REFUSAL, resolveRecordingTranscriber } from "./recording-transcriber.js";
+import { resolveRecordingTranscribers, transcribeWithRecordingChain } from "./recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "./runtime.js";
 
 export const WORKSPACE_ATTACHMENT_MAX_SOURCE_BYTES = 4_000_000_000;
@@ -304,18 +304,18 @@ async function defaultTranscribeAudio(params: {
   mime: string;
   language?: string;
 }): Promise<{ text?: string }> {
-  const transcriber = resolveRecordingTranscriber(params.cfg);
-  if (!transcriber) {
-    throw new Error(RECORDING_TRANSCRIBER_REFUSAL);
-  }
-  return await transcribeAudioFileWithProvider({
-    filePath: params.filePath,
-    cfg: params.cfg,
-    agentDir: params.agentDir,
-    mime: params.mime,
-    ...transcriber,
-    ...(params.language ? { language: params.language } : {}),
-  });
+  // Every provider in the chain gets the same hint; the next is tried only
+  // when one is out of billing or quota (recording-transcriber.ts).
+  return await transcribeWithRecordingChain(resolveRecordingTranscribers(params.cfg), (transcriber) =>
+    transcribeAudioFileWithProvider({
+      filePath: params.filePath,
+      cfg: params.cfg,
+      agentDir: params.agentDir,
+      mime: params.mime,
+      ...transcriber,
+      ...(params.language ? { language: params.language } : {}),
+    }),
+  );
 }
 
 function defaultDependencies(): WorkspaceAttachmentPreprocessorDependencies {

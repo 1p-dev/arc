@@ -4,13 +4,17 @@
  * transcription default and a transcriber here, in the operator's provider
  * order; else nobody. On the fixture catalogue, with fake providers.
  */
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import {
+  isExhaustedAccountFailure,
   RECORDING_TRANSCRIBER_REFUSAL,
+  type RecordingTranscriber,
   type RecordingTranscriberDeps,
   resolveRecordingTranscriber,
+  resolveRecordingTranscribers,
+  transcribeWithRecordingChain,
 } from "./recording-transcriber.js";
 import type { MediaUnderstandingProvider } from "./types.js";
 
@@ -102,5 +106,82 @@ describe("resolveRecordingTranscriber", () => {
   it("finds nobody when no connected provider transcribes, and the refusal names the setting", () => {
     expect(resolveRecordingTranscriber({}, deps({ connectedProviders: () => [] }))).toBeUndefined();
     expect(RECORDING_TRANSCRIBER_REFUSAL).toContain("tools.media.audio.models");
+  });
+});
+
+describe("resolveRecordingTranscribers: the order a recording is tried in", () => {
+  // SECOND stands in for easy-voice, the provider holding the platform's key.
+  const platform = { managedProviders: () => [SECOND] };
+
+  it("with no choice: Easy Provider first, then the operator's providers in their order", () => {
+    const chain = resolveRecordingTranscribers(
+      {},
+      deps({ ...platform, connectedProviders: () => [FIRST], providerOrder: () => [FIRST] }),
+    );
+    expect(chain).toEqual([{ provider: SECOND }, { provider: FIRST }]);
+  });
+
+  it("an explicit choice leads, then Easy Provider, then the operator's providers, each once", () => {
+    const picked = { tools: { media: { audio: { models: [{ provider: FIRST, model: "transcribe-file" }] } } } } as EasyConfig;
+    const chain = resolveRecordingTranscribers(picked, deps({ ...platform, connectedProviders: () => [FIRST, SECOND] }));
+    expect(chain).toEqual([{ provider: FIRST, model: "transcribe-file" }, { provider: SECOND }]);
+  });
+
+  it("without the platform's key the operator's providers follow their provider order", () => {
+    const chain = resolveRecordingTranscribers({}, deps({ providerOrder: () => [SECOND, FIRST] }));
+    expect(chain).toEqual([{ provider: SECOND }, { provider: FIRST }]);
+  });
+});
+
+describe("transcribeWithRecordingChain: the next provider only on billing or quota", () => {
+  const chain: RecordingTranscriber[] = [{ provider: "easy-voice" }, { provider: "openai" }, { provider: "groq" }];
+
+  it("moves on when a provider is out of quota or billing", async () => {
+    const seen: Array<{ provider: string }> = [];
+    const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
+      seen.push({ provider: transcriber.provider });
+      if (transcriber.provider === "easy-voice") {
+        throw new Error("Audio transcription failed (HTTP 429): You exceeded your current quota, please check your plan and billing details.");
+      }
+      if (transcriber.provider === "openai") {
+        throw new Error("Audio transcription failed (HTTP 402): insufficient credits");
+      }
+      return { text: "ok", provider: transcriber.provider };
+    });
+    const warn = vi.fn();
+    await expect(transcribeWithRecordingChain(chain, attempt, { warn })).resolves.toEqual({
+      text: "ok",
+      provider: "groq",
+    });
+    expect(seen.map((entry) => entry.provider)).toEqual(["easy-voice", "openai", "groq"]);
+    expect(warn).toHaveBeenCalledTimes(2);
+    // Metadata only in the log: providers, never the audio or a transcript.
+    expect(warn.mock.calls[0]?.[0]).toMatch(/easy-voice cannot transcribe \(billing or quota\); trying openai/);
+  });
+
+  it("stops at any other failure, which the operator should see", async () => {
+    const attempt = vi.fn(async () => {
+      throw new Error("Audio transcription failed (HTTP 400): the file is not audio");
+    });
+    await expect(transcribeWithRecordingChain(chain, attempt)).rejects.toThrow(/HTTP 400/);
+    expect(attempt).toHaveBeenCalledTimes(1);
+  });
+
+  it("throws the last provider's failure when every one is exhausted", async () => {
+    const attempt = vi.fn(async (transcriber: RecordingTranscriber) => {
+      throw new Error(`Audio transcription failed (HTTP 429): rate limit reached for ${transcriber.provider}`);
+    });
+    await expect(transcribeWithRecordingChain(chain, attempt)).rejects.toThrow(/groq/);
+    expect(attempt).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses an empty chain with the setting's refusal", async () => {
+    await expect(transcribeWithRecordingChain([], vi.fn())).rejects.toThrow(RECORDING_TRANSCRIBER_REFUSAL);
+  });
+
+  it("reads billing and quota as exhausted, and nothing else", () => {
+    expect(isExhaustedAccountFailure(new Error("Audio transcription failed (HTTP 402): payment required"))).toBe(true);
+    expect(isExhaustedAccountFailure(new Error("Audio transcription failed (HTTP 429): Too Many Requests"))).toBe(true);
+    expect(isExhaustedAccountFailure(new Error("Audio transcription failed (HTTP 400): bad audio"))).toBe(false);
   });
 });

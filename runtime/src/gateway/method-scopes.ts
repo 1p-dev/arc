@@ -794,6 +794,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "contacts.avatar.remove",
     "contacts.operator.get",
     "contacts.operator.timezoneHint.set",
+    "contacts.operator.languageHint.set",
     "session.participants.get",
     "flowdown.startRun",
     "flowdown.getRun",

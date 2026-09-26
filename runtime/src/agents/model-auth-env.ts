@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { getShellEnvAppliedKeys } from "../infra/shell-env.js";
 import { normalizeOptionalSecretInput } from "../utils/normalize-secret-input.js";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import { hasAnthropicVertexAvailableAuth } from "./anthropic-vertex-provider.js";
 import { PROVIDER_ENV_API_KEY_CANDIDATES } from "./model-auth-env-vars.js";
 import { GCP_VERTEX_CREDENTIALS_MARKER } from "./model-auth-markers.js";
@@ -24,6 +25,12 @@ export function resolveEnvApiKey(provider: string, env: NodeJS.ProcessEnv = proc
   const normalized = normalizeProviderIdForAuth(provider);
   const applied = new Set(getShellEnvAppliedKeys());
   const pick = (envVar: string): EnvApiKeyResult | null => {
+    // A platform credential is never a provider API key: GROQ_API_KEY is the
+    // platform's key for Easy Provider's voice, and taking it here is what let
+    // an explicit `groq/<model>` chat pick run on it (canon/easy-voice.ts).
+    if (isPlatformCredentialEnvironmentKey(envVar)) {
+      return null;
+    }
     const value = normalizeOptionalSecretInput(env[envVar]);
     if (!value) {
       return null;

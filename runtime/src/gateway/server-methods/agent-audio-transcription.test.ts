@@ -10,6 +10,7 @@ vi.mock("../../agents/policy/local-resource-principal.js", async (importOriginal
 
 import type { EasyConfig } from "../../config/config.js";
 import { registerOperatorCardFacts, resetOperatorCardFactsForTests } from "../../infra/operator-card-facts.js";
+import { resetOperatorLanguageForTests, setOperatorLanguageHintForTests } from "../../infra/operator-language.js";
 import { transcribeAudioAttachments, webchatTranscribableAttachments } from "./agent-audio-transcription.js";
 
 // The provider the operator chose for audio (Admin > Voice Models' Files list): a fixture provider.
@@ -19,6 +20,7 @@ const RECORDER_CFG = { tools: { media: { audio: { models: [{ provider: TRANSCRIB
 describe("transcribeAudioAttachments: the operator's language", () => {
   afterEach(() => {
     resetOperatorCardFactsForTests();
+    resetOperatorLanguageForTests();
   });
 
   const clip = {
@@ -49,6 +51,24 @@ describe("transcribeAudioAttachments: the operator's language", () => {
   it("sends no language while the card has none, so the provider detects it as before", async () => {
     registerOperatorCardFacts(() => ({}));
     expect(await languagesSent({ agentId: "main", sessionKey: "agent:main:main" })).toEqual(["(none)", "(none)"]);
+  });
+
+  it("with no language on the card, sends the browser's as the hint (en-GB -> en)", async () => {
+    registerOperatorCardFacts(() => ({}));
+    expect(setOperatorLanguageHintForTests("en-GB")).toMatchObject({ ok: true, language: "en" });
+    expect(await languagesSent({ agentId: "main", sessionKey: "agent:main:main" })).toEqual(["en", "en"]);
+  });
+
+  it("the card's language wins over the browser's", async () => {
+    registerOperatorCardFacts(() => ({ language: "mt" }));
+    setOperatorLanguageHintForTests("en-GB");
+    expect(await languagesSent({ agentId: "main", sessionKey: "agent:main:main" })).toEqual(["mt", "mt"]);
+  });
+
+  it("sends no browser hint where the speaker is not the operator either", async () => {
+    registerOperatorCardFacts(() => ({}));
+    setOperatorLanguageHintForTests("en");
+    expect(await languagesSent({ agentId: "jailbot", sessionKey: "agent:jailbot:aa:k" })).toEqual(["(none)", "(none)"]);
   });
 
   it("sends no language where the speaker is not the operator: a sandboxed agent's chat", async () => {

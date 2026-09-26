@@ -61,6 +61,7 @@ import type { Contact, ContactKind } from "../../../flowdown/runtime/types.js";
 import { listFlowProvidersByManagedBy } from "../../../flowdown/store/provider-registry.js";
 import { checkIanaTimeZone } from "../../../infra/iana-time-zone.js";
 import { registerOperatorCardFacts } from "../../../infra/operator-card-facts.js";
+import { loadOperatorLanguageHint, setOperatorLanguageHint } from "../../../infra/operator-language.js";
 import {
   loadOperatorTimeZoneHint,
   readOperatorTimeZoneHint,
@@ -99,6 +100,7 @@ export function registerContactsGateway(api: EasyPluginApi): void {
   // Repeating either on a second registration pass is harmless.
   registerOperatorCardFacts(readOperatorCardFactsFromStore);
   loadOperatorTimeZoneHint();
+  loadOperatorLanguageHint();
 
   // --------------------------- LISTS ---------------------------------
 
@@ -630,6 +632,22 @@ export function registerContactsGateway(api: EasyPluginApi): void {
       });
     }
     ok(respond, { timezoneHint: check.timeZone });
+  });
+
+  // The browser's language (`navigator.language`), sent once by the UI on
+  // connect. A HINT, like the zone: remembered by the gateway
+  // (`infra/operator-language.ts`) and used to transcribe the operator's voice
+  // notes only while the card has no language of its own; never written to the
+  // card. Strict, so a refusal stores nothing.
+  register("contacts.operator.languageHint.set", async ({ params, respond }) => {
+    const check = setOperatorLanguageHint(params?.language);
+    if (!check.ok) {
+      return fail(respond, check.code, check.message, {
+        expected: check.expected,
+        suggestions: check.suggestions,
+      });
+    }
+    ok(respond, { languageHint: check.language });
   });
 }
 

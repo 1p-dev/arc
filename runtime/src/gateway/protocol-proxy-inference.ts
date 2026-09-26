@@ -12,6 +12,7 @@ import { getBuiltInApiProvider } from "../agents/pi-api-registry.js";
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
+import { isVoiceOnlyProvider } from "../canon/easy-voice.js";
 import type { EasyConfig } from "../config/config.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { parseProtocolProxyModel } from "./protocol-proxy-endpoints.js";
@@ -102,7 +103,7 @@ async function resolveEligibleModel(params: {
   cfg?: EasyConfig;
   agentDir: string;
 }): Promise<ProtocolProxyModel | undefined> {
-  if (params.model.provider === TEST_HARNESS_PROVIDER_ID) {
+  if (params.model.provider === TEST_HARNESS_PROVIDER_ID || isVoiceOnlyProvider(params.model.provider)) {
     return undefined;
   }
   const provider = getBuiltInApiProvider(params.model.api);
@@ -164,7 +165,8 @@ export async function resolveProtocolProxyModel(params: {
   cfg?: EasyConfig;
 }): Promise<ProtocolProxyModel | undefined> {
   const parsed = parseProtocolProxyModel(params.requested);
-  if (!parsed) {
+  // Easy Provider only transcribes voice: the proxy never forwards to it.
+  if (!parsed || isVoiceOnlyProvider(parsed.provider)) {
     return undefined;
   }
   const agentDir = resolveEasyCodingAgentDir();

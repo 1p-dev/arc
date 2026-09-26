@@ -18,7 +18,8 @@ import { operatorLanguageForTurn } from "../agents/prompt/operator-section.js";
 import {
   RECORDING_TRANSCRIBER_REFUSAL,
   type RecordingTranscriber,
-  resolveRecordingTranscriber,
+  resolveRecordingTranscribers,
+  transcribeWithRecordingChain,
 } from "../media-understanding/recording-transcriber.js";
 import { transcribeAudioFileWithProvider } from "../media-understanding/runtime.js";
 import { requireWorkspaceFileAccess } from "../workspaces/access.js";
@@ -91,19 +92,19 @@ export async function transcribeAudioAttachmentRefs(
   // A voice recording is the operator speaking in their own chat; an uploaded
   // audio file can be anybody in any language, so it is left to detection.
   const voiceLanguage = operatorLanguageForTurn({ agentId: options.agentId, sessionKey: options.sessionKey });
-  // Who transcribes, read once, at the first audio attachment.
-  let transcriber: RecordingTranscriber | undefined | null = null;
+  // Who transcribes, in order, read once, at the first audio attachment.
+  let chain: RecordingTranscriber[] | null = null;
   for (const ref of refs) {
     if (!ref.mimeType.startsWith("audio/")) {
       continue;
     }
-    if (transcriber === null) {
-      transcriber = resolveRecordingTranscriber(options.config);
-      if (!transcriber) {
+    if (chain === null) {
+      chain = resolveRecordingTranscribers(options.config);
+      if (chain.length === 0) {
         options.logger?.warn?.(`chat.appendMessage: ${RECORDING_TRANSCRIBER_REFUSAL}`);
       }
     }
-    if (!transcriber) {
+    if (chain.length === 0) {
       break;
     }
     try {
@@ -121,14 +122,21 @@ export async function transcribeAudioAttachmentRefs(
       }
 
       agentDir ??= resolveAgentDir(options.config, options.agentId);
-      const result = await transcribeAudioFileWithProvider({
-        filePath: absolute,
-        cfg: options.config,
-        agentDir,
-        mime: ref.mimeType || "audio/webm",
-        ...transcriber,
-        ...(voiceLanguage && ref.origin === "voice-recorder" ? { language: voiceLanguage } : {}),
-      });
+      const language = voiceLanguage && ref.origin === "voice-recorder" ? voiceLanguage : undefined;
+      const resolvedAgentDir = agentDir;
+      const result = await transcribeWithRecordingChain(
+        chain,
+        (transcriber) =>
+          transcribeAudioFileWithProvider({
+            filePath: absolute,
+            cfg: options.config,
+            agentDir: resolvedAgentDir,
+            mime: ref.mimeType || "audio/webm",
+            ...transcriber,
+            ...(language ? { language } : {}),
+          }),
+        options.logger,
+      );
       const transcript = result.text?.trim() ?? "";
       if (!transcript) {
         continue;

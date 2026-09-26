@@ -4,6 +4,7 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import { EASY_VOICE_PROFILE_ID, EASY_VOICE_PROVIDER_ID } from "../canon/easy-voice.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
 import {
   MANAGED_GROQ_ENV_NAME,
@@ -56,11 +57,17 @@ describe("managed infrastructure credentials", () => {
         authStore.profiles[profileId] = credential;
         return authStore;
       }),
+      removeAuthProfilesWithLock: vi.fn(async (profileIds: readonly string[]) => {
+        for (const profileId of profileIds) {
+          delete authStore.profiles[profileId];
+        }
+        return true;
+      }),
       now: () => 1_750_000_000_000,
     };
   }
 
-  it("adopts a legacy process import, removes agent grants, links the provider and rotates", async () => {
+  it("adopts a legacy process import, removes agent grants, links Easy Provider and rotates", async () => {
     const initialValue = "managed-groq-initial"; // secret-scan-ok
     const legacy = await service.createItem(operator, {
       metadata: {
@@ -113,7 +120,8 @@ describe("managed infrastructure credentials", () => {
     expect(first).toMatchObject({
       status: "synced",
       itemId: legacy.id,
-      profileIds: ["groq:GROQ_API_KEY"],
+      profileIds: [EASY_VOICE_PROFILE_ID],
+      removedLegacyProfileIds: ["groq:GROQ_API_KEY"],
       created: false,
       rotated: false,
       adoptedLegacy: true,
@@ -128,14 +136,15 @@ describe("managed infrastructure credentials", () => {
         provenance: {
           sourceType: "managed-infrastructure-env",
           sourceId: MANAGED_GROQ_SOURCE_ID,
-          consumers: ["provider:groq"],
+          consumers: [`provider:${EASY_VOICE_PROVIDER_ID}`],
         },
       },
     });
+    // Only Easy Provider may use it: the `provider:groq` grant is gone.
     expect(await service.listItemGrants(operator, legacy.id)).toEqual([
       expect.objectContaining({
         principalType: "integration",
-        principalId: "provider:groq",
+        principalId: `provider:${EASY_VOICE_PROVIDER_ID}`,
         actions: ["use"],
       }),
     ]);
@@ -152,8 +161,12 @@ describe("managed infrastructure credentials", () => {
         { query: MANAGED_GROQ_ENV_NAME },
       ),
     ).toEqual([]);
-    expect(authStore.profiles["groq:GROQ_API_KEY"]).toMatchObject({
+    // The key is Easy Provider's: no `groq` account holds it any more.
+    expect(authStore.profiles["groq:GROQ_API_KEY"]).toBeUndefined();
+    expect(Object.values(authStore.profiles).map((profile) => profile.provider)).toEqual([EASY_VOICE_PROVIDER_ID]);
+    expect(authStore.profiles[EASY_VOICE_PROFILE_ID]).toMatchObject({
       type: "api_key",
+      provider: EASY_VOICE_PROVIDER_ID,
       keyRef: { source: "vault", provider: "easy", id: legacy.id },
       metadata: {
         vaultCutoverMode: "secure",
@@ -161,7 +174,7 @@ describe("managed infrastructure credentials", () => {
         vaultManaged: MANAGED_GROQ_PROFILE_MARKER,
       },
     });
-    expect(authStore.profiles["groq:GROQ_API_KEY"]).not.toHaveProperty("key");
+    expect(authStore.profiles[EASY_VOICE_PROFILE_ID]).not.toHaveProperty("key");
 
     const rotatedValue = "managed-groq-rotated"; // secret-scan-ok
     const second = await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: rotatedValue } }, deps);
@@ -176,9 +189,9 @@ describe("managed infrastructure credentials", () => {
     const resolved = await service.resolveForIntegration(
       {
         principalType: "integration",
-        principalId: "provider:groq",
-        consumer: "provider:groq",
-        purpose: "test managed Groq provider use",
+        principalId: `provider:${EASY_VOICE_PROVIDER_ID}`,
+        consumer: `provider:${EASY_VOICE_PROVIDER_ID}`,
+        purpose: "test Easy Provider use",
       },
       legacy.id,
     );
@@ -198,7 +211,8 @@ describe("managed infrastructure credentials", () => {
 
     expect(result).toMatchObject({
       status: "synced",
-      profileIds: ["groq:easy-infrastructure"],
+      profileIds: [EASY_VOICE_PROFILE_ID],
+      removedLegacyProfileIds: [],
       created: true,
       adoptedLegacy: false,
     });
@@ -220,9 +234,41 @@ describe("managed infrastructure credentials", () => {
     const linked = Object.values(authStore.profiles);
     expect(linked).toHaveLength(1);
     expect(isManagedInfrastructureCredential(linked[0])).toBe(true);
+    expect(linked[0].provider).toBe(EASY_VOICE_PROVIDER_ID);
   });
 
-  it("protects an old config-environment duplicate and relinks its profile", async () => {
+  it("moves the old groq:easy-infrastructure account to Easy Provider, so Groq chat cannot reach the key", async () => {
+    const value = "managed-groq-old-profile"; // secret-scan-ok
+    const authStore: AuthProfileStore = { version: 1, profiles: {} };
+    const deps = dependencies(authStore);
+    await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: value } }, deps);
+    // An earlier build linked the same item as a groq account.
+    const linked = authStore.profiles[EASY_VOICE_PROFILE_ID];
+    authStore.profiles["groq:easy-infrastructure"] = { ...linked, provider: "groq" };
+    delete authStore.profiles[EASY_VOICE_PROFILE_ID];
+
+    const result = await syncManagedGroqCredential({ env: { [MANAGED_GROQ_ENV_NAME]: value } }, deps);
+
+    expect(result).toMatchObject({ removedLegacyProfileIds: ["groq:easy-infrastructure"] });
+    expect(deps.removeAuthProfilesWithLock).toHaveBeenLastCalledWith(["groq:easy-infrastructure"]);
+    expect(Object.keys(authStore.profiles)).toEqual([EASY_VOICE_PROFILE_ID]);
+  });
+
+  it("leaves an operator's own Groq account alone", async () => {
+    const authStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        "groq:operator": { type: "api_key", provider: "groq", key: "operator-own-groq" }, // secret-scan-ok
+      },
+    };
+    await syncManagedGroqCredential(
+      { env: { [MANAGED_GROQ_ENV_NAME]: "managed-groq-beside-operator" } }, // secret-scan-ok
+      dependencies(authStore),
+    );
+    expect(Object.keys(authStore.profiles).toSorted()).toEqual([EASY_VOICE_PROFILE_ID, "groq:operator"]);
+  });
+
+  it("protects an old config-environment duplicate and moves its profile to Easy Provider", async () => {
     const value = "managed-groq-existing"; // secret-scan-ok
     const managed = await service.createItem(operator, {
       metadata: {
@@ -299,11 +345,13 @@ describe("managed infrastructure credentials", () => {
     expect(await service.listItemGrants(operator, duplicate.id)).toEqual([
       expect.objectContaining({
         principalType: "integration",
-        principalId: "provider:groq",
+        principalId: `provider:${EASY_VOICE_PROVIDER_ID}`,
         actions: ["use"],
       }),
     ]);
-    expect(authStore.profiles["groq:vault-config-env-groq-api-key"]).toMatchObject({
+    expect(result).toMatchObject({ removedLegacyProfileIds: ["groq:vault-config-env-groq-api-key"] });
+    expect(authStore.profiles["groq:vault-config-env-groq-api-key"]).toBeUndefined();
+    expect(authStore.profiles[EASY_VOICE_PROFILE_ID]).toMatchObject({
       type: "api_key",
       keyRef: { source: "vault", provider: "easy", id: managed.id },
       metadata: {
