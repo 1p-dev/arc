@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useMemo, useState } from "react";
 import {
-  Sunrise, HeartPulse, BellRing, Moon, CalendarDays, ChevronDown, X,
+  Sunrise, HeartPulse, BellRing, Moon, CalendarDays, ChevronDown, X, Plus,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Sheet,
@@ -20,9 +21,15 @@ import { Separator } from "@/components/ui/separator";
 import { ModelPickerModal } from "@/components/ModelPickerModal";
 import { useConnectedModels } from "@/monitors/hooks";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
-import type { CronFormState, CronFieldErrors, CronPreset, CronJob, CronWakeMode, CronDeliveryMode } from "./cron-utils";
+import type {
+  CronFormState, CronFieldErrors, CronPreset, CronJob, CronWakeMode, CronDeliveryMode, CronWeekday,
+} from "./cron-utils";
 import {
+  CRON_TIMES_MAX,
+  CRON_WEEKDAYS,
   DEFAULT_FORM,
+  formatWeekday,
+  suggestNextTime,
   PRESETS,
   validateForm,
   hasErrors,
@@ -267,11 +274,82 @@ export default function CronJobForm({
                 <Label className="text-xs text-muted-foreground uppercase tracking-wider">Schedule</Label>
                 <Tabs value={form.scheduleKind} onValueChange={(v) => patch({ scheduleKind: v as CronFormState["scheduleKind"] })}>
                   <TabsList className="w-full">
+                    <TabsTrigger value="times" className="flex-1">Times</TabsTrigger>
                     <TabsTrigger value="cron" className="flex-1">Cron</TabsTrigger>
                     <TabsTrigger value="every" className="flex-1">Interval</TabsTrigger>
                     <TabsTrigger value="at" className="flex-1">One-shot</TabsTrigger>
                   </TabsList>
                 </Tabs>
+
+                {form.scheduleKind === "times" && (
+                  <div className="space-y-3">
+                    <div className="space-y-2">
+                      {form.times.map((time, index) => (
+                        <div key={index} className="flex items-center gap-2">
+                          <Input
+                            type="time"
+                            value={time}
+                            onChange={(e) =>
+                              patch({ times: form.times.map((t, i) => (i === index ? e.target.value : t)) })
+                            }
+                            aria-label={`Time ${index + 1}`}
+                            className="w-[140px] text-sm"
+                          />
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            aria-label={`Remove time ${index + 1}`}
+                            disabled={form.times.length <= 1}
+                            onClick={() => patch({ times: form.times.filter((_, i) => i !== index) })}
+                          >
+                            <X className="w-4 h-4" />
+                          </Button>
+                        </div>
+                      ))}
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={form.times.length >= CRON_TIMES_MAX}
+                        onClick={() => patch({ times: [...form.times, suggestNextTime(form.times)] })}
+                      >
+                        <Plus className="w-4 h-4 mr-1" />
+                        Add time
+                      </Button>
+                      <FieldError error={errors.times} />
+                    </div>
+                    <div className="space-y-1">
+                      <Label className="text-xs">Days</Label>
+                      <ToggleGroup
+                        type="multiple"
+                        variant="outline"
+                        size="sm"
+                        className="flex-wrap justify-start"
+                        aria-label="Days"
+                        value={form.timesDays}
+                        onValueChange={(v) => patch({ timesDays: v as CronWeekday[] })}
+                      >
+                        {CRON_WEEKDAYS.map((day) => (
+                          <ToggleGroupItem key={day} value={day} aria-label={formatWeekday(day)}>
+                            {formatWeekday(day)}
+                          </ToggleGroupItem>
+                        ))}
+                      </ToggleGroup>
+                      <FieldError error={errors.timesDays} />
+                    </div>
+                    <Input
+                      value={form.cronTz}
+                      onChange={(e) => patch({ cronTz: e.target.value })}
+                      placeholder={runtimeTimezone || "Timezone"}
+                      aria-label="Timezone"
+                      className="w-[180px] text-sm"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Runs at each time on the chosen days, in this timezone.
+                    </p>
+                  </div>
+                )}
 
                 {form.scheduleKind === "cron" && (
                   <div className="space-y-2">
