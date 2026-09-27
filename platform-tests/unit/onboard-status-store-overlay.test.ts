@@ -281,6 +281,21 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
     expect(ollamaSources).toHaveLength(1);
   });
 
+  it("marks a config row keyless only when its entry holds no key, so no label calls a local endpoint an API key", () => {
+    writeConfig({
+      models: {
+        providers: {
+          ollama: { models: [] },
+          "moonshot-kimi-api": { apiKey: "sk-test-xxxxxxxx", models: [] }, // secret-scan-ok: inert fixture
+        },
+      },
+    });
+    const rows = new Map(checkOnboardStatus(dir).providers.map((row) => [row.provider, row]));
+    expect(rows.get("ollama")).toMatchObject({ source: "config", type: "api_key", keyless: true });
+    expect(rows.get("moonshot-kimi-api")).toMatchObject({ source: "config", type: "api_key" });
+    expect(rows.get("moonshot-kimi-api")).not.toHaveProperty("keyless");
+  });
+
   it("fails open to the config view when no providers.db exists", () => {
     // No store file at all -- the read-only open throws and is swallowed; the
     // config-level provider with an inline key is still counted.

@@ -566,7 +566,9 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
             reason: (deps.hasProviderAuth(plugin.pluginId) ? "no-key" : "not-connected") as PurposeUnusableReason,
           };
       if (!runsModel) {
-        return { provider: plugin.id, label: plugin.label, rows: [], ...usable, ...ownKeyKind(plugin.pluginId) };
+        // A search service that needs no key has no account at all, so no kind.
+        const keyKind = plugin.requiresCredential === false ? {} : ownKeyKind(plugin.pluginId);
+        return { provider: plugin.id, label: plugin.label, rows: [], ...usable, ...keyKind };
       }
       const base = entry("web-search", plugin.pluginId, usable, {
         ...(plugin.id === plugin.pluginId ? {} : { settingId: plugin.id }),

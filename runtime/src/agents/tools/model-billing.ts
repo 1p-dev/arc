@@ -90,13 +90,17 @@ function storedCredentialsOf(provider: string): StoredCredentialShape[] {
  * The provider's account kind on this instance ("api", "subscription" or
  * "included", canon/account-kind.ts), from its catalogue file and every
  * credential stored for it: the word the models tool and the admin model lists
- * show beside the provider. Undefined when the catalogue has no file for the
- * provider.
+ * show beside the provider. With no catalogue file for the provider, only its
+ * stored accounts can answer: "api" when they are all API keys, else
+ * undefined (canon/account-kind.ts).
  */
 export function accountKindServed(provider: string): AccountKind | undefined {
   const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
   if (!facts) {
-    return undefined;
+    return providerAccountKind(
+      undefined,
+      storedCredentialsOf(provider).map((credential) => credentialPlanFacts(credential)),
+    );
   }
   // The store is read only when the answer depends on the account: a provider
   // billed one way only, or included, answers the same for every account.
@@ -115,11 +119,12 @@ export function accountKindServed(provider: string): AccountKind | undefined {
  * (`provider/model@profile`, the profile id exactly as stored). An entry pinned
  * to an API key is "api" even where a sign-in of the same provider makes the
  * provider a subscription. Undefined when the store holds no account of the
- * provider with that id, or the catalogue has no file for the provider.
+ * provider with that id, or when the rule has no answer for it (a sign-in on a
+ * provider the catalogue has no file for).
  */
 export function accountKindOfProfile(provider: string, profileId: string): AccountKind | undefined {
   const facts = curatedProviderBillingFacts(normalizeProviderKey(provider));
-  const stored = facts ? storedProfilesOf(provider).find(([id]) => id === profileId.trim()) : undefined;
+  const stored = storedProfilesOf(provider).find(([id]) => id === profileId.trim());
   return stored ? accountKindOf(facts, credentialPlanFacts(stored[1])) : undefined;
 }
 
@@ -131,5 +136,10 @@ export function accountKindOfProfile(provider: string, profileId: string): Accou
  * any stored account the operator marked on (`accountPlan`).
  */
 export function isSubscriptionServed(provider: string): boolean {
+  // Without a catalogue file the rule's only answer is "api" (canon/account-kind.ts),
+  // so the fallback walk asks no store for a custom provider.
+  if (!curatedProviderBillingFacts(normalizeProviderKey(provider))) {
+    return false;
+  }
   return accountKindServed(provider) === "subscription";
 }

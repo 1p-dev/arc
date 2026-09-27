@@ -53,9 +53,12 @@ describe("the shipped catalogue's billing facts", () => {
     }
   });
 
-  it("has no facts, and no kind, for a provider it has no file for", () => {
+  it("has no facts for a provider it has no file for, so only an API key gives a kind", () => {
     expect(curatedProviderBillingFacts("self-hosted-endpoint")).toBeUndefined();
-    expect(accountKindForCredential("self-hosted-endpoint", API_KEY)).toBeUndefined();
+    expect(accountKindForCredential("self-hosted-endpoint", API_KEY)).toBe("api");
+    expect(accountKindForCredential("self-hosted-endpoint", { type: "oauth" })).toBeUndefined();
+    expect(accountKindForCredential("self-hosted-endpoint", { type: "token" })).toBeUndefined();
+    expect(accountKindForCredential("self-hosted-endpoint", undefined)).toBeUndefined();
   });
 });
 

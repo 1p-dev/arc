@@ -9,8 +9,9 @@
  * plan or sign-in, not a pay-per-token key) or "Included" (provided with
  * Easy). It comes from the provider's catalogue file (`included`, `billing`,
  * and, for a provider that bills both ways, the `account` block's rule applied
- * to the account's own credential). A provider with no catalogue file has no
- * kind, and no label shows.
+ * to the account's own credential). A provider with no catalogue file has a
+ * kind only from the credential: an API key is "API"; a sign-in, a token or
+ * an account that states nothing has none, and no label shows.
  */
 
 export type AccountKind = "api" | "subscription" | "included";
@@ -43,6 +44,7 @@ export type CredentialFacts = {
   signIn: boolean;
   onPlan: boolean;
   declinedPlan: boolean;
+  apiKey: boolean;
 };
 
 export function impliedBilling(account: BillingFacts["account"]): { perToken: boolean; plan: boolean } {
@@ -70,7 +72,7 @@ export function accountKindOf(
   credential: CredentialFacts | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
 ): AccountKind | undefined {
   if (!facts) {
-    return undefined;
+    return credential?.apiKey === true ? "api" : undefined;
   }
   if (facts.included === true) {
     return "included";

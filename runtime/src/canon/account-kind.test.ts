@@ -24,10 +24,12 @@ const INCLUDED: BillingFacts = { included: true };
 /** A voice-only file: no `billing`, no `account` block. */
 const NO_BILLING: BillingFacts = {};
 
-const API_KEY: CredentialFacts = { signIn: false, onPlan: false, declinedPlan: false }; // secret-scan-ok -- typed runtime value, not a literal secret
-const SIGN_IN: CredentialFacts = { signIn: true, onPlan: false, declinedPlan: false };
-const ON: CredentialFacts = { signIn: false, onPlan: true, declinedPlan: false };
-const DECLINED: CredentialFacts = { signIn: false, onPlan: false, declinedPlan: true };
+const API_KEY: CredentialFacts = { signIn: false, onPlan: false, declinedPlan: false, apiKey: true }; // secret-scan-ok -- typed runtime value, not a literal secret
+const SIGN_IN: CredentialFacts = { signIn: true, onPlan: false, declinedPlan: false, apiKey: false };
+/** A credential that is neither a sign-in nor a key: a keyless local endpoint's config row. */
+const KEYLESS: CredentialFacts = { signIn: false, onPlan: false, declinedPlan: false, apiKey: false };
+const ON: CredentialFacts = { signIn: false, onPlan: true, declinedPlan: false, apiKey: true };
+const DECLINED: CredentialFacts = { signIn: false, onPlan: false, declinedPlan: true, apiKey: true };
 
 describe("accountKindOf: one account", () => {
   it("is API on a provider that bills per token only, whatever the credential", () => {
@@ -74,13 +76,26 @@ describe("accountKindOf: one account", () => {
     expect(accountKindOf({ account: { plan: "always" } }, undefined)).toBe("subscription");
   });
 
-  it("has no answer for a provider the catalogue has no file for", () => {
-    expect(accountKindOf(undefined, API_KEY)).toBeUndefined();
+  it("with no catalogue file, is API for an API key and has no answer for anything else", () => {
+    // A custom provider the operator added with a key: they pay for it per use.
+    expect(accountKindOf(undefined, API_KEY)).toBe("api");
+    // A sign-in or a token says nothing about a plan without a file.
     expect(accountKindOf(undefined, SIGN_IN)).toBeUndefined();
+    expect(accountKindOf(undefined, KEYLESS)).toBeUndefined();
+    // Nor does an account that states nothing (an env key).
+    expect(accountKindOf(undefined, undefined)).toBeUndefined();
   });
 });
 
 describe("providerAccountKind: every account stored for the provider", () => {
+  it("with no catalogue file, is API only when every stored account is an API key", () => {
+    expect(providerAccountKind(undefined, [API_KEY])).toBe("api");
+    expect(providerAccountKind(undefined, [API_KEY, API_KEY])).toBe("api");
+    expect(providerAccountKind(undefined, [API_KEY, SIGN_IN])).toBeUndefined();
+    expect(providerAccountKind(undefined, [SIGN_IN, API_KEY])).toBeUndefined();
+    expect(providerAccountKind(undefined, [])).toBeUndefined();
+  });
+
   it("is a Subscription when a named sign-in sits beside an API key (#524)", () => {
     expect(providerAccountKind(SIGN_IN_IS_PLAN, [API_KEY, SIGN_IN])).toBe("subscription");
     expect(providerAccountKind(SIGN_IN_IS_PLAN, [SIGN_IN, API_KEY])).toBe("subscription");

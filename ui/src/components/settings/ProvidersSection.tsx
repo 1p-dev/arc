@@ -79,6 +79,8 @@ type ProviderInfo = {
   provider: string;
   source: "profile" | "env" | "config";
   type?: string;
+  /** config rows: the entry holds no key (a keyless local endpoint). */
+  keyless?: true;
   preview?: string;
   account?: AccountProfile;
   /** Operator-defined name for this exact provider connection. */
@@ -578,7 +580,9 @@ export function ProvidersSection({
             const hasKey = typeof e.apiKey === "string" && e.apiKey.trim().length > 0;
             if (!hasKey && curatedProviderIds.has(id)) continue;
             const preview = e.apiKey ? `${e.apiKey.slice(0, 4)}...${e.apiKey.slice(-4)}` : "";
-            list.push({ provider: id, source: "env", type: "api_key", preview, id: `${id}:config` });
+            const row = { provider: id, source: "env" as const, type: "api_key", ...(hasKey ? {} : { keyless: true as const }) };
+            const accountKind = accountKindFor(row);
+            list.push({ ...row, preview, id: `${id}:config`, ...(accountKind ? { accountKind } : {}) });
           }
         }
       }

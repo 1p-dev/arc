@@ -216,7 +216,7 @@ export const SIGN_IN_CREDENTIAL_TYPES: readonly string[] = ["oauth", "token"];
 
 /** What the subscription answer reads about one credential: an onboard.status row, or the parts of one. */
 export interface BillingEvidence {
-  /** The credential type (`oauth`, `api_key`, `token`); absent on env and config rows. */
+  /** The credential type (`oauth`, `api_key`, `token`); absent on env rows, `api_key` on config rows. */
   type?: string;
   /** The operator marked this account on a plan when connecting it. */
   accountPlan?: boolean;

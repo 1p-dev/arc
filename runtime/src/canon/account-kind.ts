@@ -30,7 +30,12 @@
  *      marked on a plan. Any other account is "api".
  *
  * A provider the catalogue has no file for (a self-hosted endpoint, a custom
- * OpenAI-compatible provider) has no answer, and no label shows.
+ * OpenAI-compatible provider) has no billing facts, so only the credential can
+ * answer: an API key is "api", whatever the provider (an operator who added a
+ * provider with a key pays for it per use). A sign-in or a token says nothing
+ * about a plan without a file, and neither does an account that states
+ * nothing (an env key, a keyless local endpoint), so those have no answer and
+ * no label shows.
  *
  * The provider's own kind (`providerAccountKind`) is "subscription" when ANY
  * of its stored accounts is (#524: a Claude Max sign-in connected as a named
@@ -86,6 +91,8 @@ export type CredentialFacts = {
   onPlan: boolean;
   /** The operator unticked "this account is on a plan" for this account. */
   declinedPlan: boolean;
+  /** The credential is an API key (`type: "api_key"`, holding a key): with no catalogue file, the one thing that tells the kind. */
+  apiKey: boolean;
 };
 
 /**
@@ -119,14 +126,15 @@ function accountOnPlan(account: BillingFacts["account"], held: CredentialFacts |
 /**
  * The kind of ONE account of a provider: the account a card, a pick or a
  * turn names. `credential` undefined is an account that states nothing (an
- * env key). Undefined when the catalogue has no file for the provider.
+ * env key). With no catalogue file for the provider, "api" for an API key and
+ * undefined for anything else.
  */
 export function accountKindOf(
   facts: BillingFacts | undefined,
   credential: CredentialFacts | undefined, // secret-scan-ok -- typed runtime value, not a literal secret
 ): AccountKind | undefined {
   if (!facts) {
-    return undefined;
+    return credential?.apiKey === true ? "api" : undefined;
   }
   if (facts.included === true) {
     return "included";
@@ -168,8 +176,8 @@ export function providerAccountKind(
 
 /**
  * An agent tool's field for an account kind, in the words every surface
- * shows: `{ account: "API" }`, "Subscription" or "Included"; nothing for a
- * provider the catalogue has no file for.
+ * shows: `{ account: "API" }`, "Subscription" or "Included"; nothing where the
+ * rule has no answer.
  */
 export function accountField(kind: AccountKind | undefined): { account?: string } {
   return kind ? { account: ACCOUNT_KIND_LABELS[kind] } : {};

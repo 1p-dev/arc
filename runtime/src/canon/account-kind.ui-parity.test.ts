@@ -70,7 +70,9 @@ const HELD: (CredentialFacts | undefined)[] = [
   undefined,
   ...[false, true].flatMap((signIn) =>
     [false, true].flatMap((onPlan) =>
-      [false, true].map((declinedPlan): CredentialFacts => ({ signIn, onPlan, declinedPlan })),
+      [false, true].flatMap((declinedPlan) =>
+        [false, true].map((apiKey): CredentialFacts => ({ signIn, onPlan, declinedPlan, apiKey })),
+      ),
     ),
   ),
 ];
@@ -78,12 +80,16 @@ const STORES: CredentialFacts[][] = [
   [],
   ...HELD.filter((c): c is CredentialFacts => c !== undefined).map((c) => [c]),
   [
-    { signIn: false, onPlan: false, declinedPlan: true },
-    { signIn: true, onPlan: false, declinedPlan: false },
+    { signIn: false, onPlan: false, declinedPlan: true, apiKey: true },
+    { signIn: true, onPlan: false, declinedPlan: false, apiKey: false },
   ],
   [
-    { signIn: false, onPlan: false, declinedPlan: true },
-    { signIn: false, onPlan: false, declinedPlan: true },
+    { signIn: false, onPlan: false, declinedPlan: true, apiKey: true },
+    { signIn: false, onPlan: false, declinedPlan: true, apiKey: true },
+  ],
+  [
+    { signIn: true, onPlan: false, declinedPlan: false, apiKey: false },
+    { signIn: false, onPlan: false, declinedPlan: false, apiKey: true },
   ],
 ];
 

@@ -44,9 +44,24 @@ describe("providers_info account rows", () => {
     expect(withAccountKind({ provider: PER_TOKEN(), type: "oauth" })).toMatchObject({ account: "API" });
   });
 
-  it("call the platform's own provider Included, and leave a row the catalogue knows nothing of as it came", () => {
+  it("call the platform's own provider Included", () => {
     expect(withAccountKind({ provider: "easy-fixture-l18", type: "api_key" })).toMatchObject({ account: "Included" });
-    const unknown = { provider: "self-hosted-endpoint", type: "api_key" };
-    expect(withAccountKind(unknown)).toBe(unknown);
+  });
+
+  it("call an API key on a provider the catalogue knows nothing of API, and leave anything else there as it came", () => {
+    // A custom provider the operator added with a key, from the store or from the config.
+    expect(withAccountKind({ provider: "moonshot-kimi-api", type: "api_key" })).toMatchObject({ account: "API" });
+    expect(withAccountKind({ provider: "moonshot-kimi-api", source: "config", type: " API_KEY " })).toMatchObject({
+      account: "API",
+    });
+    // A keyless local endpoint's config row, a sign-in and a token say nothing about the kind.
+    for (const unknown of [
+      { provider: "local-llm", source: "config", type: "api_key", keyless: true },
+      { provider: "self-hosted-endpoint", type: "oauth" },
+      { provider: "self-hosted-endpoint", type: "token" },
+      { provider: "self-hosted-endpoint", source: "env" },
+    ]) {
+      expect(withAccountKind(unknown)).toBe(unknown);
+    }
   });
 });

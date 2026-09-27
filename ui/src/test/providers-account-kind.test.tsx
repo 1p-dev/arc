@@ -71,8 +71,10 @@ beforeEach(() => {
           providers: [
             { id: "anthropic:work", provider: "anthropic", source: "profile", type: "api_key", ...SIGN_IN_IS_PLAN },
             { id: "anthropic:max", provider: "anthropic", source: "profile", type: "oauth", ...SIGN_IN_IS_PLAN },
-            // A provider the catalogue has no file for: no kind, no label.
-            { id: "self-hosted:default", provider: "self-hosted", source: "profile", type: "api_key" },
+            // Providers the catalogue has no file for: an API key is API, a sign-in and a keyless endpoint say nothing.
+            { id: "moonshot-kimi-api:default", provider: "moonshot-kimi-api", source: "profile", type: "api_key" },
+            { id: "self-hosted:default", provider: "self-hosted", source: "profile", type: "oauth" },
+            { id: "local-llm:config", provider: "local-llm", source: "config", type: "api_key", keyless: true },
           ],
           accountOrder: { anthropic: ["anthropic:work", "anthropic:max"] },
         },
@@ -87,10 +89,10 @@ beforeEach(() => {
 describe("the Providers page's account cards", () => {
   it("label each account from its own credential, and keep the kind out of the name", async () => {
     render(<ProvidersSection />);
-    await waitFor(() => expect(screen.getAllByTitle("View provider details")).toHaveLength(3));
+    await waitFor(() => expect(screen.getAllByTitle("View provider details")).toHaveLength(5));
     const cards = screen.getAllByTitle("View provider details");
     const kinds = cards.map((card) => card.querySelector("[data-account-kind]")?.textContent ?? null);
-    expect(kinds).toEqual(["API", "Subscription", null]);
+    expect(kinds).toEqual(["API", "Subscription", "API", null, null]);
     // The API-key account is "Claude", not "Claude Subscription".
     expect(cards[0]?.textContent).toContain("Claude");
     expect(cards[0]?.textContent).not.toContain("Claude Subscription");
