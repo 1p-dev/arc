@@ -750,12 +750,13 @@ async function syncSkillFiles(
     }
   }
 
-  // One skill at a time, deliberately. Copying eight at once was tried for
-  // the 24 s this step took on ai.host.example.com's 0.3.266 upgrade boot, and on the
-  // boot matrix's one CPU it made the step's own wall 60 to 80% longer and the
-  // first boot's plugin-to-ready 22% longer: the work is the same, and the
-  // boot is CPU-bound. Syncing only the skills that changed would do less of
-  // it, which is what helps on one CPU.
+  // One skill at a time. Copying eight at once was tried for the 24 s this
+  // step took on ai.host.example.com's 0.3.266 upgrade boot and changed nothing
+  // measurable on the boot matrix: at one CPU the back half is CPU-bound
+  // (`pluginWindowCpu` reads CPU equal to wall), so this step's wall is set by
+  // the work that overlaps it rather than by its own awaits, and it grew the
+  // same amount with the copies serial or concurrent. Syncing only the skills
+  // that changed would do less work, which is what can shorten it.
   for (const [skillName, skill] of skills) {
     const isChild = !!skill.parent;
     // Role-tagged skills land in ~/.openclaw/skills-<role>/ so the runtime
