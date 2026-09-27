@@ -25,7 +25,7 @@ A timer row is a quick reminder, poll or callback created from one chat. Its **t
 
 ## Acting on this page
 
-The `oc_cron` tool is the ordinary schedule surface, the `timer` tool creates, lists and cancels short callbacks for the current chat, and the `cron-scheduling` skill has the syntax and common patterns. The agent owns this surface end to end: create a job, change its schedule, run it now or remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule rather than making them write it.
+The `oc_cron` tool is the ordinary schedule surface, the `timer` tool creates, lists and cancels short callbacks for the current chat, and the `cron-scheduling` skill has the syntax and common patterns. The agent owns this surface end to end: create a job, change its schedule, run it now or remove it, and the page reflects the change. Prefer translating the operator's intent ("every Monday at 9") into the schedule rather than making them write it. The editor's schedule tabs are Times (a list of clock times, optional weekdays and a timezone), Cron, Interval and One-shot; several times a day on chosen days is one job on the Times tab.
 
 Deleting or pausing a task stops future runs -- treat it as a change worth confirming first, the same as any destructive edit.
 

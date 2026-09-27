@@ -65,6 +65,12 @@ describe("the cron tool's add description", () => {
     expect(description).toContain("agentId (at job level, never inside payload");
   });
 
+  it("offers fixed clock times as one job, and names their shape", () => {
+    expect(description).toContain('{kind:"times",times:["08:00","17:30"],days?:["mon",...],tz?}');
+    expect(description).toContain("never one job per time");
+    expect(description).toContain("reschedule-self{every|at|cron|times(+days)}");
+  });
+
   it("does not advertise createdBy, which the gateway stamps", () => {
     expect(description).not.toContain("createdBy");
   });

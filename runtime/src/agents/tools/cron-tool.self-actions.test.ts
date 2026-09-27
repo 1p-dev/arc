@@ -156,11 +156,57 @@ describe("cron tool self-reference actions (G1, G4)", () => {
       });
     });
 
-    it("requires exactly one of every / at / cron", async () => {
+    it("requires exactly one of every / at / cron / times", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
       await expect(tool.execute("c1", { action: "reschedule-self" })).rejects.toThrow(/exactly one of every/);
       await expect(tool.execute("c1", { action: "reschedule-self", every: "1h", cron: "0 * * * *" })).rejects.toThrow(
         /exactly one of every/,
+      );
+      await expect(tool.execute("c1", { action: "reschedule-self", every: "1h", times: ["08:00"] })).rejects.toThrow(
+        /exactly one of every \/ at \/ cron \/ times/,
+      );
+      expect(calls).toHaveLength(0);
+    });
+
+    it("moves the calling job to fixed clock times, canonical, with weekdays and a timezone", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", {
+        action: "reschedule-self",
+        times: ["17:30", "8:00"],
+        days: ["fri", "mon", "tue", "wed", "thu"],
+        tz: "Europe/London",
+      });
+      expect(calls).toEqual([
+        {
+          method: "cron.update",
+          params: {
+            id: "job-retry",
+            patch: {
+              schedule: {
+                kind: "times",
+                times: ["08:00", "17:30"],
+                days: ["mon", "tue", "wed", "thu", "fri"],
+                tz: "Europe/London",
+              },
+            },
+          },
+        },
+      ]);
+    });
+
+    it("reads one string of times, and runs every day without days", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await tool.execute("c1", { action: "reschedule-self", times: "12:00, 06:30" });
+      expect(calls[0]?.params).toEqual({
+        id: "job-retry",
+        patch: { schedule: { kind: "times", times: ["06:30", "12:00"] } },
+      });
+    });
+
+    it("refuses days without times", async () => {
+      const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
+      await expect(tool.execute("c1", { action: "reschedule-self", every: "1h", days: ["mon"] })).rejects.toThrow(
+        /days only goes with times/,
       );
       expect(calls).toHaveLength(0);
     });

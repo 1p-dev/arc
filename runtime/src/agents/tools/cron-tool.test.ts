@@ -182,6 +182,43 @@ describe("cron tool", () => {
     });
   });
 
+  it("normalizes a times schedule on cron.add to its canonical form", async () => {
+    const tool = createCronTool();
+    await tool.execute("call-times", {
+      action: "add",
+      job: {
+        name: "twice a day",
+        schedule: { kind: "times", times: ["17:30", "8:00"], days: [1, 2, 3, 4, 5], tz: "Europe/Malta" },
+        sessionTarget: "isolated",
+        payload: { kind: "agentTurn", message: "check in" },
+        delivery: { mode: "none" },
+      },
+    });
+
+    const params = expectSingleGatewayCallMethod("cron.add");
+    expect(params?.schedule).toEqual({
+      kind: "times",
+      times: ["08:00", "17:30"],
+      days: ["mon", "tue", "wed", "thu", "fri"],
+      tz: "Europe/Malta",
+    });
+  });
+
+  it("normalizes a times schedule in a cron.update patch", async () => {
+    const tool = createCronTool();
+    await tool.execute("call-times-update", {
+      action: "update",
+      jobId: "job-1",
+      patch: { schedule: { times: ["21:00", "09:00"], days: ["sat", "sun"] } },
+    });
+
+    const params = expectSingleGatewayCallMethod("cron.update");
+    expect(params).toEqual({
+      id: "job-1",
+      patch: { schedule: { kind: "times", times: ["09:00", "21:00"], days: ["sat", "sun"] } },
+    });
+  });
+
   it("assigns a newly-created scheduled task to an explicit project", async () => {
     callGatewayMock.mockResolvedValueOnce({ id: "cron-1" }).mockResolvedValueOnce({ ok: true });
 
