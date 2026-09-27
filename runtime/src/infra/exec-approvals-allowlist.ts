@@ -507,13 +507,22 @@ function collectAllowAlwaysPatterns(params: {
     return;
   }
 
-  const trustPlan = resolveExecWrapperTrustPlan(params.segment.argv);
+  // A segment the resolution already blocked (a wrapper, or an assignment that
+  // changes what runs) stores nothing: an entry would not stop it asking.
+  if (params.segment.resolution?.policyBlocked === true) {
+    return;
+  }
+  // Leading `NAME=value` words are not the program: `TZ=UTC bash -c "ls"` keeps
+  // `ls`, as the plain line does, not `bash`.
+  const assignmentCount = params.segment.resolution?.envAssignments?.length ?? 0;
+  const programArgv = assignmentCount > 0 ? params.segment.argv.slice(assignmentCount) : params.segment.argv;
+  const trustPlan = resolveExecWrapperTrustPlan(programArgv);
   if (trustPlan.policyBlocked) {
     return;
   }
   const segment =
-    trustPlan.argv === params.segment.argv
-      ? params.segment
+    trustPlan.argv === programArgv
+      ? { ...params.segment, argv: programArgv }
       : {
           raw: trustPlan.argv.join(" "),
           argv: trustPlan.argv,

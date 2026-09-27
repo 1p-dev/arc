@@ -1,10 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isEnvAssignment } from "./dispatch-wrapper-resolution.js";
 import { matchesExecAllowlistPattern } from "./exec-allowlist-pattern.js";
 import type { ExecAllowlistEntry } from "./exec-approvals.js";
 import { resolveExecWrapperTrustPlan } from "./exec-wrapper-trust-plan.js";
 import { resolveExecutablePath as resolveExecutableCandidatePath } from "./executable-path.js";
 import { expandHomePrefix } from "./home-dir.js";
+import { isExecAffectingEnvVarName } from "./host-env-security.js";
 
 export type ExecutableResolution = {
   rawExecutable: string;
@@ -20,6 +22,14 @@ export type CommandResolution = {
   wrapperChain?: string[];
   policyBlocked?: boolean;
   blockedWrapper?: string;
+  /**
+   * The leading `NAME=value` words of a shell segment, as written: the shell
+   * sets them for the program and they are not the program. Absent for argv
+   * commands, which have no such syntax.
+   */
+  envAssignments?: string[];
+  /** The first leading assignment that can change what runs (`LD_PRELOAD=...`); the segment is then a miss. */
+  blockedEnvAssignment?: string;
 };
 
 function isCommandResolution(
@@ -86,6 +96,8 @@ function buildCommandResolution(params: {
   wrapperChain: string[];
   policyBlocked: boolean;
   blockedWrapper?: string;
+  envAssignments?: string[];
+  blockedEnvAssignment?: string;
 }): CommandResolution {
   const execution = buildExecutableResolution(params.rawExecutable, params);
   const policy = params.policyRawExecutable ? buildExecutableResolution(params.policyRawExecutable, params) : execution;
@@ -96,6 +108,8 @@ function buildCommandResolution(params: {
     wrapperChain: params.wrapperChain,
     policyBlocked: params.policyBlocked,
     blockedWrapper: params.blockedWrapper,
+    ...(params.envAssignments && params.envAssignments.length > 0 ? { envAssignments: params.envAssignments } : {}),
+    ...(params.blockedEnvAssignment ? { blockedEnvAssignment: params.blockedEnvAssignment } : {}),
   };
   // Compatibility getters for JS/tests while TS callers migrate to explicit targets.
   return Object.defineProperties(resolution, {
@@ -136,12 +150,41 @@ export function resolveCommandResolution(
   });
 }
 
+/**
+ * A POSIX shell segment's leading `NAME=value` words, split from the program
+ * they are set for: `TZ=Europe/Malta date` runs `date`.
+ */
+function splitLeadingShellAssignments(argv: string[]): { assignments: string[]; argv: string[] } {
+  let index = 0;
+  while (index < argv.length && isEnvAssignment(argv[index] ?? "")) {
+    index += 1;
+  }
+  return index === 0 ? { assignments: [], argv } : { assignments: argv.slice(0, index), argv: argv.slice(index) };
+}
+
+/**
+ * The program an argv runs, through the wrappers the trust plan sees past.
+ *
+ * `shellAssignments` is for a segment a POSIX shell will read: its leading
+ * `NAME=value` words set the program's environment and are not the program,
+ * so `TZ=Europe/Malta date` is judged as `date` (mai asked about exactly that,
+ * 2026-09-27). An assignment that can change what runs -- `PATH`, `LD_PRELOAD`,
+ * `NODE_OPTIONS`, everything the host environment policy refuses
+ * (`isExecAffectingEnvVarName`) -- blocks the segment, so it is a miss and
+ * asks. An argv command (the node host's `system.run`) has no such syntax: a
+ * first word with `=` in it is what it would try to execute, and stays so.
+ */
 export function resolveCommandResolutionFromArgv(
   argv: string[],
   cwd?: string,
   env?: NodeJS.ProcessEnv,
+  options?: { shellAssignments?: boolean },
 ): CommandResolution | null {
-  const plan = resolveExecWrapperTrustPlan(argv);
+  const split = options?.shellAssignments === true ? splitLeadingShellAssignments(argv) : { assignments: [], argv };
+  const blockedEnvAssignment = split.assignments.find((assignment) =>
+    isExecAffectingEnvVarName(assignment.slice(0, assignment.indexOf("="))),
+  );
+  const plan = resolveExecWrapperTrustPlan(split.argv);
   const effectiveArgv = plan.argv;
   const rawExecutable = effectiveArgv[0]?.trim();
   if (!rawExecutable) {
@@ -152,8 +195,10 @@ export function resolveCommandResolutionFromArgv(
     policyRawExecutable: plan.policyArgv[0]?.trim(),
     effectiveArgv,
     wrapperChain: plan.wrapperChain,
-    policyBlocked: plan.policyBlocked,
+    policyBlocked: plan.policyBlocked || blockedEnvAssignment !== undefined,
     blockedWrapper: plan.blockedWrapper,
+    envAssignments: split.assignments,
+    blockedEnvAssignment,
     cwd,
     env,
   });
