@@ -228,11 +228,31 @@ describe("getApiKeyForModel", () => {
     );
   });
 
-  it("hasAvailableAuthForProvider('google') accepts GOOGLE_API_KEY fallback", async () => {
+  // GOOGLE_API_KEY on a tenant gateway is the platform's key for Fold's
+  // embeddings (vault/platform-credential-env.ts), so it no longer counts as
+  // the operator's Google auth; GEMINI_API_KEY still does.
+  it("hasAvailableAuthForProvider('google') refuses the platform's GOOGLE_API_KEY", async () => {
     await withEnvAsync(
       {
         GEMINI_API_KEY: undefined,
         GOOGLE_API_KEY: "google-test-key", // pragma: allowlist secret
+      },
+      async () => {
+        await expect(
+          hasAvailableAuthForProvider({
+            provider: "google",
+            store: { version: 1, profiles: {} },
+          }),
+        ).resolves.toBe(false);
+      },
+    );
+  });
+
+  it("hasAvailableAuthForProvider('google') accepts the operator's GEMINI_API_KEY", async () => {
+    await withEnvAsync(
+      {
+        GEMINI_API_KEY: "gemini-test-key", // pragma: allowlist secret; secret-scan-ok: fixture
+        GOOGLE_API_KEY: undefined,
       },
       async () => {
         await expect(

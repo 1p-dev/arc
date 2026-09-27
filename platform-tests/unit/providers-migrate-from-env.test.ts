@@ -91,6 +91,8 @@ beforeEach(() => {
     "EASY_CONFIG_PATH",
     "EASY_AGENT_FILES",
     "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
     "HOME",
     "USERPROFILE",
   ]) {
@@ -102,6 +104,8 @@ beforeEach(() => {
   process.env.HOME = tmpDir;
   process.env.USERPROFILE = tmpDir;
   delete process.env.OPENAI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  delete process.env.GOOGLE_API_KEY;
 });
 
 afterEach(() => {
@@ -143,6 +147,32 @@ describe("handleMigrateProviderFromEnv refusals", () => {
       bakedEnvRemains: false,
     });
     expect(requests).toEqual([]);
+  });
+
+  it("NEVER stores the platform's GOOGLE_API_KEY as the operator's Google account", async () => {
+    // On a tenant gateway GOOGLE_API_KEY is Fold's embedding key, left in the
+    // shared tenant secret (runtime/src/vault/platform-credential-env.ts).
+    // MIGRATE on Google must not carry it into the operator's store.
+    process.env.GOOGLE_API_KEY = "fixture-platform-google-key"; // secret-scan-ok: fixture
+    await expect(
+      handleMigrateProviderFromEnv({ provider: "google", stateDir, log: makeLog() }),
+    ).resolves.toEqual({
+      ok: true,
+      migrated: false,
+      provider: "google",
+      configEnvRemoved: false,
+      bakedEnvRemains: false,
+    });
+    expect(requests).toEqual([]);
+  });
+
+  it("still migrates the operator's own GEMINI_API_KEY for Google", async () => {
+    process.env.GOOGLE_API_KEY = "fixture-platform-google-key"; // secret-scan-ok: fixture
+    process.env.GEMINI_API_KEY = "fixture-operator-gemini-key"; // secret-scan-ok: fixture
+    connectResult = { profileId: "google:default" };
+    const result = await handleMigrateProviderFromEnv({ provider: "google", stateDir, log: makeLog() });
+    expect(result).toMatchObject({ ok: true, migrated: true, profileId: "google:default" });
+    expect(requests.map((r) => r.params.apiKey)).toEqual(["fixture-operator-gemini-key"]);
   });
 
   it("NEVER overwrites a provider that already has a stored profile", async () => {

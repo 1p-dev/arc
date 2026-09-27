@@ -11,6 +11,7 @@ describe("provider environment migration discovery", () => {
         OPENROUTER_API_KEY: "shared-router-secret", // secret-scan-ok
         UNKNOWN_SERVICE_TOKEN: "unknown-secret", // secret-scan-ok
         GROQ_API_KEY: "managed-infrastructure-secret", // secret-scan-ok
+        GOOGLE_API_KEY: "platform-embedding-secret", // secret-scan-ok
         EASY_GATEWAY_TOKEN: "must-never-be-imported", // secret-scan-ok
         EASY_VAULT_KEY: "must-never-be-imported", // secret-scan-ok
       },
@@ -47,6 +48,8 @@ describe("provider environment migration discovery", () => {
     expect(serialized).not.toContain("unknown-secret");
     expect(serialized).not.toContain("managed-infrastructure-secret");
     expect(serialized).not.toContain("GROQ_API_KEY");
+    expect(serialized).not.toContain("platform-embedding-secret");
+    expect(serialized).not.toContain("GOOGLE_API_KEY");
     expect(serialized).not.toContain("must-never-be-imported");
     expect(serialized).not.toContain("EASY_VAULT_KEY");
     expect(serialized).not.toContain("EASY_GATEWAY_TOKEN");
@@ -55,8 +58,8 @@ describe("provider environment migration discovery", () => {
   it("marks identical values as duplicates without merging candidates", () => {
     const discovered = discoverProviderEnvironmentCandidates({
       env: {
-        GEMINI_API_KEY: "same-google-value", // secret-scan-ok
-        GOOGLE_API_KEY: "same-google-value", // secret-scan-ok
+        ELEVENLABS_API_KEY: "same-elevenlabs-value", // secret-scan-ok
+        XI_API_KEY: "same-elevenlabs-value", // secret-scan-ok
       },
     });
     expect(discovered.candidates).toHaveLength(2);

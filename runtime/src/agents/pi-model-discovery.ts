@@ -15,6 +15,7 @@ import { resolveStateDir } from "../config/paths.js";
 import { getProviderEnvVars } from "../secrets/provider-env-vars.js";
 import { isVaultNativeInstallation } from "../vault/installation-profile.js";
 import { isVaultCutoverCredential } from "../vault/migration/cutover-marker.js";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
 import { ensureAuthProfileStore } from "./auth-profiles.js";
 import { getApiProvider } from "./pi-api-registry.js";
 import { resolvePiCredentialMapFromStore, type PiCredentialMap } from "./pi-auth-credentials.js";
@@ -230,6 +231,13 @@ function readCloudOllamaConfigApiKey(agentDir: string): string | undefined {
   }
 }
 
+// An env key counts as the operator's credential unless it is a platform
+// credential (GOOGLE_API_KEY is Fold's embedding key, GROQ_API_KEY Easy
+// Provider's): a provider that has only one of those is not connected.
+function hasOperatorEnvKey(envVar: string): boolean {
+  return !isPlatformCredentialEnvironmentKey(envVar) && (process.env[envVar] ?? "").trim().length > 0;
+}
+
 // The generic gate, for every curated provider not wired by hand in
 // register-curated-providers.ts. A provider registers when it has all three:
 // a catalogue file (isCuratedProvider), a KNOWN_PROVIDERS entry marked
@@ -249,7 +257,7 @@ function resolveGenericCuratedProviders(credentials: PiCredentialMap | undefined
     // lights up the plan's rows, and the other way round).
     const authId = normalizeProviderIdForAuth(known.id);
     const envVars = new Set([...getProviderEnvVars(known.id), ...getProviderEnvVars(authId)]);
-    const hasEnvKey = [...envVars].some((envVar) => (process.env[envVar] ?? "").trim().length > 0);
+    const hasEnvKey = [...envVars].some(hasOperatorEnvKey);
     const hasProfile = Object.keys(credentials ?? {}).some((id) => normalizeProviderIdForAuth(id) === authId);
     // An entry that names no API leaves it to the catalogue (#867).
     const api = known.api ?? curatedProviderApi(known.id);
@@ -282,13 +290,7 @@ export function resolveCuratedProviderGates(agentDir: string): {
   cloudOllamaApiKey?: string;
   gatedProviders: CuratedRegistryProvider[];
 } {
-  let registerGoogle = false;
-  for (const envVar of ["GEMINI_API_KEY", "GOOGLE_API_KEY"]) {
-    if ((process.env[envVar] ?? "").trim().length > 0) {
-      registerGoogle = true;
-      break;
-    }
-  }
+  let registerGoogle = ["GEMINI_API_KEY", "GOOGLE_API_KEY"].some(hasOperatorEnvKey);
   // xai gate: env key or the xai:default auth-profile (OAuth subscription OR
   // XAI_API_KEY). With no credential, grok ids fall through to the bundled xai
   // provider's dynamic resolution, exactly as before this registration existed.

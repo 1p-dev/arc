@@ -11,6 +11,14 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   "EASY_RUNTIME_GATEWAY_TOKEN",
   "EASY_SEED_PASSWORD",
   "FLOWDOWN_AGENT_GATEWAY_TOKEN",
+  // The name the platform gives Fold's Gemini embedding key, because Fold
+  // detects that provider by it. It reached tenant gateways through the shared
+  // tenant secret (patched in by hand, and rendered by the tenant chart until
+  // 2026-07-30), and a hand-patched copy outlives the chart change, because
+  // Helm never deletes a Secret key it did not render. On the gateway it is
+  // never the operator's Google account: that is a connected account in the
+  // store, or `GEMINI_API_KEY`.
+  "GOOGLE_API_KEY",
   "GROQ_API_KEY",
   // The legacy spellings of the two listener credentials, composed from the
   // canon pairs: BOTH spellings are platform credentials for as long as the

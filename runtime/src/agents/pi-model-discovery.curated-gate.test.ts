@@ -329,3 +329,27 @@ describe("curated gate: a provider wired by hand never takes the generic rule", 
     expect(ids.filter((id) => isHandWiredCuratedProvider(id))).toEqual([]);
   });
 });
+
+// GOOGLE_API_KEY on a tenant gateway is the platform's key for Fold's
+// embeddings, left in the shared tenant secret (vault/platform-credential-env.ts).
+// On its own it must not register Google's models as if the operator had
+// connected Google; the operator's GEMINI_API_KEY still does.
+describe("curated gate: the platform's Google key connects nothing", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("does not register Google from GOOGLE_API_KEY alone", () => {
+    const { agentDir } = makeDirs();
+    vi.stubEnv("GOOGLE_API_KEY", "fixture-platform-google-key"); // secret-scan-ok: fixture
+    vi.stubEnv("GEMINI_API_KEY", "");
+    expect(resolveCuratedProviderGates(agentDir).registerGoogle).toBe(false);
+  });
+
+  it("registers Google from the operator's GEMINI_API_KEY", () => {
+    const { agentDir } = makeDirs();
+    vi.stubEnv("GOOGLE_API_KEY", "fixture-platform-google-key"); // secret-scan-ok: fixture
+    vi.stubEnv("GEMINI_API_KEY", "fixture-operator-gemini-key"); // secret-scan-ok: fixture
+    expect(resolveCuratedProviderGates(agentDir).registerGoogle).toBe(true);
+  });
+});

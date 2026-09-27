@@ -66,7 +66,7 @@ Environment variables are the older route and remain supported for hosts that mu
 | Provider id | Env candidates, in order |
 |---|---|
 | `openai` | `OPENAI_API_KEY` |
-| `google` | `GEMINI_API_KEY`, `GOOGLE_API_KEY` |
+| `google` | `GEMINI_API_KEY` |
 | `xai` | `XAI_API_KEY` |
 | `zai` | `ZAI_API_KEY`, `Z_AI_API_KEY` |
 | `moonshot` | `MOONSHOT_API_KEY` |
@@ -75,6 +75,8 @@ Environment variables are the older route and remain supported for hosts that mu
 | `ollama` | `OLLAMA_API_KEY` |
 | `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
 | `fal` | `FAL_KEY` |
+
+A platform credential is never a candidate, never listed as an account and never migrated: `GOOGLE_API_KEY` is the name the platform gives Fold's embedding key, and `GROQ_API_KEY` is Easy Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
 
 A profile beats the environment at dispatch, so migrating is safe while the installation is serving.
 

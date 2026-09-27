@@ -1,0 +1,171 @@
+/**
+ * The platform's Google key on the gateway is never the operator's Google account.
+ *
+ * Kubernetes tenants can carry GOOGLE_API_KEY in the gateway's environment. It is
+ * the name the platform gives Fold's Gemini embedding key, and a copy was left in
+ * the shared tenant secret the gateway imports (vault/platform-credential-env.ts).
+ * It showed on the Providers page as a Google account beside the operator's own,
+ * and each reader pinned here could spend it: a chat or model turn, a rotation
+ * after the operator's own key ran out of quota, a models.json marker written
+ * before this change, and the provider list, which also counted it as a
+ * credential. GEMINI_API_KEY stays the operator's environment name.
+ */
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EasyConfig } from "../config/config.js";
+import { buildOpenAICompatibleImageGenerationProvider } from "../image-generation/openai-compatible-provider.js";
+import { isPlatformCredentialEnvironmentKey } from "../vault/platform-credential-env.js";
+import { collectProviderApiKeysForExecution } from "./api-key-rotation.js";
+import type { AuthProfileStore } from "./auth-profiles.js";
+import { checkOnboardStatus } from "./auth-profiles/onboard-status.js";
+import { collectProviderApiKeys } from "./live-auth-keys.js";
+import { resolveEnvApiKey } from "./model-auth-env.js";
+import { resolveApiKeyForProvider, resolveUsableCustomProviderApiKey } from "./model-auth.js";
+import { getEnvApiKey } from "./pi-api-registry.js";
+
+// Inert fixtures: neither looks like a real key.
+const PLATFORM_KEY = "zq9fold-embedding-key"; // secret-scan-ok: inert fixture
+const OPERATOR_KEY = "operator-own-gemini-key"; // secret-scan-ok: inert fixture
+
+const emptyStore = (): AuthProfileStore => ({ version: 1, profiles: {} });
+
+/** The gateway's environment on a tenant with the leftover key and no operator env key. */
+function platformKeyOnly(): void {
+  vi.stubEnv("GOOGLE_API_KEY", PLATFORM_KEY);
+  vi.stubEnv("GEMINI_API_KEY", "");
+}
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+describe("GOOGLE_API_KEY is a platform credential", () => {
+  it("is classified as one under any spelling, and GEMINI_API_KEY is not", () => {
+    expect(isPlatformCredentialEnvironmentKey("GOOGLE_API_KEY")).toBe(true);
+    expect(isPlatformCredentialEnvironmentKey(" google_api_key ")).toBe(true);
+    expect(isPlatformCredentialEnvironmentKey("GEMINI_API_KEY")).toBe(false);
+  });
+});
+
+describe("no model request authenticates with the platform's Google key", () => {
+  it("finds no Google key in the environment: not for a turn, not at stream time", async () => {
+    platformKeyOnly();
+    expect(resolveEnvApiKey("google")).toBeNull();
+    expect(getEnvApiKey("google")).toBeUndefined();
+    await expect(resolveApiKeyForProvider({ provider: "google", store: emptyStore() })).rejects.toThrow(
+      /No API key found for provider "google"/,
+    );
+  });
+
+  it("still reads the operator's own GEMINI_API_KEY", () => {
+    vi.stubEnv("GOOGLE_API_KEY", PLATFORM_KEY);
+    vi.stubEnv("GEMINI_API_KEY", OPERATOR_KEY);
+    expect(resolveEnvApiKey("google")?.apiKey).toBe(OPERATOR_KEY);
+    expect(getEnvApiKey("google")).toBe(OPERATOR_KEY);
+  });
+
+  it("is never a rotation fallback when the operator's own key hits its quota", () => {
+    platformKeyOnly();
+    expect(collectProviderApiKeys("google")).toEqual([]);
+    // Media understanding and memory embeddings rotate through exactly this list.
+    const operatorPrimary = { provider: "google", primaryApiKey: OPERATOR_KEY }; // secret-scan-ok: inert fixture
+    expect(collectProviderApiKeysForExecution(operatorPrimary)).toEqual([OPERATOR_KEY]);
+    // The platform's Groq key, Easy Provider's, is refused the same way.
+    vi.stubEnv("GROQ_API_KEY", PLATFORM_KEY);
+    expect(collectProviderApiKeys("groq")).toEqual([]);
+  });
+
+  it("still rotates onto the operator's own environment keys", () => {
+    vi.stubEnv("GOOGLE_API_KEY", PLATFORM_KEY);
+    vi.stubEnv("GEMINI_API_KEY", OPERATOR_KEY);
+    expect(collectProviderApiKeys("google")).toEqual([OPERATOR_KEY]);
+  });
+
+  it("a models.json marker naming it reads nothing, and one naming GEMINI_API_KEY still reads the operator's", () => {
+    const withMarker = (marker: string): EasyConfig =>
+      ({
+        models: { providers: { google: { baseUrl: "https://example.invalid", apiKey: marker, models: [] } } },
+      }) as unknown as EasyConfig;
+    expect(
+      resolveUsableCustomProviderApiKey({
+        cfg: withMarker("GOOGLE_API_KEY"),
+        provider: "google",
+        env: { GOOGLE_API_KEY: PLATFORM_KEY }, // secret-scan-ok: inert fixture
+      }),
+    ).toBeNull();
+    expect(
+      resolveUsableCustomProviderApiKey({
+        cfg: withMarker("GEMINI_API_KEY"),
+        provider: "google",
+        env: { GEMINI_API_KEY: OPERATOR_KEY }, // secret-scan-ok: inert fixture
+      })?.apiKey,
+    ).toBe(OPERATOR_KEY);
+  });
+});
+
+describe("a custom image provider never derives the platform's key", () => {
+  it("a connection named google reports a missing key rather than using GOOGLE_API_KEY", async () => {
+    platformKeyOnly();
+    const cfg = {
+      models: {
+        providers: { google: { baseUrl: "https://images.example.invalid/v1", api: "openai-completions", models: [] } },
+      },
+    } as unknown as EasyConfig;
+    const provider = buildOpenAICompatibleImageGenerationProvider("google");
+    await expect(
+      provider.generateImage({
+        provider: "google",
+        model: "image-model",
+        prompt: "a lighthouse",
+        cfg,
+        authStore: emptyStore(),
+      } as never),
+    ).rejects.toThrow(/API key missing for "google"/);
+  });
+});
+
+describe("the operator's provider list never shows the platform's Google key", () => {
+  let tmpDir: string;
+  let stateDir: string;
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "platform-google-key-"));
+    stateDir = path.join(tmpDir, "state");
+    fs.mkdirSync(path.join(stateDir, "agents", "default", "agent"), { recursive: true });
+    const configPath = path.join(stateDir, "openclaw.json");
+    fs.writeFileSync(configPath, "{}\n", "utf-8");
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    vi.stubEnv("EASY_CONFIG_PATH", configPath);
+    vi.stubEnv("HOME", tmpDir);
+    vi.stubEnv("USERPROFILE", tmpDir);
+    for (const name of ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "XAI_API_KEY"]) {
+      vi.stubEnv(name, "");
+    }
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("lists no Google account, previews nothing and counts no credential", () => {
+    platformKeyOnly();
+    const status = checkOnboardStatus(stateDir);
+    expect(status.providers.map((row) => row.id)).not.toContain("env:GOOGLE_API_KEY");
+    expect(status.providers.filter((row) => row.canonicalProvider === "google")).toEqual([]);
+    expect(status.sources).not.toContain("env:GOOGLE_API_KEY");
+    expect(status.hasCredentials).toBe(false);
+    // The masked preview is the first six characters and the last four.
+    expect(JSON.stringify(status)).not.toContain(PLATFORM_KEY.slice(0, 6));
+  });
+
+  it("still lists the operator's own GEMINI_API_KEY as a Google account", () => {
+    vi.stubEnv("GOOGLE_API_KEY", PLATFORM_KEY);
+    vi.stubEnv("GEMINI_API_KEY", OPERATOR_KEY);
+    const status = checkOnboardStatus(stateDir);
+    const googleRows = status.providers.filter((row) => row.canonicalProvider === "google");
+    expect(googleRows.map((row) => row.id)).toEqual(["env:GEMINI_API_KEY"]);
+    expect(status.hasCredentials).toBe(true);
+  });
+});
