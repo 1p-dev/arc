@@ -236,6 +236,59 @@ describe("a pressed button", () => {
   });
 });
 
+// mai, 2026-09-27: after a restart the operator pressed a button on a message
+// asked by the previous process (11034). Its approval had ended with that
+// process, and the press was claimed and nothing more: no answer at all.
+describe("a press on a question that is no longer waiting", () => {
+  it("is answered in the chat with the expired mark, once, and only for the operator", async () => {
+    const host = makeHost();
+    const stale = {
+      content: "exa:allow-once:032778e1-a9b3-4b37-a3be-2575553f4dc7",
+      channel: "telegram",
+      accountId: "default",
+      conversationId: OWNER,
+      isGroup: false,
+    };
+
+    expect(await answerExecApprovalChoice({ ...stale, senderId: STRANGER })).toBe(true);
+    await flush();
+    expect(host.deliver).not.toHaveBeenCalled();
+
+    expect(await answerExecApprovalChoice({ ...stale, senderId: OWNER })).toBe(true);
+    expect(await answerExecApprovalChoice({ ...stale, senderId: OWNER })).toBe(true);
+    await flush();
+
+    expect(host.resolve).not.toHaveBeenCalled();
+    expect(host.deliver).toHaveBeenCalledTimes(1);
+    expect(host.deliver).toHaveBeenCalledWith({
+      channel: "telegram",
+      to: OWNER,
+      accountId: "default",
+      text: EXEC_APPROVAL_CHAT_MARKS.expired,
+    });
+  });
+
+  it("is answered the same way for a question already settled here", async () => {
+    const host = makeHost();
+    presentExecApprovalInChat(request());
+    await flush();
+    settleExecApprovalInChat(APPROVAL_ID, "allow-once");
+
+    await answerExecApprovalChoice({
+      content: `exa:deny:${APPROVAL_ID}`,
+      channel: "telegram",
+      accountId: "default",
+      senderId: OWNER,
+      conversationId: OWNER,
+      isGroup: false,
+    });
+    await flush();
+
+    expect(host.resolve).not.toHaveBeenCalled();
+    expect(host.deliver).toHaveBeenLastCalledWith(expect.objectContaining({ text: "⌛" }));
+  });
+});
+
 describe("settling the question's message", () => {
   it("edits it however it was answered: the question stays, the buttons go, a mark says how", async () => {
     const host = makeHost();

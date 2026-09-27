@@ -147,6 +147,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
             channel,
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+            conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
             isGroup: event?.isGroup === true,
           })
         ) {
