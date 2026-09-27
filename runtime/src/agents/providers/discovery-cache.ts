@@ -87,8 +87,16 @@ interface BackoffEntry {
   failures: number;
   /** No attempt before this stamp. */
   nextAttemptAt: number;
-  /** One notice per refusal episode, not one per attempt. */
+  /** One refused-credential notice per episode, not one per attempt. */
   notified: boolean;
+  /** One "needs a key" log line per episode, kept apart so a key added later and refused still gets its notice. */
+  needsKeyReported: boolean;
+  /**
+   * The endpoint refused (401/403) a request that carried no credential: it
+   * needs a key the provider does not have, which is not a stored key being
+   * refused (#881).
+   */
+  needsKey: boolean;
 }
 
 const cache = new Map<string, CacheEntry>();
@@ -105,17 +113,38 @@ function recordDiscoveryFailure(params: {
   providerId: string;
   profileId?: string;
   failure: ProviderDiscoveryFailure;
+  /** Whether the request carried a credential. A refusal of a request that carried none refused no credential. */
+  credentialSent: boolean;
   now: number;
 }): void {
   const previous = backoff.get(params.providerId);
   const failures = (previous?.failures ?? 0) + 1;
   const waitMs = Math.min(UNCACHED_RETRY_MS * 2 ** (failures - 1), DISCOVERY_BACKOFF_MAX_MS);
+  const needsKey = params.failure.kind === "auth" && !params.credentialSent;
   const entry: BackoffEntry = {
     failures,
     nextAttemptAt: params.now + waitMs,
     notified: previous?.notified ?? false,
+    needsKeyReported: previous?.needsKeyReported ?? false,
+    needsKey,
   };
   backoff.set(params.providerId, entry);
+  if (needsKey) {
+    if (entry.needsKeyReported) {
+      return;
+    }
+    // Nothing was sent, so nothing was refused: the endpoint wants a key this
+    // provider does not have (a custom endpoint added with only its URL, #881).
+    // No credential-refused notice, which would send the operator to replace a
+    // key that does not exist; the state is readable through
+    // `providerDiscoveryNeedsKey`, and one log line says what happened.
+    entry.needsKeyReported = true;
+    log.warn(
+      `discovery for ${params.providerId}: the endpoint asks for a key (${params.failure.detail}) and discovery ` +
+        `sent none; backing off, next attempt in ${Math.round(waitMs / 1000)}s`,
+    );
+    return;
+  }
   if (params.failure.kind !== "auth" || entry.notified) {
     return;
   }
@@ -133,6 +162,15 @@ function recordDiscoveryFailure(params: {
     `discovery for ${params.providerId} refused the stored credential (${params.failure.detail}); ` +
       `backing off, next attempt in ${Math.round(waitMs / 1000)}s`,
   );
+}
+
+/**
+ * True when the provider's last discovery attempt was refused (401/403) while
+ * carrying no credential: the endpoint needs a key that is not there. Cleared
+ * with the back-off, by a success or by the operator changing the provider.
+ */
+export function providerDiscoveryNeedsKey(providerId: string): boolean {
+  return backoff.get(providerId)?.needsKey === true;
 }
 
 /**
@@ -285,20 +323,26 @@ function isOllama(rec: ProviderRecord): boolean {
   return rec.api === "ollama" || rec.type === "ollama";
 }
 
+/** What one discovery fetch returned, and whether it carried a credential. */
+type DiscoveryAttempt = { models: ModelDefinitionConfig[]; credentialSent: boolean };
+
 async function discoverForProvider(
   rec: ProviderRecord,
   discover: DiscoverFns,
   apiKey: string | undefined,
   onFailure: (failure: ProviderDiscoveryFailure) => void,
-): Promise<ModelDefinitionConfig[]> {
+): Promise<DiscoveryAttempt> {
   if (isOllama(rec)) {
     // Local ollama is keyless (its discovery call takes no key).
-    return discover.ollama(rec.baseUrl, { quiet: true, onFailure });
+    return { models: await discover.ollama(rec.baseUrl, { quiet: true, onFailure }), credentialSent: false };
   }
   if (!rec.baseUrl) {
-    return [];
+    return { models: [], credentialSent: false };
   }
-  return discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id, apiKey, onFailure });
+  return {
+    models: await discover.openaiCompat({ baseUrl: rec.baseUrl, label: rec.id, apiKey, onFailure }),
+    credentialSent: Boolean(apiKey),
+  };
 }
 
 /**
@@ -332,7 +376,7 @@ export function refreshProviderDiscovery(opts?: {
       try {
         const resolved = apiKeys[normalizeProviderId(rec.id)];
         let failure: ProviderDiscoveryFailure | undefined;
-        const models = await discoverForProvider(rec, discover, resolved?.apiKey, (reported) => {
+        const { models, credentialSent } = await discoverForProvider(rec, discover, resolved?.apiKey, (reported) => {
           failure ??= reported;
         });
         if (models.length > 0) {
@@ -344,6 +388,7 @@ export function refreshProviderDiscovery(opts?: {
             providerId: rec.id,
             profileId: resolved?.profileId,
             failure,
+            credentialSent,
             now: stamp,
           });
         }
@@ -353,6 +398,8 @@ export function refreshProviderDiscovery(opts?: {
           providerId: rec.id,
           profileId: apiKeys[normalizeProviderId(rec.id)]?.profileId,
           failure: { kind: "error", detail },
+          // A thrown fetch is never an auth refusal, so what it carried decides nothing.
+          credentialSent: false,
           now: stamp,
         });
         log.warn(`discovery failed for ${rec.id}: ${detail}`);

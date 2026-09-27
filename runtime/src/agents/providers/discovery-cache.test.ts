@@ -31,6 +31,7 @@ import {
   clearProviderDiscoveryBackoff,
   type DiscoverFns,
   getDiscoveredModels,
+  providerDiscoveryNeedsKey,
   refreshProviderDiscovery,
   resetDiscoveryCacheForTests,
 } from "./discovery-cache.js";
@@ -284,6 +285,109 @@ describe("provider discovery cache", () => {
     // And the ladder is gone with it: the very next refresh is not skipped.
     await refreshProviderDiscovery({ discover: mended, providers, now: now + 1 });
     expect(mended.openaiCompat).toHaveBeenCalledTimes(2);
+  });
+
+  // ── A keyless endpoint that wants a key (#881) ────────────────────────────
+  // A custom provider added with only its URL is asked with no Authorization
+  // header. Its 401 refused no credential, so it must not read as one.
+
+  const KEY = () => ({ "moonshot-kimi-api": { apiKey: "k", profileId: "moonshot-kimi-api:default" } });
+
+  it("reads a 401 to a request that carried no key as a key the endpoint needs, with no refused notice", async () => {
+    const seen: ProviderCredentialRefusedEvent[] = [];
+    setProviderCredentialRefusedSink((event) => seen.push(event));
+    try {
+      const { discover, openaiCompat } = refusing();
+      const providers = [rec({ id: "keyless-box" })];
+      // No key resolves for it: the fetch goes without one.
+      await refreshProviderDiscovery({ discover, providers, resolveApiKeys: () => ({}), now: 0 });
+      expect(openaiCompat.mock.calls[0]?.[0]).toMatchObject({ apiKey: undefined });
+      expect(seen).toEqual([]);
+      expect(providerDiscoveryNeedsKey("keyless-box")).toBe(true);
+
+      const warned = logMocks.warn.mock.calls.map((call) => String(call[0]));
+      expect(warned.some((line) => /refused/iu.test(line))).toBe(false);
+      expect(warned.filter((line) => line.includes("keyless-box") && line.includes("asks for a key"))).toHaveLength(1);
+
+      // Still backed off, and said once per episode, not once per attempt.
+      await refreshProviderDiscovery({ discover, providers, resolveApiKeys: () => ({}), now: 20_000 });
+      expect(openaiCompat).toHaveBeenCalledTimes(1);
+      await refreshProviderDiscovery({ discover, providers, resolveApiKeys: () => ({}), now: 30_000 });
+      expect(openaiCompat).toHaveBeenCalledTimes(2);
+      expect(logMocks.warn).toHaveBeenCalledTimes(1);
+      expect(seen).toEqual([]);
+    } finally {
+      setProviderCredentialRefusedSink(null);
+    }
+  });
+
+  it("reads an Ollama endpoint's 401 the same way, since its discovery never sends a key", async () => {
+    const seen: ProviderCredentialRefusedEvent[] = [];
+    setProviderCredentialRefusedSink((event) => seen.push(event));
+    try {
+      const ollama = vi.fn(async (_baseUrl?: string, opts?: { onFailure?: (f: unknown) => void }) => {
+        opts?.onFailure?.({ kind: "auth", status: 401, detail: "HTTP 401" });
+        return [] as ModelDefinitionConfig[];
+      });
+      const discover = { ollama, openaiCompat: vi.fn(async () => []) } as unknown as DiscoverFns;
+      const providers = [rec({ id: "proxied-ollama", type: "ollama", api: "ollama" })];
+      // Even with a stored key, the Ollama fetch carries none, so nothing was refused.
+      const keys = () => ({ "proxied-ollama": { apiKey: "k", profileId: "proxied-ollama:default" } });
+      await refreshProviderDiscovery({ discover, providers, resolveApiKeys: keys, now: 0 });
+      expect(seen).toEqual([]);
+      expect(providerDiscoveryNeedsKey("proxied-ollama")).toBe(true);
+    } finally {
+      setProviderCredentialRefusedSink(null);
+    }
+  });
+
+  it("keeps a refused stored key on the refused path, never as a key the endpoint needs", async () => {
+    const seen: ProviderCredentialRefusedEvent[] = [];
+    setProviderCredentialRefusedSink((event) => seen.push(event));
+    try {
+      const { discover } = refusing();
+      const providers = [rec({ id: "moonshot-kimi-api" })];
+      await refreshProviderDiscovery({ discover, providers, resolveApiKeys: KEY, now: 0 });
+      expect(seen).toEqual([{ providerId: "moonshot-kimi-api", profileId: "moonshot-kimi-api:default", status: 401 }]);
+      expect(providerDiscoveryNeedsKey("moonshot-kimi-api")).toBe(false);
+      const warned = logMocks.warn.mock.calls.map((call) => String(call[0]));
+      expect(warned.some((line) => line.includes("refused the stored credential"))).toBe(true);
+      expect(warned.some((line) => line.includes("asks for a key"))).toBe(false);
+    } finally {
+      setProviderCredentialRefusedSink(null);
+    }
+  });
+
+  it("gives a key added later and refused its notice, although the keyless episode already logged", async () => {
+    const seen: ProviderCredentialRefusedEvent[] = [];
+    setProviderCredentialRefusedSink((event) => seen.push(event));
+    try {
+      const { discover } = refusing();
+      const providers = [rec({ id: "moonshot-kimi-api" })];
+      await refreshProviderDiscovery({ discover, providers, resolveApiKeys: () => ({}), now: 0 });
+      expect(seen).toEqual([]);
+      // A key arrives by a route that clears nothing (the ceiling is the way back), and is refused.
+      await refreshProviderDiscovery({ discover, providers, resolveApiKeys: KEY, now: 30 * 60_000 });
+      expect(seen).toEqual([{ providerId: "moonshot-kimi-api", profileId: "moonshot-kimi-api:default", status: 401 }]);
+      expect(providerDiscoveryNeedsKey("moonshot-kimi-api")).toBe(false);
+    } finally {
+      setProviderCredentialRefusedSink(null);
+    }
+  });
+
+  it("clears the need for a key on a success and on an operator change", async () => {
+    const { discover } = refusing();
+    const providers = [rec({ id: "keyless-box" })];
+    await refreshProviderDiscovery({ discover, providers, resolveApiKeys: () => ({}), now: 0 });
+    expect(providerDiscoveryNeedsKey("keyless-box")).toBe(true);
+    clearProviderDiscoveryBackoff("keyless-box");
+    expect(providerDiscoveryNeedsKey("keyless-box")).toBe(false);
+
+    await refreshProviderDiscovery({ discover, providers, resolveApiKeys: () => ({}), now: 1 });
+    expect(providerDiscoveryNeedsKey("keyless-box")).toBe(true);
+    const ok: DiscoverFns = { ollama: vi.fn(async () => []), openaiCompat: vi.fn(async () => [model("m1")]) };
+    await refreshProviderDiscovery({ discover: ok, providers, now: 60_000 });
+    expect(providerDiscoveryNeedsKey("keyless-box")).toBe(false);
   });
 
   it("does NOT back off an endpoint that simply answers an empty list", async () => {
