@@ -150,21 +150,25 @@ describe("runDiscordGatewayLifecycle", () => {
     await vi.advanceTimersByTimeAsync(delayMs);
   }
 
-  it("cleans up thread bindings when exec approvals startup fails", async () => {
+  // An approval client that cannot start (mai, 2026-09-27: its gateway token
+  // would not resolve) is logged and left off; the channel keeps running.
+  it("keeps the gateway running when exec approvals startup fails", async () => {
     const { runDiscordGatewayLifecycle } = await import("./provider.lifecycle.js");
-    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard } = createLifecycleHarness({
-      start: async () => {
-        throw new Error("startup failed");
-      },
-    });
+    const { lifecycleParams, start, stop, threadStop, releaseEarlyGatewayErrorGuard, runtimeError } =
+      createLifecycleHarness({
+        start: async () => {
+          throw new Error("gateway.auth.token is configured as a secret reference but is unavailable");
+        },
+      });
 
-    await expect(runDiscordGatewayLifecycle(lifecycleParams)).rejects.toThrow("startup failed");
+    await expect(runDiscordGatewayLifecycle(lifecycleParams)).resolves.toBeUndefined();
 
+    expect(runtimeError).toHaveBeenCalledWith(expect.stringContaining("gateway.auth.token"));
     expectLifecycleCleanup({
       start,
       stop,
       threadStop,
-      waitCalls: 0,
+      waitCalls: 1,
       releaseEarlyGatewayErrorGuard,
     });
   });
