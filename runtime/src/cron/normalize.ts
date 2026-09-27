@@ -5,6 +5,7 @@ import { parseAbsoluteTimeMs } from "./parse.js";
 import { migrateLegacyCronPayload } from "./payload-migration.js";
 import { inferLegacyName } from "./service/normalize.js";
 import { normalizeCronStaggerMs, resolveDefaultCronStaggerMs } from "./stagger.js";
+import { coerceCronTimesSchedule } from "./times.js";
 import type { CronJobCreate, CronJobPatch, CronSessionInputRoute } from "./types.js";
 
 type UnknownRecord = Record<string, unknown>;
@@ -20,8 +21,12 @@ const DEFAULT_OPTIONS: NormalizeOptions = {
 };
 
 function coerceSchedule(schedule: UnknownRecord) {
-  const next: UnknownRecord = { ...schedule };
   const rawKind = typeof schedule.kind === "string" ? schedule.kind.trim().toLowerCase() : "";
+  if (rawKind === "times" || (!rawKind && "times" in schedule)) {
+    // Its own canonical form (cron/times.ts); none of the fields below apply.
+    return coerceCronTimesSchedule(schedule);
+  }
+  const next: UnknownRecord = { ...schedule };
   const kind = rawKind === "at" || rawKind === "every" || rawKind === "cron" ? rawKind : undefined;
   const exprRaw = typeof schedule.expr === "string" ? schedule.expr.trim() : "";
   const legacyCronRaw = typeof schedule.cron === "string" ? schedule.cron.trim() : "";

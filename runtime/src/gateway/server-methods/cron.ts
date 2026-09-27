@@ -4,6 +4,7 @@ import { checkCronDeliveryResolvable } from "../../cron/delivery-preflight.js";
 import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normalize.js";
 import { readCronRunLogEntriesPage, readCronRunLogEntriesPageAll, resolveCronRunLogPath } from "../../cron/run-log.js";
 import { applyJobPatch, CronJobParamError } from "../../cron/service/jobs.js";
+import { normalizeCronTimesSchedule } from "../../cron/times.js";
 import type { CronJob, CronJobCreate, CronJobCreatedBy, CronJobPatch } from "../../cron/types.js";
 import { validateScheduleTimestamp } from "../../cron/validate-timestamp.js";
 import { projectMembershipSet, reconcileProjectEntityIds } from "../../projects/store.js";
@@ -48,6 +49,21 @@ function respondIfCronParamRefusal(err: unknown, respond: RespondFn): boolean {
   }
   respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, err.message));
   return true;
+}
+
+/**
+ * A `times` schedule refused in one sentence that names the fix, ahead of the
+ * schema. ajv reports every branch of the schedule union side by side, so one
+ * bad time of day came back as complaints about the `at`, `every` and `cron`
+ * shapes the caller never meant. The rules are the service's own
+ * (`cron/times.ts`), so this cannot refuse what the service would accept.
+ */
+function timesScheduleRefusal(method: string, schedule: unknown): string | undefined {
+  if (!schedule || typeof schedule !== "object" || (schedule as { kind?: unknown }).kind !== "times") {
+    return undefined;
+  }
+  const normalized = normalizeCronTimesSchedule(schedule as Record<string, unknown>);
+  return normalized.ok ? undefined : `invalid ${method} params: ${normalized.message}`;
 }
 
 /**
@@ -241,6 +257,11 @@ export const cronHandlers: GatewayRequestHandlers = {
       normalizeCronJobCreate(params, {
         sessionContext: { sessionKey },
       }) ?? params;
+    const addTimesRefusal = timesScheduleRefusal("cron.add", (normalized as { schedule?: unknown }).schedule);
+    if (addTimesRefusal) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, addTimesRefusal));
+      return;
+    }
     if (!validateCronAddParams(normalized)) {
       respond(
         false,
@@ -331,6 +352,11 @@ export const cronHandlers: GatewayRequestHandlers = {
     const normalizedPatch = normalizeCronJobPatch((params as { patch?: unknown } | null)?.patch);
     const candidate =
       normalizedPatch && typeof params === "object" && params !== null ? { ...params, patch: normalizedPatch } : params;
+    const updateTimesRefusal = timesScheduleRefusal("cron.update", normalizedPatch?.schedule);
+    if (updateTimesRefusal) {
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, updateTimesRefusal));
+      return;
+    }
     if (!validateCronUpdateParams(candidate)) {
       respond(
         false,

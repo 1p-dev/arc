@@ -4,6 +4,7 @@ import type { SentryRunResult } from "../../infra/sentry-wake.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId } from "../../routing/session-key.js";
 import { resolveCronDeliveryPlan } from "../delivery.js";
 import { type CronOwnerIncident, type CronOwnerNoticeDecision, stepCronOwnerIncident } from "../owner-notice.js";
+import { isWallClockSchedule } from "../schedule.js";
 import { FIRST_SWEEP_DELAY_MS, SWEEP_CADENCE_MS, sweepCronRunSessions } from "../session-reaper.js";
 import type {
   CronDeliveryStatus,
@@ -602,7 +603,7 @@ export function applyJobResult(
         scheduleThrew = true;
         recordScheduleComputeError({ state, job, err });
       }
-      if (job.schedule.kind === "cron" && !scheduleThrew && naturalNext === undefined) {
+      if (isWallClockSchedule(job.schedule) && !scheduleThrew && naturalNext === undefined) {
         // The schedule computed cleanly and said "never": the expression has no
         // occurrence at all. The MIN_REFIRE_GAP_MS floor below is a safety net
         // for a next run that lands in the same second, and applying it here
@@ -614,10 +615,15 @@ export function applyJobResult(
         job.enabled = false;
         job.state.nextRunAtMs = undefined;
         state.deps.log.warn(
-          { jobId: job.id, name: job.name, expr: job.schedule.expr, tz: job.schedule.tz },
+          {
+            jobId: job.id,
+            name: job.name,
+            ...(job.schedule.kind === "cron" ? { expr: job.schedule.expr } : { times: job.schedule.times }),
+            tz: job.schedule.tz,
+          },
           "cron: disabling job whose schedule has no future run",
         );
-      } else if (job.schedule.kind === "cron") {
+      } else if (isWallClockSchedule(job.schedule)) {
         // Safety net: ensure the next fire is at least MIN_REFIRE_GAP_MS
         // after the current run ended.  Prevents spin-loops when the
         // schedule computation lands in the same second due to
@@ -1044,7 +1050,7 @@ function isRunnableJob(params: {
     // replay once the backoff window has elapsed.
     return false;
   }
-  if (!params.allowCronMissedRunByLastRun || job.schedule.kind !== "cron") {
+  if (!params.allowCronMissedRunByLastRun || !isWallClockSchedule(job.schedule)) {
     return false;
   }
   if (job.state.governorDeferredAtMs !== undefined) {
