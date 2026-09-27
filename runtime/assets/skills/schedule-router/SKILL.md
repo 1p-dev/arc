@@ -42,7 +42,7 @@ This router owns timing and event selection. `work-router` owns whether recurrin
 
 Three things decide whether a deferred task lands where the operator expects. Settle them first, in plain language:
 
-1. **When / how precise.** Pin the delay or time and convert it to an absolute instant in the **operator's** timezone before handing off -- a bare ISO `at` is treated as UTC, and a wall-clock `cron` with no `schedule.tz` runs in the runtime's zone, so "9am" can land hours off with nothing to explain it. A one-off "in 10 days" is a scheduled task that deletes itself after firing, never a Sentry item.
+1. **When / how precise.** Pin the delay or time and convert it to an absolute instant in the **operator's** timezone before handing off -- a bare ISO `at` is treated as UTC, and a wall-clock `cron` or `times` schedule with no `schedule.tz` runs in the runtime's zone, so "9am" can land hours off with nothing to explain it. A one-off "in 10 days" is a scheduled task that deletes itself after firing, never a Sentry item.
 2. **Which lane.** Apply the precision rule above. Never quietly put an exact-time reminder on the approximate lane, or vice versa.
 3. **Where it goes.** Confirm the channel and recipient. Default to the current channel/session if the operator did not say; never silently pick a destination on a multi-channel runtime. Delivering to a saved person is covered in `cron-scheduling`.
 

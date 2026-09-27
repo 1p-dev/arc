@@ -204,7 +204,7 @@ A self-contained piece of work that runs on a clock (or once at a future time), 
 **Operator-facing name: always "scheduled task" (or just "schedule"). Never say "cron" to a user** -- like "trigger" and "fires", it is internal jargon. "CRON" is only the tier label inside this skill.
 
 **Signals:**
-- "every morning / daily at 9 / weekly on Monday / every 10 minutes / on the 1st"
+- "every morning / daily at 9 / weekly on Monday / Mondays at 2 and 4, Thursdays at 1 / every 10 minutes / on the 1st"
 - "remind me to...", "send me a digest of...", "check X and tell me if..."
 - A single prompt captures the whole task -- no branching, no waiting on people, no state carried between steps
 - One agent can do it start to finish in a single run
@@ -214,6 +214,8 @@ A self-contained piece of work that runs on a clock (or once at a future time), 
 - A health check that pings you only when something is wrong
 - A scheduled reminder or recurring nudge
 - "Every hour, check this feed and message me anything new"
+
+One task is one scheduled task however many times or days it runs on: its schedule carries them all, so never split it into one task per time or per day.
 
 **Action:** read `cron-scheduling`, then use the `oc_cron` tool (attach it by name if it is not live: `tools_load({ tools: ["cron"] })`). The skill covers delivery modes (`none` / `announce` / `webhook`), session targets (`isolated` for output-producing runs, `main` for nudges), and the rule that bites: `announce` needs an explicit `delivery.channel` when the runtime has more than one channel. No `job_create`, no compile/accept/run lifecycle.
 

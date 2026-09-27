@@ -4,10 +4,22 @@
 // Types (mirroring Easy runtime cron schema)
 // ---------------------------------------------------------------------------
 
+/** Weekdays as the runtime stores them (`runtime/src/cron/times.ts`), Monday first. */
+export const CRON_WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
+export type CronWeekday = (typeof CRON_WEEKDAYS)[number];
+/** The most clock times one rule holds, and the most rules one schedule holds (the runtime's limits). */
+export const CRON_TIMES_MAX = 24;
+export const CRON_TIMES_RULES_MAX = 24;
+
+/** One rule of a `times` schedule: its weekdays (absent for every day) and its 24-hour HH:MM times. */
+export type CronTimesRule = { days?: CronWeekday[]; times: string[] };
+
 export type CronSchedule =
   | { kind: "at"; at: string }
   | { kind: "every"; everyMs: number; anchorMs?: number }
-  | { kind: "cron"; expr: string; tz?: string; staggerMs?: number };
+  | { kind: "cron"; expr: string; tz?: string; staggerMs?: number }
+  /** Fixed clock times by rules, each with its own weekdays and times. */
+  | { kind: "times"; rules: CronTimesRule[]; tz?: string };
 
 export type CronSessionTarget = "main" | "isolated" | "current" | `session:${string}`;
 // How the form models the session target. `session` pairs with `sessionId` to
@@ -140,18 +152,23 @@ export type CronStatus = {
 // Form state
 // ---------------------------------------------------------------------------
 
+export type CronFormTimesRule = { days: CronWeekday[]; times: string[] };
+
 export type CronFormState = {
   name: string;
   description: string;
   agentId: string;
   enabled: boolean;
   deleteAfterRun: boolean;
-  scheduleKind: "at" | "every" | "cron";
+  scheduleKind: "at" | "every" | "cron" | "times";
   scheduleAt: string;
   everyAmount: string;
   everyUnit: "seconds" | "minutes" | "hours" | "days";
   cronExpr: string;
+  /** The timezone of a wall-clock schedule, cron or times; empty means the runtime's. */
   cronTz: string;
+  /** The Times tab's rule rows: weekdays (all seven means every day) and times as the inputs hold them. */
+  timesRules: CronFormTimesRule[];
   sessionTargetKind: CronSessionTargetKind;
   sessionId: string;
   wakeMode: CronWakeMode;
@@ -182,6 +199,7 @@ export const DEFAULT_FORM: CronFormState = {
   everyUnit: "minutes",
   cronExpr: "0 7 * * *",
   cronTz: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  timesRules: [{ days: [...CRON_WEEKDAYS], times: ["08:00"] }],
   sessionTargetKind: "isolated",
   sessionId: "",
   wakeMode: "now",
@@ -226,7 +244,118 @@ export function formatSchedule(schedule: CronSchedule): string {
     }
     case "cron":
       return schedule.tz ? `${schedule.expr} (${schedule.tz})` : schedule.expr;
+    case "times":
+      return formatTimesSchedule(schedule);
   }
+}
+
+// --- Times schedules, in the browser's locale: "08:00 and 17:30, Mon – Fri".
+
+/** 1 January 2024 was a Monday, so day N of that week is CRON_WEEKDAYS[N]. */
+function weekdayDate(day: CronWeekday): Date {
+  return new Date(Date.UTC(2024, 0, 1 + CRON_WEEKDAYS.indexOf(day)));
+}
+
+/** A weekday's short name in the given (default: the browser's) locale. */
+export function formatWeekday(day: CronWeekday, locale?: string): string {
+  return new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" }).format(weekdayDate(day));
+}
+
+function formatTimeOfDay(time: string, locale?: string): string {
+  const [hour, minute] = time.split(":").map(Number);
+  if (!Number.isInteger(hour) || !Number.isInteger(minute)) return time;
+  return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(
+    Date.UTC(2000, 0, 1, hour, minute),
+  );
+}
+
+/** Weekdays as runs: three or more in a row read as a range ("Mon – Fri"). */
+function formatWeekdays(days: CronWeekday[], locale?: string): string {
+  const chosen = new Set(days);
+  const parts: string[] = [];
+  let run: CronWeekday[] = [];
+  const range = new Intl.DateTimeFormat(locale, { weekday: "short", timeZone: "UTC" });
+  const close = () => {
+    const first = run[0];
+    const last = run[run.length - 1];
+    if (first && last && run.length >= 3) {
+      parts.push(range.formatRange(weekdayDate(first), weekdayDate(last)));
+    } else {
+      parts.push(...run.map((day) => formatWeekday(day, locale)));
+    }
+    run = [];
+  };
+  for (const day of CRON_WEEKDAYS) {
+    if (chosen.has(day)) run.push(day);
+    else if (run.length) close();
+  }
+  if (run.length) close();
+  return new Intl.ListFormat(locale, { type: "conjunction" }).format(parts);
+}
+
+/**
+ * "Mon 14:00 and 16:00; Thu 13:00 and 20:00 (Europe/London)", one clause per
+ * rule; a rule for every day is its times alone.
+ */
+export function formatTimesSchedule(
+  schedule: Extract<CronSchedule, { kind: "times" }>,
+  locale?: string,
+): string {
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  const base = schedule.rules
+    .map((rule) => {
+      const times = list.format(rule.times.map((time) => formatTimeOfDay(time, locale)));
+      return rule.days?.length ? `${formatWeekdays(rule.days, locale)} ${times}` : times;
+    })
+    .join("; ");
+  return schedule.tz ? `${base} (${schedule.tz})` : base;
+}
+
+const TIME_OF_DAY_RE = /^([01][0-9]|2[0-3]):[0-5][0-9]$/;
+
+/** The times the Times tab holds, as the runtime stores them: padded, unique, sorted. */
+function canonicalTimes(times: string[]): string[] {
+  const padded = times.map((time) => {
+    const trimmed = time.trim();
+    return /^\d:\d{2}$/.test(trimmed) ? `0${trimmed}` : trimmed;
+  });
+  return [...new Set(padded.filter(Boolean))].sort();
+}
+
+/** The Times tab's weekdays as the runtime stores them: week order, none for every day. */
+function canonicalDays(days: CronWeekday[]): CronWeekday[] | undefined {
+  const chosen = new Set(days);
+  const ordered = CRON_WEEKDAYS.filter((day) => chosen.has(day));
+  return ordered.length === CRON_WEEKDAYS.length ? undefined : ordered;
+}
+
+/** The time a new row starts at: the first whole hour after the latest one listed that is free. */
+export function suggestNextTime(times: string[]): string {
+  const taken = new Set(canonicalTimes(times));
+  const latest = [...taken].filter((time) => TIME_OF_DAY_RE.test(time)).pop();
+  const start = latest ? Number(latest.slice(0, 2)) + 1 : 8;
+  for (let offset = 0; offset < 24; offset += 1) {
+    const candidate = `${String((start + offset) % 24).padStart(2, "0")}:00`;
+    if (!taken.has(candidate)) return candidate;
+  }
+  return "12:00";
+}
+
+function timesScheduleOf(form: CronFormState): Extract<CronSchedule, { kind: "times" }> {
+  const seen = new Set<string>();
+  const rules: CronTimesRule[] = [];
+  for (const row of form.timesRules) {
+    const days = canonicalDays(row.days);
+    const rule: CronTimesRule = { ...(days ? { days } : {}), times: canonicalTimes(row.times) };
+    // An exact repeat of a row adds nothing, as the runtime also reads it.
+    const key = JSON.stringify(rule);
+    if (!seen.has(key)) {
+      seen.add(key);
+      rules.push(rule);
+    }
+  }
+  const tz = form.cronTz.trim();
+  return { kind: "times", rules, ...(tz ? { tz } : {}) };
 }
 
 export function formatSessionTarget(target: CronSessionTarget): string {
@@ -330,6 +459,17 @@ export function validateForm(form: CronFormState): CronFieldErrors {
   } else if (form.scheduleKind === "every") {
     const amount = Number(form.everyAmount);
     if (!amount || amount <= 0) errors.everyAmount = "Must be greater than 0";
+  } else if (form.scheduleKind === "times") {
+    if (form.timesRules.length === 0) errors.timesRules = "Add at least one rule";
+    else if (form.timesRules.length > CRON_TIMES_RULES_MAX) errors.timesRules = `At most ${CRON_TIMES_RULES_MAX} rules`;
+    form.timesRules.forEach((row, index) => {
+      const times = canonicalTimes(row.times);
+      if (times.length === 0) errors[`timesRules.${index}.times`] = "Add at least one time";
+      else if (times.some((time) => !TIME_OF_DAY_RE.test(time))) {
+        errors[`timesRules.${index}.times`] = "Enter each time as hours and minutes";
+      } else if (times.length > CRON_TIMES_MAX) errors[`timesRules.${index}.times`] = `At most ${CRON_TIMES_MAX} times`;
+      if (row.days.length === 0) errors[`timesRules.${index}.days`] = "Pick at least one day";
+    });
   } else {
     if (!form.cronExpr.trim()) errors.cronExpr = "Cron expression is required";
   }
@@ -379,6 +519,8 @@ export function formToCreatePayload(form: CronFormState): CronCreatePayload {
     schedule = { kind: "at", at: new Date(form.scheduleAt).toISOString() };
   } else if (form.scheduleKind === "every") {
     schedule = { kind: "every", everyMs: everyMsOf(form) };
+  } else if (form.scheduleKind === "times") {
+    schedule = timesScheduleOf(form);
   } else {
     schedule = { kind: "cron", expr: form.cronExpr.trim() };
     const tz = form.cronTz.trim();
@@ -466,6 +608,10 @@ function scheduleChanged(form: CronFormState, opened: CronFormState): boolean {
       return everyMsOf(form) !== everyMsOf(opened);
     case "cron":
       return form.cronExpr.trim() !== opened.cronExpr.trim() || form.cronTz.trim() !== opened.cronTz.trim();
+    case "times":
+      // Compared as stored, so the same times in another order or the same
+      // days re-ticked are not a change; moving a rule to another row is.
+      return JSON.stringify(timesScheduleOf(form)) !== JSON.stringify(timesScheduleOf(opened));
   }
 }
 
@@ -527,6 +673,14 @@ export function jobToFormState(job: CronJob): CronFormState {
       form.everyAmount = String(ms / 1_000);
       form.everyUnit = "seconds";
     }
+  } else if (job.schedule.kind === "times") {
+    form.scheduleKind = "times";
+    form.timesRules = job.schedule.rules.map((rule) => ({
+      days: rule.days?.length ? [...rule.days] : [...CRON_WEEKDAYS],
+      times: [...rule.times],
+    }));
+    // As for cron: no timezone of its own means the runtime's, left empty.
+    form.cronTz = job.schedule.tz ?? "";
   } else {
     form.scheduleKind = "cron";
     form.cronExpr = job.schedule.expr;

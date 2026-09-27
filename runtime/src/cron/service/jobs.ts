@@ -6,8 +6,10 @@ import {
   computeNextRunAtMs,
   computePreviousRunAtMs,
   CRON_NEXT_RUN_HORIZON_MS,
+  isWallClockSchedule,
 } from "../schedule.js";
 import { normalizeCronStaggerMs, resolveCronStaggerMs, resolveDefaultCronStaggerMs } from "../stagger.js";
+import { normalizeCronTimesSchedule } from "../times.js";
 import type {
   CronDelivery,
   CronDeliveryPatch,
@@ -17,6 +19,7 @@ import type {
   CronJobPatch,
   CronPayload,
   CronPayloadPatch,
+  CronTimesSchedule,
 } from "../types.js";
 import { normalizeHttpWebhookUrl } from "../webhook-url.js";
 import { resolveInitialCronDelivery } from "./initial-delivery.js";
@@ -148,6 +151,19 @@ export class CronJobParamError extends Error {
     super(message);
     this.name = "CronJobParamError";
   }
+}
+
+/**
+ * A `times` schedule in its canonical form, or a refusal naming what to fix.
+ * The gateway checks the same rules before it gets here; this is the service's
+ * own guard, for the callers that do not come through it (a backup restore).
+ */
+function canonicalTimesSchedule(schedule: CronTimesSchedule): CronTimesSchedule {
+  const normalized = normalizeCronTimesSchedule(schedule as unknown as Record<string, unknown>);
+  if (!normalized.ok) {
+    throw new CronJobParamError(`cron: ${normalized.message}`);
+  }
+  return normalized.schedule;
 }
 
 export function assertSupportedJobSpec(job: Pick<CronJob, "sessionTarget" | "payload">) {
@@ -325,7 +341,7 @@ export function computeJobNextRunAtMs(job: CronJob, nowMs: number): number | und
     return atMs !== null && Number.isFinite(atMs) ? atMs : undefined;
   }
   const next = computeStaggeredCronNextRunAtMs(job, nowMs);
-  if (next === undefined && job.schedule.kind === "cron") {
+  if (next === undefined && isWallClockSchedule(job.schedule)) {
     const nextSecondMs = Math.floor(nowMs / 1000) * 1000 + 1000;
     return computeStaggeredCronNextRunAtMs(job, nextSecondMs);
   }
@@ -390,10 +406,13 @@ export function assertCronScheduleCanFire(job: CronJob, nowMs: number): void {
 }
 
 export function computeJobPreviousRunAtMs(job: CronJob, nowMs: number): number | undefined {
-  if (!job.enabled || job.schedule.kind !== "cron") {
+  if (!job.enabled || !isWallClockSchedule(job.schedule)) {
     return undefined;
   }
-  const previous = computeStaggeredCronPreviousRunAtMs(job, nowMs);
+  const previous =
+    job.schedule.kind === "times"
+      ? computePreviousRunAtMs(job.schedule, nowMs)
+      : computeStaggeredCronPreviousRunAtMs(job, nowMs);
   return isFiniteTimestamp(previous) ? previous : undefined;
 }
 
@@ -614,7 +633,9 @@ export function createJob(state: CronServiceState, input: CronJobCreate): CronJo
             const defaultStaggerMs = resolveDefaultCronStaggerMs(input.schedule.expr);
             return defaultStaggerMs !== undefined ? { ...input.schedule, staggerMs: defaultStaggerMs } : input.schedule;
           })()
-        : input.schedule;
+        : input.schedule.kind === "times"
+          ? canonicalTimesSchedule(input.schedule)
+          : input.schedule;
   const deleteAfterRun =
     typeof input.deleteAfterRun === "boolean" ? input.deleteAfterRun : schedule.kind === "at" ? true : undefined;
   const enabled = typeof input.enabled === "boolean" ? input.enabled : true;
@@ -710,6 +731,8 @@ export function applyJobPatch(
         job.schedule =
           defaultStaggerMs !== undefined ? { ...patch.schedule, staggerMs: defaultStaggerMs } : patch.schedule;
       }
+    } else if (patch.schedule.kind === "times") {
+      job.schedule = canonicalTimesSchedule(patch.schedule);
     } else {
       job.schedule = patch.schedule;
     }

@@ -75,6 +75,21 @@ describe("printCronList", () => {
     expect(logs.some((line) => line.includes("(stagger 5m)"))).toBe(true);
   });
 
+  it("shows a times schedule as its times", () => {
+    const { logs, runtime } = createRuntimeLogCapture();
+    const job = createBaseJob({
+      id: "times-job",
+      name: "Twice a day",
+      schedule: { kind: "times", rules: [{ days: ["mon"], times: ["14:00", "16:00"] }] },
+      sessionTarget: "main",
+      state: {},
+      payload: { kind: "systemEvent", text: "tick" },
+    });
+
+    printCronList([job], runtime);
+    expect(logs.some((line) => line.includes("at Mon 14:00 and 16:00"))).toBe(true);
+  });
+
   it("shows dash for unset agentId instead of default", () => {
     const { logs, runtime } = createRuntimeLogCapture();
     const job = createBaseJob({

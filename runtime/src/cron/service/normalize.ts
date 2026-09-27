@@ -1,5 +1,6 @@
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import { truncateUtf16Safe } from "../../utils.js";
+import { describeCronTimesSchedule, normalizeCronTimesSchedule } from "../times.js";
 import type { CronPayload } from "../types.js";
 
 export function normalizeRequiredName(raw: unknown) {
@@ -51,7 +52,7 @@ export function normalizeOptionalSessionKey(raw: unknown) {
 }
 
 export function inferLegacyName(job: {
-  schedule?: { kind?: unknown; everyMs?: unknown; expr?: unknown };
+  schedule?: { kind?: unknown; everyMs?: unknown; expr?: unknown; rules?: unknown };
   payload?: {
     kind?: unknown;
     text?: unknown;
@@ -83,6 +84,12 @@ export function inferLegacyName(job: {
   }
   if (kind === "every" && typeof job?.schedule?.everyMs === "number") {
     return `Every: ${job.schedule.everyMs}ms`;
+  }
+  if (kind === "times" && job?.schedule) {
+    const normalized = normalizeCronTimesSchedule(job.schedule as Record<string, unknown>);
+    if (normalized.ok) {
+      return `Times: ${truncateText(describeCronTimesSchedule(normalized.schedule), 52)}`;
+    }
   }
   if (kind === "at") {
     return "One-shot";

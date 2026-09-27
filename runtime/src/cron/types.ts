@@ -1,6 +1,7 @@
 import type { FailoverReason } from "../agents/pi-embedded-helpers.js";
 import type { ChannelId } from "../channels/plugins/types.js";
 import type { HookExternalContentSource } from "../security/external-content.js";
+import type { CronTimesSchedule } from "./times.js";
 import type { CronJobBase } from "./types-shared.js";
 
 export type { CronJobCreatedBy } from "./types-shared.js";
@@ -14,7 +15,10 @@ export type CronSchedule =
       tz?: string;
       /** Optional deterministic stagger window in milliseconds (0 keeps exact schedule). */
       staggerMs?: number;
-    };
+    }
+  | CronTimesSchedule;
+
+export type { CronTimesRule, CronTimesSchedule, CronWeekday } from "./times.js";
 
 export type CronSessionTarget = "main" | "isolated" | "current" | `session:${string}`;
 export type CronWakeMode = "next-sentry" | "now";

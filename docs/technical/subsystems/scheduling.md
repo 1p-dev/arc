@@ -16,7 +16,7 @@ A task is one record in a JSON store, defined by `CronJob` in `runtime/src/cron/
 |---|---|
 | `id`, `name`, `description` | Identity. The id also seeds the schedule stagger, so it must not change. |
 | `enabled` | Whether the scheduler considers it at all. |
-| `schedule` | One of `at`, `every` or `cron`. |
+| `schedule` | One of `at`, `every`, `cron` or `times`. |
 | `sessionTarget` | `main`, `isolated`, `current` or `session:<id>`. |
 | `payload` | `systemEvent` (text into the main session), `agentTurn` (a full turn), or `sessionInput` (the private timer callback contract). |
 | `delivery` | Mode, channel, recipient, account id and the quiet-run flag. |
@@ -38,7 +38,7 @@ Everything else, a group or channel room, a subagent key, no session key at all,
 
 ## Schedules, timezones and the spread on the hour
 
-`at` is a single absolute time, `every` an interval anchored to a fixed point, and `cron` a five or six field expression evaluated by croner. A `cron` schedule takes an optional `tz`, an IANA name such as `Europe/London`. Without one the expression runs in the runtime's own timezone, from its `TZ` or the host default, so a wall-clock schedule can land hours out with no error to explain it.
+`at` is a single absolute time, `every` an interval anchored to a fixed point, `cron` a five or six field expression evaluated by croner, and `times` a list of rules, each with its own weekdays (`days`, `mon` to `sun`; absent means every day) and its own 24-hour `HH:MM` times (up to 24 rules of up to 24 times, stored unique and sorted), so "Mondays at 14:00 and 16:00, Thursdays at 13:00 and 20:00" is one job. The next run of a `times` schedule is the earliest upcoming time of any rule; `cron/times.ts` owns its rules and compiles each rule to one croner pattern per distinct minute, so DST is croner's (a skipped time runs once an hour later, a repeated one runs once). A flat `{times, days}` is accepted on input as one rule and never stored. A `cron` or `times` schedule takes an optional `tz`, an IANA name such as `Europe/London`. Without one the schedule runs in the runtime's own timezone, from its `TZ` or the host default, so a wall-clock schedule can land hours out with no error to explain it.
 
 A recurring top-of-hour expression (minute `0` with a wildcard hour, such as `0 * * * *`) picks up a default stagger of five minutes. The offset is the SHA-256 of the task id modulo the window, so it is stable for the life of the task and tasks spread across the window instead of all waking at `:00`. Set `staggerMs: 0` for an exact fire. Fixed-hour expressions such as `0 9 * * *` are not staggered.
 

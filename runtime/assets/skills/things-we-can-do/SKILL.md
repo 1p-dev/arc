@@ -99,8 +99,8 @@ For each capability: example operator phrasings, then a few keywords to drop int
   Keywords: *answer inline, do it yourself, schedule a task, create a job, run a flow*
 - **Coordinate multi-agent work** -- "this is too big for one agent", "split this across the team".
   Keywords: *create a job, spawn a coordinator, multi-agent planning*
-- **Schedule something to run on a clock** -- "every day at 9am", "weekly on Monday".
-  Keywords: *cron, scheduled trigger, periodic*
+- **Schedule something to run on a clock** -- "every day at 9am", "weekly on Monday", "Mondays at 2pm and 4pm, Thursdays at 1pm" (one task).
+  Keywords: *cron, scheduled trigger, periodic, times of day*
 - **Run something when an event happens** -- "every time X arrives", "when this changes".
   Keywords: *event-driven trigger, webhook flow, watch for changes*
 - **Capture a repeatable process** -- "make this repeatable", "write a process for this".

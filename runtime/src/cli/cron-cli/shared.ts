@@ -1,6 +1,7 @@
 import { listChannelPlugins } from "../../channels/plugins/index.js";
 import { parseAbsoluteTimeMs } from "../../cron/parse.js";
 import { resolveCronStaggerMs } from "../../cron/stagger.js";
+import { describeCronTimesSchedule } from "../../cron/times.js";
 import type { CronJob, CronSchedule } from "../../cron/types.js";
 import { danger } from "../../globals.js";
 import { formatDurationHuman } from "../../infra/format-time/format-duration.ts";
@@ -174,6 +175,10 @@ const formatSchedule = (schedule: CronSchedule) => {
   }
   if (schedule.kind === "every") {
     return `every ${formatDurationHuman(schedule.everyMs)}`;
+  }
+  if (schedule.kind === "times") {
+    const times = `at ${describeCronTimesSchedule(schedule)}`;
+    return schedule.tz ? `${times} @ ${schedule.tz}` : times;
   }
   const base = schedule.tz ? `cron ${schedule.expr} @ ${schedule.tz}` : `cron ${schedule.expr}`;
   const staggerMs = resolveCronStaggerMs(schedule);

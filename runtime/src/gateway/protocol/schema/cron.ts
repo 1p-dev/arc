@@ -1,4 +1,5 @@
 import { Type, type TSchema } from "@sinclair/typebox";
+import { CRON_TIME_OF_DAY_PATTERN, CRON_TIMES_MAX, CRON_TIMES_RULES_MAX, CRON_WEEKDAYS } from "../../../cron/times.js";
 import { NonEmptyString } from "./primitives.js";
 
 function cronAgentTurnPayloadSchema(params: { message: TSchema; clearable?: boolean }) {
@@ -122,6 +123,25 @@ const CronRunLogJobIdSchema = Type.String({
   pattern: "^[^/\\\\]+$",
 });
 
+/** One rule of a `times` schedule: its weekdays (absent for every day) and its times. */
+const CronTimesRuleSchema = Type.Object(
+  {
+    days: Type.Optional(
+      Type.Array(Type.Union(CRON_WEEKDAYS.map((day) => Type.Literal(day))), {
+        minItems: 1,
+        maxItems: CRON_WEEKDAYS.length,
+        uniqueItems: true,
+      }),
+    ),
+    times: Type.Array(Type.String({ pattern: CRON_TIME_OF_DAY_PATTERN }), {
+      minItems: 1,
+      maxItems: CRON_TIMES_MAX,
+      uniqueItems: true,
+    }),
+  },
+  { additionalProperties: false },
+);
+
 export const CronScheduleSchema = Type.Union([
   Type.Object(
     {
@@ -144,6 +164,18 @@ export const CronScheduleSchema = Type.Union([
       expr: NonEmptyString,
       tz: Type.Optional(Type.String()),
       staggerMs: Type.Optional(Type.Integer({ minimum: 0 })),
+    },
+    { additionalProperties: false },
+  ),
+  // Fixed clock times by rules, each with its own weekdays and times. The
+  // normalizer accepts "8:00", ISO weekday numbers and a flat {times, days}
+  // (one rule) and sorts; this is the stored form (cron/times.ts owns both).
+  // No stagger and no anchor: the times are exact.
+  Type.Object(
+    {
+      kind: Type.Literal("times"),
+      rules: Type.Array(CronTimesRuleSchema, { minItems: 1, maxItems: CRON_TIMES_RULES_MAX }),
+      tz: Type.Optional(Type.String()),
     },
     { additionalProperties: false },
   ),

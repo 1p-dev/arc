@@ -1,5 +1,6 @@
 import { Cron } from "croner";
 import { parseAbsoluteTimeMs } from "./parse.js";
+import { type CronTimesSchedule, cronTimesPatterns, normalizeCronTimesSchedule } from "./times.js";
 import type { CronSchedule } from "./types.js";
 
 const CRON_EVAL_CACHE_MAX = 512;
@@ -53,6 +54,33 @@ function resolveCachedCron(expr: string, timezone: string): Cron {
   const next = new Cron(expr, { timezone, catch: false });
   cronEvalCache.set(key, next);
   return next;
+}
+
+/**
+ * A schedule that names clock times -- a cron expression or a list of times --
+ * as against an instant or an interval. These share the scheduler's wall-clock
+ * handling: the refire floor, "never" meaning disable, and one catch-up replay
+ * of a slot missed while the runtime was down.
+ */
+export function isWallClockSchedule(
+  schedule: CronSchedule,
+): schedule is Extract<CronSchedule, { kind: "cron" }> | CronTimesSchedule {
+  return schedule.kind === "cron" || schedule.kind === "times";
+}
+
+/**
+ * One croner evaluator per distinct minute of a `times` schedule, in its
+ * timezone. A stored schedule is read through the same normalizer the service
+ * writes with, so a hand-edited `jobs.json` in another order still runs, and one
+ * that cannot be read throws a sentence the schedule-error counter records.
+ */
+function resolveCronsFromTimesSchedule(schedule: CronTimesSchedule): Cron[] {
+  const normalized = normalizeCronTimesSchedule(schedule as unknown as Record<string, unknown>);
+  if (!normalized.ok) {
+    throw new Error(`invalid times schedule: ${normalized.message}`);
+  }
+  const timezone = resolveCronTimezone(normalized.schedule.tz);
+  return cronTimesPatterns(normalized.schedule).map((pattern) => resolveCachedCron(pattern, timezone));
 }
 
 function resolveCronFromSchedule(schedule: { tz?: string; expr?: unknown; cron?: unknown }): Cron | undefined {
@@ -118,10 +146,26 @@ export function computeNextRunAtMs(schedule: CronSchedule, nowMs: number): numbe
     return anchor + steps * everyMs;
   }
 
+  if (schedule.kind === "times") {
+    // The earliest upcoming time across the list, on an allowed weekday.
+    let earliest: number | undefined;
+    for (const cron of resolveCronsFromTimesSchedule(schedule)) {
+      const candidate = nextCronRunWithinHorizon(cron, nowMs);
+      if (candidate !== undefined && (earliest === undefined || candidate < earliest)) {
+        earliest = candidate;
+      }
+    }
+    return earliest;
+  }
+
   const cron = resolveCronFromSchedule(schedule as { tz?: string; expr?: unknown; cron?: unknown });
   if (!cron) {
     return undefined;
   }
+  return nextCronRunWithinHorizon(cron, nowMs);
+}
+
+function nextCronRunWithinHorizon(cron: Cron, nowMs: number): number | undefined {
   // Every candidate leaves through here, so "no occurrence within the horizon"
   // is one answer with one owner rather than a check each return had to repeat.
   const withinHorizon = (candidate: number | undefined): number | undefined =>
@@ -161,6 +205,16 @@ export function computeNextRunAtMs(schedule: CronSchedule, nowMs: number): numbe
 }
 
 export function computePreviousRunAtMs(schedule: CronSchedule, nowMs: number): number | undefined {
+  if (schedule.kind === "times") {
+    let latest: number | undefined;
+    for (const cron of resolveCronsFromTimesSchedule(schedule)) {
+      const candidate = previousCronRun(cron, nowMs);
+      if (candidate !== undefined && (latest === undefined || candidate > latest)) {
+        latest = candidate;
+      }
+    }
+    return latest;
+  }
   if (schedule.kind !== "cron") {
     return undefined;
   }
@@ -168,6 +222,10 @@ export function computePreviousRunAtMs(schedule: CronSchedule, nowMs: number): n
   if (!cron) {
     return undefined;
   }
+  return previousCronRun(cron, nowMs);
+}
+
+function previousCronRun(cron: Cron, nowMs: number): number | undefined {
   const previousRuns = cron.previousRuns(1, new Date(nowMs));
   const previous = previousRuns[0];
   if (!previous) {
