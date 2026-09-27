@@ -27,13 +27,23 @@ export type WorkspaceWriteNotice = {
 };
 
 export function workspaceWriteNotice(params: {
-  /** Absolute directory the write landed in. */
+  /** Absolute directory the write landed in, or the command ran in. */
   targetDir: string | undefined;
   sessionKey: string | undefined;
   /** How to reach the project workspace from this tool, e.g. "omit workdir". */
   remedy: string;
+  /**
+   * What happened in `targetDir`. A file tool `wrote` a file there. A shell
+   * command only `ran` there: it may have written nothing at all, so its
+   * result must not say that something was written. On mai, a Gmail
+   * attachment fetch whose `-o` gws ignores (the API answers JSON, not media)
+   * wrote no file, and its result opened with "Written to /tmp"; the agent
+   * then went looking for a file that never existed.
+   */
+  action?: "wrote" | "ran";
 }): WorkspaceWriteNotice {
   const { targetDir, sessionKey, remedy } = params;
+  const ran = params.action === "ran";
   if (!targetDir) {
     return {};
   }
@@ -55,9 +65,11 @@ export function workspaceWriteNotice(params: {
   // when nothing can name it, the path is still better than silence.
   const where = landed ? `your agent workspace (${landed.workspaceName})` : targetDir;
   return {
-    text:
-      `Written to ${where}, not the project workspace (${project.workspaceName}). ` +
-      `To write to the project workspace, ${remedy}.`,
+    text: ran
+      ? `Ran in ${where}, not the project workspace (${project.workspaceName}). ` +
+        `To run in the project workspace, ${remedy}.`
+      : `Written to ${where}, not the project workspace (${project.workspaceName}). ` +
+        `To write to the project workspace, ${remedy}.`,
     workspace: landed?.workspaceName,
   };
 }

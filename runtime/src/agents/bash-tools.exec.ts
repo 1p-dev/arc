@@ -1340,6 +1340,7 @@ export function createExecTool(
               targetDir: run.session.cwd,
               sessionKey: defaults?.sessionKey,
               remedy: "omit workdir",
+              action: "ran",
             });
             resolve(
               buildExecForegroundResult({

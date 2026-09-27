@@ -111,19 +111,38 @@ describe("exec project workspace default", () => {
    * perfectly ordinary. The write still goes where it was told. The result is
    * what changes.
    */
-  it("says the file went to the agent workspace and not the project one", async () => {
+  it("says the command ran in the agent workspace and not the project one", async () => {
     const result = await runPwd(makeTool(SESSION, agentWorkspace), { workdir: agentWorkspace });
     expect(result.details?.cwd).toBe(realpath(agentWorkspace));
     expect(result.content[0]?.text).toContain(
-      "Written to your agent workspace (main), not the project workspace (Lighthouse).",
+      "Ran in your agent workspace (main), not the project workspace (Lighthouse).",
     );
-    expect(result.content[0]?.text).toContain("To write to the project workspace, omit workdir.");
+    expect(result.content[0]?.text).toContain("To run in the project workspace, omit workdir.");
   });
 
   it("falls back to the path when nothing can name where it landed", async () => {
     const result = await runPwd(makeTool(SESSION, agentWorkspace), { workdir: elsewhere });
     expect(result.content[0]?.text).toContain("not the project workspace (Lighthouse)");
     expect(result.content[0]?.text).toContain(realpath(elsewhere));
+  });
+
+  /**
+   * The mai report of 2026-09-28: a Gmail attachment fetch ran with
+   * `workdir: /tmp` and `-o <file>`. gws ignores `-o` for a JSON answer, so it
+   * wrote nothing, yet the result opened with "Written to /tmp". The agent took
+   * that at its word and looked for a file that never existed. A command is
+   * only ever said to have RUN somewhere; whether it wrote is its own output's
+   * business.
+   */
+  it("never tells a command that wrote nothing that something was written", async () => {
+    const result = await runPwd(makeTool(SESSION, agentWorkspace), {
+      command: process.platform === "win32" ? "rem" : "true",
+      workdir: elsewhere,
+    });
+    const text = result.content[0]?.text ?? "";
+    expect(text).not.toContain("Written to");
+    expect(text).toContain(`Ran in ${realpath(elsewhere)}, not the project workspace (Lighthouse).`);
+    expect(fs.readdirSync(elsewhere)).toEqual([]);
   });
 
   // INVERSION: no project, so there is nothing to contrast with.
