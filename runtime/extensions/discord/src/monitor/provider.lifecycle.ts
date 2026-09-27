@@ -1,7 +1,7 @@
 import type { Client } from "@buape/carbon";
 import type { GatewayPlugin } from "@buape/carbon/gateway";
 import { createArmableStallWatchdog } from "easy/plugin-sdk/channel-lifecycle";
-import { createConnectedChannelStatusPatch } from "easy/plugin-sdk/gateway-runtime";
+import { createConnectedChannelStatusPatch, startExecApprovalHandlerSafely } from "easy/plugin-sdk/gateway-runtime";
 import { danger } from "easy/plugin-sdk/runtime-env";
 import type { RuntimeEnv } from "easy/plugin-sdk/runtime-env";
 import { attachDiscordGatewayLogging } from "../gateway-logging.js";
@@ -313,7 +313,13 @@ export async function runDiscordGatewayLifecycle(params: {
   };
   try {
     if (params.execApprovalsHandler) {
-      await params.execApprovalsHandler.start();
+      // An approval client that cannot start is logged and left off; it never
+      // takes the channel down with it.
+      await startExecApprovalHandlerSafely({
+        handler: params.execApprovalsHandler,
+        label: `discord exec approvals (${params.accountId})`,
+        log: (message) => params.runtime.error?.(danger(message)),
+      });
     }
 
     // Drain gateway errors emitted before lifecycle listeners were attached.

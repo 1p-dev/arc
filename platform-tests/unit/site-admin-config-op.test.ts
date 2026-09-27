@@ -334,3 +334,44 @@ describe("applyConfigOp would_drop_keys guard", () => {
     expect(Object.keys(config.channels).sort()).toEqual(["slack", "whatsapp"]);
   });
 });
+
+// Agents never change permissions (planning/exec-approvals/agent-permission-modes.md,
+// section 9). On mai, 2026-09-27, the main agent turned a Telegram account's approval
+// client on with a config write and it crashed the channel at start.
+describe("applyConfigOp leaves a channel's exec-approval settings to the operator", () => {
+  const approvalsOn = { enabled: true, approvers: ["123456"] };
+  const channelConfig = (): Record<string, any> => ({
+    channels: { telegram: { accounts: { main: { name: "Main" } } } },
+  });
+
+  it("refuses turning an account's approval client on, and leaves the config as it was", () => {
+    const config = channelConfig();
+    const result = assertErr(
+      applyConfigOp(config, "channels", {
+        telegram: { accounts: { main: { name: "Main", execApprovals: approvalsOn } } },
+      }),
+    );
+    expect(result.error).toBe("permission_authority");
+    expect(result.message).toContain("channels.telegram.accounts.main.execApprovals");
+    expect(result.message).toContain("agents never change permissions");
+    expect(config).toEqual(channelConfig());
+  });
+
+  it("refuses the channel-wide settings on a config with no channels yet", () => {
+    const config: Record<string, any> = {};
+    const result = assertErr(applyConfigOp(config, "channels", { discord: { execApprovals: approvalsOn } }));
+    expect(result.message).toContain("channels.discord.execApprovals");
+    expect(config).toEqual({});
+  });
+
+  it("still writes a channel change that leaves them alone", () => {
+    const config = channelConfig();
+    config.channels.telegram.accounts.main.execApprovals = approvalsOn;
+    assertOk(
+      applyConfigOp(config, "channels", {
+        telegram: { accounts: { main: { name: "Renamed", execApprovals: approvalsOn } } },
+      }),
+    );
+    expect(config.channels.telegram.accounts.main).toEqual({ name: "Renamed", execApprovals: approvalsOn });
+  });
+});

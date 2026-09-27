@@ -623,8 +623,10 @@ function ResolvedCronJobs() {
           onClose={() => { setFormOpen(false); setEditingJob(null); setCloneSource(null); }}
           onSubmit={handleFormSubmit}
           editingJob={formEditingJob}
+          cloneSource={formEditingJob ? null : cloneSource}
           agents={agentList}
           busy={busy}
+          runtimeTimezone={status?.timezone}
         />
       )}
 

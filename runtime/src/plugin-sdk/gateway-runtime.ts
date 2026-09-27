@@ -15,5 +15,8 @@ export type {
   LocalRuntimeGatewayCapabilityMetadata,
   LocalRuntimeGatewayHttpOperation,
 } from "../gateway/local-runtime-capability.js";
-export { createOperatorApprovalsGatewayClient } from "../gateway/operator-approvals-client.js";
+export {
+  createOperatorApprovalsGatewayClient,
+  startExecApprovalHandlerSafely,
+} from "../gateway/operator-approvals-client.js";
 export type { EventFrame } from "../gateway/protocol/index.js";

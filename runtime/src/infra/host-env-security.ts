@@ -98,6 +98,24 @@ export function isDangerousHostEnvOverrideVarName(rawKey: string): boolean {
   return HOST_DANGEROUS_OVERRIDE_ENV_PREFIXES.some((prefix) => upper.startsWith(prefix));
 }
 
+/**
+ * Whether a variable set for one command can change what that command runs:
+ * `PATH` (which program a name finds) and every variable this policy strips
+ * from the host environment or refuses as a request override (`LD_PRELOAD`,
+ * `NODE_OPTIONS`, `DYLD_*`, `GIT_SSH_COMMAND` and the rest of
+ * `host-env-security-policy.json`). The exec allowlist reads a leading
+ * `NAME=value cmd` assignment through it: a variable outside this set leaves
+ * `cmd` the program it judges, one inside it makes the command a miss.
+ */
+export function isExecAffectingEnvVarName(rawKey: string): boolean {
+  const key = normalizeEnvVarKey(rawKey);
+  if (!key) {
+    return false;
+  }
+  const upper = key.toUpperCase();
+  return upper === "PATH" || isDangerousHostEnvVarName(upper) || isDangerousHostEnvOverrideVarName(upper);
+}
+
 function listNormalizedEnvEntries(
   source: Record<string, string | undefined>,
   options?: { portable?: boolean },

@@ -149,6 +149,7 @@ import { installEasyRegistrations } from "./easy-registrations/install.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
 import { FALLBACK_AGENT_ID } from "./http-utils.js";
+import { clearInProcessGatewayCredential, publishInProcessGatewayCredential } from "./in-process-credential.js";
 import { startGatewayModelPricingRefresh } from "./model-pricing-cache.js";
 import { NodeRegistry } from "./node-registry.js";
 import { reportProviderConfigNotices } from "./provider-config-notices.js";
@@ -462,6 +463,7 @@ export async function startGatewayServer(port = 18789, opts: GatewayServerOption
     return {
       close: async (closeOpts) => {
         await server.close(closeOpts);
+        clearInProcessGatewayCredential();
         ownership.release();
       },
     };
@@ -1097,6 +1099,10 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   let hooksConfig = runtimeConfig.hooksConfig;
   let hookClientIpConfig = resolveHookClientIpConfig(cfgAtStart);
   const canvasHostEnabled = runtimeConfig.canvasHostEnabled;
+
+  // Clients inside this process (a channel's exec-approval client) connect
+  // back with exactly this credential rather than resolving the config again.
+  publishInProcessGatewayCredential(resolvedAuth);
 
   // A bare-metal host shell's CLI cannot resolve a vault-held token (#786), so
   // under systemd the gateway leaves it a copy only the service user can read.

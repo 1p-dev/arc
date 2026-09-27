@@ -2,6 +2,7 @@ import type { RunOptions } from "@grammyjs/runner";
 import { resolveAgentMaxConcurrent } from "easy/plugin-sdk/config-runtime";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { loadConfig } from "easy/plugin-sdk/config-runtime";
+import { startExecApprovalHandlerSafely } from "easy/plugin-sdk/gateway-runtime";
 import { formatErrorMessage } from "easy/plugin-sdk/infra-runtime";
 import { waitForAbortSignal } from "easy/plugin-sdk/runtime-env";
 import { registerUnhandledRejectionHandler } from "easy/plugin-sdk/runtime-env";
@@ -119,7 +120,13 @@ export async function monitorTelegramProvider(opts: MonitorTelegramOpts = {}) {
       cfg,
       runtime: opts.runtime,
     });
-    await execApprovalsHandler.start();
+    // An approval client that cannot start is logged and left off; it never
+    // takes the channel down with it.
+    await startExecApprovalHandlerSafely({
+      handler: execApprovalsHandler,
+      label: `[telegram] exec approvals (${account.accountId})`,
+      log,
+    });
 
     const persistedOffsetRaw = await readTelegramUpdateOffset({
       accountId: account.accountId,

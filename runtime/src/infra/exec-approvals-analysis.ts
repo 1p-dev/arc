@@ -427,7 +427,7 @@ function parseSegmentsFromParts(parts: string[], cwd?: string, env?: NodeJS.Proc
     segments.push({
       raw,
       argv,
-      resolution: resolveCommandResolutionFromArgv(argv, cwd, env),
+      resolution: resolveCommandResolutionFromArgv(argv, cwd, env, { shellAssignments: true }),
     });
   }
   return segments;
@@ -628,6 +628,23 @@ function renderQuotedArgv(argv: string[]): string {
   return argv.map((token) => shellEscapeSingleArg(token)).join(" ");
 }
 
+/**
+ * A planned segment as the shell will run it: its leading assignments (the
+ * name bare, the value quoted like any argument, so `TZ=Europe/Malta date`
+ * keeps its timezone) and then the program's quoted argv.
+ */
+function renderPlannedSegment(segment: ExecCommandSegment): string | null {
+  const argv = resolvePlannedSegmentArgv(segment);
+  if (!argv || argv.length === 0) {
+    return null;
+  }
+  const assignments = (segment.resolution?.envAssignments ?? []).map((assignment) => {
+    const eq = assignment.indexOf("=");
+    return `${assignment.slice(0, eq)}=${shellEscapeSingleArg(assignment.slice(eq + 1))}`;
+  });
+  return [...assignments, renderQuotedArgv(argv)].join(" ");
+}
+
 function finalizeRebuiltShellCommand(
   rebuilt: ReturnType<typeof rebuildShellCommandFromSource>,
   expectedSegmentCount?: number,
@@ -661,14 +678,6 @@ export function resolvePlannedSegmentArgv(segment: ExecCommandSegment): string[]
   return argv;
 }
 
-function renderSafeBinSegmentArgv(segment: ExecCommandSegment): string | null {
-  const argv = resolvePlannedSegmentArgv(segment);
-  if (!argv || argv.length === 0) {
-    return null;
-  }
-  return renderQuotedArgv(argv);
-}
-
 /**
  * Rebuilds a shell command and selectively single-quotes argv tokens for segments that
  * must be treated as literal (safeBins hardening) while preserving the rest of the
@@ -696,7 +705,7 @@ export function buildSafeBinsShellCommand(params: {
       if (!needsLiteral) {
         return { ok: true, rendered: raw.trim() };
       }
-      const rendered = renderSafeBinSegmentArgv(seg);
+      const rendered = renderPlannedSegment(seg);
       if (!rendered) {
         return { ok: false, reason: "segment execution plan unavailable" };
       }
@@ -719,11 +728,11 @@ export function buildEnforcedShellCommand(params: {
       if (!seg) {
         return { ok: false, reason: "segment mapping failed" };
       }
-      const argv = resolvePlannedSegmentArgv(seg);
-      if (!argv) {
+      const rendered = renderPlannedSegment(seg);
+      if (!rendered) {
         return { ok: false, reason: "segment execution plan unavailable" };
       }
-      return { ok: true, rendered: renderQuotedArgv(argv) };
+      return { ok: true, rendered };
     },
   });
   return finalizeRebuiltShellCommand(rebuilt, params.segments.length);

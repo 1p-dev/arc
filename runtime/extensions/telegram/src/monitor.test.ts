@@ -71,6 +71,11 @@ const { createdBotStops } = vi.hoisted(() => ({
   createdBotStops: [] as Array<ReturnType<typeof vi.fn<() => void>>>,
 }));
 
+const { approvalHandlerStart, approvalHandlerStop } = vi.hoisted(() => ({
+  approvalHandlerStart: vi.fn(async () => undefined),
+  approvalHandlerStop: vi.fn(async () => undefined),
+}));
+
 const { computeBackoff, sleepWithAbort } = vi.hoisted(() => ({
   computeBackoff: vi.fn(() => 0),
   sleepWithAbort: vi.fn(async () => undefined),
@@ -298,6 +303,13 @@ vi.mock("easy/plugin-sdk/runtime-env", async (importOriginal) => {
   };
 });
 
+vi.mock("./exec-approvals-handler.js", () => ({
+  TelegramExecApprovalHandler: class {
+    start = approvalHandlerStart;
+    stop = approvalHandlerStop;
+  },
+}));
+
 vi.mock("./webhook.js", () => ({
   startTelegramWebhook: startTelegramWebhookSpy,
 }));
@@ -353,6 +365,8 @@ describe("monitorTelegramProvider (grammY)", () => {
       sourceFetch: globalThis.fetch,
     }));
     registerUnhandledRejectionHandlerMock.mockClear();
+    approvalHandlerStart.mockReset().mockResolvedValue(undefined);
+    approvalHandlerStop.mockClear();
     resetUnhandledRejection();
     createTelegramBotErrors.length = 0;
     createdBotStops.length = 0;
@@ -749,6 +763,23 @@ describe("monitorTelegramProvider (grammY)", () => {
     expect(api.deleteWebhook).toHaveBeenCalledTimes(2);
     expect(pollingCycle).toBe(2);
     expect(runSpy).toHaveBeenCalledTimes(2);
+  });
+
+  // mai, 2026-09-27: turning exec approvals on for the account made the
+  // approval client's start throw (its gateway token was a Vault reference it
+  // could not resolve), and the throw ended the monitor at every boot.
+  it("keeps polling when the exec-approval client cannot start", async () => {
+    approvalHandlerStart.mockRejectedValueOnce(
+      new Error("gateway.auth.token is configured as a secret reference but is unavailable in this command path."),
+    );
+    const runtimeError = vi.fn();
+
+    await monitorWithAutoAbort({ runtime: { log: vi.fn(), error: runtimeError, exit: vi.fn() } });
+
+    expect(approvalHandlerStart).toHaveBeenCalledTimes(1);
+    expect(runSpy).toHaveBeenCalledTimes(1);
+    expect(runtimeError).toHaveBeenCalledWith(expect.stringContaining("gateway.auth.token"));
+    expect(approvalHandlerStop).toHaveBeenCalledTimes(1);
   });
 
   it("falls back to configured webhookSecret when not passed explicitly", async () => {

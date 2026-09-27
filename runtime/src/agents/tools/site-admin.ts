@@ -16,6 +16,11 @@ import * as path from "path";
 // `<state-dir>/openclaw.json`, NOT `~/.openclaw/openclaw.json`). Use the getter
 // at every read/write site, never cache the value.
 import { EASY_CONFIG_PATH_ENV } from "../../canon/env-names.js";
+import {
+  CHANNEL_EXEC_APPROVALS_LABEL,
+  changedChannelExecApprovalsPaths,
+  describePermissionChange,
+} from "../../canon/exec-permission-modes.js";
 import { resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
 import { agentFilesMode, readAgentEntryFile, stripAgentsListForDisk } from "../../config/agent-files.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -902,6 +907,10 @@ export function applyConfigOp(
     };
   }
 
+  // Agents never change permissions (section 9 of agent-permission-modes.md):
+  // a channel's exec-approval settings stay the operator's.
+  const channelsBefore = section === "channels" ? structuredClone(config.channels) : undefined;
+
   const updated: string[] = [];
   const unchanged: string[] = [];
   const skipped: string[] = [];
@@ -986,6 +995,22 @@ export function applyConfigOp(
         `raw:"{\\"${section}\\":{\\"${skipped[0]}\\":null}}", acknowledged_skills_loaded:true, baseHash:"<from config.get>"}). ` +
         `To CHANGE a key, pass its new value.`,
     };
+  }
+
+  if (section === "channels") {
+    const changed = changedChannelExecApprovalsPaths({ channels: channelsBefore }, config);
+    if (changed.length > 0) {
+      if (channelsBefore === undefined) {
+        delete config.channels;
+      } else {
+        config.channels = channelsBefore;
+      }
+      return {
+        ok: false,
+        error: "permission_authority",
+        message: `Refusing update_config: ${describePermissionChange(`${CHANNEL_EXEC_APPROVALS_LABEL} (${changed.join(", ")})`)}.`,
+      };
+    }
   }
 
   return { ok: true, section, updated, unchanged, skipped };

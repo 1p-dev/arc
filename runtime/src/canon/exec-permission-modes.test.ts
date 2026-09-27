@@ -12,6 +12,7 @@ import {
   PERMISSION_MODE_LABELS,
   PERMISSION_MODE_POLICIES,
   PERMISSION_MODES,
+  changedChannelExecApprovalsPaths,
   describePermissionChange,
   describeProgram,
   isEverydayProgram,
@@ -202,5 +203,38 @@ describe("the permission files (section 9, decision 5)", () => {
       "this would change the approvals file, and agents never change permissions, their own or another agent's. " +
         "Ask the operator: they change what an agent can run on its Permissions tab",
     );
+  });
+});
+
+describe("a channel's exec-approval settings (section 9)", () => {
+  const on = { enabled: true, approvers: ["123"] };
+  const telegram = (channel: Record<string, unknown>) => ({ channels: { telegram: channel } });
+
+  it("names each channel and account whose settings a write changes", () => {
+    expect(changedChannelExecApprovalsPaths({}, telegram({ accounts: { main: { execApprovals: on } } }))).toEqual([
+      "channels.telegram.accounts.main.execApprovals",
+    ]);
+    expect(
+      changedChannelExecApprovalsPaths(telegram({ execApprovals: on }), {
+        channels: { telegram: {}, discord: { execApprovals: on } },
+      }),
+    ).toEqual(["channels.telegram.execApprovals", "channels.discord.execApprovals"]);
+  });
+
+  it("counts taking them away, with their account or their channel", () => {
+    const before = telegram({ accounts: { main: { execApprovals: on } } });
+    expect(changedChannelExecApprovalsPaths(before, telegram({ accounts: {} }))).toEqual([
+      "channels.telegram.accounts.main.execApprovals",
+    ]);
+    expect(changedChannelExecApprovalsPaths(before, { channels: {} })).toEqual([
+      "channels.telegram.accounts.main.execApprovals",
+    ]);
+  });
+
+  it("is empty when they are the same, whatever else changed or however the keys are ordered", () => {
+    const before = telegram({ name: "a", accounts: { main: { execApprovals: { approvers: ["1"], enabled: true } } } });
+    const after = telegram({ name: "b", accounts: { main: { execApprovals: { enabled: true, approvers: ["1"] } } } });
+    expect(changedChannelExecApprovalsPaths(before, after)).toEqual([]);
+    expect(changedChannelExecApprovalsPaths({}, { logging: { level: "debug" } })).toEqual([]);
   });
 });

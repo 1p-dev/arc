@@ -1,5 +1,6 @@
 import { enqueueCommandInLane } from "../../process/command-queue.js";
 import { CommandLane } from "../../process/lanes.js";
+import { resolveCronTimezone } from "../schedule.js";
 import type { CronJob, CronJobCreate, CronJobPatch } from "../types.js";
 import { cancelActiveRun } from "./active-runs.js";
 import { normalizeCronCreateDeliveryInput } from "./initial-delivery.js";
@@ -188,6 +189,8 @@ export async function status(state: CronServiceState) {
       storePath: state.deps.storePath,
       jobs: state.store?.jobs.length ?? 0,
       nextWakeAtMs: state.deps.cronEnabled ? (nextWakeAtMs(state) ?? null) : null,
+      /** Where a cron job with no `tz` of its own runs. */
+      timezone: resolveCronTimezone(),
     };
   });
 }
