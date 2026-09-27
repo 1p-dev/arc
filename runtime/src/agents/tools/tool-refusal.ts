@@ -448,6 +448,7 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "no_op_update",
   "oauth_required",
   "pack_not_found",
+  "permission_authority",
   "protected_system_agent",
   "raw_credential_rejected",
   "revision_conflict",
