@@ -70,6 +70,14 @@ export const GATEWAY_CLIENT_MODES = {
 
 export type GatewayClientMode = (typeof GATEWAY_CLIENT_MODES)[keyof typeof GATEWAY_CLIENT_MODES];
 
+/**
+ * The display name an agent's tools connect under (`agents/tools/gateway.ts`,
+ * the message tool): the runtime's own backend client, calling for a model.
+ * The config writers read it to tell an agent's write from the operator's
+ * (`server-methods/config.ts`): agents never change permissions.
+ */
+export const AGENT_TOOL_CLIENT_DISPLAY_NAME = "agent";
+
 export type GatewayClientInfo = {
   id: AcceptedGatewayClientId;
   displayName?: string;

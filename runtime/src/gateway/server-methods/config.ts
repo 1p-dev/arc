@@ -2,6 +2,11 @@ import { exec } from "node:child_process";
 import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
 import { flushModelProviderCaches } from "../../agents/model-provider-cache.js";
 import { changesReservedEngramAgent } from "../../agents/reserved-agent-policy.js";
+import {
+  CHANNEL_EXEC_APPROVALS_LABEL,
+  changedChannelExecApprovalsPaths,
+  describePermissionChange,
+} from "../../canon/exec-permission-modes.js";
 import { listChannelPlugins } from "../../channels/plugins/index.js";
 import {
   createConfigIO,
@@ -33,6 +38,11 @@ import { buildGatewayReloadPlan } from "../config-reload-plan.js";
 import { diffConfigPaths } from "../config-reload.js";
 import { formatControlPlaneActor, resolveControlPlaneActor, summarizeChangedPaths } from "../control-plane-audit.js";
 import {
+  AGENT_TOOL_CLIENT_DISPLAY_NAME,
+  GATEWAY_CLIENT_IDS,
+  normalizeGatewayClientId,
+} from "../protocol/client-info.js";
+import {
   ErrorCodes,
   errorShape,
   formatValidationErrors,
@@ -46,7 +56,7 @@ import {
 } from "../protocol/index.js";
 import { resolveBaseHashParam } from "./base-hash.js";
 import { parseRestartRequestParams } from "./restart-request.js";
-import type { GatewayRequestHandlers, RespondFn } from "./types.js";
+import type { GatewayClient, GatewayRequestHandlers, RespondFn } from "./types.js";
 import { assertValidParams } from "./validation.js";
 
 const MAX_CONFIG_ISSUES_IN_ERROR_MESSAGE = 3;
@@ -149,6 +159,57 @@ function requireReservedEngramUnchanged(currentSource: EasyConfig, next: EasyCon
     errorShape(
       ErrorCodes.INVALID_REQUEST,
       "Engram is a reserved system agent. Its agent configuration cannot be changed; configure only its Model Router rule.",
+    ),
+  );
+  return false;
+}
+
+/**
+ * Is this config write an agent's? An agent reaches the config RPCs through
+ * its tools, which connect as the runtime's backend client under the agent
+ * display name (`agents/tools/gateway.ts`), or through a local runtime
+ * capability issued to its process. The operator's UI, and the operator's
+ * own CLI or RPC client, are neither.
+ */
+function isAgentConfigWriter(client: GatewayClient | null | undefined): boolean {
+  if (client?.internal?.localRuntimeCapability) {
+    return true;
+  }
+  const info = client?.connect?.client;
+  return (
+    normalizeGatewayClientId(info?.id) === GATEWAY_CLIENT_IDS.GATEWAY_CLIENT &&
+    info?.displayName === AGENT_TOOL_CLIENT_DISPLAY_NAME
+  );
+}
+
+/**
+ * Agents never change permissions (planning/exec-approvals/
+ * agent-permission-modes.md, section 9), and a channel's exec-approval
+ * settings turn an approval client on and say who answers it. On mai,
+ * 2026-09-27, the main agent's config.patch of one crashed the Telegram
+ * channel at start. An agent's write that changes any of them is refused; the
+ * operator's is not.
+ */
+function requireAgentLeavesChannelExecApprovals(params: {
+  client: GatewayClient | null | undefined;
+  methodName: string;
+  currentSource: EasyConfig;
+  next: EasyConfig;
+  respond: RespondFn;
+}): boolean {
+  if (!isAgentConfigWriter(params.client)) {
+    return true;
+  }
+  const changed = changedChannelExecApprovalsPaths(params.currentSource, params.next);
+  if (changed.length === 0) {
+    return true;
+  }
+  params.respond(
+    false,
+    undefined,
+    errorShape(
+      ErrorCodes.INVALID_REQUEST,
+      `${params.methodName} refused: ${describePermissionChange(`${CHANNEL_EXEC_APPROVALS_LABEL} (${changed.join(", ")})`)}.`,
     ),
   );
   return false;
@@ -378,7 +439,7 @@ export const configHandlers: GatewayRequestHandlers = {
     }
     respond(true, result, undefined);
   },
-  "config.set": async ({ params, respond }) => {
+  "config.set": async ({ params, respond, client }) => {
     if (!assertValidParams(params, validateConfigSetParams, "config.set", respond)) {
       return;
     }
@@ -394,6 +455,17 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (!requireReservedEngramUnchanged(snapshot.config, parsed.config, respond)) {
+      return;
+    }
+    if (
+      !requireAgentLeavesChannelExecApprovals({
+        client,
+        methodName: "config.set",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
       return;
     }
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {
@@ -472,6 +544,17 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (!requireReservedEngramUnchanged(snapshot.config, validated.config, respond)) {
+      return;
+    }
+    if (
+      !requireAgentLeavesChannelExecApprovals({
+        client,
+        methodName: "config.patch",
+        currentSource: snapshot.config,
+        next: validated.config,
+        respond,
+      })
+    ) {
       return;
     }
     if (!requireStreamingLiveTranscription(snapshot.config, validated.config, respond)) {
@@ -600,6 +683,17 @@ export const configHandlers: GatewayRequestHandlers = {
       return;
     }
     if (!requireReservedEngramUnchanged(snapshot.config, parsed.config, respond)) {
+      return;
+    }
+    if (
+      !requireAgentLeavesChannelExecApprovals({
+        client,
+        methodName: "config.apply",
+        currentSource: snapshot.config,
+        next: parsed.config,
+        respond,
+      })
+    ) {
       return;
     }
     if (!requireStreamingLiveTranscription(snapshot.config, parsed.config, respond)) {

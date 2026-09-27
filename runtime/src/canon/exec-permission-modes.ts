@@ -358,6 +358,76 @@ export function permissionFileNamedBy(filePath: string): string | null {
 }
 
 /**
+ * What a channel's exec-approval settings are called when a guard refuses them.
+ * They decide whether a channel runs an approval client and who answers it:
+ * `channels.<channel>.execApprovals` and
+ * `channels.<channel>.accounts.<account>.execApprovals`.
+ */
+export const CHANNEL_EXEC_APPROVALS_LABEL = "a channel's exec approval settings";
+
+function plainRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function sameJsonValue(a: unknown, b: unknown): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return (
+      Array.isArray(a) &&
+      Array.isArray(b) &&
+      a.length === b.length &&
+      a.every((item, index) => sameJsonValue(item, b[index]))
+    );
+  }
+  const left = plainRecord(a);
+  const right = plainRecord(b);
+  if (!left || !right) {
+    return false;
+  }
+  const keys = new Set([...Object.keys(left), ...Object.keys(right)]);
+  return [...keys].every((key) => sameJsonValue(left[key], right[key]));
+}
+
+function keysOfBoth(a: Record<string, unknown> | undefined, b: Record<string, unknown> | undefined): string[] {
+  return [...new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])];
+}
+
+/**
+ * The channel exec-approval settings a config write changes, as dotted paths,
+ * between the config before it and after it. Agents never change permissions
+ * (section 9), and an approval client is one: on mai, 2026-09-27, the main
+ * agent's config.patch turning one on took the Telegram channel down at start.
+ * The operator sets these, from the UI or as operator over the RPC; an agent's
+ * config write that changes any of them is refused.
+ */
+export function changedChannelExecApprovalsPaths(before: unknown, after: unknown): string[] {
+  const beforeChannels = plainRecord(plainRecord(before)?.channels);
+  const afterChannels = plainRecord(plainRecord(after)?.channels);
+  const changed: string[] = [];
+  for (const channel of keysOfBoth(beforeChannels, afterChannels)) {
+    const beforeChannel = plainRecord(beforeChannels?.[channel]);
+    const afterChannel = plainRecord(afterChannels?.[channel]);
+    if (!sameJsonValue(beforeChannel?.execApprovals, afterChannel?.execApprovals)) {
+      changed.push(`channels.${channel}.execApprovals`);
+    }
+    const beforeAccounts = plainRecord(beforeChannel?.accounts);
+    const afterAccounts = plainRecord(afterChannel?.accounts);
+    for (const account of keysOfBoth(beforeAccounts, afterAccounts)) {
+      const beforeValue = plainRecord(beforeAccounts?.[account])?.execApprovals;
+      const afterValue = plainRecord(afterAccounts?.[account])?.execApprovals;
+      if (!sameJsonValue(beforeValue, afterValue)) {
+        changed.push(`channels.${channel}.accounts.${account}.execApprovals`);
+      }
+    }
+  }
+  return changed;
+}
+
+/**
  * Why a change to a permission file is refused, for every guard to say the same
  * thing. No closing full stop, so each guard can end its own sentence.
  */

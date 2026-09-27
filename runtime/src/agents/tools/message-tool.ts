@@ -13,7 +13,11 @@ import { getScopedChannelsCommandSecretTargets } from "../../cli/command-secret-
 import { resolveMessageSecretScope } from "../../cli/message-secret-scope.js";
 import type { EasyConfig } from "../../config/config.js";
 import { loadConfig } from "../../config/config.js";
-import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../../gateway/protocol/client-info.js";
+import {
+  AGENT_TOOL_CLIENT_DISPLAY_NAME,
+  GATEWAY_CLIENT_IDS,
+  GATEWAY_CLIENT_MODES,
+} from "../../gateway/protocol/client-info.js";
 import { getToolResult, runMessageAction } from "../../infra/outbound/message-action-runner.js";
 import { POLL_CREATION_PARAM_DEFS, SHARED_POLL_CREATION_PARAM_NAMES } from "../../poll-params.js";
 import { normalizeAccountId } from "../../routing/session-key.js";
@@ -734,7 +738,7 @@ export function createMessageTool(options?: MessageToolOptions): AnyAgentTool {
         token: gatewayResolved.token,
         timeoutMs: gatewayResolved.timeoutMs,
         clientName: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
-        clientDisplayName: "agent",
+        clientDisplayName: AGENT_TOOL_CLIENT_DISPLAY_NAME,
         mode: GATEWAY_CLIENT_MODES.BACKEND,
       };
       const hasCurrentMessageId =
