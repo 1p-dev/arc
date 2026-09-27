@@ -79,6 +79,7 @@ function pinned(provider: string, model: string): SessionEntry {
     sessionId: "session-pin",
     updatedAt: 1,
     sessionFile: "/tmp/pin-move-on-open/none.jsonl",
+    easySessionVersion: 1,
     providerOverride: provider,
     modelOverride: model,
   } as SessionEntry;
@@ -148,9 +149,29 @@ describe("opening a chat brings its pin up to date", () => {
     const key = "agent:main:aa:current-pin";
     state.stored[key] = pinned("anthropic", "claude-opus-5-5");
     expect((await resolveChatActivitySnapshot(key, context())).modelOverride).toBe("claude-opus-5-5");
-    state.stored["agent:main:aa:unpinned"] = { sessionId: "s", updatedAt: 1 } as SessionEntry;
+    state.stored["agent:main:aa:unpinned"] = { sessionId: "s", updatedAt: 1, easySessionVersion: 1 } as SessionEntry;
     expect((await resolveChatActivitySnapshot("agent:main:aa:unpinned", context())).modelOverride).toBeNull();
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(state.updates).toBe(0);
+  });
+
+  it("upgrades a legacy chat to the current session version alongside its pin move, keeping both", async () => {
+    const key = "agent:main:aa:legacy-opus-4-8";
+    const { easySessionVersion: _dropped, ...legacy } = pinned("anthropic", "claude-opus-4-8");
+    state.stored[key] = legacy as SessionEntry;
+
+    const opened = await resolveChatActivitySnapshot(key, context());
+    expect(opened.modelOverride).toBe("claude-opus-5-5");
+
+    await vi.waitFor(() => {
+      expect(state.stored[key].easySessionVersion).toBe(1);
+      expect(state.stored[key].modelOverride).toBe("claude-opus-5-5");
+    });
+    // Two point updates, one per fact, each over what the other left.
+    expect(state.updates).toBe(2);
+
+    await resolveChatActivitySnapshot(key, context());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.updates).toBe(2);
   });
 });
