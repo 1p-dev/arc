@@ -84,6 +84,11 @@ import {
   type OperatorChatBridge,
 } from "../../runtime/src/channels/operator/request-entries.js";
 import { setupOperatorChannel } from "../../runtime/src/channels/operator/setup.js";
+import {
+  __testing as execApprovalChatTesting,
+  configureExecApprovalChat,
+  presentExecApprovalInChat,
+} from "../../runtime/src/infra/exec-approval-chat.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };
 
@@ -405,6 +410,68 @@ describe("inbound_claim: the operator-reply observer (C1)", () => {
     expect(logger.warn).toHaveBeenCalledWith(
       "[operator-channel] inbound_claim error: adapter exploded",
     );
+  });
+});
+
+// The operator decided on 2026-09-27: an exec approval raised by their own
+// Telegram turn is asked in that chat with Once, Always and No. A press comes
+// back as an inbound whose text is the button's value, and is claimed here: it
+// is not something to say to the chat's agent.
+describe("inbound_claim: an exec approval button", () => {
+  const approvalId = "3f9c2a1e-0b7d-4c55-9a1f-2d6e8b4c7a10";
+  let resolve: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    resolve = vi.fn(async () => undefined);
+    configureExecApprovalChat({
+      getConfig: () => ({}) as never,
+      channelHasButtons: () => true,
+      deliver: async () => [{ conversationId: "5550001", messageId: "701" }],
+      editMessage: async () => true,
+      resolve,
+      isOperatorSender: ({ senderId }) => senderId === "5550001",
+      warn: vi.fn(),
+    });
+    presentExecApprovalInChat({
+      id: approvalId,
+      createdAtMs: Date.now(),
+      expiresAtMs: Date.now() + 60_000,
+      request: {
+        command: "rsync -a src/ backup/",
+        turnSourceChannel: "telegram",
+        turnSourceTo: "5550001",
+        turnSourceOwner: true,
+      },
+    });
+    await new Promise((done) => setImmediate(done));
+  });
+
+  afterEach(() => {
+    execApprovalChatTesting.reset();
+  });
+
+  it("answers it for the operator and claims the press", async () => {
+    const result = await inbound({
+      channel: "telegram",
+      content: `exa:allow-once:${approvalId}`,
+      senderId: "5550001",
+      conversationId: "5550001",
+    });
+    expect(result.handled).toBe(true);
+    expect(resolve).toHaveBeenCalledWith({ approvalId, decision: "allow-once", resolvedBy: "telegram" });
+    expect(mocks.emitProviderEvent).not.toHaveBeenCalled();
+  });
+
+  it("claims a press from anyone else without answering", async () => {
+    const result = await inbound({
+      channel: "telegram",
+      content: `exa:allow-once:${approvalId}`,
+      senderId: "5550999",
+      conversationId: "-100200300",
+      isGroup: true,
+    });
+    expect(result.handled).toBe(true);
+    expect(resolve).not.toHaveBeenCalled();
   });
 });
 

@@ -4,6 +4,7 @@ import {
 } from "../../../extensions/telegram/api.js";
 import { callGateway } from "../../gateway/call.js";
 import { logVerbose } from "../../globals.js";
+import { resolveChannelExecApprovalsEnabled } from "../../infra/exec-approval-chat.js";
 import { EXEC_APPROVAL_ALWAYS_NOT_KEPT_MESSAGE } from "../../infra/exec-approval-reply.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../utils/message-channel.js";
 import { requireGatewayClientScopeForInternalChannel } from "./command-gates.js";
@@ -107,7 +108,19 @@ export const handleApproveCommand: CommandHandler = async (params, allowTextComm
     return { shouldContinue: false, reply: { text: parsed.error } };
   }
 
-  if (params.command.channel === "telegram") {
+  // With no explicit `execApprovals` for the account, the operator answers
+  // from their own chat (infra/exec-approval-chat.ts), so the owner may type
+  // /approve there too; an explicit block keeps its own approver list.
+  const telegramDefault =
+    params.command.channel === "telegram" &&
+    resolveChannelExecApprovalsEnabled(params.cfg, "telegram", params.ctx.AccountId) === undefined;
+  if (telegramDefault && !params.command.senderIsOwner) {
+    return {
+      shouldContinue: false,
+      reply: { text: "❌ You are not authorized to approve exec requests on Telegram." },
+    };
+  }
+  if (params.command.channel === "telegram" && !telegramDefault) {
     if (!isTelegramExecApprovalClientEnabled({ cfg: params.cfg, accountId: params.ctx.AccountId })) {
       return {
         shouldContinue: false,

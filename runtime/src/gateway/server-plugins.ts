@@ -13,7 +13,7 @@ import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { ApiKeyCaller } from "./api-key-caller.js";
-import { ADMIN_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
+import { ADMIN_SCOPE, APPROVALS_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import type { ErrorShape } from "./protocol/index.js";
 import { PROTOCOL_VERSION } from "./protocol/index.js";
@@ -454,6 +454,46 @@ export async function dispatchGatewayMethodAs<T = unknown>(
     method,
     params,
     client: createApiKeyCallerClient(caller),
+    context,
+    isWebchatConnect: () => false,
+  });
+}
+
+/**
+ * Answers an exec approval as the web card does (`exec.approval.resolve`),
+ * for a button pressed in a channel chat (infra/exec-approval-chat.ts). The
+ * press was already checked to be the operator's; the caller holds only the
+ * approvals scope, on the fallback context, never an ambient caller's, and is
+ * named by the channel it came from, which the card's "answered by" shows.
+ */
+export async function resolveExecApprovalAsChatButton(params: {
+  approvalId: string;
+  decision: "allow-once" | "allow-always" | "deny";
+  resolvedBy: string;
+}): Promise<void> {
+  const context = getFallbackGatewayContext();
+  if (!context) {
+    throw new Error("Answering an approval from a chat button needs the runtime context; none is set.");
+  }
+  await invokeGatewayMethod({
+    requestIdPrefix: "chat-approval",
+    method: "exec.approval.resolve",
+    params: { id: params.approvalId, decision: params.decision },
+    client: {
+      connect: {
+        minProtocol: PROTOCOL_VERSION,
+        maxProtocol: PROTOCOL_VERSION,
+        client: {
+          id: GATEWAY_CLIENT_IDS.GATEWAY_CLIENT,
+          displayName: params.resolvedBy,
+          version: "internal",
+          platform: "node",
+          mode: GATEWAY_CLIENT_MODES.BACKEND,
+        },
+        role: "operator",
+        scopes: [APPROVALS_SCOPE],
+      },
+    },
     context,
     isWebchatConnect: () => false,
   });

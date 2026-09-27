@@ -151,6 +151,7 @@ export type DefaultExecApprovalRequestArgs = {
   createApprovalSlug: (approvalId: string) => string;
   turnSourceChannel?: string;
   turnSourceAccountId?: string;
+  turnSourceOwner?: boolean;
 };
 
 export function createExecApprovalPendingState(params: {
@@ -303,6 +304,7 @@ export async function resolveApprovalDecisionOrUndefined(params: {
 export function resolveExecApprovalUnavailableState(params: {
   turnSourceChannel?: string;
   turnSourceAccountId?: string;
+  turnSourceOwner?: boolean;
   preResolvedDecision: string | null | undefined;
 }): {
   initiatingSurface: ExecApprovalInitiatingSurfaceState;
@@ -312,6 +314,7 @@ export function resolveExecApprovalUnavailableState(params: {
   const initiatingSurface = resolveExecApprovalInitiatingSurfaceState({
     channel: params.turnSourceChannel,
     accountId: params.turnSourceAccountId,
+    senderIsOwner: params.turnSourceOwner,
   });
   const sentApproverDms =
     (initiatingSurface.kind === "disabled" || initiatingSurface.kind === "unsupported") &&
@@ -337,6 +340,7 @@ export async function createAndRegisterDefaultExecApprovalRequest(params: {
   createApprovalSlug: (approvalId: string) => string;
   turnSourceChannel?: string;
   turnSourceAccountId?: string;
+  turnSourceOwner?: boolean;
   register: (approvalId: string) => Promise<ExecApprovalRegistration>;
 }): Promise<RegisteredExecApprovalRequestContext> {
   const {
@@ -355,6 +359,7 @@ export async function createAndRegisterDefaultExecApprovalRequest(params: {
   const { initiatingSurface, sentApproverDms, unavailableReason } = resolveExecApprovalUnavailableState({
     turnSourceChannel: params.turnSourceChannel,
     turnSourceAccountId: params.turnSourceAccountId,
+    turnSourceOwner: params.turnSourceOwner,
     preResolvedDecision,
   });
 
@@ -380,6 +385,7 @@ export function buildDefaultExecApprovalRequestArgs(
     createApprovalSlug: params.createApprovalSlug,
     turnSourceChannel: params.turnSourceChannel,
     turnSourceAccountId: params.turnSourceAccountId,
+    ...(params.turnSourceOwner === true ? { turnSourceOwner: true } : {}),
   };
 }
 
@@ -436,6 +442,33 @@ export async function sendExecApprovalFollowupResult(
 export const QUIET_APPROVAL_PENDING_TEXT =
   "Waiting for the operator's answer. The question is in front of them, so do not ask them about it.";
 
+/**
+ * What the agent reads when the chat it is in cannot answer the question.
+ * The question still waits for the operator in Easy, so under a mode it is
+ * the same one line as any other waiting card; the chat itself is told only
+ * in symbols (EXEC_APPROVAL_WAITING_IN_EASY_LINE). Nothing here suggests
+ * turning an approval client on: agents never change permissions.
+ */
+function describeExecApprovalUnavailableForAgent(params: {
+  reason: ExecApprovalUnavailableReason;
+  quiet?: boolean;
+  warningText: string;
+}): string {
+  const warning = params.warningText.trim();
+  const lines = warning ? [warning] : [];
+  if (params.reason === "no-approval-route") {
+    lines.push(
+      "Approval is needed, but nobody can be asked right now, so the command did not run. " +
+        "The operator can allow the program on the agent's Permissions tab in Easy.",
+    );
+  } else if (params.quiet) {
+    return QUIET_APPROVAL_PENDING_TEXT;
+  } else {
+    lines.push("Approval is needed. The question is waiting for the operator in Easy.");
+  }
+  return lines.join("\n\n");
+}
+
 export function buildExecApprovalPendingToolResult(params: {
   host: "gateway" | "node";
   command: string;
@@ -466,12 +499,18 @@ export function buildExecApprovalPendingToolResult(params: {
           params.quiet && params.unavailableReason === null
             ? QUIET_APPROVAL_PENDING_TEXT
             : params.unavailableReason !== null
-              ? (buildExecApprovalUnavailableReplyPayload({
-                  warningText: params.warningText,
-                  reason: params.unavailableReason,
-                  channelLabel: params.initiatingSurface.channelLabel,
-                  sentApproverDms: params.sentApproverDms,
-                }).text ?? "")
+              ? params.sentApproverDms
+                ? (buildExecApprovalUnavailableReplyPayload({
+                    warningText: params.warningText,
+                    reason: params.unavailableReason,
+                    channelLabel: params.initiatingSurface.channelLabel,
+                    sentApproverDms: true,
+                  }).text ?? "")
+                : describeExecApprovalUnavailableForAgent({
+                    reason: params.unavailableReason,
+                    quiet: params.quiet,
+                    warningText: params.warningText,
+                  })
               : buildApprovalPendingMessage({
                   warningText: params.warningText,
                   approvalSlug: params.approvalSlug,
@@ -507,6 +546,9 @@ export function buildExecApprovalPendingToolResult(params: {
             cwd: params.cwd,
             nodeId: params.nodeId,
             warningText: params.warningText,
+            ...(params.initiatingSurface.kind === "enabled" && params.initiatingSurface.chatButtons
+              ? { presentedInChat: true as const }
+              : {}),
             ...params.facts,
           } satisfies ExecToolDetails),
   };

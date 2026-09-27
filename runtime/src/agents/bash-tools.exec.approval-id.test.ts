@@ -1415,8 +1415,10 @@ describe("exec approvals", () => {
     });
 
     const text = expectApprovalUnavailableText(result);
-    expect(text).toContain("Discord does not support chat exec approvals.");
-    expect(text).toContain("Web UI or terminal UI");
+    // The agent is told the question waits in Easy; nothing asks anyone to
+    // turn an approval client on (agents never change permissions).
+    expect(text).toContain("waiting for the operator in Easy");
+    expect(text).not.toMatch(/enable|not enabled/i);
   });
 
   it("tells Telegram users that allowed approvers were DMed when Telegram approvals are disabled but Discord DM approvals are enabled", async () => {
@@ -1453,8 +1455,8 @@ describe("exec approvals", () => {
     });
 
     const text = expectApprovalUnavailableText(result);
-    expect(text).toContain("Telegram does not support chat exec approvals.");
-    expect(text).toContain("Web UI or terminal UI");
+    expect(text).toContain("waiting for the operator in Easy");
+    expect(text).not.toMatch(/enable|not enabled/i);
   });
 
   it("denies node obfuscated command when approval request times out", async () => {

@@ -4,6 +4,7 @@ import type { EasyConfig } from "../config/types.easy.js";
 import {
   buildExecApprovalPendingReplyPayload,
   buildExecApprovalUnavailableReplyPayload,
+  EXEC_APPROVAL_WAITING_IN_EASY_LINE,
   describeExecApprovalQuestion,
   describeExecApprovalRequestQuestion,
   execApprovalAllowedDecisions,
@@ -125,32 +126,22 @@ describe("exec approval reply helpers", () => {
       text: "Careful.\n\nApproval required. I sent the allowed approvers DMs.",
     });
 
-    const cases = [
-      {
-        reason: "initiating-platform-disabled" as const,
+    // Whatever the reason, the chat reads one line with no words, pointing to
+    // Easy: never an English sentence, never "enable Telegram approvals"
+    // (agents never change permissions; mai, 2026-09-27).
+    for (const reason of [
+      "initiating-platform-disabled",
+      "initiating-platform-unsupported",
+      "no-approval-route",
+    ] as const) {
+      const text = buildExecApprovalUnavailableReplyPayload({
+        warningText: "Warning: strict inline-eval mode requires explicit approval.",
+        reason,
         channelLabel: "Slack",
-        expected: "Exec approval is required, but chat exec approvals are not enabled on Slack.",
-      },
-      {
-        reason: "initiating-platform-unsupported" as const,
-        channelLabel: undefined,
-        expected: "Exec approval is required, but this platform does not support chat exec approvals.",
-      },
-      {
-        reason: "no-approval-route" as const,
-        channelLabel: undefined,
-        expected: "Exec approval is required, but no interactive approval client is currently available.",
-      },
-    ];
-
-    for (const testCase of cases) {
-      expect(
-        buildExecApprovalUnavailableReplyPayload({
-          reason: testCase.reason,
-          channelLabel: testCase.channelLabel,
-        }).text,
-      ).toContain(testCase.expected);
+      }).text;
+      expect(text, reason).toBe(EXEC_APPROVAL_WAITING_IN_EASY_LINE);
     }
+    expect(EXEC_APPROVAL_WAITING_IN_EASY_LINE.replace("Easy", "")).not.toMatch(/[A-Za-z]/);
   });
 });
 

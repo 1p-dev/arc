@@ -78,6 +78,8 @@ export type ProcessGatewayAllowlistParams = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+  /** The turn was the operator's own: a card may go into its chat (exec-approval-chat.ts). */
+  turnSourceOwner?: boolean;
   scopeKey?: string;
   warnings: string[];
   notifySessionKey?: string;
@@ -908,6 +910,7 @@ export async function processGatewayAllowlist(
       createApprovalSlug,
       turnSourceChannel: params.turnSourceChannel,
       turnSourceAccountId: params.turnSourceAccountId,
+      turnSourceOwner: params.turnSourceOwner,
     });
     const registerGatewayApproval = async (approvalId: string) =>
       await registerExecApprovalRequestForHostOrThrow({

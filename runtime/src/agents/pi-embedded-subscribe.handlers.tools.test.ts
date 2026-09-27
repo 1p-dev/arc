@@ -1,5 +1,6 @@
 import type { AgentEvent } from "@earendil-works/pi-agent-core";
 import { describe, expect, it, vi } from "vitest";
+import { EXEC_APPROVAL_WAITING_IN_EASY_LINE } from "../infra/exec-approval-reply.js";
 import type { MessagingToolSend } from "./pi-embedded-messaging.js";
 import { handleToolExecutionEnd, handleToolExecutionStart } from "./pi-embedded-subscribe.handlers.tools.js";
 import type { ToolCallSummary, ToolHandlerContext } from "./pi-embedded-subscribe.handlers.types.js";
@@ -206,6 +207,39 @@ describe("handleToolExecutionEnd plugin isolation", () => {
 });
 
 describe("handleToolExecutionEnd exec approval prompts", () => {
+  // The question is already in the operator's chat with its buttons
+  // (infra/exec-approval-chat.ts): nothing more goes to that chat, and the
+  // agent's own words about it stay out too.
+  it("sends nothing to the chat when the question is already there with buttons", async () => {
+    const { ctx } = createTestContext();
+    const onToolResult = vi.fn();
+    ctx.params.onToolResult = onToolResult;
+
+    await handleToolExecutionEnd(
+      ctx as never,
+      {
+        type: "tool_execution_end",
+        toolName: "exec",
+        toolCallId: "tool-exec-approval-in-chat",
+        isError: false,
+        result: {
+          details: {
+            status: "approval-pending",
+            approvalId: "12345678-1234-1234-1234-123456789012",
+            approvalSlug: "12345678",
+            expiresAtMs: 1_800_000_000_000,
+            host: "gateway",
+            command: "rsync -a src/ dest/",
+            presentedInChat: true,
+          },
+        },
+      } as never,
+    );
+
+    expect(onToolResult).not.toHaveBeenCalled();
+    expect(ctx.state.deterministicApprovalPromptSent).toBe(true);
+  });
+
   it("emits a deterministic approval payload and marks assistant output suppressed", async () => {
     const { ctx } = createTestContext();
     const onToolResult = vi.fn();
@@ -351,11 +385,7 @@ describe("handleToolExecutionEnd exec approval prompts", () => {
       } as never,
     );
 
-    expect(onToolResult).toHaveBeenCalledWith(
-      expect.objectContaining({
-        text: expect.stringContaining("chat exec approvals are not enabled on Discord"),
-      }),
-    );
+    expect(onToolResult).toHaveBeenCalledWith(expect.objectContaining({ text: EXEC_APPROVAL_WAITING_IN_EASY_LINE }));
     expect(onToolResult).toHaveBeenCalledWith(
       expect.objectContaining({
         text: expect.not.stringContaining("/approve"),

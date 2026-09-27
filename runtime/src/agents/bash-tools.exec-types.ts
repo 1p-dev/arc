@@ -31,6 +31,12 @@ export type ExecToolDefaults = {
   currentChannelId?: string;
   currentThreadTs?: string;
   accountId?: string;
+  /**
+   * The run's owner verdict (`senderIsOwner`): the turn's sender is the
+   * operator. An approval card for this run may then go into the chat the turn
+   * came from, with buttons (infra/exec-approval-chat.ts).
+   */
+  senderIsOwner?: boolean;
   notifyOnExit?: boolean;
   notifyOnExitEmptySuccess?: boolean;
   cwd?: string;
@@ -89,6 +95,8 @@ export type ExecToolDetails =
       cwd?: string;
       nodeId?: string;
       warningText?: string;
+      /** The question is in the turn's own chat with buttons: nothing else is sent there. */
+      presentedInChat?: true;
     } & ExecApprovalPendingFacts)
   | {
       status: "approval-unavailable";

@@ -179,6 +179,7 @@ function readExecApprovalPendingDetails(result: unknown): {
   nodeId?: string;
   warningText?: string;
   facts: ExecApprovalQuestionRequest;
+  presentedInChat: boolean;
 } | null {
   if (!result || typeof result !== "object") {
     return null;
@@ -207,6 +208,7 @@ function readExecApprovalPendingDetails(result: unknown): {
     cwd: typeof details.cwd === "string" ? details.cwd : undefined,
     nodeId: typeof details.nodeId === "string" ? details.nodeId : undefined,
     warningText: typeof details.warningText === "string" ? details.warningText : undefined,
+    presentedInChat: details.presentedInChat === true,
     // What the card asks, as the gate told it (planning/exec-approvals/
     // agent-permission-modes.md, section 5).
     facts: {
@@ -273,6 +275,13 @@ async function emitToolResultOutput(params: {
     !Array.isArray((result as { details?: { media?: unknown } }).details?.media);
   const approvalPending = readExecApprovalPendingDetails(result);
   if (!isToolError && approvalPending) {
+    // The question is already in this chat with its buttons
+    // (infra/exec-approval-chat.ts): send nothing more, and keep the agent's
+    // own words about it out of the chat too.
+    if (approvalPending.presentedInChat) {
+      ctx.state.deterministicApprovalPromptSent = true;
+      return;
+    }
     if (!ctx.params.onToolResult) {
       return;
     }

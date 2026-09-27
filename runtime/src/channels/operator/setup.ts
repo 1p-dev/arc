@@ -25,6 +25,7 @@
  */
 
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
+import { answerExecApprovalChoice } from "../../infra/exec-approval-chat.js";
 import type { EasyPluginApi } from "../../plugins/types.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
@@ -136,6 +137,21 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         const replySessionKey =
           typeof ctx?.sessionKey === "string" && ctx.sessionKey.trim() ? ctx.sessionKey.trim() : undefined;
         const replyMessageId = typeof event.messageId === "string" ? event.messageId : undefined;
+
+        // A pressed Once, Always or No on an exec approval put into the
+        // operator's chat (infra/exec-approval-chat.ts): answered as the web
+        // card answers, when the operator pressed it, and claimed either way.
+        if (
+          await answerExecApprovalChoice({
+            content: typeof event.content === "string" ? event.content : undefined,
+            channel,
+            accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+            senderId: typeof event.senderId === "string" ? event.senderId : undefined,
+            isGroup: event?.isGroup === true,
+          })
+        ) {
+          return { handled: true };
+        }
 
         // A pressed choice button, on any channel: it arrives as an inbound
         // whose text is the button's value. It answers the question and is
