@@ -618,7 +618,7 @@ export function applyJobResult(
           {
             jobId: job.id,
             name: job.name,
-            ...(job.schedule.kind === "cron" ? { expr: job.schedule.expr } : { times: job.schedule.times }),
+            ...(job.schedule.kind === "cron" ? { expr: job.schedule.expr } : { rules: job.schedule.rules }),
             tz: job.schedule.tz,
           },
           "cron: disabling job whose schedule has no future run",

@@ -22,7 +22,7 @@ const DEFAULT_OPTIONS: NormalizeOptions = {
 
 function coerceSchedule(schedule: UnknownRecord) {
   const rawKind = typeof schedule.kind === "string" ? schedule.kind.trim().toLowerCase() : "";
-  if (rawKind === "times" || (!rawKind && "times" in schedule)) {
+  if (rawKind === "times" || (!rawKind && ("rules" in schedule || "times" in schedule))) {
     // Its own canonical form (cron/times.ts); none of the fields below apply.
     return coerceCronTimesSchedule(schedule);
   }

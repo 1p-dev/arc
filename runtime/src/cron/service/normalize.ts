@@ -1,6 +1,6 @@
 import { isValidAgentId, normalizeAgentId } from "../../routing/session-key.js";
 import { truncateUtf16Safe } from "../../utils.js";
-import { describeCronTimesSchedule, isCronWeekday } from "../times.js";
+import { describeCronTimesSchedule, normalizeCronTimesSchedule } from "../times.js";
 import type { CronPayload } from "../types.js";
 
 export function normalizeRequiredName(raw: unknown) {
@@ -52,7 +52,7 @@ export function normalizeOptionalSessionKey(raw: unknown) {
 }
 
 export function inferLegacyName(job: {
-  schedule?: { kind?: unknown; everyMs?: unknown; expr?: unknown; times?: unknown; days?: unknown };
+  schedule?: { kind?: unknown; everyMs?: unknown; expr?: unknown; rules?: unknown };
   payload?: {
     kind?: unknown;
     text?: unknown;
@@ -85,10 +85,11 @@ export function inferLegacyName(job: {
   if (kind === "every" && typeof job?.schedule?.everyMs === "number") {
     return `Every: ${job.schedule.everyMs}ms`;
   }
-  if (kind === "times" && Array.isArray(job?.schedule?.times)) {
-    const times = job.schedule.times.filter((time): time is string => typeof time === "string");
-    const days = Array.isArray(job.schedule.days) ? job.schedule.days.filter(isCronWeekday) : undefined;
-    return `Times: ${truncateText(describeCronTimesSchedule({ times, days }), 52)}`;
+  if (kind === "times" && job?.schedule) {
+    const normalized = normalizeCronTimesSchedule(job.schedule as Record<string, unknown>);
+    if (normalized.ok) {
+      return `Times: ${truncateText(describeCronTimesSchedule(normalized.schedule), 52)}`;
+    }
   }
   if (kind === "at") {
     return "One-shot";

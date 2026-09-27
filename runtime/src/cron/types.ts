@@ -18,7 +18,7 @@ export type CronSchedule =
     }
   | CronTimesSchedule;
 
-export type { CronTimesSchedule, CronWeekday } from "./times.js";
+export type { CronTimesRule, CronTimesSchedule, CronWeekday } from "./times.js";
 
 export type CronSessionTarget = "main" | "isolated" | "current" | `session:${string}`;
 export type CronWakeMode = "next-sentry" | "now";

@@ -80,14 +80,14 @@ describe("printCronList", () => {
     const job = createBaseJob({
       id: "times-job",
       name: "Twice a day",
-      schedule: { kind: "times", times: ["08:00", "17:30"] },
+      schedule: { kind: "times", rules: [{ days: ["mon"], times: ["14:00", "16:00"] }] },
       sessionTarget: "main",
       state: {},
       payload: { kind: "systemEvent", text: "tick" },
     });
 
     printCronList([job], runtime);
-    expect(logs.some((line) => line.includes("at 08:00 and 17:30"))).toBe(true);
+    expect(logs.some((line) => line.includes("at Mon 14:00 and 16:00"))).toBe(true);
   });
 
   it("shows dash for unset agentId instead of default", () => {

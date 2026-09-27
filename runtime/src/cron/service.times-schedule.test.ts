@@ -65,23 +65,39 @@ describe("a times schedule in the cron service", () => {
   it("is stored in canonical form and armed for the next time on its list", async () => {
     await withService(async ({ cron }) => {
       const job = await cron.add(
-        timesJob({ kind: "times", times: ["17:30", "8:00"], days: ["mon", "tue", "wed", "thu", "fri"], tz: "UTC" }),
+        timesJob({
+          kind: "times",
+          rules: [
+            { days: ["mon"], times: ["16:00", "14:00"] },
+            { days: [4], times: ["20:00", "13:00"] },
+          ],
+          tz: "UTC",
+        }),
       );
       expect(job.schedule).toEqual({
         kind: "times",
-        times: ["08:00", "17:30"],
-        days: ["mon", "tue", "wed", "thu", "fri"],
+        rules: [
+          { days: ["mon"], times: ["14:00", "16:00"] },
+          { days: ["thu"], times: ["13:00", "20:00"] },
+        ],
         tz: "UTC",
       });
-      expect(job.state.nextRunAtMs).toBe(Date.parse("2026-09-28T17:30:00.000Z"));
+      expect(job.state.nextRunAtMs).toBe(Date.parse("2026-09-28T14:00:00.000Z"));
+    });
+  });
+
+  it("stores a flat times and days, from before rules, as one rule", async () => {
+    await withService(async ({ cron }) => {
+      const job = await cron.add(timesJob({ kind: "times", times: ["17:30", "08:00"], days: ["fri"], tz: "UTC" }));
+      expect(job.schedule).toEqual({ kind: "times", rules: [{ days: ["fri"], times: ["08:00", "17:30"] }], tz: "UTC" });
     });
   });
 
   it("refuses a schedule it cannot run, by name, and stores nothing", async () => {
     await withService(async ({ cron }) => {
-      const refusal = cron.add(timesJob({ kind: "times", times: ["08:00", "25:00"] }));
+      const refusal = cron.add(timesJob({ kind: "times", rules: [{ times: ["08:00"] }, { times: ["25:00"] }] }));
       await expect(refusal).rejects.toBeInstanceOf(CronJobParamError);
-      await expect(refusal).rejects.toThrow(/"25:00" is not a time of day/);
+      await expect(refusal).rejects.toThrow(/schedule.rules\[1\].times: "25:00" is not a time of day/);
       expect(await cron.list({ includeDisabled: true })).toHaveLength(0);
     });
   });
@@ -95,31 +111,31 @@ describe("a times schedule in the cron service", () => {
       expect(created.schedule).toMatchObject({ kind: "cron", staggerMs: expect.any(Number) });
 
       const updated = await cron.update(created.id, {
-        schedule: { kind: "times", times: ["13:15", "09:00"], tz: "UTC" },
+        schedule: { kind: "times", rules: [{ times: ["13:15", "09:00"] }], tz: "UTC" },
       });
-      expect(updated.schedule).toEqual({ kind: "times", times: ["09:00", "13:15"], tz: "UTC" });
+      expect(updated.schedule).toEqual({ kind: "times", rules: [{ times: ["09:00", "13:15"] }], tz: "UTC" });
       expect(updated.state.nextRunAtMs).toBe(Date.parse("2026-09-28T13:15:00.000Z"));
     });
   });
 
   it("leaves the stored job untouched when an update is refused", async () => {
     await withService(async ({ cron }) => {
-      const created = await cron.add(timesJob({ kind: "times", times: ["08:00"], tz: "UTC" }));
+      const created = await cron.add(timesJob({ kind: "times", rules: [{ times: ["08:00"] }], tz: "UTC" }));
       await expect(
         cron.update(created.id, {
           name: "renamed",
-          schedule: { kind: "times", times: ["08:00"], days: ["someday"] } as never,
+          schedule: { kind: "times", rules: [{ times: ["08:00"], days: ["someday"] }] } as never,
         }),
       ).rejects.toThrow(/"someday" is not a weekday/);
       const [stored] = await cron.list({ includeDisabled: true });
       expect(stored?.name).toBe("twice a day");
-      expect(stored?.schedule).toEqual({ kind: "times", times: ["08:00"], tz: "UTC" });
+      expect(stored?.schedule).toEqual({ kind: "times", rules: [{ times: ["08:00"] }], tz: "UTC" });
     });
   });
 
   it("is armed for the following time on its list after it runs", async () => {
     await withService(async ({ cron, runIsolatedAgentJob }) => {
-      const created = await cron.add(timesJob({ kind: "times", times: ["08:00", "17:30"], tz: "UTC" }));
+      const created = await cron.add(timesJob({ kind: "times", rules: [{ times: ["08:00", "17:30"] }], tz: "UTC" }));
       vi.setSystemTime(new Date("2026-09-28T17:30:00.000Z"));
       await cron.run(created.id, "due");
       expect(runIsolatedAgentJob).toHaveBeenCalledTimes(1);
@@ -140,7 +156,7 @@ describe("a times schedule in the cron service", () => {
       enabled: true,
       createdAtMs,
       updatedAtMs: createdAtMs,
-      schedule: { kind: "times", times: ["08:00", "17:30"], tz: "UTC" },
+      schedule: { kind: "times", rules: [{ times: ["08:00", "17:30"] }], tz: "UTC" },
       sessionTarget: "main",
       wakeMode: "next-sentry",
       payload: { kind: "systemEvent", text: "catch the missed slot" },
