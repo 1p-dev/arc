@@ -68,6 +68,8 @@ export type SpawnProcessAdapter<WaitSignal = NodeJS.Signals | number | null> = {
   processGroupId?: number;
   stdin?: ManagedRunStdin;
   onStdout: (listener: (chunk: string) => void) => void;
+  /** The same stdout, undecoded. Only adapters with a byte pipe offer it. */
+  onStdoutBytes?: (listener: (chunk: Buffer) => void) => void;
   onStderr: (listener: (chunk: string) => void) => void;
   wait: () => Promise<{ code: number | null; signal: WaitSignal }>;
   kill: (signal?: NodeJS.Signals) => void;
@@ -94,6 +96,12 @@ type SpawnBaseInput = {
    */
   captureOutput?: boolean;
   onStdout?: (chunk: string) => void;
+  /**
+   * Stdout exactly as the process wrote it, for a caller that saves it to a
+   * file: the decoded `onStdout` string replaces invalid UTF-8 and can split a
+   * character across chunks. A child process only; the PTY adapter has none.
+   */
+  onStdoutBytes?: (chunk: Buffer) => void;
   onStderr?: (chunk: string) => void;
 };
 

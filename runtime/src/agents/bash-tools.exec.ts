@@ -66,6 +66,7 @@ import { resolveExecElevation } from "./bash-tools.exec-elevation.js";
 import { enforceProcessInspectionGrant, processGatewayAllowlist } from "./bash-tools.exec-host-gateway.js";
 import { executeNodeHostCommand } from "./bash-tools.exec-host-node.js";
 import { elevatedNodeHostRefusal, resolveExecHostRouting } from "./bash-tools.exec-host-routing.js";
+import { resolveRequestedOutputFile } from "./bash-tools.exec-output-file.js";
 import {
   DEFAULT_MAX_OUTPUT,
   DEFAULT_PATH,
@@ -218,6 +219,8 @@ export function buildExecForegroundResult(params: {
   workspace?: string;
   workspaceNotice?: string;
   warningText?: string;
+  /** Where `outputFile` saved stdout; the output text already names it. */
+  outputFile?: { path: string; bytes: number };
 }): AgentToolResult<ExecToolDetails> {
   const workspaceText = workspaceNoticeText(params.workspaceNotice);
   if (params.outcome.status === "failed") {
@@ -229,6 +232,7 @@ export function buildExecForegroundResult(params: {
         aggregated: params.outcome.aggregated,
         cwd: params.cwd,
         workspace: params.workspace,
+        ...(params.outputFile ? { outputFile: params.outputFile } : {}),
       }),
       params.warningText,
     );
@@ -241,6 +245,7 @@ export function buildExecForegroundResult(params: {
       aggregated: params.outcome.aggregated,
       cwd: params.cwd,
       workspace: params.workspace,
+      ...(params.outputFile ? { outputFile: params.outputFile } : {}),
     }),
     params.warningText,
   );
@@ -434,6 +439,7 @@ export function createExecTool(
       const params = args as {
         command: string;
         workdir?: string;
+        outputFile?: unknown;
         env?: Record<string, string>;
         vaultBinding?: string;
         vaultImport?: AgentExecVaultImportMetadata;
@@ -767,6 +773,16 @@ export function createExecTool(
 
       const trustedWorkspaceRoot = defaults?.cwd?.trim();
       const usePty = params.pty === true && !sandbox;
+      // `outputFile` (#883): the whole stdout into a workspace file, checked
+      // here, before anything is asked or run, so a refusal costs nothing.
+      const outputFile = resolveRequestedOutputFile({
+        requested: params.outputFile,
+        host,
+        pty: params.pty === true,
+        vaultImport: vaultImportRequested,
+        workdir,
+        workspaceRoots: [projectWorkspace?.workspaceDir, trustedWorkspaceRoot],
+      });
       const prepareVaultImportRuntime = async (commandOverride?: string) => {
         if (!vaultImport || !agentId) {
           throw new Error("Secure Vault import requires an agent runtime identity.");
@@ -922,6 +938,7 @@ export function createExecTool(
           approvalRunningNoticeMs,
           maxOutput,
           pendingMaxOutput,
+          ...(outputFile ? { outputFile } : {}),
           trustedSafeBinDirs,
           // Only a live chat turn can answer a card. Everything else is
           // refused by name instead of held on the approval channel.
@@ -1227,6 +1244,7 @@ export function createExecTool(
           timeoutSec: effectiveTimeout,
           memoryBudget,
           ...(resolvedMemoryClass ? { memoryClass: resolvedMemoryClass } : {}),
+          ...(outputFile ? { outputFile } : {}),
           onUpdate,
         });
       } catch (err) {
@@ -1349,6 +1367,7 @@ export function createExecTool(
                 workspace: notice.workspace,
                 workspaceNotice: notice.text,
                 warningText: getWarningText(),
+                outputFile: run.session.outputFile,
               }),
             );
           })

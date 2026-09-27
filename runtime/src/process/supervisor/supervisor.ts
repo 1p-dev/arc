@@ -198,6 +198,11 @@ export function createProcessSupervisor(options?: {
       if (input.mode === "child" && input.argv.length === 0) {
         throw new Error("spawn argv cannot be empty");
       }
+      if (input.mode === "pty" && input.onStdoutBytes) {
+        // A terminal merges stderr into stdout and rewrites line endings, so
+        // there are no stdout bytes to hand over. Refused before anything runs.
+        throw new Error("stdout bytes are not available from a PTY run");
+      }
       const adapter =
         input.mode === "pty"
           ? await (async () => {
@@ -301,6 +306,9 @@ export function createProcessSupervisor(options?: {
         input.onStdout?.(chunk);
         touchOutput();
       });
+      if (input.onStdoutBytes) {
+        adapter.onStdoutBytes?.(input.onStdoutBytes);
+      }
       adapter.onStderr((chunk) => {
         if (captureOutput) {
           stderr += chunk;

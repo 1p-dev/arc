@@ -38,6 +38,7 @@ import { deliverDurableWake } from "./durable-wake-ledger.js";
 // producer); these names stay exported from here because that is where every
 // caller and suite already reaches for them.
 export { EXEC_COMPLETION_OWN_WORK_NOTE, flushExecWakeSummaryForTests, resetExecWakeBudgetsForTests };
+import { describeExecOutputFile, openExecOutputFile, type ExecOutputFileSink } from "./bash-tools.exec-output-file.js";
 import { EXEC_CANCELLED_STOP_TEXT, EXEC_DISK_SAFEGUARD_STOP_TEXT } from "./bash-tools.exec-stop-reasons.js";
 import { buildDockerExecArgs, chunkString, clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
 import { buildCursorPositionResponse, stripDsrRequests } from "./pty-dsr.js";
@@ -107,6 +108,15 @@ export const execSchema = Type.Object({
     Type.String({
       description:
         "Working directory. Defaults to the workspace this session works in: in a project session that is the project's workspace, not your own main workspace. Pass this only to work somewhere else on purpose. With host=node it is a path on that computer, and leaving it out keeps the shell where the last command left it.",
+    }),
+  ),
+  outputFile: Type.Optional(
+    Type.String({
+      description:
+        "Save the command's whole stdout to this file instead of showing it: a path inside the workspace, relative to workdir. " +
+        "The result names the file, its size in bytes and its first characters; stderr is still shown. " +
+        "Use it for output too large to read here, such as a gws response carrying a file as base64 data, including with connectionRef. " +
+        "Not with pty, vaultImport or host=node.",
     }),
   ),
   env: Type.Optional(
@@ -687,8 +697,20 @@ export async function runExecProcess(opts: {
   memoryBudget?: ExecMemoryBudget | null;
   /** The resolved class, so a memory kill can say which ceiling stopped it. */
   memoryClass?: ExecMemoryClass;
+  /**
+   * Absolute path, already checked to be inside the workspace
+   * (`resolveExecOutputFile`): stdout goes there, byte for byte, instead of
+   * into the output, which then carries one line naming the file.
+   */
+  outputFile?: string;
   onUpdate?: (partialResult: AgentToolResult<ExecToolDetails>) => void;
 }): Promise<ExecProcessHandle> {
+  if (opts.outputFile && opts.usePty) {
+    throw new Error("outputFile cannot be used with pty: a terminal mixes stderr into stdout.");
+  }
+  // Opened before anything runs, so a file that cannot be written refuses the
+  // command instead of losing its output.
+  const outputSink: ExecOutputFileSink | null = opts.outputFile ? openExecOutputFile(opts.outputFile) : null;
   const startedAt = Date.now();
   const sessionId = createSessionSlug();
   const execCommand = opts.execCommand ?? opts.command;
@@ -766,6 +788,11 @@ export async function runExecProcess(opts: {
   };
 
   const handleStdout = (data: string) => {
+    if (outputSink) {
+      // The bytes go to the file through `onStdoutBytes`; the output carries
+      // only the line that names it.
+      return;
+    }
     const str = sanitizeBinaryOutput(data);
     for (const chunk of chunkString(str)) {
       appendOutput(session, "stdout", chunk);
@@ -874,6 +901,7 @@ export async function runExecProcess(opts: {
       memorySampleIntervalMs: opts.memoryBudget?.sampleMilliseconds,
       captureOutput: false,
       onStdout: onSupervisorStdout,
+      ...(outputSink ? { onStdoutBytes: (chunk: Buffer) => outputSink.write(chunk) } : {}),
       onStderr: handleStderr,
     };
     managedRun =
@@ -919,6 +947,7 @@ export async function runExecProcess(opts: {
         throw retryErr;
       }
     } else {
+      outputSink?.discard();
       markExited(session, null, null, "failed");
       throw err;
     }
@@ -926,9 +955,24 @@ export async function runExecProcess(opts: {
   session.stdin = managedRun.stdin;
   session.pid = managedRun.pid;
 
+  // Close the file before the outcome is read, so the next command sees all of
+  // it, and put the line naming it where the output would have been.
+  let outputFileSettled: Promise<void> | undefined;
+  const settleOutputFile = (): Promise<void> =>
+    (outputFileSettled ??= (async () => {
+      if (!outputSink) {
+        return;
+      }
+      const saved = await outputSink.close();
+      session.outputFile = { path: saved.path, bytes: saved.bytes };
+      const separator = session.aggregated && !session.aggregated.endsWith("\n") ? "\n" : "";
+      appendOutput(session, "stdout", `${separator}${describeExecOutputFile(saved)}`);
+    })());
+
   const promise = managedRun
     .wait()
     .then(async (exit): Promise<ExecProcessOutcome> => {
+      await settleOutputFile();
       const durationMs = Date.now() - startedAt;
       const outcome = buildExecExitOutcome({
         exit,
@@ -960,7 +1004,8 @@ export async function runExecProcess(opts: {
       }
       return outcome;
     })
-    .catch((err): ExecProcessOutcome => {
+    .catch(async (err): Promise<ExecProcessOutcome> => {
+      await settleOutputFile().catch(() => undefined);
       markExited(session, null, null, "failed");
       return buildExecRuntimeErrorOutcome({
         error: err,

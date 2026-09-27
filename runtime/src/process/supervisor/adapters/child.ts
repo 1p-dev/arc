@@ -102,6 +102,12 @@ export async function createChildAdapter(params: {
     });
   };
 
+  const onStdoutBytes = (listener: (chunk: Buffer) => void) => {
+    child.stdout.on("data", (chunk: Buffer | string) => {
+      listener(typeof chunk === "string" ? Buffer.from(chunk) : chunk);
+    });
+  };
+
   const onStderr = (listener: (chunk: string) => void) => {
     child.stderr.on("data", (chunk) => {
       listener(chunk.toString());
@@ -146,6 +152,7 @@ export async function createChildAdapter(params: {
     processGroupId: useDetached && !spawned.usedFallback ? child.pid : undefined,
     stdin,
     onStdout,
+    onStdoutBytes,
     onStderr,
     wait,
     kill,

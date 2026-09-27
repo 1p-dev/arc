@@ -93,6 +93,8 @@ export interface ProcessSession {
   /** How long this session stays pageable once finished; the global TTL if unset. */
   retainMs?: number;
   remoteKill?: RemoteSessionKill;
+  /** Where exec's `outputFile` saved this run's stdout, once the file is closed. */
+  outputFile?: { path: string; bytes: number };
 }
 
 export interface FinishedSession {

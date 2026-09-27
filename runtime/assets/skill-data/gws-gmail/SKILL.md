@@ -50,7 +50,21 @@ Then act on a segment in one call rather than per message. `users.messages.batch
 
 ## Attachments
 
-`users.messages.attachments.get` answers JSON, `{"size": <bytes>, "data": "<base64url>"}`, never media, so `-o` saves nothing for it: gws prints the whole encoded file to the output instead, and the tool result keeps only about the last 200,000 characters of that. A connected `gws` command cannot be piped or redirected either, so an attachment cannot be saved to a file or read through `gws`. `messages.get` with `"format": "full"` still names each attachment: its part's `filename`, `mimeType` and `body.size`. When the operator needs what is inside the attachment, say you cannot open Gmail attachments yet and ask them to add the file to this chat. Never describe the contents of a file you have not read from disk.
+`users.messages.attachments.get` answers JSON, `{"size": <bytes>, "data": "<base64url>"}`, never media, so `-o` saves nothing for it, and the answer is usually far larger than a tool result shows. Save the whole answer with exec's `outputFile`, then decode `data` into the real file with a plain command. Leave `workdir` out of both, so both work in the same workspace:
+
+```json
+{
+  "command": "gws gmail users messages attachments get --params '{\"userId\":\"me\",\"messageId\":\"<message-id>\",\"id\":\"<attachment-id>\"}'",
+  "connectionRef": { "source": "connection", "provider": "easy", "adapter": "google-workspace", "id": "<connected-account-id>" },
+  "outputFile": "attachments/invoice.json"
+}
+```
+
+```bash
+python3 -c 'import base64,json,sys; d=json.load(open(sys.argv[1]))["data"]; open(sys.argv[2],"wb").write(base64.urlsafe_b64decode(d+"="*(-len(d)%4)))' attachments/invoice.json attachments/invoice.pdf
+```
+
+`messages.get` with `"format": "full"` gives each attachment's part: `filename`, `mimeType`, `body.size` and `body.attachmentId`. Before you read the decoded file or say what is in it, check it with `ls -l` (the size should equal `size`) and `file` (`pdfinfo` for a PDF). Never describe the contents of a file you have not read from disk.
 
 ## Discovering Commands
 

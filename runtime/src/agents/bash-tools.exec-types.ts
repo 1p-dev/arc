@@ -84,6 +84,8 @@ export type ExecToolDetails =
       sessionId?: string;
       /** Name of the session's project workspace when `cwd` is inside it (#615). */
       workspace?: string;
+      /** Where `outputFile` saved stdout, and how many bytes it holds (#883). */
+      outputFile?: { path: string; bytes: number };
     }
   | ({
       status: "approval-pending";

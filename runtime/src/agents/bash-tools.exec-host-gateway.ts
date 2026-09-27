@@ -86,6 +86,8 @@ export type ProcessGatewayAllowlistParams = {
   approvalRunningNoticeMs: number;
   maxOutput: number;
   pendingMaxOutput: number;
+  /** exec's `outputFile`, already resolved inside the workspace: an approved run saves stdout there too. */
+  outputFile?: string;
   trustedSafeBinDirs?: ReadonlySet<string>;
   /**
    * Somebody can answer an approval prompt for this run. Absent means nobody
@@ -1099,6 +1101,7 @@ export async function processGatewayAllowlist(
           warnings: params.warnings,
           maxOutput: params.maxOutput,
           pendingMaxOutput: params.pendingMaxOutput,
+          ...(params.outputFile ? { outputFile: params.outputFile } : {}),
           // Deliberate, not an oversight: this run already wakes the chat
           // through its own `exec-approval-followup` delivery below, which is
           // the only exec-approval entry that starts a turn. A completion

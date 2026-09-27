@@ -1,3 +1,7 @@
+import { randomBytes } from "node:crypto";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const runtimeMocks = vi.hoisted(() => ({
@@ -22,7 +26,9 @@ vi.mock("./tools/gateway.js", () => ({
   readGatewayCallOptions: vi.fn(() => ({})),
 }));
 
-vi.mock("../infra/exec-runtime.js", () => ({
+vi.mock("../infra/exec-runtime.js", async (importOriginal) => ({
+  // The real renderer: a test that lets a prepared command run needs it.
+  ...(await importOriginal<typeof import("../infra/exec-runtime.js")>()),
   prepareAgentExecRuntime: runtimeMocks.prepareAgentExecRuntime,
 }));
 
@@ -549,4 +555,121 @@ describe("exec agent Vault runtime", () => {
     ).rejects.toThrow("runtime sentinel");
     expect(runtimeMocks.prepareAgentExecRuntime).toHaveBeenCalledOnce();
   });
+
+  /**
+   * #883, the case it was built for: a Gmail attachment through a connected
+   * `gws`. The file must hold what the launcher emits -- the same bytes the
+   * result would have shown, scrubbed the same way -- and never the child's
+   * raw stdout. A stand-in launcher scrubs a marker from what it relays, so a
+   * file written anywhere past it (a redirect inside the launched shell, say)
+   * would still hold the marker.
+   */
+  it.skipIf(process.platform === "win32")(
+    "saves a connected command's stdout to a workspace file as the launcher emits it, scrubbed as inline output is",
+    async () => {
+      const secret = "SECRET-MARKER-7f3a"; // secret-scan-ok: synthetic marker
+      const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "exec-gws-output-file-")));
+      const workspace = path.join(root, "workspace");
+      const tools = path.join(root, "tools");
+      fs.mkdirSync(workspace);
+      fs.mkdirSync(tools);
+      try {
+        const data = randomBytes(300_000).toString("base64url");
+        const body = `{\n  "data": "${data}",\n  "size": 300000,\n  "note": "${secret}"\n}\n`;
+        const scrubbed = body.replace(secret, "[redacted]");
+        fs.writeFileSync(path.join(root, "answer.json"), body);
+        fs.writeFileSync(path.join(tools, "gws"), `#!/bin/sh\ncat '${path.join(root, "answer.json")}'\n`, {
+          mode: 0o755,
+        });
+        const launcher = path.join(tools, "easy-vault");
+        fs.writeFileSync(
+          launcher,
+          `#!/bin/sh\n# Stand-in launcher: drop "use --", run the rest, scrub the marker.\nshift 2\n"$@" | sed 's/${secret}/[redacted]/g'\n`,
+          { mode: 0o755 },
+        );
+
+        const connectionRef = {
+          source: "connection" as const,
+          provider: "easy" as const,
+          adapter: "google-workspace",
+          id: "item-1",
+        };
+        runtimeMocks.prepareConnectionUse.mockResolvedValue({
+          status: "ready",
+          connectionRef,
+          bindingId: "binding-1",
+          consumer: "google-workspace",
+          purpose: "use Gmail read-only through a connected runtime",
+        });
+        runtimeMocks.prepareAgentExecVaultUse.mockResolvedValue({
+          bindingId: "binding-1",
+          sessionId: "session-1",
+          itemId: "item-1",
+          consumer: "google-workspace",
+          environment: {
+            GOOGLE_WORKSPACE_CLI_TOKEN: "easy-vault:session-1", // secret-scan-ok: synthetic marker
+          },
+        });
+        runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+          const env = await input.augmentEnvironment({
+            env: { ...input.env, HOME: "/home/node" },
+            runtimeIdentity: "uid:1000",
+            runtimeUid: 1000,
+          });
+          expect(input.shell.command).toBe("/usr/local/bin/easy-vault");
+          return {
+            command: input.command,
+            argv: [launcher, ...input.shell.args, input.command],
+            workdir: input.workdir,
+            env: { ...env, PATH: `${tools}:${process.env.PATH ?? ""}` },
+            usePty: input.usePty,
+          };
+        });
+        const tool = createExecTool(
+          {
+            host: "gateway",
+            security: "full",
+            ask: "off",
+            agentId: "worker-a",
+            sessionKey: "agent:worker-a:test:gws-output-file",
+            cwd: workspace,
+            allowBackground: false,
+          },
+          {
+            getConnectionRuntime: () => ({ prepareUse: runtimeMocks.prepareConnectionUse }) as never,
+            getSessionProjectId: () => "project-a",
+          },
+        );
+        const command = `gws gmail users messages attachments get --params '{"userId":"me","messageId":"m-1","id":"a-1"}'`;
+        type Result = { content: { text?: string }[]; details?: { outputFile?: { path: string; bytes: number } } };
+        const shown = (result: Result) => result.content.map((block) => block.text ?? "").join("\n");
+
+        const inline = (await tool.execute("gws-inline", { command, connectionRef })) as Result;
+        const saved = (await tool.execute("gws-output-file", {
+          command,
+          connectionRef,
+          outputFile: "attachment.json",
+        })) as Result;
+
+        const file = path.join(workspace, "attachment.json");
+        // The same stream inline output comes from, scrubbed the same way.
+        expect(shown(inline)).toContain("[redacted]");
+        expect(shown(inline)).not.toContain(secret);
+        expect(fs.readFileSync(file, "utf8")).toBe(scrubbed);
+        expect(shown(inline)).toContain(scrubbed.slice(-2_000).trim());
+        // The result names the file and its size; the content stays in the file.
+        expect(saved.details?.outputFile).toEqual({ path: file, bytes: Buffer.byteLength(scrubbed) });
+        expect(shown(saved)).toContain(
+          `[stdout saved to ${file}: ${Buffer.byteLength(scrubbed).toLocaleString("en-GB")} bytes`,
+        );
+        expect(shown(saved)).not.toContain(data.slice(-200));
+        expect(shown(saved)).not.toContain(secret);
+        expect(runtimeMocks.prepareConnectionUse).toHaveBeenCalledWith(
+          expect.objectContaining({ connectionRef, capability: "gmail", access: "readonly" }),
+        );
+      } finally {
+        fs.rmSync(root, { recursive: true, force: true });
+      }
+    },
+  );
 });
