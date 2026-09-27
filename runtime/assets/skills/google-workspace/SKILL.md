@@ -137,7 +137,7 @@ Match the user's request to one of these skills and load it:
 
 | Request involves | Load (by name) | Covers |
 |-----------------|----------------|--------|
-| Gmail read / search / labels / filters | `gws-gmail` | Gmail API through the explicitly connected account |
+| Gmail read / search / labels / filters / attachments | `gws-gmail` | Gmail API through the explicitly connected account |
 | Send through the explicitly connected Gmail account | `gws-gmail-send` | Gmail user OAuth; confirm recipients and content first |
 | Generic email or operator notification | `email-connect` or `communication` | Platform-native delivery rather than a Workspace action |
 | Email triage / inbox management | `gws-gmail-triage` | Bulk label, archive, filter |

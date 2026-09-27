@@ -107,11 +107,13 @@ gws <service> <resource> [sub-resource] <method> [flags]
 |------|-------------|
 | `--params '{"key": "val"}'` | URL/query parameters |
 | `--json '{"key": "val"}'` | Request body |
-| `-o, --output <PATH>` | Save binary responses to file |
+| `-o, --output <PATH>` | Save a media response to a file inside the working directory |
 | `--upload <PATH>` | Upload file content (multipart) |
 | `--page-all` | Auto-paginate (NDJSON output) |
 | `--page-limit <N>` | Max pages when using --page-all (default: 10) |
 | `--page-delay <MS>` | Delay between pages in ms (default: 100) |
+
+`-o` takes effect only when Google answers with media bytes, such as Drive `files.get` with `alt=media` or `files.export`; it then prints `{"status":"success","saved_file":...,"bytes":...}`. When the answer is JSON, gws prints it and ignores `-o` without an error, so exit 0 does not mean a file was saved. A relative path lands in the command's working directory, and gws refuses a path outside it. Before you read a saved file or say what is in it, check it exists with its size and type (`ls -l`, `file`) in that directory.
 
 A single `--upload` request through an Easy connection carries up to 256 MiB; above that the proxy answers `413 request too large` before sending anything. gws sends the body in one request whatever `uploadType` says, and a chunked resumable upload through a connection is not supported today. The upload itself is not on a clock: it is bounded by progress, so a body that stops arriving for 30 s is cut off with `408 upload stalled`, and once the body is sent Google has 30 s to start answering.
 

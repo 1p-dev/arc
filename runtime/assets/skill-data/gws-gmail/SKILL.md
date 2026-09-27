@@ -48,6 +48,10 @@ Segment with `messages.list` queries before you fetch anything individually. Gma
 
 Then act on a segment in one call rather than per message. `users.messages.batchModify` takes up to 1000 ids in its body -- `{"ids": [...], "addLabelIds": [...], "removeLabelIds": [...]}`, with `userId` as the path parameter -- and marking read is `"removeLabelIds": ["UNREAD"]`. **It answers with an empty body on success**, so its response says nothing about what changed: run the segment's `messages.list` again afterwards and report from that, never from the silence.
 
+## Attachments
+
+`users.messages.attachments.get` answers JSON, `{"size": <bytes>, "data": "<base64url>"}`, never media, so `-o` saves nothing for it: gws prints the whole encoded file to the output instead, and the tool result keeps only about the last 200,000 characters of that. A connected `gws` command cannot be piped or redirected either, so an attachment cannot be saved to a file or read through `gws`. `messages.get` with `"format": "full"` still names each attachment: its part's `filename`, `mimeType` and `body.size`. When the operator needs what is inside the attachment, say you cannot open Gmail attachments yet and ask them to add the file to this chat. Never describe the contents of a file you have not read from disk.
+
 ## Discovering Commands
 
 Before calling any API method, inspect it:
