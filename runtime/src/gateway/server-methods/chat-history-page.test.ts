@@ -5,8 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   loadSessionEntry: vi.fn(),
+  mutateSessionStoreEntry: vi.fn(),
   readHistoryPage: vi.fn(),
   resolveSessionTranscriptCandidates: vi.fn(),
+}));
+
+// A legacy entry read here is upgraded to the current Easy session version
+// (sessions/legacy-session-version.ts): the fixture entries carry no version,
+// so their pages are read at v1 and the store gets one point update.
+vi.mock("../../config/sessions/store.runtime.js", () => ({
+  mutateSessionStoreEntry: mocks.mutateSessionStoreEntry,
 }));
 
 vi.mock("../session-utils.js", () => ({
@@ -67,6 +75,7 @@ beforeEach(() => {
     entry: { sessionId: "session-one", sessionFile: transcriptPath },
   });
   mocks.resolveSessionTranscriptCandidates.mockReset().mockReturnValue([transcriptPath]);
+  mocks.mutateSessionStoreEntry.mockReset().mockResolvedValue(null);
   mocks.readHistoryPage.mockReset().mockReturnValue({
     messages: [{ role: "user", content: "hello", __openclaw: { seq: 1 } }],
     hasMore: false,
@@ -95,6 +104,7 @@ describe("chat.history.page", () => {
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 25,
       sessionKey: "agent:main:main",
+      easySessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(true, {
       sessionKey: "agent:main:main",
@@ -108,6 +118,7 @@ describe("chat.history.page", () => {
       throughSeq: 1,
       rev: "rev-one",
       resetRequired: false,
+      easySessionVersion: 1,
     });
     expect(mocks.loadSessionEntry).toHaveBeenCalledTimes(2);
   });
@@ -134,6 +145,7 @@ describe("chat.history.page", () => {
       beforeLineage: "lineage-one",
       limit: 30,
       maxBytes: 16 * 1024,
+      easySessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ lineage: "lineage-one" }));
   });
@@ -163,20 +175,21 @@ describe("chat.history.page", () => {
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
   });
 
-  it("returns the transcript-header version fallback from the index", async () => {
+  it("reads a legacy chat's page at the current version and upgrades its entry once", async () => {
     const respond = vi.fn();
-    mocks.readHistoryPage.mockReturnValue({
-      ...historyPage(),
-      easySessionVersion: 1,
-    });
 
     await chatHistoryPageHandlers["chat.history.page"](handlerOptions({ sessionKey: "agent:main:main" }, respond));
 
     expect(mocks.readHistoryPage).toHaveBeenCalledWith("session-one", transcriptPath, {
       limit: 50,
       sessionKey: "agent:main:main",
+      easySessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ easySessionVersion: 1 }));
+    await vi.waitFor(() => expect(mocks.mutateSessionStoreEntry).toHaveBeenCalledTimes(1));
+    expect(mocks.mutateSessionStoreEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ storePath: path.join(directory, "sessions.json"), sessionKey: "agent:main:main" }),
+    );
   });
 
   it("returns current metadata without a body when the session id changed", async () => {
@@ -210,6 +223,7 @@ describe("chat.history.page", () => {
       limit: 50,
       sessionKey: "agent:main:main",
       after: Number.MAX_SAFE_INTEGER,
+      easySessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(
       true,
@@ -595,6 +609,7 @@ describe("chat.history.page", () => {
       sessionKey: "agent:main:main",
       aroundEntryId: "entry-7",
       aroundTs: 1_786_000_000_000,
+      easySessionVersion: 1,
     });
     expect(respond).toHaveBeenCalledWith(
       true,
@@ -641,6 +656,7 @@ describe("chat.history.page", () => {
       limit: 50,
       sessionKey: "agent:main:main",
       turnRange: { from: 4, to: 6 },
+      easySessionVersion: 1,
     });
   });
 

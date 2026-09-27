@@ -50,6 +50,7 @@ import {
 import { isAcpSessionKey } from "../../routing/session-key.js";
 import { extractAttachmentManifestFromText } from "../../sessions/chat-attachment-manifest-codec.js";
 import { normalizeInputProvenance, type InputProvenance } from "../../sessions/input-provenance.js";
+import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
 import { reconcileSessionModelPin } from "../../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../../sessions/send-policy.js";
 import { parseAgentSessionKey } from "../../sessions/session-key-utils.js";
@@ -766,6 +767,9 @@ export async function isSessionWorkInFlight(sessionKey: string, context: Gateway
 
 export async function resolveChatActivitySnapshot(sessionKey: string, context: GatewayRequestContext) {
   const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  // A legacy chat opened here is upgraded to the current Easy session version
+  // (sessions/legacy-session-version.ts), so its history gets the usage ledger.
+  upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
   // The page opening a chat reads its pin here (chat.activity, and the atomic
   // sessions.messages.open), so the pin is brought up to date on the row in
   // hand before it is reported: a superseded model shows as its successor and
@@ -899,6 +903,7 @@ export const chatHandlers: GatewayRequestHandlers = {
     // The same pin reconciliation as the activity read, for the clients that
     // still open a chat through chat.history.
     reconcileSessionModelPin({ entry, cfg, storePath, sessionKey: canonicalKey ?? sessionKey });
+    upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
     const sessionId = entry?.sessionId;
     const hardMax = 1000;
     const defaultLimit = 200;
@@ -911,7 +916,13 @@ export const chatHandlers: GatewayRequestHandlers = {
         )
       : undefined;
     const historyPage =
-      sessionId && transcriptPath ? readHistoryPage(sessionId, transcriptPath, { limit: max }) : undefined;
+      sessionId && transcriptPath
+        ? readHistoryPage(sessionId, transcriptPath, {
+            limit: max,
+            // The entry is the version's authority, not the transcript header.
+            ...(entry?.easySessionVersion !== undefined ? { easySessionVersion: entry.easySessionVersion } : {}),
+          })
+        : undefined;
     const rawMessages = historyPage?.messages ?? [];
     const readMs = perfLog ? Date.now() - readStart : 0;
     // Opt-in diagnostics now measure the indexed bounded read. `raw` remains

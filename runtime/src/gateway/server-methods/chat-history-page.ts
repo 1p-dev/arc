@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { upgradeLegacySessionVersion } from "../../sessions/legacy-session-version.js";
 import { missingHistoryRev, readHistoryPage } from "../chat-history-index.js";
 import {
   ErrorCodes,
@@ -92,7 +93,11 @@ function hasInvalidLocatorWindow(params: unknown): boolean {
 }
 
 function resolveHistorySource(sessionKey: string): HistorySourceResolution {
-  const { storePath, entry } = loadSessionEntry(sessionKey);
+  const { storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+  // A legacy chat read here is upgraded to the current Easy session version
+  // first, so this very page is read, and its index rebuilt, at that version
+  // (sessions/legacy-session-version.ts).
+  upgradeLegacySessionVersion({ entry, storePath, sessionKey: canonicalKey ?? sessionKey });
   const sessionId = entry?.sessionId?.trim();
   if (!sessionId) {
     return { error: "session_not_found", message: `No session for ${sessionKey}` };

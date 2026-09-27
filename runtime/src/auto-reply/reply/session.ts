@@ -41,6 +41,7 @@ import { deliverSessionMaintenanceWarning } from "../../infra/session-maintenanc
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { getGlobalHookRunner } from "../../plugins/hook-runner-global.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
+import { hasEasySessionVersion } from "../../sessions/legacy-session-version.js";
 import { normalizeSessionDeliveryFields } from "../../utils/delivery-context.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import { normalizeInboundTextNewlines } from "./inbound-text.js";
@@ -304,7 +305,11 @@ async function initSessionStateInner(params: {
   sessionEntry = {
     ...baseEntry,
     sessionId,
-    easySessionVersion: isNewSession ? CURRENT_EASY_SESSION_VERSION : baseEntry?.easySessionVersion,
+    // A legacy chat starting a turn is upgraded to the current version with this
+    // turn's own write; a versioned one keeps its version
+    // (sessions/legacy-session-version.ts).
+    easySessionVersion:
+      isNewSession || !hasEasySessionVersion(baseEntry) ? CURRENT_EASY_SESSION_VERSION : baseEntry?.easySessionVersion,
     updatedAt: Date.now(),
     systemSent,
     abortedLastRun,

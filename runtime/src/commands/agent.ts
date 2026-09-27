@@ -171,6 +171,7 @@ import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
+import { upgradeLegacySessionVersion } from "../sessions/legacy-session-version.js";
 import { applyVerboseOverride } from "../sessions/level-overrides.js";
 import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js";
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
@@ -1592,6 +1593,9 @@ async function agentCommandInternalAdmitted(
     // A pin on a per-token key then moves to a subscription serving the same
     // model when the operator's provider order puts that subscription first.
     reconcileSessionModelPin({ entry: sessionEntry, cfg, storePath, sessionKey });
+    // A legacy chat starting a turn is upgraded to the current Easy session
+    // version, so this turn and its history carry the usage ledger.
+    upgradeLegacySessionVersion({ entry: sessionEntry, storePath, sessionKey });
     const hasStoredOverride = Boolean(sessionEntry?.modelOverride || sessionEntry?.providerOverride);
     const shouldApplyStoredOverride = hasStoredOverride && !voiceRouteOverridesSessionModel;
     const explicitProviderOverride =

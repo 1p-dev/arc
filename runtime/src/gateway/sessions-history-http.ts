@@ -167,6 +167,8 @@ function paginateSessionMessages(
   limit: number,
   cursor: string | undefined,
   after: number | undefined,
+  /** The entry's version, the index's authority over the transcript header. */
+  easySessionVersion?: number,
 ): PaginatedSessionHistory {
   if (!transcriptPath) {
     return {
@@ -186,6 +188,7 @@ function paginateSessionMessages(
     limit,
     ...(before === undefined ? {} : { before }),
     ...(after === undefined ? {} : { after }),
+    ...(easySessionVersion === undefined ? {} : { easySessionVersion }),
   });
   return {
     items: page.messages,
@@ -525,7 +528,7 @@ export async function handleSessionHistoryHttpRequest(
       (candidate) => fs.existsSync(candidate),
     );
   const readCurrentHistory = () =>
-    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor, after);
+    paginateSessionMessages(entry.sessionId, resolveTranscriptPath(), limit, cursor, after, entry.easySessionVersion);
   const history = readCurrentHistory();
 
   const transcriptCandidates = new Set(
