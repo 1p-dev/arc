@@ -32,7 +32,10 @@ import {
   isDeliverableMessageChannel,
   normalizeMessageChannel,
 } from "../utils/message-channel.js";
-import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
+import {
+  resolveExecApprovalCommandDisplay,
+  withoutExecApprovalCommandReference,
+} from "./exec-approval-command-display.js";
 import {
   buildFence,
   describeExecApprovalRequestQuestion,
@@ -125,13 +128,17 @@ export function execApprovalChatButtonsApply(params: {
   return params.channelHasButtons(channel, params.accountId);
 }
 
-/** The question as the chat reads it: the card's question and the command. */
+/**
+ * The question as the chat reads it: the card's question and the command,
+ * without the command's `[#hash]` reference (the buttons carry the id).
+ */
 export function describeExecApprovalForChat(cfg: EasyConfig, request: ExecApprovalRequest): string {
   const question = describeExecApprovalRequestQuestion(
     request.request,
     resolveExecApprovalAgentName(cfg, request.request.agentId),
   );
-  const lines = [`🔒 ${question}`, buildFence(resolveExecApprovalCommandDisplay(request.request).commandText)];
+  const command = withoutExecApprovalCommandReference(resolveExecApprovalCommandDisplay(request.request).commandText);
+  const lines = [`🔒 ${question}`, buildFence(command)];
   if (request.request.nodeId) {
     lines.push(`💻 ${request.request.nodeId}`);
   }
@@ -166,7 +173,8 @@ export type ExecApprovalChatHost = {
     accountId?: string;
     threadId?: string | number;
     text: string;
-    interactive: InteractiveReply;
+    /** The buttons; left out for the one-symbol answer to a stale press. */
+    interactive?: InteractiveReply;
   }) => Promise<Array<{ conversationId: string; messageId: string }>>;
   /** Rewrites a delivered message; an edit without buttons drops them. */
   editMessage: (params: ChatDelivery & { text: string }) => Promise<boolean>;
@@ -359,6 +367,8 @@ export async function answerExecApprovalChoice(params: {
   channel: string;
   accountId?: string;
   senderId?: string;
+  /** The chat the press came from, where a stale press is answered. */
+  conversationId?: string;
   isGroup: boolean;
 }): Promise<boolean> {
   const choice = parseExecApprovalChoiceValue(params.content);
@@ -366,21 +376,26 @@ export async function answerExecApprovalChoice(params: {
     return false;
   }
   const host = hostSlot.current;
-  const entry = pending.get(choice.approvalId);
   const channel = normalizeMessageChannel(params.channel);
   const senderId = params.senderId?.trim();
-  if (!host || !entry || !channel || channel !== entry.channel || !senderId) {
+  if (!host || !channel || !senderId) {
     return true;
   }
   const accountId = params.accountId?.trim() || undefined;
-  if ((entry.accountId ?? "default") !== (accountId ?? "default")) {
-    return true;
-  }
   const cfg = host.getConfig();
   if (!host.isOperatorSender({ cfg, channel, accountId, senderId, isGroup: params.isGroup })) {
     host.warn(
       `exec approvals: ignored a ${channel} button press on ${choice.approvalId} from a sender who is not the operator`,
     );
+    return true;
+  }
+  const entry = pending.get(choice.approvalId);
+  if (!entry || entry.channel !== channel || (entry.accountId ?? "default") !== (accountId ?? "default")) {
+    // A question this process is not waiting on: answered or expired already,
+    // or asked before a restart, whose approval ended with that process. The
+    // operator is answered in the chat, with no words, rather than left
+    // pressing a button that does nothing (mai, 2026-09-27).
+    answerStalePress(host, { approvalId: choice.approvalId, channel, accountId, to: params.conversationId });
     return true;
   }
   if (!execApprovalAllowedDecisions(entry.request.request).includes(choice.decision)) {
@@ -394,9 +409,44 @@ export async function answerExecApprovalChoice(params: {
   return true;
 }
 
+// Stale presses already answered, so pressing again does not repeat the mark.
+const answeredStalePresses = new Set<string>();
+
+function answerStalePress(
+  host: ExecApprovalChatHost,
+  params: { approvalId: string; channel: string; accountId?: string; to?: string },
+): void {
+  const to = params.to?.trim();
+  const key = `${params.channel}\u0000${to ?? ""}\u0000${params.approvalId}`;
+  if (!to || answeredStalePresses.has(key)) {
+    return;
+  }
+  answeredStalePresses.add(key);
+  while (answeredStalePresses.size > MAX_REMEMBERED_OUTCOMES) {
+    const oldest = answeredStalePresses.values().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    answeredStalePresses.delete(oldest);
+  }
+  void host
+    .deliver({
+      channel: params.channel,
+      to,
+      ...(params.accountId ? { accountId: params.accountId } : {}),
+      text: EXEC_APPROVAL_CHAT_MARKS.expired,
+    })
+    .catch((err) =>
+      host.warn(
+        `exec approvals: could not answer a stale ${params.channel} press on ${params.approvalId}: ${String(err)}`,
+      ),
+    );
+}
+
 export const __testing = {
   reset(): void {
     configureExecApprovalChat(null);
     settledOutcomes.clear();
+    answeredStalePresses.clear();
   },
 };

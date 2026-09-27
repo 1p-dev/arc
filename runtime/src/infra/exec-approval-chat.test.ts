@@ -13,6 +13,7 @@ import {
   settleExecApprovalInChat,
   type ExecApprovalChatHost,
 } from "./exec-approval-chat.js";
+import { renderExecApprovalCommandText } from "./exec-approval-command-display.js";
 import type { ExecApprovalRequest, ExecApprovalRequestPayload } from "./exec-approvals.js";
 
 // The operator decided on 2026-09-27: an approval raised by their own turn on
@@ -28,7 +29,8 @@ function request(overrides: Partial<ExecApprovalRequestPayload> = {}, id = APPRO
     createdAtMs: Date.now(),
     expiresAtMs: Date.now() + 30 * 60_000,
     request: {
-      command: "rsync -a src/ backup/",
+      // As the record stores it: rendered once, with its `[#hash]` reference.
+      command: renderExecApprovalCommandText("rsync -a src/ backup/"),
       host: "gateway",
       security: "allowlist",
       agentId: "main",
@@ -98,8 +100,9 @@ describe("the question in the operator's own chat", () => {
     expect(host.deliver).toHaveBeenCalledTimes(1);
     const sent = firstSend(host);
     expect(sent).toMatchObject({ channel: "telegram", to: OWNER, accountId: "default", threadId: 42 });
-    expect(sent.text).toContain("Can main use rsync?");
-    expect(sent.text).toContain("rsync -a src/ backup/");
+    // The layout the operator saw on mai: the question, then the command in a
+    // code block, with no `[#hash]` reference (the buttons carry the id).
+    expect(sent.text).toBe("🔒 Can main use rsync?\n\n```\nrsync -a src/ backup/\n```");
     expect(sent.interactive.blocks[0]?.buttons.map((button) => [button.label, button.value])).toEqual([
       ["Once", `exa:allow-once:${APPROVAL_ID}`],
       ["Always", `exa:allow-always:${APPROVAL_ID}`],
@@ -230,6 +233,59 @@ describe("a pressed button", () => {
       approvalId: APPROVAL_ID,
       decision: "deny",
     });
+  });
+});
+
+// mai, 2026-09-27: after a restart the operator pressed a button on a message
+// asked by the previous process (11034). Its approval had ended with that
+// process, and the press was claimed and nothing more: no answer at all.
+describe("a press on a question that is no longer waiting", () => {
+  it("is answered in the chat with the expired mark, once, and only for the operator", async () => {
+    const host = makeHost();
+    const stale = {
+      content: "exa:allow-once:032778e1-a9b3-4b37-a3be-2575553f4dc7",
+      channel: "telegram",
+      accountId: "default",
+      conversationId: OWNER,
+      isGroup: false,
+    };
+
+    expect(await answerExecApprovalChoice({ ...stale, senderId: STRANGER })).toBe(true);
+    await flush();
+    expect(host.deliver).not.toHaveBeenCalled();
+
+    expect(await answerExecApprovalChoice({ ...stale, senderId: OWNER })).toBe(true);
+    expect(await answerExecApprovalChoice({ ...stale, senderId: OWNER })).toBe(true);
+    await flush();
+
+    expect(host.resolve).not.toHaveBeenCalled();
+    expect(host.deliver).toHaveBeenCalledTimes(1);
+    expect(host.deliver).toHaveBeenCalledWith({
+      channel: "telegram",
+      to: OWNER,
+      accountId: "default",
+      text: EXEC_APPROVAL_CHAT_MARKS.expired,
+    });
+  });
+
+  it("is answered the same way for a question already settled here", async () => {
+    const host = makeHost();
+    presentExecApprovalInChat(request());
+    await flush();
+    settleExecApprovalInChat(APPROVAL_ID, "allow-once");
+
+    await answerExecApprovalChoice({
+      content: `exa:deny:${APPROVAL_ID}`,
+      channel: "telegram",
+      accountId: "default",
+      senderId: OWNER,
+      conversationId: OWNER,
+      isGroup: false,
+    });
+    await flush();
+
+    expect(host.resolve).not.toHaveBeenCalled();
+    expect(host.deliver).toHaveBeenLastCalledWith(expect.objectContaining({ text: "⌛" }));
   });
 });
 

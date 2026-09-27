@@ -297,4 +297,28 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect(answered.followup.trim().endsWith("Continue the task.")).toBe(true);
     expect(answered.followup).not.toContain("Briefly tell the operator");
   });
+
+  // mai, 2026-09-27: the operator ran `nproc` twice and answered Once each
+  // time, and the agent read the command's `[#hash]` (the same for the same
+  // command) as "the earlier approval ID" and doubted the second run was
+  // fresh. The notice names the approval this run answered, says the result
+  // is that run's, and leaves the hash out.
+  it("names the approval each run answered, so two runs of one command read as two", async () => {
+    await writeApprovals({ defaults: { mode: "most-things" } });
+
+    const first = await run("true", { decision: "allow-once" });
+    sessionInputMocks.deliver.mockClear();
+    const second = await run("true", { decision: "allow-once" });
+
+    const idOf = (value: unknown): string => (typeof value === "string" ? value : "");
+    const firstId = idOf(first.details?.approvalId);
+    const secondId = idOf(second.details?.approvalId);
+    expect(firstId).not.toBe("");
+    expect(secondId).not.toBe(firstId);
+    expect(first.followup).toContain(`Your command ran just now (approval ${firstId.slice(0, 8)}) and has finished.`);
+    expect(second.followup).toContain(`Your command ran just now (approval ${secondId.slice(0, 8)}) and has finished.`);
+    expect(second.followup).toContain("This is the result of that run; do not run it again.");
+    expect(second.followup).toContain("Command: true\n");
+    expect(second.followup).not.toContain("[#");
+  });
 });

@@ -1,5 +1,8 @@
 import path from "node:path";
-import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
+import {
+  renderExecApprovalCommandText,
+  withoutExecApprovalCommandReference,
+} from "../infra/exec-approval-command-display.js";
 import type { AllowAlwaysShortfall } from "../infra/exec-approvals.js";
 import { maskSecretShapes } from "../infra/redact-command-text.js";
 import { createPluginRuntime } from "../plugins/runtime/index.js";
@@ -216,11 +219,14 @@ export function buildExecApprovalFollowupPrompt(params: {
   command: string;
   result: ExecApprovalFollowupResult;
   quiet?: boolean;
+  /** The approval this run answered, named so the agent can tell one run from the next. */
+  approvalId?: string;
 }): string {
   const { result } = params;
   const command = renderExecApprovalCommandText(params.command);
+  const approval = params.approvalId?.trim().slice(0, 8) || undefined;
   if (params.quiet) {
-    return buildQuietExecApprovalFollowupPrompt(command, result);
+    return buildQuietExecApprovalFollowupPrompt(command, result, approval);
   }
   const lines =
     result.status === "completed"
@@ -250,6 +256,9 @@ export function buildExecApprovalFollowupPrompt(params: {
                   ? `Result: exited with code ${result.exitCode}.`
                   : `Reason: ${readableReason(result.reason)}.`,
             ];
+  if (approval) {
+    lines.push(`Approval: ${approval} (the operator's answer to this run).`);
+  }
   if ("grant" in result && result.grant) {
     lines.push(describeExecApprovalGrant(result.grant));
   }
@@ -265,21 +274,34 @@ export function buildExecApprovalFollowupPrompt(params: {
  * printed, then back to work. No "tell the operator what happened": they
  * answered the card, and the agent narrating approvals is the noise the
  * operator asked to be rid of.
+ *
+ * It names the approval this run answered and says plainly that this is that
+ * run's result. The command is shown without its `[#hash]` reference: under a
+ * mode nothing else the agent reads carries it (the requested and resolved
+ * entries are the card's alone), and the same command always has the same
+ * hash, so on mai (2026-09-27) the agent read it as the previous approval's id
+ * and doubted a fresh `nproc` had run.
  */
-function buildQuietExecApprovalFollowupPrompt(command: string, result: ExecApprovalFollowupResult): string {
+function buildQuietExecApprovalFollowupPrompt(
+  renderedCommand: string,
+  result: ExecApprovalFollowupResult,
+  approval?: string,
+): string {
+  const command = withoutExecApprovalCommandReference(renderedCommand);
+  const under = approval ? ` (approval ${approval})` : "";
   const lines =
     result.status === "completed"
       ? [
-          "An approved command has finished. Do not run it again.",
+          `Your command ran just now${under} and has finished. This is the result of that run; do not run it again.`,
           `Command: ${command}`,
           `Result: exited with code ${result.exitCode ?? 0}.`,
         ]
       : result.status === "denied"
-        ? ["The operator said no, so the command was not run.", `Command: ${command}`]
+        ? [`The operator said no${under}, so the command was not run.`, `Command: ${command}`]
         : result.status === "expired"
-          ? ["Nobody answered in time, so the command was not run.", `Command: ${command}`]
+          ? [`Nobody answered in time${under}, so the command was not run.`, `Command: ${command}`]
           : [
-              "An approved command could not be completed. Do not retry it automatically.",
+              `Your command ran${under} but could not be completed. Do not retry it automatically.`,
               `Command: ${command}`,
               result.timedOut
                 ? "Result: timed out."
@@ -331,7 +353,12 @@ export async function sendExecApprovalFollowup(params: ExecApprovalFollowupParam
     input: {
       kind: "system",
       type: "exec-approval",
-      text: buildExecApprovalFollowupPrompt({ command, result, quiet: params.quiet }),
+      text: buildExecApprovalFollowupPrompt({
+        command,
+        result,
+        quiet: params.quiet,
+        approvalId: params.approvalId,
+      }),
       severity: result.status === "completed" ? "info" : "warn",
       rollupKey: `exec-approval:${params.approvalId}`,
       modelContextLimit: 1,
