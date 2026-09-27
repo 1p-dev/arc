@@ -19,7 +19,7 @@ On a Compose deployment the route is a Traefik `Path(\`/mcp\`)` router to the ru
 
 ## Connecting a harness
 
-1. The operator makes a key on API keys > MCP (`/admin/api-keys/mcp`): a name such as "Claude Code (laptop)", the ticks for what it may do, and optionally Act as you. The token (`ek_...`) is shown once; only its hash is stored, in the `api_keys` table of easy.db, beside the model keys.
+1. The operator makes a key on API keys > MCP (`/admin/api-keys/mcp`): a name such as "Claude Code (laptop)", the ticks for what it may do, and optionally Act as you. The token (`ek_...`) is shown once; only its hash is stored, in the `api_keys` table of easy.db, beside the model keys. While a key just made or reissued is held and has been copied nowhere, the MCP page and the harness-key dialog on API keys ask before they are left (`UNSAVED_HARNESS_KEY_WARNING` in `ui/src/lib/harnessKeys.ts`); a pasted key never asks.
 2. The harness adds the server. The MCP page shows one line per client with `<key>` where the key goes, and the key-created dialog shows the same lines with the key filled in. Both draw them from one module, `ui/src/lib/harnessConnect.ts`, which cites each client's own documentation. For Claude Code:
 
    ```

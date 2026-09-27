@@ -24,8 +24,6 @@ A group whose children are all gated off disappears with them. Two rows, New cha
 
 **ID-bearing routes.** Routes are written exactly as `ui/src/App.tsx` declares them. A `:name` segment is a router parameter you replace with a real id, and a trailing `*` is a splat the page parses itself, so it covers more than one path. The two agent-facing route maps, the `web-ui-pages` and `admin-ui-pages` skills, write the same placeholders in angle brackets, as `/jobs/<jobId>`.
 
-**Labels.** Two labels here are written as they will read rather than as the code spells them today: the Admin group `Instance` is written Installation, and the Admin page labelled `Gateway` at `/admin/gateway` is written Runtime. The code still carries the older labels, and the page header on that route reads `Maintenance`.
-
 Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.py`, which takes the worktree root as its one argument.
 
 ## Main menu routes
@@ -51,7 +49,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 ## Admin routes
 
-30 rows, grouped as the Admin menu groups them. Sorted by route within each group.
+31 rows, grouped as the Admin menu groups them. Sorted by route within each group.
 
 ### Admin landing
 
@@ -68,21 +66,19 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |
 | `/admin/resources` | Admin > Installation > Resources | none | Live machine health: memory, CPU, storage, pressure and processes. |
 | `/admin/usage` | Admin > Installation > Usage | none | Token and cost usage by provider, model and agent. |
-| `/admin/user` | Admin > Installation > User | none | A link to your contact card, where your name, line and picture live, and the theme for this browser. |
+| `/admin/user` | Admin > Installation > User | none | A link to your contact card, where your name, line, picture, timezone and the notes your agents read live, and the theme for this browser. |
 
 ### Models
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
 | `/admin/embedding-models` | Admin > Models > Embedding Models | none | The installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. |
-| `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible endpoint external apps call for raw model access. |
+| `/admin/endpoints` | Admin > Models > LLM Endpoints | none | The OpenAI-compatible and Anthropic-compatible endpoints external apps call for raw model access. |
 | `/admin/images` | Admin > Models > Image Models | none | Generation: the model that creates new images, separate from the agent chain. |
-| `/admin/images/vision` | Admin > Models > Image Models (Vision tab) | none | The model that describes images agents are sent. |
 | `/admin/judgement-models` | Admin > Models > Judgement Models | none | The model the judge tool answers typed questions with when a call names none. |
 | `/admin/models` | Admin > Models > Agent Models | none | The model chain agents use when no routing rule matches. |
 | `/admin/providers` | Admin > Models > Providers | none | Connected AI services, signed-in accounts, and the order they are tried in. |
 | `/admin/voice` | Admin > Models > Voice Models | none | The installation's voice models: spoken replies, narration, file and live-call transcription, and Fast voice. |
-| `/admin/voice/health` | Admin > Models > Voice Models (Health and agents tab) | none | The voice checks and each agent's voice. |
 
 ### Communications
 
@@ -125,18 +121,19 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 ## Routes with no menu row
 
-45 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+50 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
 | `*` | Any path that matches nothing above. | The not-found page. |
-| `/activity` | The operator inbox in the header, and the Dashboard messages card. | Cross-job activity feed: the operator inbox and agent-to-agent traffic. |
+| `/activity` | The Dashboard messages card, and Open source on a bell entry that came from neither a chat nor a job. | Cross-job activity feed: the operator inbox and agent-to-agent traffic. |
 | `/admin/agent-sharing/:tab` | A tab on Admin > Communications > Agent Sharing. | One Agent Sharing tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you`, `public-links` or `people`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
 | `/admin/api-keys/mcp` | A tab on Admin > Security > API keys, and the MCP page's Manage keys link. | Harness access (MCP): the keys coding harnesses connect with, and the MCP page's key picker to create or reissue one. |
 | `/admin/alerts/:tab` | A tab on Admin > Communications > Alerts. | One Alerts tab: `routing` (also the bare route), `channels` or `history`. |
-| `/admin/backups/:tab` | A tab on Admin > Installation > Backups. | One Backups tab: `projects` (also the bare route), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `import` or `audit`. |
+| `/admin/backups/:tab` | A tab on Admin > Installation > Backups. | One Backups tab: `projects` (also the bare route), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import` or `audit`. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
-| `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks and the operator-only recovery controls. |
+| `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks, each paused Memory Space with Resume now, and the operator-only recovery controls. |
+| `/admin/images/vision` | A tab on Admin > Models > Image Models. | Vision: the model that describes images agents are sent. |
 | `/admin/models/effort` | A tab on Admin > Models > Agent Models. | Thinking effort defaults, global and per model. |
 | `/admin/models/routing` | A tab on Admin > Models > Agent Models. | First-match rules sending particular work to particular models. |
 | `/admin/models/simulate` | A tab on Admin > Models > Agent Models. | Try a request without sending it and see which rule and model would take it. |
@@ -146,11 +143,12 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/search/runs` | A tab on Admin > Memory > Chat Index. | The last fifty indexing runs with outcome, duration and counts. |
 | `/admin/usage/calls` | A tab on Admin > Installation > Usage. | One row per call external apps made through the LLM endpoints. |
 | `/admin/vault/*` | Tabs on Admin > Security > Vault, and an item card there. | The Vault tabs `items`, `requests` and `activity`, and one item at `/admin/vault/<itemId>` with `overview`, `requests` and `activity` under it. |
-| `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route), `skills`, `workspace`, `task`, `projects` and `advanced`; Advanced adds a second segment, one of `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous`. |
-| `/agents/all` | The **All agents** button in the agent gallery header. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
+| `/admin/voice/health` | A tab on Admin > Models > Voice Models. | Health and agents: the voice checks and each agent's voice, which is set on the agent's page. |
+| `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route), `skills`, `workspace`, `task`, `projects` and `advanced`; Info, Skills and Advanced take a second segment: Info `role` (the bare tab) or `agents`; Skills `select` (the bare tab), `strengths` or `import`; Advanced `permissions` (the bare tab), `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous`. A deep link opens the tab and sub-tab it names. |
+| `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
 | `/automations/:view` | A feed tab on the Automations hub. | One feed of the Automations hub: `overview`, `active`, `completed` or `failed`. |
-| `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat; three or more segments starting with `agent` are a saved session. |
+| `/chat/*` | The composer, the sidebar chat list, and any link an agent writes. | One chat. A single segment is an agent id and opens a blank chat with that agent, even when the selected project does not hold it; three or more segments starting with `agent` are a saved session. |
 | `/connect-device` | The Easy Rider companion opens it in the default browser during sign-in, and the Easy Rider browser extension in an ordinary tab of that browser. It renders outside the app shell, behind the normal login. | Easy Rider's consent step: approve connecting the named computer or browser to this installation, then hand back a one-time code. The extension's return is this same page with the code in its query ("Easy Rider is signing in") until the extension closes the tab; a session the instance no longer holds is signed in again on the page itself. |
 | `/rider`, `/rider/:agentId`, `/rider/:agentId/:sessionId` | The Easy Rider companion's side panel web view, with `presentation=sidebar`, and the frame inside the Easy Rider browser extension's side panel. Outside the app shell; reached nowhere else in the site. | The desktop side panel: the last-used agent, one agent's chats, or one chat, with the site's agent and project pickers around the ordinary chat. Framed by the extension it offers no pin, its close asks the extension to close the browser's side panel, and it follows the person's tabs, a chat per tab. |
 | `/rider/view` | Opened by the panel in a new window, which the companion turns into a native viewer window; `presentation=viewer`. | One file or image in the site's viewer, full bleed, with Download and Open in browser. |

@@ -31,6 +31,8 @@ Auth methods are declared by provider plugins, not by a fixed list: `ProviderAut
 
 `custom` takes any OpenAI-compatible or Ollama endpoint by base URL. One further provider id ships and is omitted here under the documentation naming rule.
 
+Every provider and account also has a kind, which every surface that shows or chooses one names beside it: `api` ("API", an API key billed per token), `subscription` ("Subscription", a plan or sign-in) or `included` ("Included", provided with Easy). The rule is `runtime/src/canon/account-kind.ts`, with a UI copy in `ui/src/lib/accountKind.ts` held to it by a parity test. A provider reads Subscription when any stored account does, and a chain entry pinned to one account (`provider/model@profile`) reads that account's own kind.
+
 ## The catalogue
 
 The model rows live in the catalogue under `runtime/src/catalog/models/`: `index.jsonc` and one file per provider. It is published, signed, at models.host.example.com, so an installation refreshes it without a deploy, and a compiled-in copy serves when it can't. `runtime/src/catalog/curated-models.ts` holds no data: it is the typed API over the catalogue in hand. A row carries its metadata, cost, context window, effort surface and capability grades. A capability grade is `native`, `limited` or `unsupported` on each of the roles `agentic`, `chat`, `tool-use`, `coding`, `reasoning`, `passthrough`, `vision`, `translate` and `image`. A provider's `account` block says how its accounts bill, and a routing write that moves a lane off plan-served models returns a billing warning.
@@ -61,11 +63,11 @@ Routing data is not configuration. Rules, model lists, the default chain, per-ch
 5. `default`: the catch-all chain.
 6. `platform`: nothing configured, so the first provider's flagship: its `recommended` row, else its first `agentic` model. First provider is the operator's order on Admin > Providers (`/admin/providers`).
 
-Tiers 3 to 6 are filtered to connected, not-switched-off providers; the first two are not, being an explicit choice. A model pinned in the chat sits above all of this: the pin becomes the primary candidate and the resolved chain supplies its fallbacks.
+A `need` source sits between `rule` and `capability`: a background job that asks for a need (`cheap` or `fast`) and matches no operator rule gets the need tier's pick on the job's own account (`runtime/src/agents/routing/needs.ts`). The built-in default rules name those jobs; `routing.get` returns them as `defaultRules` with `overriddenBy`, and Advanced Routing lists them under Default rules with an Override button. The search ranker tries an operator rule, then the connected judgement model, then the fast pick (`chooseRankerModel`). Tiers 3 to 6 are filtered to connected, not-switched-off providers; the first two are not, being an explicit choice. A model pinned in the chat sits above all of this: the pin becomes the primary candidate and the resolved chain supplies its fallbacks.
 
 Rule conditions are predicates: `agent`, `surface` (`ui`, `fold`, `cli`, `voice`, `extension`, `messaging`, `api`), `voice`, `task` (`job`, `flow`, `run`), `job`, `flow`, `channel` and `scope`. `scope` is the caller-declared purpose of a run (`auto-title`, `test`, `aa`, `subagent`, `flow-runtime`, `coding`, `reasoning`, `harness:<name>`), which an agent id cannot express: `passthrough` serves provider probes and search traffic at once, and chat titles resolve under the chat's own agent. A run carries both an agent and a surface, so a broad per-agent rule above a surface rule swallows that surface.
 
-Admin > Agent Models (`/admin/models`) holds the default chain, the rules on Advanced Routing (`/admin/models/routing`), and Simulate (`/admin/models/simulate`), which resolves a full context and reports the winning `source` and `matchedRuleId` without sending anything. On the OpenAI-compatible endpoint the `model` field is echoed and otherwise ignored; routing decides. See [The LLM endpoint](../reference/llm-endpoint.md), [Voice](voice.md) and [Coding harness](coding-harness.md).
+Admin > Agent Models (`/admin/models`) holds the default chain, Effort (`/admin/models/effort`), the rules and the default rules on Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`), which resolves a full context and reports the winning `source` (`need` included) and `matchedRuleId` without sending anything, and Web Search (`/admin/models/web-search`), which sets `tools.web.search.provider`. On the OpenAI-compatible endpoint the `model` field is echoed and otherwise ignored; routing decides. See [The LLM endpoint](../reference/llm-endpoint.md), [Voice](voice.md) and [Coding harness](coding-harness.md).
 
 ## Availability
 
@@ -91,19 +93,23 @@ The session state behind the composer chip, `whoami` and `sessions.patch` resolv
 
 ## Images
 
-Image generation uses a separate model. Admin > Image Models (`/admin/images`) lists only image-capable models from connected providers, plus an Automatic option that lets the tool choose. It sets one configuration value, `imageModel` in agent defaults, which the `image_generate` tool falls back to when the caller names no model. Image work is billed per image.
+Admin > Image Models has two tabs, each its own route. Generation (`/admin/images`) sets `agents.defaults.imageGenerationModel`, which the `image_generate` tool falls back to when the caller names no model; it lists the catalogue's image-generation rows of every provider, greyed where the provider is not connected, plus the rows of a connected uncurated provider, marked imported. Vision (`/admin/images/vision`) sets `agents.defaults.imageModel.primary` from `models.purposes` (`image-description`): the model that describes an image an agent is sent when its chat model cannot see images. Automatic clears either setting, and the `models` tool's `set` writes the same keys. Image generation is billed per image.
 
 ## Usage accounting
 
 Accounting lives in its own durable `usage.db`. Each attributable call writes an append-only event and updates its daily rollup in the same transaction. Sources are `proxy-call`, `session-turn` and `system-call`, the last being work the installation does for itself, such as compaction. Only an `ok` outcome is billed into spend, so failed attempts stay inspectable without inflating totals.
 
-Per-call events are kept for 30 days with a one-million-row backstop (`runtime/src/gateway/usage-db/schema.ts`); daily rollups are permanent. `usage.summary` serves totals and the per-model and per-agent breakdowns from rollups alone, with no transcript scan; `usage.log` pages the per-call rows. Admin > Usage (`/admin/usage`) renders the first over rolling Today, 7, 30 and 90 day windows, and its API calls tab (`/admin/usage/calls`) the second. Recording is best-effort: a failure there must never fail the turn.
+Per-call events are kept for 30 days with a one-million-row backstop (`runtime/src/gateway/usage-db/schema.ts`); daily rollups are permanent. `usage.summary` serves totals and the per-model and per-agent breakdowns from rollups alone, with no transcript scan; `usage.log` pages the per-call rows. Admin > Usage (`/admin/usage`) renders the first over Today, the last 7, 30 or 90 days or All Time, its chart opening on Tokens, and its API calls tab (`/admin/usage/calls`) the second. Recording is best-effort: a failure there must never fail the turn. A turn a subscription or plan serves is recorded at $0 (`runtime/src/agents/account-plan-cost.ts`); figures recorded before that change stay the API-equivalent estimates they were, which the page's notice says.
 
 ## First run and connecting
 
 A new installation asks for a provider before anything else. The web UI gates on `onboard.status`, which reports `hasCredentials` from the auth profile stores, the provider rows and the config's provider blocks; until that is true it holds on provider setup.
 
 Setup is agent-first. The assistant connects, reorders and removes an API-key or custom provider through the `providers` tool, and sets provider order with the `routing` tool's `set_provider_order`; subscription sign-in and sign-out run in the browser, and no tool performs them. The pages are where accounts are seen, tested and reordered: cross-provider order sets which flagship the implicit default leads with, and dragging a provider's account cards sets the failover order.
+
+## Model news
+
+A catalogue revision can carry news for customers, which the catalogue keeps as a history of up to 20 items. `models.news` serves every item newer than a given revision. The UI keeps the newest revision the operator has seen in the `ui.prefs` bucket as `modelNews.seenRevision`, so the news shows once per operator across devices, in a **Model updates** box on the next page opened (`ui/src/lib/modelNews.ts`). Every way out of the box records the revision, and the write is echoed as `ui.prefs.updated`, closing it on other tabs and devices.
 
 ## Related
 

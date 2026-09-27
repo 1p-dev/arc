@@ -22,7 +22,7 @@ Live calls are beta. The call button carries an Experimental badge and shows a d
 
 A recording made with the composer mic is uploaded like any other attachment, transcribed before the turn starts, and its transcript prepended to the message text. By the time it reaches the queue it is plain text, so the ordinary rules decide whether it opens a new turn or steers the running one.
 
-Transcription happens in `runtime/src/gateway/server-methods/agent-audio-transcription.ts`, through the shared media-understanding runner with provider `groq` and model `whisper-large-v3-turbo`. Without that credential the send is refused rather than silently dropped.
+Transcription happens in `runtime/src/gateway/server-methods/agent-audio-transcription.ts`, which asks `runtime/src/media-understanding/recording-transcriber.ts` for the provider and runs the shared media-understanding runner. The order is the provider chosen for files on Admin > Voice Models (`tools.media.audio.models`), then Easy Provider (`easy-voice`, the platform's key, voice only; `runtime/src/canon/easy-voice.ts`), then the operator's connected providers that transcribe, in provider order; the next is tried only on a billing or quota failure. The language sent is the operator card's, else the browser's, which the UI sends once per connection. With no provider able to transcribe, the send is refused rather than silently dropped.
 
 Only recordings are transcribed. `webchatTranscribableAttachments` accepts a workspace audio reference only when its `origin` is `voice-recorder`, so paperclip audio stays an ordinary file. Enforcing that server-side makes it a rule rather than a browser convention.
 

@@ -22,7 +22,7 @@ None of those facts is typed by hand at connect time. The operator or the assist
 ## Connect an account with an API key
 
 1. Open Admin > Providers (`/admin/providers`) and press **Add provider**. Subscription sign-ins are listed first, then the key-based providers, with **More providers (API key)** opening the longer list and the custom option.
-2. Paste the key and save. The browser posts it to the [vault](../subsystems/vault.md) over a separate HTTP backchannel and the setup screen keeps only a `{source:"vault",provider:"easy",id}` reference. The panel says as much: "Sent directly to the encrypted vault. Provider setup receives only a reference."
+2. Answer what the card asks, then paste the key and save. A curated provider with no hand-written card gets a generic one, listed under **More providers (API key)**, with the catalogue's terms and billing notes. A provider with separate regional services offers **Region** (Kimi Code: Overseas, the default, or China), and a key used on the wrong one is refused with the region it belongs to. Where the catalogue says accounts may be on a plan, the card asks **This account is on a plan** (on by default for Ollama Cloud); an account on a plan reads Subscription and records $0 per turn. The browser posts it to the [vault](../subsystems/vault.md) over a separate HTTP backchannel and the setup screen keeps only a `{source:"vault",provider:"easy",id}` reference. The panel says as much: "Sent directly to the encrypted vault. Provider setup receives only a reference."
 3. The runtime handles `providers.connect` with that reference, writes the auth profile with a `keyRef`, grants it `provider:<id>` use-only access, and writes the connection row. No key is written to the config file (`easy.json` on a fresh install) and none is written to `providers.db`.
 4. To add a second account on the same provider, connect again with a different profile label. Profiles are keyed `provider:label`, so `openai:default` and `openai:work` hold separate credentials and both take traffic.
 
@@ -49,7 +49,7 @@ A model provider handles the customer's data under its own terms, not Easy's, so
 
 | Behaviour | Detail |
 |---|---|
-| Gate | Save provider, Save and connect, Sign in with ... and Complete setup stay disabled until the box is ticked. A provider that signs in from the command line shows the statement as a note instead. |
+| Gate | Save provider, Save and connect, Sign in with ..., Complete setup and the Migrate dialog's button stay disabled until the box is ticked. A provider that signs in from the command line shows the statement as a note instead. |
 | Memory | `localStorage`, key `easy.providerDataTerms.v1`, one entry per provider AND per kind (`anthropic-api:api_key`, `codex:subscription`, `<host>:custom_endpoint`), holding the time of the tick. |
 | Next time | The box arrives ticked for that provider and kind and can be unticked, which forgets it. Another provider, or the other kind with the same company, arrives unticked. |
 | Scope | One browser. A new browser or cleared site data asks again, and nothing is recorded on the server. |
@@ -80,7 +80,7 @@ A platform credential is never a candidate, never listed as an account and never
 
 A profile beats the environment at dispatch, so migrating is safe while the installation is serving.
 
-1. Press **MIGRATE** on the provider's card, which calls `providers.migrateFromEnv`.
+1. Press **Migrate** on the provider's card, tagged **Legacy env key**. A dialog asks the data terms question first, and its **Migrate** stays disabled until the box is ticked; the tick is kept under the provider's API-key card id, so one answer covers both. It then calls `providers.migrateFromEnv`.
 2. The runtime reads the live value, stores it through the same `providers.connect` path the add card uses, and only then deletes the `env.vars` entry from the config file. A failed cleanup therefore cannot lose the key.
 3. Leave a provider that already has a profile alone. The call never overwrites one, and cleans up only the leftover config entry.
 
@@ -133,7 +133,9 @@ Failover exhausts every usable account on a provider before the chain moves to t
 - Admin > Agent Models (`/admin/models`) holds the default chain: the first entry answers and the rest are fallbacks. Edits save as you make them.
 - Admin > Agent Models > Advanced Routing (`/admin/models/routing`) holds first-match rules, and Simulate (`/admin/models/simulate`) resolves a request without sending it, naming the rule and the model that would win.
 - Admin > Agent Models > Effort (`/admin/models/effort`) sets the thinking default, globally and per model, across the installation. A level written on a chain entry (`provider/model[high]`, on the Default tab, a rule or an agent's own chain) sits above those defaults and follows its entry through fallback; an explicit setting in a chat still wins over everything. The Simulate tab proves the level per entry.
-- Admin > Image Models (`/admin/images`) sets the image model, which is separate from the agent chain.
+- Admin > Agent Models > Web Search (`/admin/models/web-search`) sets the model agents search the web with, one per search provider that runs a model.
+- Admin > Image Models sets two models, both separate from the agent chain: Generation (`/admin/images`), the model that creates images, and Vision (`/admin/images/vision`), the model that describes images agents are sent.
+- Admin > Embedding Models (`/admin/embedding-models`), Voice Models (`/admin/voice`) and Judgement Models (`/admin/judgement-models`) set the installation's embedding, voice and judgement models.
 
 The precedence between all of these is on [Models, providers and routing](../subsystems/models.md).
 
