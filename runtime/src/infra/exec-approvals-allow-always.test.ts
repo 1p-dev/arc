@@ -8,6 +8,8 @@ import {
   makeTempDir,
 } from "./exec-approvals-test-helpers.js";
 import {
+  buildEnforcedShellCommand,
+  evaluateCompleteShellAllowlist,
   evaluateShellAllowlist,
   planAllowAlways,
   requiresExecApproval,
@@ -733,12 +735,19 @@ describe("planAllowAlways", () => {
       const dir = makeTempDir();
       const git = makeExecutable(dir, "git");
 
-      const result = plan("cd /tmp && git status", dir);
+      const result = plan("export GIT_PAGER=cat && git status", dir);
 
       expect(result.keep).toEqual([git]);
       expect(result.shortfall).toBe("unnamed-part");
     },
   );
+
+  it.skipIf(process.platform === "win32")("skips a cd: it runs no program, so Always keeps the rest for good", () => {
+    const dir = makeTempDir();
+    const git = makeExecutable(dir, "git");
+
+    expect(plan("cd /tmp && git status", dir)).toEqual({ keep: [git], interpreters: [] });
+  });
 
   it.skipIf(process.platform === "win32")("keeps no standing entry for an interpreter", () => {
     const dir = makeTempDir();
@@ -778,4 +787,140 @@ describe("planAllowAlways", () => {
       });
     },
   );
+});
+
+// mai, 2026-09-28: the card for this line asked about `cd` alone and offered
+// Once only. The program list stopped at the first part of the chain, `cd` is
+// a builtin no rule can name, and `2>&1` made the whole line unreadable for
+// Always. The line starts the way agents start most commands.
+describe.skipIf(process.platform === "win32")("a compound line: cd, pipes and 2>&1", () => {
+  const LINE =
+    "cd /home/user/.easy/workspaces/main/documents/hk-software-ownership && " +
+    "weasyprint hk-software-ownership.html hk-software-ownership.pdf 2>&1 | tail -5; " +
+    'pdfinfo hk-software-ownership.pdf | grep -E "Pages|Page size"; ' +
+    "pdftoppm -r 60 -png hk-software-ownership.pdf page && ls";
+
+  function bin(names: string[]): { dir: string; paths: Record<string, string> } {
+    const dir = makeTempDir();
+    const paths: Record<string, string> = {};
+    for (const name of names) {
+      paths[name] = path.join(dir, name);
+      fs.writeFileSync(paths[name], "");
+      fs.chmodSync(paths[name], 0o755);
+    }
+    return { dir, paths };
+  }
+
+  function plan(command: string, dir: string, overrides: Partial<Parameters<typeof planAllowAlways>[0]> = {}) {
+    return planAllowAlways({ command, security: "allowlist", ask: "on-miss", ...context(dir), ...overrides });
+  }
+
+  function context(dir: string, overrides: Record<string, unknown> = {}) {
+    return {
+      allowlist: [],
+      safeBins: new Set<string>(),
+      cwd: dir,
+      env: makePathEnv(dir),
+      platform: process.platform,
+      ...overrides,
+    };
+  }
+
+  it("asks about every new program in the line, not the cd, and Always then keeps exactly those", () => {
+    const { dir, paths } = bin(["weasyprint", "tail", "pdfinfo", "grep", "pdftoppm", "ls"]);
+    // tail, grep and ls allowed already, so the line is new only for the PDF tools.
+    const allowlist = ["tail", "grep", "ls"].map((name) => ({ pattern: paths[name] ?? "" }));
+
+    const complete = evaluateCompleteShellAllowlist({ command: LINE, ...context(dir, { allowlist }) });
+    const asked = complete?.segments
+      .filter((_, index) => !complete.segmentSatisfiedBy[index])
+      .map((segment) => segment.argv[0]);
+    expect(asked).toEqual(["weasyprint", "pdfinfo", "pdftoppm"]);
+
+    const result = plan(LINE, dir, { allowlist });
+    expect(result).toEqual({ keep: [paths.weasyprint, paths.pdfinfo, paths.pdftoppm], interpreters: [] });
+    const again = evaluateShellAllowlist({
+      command: LINE,
+      ...context(dir, { allowlist: [...allowlist, ...result.keep.map((pattern) => ({ pattern }))] }),
+    });
+    expect(again.allowlistSatisfied).toBe(true);
+  });
+
+  it("runs the line without asking under Most things, the PDF tools being everyday now", () => {
+    const { dir } = bin(["weasyprint", "tail", "pdfinfo", "grep", "pdftoppm", "ls"]);
+
+    const verdict = evaluateShellAllowlist({ command: LINE, ...context(dir, { everydayPrograms: true }) });
+
+    expect(verdict).toMatchObject({ analysisOk: true, allowlistSatisfied: true });
+  });
+
+  it("keeps no everyday program when Always answers a line under Most things", () => {
+    const { dir, paths } = bin(["mkbook", "tail", "grep", "ls"]);
+
+    const result = plan("cd /tmp && mkbook in.html out.pdf 2>&1 | tail -5 && ls", dir, { everydayPrograms: true });
+
+    expect(result).toEqual({ keep: [paths.mkbook], interpreters: [] });
+  });
+
+  it("does not ask about a line of everyday programs, however it is chained, piped or redirected", () => {
+    const { dir } = bin(["ls", "grep", "cat", "head", "wc"]);
+
+    for (const command of [
+      "cd /tmp && ls -la | grep x",
+      "cd /tmp; cat notes.txt 2>/dev/null | head -5 && wc -l notes.txt >/dev/null 2>&1",
+      "ls 2>&1 | grep -c x",
+    ]) {
+      const verdict = evaluateShellAllowlist({ command, ...context(dir, { everydayPrograms: true }) });
+      expect(verdict.allowlistSatisfied, command).toBe(true);
+    }
+  });
+
+  it("ignores cd on its own, in every mode", () => {
+    const { dir } = bin([]);
+
+    for (const command of ["cd /tmp", "cd", "pushd /tmp && popd"]) {
+      const verdict = evaluateShellAllowlist({ command, ...context(dir) });
+      expect(verdict.allowlistSatisfied, command).toBe(true);
+    }
+  });
+
+  it("does not trust a program named by a relative path after the line has moved", () => {
+    const { dir, paths } = bin(["tool"]);
+
+    const verdict = evaluateShellAllowlist({
+      command: "cd sub && ./tool",
+      ...context(dir, { allowlist: [{ pattern: paths.tool ?? "" }] }),
+    });
+
+    expect(verdict.allowlistSatisfied).toBe(false);
+  });
+
+  it("still keeps nothing for a part it cannot stand behind: a substitution, a heredoc or inline code", () => {
+    const { dir } = bin(["mkbook", "python3", "tail"]);
+
+    expect(plan("cd /tmp && mkbook $(cat list) 2>&1 | tail -5", dir).shortfall).toBe("unreadable");
+    expect(plan("cd /tmp && mkbook <<EOF\nx\nEOF", dir, { gate: "heredoc" }).shortfall).toBe("gate");
+    expect(plan("cd /tmp && python3 -c 'print(1)'", dir, { gate: "inline-eval" })).toMatchObject({
+      keep: [],
+      shortfall: "gate",
+    });
+  });
+
+  it("keeps cd as the builtin and each redirect where it was when the line is rebuilt to run", () => {
+    const { dir, paths } = bin(["mkbook", "tail"]);
+    // A `cd` on PATH (some systems ship one) moves nothing when run as a program.
+    const cd = path.join(dir, "cd");
+    fs.writeFileSync(cd, "");
+    fs.chmodSync(cd, 0o755);
+    const command = "cd /tmp && mkbook a b >/dev/null 2>&1 | tail -5";
+    const verdict = evaluateShellAllowlist({
+      command,
+      ...context(dir, { allowlist: [{ pattern: paths.mkbook ?? "" }, { pattern: paths.tail ?? "" }] }),
+    });
+    expect(verdict.allowlistSatisfied).toBe(true);
+
+    const enforced = buildEnforcedShellCommand({ command, segments: verdict.segments, platform: process.platform });
+
+    expect(enforced.command).toBe(`'cd' '/tmp' && '${paths.mkbook}' 'a' 'b' >/dev/null 2>&1 | '${paths.tail}' '-5'`);
+  });
 });

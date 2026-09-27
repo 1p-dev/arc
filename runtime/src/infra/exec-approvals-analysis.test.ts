@@ -356,3 +356,47 @@ describe("exec approvals shell analysis", () => {
     });
   });
 });
+
+// A redirection that writes no file is part of how agents write most lines
+// (`... 2>&1 | tail -5`); it must not make the line unreadable.
+describe.skipIf(process.platform === "win32")("redirections that write no file", () => {
+  it("lifts them out of the words, in the order written", () => {
+    const analysis = analyzeShellCommand({ command: "weasyprint a.html a.pdf >/dev/null 2>&1 | tail -5" });
+
+    expect(analysis.ok).toBe(true);
+    expect(analysis.segments.map((segment) => segment.argv)).toEqual([
+      ["weasyprint", "a.html", "a.pdf"],
+      ["tail", "-5"],
+    ]);
+    expect(analysis.segments[0]?.redirects).toEqual([">/dev/null", "2>&1"]);
+  });
+
+  it("reads each spelling: a descriptor closed or duplicated, output thrown away", () => {
+    for (const [command, redirects] of [
+      ["ls 2>/dev/null", ["2>/dev/null"]],
+      ["ls 2> /dev/null", ["2>/dev/null"]],
+      ["ls &>/dev/null", ["&>/dev/null"]],
+      ["ls >>/dev/null", [">>/dev/null"]],
+      ["ls 1>&2", ["1>&2"]],
+      ["ls <&-", ["<&-"]],
+    ] as const) {
+      const analysis = analyzeShellCommand({ command });
+      expect(analysis.ok, command).toBe(true);
+      expect(analysis.segments[0]?.argv, command).toEqual(["ls"]);
+      expect(analysis.segments[0]?.redirects, command).toEqual(redirects);
+    }
+  });
+
+  it("leaves a quoted one as an argument", () => {
+    const analysis = analyzeShellCommand({ command: "echo '2>&1' \">/dev/null\"" });
+
+    expect(analysis.segments[0]?.argv).toEqual(["echo", "2>&1", ">/dev/null"]);
+    expect(analysis.segments[0]?.redirects).toBeUndefined();
+  });
+
+  it("still cannot read a redirection that writes a file, or one standing alone", () => {
+    for (const command of ["ls > out.txt", "ls 2>errors.log", "cat < in.txt", "ls | >/dev/null", "ls &"]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+    }
+  });
+});

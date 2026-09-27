@@ -168,6 +168,29 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "ffprobe",
   "magick",
   "convert",
+  // Documents and media (the operator's ruling, 2026-09-28). `pandoc`,
+  // `exiftool`, `mutool`, `soffice` and `libreoffice` count only in the form
+  // `isEverydayInvocation` accepts: none of them may run code named in its
+  // arguments. Ghostscript (`gs`) is left out: it executes PostScript.
+  "pdfinfo",
+  "pdftotext",
+  "pdftoppm",
+  "pdfimages",
+  "pdffonts",
+  "pdfunite",
+  "pdfseparate",
+  "pdftocairo",
+  "qpdf",
+  "mutool",
+  "weasyprint",
+  "wkhtmltopdf",
+  "pandoc",
+  "tesseract",
+  "exiftool",
+  "identify",
+  "rsvg-convert",
+  "soffice",
+  "libreoffice",
   // System information
   "ps",
   "uptime",
@@ -176,6 +199,8 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "id",
   "hostname",
   "free",
+  "nproc",
+  "lscpu",
 ];
 
 const EVERYDAY_PROGRAM_SET = new Set(EVERYDAY_PROGRAMS);
@@ -189,6 +214,75 @@ export function programNameOf(token: string): string {
 
 export function isEverydayProgram(program: string): boolean {
   return EVERYDAY_PROGRAM_SET.has(programNameOf(program));
+}
+
+/** `--name`, `--name=value` or, for a one-letter option, `-Xvalue`. */
+function namesOption(token: string, names: readonly string[]): boolean {
+  return names.some(
+    (name) =>
+      token === name ||
+      token.startsWith(`${name}=`) ||
+      (/^-[A-Za-z]$/u.test(name) && token.startsWith(name) && !token.startsWith("--")),
+  );
+}
+
+/**
+ * Whether one everyday program's arguments keep it everyday. A few of the
+ * document tools can run code their arguments name, so in that form they ask
+ * like any program off the list (the operator's ruling, 2026-09-28):
+ *
+ * - `pandoc` with a filter (`--filter`, `--lua-filter`, `-F`, `-L`), a PDF
+ *   engine (`--pdf-engine`, which runs that program), a defaults file (`-d`,
+ *   which can name filters) or a Lua reader or writer (`-f x.lua`, `-t x.lua`).
+ * - `exiftool` with `-if`, `-config`, `-api`, `-p`, `-userParam`, `-@` or an
+ *   advanced-formatting `${...}` argument: each evaluates Perl.
+ * - `mutool run`, which runs a JavaScript file.
+ * - `soffice` and `libreoffice` unless both `--headless` and `--convert-to`
+ *   are given, and never with a macro URL.
+ *
+ * `argv` is the program first; any other program's arguments are its own business.
+ */
+export function isEverydayInvocation(argv: readonly string[]): boolean {
+  const program = programNameOf(argv[0] ?? "");
+  if (!isEverydayProgram(program)) {
+    return false;
+  }
+  const args = argv.slice(1);
+  switch (program) {
+    case "pandoc": {
+      // A Lua reader or writer is named as the format: `-f x.lua`, `--to=x.lua`.
+      const formats = args.flatMap((token, index) => {
+        if (["-f", "-t", "-r", "-w", "--from", "--to", "--read", "--write"].includes(token)) {
+          return [args[index + 1] ?? ""];
+        }
+        const long = /^--(?:from|to|read|write)=(.*)$/u.exec(token);
+        const short = /^-[ftrw](.+)$/u.exec(token);
+        return long ? [long[1] ?? ""] : short ? [short[1] ?? ""] : [];
+      });
+      return (
+        !args.some((token) =>
+          namesOption(token, ["--filter", "--lua-filter", "-F", "-L", "--pdf-engine", "--defaults", "-d"]),
+        ) && !formats.some((format) => /\.lua$/iu.test(format))
+      );
+    }
+    case "exiftool":
+      return !args.some(
+        (token) =>
+          /^-(?:if\d*|config|api|p|printformat|userparam|@)$/iu.test(token.split("=")[0] ?? token) ||
+          token.includes("${"),
+      );
+    case "mutool":
+      return args[0] !== "run";
+    case "soffice":
+    case "libreoffice":
+      return (
+        args.includes("--headless") &&
+        args.some((token) => token === "--convert-to" || token.startsWith("--convert-to=")) &&
+        !args.some((token) => /^(?:macro:|vnd\.sun\.star\.script:)/iu.test(token))
+      );
+    default:
+      return true;
+  }
 }
 
 /**

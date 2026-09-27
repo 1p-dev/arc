@@ -25,7 +25,37 @@ export type ExecCommandSegment = {
   raw: string;
   argv: string[];
   resolution: CommandResolution | null;
+  /**
+   * Redirections that write no file, lifted out of the words (`2>&1`,
+   * `>/dev/null`), in the order written. A rebuilt command puts them back.
+   */
+  redirects?: string[];
 };
+
+/**
+ * `cd`, `pushd` and `popd` run no program: they move the shell's own working
+ * directory. A line that starts `cd dir && ...` is judged by the programs after
+ * it, and a rebuilt command keeps the builtin by name, since a `cd` found on
+ * PATH would move nothing.
+ */
+const DIRECTORY_BUILTINS = new Set(["cd", "pushd", "popd"]);
+
+export function isDirectoryBuiltinSegment(segment: ExecCommandSegment): boolean {
+  if ((segment.resolution?.envAssignments?.length ?? 0) > 0) {
+    return false;
+  }
+  return DIRECTORY_BUILTINS.has(segment.argv[0] ?? "");
+}
+
+/**
+ * A redirection that writes no file, at the start of `text`: a descriptor
+ * duplicated or closed (`>&2`, `<&-`), or output thrown away (`>/dev/null`,
+ * `&>>/dev/null`). Returned without inner spaces, or null.
+ */
+function harmlessRedirectAt(text: string): { spelled: string; length: number } | null {
+  const match = /^(?:[<>]&(?:\d+|-)|&?>>?[ \t]*\/dev\/null)(?=$|[\s|])/u.exec(text);
+  return match ? { spelled: match[0].replace(/[ \t]+/gu, ""), length: match[0].length } : null;
+}
 
 export type ExecCommandAnalysis = {
   ok: boolean;
@@ -64,7 +94,12 @@ function isShellCommentStart(source: string, index: number): boolean {
   return Boolean(prev && /\s/.test(prev));
 }
 
-function splitShellPipeline(command: string): { ok: boolean; reason?: string; segments: string[] } {
+function splitShellPipeline(command: string): {
+  ok: boolean;
+  reason?: string;
+  segments: string[];
+  redirects?: string[][];
+} {
   type HeredocSpec = {
     delimiter: string;
     stripTabs: boolean;
@@ -123,6 +158,9 @@ function splitShellPipeline(command: string): { ok: boolean; reason?: string; se
   };
 
   const segments: string[] = [];
+  const redirects: string[][] = [];
+  let partRedirects: string[] = [];
+  let strayRedirect = false;
   let buf = "";
   let inSingle = false;
   let inDouble = false;
@@ -136,7 +174,11 @@ function splitShellPipeline(command: string): { ok: boolean; reason?: string; se
     const trimmed = buf.trim();
     if (trimmed) {
       segments.push(trimmed);
+      redirects.push(partRedirects);
+    } else if (partRedirects.length > 0) {
+      strayRedirect = true;
     }
+    partRedirects = [];
     buf = "";
   };
 
@@ -264,6 +306,20 @@ function splitShellPipeline(command: string): { ok: boolean; reason?: string; se
       continue;
     }
 
+    if (ch === ">" || ch === "&" || (ch === "<" && next === "&")) {
+      const redirect = harmlessRedirectAt(command.slice(i));
+      if (redirect) {
+        // A descriptor number written against it (`2>&1`) belongs to it.
+        const descriptor = /(?:^|\s)(\d+)$/u.exec(buf);
+        if (descriptor?.[1]) {
+          buf = buf.slice(0, buf.length - descriptor[1].length);
+        }
+        partRedirects.push(`${descriptor?.[1] ?? ""}${redirect.spelled}`);
+        i += redirect.length - 1;
+        emptySegment = false;
+        continue;
+      }
+    }
     if (ch === "|" && next === "|") {
       return { ok: false, reason: "unsupported shell token: ||", segments: [] };
     }
@@ -329,6 +385,9 @@ function splitShellPipeline(command: string): { ok: boolean; reason?: string; se
   }
 
   pushPart();
+  if (strayRedirect) {
+    return { ok: false, reason: "unsupported shell token: >", segments: [] };
+  }
   if (emptySegment || segments.length === 0) {
     return {
       ok: false,
@@ -336,7 +395,7 @@ function splitShellPipeline(command: string): { ok: boolean; reason?: string; se
       segments: [],
     };
   }
-  return { ok: true, segments };
+  return { ok: true, segments, redirects };
 }
 
 function findWindowsUnsupportedToken(command: string): string | null {
@@ -417,17 +476,24 @@ export function isWindowsPlatform(platform?: string | null): boolean {
   return normalized.startsWith("win");
 }
 
-function parseSegmentsFromParts(parts: string[], cwd?: string, env?: NodeJS.ProcessEnv): ExecCommandSegment[] | null {
+function parseSegmentsFromParts(
+  parts: string[],
+  cwd?: string,
+  env?: NodeJS.ProcessEnv,
+  redirects?: string[][],
+): ExecCommandSegment[] | null {
   const segments: ExecCommandSegment[] = [];
-  for (const raw of parts) {
+  for (const [index, raw] of parts.entries()) {
     const argv = splitShellArgs(raw);
     if (!argv || argv.length === 0) {
       return null;
     }
+    const lifted = redirects?.[index] ?? [];
     segments.push({
       raw,
       argv,
       resolution: resolveCommandResolutionFromArgv(argv, cwd, env, { shellAssignments: true }),
+      ...(lifted.length > 0 ? { redirects: lifted } : {}),
     });
   }
   return segments;
@@ -582,12 +648,13 @@ function rebuildShellCommandFromSource(params: {
       return { ok: false, reason: pipelineSplit.reason ?? "unable to parse pipeline" };
     }
     const renderedSegments: string[] = [];
-    for (const segmentRaw of pipelineSplit.segments) {
+    for (const [index, segmentRaw] of pipelineSplit.segments.entries()) {
       const rendered = params.renderSegment(segmentRaw, segmentCount);
       if (!rendered.ok) {
         return { ok: false, reason: rendered.reason };
       }
-      renderedSegments.push(rendered.rendered);
+      const redirects = pipelineSplit.redirects?.[index] ?? [];
+      renderedSegments.push([rendered.rendered, ...redirects].join(" "));
       segmentCount += 1;
     }
     out += renderedSegments.join(" | ");
@@ -672,7 +739,7 @@ export function resolvePlannedSegmentArgv(segment: ExecCommandSegment): string[]
   const argv = [...baseArgv];
   const execution = segment.resolution?.execution;
   const resolvedExecutable = execution?.resolvedRealPath?.trim() ?? execution?.resolvedPath?.trim() ?? "";
-  if (resolvedExecutable) {
+  if (resolvedExecutable && !isDirectoryBuiltinSegment(segment)) {
     argv[0] = resolvedExecutable;
   }
   return argv;
@@ -770,7 +837,7 @@ export function analyzeShellCommand(params: {
       if (!pipelineSplit.ok) {
         return { ok: false, reason: pipelineSplit.reason, segments: [] };
       }
-      const segments = parseSegmentsFromParts(pipelineSplit.segments, params.cwd, params.env);
+      const segments = parseSegmentsFromParts(pipelineSplit.segments, params.cwd, params.env, pipelineSplit.redirects);
       if (!segments) {
         return { ok: false, reason: "unable to parse shell segment", segments: [] };
       }
@@ -786,7 +853,7 @@ export function analyzeShellCommand(params: {
   if (!split.ok) {
     return { ok: false, reason: split.reason, segments: [] };
   }
-  const segments = parseSegmentsFromParts(split.segments, params.cwd, params.env);
+  const segments = parseSegmentsFromParts(split.segments, params.cwd, params.env, split.redirects);
   if (!segments) {
     return { ok: false, reason: "unable to parse shell segment", segments: [] };
   }

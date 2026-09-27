@@ -1,8 +1,9 @@
 import path from "node:path";
-import { isEverydayProgram } from "../canon/exec-permission-modes.js";
+import { isEverydayInvocation, isEverydayProgram } from "../canon/exec-permission-modes.js";
 import {
   allowAlwaysEntryPattern,
   analyzeShellCommand,
+  isDirectoryBuiltinSegment,
   isWindowsPlatform,
   matchAllowlist,
   resolveExecutionTargetCandidatePath,
@@ -149,7 +150,9 @@ function pickExecAllowlistContext(params: ExecAllowlistContext): ExecAllowlistCo
 /**
  * An everyday program reached by name, as a PATH lookup found it. A path the
  * command spelled out (`./git`, `/tmp/python3`) is not the everyday program
- * of that name, and is left to the list and the question.
+ * of that name, and is left to the list and the question. A few everyday
+ * programs count only in a form that runs no code named in their arguments
+ * (`isEverydayInvocation`: no `pandoc --filter`, no `mutool run`).
  */
 function isEverydaySegment(segment: ExecCommandSegment): boolean {
   const execution = resolveExecutionTargetResolution(segment.resolution);
@@ -157,8 +160,22 @@ function isEverydaySegment(segment: ExecCommandSegment): boolean {
   if (!execution?.resolvedPath || !rawExecutable || isPathScopedExecutableToken(rawExecutable)) {
     return false;
   }
-  return isEverydayProgram(execution.executableName);
+  const argv =
+    segment.resolution?.effectiveArgv && segment.resolution.effectiveArgv.length > 0
+      ? segment.resolution.effectiveArgv
+      : segment.argv;
+  return (
+    isEverydayProgram(execution.executableName) && isEverydayInvocation([execution.executableName, ...argv.slice(1)])
+  );
 }
+
+/**
+ * Whether a line has moved its working directory (`cd`) by the segment being
+ * judged. After that, a program named by a relative path (`./build.sh`) is not
+ * the file the resolution found from the starting directory, so it is judged
+ * unknown and asks.
+ */
+type DirectoryState = { moved: boolean };
 
 function normalizeSkillBinName(value: string | undefined): string | null {
   const trimmed = value?.trim().toLowerCase();
@@ -223,6 +240,7 @@ function isSkillAutoAllowedSegment(params: {
 function evaluateSegments(
   segments: ExecCommandSegment[],
   params: ExecAllowlistContext,
+  directory: DirectoryState = { moved: false },
 ): {
   satisfied: boolean;
   matches: ExecAllowlistEntry[];
@@ -237,6 +255,19 @@ function evaluateSegments(
     if (segment.resolution?.policyBlocked === true) {
       segmentSatisfiedBy.push(null);
       return false;
+    }
+    // `cd dir && ...` runs no program of its own: the line is judged by the rest.
+    if (isDirectoryBuiltinSegment(segment)) {
+      directory.moved = true;
+      segmentSatisfiedBy.push("allowlist");
+      return true;
+    }
+    if (directory.moved) {
+      const raw = resolveExecutionTargetResolution(segment.resolution)?.rawExecutable?.trim() ?? segment.argv[0] ?? "";
+      if (isPathScopedExecutableToken(raw) && !path.isAbsolute(raw)) {
+        segmentSatisfiedBy.push(null);
+        return false;
+      }
     }
     const effectiveArgv =
       segment.resolution?.effectiveArgv && segment.resolution.effectiveArgv.length > 0
@@ -314,6 +345,8 @@ function resolveAnalysisSegmentGroups(analysis: ExecCommandAnalysis): ExecComman
 export function evaluateExecAllowlist(
   params: {
     analysis: ExecCommandAnalysis;
+    /** Carried across the parts of one line, so a `cd` in one part counts in the next. */
+    directory?: DirectoryState;
   } & ExecAllowlistContext,
 ): ExecAllowlistEvaluation {
   const allowlistMatches: ExecAllowlistEntry[] = [];
@@ -324,8 +357,9 @@ export function evaluateExecAllowlist(
 
   const allowlistContext = pickExecAllowlistContext(params);
   const hasChains = Boolean(params.analysis.chains);
+  const directory = params.directory ?? { moved: false };
   for (const group of resolveAnalysisSegmentGroups(params.analysis)) {
-    const result = evaluateSegments(group, allowlistContext);
+    const result = evaluateSegments(group, allowlistContext, directory);
     if (!result.satisfied) {
       if (!hasChains) {
         return {
@@ -651,6 +685,7 @@ export function evaluateShellAllowlist(
   const allowlistMatches: ExecAllowlistEntry[] = [];
   const segments: ExecCommandSegment[] = [];
   const segmentSatisfiedBy: ExecSegmentSatisfiedBy[] = [];
+  const directory: DirectoryState = { moved: false };
 
   for (const part of chainParts) {
     const analysis = analyzeShellCommand({
@@ -664,7 +699,7 @@ export function evaluateShellAllowlist(
     }
 
     segments.push(...analysis.segments);
-    const evaluation = evaluateExecAllowlist({ analysis, ...allowlistContext });
+    const evaluation = evaluateExecAllowlist({ analysis, ...allowlistContext, directory });
     allowlistMatches.push(...evaluation.allowlistMatches);
     segmentSatisfiedBy.push(...evaluation.segmentSatisfiedBy);
     if (!evaluation.allowlistSatisfied) {
@@ -723,6 +758,33 @@ export function analyzeCompleteShellCommand(params: {
 }
 
 /**
+ * Every segment of a command and what lets each run, judged one by one without
+ * stopping at the first that nothing does; null when any part cannot be read.
+ *
+ * `evaluateShellAllowlist` stops at the first unsatisfied part, so a card that
+ * named its programs from it asked mai's operator about `cd` alone for
+ * `cd dir && weasyprint ... | tail -5; pdfinfo ... | grep ...; pdftoppm ... && ls`
+ * (2026-09-28). The card names what this finds instead.
+ */
+export function evaluateCompleteShellAllowlist(
+  params: {
+    command: string;
+    env?: NodeJS.ProcessEnv;
+  } & ExecAllowlistContext,
+): { segments: ExecCommandSegment[]; segmentSatisfiedBy: ExecSegmentSatisfiedBy[] } | null {
+  const segments = analyzeCompleteShellCommand(params);
+  if (!segments) {
+    return null;
+  }
+  const context = pickExecAllowlistContext(params);
+  const directory: DirectoryState = { moved: false };
+  const segmentSatisfiedBy = segments.map(
+    (segment) => evaluateSegments([segment], context, directory).segmentSatisfiedBy[0] ?? null,
+  );
+  return { segments, segmentSatisfiedBy };
+}
+
+/**
  * Why the identical command would still ask after an Always allow.
  *
  * - `policy`: the agent's exec security is not `allowlist`, so there is no list to add to.
@@ -776,14 +838,18 @@ export function planAllowAlways(
   if (params.security !== "allowlist") {
     return { keep: [], interpreters: [], shortfall: "policy" };
   }
-  const segments = analyzeCompleteShellCommand(params);
-  if (!segments) {
+  const evaluation = evaluateCompleteShellAllowlist(params);
+  if (!evaluation) {
     return { keep: [], interpreters: [], shortfall: "unreadable" };
   }
+  // What runs without asking already (a `cd`, an everyday program under Most
+  // things, a program on the list) is not kept again: Always adds only the
+  // programs the card asked about.
+  const asked = evaluation.segments.filter((_, index) => !evaluation.segmentSatisfiedBy[index]);
   const patterns =
     params.gate === "inline-eval" || params.gate === "recursive-force-delete"
       ? []
-      : resolveAllowAlwaysPatterns({ segments, cwd: params.cwd, env: params.env, platform: params.platform });
+      : resolveAllowAlwaysPatterns({ segments: asked, cwd: params.cwd, env: params.env, platform: params.platform });
   const split = params.interpretersAllowed
     ? { persist: patterns, interpreters: [] }
     : splitAllowAlwaysPatterns(patterns);
