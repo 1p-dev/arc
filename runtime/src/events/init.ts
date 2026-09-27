@@ -4,6 +4,7 @@ import chokidar, { type FSWatcher as ChokidarWatcher } from "chokidar";
 import { resolveEasyBundledSkillsDir } from "../canon/bundled-content-dir.js";
 import { resolveEasyConfigPath, resolveEasyManagedSkillsDir } from "../canon/paths.js";
 import { bootTimeSync } from "../infra/boot-profiler.js";
+import { waitForPublishedBootWindowToClear } from "../infra/boot-window.js";
 import { initializeDomainEventBus, registerDomainEventSink } from "../infra/domain-events/bus.js";
 import { emitAgentsUpdated, emitSkillsUpdated } from "../infra/domain-events/publishers.js";
 import { createDomainEventStoreSink } from "../infra/domain-events/store.js";
@@ -41,6 +42,13 @@ type EventsBootState = {
   skillDebounceTimer: ReturnType<typeof setTimeout> | null;
   agentConfigDebounceTimer: ReturnType<typeof setTimeout> | null;
   agentConfigWatcher: fs.FSWatcher | null;
+  /**
+   * Which initialisation the pending skill-watch start belongs to. The start
+   * waits for the boot (`scheduleSkillWatchers`), and a reload or a dispose
+   * in between must not let an old start run. Optional for a state built by
+   * an older evaluation.
+   */
+  skillWatchGeneration?: number;
 };
 
 const EVENTS_BOOT_STATE_KEY = Symbol.for("easy.events.plugin-boot");
@@ -57,6 +65,9 @@ const state = resolveGlobalSingleton<EventsBootState>(EVENTS_BOOT_STATE_KEY, () 
 /** Drop the boot state. For tests only; `vi.resetModules()` hands back a fresh
  *  module but the same singleton. Deliberately not on the seam. */
 export function resetPluginEventsForTests(): void {
+  // Stopped, not only dropped: its first watch waits for the boot, and a
+  // dropped instance would still start it once that wait ends.
+  state.watcherInstance?.stop();
   for (const watcher of state.skillWatchers) {
     void watcher.close();
   }
@@ -105,8 +116,8 @@ export function initializePluginEvents(api: Pick<EasyPluginApi, "logger">): void
     });
   }, 15_000);
 
-  // Watch skill directories for changes
-  bootTimeSync("events:skill-watchers", () => startSkillWatchers(api.logger));
+  // Watch skill directories for changes, once the boot is over.
+  bootTimeSync("events:skill-watchers", () => void scheduleSkillWatchers(api.logger));
 
   // Watch agent config for changes
   bootTimeSync("events:agent-config-watcher", () => startAgentConfigWatcher(api.logger));
@@ -141,6 +152,31 @@ function resolveSkillRoots(): string[] {
   }
 
   return [...roots].filter((root) => fs.existsSync(root));
+}
+
+/**
+ * Start the skill watchers after the boot: readiness published, then a quiet
+ * loop, each capped. A chokidar watch walks its whole tree first, on the main
+ * thread (see `startWorkspaceWatcher`), and these trees are every bundled and
+ * synced skill; started at the plugin load, that walk ran alongside the boot
+ * steps the readiness marker waits for (#878), and the boot's own skill sync
+ * then fired change events at it. `deps.wait` is for tests.
+ */
+export function scheduleSkillWatchers(
+  logger?: EasyPluginApi["logger"],
+  deps: { wait?: () => Promise<unknown> } = {},
+): Promise<void> {
+  const generation = (state.skillWatchGeneration ?? 0) + 1;
+  state.skillWatchGeneration = generation;
+  const wait = deps.wait ?? (() => waitForPublishedBootWindowToClear());
+  return wait().then(
+    () => {
+      if (state.initialized && state.skillWatchGeneration === generation) {
+        startSkillWatchers(logger);
+      }
+    },
+    () => undefined,
+  );
 }
 
 function startSkillWatchers(logger?: EasyPluginApi["logger"]): void {

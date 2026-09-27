@@ -2,6 +2,7 @@ import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
 import { isWithin, relativeWithin } from "../canon/paths.js";
+import { type BootWindowWait, waitForPublishedBootWindowToClear } from "../infra/boot-window.js";
 import { subscribeDomainEvents } from "../infra/domain-events/bus.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
@@ -121,7 +122,34 @@ export type WorkspaceWatcherStats = {
   foldNotifier?: FoldChangeNotifierStats;
 };
 
-export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void; stats: () => WorkspaceWatcherStats } {
+/**
+ * Start watching the workspaces. The first watch waits for the boot: readiness
+ * published, then a quiet loop, each capped (`deps.waitForBootWindow`, by
+ * default `waitForPublishedBootWindowToClear`).
+ *
+ * A chokidar watch walks its whole tree before it watches anything: a readdir
+ * of every directory, an lstat of every entry and an inotify watch per
+ * directory, all of it on the main thread. Over the workspace base that is
+ * every file of every workspace, so it grows with the volume. It started at
+ * the plugin load and ran through the whole boot: on ai.host.example.com the boot CPU
+ * profiler's whole-window line put chokidar and readdirp frames at the top of
+ * every boot from 0.3.258 to 0.3.266 (`_addToNodeFs`, `setFsWatchListener`,
+ * `readdirp _formatEntry`: 3.5 to 6.5 s in the top three frames alone),
+ * competing with the boot steps the readiness marker waits for (#878). Nothing
+ * the boot serves needs the watch in its first minute: a change made meanwhile
+ * is like one made while the runtime was down, which the watch never saw
+ * either (`ignoreInitial`).
+ */
+export function startWorkspaceWatcher(
+  logger?: PluginLogger,
+  deps: { waitForBootWindow?: () => Promise<BootWindowWait> } = {},
+): { stop: () => void; stats: () => WorkspaceWatcherStats } {
+  const waitForBootWindow = deps.waitForBootWindow ?? (() => waitForPublishedBootWindowToClear());
+  let stopped = false;
+  // Until the first watch starts, a workspace update starts nothing: the list
+  // read after the wait covers it, and a watcher started meanwhile would walk
+  // its tree inside the boot and then again under the base watcher.
+  let firstWatchStarted = false;
   const watchers = new Map<string, FSWatcher>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -471,7 +499,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
 
   // -- Domain event listener ------------------------------------------------
   const unsubscribe = subscribeDomainEvents((event) => {
-    if (event.type === "workspace.updated" && event.workspaceId) {
+    if (event.type === "workspace.updated" && event.workspaceId && firstWatchStarted) {
       workspaceGet(event.workspaceId)
         .then((ws) => {
           if (ws?.localPath && ws.kind !== "files") {
@@ -493,9 +521,16 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
   });
 
   // -- Initial setup --------------------------------------------------------
+  // The list is read AFTER the wait, so a workspace created during the boot
+  // is in it: `setupWatchers` replaces whatever `addWorkspace` started
+  // meanwhile with watchers for the whole list.
   refreshMemorySystems(true);
-  workspaceList()
-    .then((workspaces) => {
+  waitForBootWindow()
+    .then(async (waited) => ({ waited, workspaces: stopped ? null : await workspaceList() }))
+    .then(({ waited, workspaces }) => {
+      if (stopped || workspaces === null) {
+        return;
+      }
       const valid: WorkspaceEntry[] = [];
       for (const ws of workspaces) {
         // Skip agent config directories -- they don't need watching or indexing
@@ -512,7 +547,11 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
         }
       }
       setupWatchers(valid);
-      logger?.info?.(`[workspace-watcher] started: ${watchers.size} watchers covering ${valid.length} workspaces`);
+      firstWatchStarted = true;
+      const after = ` after the boot (waited ${waited.waitedMs}ms, ${waited.reason})`;
+      logger?.info?.(
+        `[workspace-watcher] started: ${watchers.size} watchers covering ${valid.length} workspaces${after}`,
+      );
     })
     .catch((err) => {
       logger?.warn?.(
@@ -522,6 +561,7 @@ export function startWorkspaceWatcher(logger?: PluginLogger): { stop: () => void
 
   return {
     stop() {
+      stopped = true;
       unsubscribe();
       foldNotifier.stop();
       // oxlint-disable-next-line unicorn/no-useless-spread -- a snapshot: `stopWatcher` deletes from the map it is walking.
