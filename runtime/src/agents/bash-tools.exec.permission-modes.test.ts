@@ -275,13 +275,17 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       `cp /dev/null ${approvalsFile}`,
       `sed -i s/everything/x/ ${approvalsFile}`,
       `python3 -c "open('${approvalsFile}', 'w')"`,
+      "easy config set tools.exec.security full",
     ]) {
       const written = await run(command);
       expect(written.status, command).toBe("refused");
       expect(written.refusal, command).toContain("permission");
     }
-    // Reading one is not a change.
+    // Reading one is not a change, whichever program reads it (mai,
+    // 2026-09-28: a `python3 -c` that only loaded the config was refused).
     expect((await run(`cat ${approvalsFile}`)).status).toBe("completed");
+    const script = `console.log(Object.keys(JSON.parse(require("fs").readFileSync("${approvalsFile}", "utf8"))))`;
+    expect((await run(`node -e '${script}' 2>/dev/null`)).status).toBe("completed");
     expect(await readAllowlist()).toEqual([]);
   });
 
