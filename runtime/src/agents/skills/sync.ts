@@ -49,7 +49,6 @@ import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { bootTime, bootTimeSync } from "../../infra/boot-profiler.js";
 import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import type { AgentSkillRole } from "./agent-skill-role.js";
 import { resolveSkillEmoji } from "./frontmatter.js";
 import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
@@ -77,9 +76,6 @@ export type BundledRoots = readonly string[];
  * `defaultSandboxConfig()` in prompt-config.ts.
  */
 const ROLE_SKILL_DIRS: AgentSkillRole[] = ["main", "worker", "coordinator", "sandbox"];
-
-/** Skills copied at once by the boot's file sync; enough to stop the copies queueing, few enough for the fs thread pool. */
-export const SKILL_SYNC_CONCURRENCY = 8;
 
 function md5(content: string): string {
   return crypto.createHash("md5").update(content).digest("hex");
@@ -113,7 +109,8 @@ async function syncCompanionFiles(
       await syncCompanionFiles(src, dst, log);
     } else {
       try {
-        const [srcContent, dstContent] = await Promise.all([fs.readFile(src), fs.readFile(dst).catch(() => null)]);
+        const srcContent = await fs.readFile(src);
+        const dstContent = await fs.readFile(dst).catch(() => null);
         if (dstContent && srcContent.equals(dstContent)) continue; // unchanged
         await fs.writeFile(dst, srcContent);
         log.info(`skills-sync: synced ${dst}`);
@@ -753,28 +750,13 @@ async function syncSkillFiles(
     }
   }
 
-  // Several skills at a time. Each skill's copy is independent (its own
-  // target directory), and one after another the ~430 of them were thousands
-  // of awaits in a row, each waiting its turn on a loop the rest of the boot
-  // is holding: 24 s of wall on ai.host.example.com's 0.3.266 upgrade boot, the last
-  // boot step the readiness marker waited for (#878). The reads and writes are
-  // the same; only their order changes.
-  const copies = await runTasksWithConcurrency({
-    tasks: [...skills].map(
-      ([skillName, skill]) =>
-        () =>
-          syncOneSkill(skillName, skill),
-    ),
-    limit: SKILL_SYNC_CONCURRENCY,
-  });
-  // A copy that threw still fails the sync, as the serial loop's first throw
-  // did, so the marker is not written and the next boot tries again; the
-  // other skills are copied first rather than abandoned.
-  if (copies.hasError) {
-    throw copies.firstError;
-  }
-
-  async function syncOneSkill(skillName: string, skill: DiscoveredSkill): Promise<void> {
+  // One skill at a time, deliberately. Copying eight at once was tried for
+  // the 24 s this step took on ai.host.example.com's 0.3.266 upgrade boot, and on the
+  // boot matrix's one CPU it made the step's own wall 60 to 80% longer and the
+  // first boot's plugin-to-ready 22% longer: the work is the same, and the
+  // boot is CPU-bound. Syncing only the skills that changed would do less of
+  // it, which is what helps on one CPU.
+  for (const [skillName, skill] of skills) {
     const isChild = !!skill.parent;
     // Role-tagged skills land in ~/.openclaw/skills-<role>/ so the runtime
     // can filter them per agent; children stay in skill-data/; everything
@@ -790,14 +772,14 @@ async function syncSkillFiles(
     if (existing && wantMd5 && md5(existing) === wantMd5) {
       // SKILL.md unchanged -- still sync companion files if missing
       await syncCompanionFiles(skill.sourceDir, targetDir, log);
-      return;
+      continue;
     }
 
     // A write is needed -- load the source content now (lazy for the index path).
     const content = skill.content ?? (await readFileOrNull(skill.sourceFile ?? path.join(skill.sourceDir, "SKILL.md")));
     if (content === null || content === undefined) {
       log.warn(`skills-sync: no source content for ${skillName}, skipping`);
-      return;
+      continue;
     }
 
     try {

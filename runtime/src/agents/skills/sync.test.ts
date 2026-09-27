@@ -18,43 +18,38 @@ import { createHash } from "node:crypto";
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
 
-// Counts the calls in flight at once for the paths a case names, passing every
-// call through: the boot's copies and prune checks used to run one after
+// Counts the SKILL.md checks in flight at once for the paths a case names,
+// passing every call through: the prune's checks used to run one after
 // another, which is what `max` 1 would show.
 const inFlight = vi.hoisted(() => ({
-  track: null as null | ((call: "readFile" | "access", file: string) => boolean),
+  track: null as null | ((file: string) => boolean),
   now: 0,
   max: 0,
 }));
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:fs/promises")>();
-  function counted<F extends (...args: any[]) => Promise<any>>(call: "readFile" | "access", fn: F): F {
-    return (async (...args: Parameters<F>) => {
-      const tracked = inFlight.track?.(call, String(args[0])) ?? false;
+  const access = (async (...args: Parameters<typeof actual.access>) => {
+    const tracked = typeof args[0] === "string" && (inFlight.track?.(args[0]) ?? false);
+    if (tracked) {
+      inFlight.now += 1;
+      inFlight.max = Math.max(inFlight.max, inFlight.now);
+    }
+    try {
+      return await actual.access(...args);
+    } finally {
       if (tracked) {
-        inFlight.now += 1;
-        inFlight.max = Math.max(inFlight.max, inFlight.now);
+        inFlight.now -= 1;
       }
-      try {
-        return await fn(...args);
-      } finally {
-        if (tracked) {
-          inFlight.now -= 1;
-        }
-      }
-    }) as F;
-  }
-  const readFile = counted("readFile", actual.readFile);
-  const access = counted("access", actual.access);
-  return { ...actual, readFile, access, default: { ...actual, readFile, access } };
+    }
+  }) as typeof actual.access;
+  return { ...actual, access, default: { ...actual, access } };
 });
 
-const { SKILL_SYNC_CONCURRENCY, ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } =
-  await import("./sync.js");
+const { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } = await import("./sync.js");
 
 let home: string;
 let bundle: string;
@@ -226,7 +221,7 @@ describe("the hybrid prune (C4)", () => {
     buildBundle({ retiredRole: ["old-a", "old-b"] });
     const staleChild = installed(easyConfigHomePath("skill-data"), "agency-old");
     const keptRole = installed(easyConfigHomePath("skills-main"), "old-a");
-    inFlight.track = (call, file) => call === "access" && !file.startsWith(bundle);
+    inFlight.track = (file) => !file.startsWith(bundle);
 
     await ensureOrchestrationSkills(log, [bundle]);
 
@@ -306,25 +301,6 @@ describe("the search index", () => {
     const hits = await searchSkills("universal", 5);
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.every((h) => h.name.startsWith("universal-"))).toBe(true);
-  });
-
-  it("copies several skills at once, and every one of them arrives (#878's boot)", async () => {
-    // One after another, the ~430 copies of an upgrade boot were thousands of
-    // awaits in a row: 24 s of wall on ai.host.example.com at 0.3.266, the last step
-    // the readiness marker waited for.
-    buildBundle();
-    const synced = dirname(easyConfigHomePath("skills"));
-    inFlight.track = (call, file) => call === "readFile" && file.startsWith(synced) && file.endsWith("SKILL.md");
-
-    await ensureOrchestrationSkills(log, [bundle]);
-
-    expect(inFlight.max).toBe(SKILL_SYNC_CONCURRENCY);
-    for (let i = 0; i < 59; i += 1) {
-      expect(existsSync(join(easyConfigHomePath("skills"), `universal-${i}`, "SKILL.md"))).toBe(true);
-    }
-    for (let i = 0; i < 25; i += 1) {
-      expect(existsSync(join(easyConfigHomePath("skill-data"), `child-${i}`, "SKILL.md"))).toBe(true);
-    }
   });
 
   it("writes the sync marker so a restart skips the per-file sync", async () => {

@@ -132,10 +132,11 @@ export type WorkspaceWatcherStats = {
  * directory, all of it on the main thread. Over the workspace base that is
  * every file of every workspace, so it grows with the volume. It started at
  * the plugin load and ran through the whole boot: on ai.host.example.com the boot CPU
- * profiler's whole-window line put chokidar and readdirp frames at the top of
- * every boot from 0.3.258 to 0.3.266 (`_addToNodeFs`, `setFsWatchListener`,
- * `readdirp _formatEntry`: 3.5 to 6.5 s in the top three frames alone),
- * competing with the boot steps the readiness marker waits for (#878). Nothing
+ * profiler's whole-window line named chokidar and readdirp as the heaviest
+ * frames of our dependencies in every boot from 0.3.258 to 0.3.266
+ * (`_addToNodeFs` with `setFsWatchListener` or `readdirp _formatEntry`: 3.5 to
+ * 6.0 s in those two frames alone), competing with the boot steps the
+ * readiness marker waits for (#878). Nothing
  * the boot serves needs the watch in its first minute: a change made meanwhile
  * is like one made while the runtime was down, which the watch never saw
  * either (`ignoreInitial`).
