@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { resolveExecApprovalCommandDisplay, sanitizeExecApprovalDisplayText } from "./exec-approval-command-display.js";
+import {
+  renderExecApprovalCommandText,
+  resolveExecApprovalCommandDisplay,
+  sanitizeExecApprovalDisplayText,
+  withoutExecApprovalCommandReference,
+} from "./exec-approval-command-display.js";
 
 describe("sanitizeExecApprovalDisplayText", () => {
   it("escapes unicode format characters but leaves other text intact", () => {
@@ -71,5 +76,18 @@ describe("resolveExecApprovalCommandDisplay", () => {
       commandText: "",
       commandPreview: null,
     });
+  });
+});
+
+// The chat approval message shows the command without its `[#hash]`
+// reference (the operator saw "nproc [#edfdf7c4]" on mai, 2026-09-27); the
+// buttons carry the approval's id. The card and a typed /approve keep it.
+describe("withoutExecApprovalCommandReference", () => {
+  it("drops the reference the rendered command ends with, and only that", () => {
+    const rendered = renderExecApprovalCommandText("nproc");
+    expect(rendered).toMatch(/^nproc \[#[0-9a-f]+\]$/);
+    expect(withoutExecApprovalCommandReference(rendered)).toBe("nproc");
+    expect(withoutExecApprovalCommandReference("echo [#abc] done")).toBe("echo [#abc] done");
+    expect(withoutExecApprovalCommandReference("ls -la")).toBe("ls -la");
   });
 });

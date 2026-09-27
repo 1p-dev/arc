@@ -13,6 +13,7 @@ import {
   settleExecApprovalInChat,
   type ExecApprovalChatHost,
 } from "./exec-approval-chat.js";
+import { renderExecApprovalCommandText } from "./exec-approval-command-display.js";
 import type { ExecApprovalRequest, ExecApprovalRequestPayload } from "./exec-approvals.js";
 
 // The operator decided on 2026-09-27: an approval raised by their own turn on
@@ -28,7 +29,8 @@ function request(overrides: Partial<ExecApprovalRequestPayload> = {}, id = APPRO
     createdAtMs: Date.now(),
     expiresAtMs: Date.now() + 30 * 60_000,
     request: {
-      command: "rsync -a src/ backup/",
+      // As the record stores it: rendered once, with its `[#hash]` reference.
+      command: renderExecApprovalCommandText("rsync -a src/ backup/"),
       host: "gateway",
       security: "allowlist",
       agentId: "main",
@@ -98,8 +100,9 @@ describe("the question in the operator's own chat", () => {
     expect(host.deliver).toHaveBeenCalledTimes(1);
     const sent = firstSend(host);
     expect(sent).toMatchObject({ channel: "telegram", to: OWNER, accountId: "default", threadId: 42 });
-    expect(sent.text).toContain("Can main use rsync?");
-    expect(sent.text).toContain("rsync -a src/ backup/");
+    // The layout the operator saw on mai: the question, then the command in a
+    // code block, with no `[#hash]` reference (the buttons carry the id).
+    expect(sent.text).toBe("🔒 Can main use rsync?\n\n```\nrsync -a src/ backup/\n```");
     expect(sent.interactive.blocks[0]?.buttons.map((button) => [button.label, button.value])).toEqual([
       ["Once", `exa:allow-once:${APPROVAL_ID}`],
       ["Always", `exa:allow-always:${APPROVAL_ID}`],

@@ -32,7 +32,10 @@ import {
   isDeliverableMessageChannel,
   normalizeMessageChannel,
 } from "../utils/message-channel.js";
-import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
+import {
+  resolveExecApprovalCommandDisplay,
+  withoutExecApprovalCommandReference,
+} from "./exec-approval-command-display.js";
 import {
   buildFence,
   describeExecApprovalRequestQuestion,
@@ -125,13 +128,17 @@ export function execApprovalChatButtonsApply(params: {
   return params.channelHasButtons(channel, params.accountId);
 }
 
-/** The question as the chat reads it: the card's question and the command. */
+/**
+ * The question as the chat reads it: the card's question and the command,
+ * without the command's `[#hash]` reference (the buttons carry the id).
+ */
 export function describeExecApprovalForChat(cfg: EasyConfig, request: ExecApprovalRequest): string {
   const question = describeExecApprovalRequestQuestion(
     request.request,
     resolveExecApprovalAgentName(cfg, request.request.agentId),
   );
-  const lines = [`🔒 ${question}`, buildFence(resolveExecApprovalCommandDisplay(request.request).commandText)];
+  const command = withoutExecApprovalCommandReference(resolveExecApprovalCommandDisplay(request.request).commandText);
+  const lines = [`🔒 ${question}`, buildFence(command)];
   if (request.request.nodeId) {
     lines.push(`💻 ${request.request.nodeId}`);
   }

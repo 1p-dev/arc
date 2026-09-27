@@ -26,6 +26,18 @@ export function renderExecApprovalCommandText(commandText: string): string {
   return `${sanitizeExecApprovalDisplayText(text)} [#${hash}]`;
 }
 
+const COMMAND_HASH_SUFFIX = / \[#[0-9a-f]+\]$/u;
+
+/**
+ * A rendered command without its trailing `[#hash]`, for the one surface where
+ * nothing matches on it: the approval message in the operator's chat
+ * (exec-approval-chat.ts), whose buttons carry the approval's id. The card, the
+ * transcript and the text a typed `/approve` answers keep the reference.
+ */
+export function withoutExecApprovalCommandReference(commandText: string): string {
+  return commandText.replace(COMMAND_HASH_SUFFIX, "");
+}
+
 function normalizePreview(commandText: string, commandPreview?: string | null): string | null {
   const previewRaw = commandPreview?.trim() ?? "";
   if (!previewRaw) {
