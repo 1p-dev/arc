@@ -58,6 +58,24 @@ function makeHost(cfg: EasyConfig = {} as EasyConfig, options: { buttons?: boole
   return host;
 }
 
+type Sent = {
+  channel: string;
+  to: string;
+  accountId?: string;
+  threadId?: number;
+  text: string;
+  interactive: { blocks: Array<{ buttons: Array<{ label: string; value: string }> }> };
+};
+
+/** What the host was asked to send first; fails the test when nothing was. */
+function firstSend(host: ReturnType<typeof makeHost>): Sent {
+  const call = host.deliver.mock.calls[0];
+  if (!call) {
+    throw new Error("nothing was sent");
+  }
+  return call[0] as unknown as Sent;
+}
+
 async function flush(): Promise<void> {
   await new Promise((resolve) => setImmediate(resolve));
 }
@@ -78,14 +96,7 @@ describe("the question in the operator's own chat", () => {
     await flush();
 
     expect(host.deliver).toHaveBeenCalledTimes(1);
-    const sent = host.deliver.mock.calls[0]?.[0] as unknown as {
-      channel: string;
-      to: string;
-      accountId?: string;
-      threadId?: number;
-      text: string;
-      interactive: { blocks: Array<{ buttons: Array<{ label: string; value: string }> }> };
-    };
+    const sent = firstSend(host);
     expect(sent).toMatchObject({ channel: "telegram", to: OWNER, accountId: "default", threadId: 42 });
     expect(sent.text).toContain("Can main use rsync?");
     expect(sent.text).toContain("rsync -a src/ backup/");
@@ -101,9 +112,7 @@ describe("the question in the operator's own chat", () => {
     const host = makeHost();
     presentExecApprovalInChat(request({ recursiveForceDelete: true, command: "rm -rf build" }));
     await flush();
-    const sent = host.deliver.mock.calls[0]?.[0] as unknown as {
-      interactive: { blocks: Array<{ buttons: Array<{ label: string }> }> };
-    };
+    const sent = firstSend(host);
     expect(sent.interactive.blocks[0]?.buttons.map((button) => button.label)).toEqual(["Once", "No"]);
   });
 
@@ -229,7 +238,7 @@ describe("settling the question's message", () => {
     const host = makeHost();
     presentExecApprovalInChat(request());
     await flush();
-    const question = (host.deliver.mock.calls[0]?.[0] as unknown as { text: string }).text;
+    const question = firstSend(host).text;
 
     settleExecApprovalInChat(APPROVAL_ID, "allow-once");
     await flush();
