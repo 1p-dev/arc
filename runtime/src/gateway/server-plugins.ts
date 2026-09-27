@@ -19,7 +19,12 @@ import type { ErrorShape } from "./protocol/index.js";
 import { PROTOCOL_VERSION } from "./protocol/index.js";
 import { resolveGatewayErrorShape } from "./protocol/schema/error-codes.js";
 import { handleGatewayRequest } from "./server-methods.js";
-import type { GatewayRequestContext, GatewayRequestHandler, GatewayRequestOptions } from "./server-methods/types.js";
+import type {
+  GatewayRequestContext,
+  GatewayRequestHandler,
+  GatewayRequestHandlers,
+  GatewayRequestOptions,
+} from "./server-methods/types.js";
 import { loadSessionGroup } from "./session-utils.js";
 
 // ── Fallback runtime context for non-WS paths (Telegram, WhatsApp, etc.) ──
@@ -358,8 +363,14 @@ async function invokeGatewayMethod<T>(request: {
   client: GatewayRequestOptions["client"];
   context: GatewayRequestContext;
   isWebchatConnect: GatewayRequestOptions["isWebchatConnect"];
+  /**
+   * The handlers a WebSocket connection reaches beyond the core map (exec
+   * approvals, permission requests, secrets, plugin methods). Left out, only
+   * the core map answers.
+   */
+  extraHandlers?: GatewayRequestHandlers;
 }): Promise<T> {
-  const { requestIdPrefix, method, params, client, context, isWebchatConnect } = request;
+  const { requestIdPrefix, method, params, client, context, isWebchatConnect, extraHandlers } = request;
   let result: { ok: boolean; payload?: unknown; error?: ErrorShape } | undefined;
   await handleGatewayRequest({
     req: {
@@ -376,6 +387,7 @@ async function invokeGatewayMethod<T>(request: {
       }
     },
     context,
+    ...(extraHandlers ? { extraHandlers } : {}),
   });
 
   if (!result) {
@@ -463,19 +475,25 @@ export async function dispatchGatewayMethodAs<T = unknown>(
  * Answers an exec approval as the web card does (`exec.approval.resolve`),
  * for a button pressed in a channel chat (infra/exec-approval-chat.ts). The
  * press was already checked to be the operator's; the caller holds only the
- * approvals scope, on the fallback context, never an ambient caller's, and is
- * named by the channel it came from, which the card's "answered by" shows.
+ * approvals scope, never an ambient caller's, and is named by the channel it
+ * came from, which the card's "answered by" shows.
+ *
+ * `exec.approval.resolve` is not a core method: the gateway builds it per
+ * approval manager and hands it to WebSocket connections as an extra handler.
+ * So the press goes through the same dispatch with the same `extraHandlers`
+ * and request context the web UI's connection uses, and reaches the same
+ * handler: its decision rules, its scope check, its "resolved" broadcast.
+ * Through the core map alone it was "unknown method" (mai, 2026-09-27).
  */
 export async function resolveExecApprovalAsChatButton(params: {
   approvalId: string;
   decision: "allow-once" | "allow-always" | "deny";
   resolvedBy: string;
+  context: GatewayRequestContext;
+  extraHandlers: GatewayRequestHandlers;
 }): Promise<void> {
-  const context = getFallbackGatewayContext();
-  if (!context) {
-    throw new Error("Answering an approval from a chat button needs the runtime context; none is set.");
-  }
   await invokeGatewayMethod({
+    extraHandlers: params.extraHandlers,
     requestIdPrefix: "chat-approval",
     method: "exec.approval.resolve",
     params: { id: params.approvalId, decision: params.decision },
@@ -494,7 +512,7 @@ export async function resolveExecApprovalAsChatButton(params: {
         scopes: [APPROVALS_SCOPE],
       },
     },
-    context,
+    context: params.context,
     isWebchatConnect: () => false,
   });
 }

@@ -1995,37 +1995,6 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     return result !== null;
   };
 
-  // An exec approval raised by the operator's own turn on a channel: the
-  // question goes into that chat with Once, Always and No, and its message is
-  // edited however it is answered (infra/exec-approval-chat.ts).
-  configureExecApprovalChat({
-    getConfig: () => loadConfig(),
-    channelHasButtons,
-    deliver: async ({ channel, to, accountId, threadId, text, interactive }) => {
-      const { deliverOutboundPayloads } = await import("../infra/outbound/deliver.js");
-      const results = await deliverOutboundPayloads({
-        cfg: loadConfig(),
-        channel: channel as Parameters<typeof deliverOutboundPayloads>[0]["channel"],
-        to,
-        ...(accountId ? { accountId } : {}),
-        ...(threadId !== undefined ? { threadId } : {}),
-        payloads: [{ text, interactive }],
-        // A question replayed after a restart would be one nobody can answer.
-        skipQueue: true,
-      });
-      return results
-        .filter((result) => Boolean(result.messageId))
-        .map((result) => ({
-          messageId: result.messageId,
-          conversationId: result.chatId ?? result.channelId ?? result.roomId ?? result.conversationId ?? to,
-        }));
-    },
-    editMessage: (params) => editChannelMessage(params),
-    resolve: (params) => resolveExecApprovalAsChatButton(params),
-    isOperatorSender: (params) => isExecApprovalChatOperatorSender(params),
-    warn: (message) => log.warn(message),
-  });
-
   // Operator requests: the answer goes back to the chat that asked, and the
   // channel conversation the question was copied into learns where it came
   // from. The registry is reached from the plugin graph, so it holds these
@@ -2256,6 +2225,54 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     void cron.start().catch((err) => logCron.error(`failed to start: ${String(err)}`));
   }
 
+  // What a WebSocket connection reaches beyond the core methods. One map, so
+  // anything answering in-process as a connection would (an approval button
+  // pressed in a channel chat) reaches exactly the same handlers.
+  const gatewayExtraHandlers = {
+    ...pluginRegistry.gatewayHandlers,
+    ...execApprovalHandlers,
+    ...createPermissionRequestHandlers(),
+    ...secretsHandlers,
+  };
+
+  // An exec approval raised by the operator's own turn on a channel: the
+  // question goes into that chat with Once, Always and No, and its message is
+  // edited however it is answered (infra/exec-approval-chat.ts).
+  configureExecApprovalChat({
+    getConfig: () => loadConfig(),
+    channelHasButtons,
+    deliver: async ({ channel, to, accountId, threadId, text, interactive }) => {
+      const { deliverOutboundPayloads } = await import("../infra/outbound/deliver.js");
+      const results = await deliverOutboundPayloads({
+        cfg: loadConfig(),
+        channel: channel as Parameters<typeof deliverOutboundPayloads>[0]["channel"],
+        to,
+        ...(accountId ? { accountId } : {}),
+        ...(threadId !== undefined ? { threadId } : {}),
+        payloads: [{ text, interactive }],
+        // A question replayed after a restart would be one nobody can answer.
+        skipQueue: true,
+      });
+      return results
+        .filter((result) => Boolean(result.messageId))
+        .map((result) => ({
+          messageId: result.messageId,
+          conversationId: result.chatId ?? result.channelId ?? result.roomId ?? result.conversationId ?? to,
+        }));
+    },
+    editMessage: (params) => editChannelMessage(params),
+    // Through the same dispatch and handler map as the web UI's connection:
+    // `exec.approval.resolve` is one of those extra handlers, not a core one.
+    resolve: (params) =>
+      resolveExecApprovalAsChatButton({
+        ...params,
+        context: gatewayRequestContext,
+        extraHandlers: gatewayExtraHandlers,
+      }),
+    isOperatorSender: (params) => isExecApprovalChatOperatorSender(params),
+    warn: (message) => log.warn(message),
+  });
+
   attachGatewayWsHandlers({
     wss,
     clients,
@@ -2271,12 +2288,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     logGateway: log,
     logHealth,
     logWsControl,
-    extraHandlers: {
-      ...pluginRegistry.gatewayHandlers,
-      ...execApprovalHandlers,
-      ...createPermissionRequestHandlers(),
-      ...secretsHandlers,
-    },
+    extraHandlers: gatewayExtraHandlers,
     broadcast,
     context: gatewayRequestContext,
   });
