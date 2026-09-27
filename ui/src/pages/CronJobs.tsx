@@ -625,6 +625,7 @@ function ResolvedCronJobs() {
           editingJob={formEditingJob}
           agents={agentList}
           busy={busy}
+          runtimeTimezone={status?.timezone}
         />
       )}
 

@@ -132,6 +132,8 @@ export type CronStatus = {
   jobCount: number;
   enabledCount: number;
   nextRunAtMs?: number;
+  /** Where a cron job with no timezone of its own runs: the runtime's timezone. */
+  timezone?: string;
 };
 
 // ---------------------------------------------------------------------------
@@ -376,11 +378,11 @@ export function formToCreatePayload(form: CronFormState): CronCreatePayload {
   if (form.scheduleKind === "at") {
     schedule = { kind: "at", at: new Date(form.scheduleAt).toISOString() };
   } else if (form.scheduleKind === "every") {
-    const ms = Number(form.everyAmount) * (EVERY_UNITS[form.everyUnit] ?? 60_000);
-    schedule = { kind: "every", everyMs: ms };
+    schedule = { kind: "every", everyMs: everyMsOf(form) };
   } else {
     schedule = { kind: "cron", expr: form.cronExpr.trim() };
-    if (form.cronTz) schedule.tz = form.cronTz;
+    const tz = form.cronTz.trim();
+    if (tz) schedule.tz = tz;
   }
 
   let payload: CronPayload;
@@ -433,6 +435,61 @@ export function formToCreatePayload(form: CronFormState): CronCreatePayload {
   return result;
 }
 
+const pad2 = (value: number) => String(value).padStart(2, "0");
+
+/**
+ * A stored one-shot time (an ISO instant) as a `datetime-local` input shows it:
+ * `YYYY-MM-DDTHH:mm` in the browser's local time. The input cannot show an ISO
+ * string with a zone or milliseconds, so it stayed empty when a one-shot job
+ * was opened for editing. Empty when the time cannot be read.
+ */
+export function isoToDatetimeLocal(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  return (
+    `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}` +
+    `T${pad2(date.getHours())}:${pad2(date.getMinutes())}`
+  );
+}
+
+function everyMsOf(form: CronFormState): number {
+  return Number(form.everyAmount) * (EVERY_UNITS[form.everyUnit] ?? 60_000);
+}
+
+/** Did the operator change the schedule from what the job was opened with? */
+function scheduleChanged(form: CronFormState, opened: CronFormState): boolean {
+  if (form.scheduleKind !== opened.scheduleKind) return true;
+  switch (form.scheduleKind) {
+    case "at":
+      return form.scheduleAt !== opened.scheduleAt;
+    case "every":
+      return everyMsOf(form) !== everyMsOf(opened);
+    case "cron":
+      return form.cronExpr.trim() !== opened.cronExpr.trim() || form.cronTz.trim() !== opened.cronTz.trim();
+  }
+}
+
+/**
+ * The `cron.update` patch for an edited job.
+ *
+ * The schedule goes in only when the operator changed it. Re-sending an
+ * unchanged one rewrote the job's schedule on every save: an interval lost
+ * its anchor, a cron job with no timezone was given the browser's, and a
+ * one-shot was re-armed at its minute-rounded time. An interval that stays an
+ * interval keeps its anchor, so a changed period still counts from when it began.
+ */
+export function formToUpdatePatch(form: CronFormState, job: CronJob): Record<string, unknown> {
+  const { schedule, ...rest } = formToCreatePayload(form);
+  const patch: Record<string, unknown> = { ...rest };
+  if (scheduleChanged(form, jobToFormState(job))) {
+    patch.schedule =
+      schedule.kind === "every" && job.schedule.kind === "every" && job.schedule.anchorMs !== undefined
+        ? { ...schedule, anchorMs: job.schedule.anchorMs }
+        : schedule;
+  }
+  return patch;
+}
+
 export function jobToFormState(job: CronJob): CronFormState {
   const form: CronFormState = { ...DEFAULT_FORM };
   form.name = job.name;
@@ -444,7 +501,7 @@ export function jobToFormState(job: CronJob): CronFormState {
   // Schedule
   if (job.schedule.kind === "at") {
     form.scheduleKind = "at";
-    form.scheduleAt = job.schedule.at;
+    form.scheduleAt = isoToDatetimeLocal(job.schedule.at);
   } else if (job.schedule.kind === "every") {
     form.scheduleKind = "every";
     const ms = job.schedule.everyMs;
@@ -464,7 +521,9 @@ export function jobToFormState(job: CronJob): CronFormState {
   } else {
     form.scheduleKind = "cron";
     form.cronExpr = job.schedule.expr;
-    form.cronTz = job.schedule.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+    // No timezone of its own means the runtime's: the field stays empty and
+    // shows the runtime's timezone as its placeholder, and a save leaves it so.
+    form.cronTz = job.schedule.tz ?? "";
   }
 
   if (

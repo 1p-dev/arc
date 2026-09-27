@@ -27,6 +27,7 @@ import {
   validateForm,
   hasErrors,
   formToCreatePayload,
+  formToUpdatePatch,
   jobToFormState,
 } from "./cron-utils";
 
@@ -45,6 +46,8 @@ type Props = {
   editingJob?: CronJob | null;
   agents: { id: string; name?: string }[];
   busy?: boolean;
+  /** The runtime's timezone, where a cron job with none of its own runs (`cron.status`). */
+  runtimeTimezone?: string;
 };
 
 function FieldError({ error }: { error?: string }) {
@@ -113,7 +116,7 @@ function AutoTextarea({ value, onChange, placeholder, id, className }: {
   );
 }
 
-export default function CronJobForm({ open, onClose, onSubmit, editingJob, agents, busy }: Props) {
+export default function CronJobForm({ open, onClose, onSubmit, editingJob, agents, busy, runtimeTimezone }: Props) {
   const [form, setForm] = useState<CronFormState>({ ...DEFAULT_FORM });
   const [errors, setErrors] = useState<CronFieldErrors>({});
   const [showPresets, setShowPresets] = useState(true);
@@ -160,7 +163,8 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
     const fieldErrors = validateForm(form);
     setErrors(fieldErrors);
     if (hasErrors(fieldErrors)) return;
-    const payload = formToCreatePayload(form);
+    // An edit sends only what changed about the schedule (formToUpdatePatch).
+    const payload = editingJob ? formToUpdatePatch(form, editingJob) : formToCreatePayload(form);
     await onSubmit(payload);
   };
 
@@ -269,7 +273,8 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
                       <Input
                         value={form.cronTz}
                         onChange={(e) => patch({ cronTz: e.target.value })}
-                        placeholder="Timezone"
+                        placeholder={runtimeTimezone || "Timezone"}
+                        aria-label="Timezone"
                         className="w-[180px] text-sm"
                       />
                     </div>

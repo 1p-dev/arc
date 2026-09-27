@@ -25,7 +25,12 @@ const CRON_EVAL_CACHE_MAX = 512;
 export const CRON_NEXT_RUN_HORIZON_MS = 5 * 365 * 24 * 60 * 60 * 1000;
 const cronEvalCache = new Map<string, Cron>();
 
-function resolveCronTimezone(tz?: string) {
+/**
+ * The timezone a cron schedule runs in: its own `tz`, or else this runtime's.
+ * `cron.status` reports the runtime's, so the scheduled-task editor can show
+ * it beside an empty timezone field without writing it into the job.
+ */
+export function resolveCronTimezone(tz?: string) {
   const trimmed = typeof tz === "string" ? tz.trim() : "";
   if (trimmed) {
     return trimmed;
