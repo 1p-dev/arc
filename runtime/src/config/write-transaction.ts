@@ -456,8 +456,8 @@ async function acquireProcessTurn(
 
 /**
  * Tests only: how many writers are queued for this config path's turn. A
- * waiter's timeout timer is armed in the same tick its count goes up, so a
- * test on fake timers can wait for this instead of for wall time.
+ * waiter is counted, and its timeout timer armed, synchronously inside the
+ * call that asks for the turn, so a test on fake timers can assert it at once.
  */
 export function configWriteWaitersForTest(configPath: string): number {
   return CONFIG_WRITE_QUEUES.get(canonicalizeConfigPathSync(configPath))?.waiting ?? 0;
@@ -537,7 +537,11 @@ export async function withConfigWriteLease<T>(
   options: WithConfigWriteLeaseOptions,
   fn: (lease: ConfigWriteLease) => Promise<T>,
 ): Promise<T> {
-  const canonicalPath = await canonicalizeConfigPath(options.configPath);
+  // SYNCHRONOUS, and before any await: the queue position is taken in the
+  // call itself. With the asynchronous realpath two callers whose lookups
+  // finished in the other order swapped places, and the FIFO promise held only
+  // when the thread pool happened to answer in call order (run 36322271726).
+  const canonicalPath = canonicalizeConfigPathSync(options.configPath);
   if (options.lease) {
     assertActiveLease(canonicalPath, options.lease);
     const result = await fn(options.lease);

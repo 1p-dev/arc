@@ -38,20 +38,6 @@ function lockOwner(pid: number, generation: string): Record<string, unknown> {
   };
 }
 
-/**
- * Event-loop turns (not wall time) until `count` writers are queued for the
- * config's turn; a waiter that never queues fails here rather than hanging.
- */
-async function untilQueued(target: string, count: number): Promise<void> {
-  for (let turn = 0; turn < 100_000; turn += 1) {
-    if (writeTransaction.configWriteWaitersForTest(target) >= count) {
-      return;
-    }
-    await new Promise<void>((resolve) => setImmediate(resolve));
-  }
-  throw new Error(`no ${count} writer(s) queued for ${target}`);
-}
-
 function legacyLockFile(): string {
   return `${fs.realpathSync(configPath())}.lock`;
 }
@@ -130,6 +116,45 @@ describe("acquireConfigLock", () => {
     expect(fs.existsSync(lockFile())).toBe(false);
   });
 
+  it("queues waiters in call order even when an earlier caller's path lookup is the slower one", async () => {
+    // The flake behind run 36322271726: a waiter's place in the queue was taken
+    // after an asynchronous realpath, so two callers whose lookups finished in
+    // the other order swapped places. The queue position is now taken in the
+    // call itself. Pinned by making the FIRST waiter's lookup finish last.
+    const realRealpath = fs.promises.realpath.bind(fs.promises);
+    let slowNext = false;
+    const slowFirst = vi.spyOn(fs.promises, "realpath").mockImplementation((async (
+      ...args: Parameters<typeof realRealpath>
+    ) => {
+      if (slowNext) {
+        slowNext = false;
+        for (let turn = 0; turn < 200; turn += 1) {
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        }
+      }
+      return await realRealpath(...args);
+    }) as never);
+    try {
+      const order: string[] = [];
+      const first = await acquireConfigLock(5000, "first");
+      // The next lookup is the second waiter's own, and it finishes last.
+      slowNext = true;
+      const second = acquireConfigLock(5000, "second").then(async (release) => {
+        order.push("second");
+        await release();
+      });
+      const third = acquireConfigLock(5000, "third").then(async (release) => {
+        order.push("third");
+        await release();
+      });
+      await first();
+      await Promise.all([second, third]);
+      expect(order).toEqual(["second", "third"]);
+    } finally {
+      slowFirst.mockRestore();
+    }
+  });
+
   it("rejects a waiter on timeout without wedging the queue behind it", async () => {
     const release = await acquireConfigLock(5000, "holder");
 
@@ -167,11 +192,10 @@ describe("acquireConfigLock", () => {
         settled = "rejected";
         return error;
       });
-      // The waiter first resolves its path with real I/O and only then arms its
-      // (fake) timeout; advancing the clock before that tick advanced nothing,
-      // which is how this flaked under load after a fixed fifty turns. Wait for
-      // the queue to count it instead: the count and the timer are one tick.
-      await untilQueued(configPath(), 1);
+      // Queued, with its (fake) timeout armed, inside the call itself: no
+      // lookup or other await stands between the call and the timer, so no
+      // amount of load can let the clock move first.
+      expect(writeTransaction.configWriteWaitersForTest(configPath())).toBe(1);
       await vi.advanceTimersByTimeAsync(writeTransaction.DEFAULT_LOCK_TIMEOUT_MS - 1_000);
       expect(settled).toBe("pending");
       await vi.advanceTimersByTimeAsync(2_000);
