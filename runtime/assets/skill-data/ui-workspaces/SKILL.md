@@ -1,6 +1,7 @@
 ---
 name: ui-workspaces
-description: "The Workspaces area (/workspaces and a workspace's Files, Cloud sync, Knowledge and Projects tabs): file work, cloud sync, Fold health and indexing links, and project Use or Use and update connections."
+description: "The Files page (/workspaces): the workspaces agents keep their files in, each with Files, Cloud sync, Knowledge and Projects tabs. Load when the operator asks where their files are, how to upload or find one, how to sync a cloud drive, or whether a workspace is indexed or shared with a project."
+tags: [files, workspaces, workspace, files-menu, upload, download, browse, preview, edit, connect-storage, cloud-sync, sync-now, full-resync, detach, onedrive, google-drive, dropbox, box, sharepoint, webdav, s3, sftp, knowledge, fold, indexing, use, use-and-update, manual, agent, job]
 parent: ui-assistant
 metadata:
   easy:

@@ -1,7 +1,7 @@
 ---
 name: ui-engram
 description: "The Engram page (/admin/engram): Memory Space sleep status, the durable queue, run history, scheduling, health checks, the safety cooldown and operator-only circuit recovery. Load when the operator asks whether memory consolidation ran, why it is paused, or wants a sleep run queued."
-tags: [engram, coordinator, sleep, consolidation, memory-space, global, queue, run-history, schedule, health, cooldown, circuit, recovery, memory-system-sleep-trigger]
+tags: [engram, coordinator, sleep, consolidation, memory-space, global, queue, run-history, schedule, health, cooldown, circuit, recovery, memory-system-sleep-trigger, paused, paused-memory-spaces, resume-now]
 parent: ui-admin
 metadata:
   easy:
@@ -17,7 +17,7 @@ disable-model-invocation: true
 
 - **Overview** shows the current global safety state, active and queued runs, failure streak, next scan and each Memory Space's schedule. It reports that state and does not change it: clearing a cooldown early, resuming a paused Memory Space and re-enabling a safety-locked coordinator are on **Settings**. **Queue now** requests a manual run; it still obeys the coordinator's start floor, capacity, cooldown and safety circuit. When the low-capacity reserve pauses new starts, **Resume anyway** switches that safeguard off for every Memory Space until the operator turns it back on in Settings.
 - **History** is the durable record of verified outcomes. Select one Memory Space to compare daily inbox progress, duration and outcomes. Expand a run to inspect its exact admitted, cleared and remaining work, cleanup result and structured fault classification. An error is the exact reason recorded by the coordinator.
-- **Settings** controls concurrency, scan and start intervals, health checks, resource and provider-capacity pauses, and each Memory Space's file/time thresholds. Its safety section lists every paused Memory Space with **Resume now**, which lifts that one early. Model choice lives on the Engram agent page through normal Model Routing.
+- **Settings** controls concurrency, scan and start intervals, health checks, resource and provider-capacity pauses, and each Memory Space's file/time thresholds. Its safety section lists every paused Memory Space under **Paused Memory Spaces**, with its failure and how many times in a row it failed, and **Resume now**, which lifts that one early. A resumed Space pauses itself again if the cause is still there, and still waits while Engram's safety cooldown is on. Model choice lives on the Engram agent page through normal Model Routing.
 
 The page updates live when the coordinator scans, queues, starts, checks or settles a run.
 
@@ -31,7 +31,7 @@ A system-wide or unclassified failure takes the cautious global path: it stops a
 
 ## How you can help
 
-- The `memory_system_sleep_trigger` tool queues one named Memory Space. Tell the operator when the coordinator is paused and that queueing does not bypass its safeguards.
+- The `memory_system_sleep_trigger` tool queues one named Memory Space. Tell the operator when the coordinator is paused and that queueing does not bypass its safeguards: it refuses a paused Memory Space until the operator resumes it on Settings or its pause runs out.
 - The `memory-system` skill holds Memory Space creation, contracts, access and Fold attachment.
 - The `heal` skill is the diagnosis entry point when repeated failures point to an ordinary Memory Space, Fold or workspace problem. Diagnosis cannot clear the global cooldown or re-enable Engram.
 - A Space switched off for a layout fault is holding its memories on two competing routes at once, and `heal` carries the merge that clears it. That is a repair; converting an older Space to the current layout because the operator wants them consistent is `modernise-memory-space`, and it is not a fault fix.

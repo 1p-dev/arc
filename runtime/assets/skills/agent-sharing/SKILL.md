@@ -28,7 +28,7 @@ The card is written FOR the share, by you or the operator: a name and a line abo
 
 New chats with a shared agent, from a connection or a public link, land in the project its publication names, or the default project when it names none. `publish` with `projectId` sets it (a project you belong to; null for the default), and `list` and `inspect` say where they go. An agent you import lands in the project of the chat you `claim` it from.
 
-`unpublish` stops offering it: no link works any more, and every live grant ends. `publish` shares it again with a new link. `revoke` ends one connection and leaves the others.
+`unpublish` stops offering it: no link works any more, every live grant ends, and its public link, if it had one, closes. `publish` shares it again with a new link. `revoke` ends one connection and leaves the others.
 
 ## Asking for one of theirs
 
@@ -70,9 +70,9 @@ The operator chooses each one, and "no limit" is a real answer. Ask in plain wor
 
 Leave out what they did not ask for. `dailyAllowance`, `turnsPerConversation` and `retentionDays` each take a number or null, and omitting one leaves it off.
 
-Flood protection is always on whatever they choose, and is not something they turn off: a cap on messages a minute and on replies open at once from one network address. Its sizes are in the answer the tool gives you. It tells visitors apart by address, so an installation behind a reverse proxy has to list that proxy in `gateway.trustedProxies`; behind a proxy that is not listed, every visitor shares one bucket.
+Flood protection is always on whatever they choose, and is not something they turn off: a cap on messages a minute, on new conversations an hour and on replies open at once from one network address. Its sizes are in the answer the tool gives you. It tells visitors apart by address, so an installation behind a reverse proxy has to list that proxy in `gateway.trustedProxies`; behind a proxy that is not listed, every visitor shares one bucket.
 
-The link never expires by itself. It ends when somebody closes or rotates it, or when the agent leaves the jail -- then it suspends itself, and `open_resume` works again once the agent is back in.
+The link never expires by itself. It ends when somebody closes or rotates it, when the agent is unpublished, or when the agent leaves the jail -- then it suspends itself, and `open_resume` works again once the agent is back in.
 
 The address answers at once. It is a plain A2A endpoint: a website or a third-party system talks to it with any client built for the protocol, and needs nothing of ours. The address is the credential, so anybody who has it can use the agent; hand it over the way you would a password.
 

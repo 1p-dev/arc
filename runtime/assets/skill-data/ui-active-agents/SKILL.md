@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Active agents (web UI)
 
-The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It appears in the System section of the desktop sidebar and mobile menu. The page follows the project selected in the global header; choosing **All projects** there groups each conversation under the project that owns the chat. Its first row carries Refresh, with the icon, title and live scope description immediately below, followed by the project/agent/sort filters. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
+The [Active agents page](/manage/active-agents/by-project) is the operator's live view of conversations that are running now. It sits under Manage in the sidebar. The page follows the project selected in the global header; choosing **All projects** there groups each conversation under the project that owns the chat. Its first row carries Refresh, with the icon, title and live scope description immediately below, followed by the project/agent/sort filters. This is different from the recent-chats list in the sidebar, which is history and includes conversations that are no longer running. The page's description says so under the title, and an **Explain more** button beside it opens this panel.
 
 ## Linking to the right view
 
@@ -41,7 +41,7 @@ Above the conversation list, a queue panel appears whenever this instance has a 
 - A stats strip shows the envelope the cap is defending: turn slots, CPU (with throttling, or the core count when nothing is throttled), memory used against the limit, and disk. Each colours amber or red as its own pressure state rises, so the operator can see whether to pause, wait, or free something. Values read "unknown" rather than zero when the monitor has no fresh reading.
 - Each queued run shows its agent, lane (Chat, Subagent, Memory, Scheduled), dispatch position and how long it has waited. Runs marked Priority jump the background queue.
 - When background work is paused the panel says why: an operator pause, or the system holding dispatch while disk space is critical. Chat turns still run while paused.
-- **Pause background work / Resume background work** is the operator's control (runtime method `queue.pause`). Resuming lifts only the operator pause; a system hold (critical disk) clears itself when the condition does.
+- **Pause background work / Resume background work** is the operator's control. Resuming lifts only the operator pause; a system hold (critical disk) clears itself when the condition does.
 
 The `oc_resource_status` tool reports the same budget, executing counts and queue under `turns`, which is the way to check queue state from a conversation.
 

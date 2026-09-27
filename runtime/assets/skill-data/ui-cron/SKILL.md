@@ -1,6 +1,7 @@
 ---
 name: ui-cron
-description: "The Scheduled Jobs page (/cron): ordinary scheduled jobs plus short current-chat timers. Create, edit, run now or delete ordinary jobs; timer rows show callback progress and stay read-only. The oc_cron and timer tools manage them; the cron-scheduling skill has full schedule semantics."
+description: "The Scheduled Jobs page (/cron): ordinary scheduled jobs and short current-chat timers, with create, edit, run now and delete; timer rows show callback progress and stay read-only. Load when the operator asks what is scheduled, wants a job changed or run now, or asks about a timer."
+tags: [scheduled, scheduled-jobs, schedule, cron, recurring, timer, timers, callback, run-now, run-history, past-runs, flow-triggers, failure-notice, not-delivered, create, edit, delete]
 parent: ui-manage
 metadata:
   easy:

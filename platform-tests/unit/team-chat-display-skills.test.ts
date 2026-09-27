@@ -50,7 +50,7 @@ describe("the loaded skills", () => {
 
   it("easy-ui describes the three modes and where the operator sets them", () => {
     const ui = read("runtime/assets/skill-data/easy-ui/SKILL.md");
-    expect(ui).toContain("**Team messages** (**Show**, **Compact**, **Hide**)");
+    expect(ui).toContain("**Team messages, all chats** (**Show**, **Compact**, **Hide**)");
     expect(ui).toContain("**Messages between agents**");
     expect(ui).toContain("main ↔ researcher · 6 messages");
     expect(ui).toContain("A helper's own chat, and a chat another installation started, always show every card.");

@@ -1,8 +1,8 @@
 ---
 name: operator-notes
-description: "Keep the notes about the operator that every agent here is given, their time zone and their language, with the operator_notes tool. Load when the operator tells you something lasting about themselves (how to address them, what they prefer, who they work with, where they are), asks you to remember or forget such a thing, when their time zone is missing or wrong, or when the language on their card is missing or no longer the one you speak together."
+description: "Keep what every agent here knows about the operator on their contact card: the notes, their time zone and their language, with the operator_notes tool. Load when the operator tells you something lasting about themselves, asks you to remember or forget it, or their time zone or language is missing or wrong."
 tier: deferred
-tags: [operator, notes, profile, preferences, timezone, time-zone, language, voice-notes, transcription, about-me, user]
+tags: [operator, notes, profile, preferences, timezone, time-zone, language, voice-notes, transcription, about-me, user, notes-for-agents, remember, forget, user-md]
 metadata: { "easy": { "emoji": "🪪" } }
 ---
 
@@ -20,7 +20,7 @@ The notes live on the operator's own contact card, once for the whole instance, 
 - `set_timezone`: `timezone`, a canonical IANA name such as `Europe/Malta`.
 - `set_language`: `language`, a two-letter ISO 639-1 code such as `en` or `mt`.
 
-Both writes need the `revision` from your last read. A `revision_conflict` means someone changed the notes since: read again and redo your change on what is there now. `notes_too_long` means the result would pass the cap: tighten what is there rather than dropping the new fact.
+`replace_section` and `append` need the `revision` from your last read. A `revision_conflict` means someone changed the notes since: read again and redo your change on what is there now. `notes_too_long` means the result would pass the cap: tighten what is there rather than dropping the new fact.
 
 ## What belongs here
 
@@ -34,7 +34,7 @@ Agents in the operator's own chats are told to use the operator's local time, fr
 
 ## The language
 
-The operator's voice notes are transcribed in the card's `language`; with none set, the transcriber guesses the language of each note, and a short note is easily guessed wrong. Set it from the language you and the operator actually speak together, and change it only when they have switched to another language for good: never because of one message, a quote or a name in another language. A `languageHint` is only what their browser is set to: confirm it with them before setting it. The first-run chat sets it when a new operator joins, through `onboarding_complete`. A code such as `en` or `mt` only: names (`English`), regional tags (`en-GB`) and three-letter codes are refused with the nearest valid codes. The operator sees it on their card but cannot change it there: when they ask for another language, set it for them.
+The operator's voice notes are transcribed in the card's `language`; with none set, their browser's language is used, and with neither the transcriber guesses each note's language, which a short note easily gets wrong. Set it from the language you and the operator actually speak together, and change it only when they have switched to another language for good: never because of one message, a quote or a name in another language. A `languageHint` is only what their browser is set to: confirm it with them before setting it. The first-run chat sets it when a new operator joins, through `onboarding_complete`. A code such as `en` or `mt` only: names (`English`), regional tags (`en-GB`) and three-letter codes are refused with the nearest valid codes. The operator sees it on their card but cannot change it there: when they ask for another language, set it for them.
 
 ## The team message display
 

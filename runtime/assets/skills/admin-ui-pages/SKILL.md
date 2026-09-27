@@ -15,7 +15,7 @@ The linking rules are `web-ui-pages`': root-relative routes with a leading `/`, 
 
 > **Some rows here also appear in `web-ui-pages`, deliberately.** The common destinations are duplicated so the frequent case needs one skill rather than two. If the two ever disagree, this file is the one to trust and the one to correct: it is maintained against the router, and it is where a new Admin page gets added.
 
-Every page below is its own route, and so is every sub-tab, so a link opens exactly the view you meant. The old `/settings/*` and `/manage/*` paths, and the bare `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` paths, redirect permanently into these and keep their sub-path. Link the `/admin/*` form.
+Every page below is its own route, and so is every sub-tab, so a link opens exactly the view you meant. The old `/settings/*` paths, the `/manage/*` pages that moved here, and the bare `/skills`, `/usage`, `/devices`, `/backups`, `/debug/logs` and `/voice` paths, redirect permanently into these and keep their sub-path. Link the `/admin/*` form.
 
 ## Installation
 
@@ -30,10 +30,10 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/resources#top-processes` | Resources: Top processes | The heaviest individual processes, plus Easy's own runtime split. |
 | `/admin/gateway` | Runtime | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/branding` | Branding | The installation name and description, display logo, app icon and the three colours: what everyone sees. |
-| `/admin/user` | User | A link to the operator's contact card (their name, line and picture), plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
+| `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
 | `/admin/backups` | Backups | Export and import projects or selected resources, with dependency planning, connection mapping, merge-by-default apply and an audit log. `/admin/backups` is the Project Bundle tab. |
-| `/admin/backups/<tab>` | Backups: one tab | `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `import`, `audit`. |
+| `/admin/backups/<tab>` | Backups: one tab | `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import`, `audit`. |
 
 ## Models
 

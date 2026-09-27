@@ -1,6 +1,7 @@
 ---
 name: ui-memories
-description: "The Memories page (/manage/memories) and one Memory Space's Readme, Read, Write, Files, Fold, Access, Sleep and Projects tabs. Covers semantic search, Fold health and usage, pause or resume, incremental indexing and confirmed full re-index."
+description: "The Memories page (/manage/memories) and one Memory Space's Readme, Read, Write, Files, Fold, Access, Sleep and Projects tabs. Load when the operator asks what their agents remember, wants a Memory Space made, changed or searched, or asks about its indexing."
+tags: [memories, memory-space, memory-spaces, remember, readme, read, write, files, access, sleep, project-connections, semantic-search, search, fold-health, usage, pause, resume, index-changes, re-index, rescan, trash, create]
 parent: ui-manage
 metadata:
   easy:

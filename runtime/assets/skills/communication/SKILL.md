@@ -139,7 +139,7 @@ Only in a channel conversation (Telegram, Slack and the like) that lists open qu
 
 ### `operator_notify(message, urgency?)`
 
-One-way. Fire-and-forget. Fans out the same way but does not wait. Returns `{ notified, channels }`.
+One-way. Fire-and-forget. Fans out the same way but does not wait. Returns `{ notified, channels }`. A notice that reaches in-app also shows in the bell, unread until the operator opens the bell.
 
 ```
 operator_notify({
@@ -213,7 +213,7 @@ config keys or IDs; see the operator-language preference.)
 
 ## The UI -- `/admin/channels`
 
-There is a dedicated page under the Manage sidebar section. It shows one card per registered messaging or email connection, including account status and recent activity. The operator can refresh all statuses, start secure assistant-led setup for an unconfigured channel, expand account details, or disconnect an account.
+It is Admin > Communications > Messaging. It shows one card per registered messaging or email connection, including account status and recent activity. The operator can refresh all statuses, start secure assistant-led setup for an unconfigured channel, expand account details, or disconnect an account.
 
 **When to send them to the UI** vs running the tool yourself:
 
@@ -292,9 +292,9 @@ You do not write the reply-matching code. Every external prompt is recorded as a
 2. An ordinary new message selects the request only when exactly one recent pending request was delivered to that channel, account and conversation.
 3. If several requests are pending, the operator must use the channel's Reply feature on the intended message. The observer does not guess, but the message still reaches the channel agent as an ordinary turn.
 
-Outbound prompts on Telegram / Slack / WhatsApp / Discord / Signal / iMessage / LINE include a short Reply hint because native Reply is the reliable way to disambiguate concurrent asks. They contain no visible correlation marker.
+A question sent to a channel with a native Reply (Telegram, Slack, WhatsApp, Discord) ends with a ↩︎ mark on its own line, unless it carries choice buttons; a notice carries none. Native Reply is the reliable way to pick among concurrent asks. Messages carry no visible correlation marker.
 
-The in-app UI posts directly to `operator.respondToRequest` with the request ID.
+An answer typed in the bell settles the request directly.
 
 ---
 

@@ -1,7 +1,7 @@
 ---
 name: ui-messaging
-description: "The Messaging page (/admin/channels): every messaging and email connection with its live status, setup, test and disconnect. Load when the operator wants to connect, check or remove Telegram, Slack, WhatsApp, email or another channel; config-channels and the channel skills hold each connection's details."
-tags: [messaging, channels, channel, registered, secure, telegram, slack, whatsapp, email, discord, signal, connect, disconnect, refresh, test, status, controls, shared, assistant-led, specific]
+description: "The Messaging page (/admin/channels): every messaging and email connection with its live status, setup, test and disconnect. Load when the operator wants to connect, check or remove Telegram, Slack, Discord, WhatsApp, email or another channel, or asks why one is off."
+tags: [messaging, channels, channel, registered, secure, telegram, whatsapp, email, signal, connect, disconnect, refresh, test, status, controls, shared, assistant-led, specific, off, switched-off, plugin-settings, set-up, repair]
 parent: ui-admin
 metadata:
   easy:
@@ -17,7 +17,7 @@ In the sidebar: Admin → Communications → Messaging. A card for every registe
 
 - **Read status.** The page shows each channel's live connection state; report which channels are live and which need attention. The operator already sees the cards, so lead with what is wrong or missing.
 - **Set one up.** Load `config-channels` for shared channel setup and policy rules. Load `slack-connect` for Slack, `whatsapp-connect` for WhatsApp and `email-connect` for email. For other registered channels, use the catalogue-provided setup details alongside `config-channels`. Walk the operator through it.
-- **A channel plugin settings keep off.** `channels.status` gives such a channel `disabledReason` (`not_in_allowlist`, `denylist`, `disabled_in_config` or `plugins_disabled`). When it also carries `enablePatch`, the card says setting it up switches it on, and Set up writes that patch (`channels.<id>.enabled: true`, which restarts the gateway) before handing setup to you. Without it the card reads "Off on this installation" and offers no Set up: changing the plugin settings is the operator's decision, so name the setting and leave it to them.
+- **A channel the plugin settings keep off.** Its card says so in one of two ways. "Switched off on this installation. Setting it up switches it on." means **Set up** switches the channel on first (it reads "Switching on…", and Easy restarts for a moment) and then hands setup to you. **Off**, with "Off on this installation." and the reason (its plugin is not on the list of allowed plugins, is blocked or switched off in the plugin settings, or plugins are switched off on this installation), offers no Set up, Repair or Test; opened, the card says "Setup cannot switch this channel on. It needs a change to this installation's plugin settings." That change is the operator's decision: tell them which reason the card gives and leave it to them.
 - **Test one.** A connected card offers **Test**, which sends a message through the operator alert path -- the same check the Alerts page runs. It appears only on the channels that path can reach (Telegram, Slack, WhatsApp, Signal, Discord, LINE), so email has no Test button. A failure names the reason; read it back to the operator rather than repeating the test.
 - **Disconnect** is the page's logout control.
 
@@ -29,7 +29,7 @@ Connecting finishes with a step only the operator can do in their browser or on 
 
 Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Provider settings](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Voice settings -- `/admin/voice`
+- Voice Models -- `/admin/voice`
 - Contacts -- `/manage/contacts`
 - Alerts -- `/admin/alerts`
 

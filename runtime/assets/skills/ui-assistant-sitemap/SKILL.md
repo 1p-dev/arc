@@ -1,6 +1,7 @@
 ---
 name: ui-assistant-sitemap
-description: "Coverage map of the Easy web UI, including page chrome, Projects, Workspaces, Memories, Resources, Fold, Vault, Engram, LLM Endpoints and Trash. Each row names the route, purpose, honest coverage and ui-* skill."
+description: "Coverage index of the Easy web UI: each area's route, what it is, how much the site assistant covers there, and which page skill holds it. Load when the operator asks what the assistant can do on a page, or you need the page skill for a surface."
+tags: [sitemap, coverage, site-assist, areas, surfaces, pages, partial, full, info, chrome]
 metadata:
   easy:
     emoji: "\U0001F5FA"
@@ -14,12 +15,12 @@ The web UI's main areas, one line each, with their assist coverage. This is the 
 | Area | What it is | Coverage | Skill |
 |---|---|---|---|
 | Chat (`/`, `/chat/*`) | The main conversation surface; has its own inline chat, so no assist panel here | -- | -- |
-| Easy Rider panel (`/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>`, `/rider/view`) | The side panel and the preview window the Easy Rider app opens on a paired computer, drawn by this instance; an inline chat, so no assist panel | -- | `ui-rider-panel` (the app around it: `ui-rider-app`) |
+| Easy Rider panel (`/rider`, `/rider/<agentId>`, `/rider/<agentId>/<sessionId>`, `/rider/view`) | The side panel and the preview window the Easy Rider app opens on a paired computer, drawn by this instance; an inline chat, so no assist panel | -- | `ui-rider-panel` (the app around it: `ui-rider-app`; the browser extension's own panel around it: `ui-rider-browser-panel`) |
 | Agents (`/agents`) | The agent gallery in the global project scope, with tag counts using the same scope; Forge creation requires a concrete project. The per-agent detail page (`/agents/:name`) has no dedicated assist panel; chatting with an agent is on the main chat surface | partial | `ui-agents` |
 | Active agents (`/manage/active-agents/by-project`) | Genuinely live agent conversations in the global project scope, with exact chat links, moving latest replies and an operator Stop control; legacy `scope=all` and exact-project URLs seed the global dropdown | partial | `ui-active-agents` |
 | All agents (`/agents/all`) | Site-wide agent instructions: `ALL-AGENTS.md` is loaded into every agent's prompt on this site. Edit it here, keep it short, and consolidate rather than append | full | `ui-agents` |
 | Manage Project (`/project`) | Manages one concrete project's agents, workspaces, memories, automations, contacts, chats, instructions and settings. The global header selector owns scope; this row is hidden in **All projects**, and direct `/project/*` navigation returns to the Dashboard. Feature-gated, so it can be off | partial | `ui-projects` |
-| Admin (`/admin`) | The second menu: everything the operator configures or supervises about the installation. Its own dark sidebar, always expanded, one group open at a time, with the Easy swoosh and **Back to site** as its first row. Overview lists every page | partial | `ui-admin` |
+| Admin (`/admin`) | The second menu: everything the operator configures or supervises about the installation. Its own menu, with **Back to site** as its first row; like the main sidebar it resizes and collapses to an icon rail, and every group is open until the operator closes it. Overview lists every page | partial | `ui-admin` |
 | Admin > Branding (`/admin/branding`) | The instance's name, logo, app icon and colours: what everyone sees | partial | `ui-site` |
 | Admin > User (`/admin/user`) | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was a tab on Branding | partial | `ui-site` |
 | Admin > Runtime (`/admin/gateway`) | The running runtime: connection and live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime, and read-only component versions | partial | `ui-gateway` |

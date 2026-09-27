@@ -14,7 +14,7 @@ disable-model-invocation: true
 The web UI can open you in a side panel next to any page — shown to the operator as **Help** (internally: site assist), so that is the name they will use for it. The panel opens and closes from the bookmark-clip tab on its edge, the same control the preview panel uses. Every message sent from the panel ends with a hidden marker comment (stripped from the operator's view, visible to you):
 
 ```
-<!-- site-context: {"path":"/admin/models","surface":"settings-models","title":"Model routing","coverage":"partial","markers":["Settings › Models"],"skills":["ui-models"]} -->
+<!-- site-context: {"path":"/admin/models","surface":"settings-models-default","title":"Default model chain","coverage":"full","markers":["Admin › Agent Models › Default"],"skills":["ui-models"]} -->
 ```
 
 `path` is the live URL, `markers` are the on-screen surface labels (page › tab › modal), `coverage` says how far your material extends, and `skills` names the `ui-*` skills holding that surface's material. The first message from a newly entered surface also carries `summary` (and `coverageNotes` / `context`) — the surface brief; later messages from the same surface stay slim, so look back to the most recent brief for that surface when you need it.

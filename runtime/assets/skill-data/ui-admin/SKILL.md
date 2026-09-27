@@ -1,6 +1,7 @@
 ---
 name: ui-admin
-description: "Router for the Admin area of the Easy web UI (/admin and its pages). One hop to the ui-* leaf or platform skill for Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, Vault, Devices, Engram, Fold, Chat Index, Resources, Usage, Backups, Skills, Messaging, Phone lines, Webhooks, Agent Sharing, MCP, Alerts or LLM Endpoints."
+description: "Router for the Admin area (/admin). Load when the operator asks about an Admin page whose page skill is not yet known: Branding, Runtime, Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints, Messaging, Phone lines, Webhooks, Alerts, Agent Sharing, MCP, Vault, API keys, Devices, Engram, Skills, Fold, Chat Index, Resources, Usage or Backups."
+tags: [admin, admin-menu, overview, back-to-site, settings, configure, supervise, installation, memory-models, large-judgement-models]
 parent: ui-assistant
 metadata:
   easy:
@@ -25,8 +26,8 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Runtime (`/admin/gateway`) | the `ui-gateway` skill | the running runtime: connection details, session key, language, live status, the Advanced and Development toggles, Flush Caches, the single Restart Runtime in the app, and component versions |
 | Branding (`/admin/branding`) | the `ui-site` skill | how the installation looks to everyone: name, logo, app icon and colours |
 | User (`/admin/user`) | the `ui-site` skill | a link to the operator's contact card (their name, line, picture, timezone and notes for agents live there), and the browser-local theme |
-| Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart, and breakdowns by model and by agent, over rolling Today / 7 / 30 / 90 day windows) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |
-| Backups (`/admin/backups`) | the `ui-backups` skill | snapshot and restore platform state |
+| Usage (`/admin/usage`) | -- (info) | two tabs: **Overview** (token and cost totals, an over-time chart of Tokens, Cost or Messages that opens on Tokens, and breakdowns by model and by agent, over Today, the last 7, 30 or 90 days or All Time; a notice says the figures are estimates, with turns a subscription or plan serves recorded at $0) and **API calls** (`/admin/usage/calls`, one row per call external apps made through the LLM endpoints) |
+| Backups (`/admin/backups`) | the `ui-backups` skill | export and import projects or selected resources |
 | Providers (`/admin/providers`) | the `ui-providers` skill | connected AI services, signed-in accounts, healing stale models |
 | Agent Models (`/admin/models`) | the `ui-models` skill | model routing for agents (chat, jobs, flows): default chain, effort defaults, rules, simulate, and the web search model |
 | Image Models (`/admin/images`) | the `ui-images` skill | two tabs: **Generation** (the default image-generation model) and **Vision** (`/admin/images/vision`, the model that describes images agents are sent) |
@@ -43,7 +44,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Vault (`/admin/vault`) | the `ui-vault` skill | searchable encrypted credentials and secure notes, safe metadata, access, rotation, deletion, lock status and migration controls |
 | API keys (`/admin/api-keys`) | the `ui-endpoints` skill | two tabs: **LLM endpoints**, the keys external apps use to reach this installation through its LLM endpoints, and **MCP** (`/admin/api-keys/mcp`), harness keys for a coding harness connecting over MCP: create or reissue with the MCP page's key picker, revoke, and see last use |
 | Devices (`/admin/devices`) | the `ui-devices` skill | every paired browser and Easy Rider computer: pairing requests to approve, Rename, Forget against Revoke, stale housekeeping |
-| Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, enable, configure credentials. Sits under **Memory** |
+| Skills (`/admin/skills`) | the `ui-skills` skill | the skill catalogue: browse, search, preview, and install a missing dependency. Sits under **Memory** |
 | Engram (`/admin/engram`) | the `ui-engram` skill | global Memory Space sleep queue, run history, scheduling, health checks and safety recovery |
 | Fold (`/admin/fold`) | the `ui-fold` skill | global health, indexed contents, memory counts, token usage, search, pause or resume, and indexing controls |
 | Chat Index (`/admin/search`) | the `ui-search-index` skill (Advanced) | the sidebar's chat cache, the full-text index behind `context_search`, how to read a running rebuild, and what the rebuild buttons do |
@@ -52,7 +53,7 @@ Match the page in front of the operator to its skill -- one hop, not the family:
 | Development Testing (`/admin/development-testing`) | -- (development only) | disk-health simulation for exercising the low-disk safeguard (the `ui-system` skill has the safeguard) |
 | Voice Harness (`/admin/voice-harness`) | -- (Advanced) | standalone voice-chat page for voice-only interaction and diagnostics |
 
-Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Chat Index, Vault, Agent Sharing, API keys, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
+Sub-tabs are separate routes throughout: Agent Models has Default (`/admin/models`), Effort (`/admin/models/effort`), Advanced Routing (`/admin/models/routing`), Simulate (`/admin/models/simulate`) and Web Search (`/admin/models/web-search`); Branding is a single page now (`/admin/branding`), its User half having become `/admin/user`; Image Models, Voice Models, Usage, Backups, Alerts, Chat Index, Vault, Agent Sharing, API keys, Engram and Observe have their own too. A link to a sub-tab opens exactly that view.
 
 **Redirects.** `/settings/*`, `/manage/*` and bare paths such as `/skills`, `/usage`, `/devices`, `/backups` and `/debug/logs` redirect permanently into their `/admin/*` home, keeping their sub-path. Use the `/admin/*` form when pointing an operator somewhere.
 

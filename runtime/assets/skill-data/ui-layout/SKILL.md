@@ -1,7 +1,7 @@
 ---
 name: ui-layout
-description: "The chrome around every page: the top bar, the left sidebar with its chat list, folders, pins, filter cog and helper chats, the Admin menu, and the phone's bottom bar. Load when the operator asks about something on screen everywhere, not part of a page; ui-header has the top bar, ui-admin the Admin menu."
-tags: [layout, chrome, shell, persistent, sidebar, top-bar, topbar, chat-list, recent-chats, folders, pinned, pin, cog, filter, unread, mark-all-read, helpers, lead, scheduled-runs, flow-runs, api-chats, hide, select, multi-select, move-to-project, team-room, agent-switcher, mobile, mobile-bar, bottom-bar, drawer, search-box, trash, index, region, orient]
+description: "The chrome around every page: the top bar, the left sidebar with its chat list, folders, pins, filter cog and helper chats, the Admin menu, and the phone's bottom bar. Load when the operator asks about something on screen everywhere, not part of a page."
+tags: [layout, chrome, shell, persistent, sidebar, top-bar, topbar, chat-list, recent-chats, folders, pinned, pin, cog, filter, unread, mark-all-read, helpers, lead, scheduled-runs, flow-runs, api-chats, hide, select, multi-select, move-to-project, team-room, agent-switcher, mobile, mobile-bar, bottom-bar, drawer, search-box, trash, index, region, orient, admin-menu, bell]
 parent: ui-assistant
 metadata:
   easy:
@@ -15,7 +15,7 @@ The shell that stays on screen around whatever page is open. It has no route of 
 
 | Region | Skill | What it holds |
 |---|---|---|
-| Top bar | the `ui-header` skill | project identity and selector, search, provider status and Background services, live resources, notes and inbox shortcuts |
+| Top bar | the `ui-header` skill | project identity and selector, search, provider status and Background services, live resources, notes, and the bell with its notifications panel |
 | Left sidebar | -- (here) | the main navigation, the agent scope switcher, and recent chats (below) |
 | Admin menu | the `ui-admin` skill | the second, dark menu that replaces the sidebar across the Admin area; it resizes and collapses to an icon rail like the main sidebar, remembered separately |
 | Mobile bar | -- (here) | on a phone, navigation moves to a bottom tab bar, and the full sidebar -- the same navigation, folders and recent chats -- opens as a slide-over drawer from it or with a horizontal swipe. Site assist works on a phone through a tab strip at the top of the content area that swaps between the page and its chat; the panel fills the content area above the bottom bar, opens only by a tap, and the strip hides where there is nothing to switch to |
@@ -35,7 +35,7 @@ The left navigation, grouped:
 - **Top rows** -- New chat and Dashboard.
 - **Automations** -- a group that is also a link: Active (`/automations`), Flows (`/manage/flows`), Jobs (`/jobs`) and Scheduled (`/cron`).
 - **Manage** -- Agents, Active Agents, Project, Memories, Files (the workspace list, `/workspaces`) and Contacts.
-- **Admin** is a separate menu (`/admin`), reached from the account card at the foot of the navigation, with its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints), Communications (Agent Sharing, MCP, Messaging, Phone lines, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs and Voice Harness behind Advanced, Observe behind Development). There is no Everyday, System or Advanced sidebar group.
+- **Admin** is a separate menu (`/admin`), reached from the account card at the foot of the navigation, with an Overview row and then its own groups: Installation (Resources, Runtime, Branding, User, Usage, Backups), Models (Providers, Agent Models, Image Models, Embedding Models, Voice Models, Judgement Models, LLM Endpoints), Communications (Agent Sharing, MCP, Messaging, Phone lines, Webhooks, Alerts), Security (Vault, API keys, Devices), Memory (Engram, Skills, Fold, and Chat Index behind the Advanced toggle) and Developer (System Logs, Observe, Development Testing and Voice Harness: System Logs and Voice Harness behind Advanced, the other two behind Development). There is no Everyday, System or Advanced sidebar group.
 
 Only one section opens at a time -- opening one collapses the rest.
 
@@ -63,8 +63,6 @@ The scope switcher:
 
 The account footer sits at the bottom. Trash sits beside it with the deleted-chat count; its menu can empty Trash after confirmation. The operator can see all of this; to send them somewhere, name the destination and link it with the route from the `web-ui-pages` skill rather than describing where to click.
 
-## Coverage
-
 ## The search box searches the page you are on
 
 On a page that keeps a list (Jobs, Agents, Skills, Activity, Files, Memories, Contacts, Agent Sharing's People & agents tab, Scheduled, Automations and Flows) the top bar's search box filters that list as the operator types. It says which page it will search ("Search Memories...", "Search Flows..."), so the box itself is the answer to "where is the search on this page". None of those pages has a search box of its own any more; if an operator is hunting for one, point them at the top bar.
@@ -74,5 +72,7 @@ Moving between the tabs of one list keeps what they typed, because they are stil
 ## Ask about the page you are on
 
 Most main pages carry a small **Explain more** button beside their title. It opens this panel with a question already asked about that page, so an operator who wants the longer version does not have to compose it. On Manage Project the question names that project.
+
+## Coverage
 
 Informational: you explain the chrome and act on what it represents with your tools (search, account, navigation), but you do not operate it. Anything it surfaces that is genuinely editable lives on a real page -- branding on Admin → Branding, for instance.

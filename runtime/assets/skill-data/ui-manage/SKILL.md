@@ -1,6 +1,7 @@
 ---
 name: ui-manage
-description: "Router for the Manage area of the Easy web UI (/manage/*, /agents, /workspaces, /activity and /cron). One hop to the relevant ui-* leaf or platform skill. Instance configuration and supervision live in the Admin menu -- see the ui-admin skill."
+description: "Router for the Manage area of the Easy web UI (/manage/*, /agents, /workspaces, /activity and /cron): agents, active agents, project, memories, files, contacts, messages, flows and scheduled jobs. Load when the operator asks about one of those pages and its page skill is not yet known."
+tags: [manage, manage-menu, work-surfaces, active-agents, project, memories, files, workspaces, contacts, messages, activity, flows, scheduled, jobs]
 parent: ui-assistant
 metadata:
   easy:

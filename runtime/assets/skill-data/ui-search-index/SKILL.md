@@ -1,6 +1,7 @@
 ---
 name: ui-search-index
-description: "Page layer for Admin > Chat Index (/admin/search and its Chats, Search and Recent runs tabs): the sidebar's chat cache, the full-text index that context_search queries, how to read a running rebuild, and what the rebuild buttons actually do. Sits behind the Advanced toggle."
+description: "The Admin Chat Index page (/admin/search) and its Chats, Search and Recent runs tabs, behind the Advanced toggle: the sidebar's chat cache, the full-text index agents search, and their rebuilds. Load when the operator asks why a chat is missing from the sidebar or from search, or what a rebuild does."
+tags: [chat-index, index, full-text, cache, chat-cache, sidebar, rebuild, reindex, recent-runs, runs, advanced, missing-chat, sessions]
 parent: ui-admin
 metadata:
   easy:

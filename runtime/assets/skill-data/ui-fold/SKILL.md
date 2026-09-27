@@ -1,6 +1,7 @@
 ---
 name: ui-fold
-description: "The global Fold page at /admin/fold: health, indexed content, memory counts, token usage, search, pause or resume, and incremental or full re-index controls across every accessible Fold item."
+description: "The global Fold page (/admin/fold): health, indexed content, memory counts, token usage, search, pause or resume, and incremental or full re-index across every accessible Fold item. Load when the operator asks whether Fold is healthy, what it indexed, or wants indexing paused or rerun."
+tags: [indexing, index, reindex, re-index, full-reindex, index-changes, incremental, health, skipped-files, token-usage, memory-count, pause, resume, search]
 parent: ui-admin
 metadata:
   easy:

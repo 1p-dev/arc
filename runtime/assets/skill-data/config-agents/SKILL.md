@@ -70,7 +70,7 @@ These ids are not schema-checked against the catalogue; a typo fails at runtime
 ```
 agents.defaults.workspace                       -- workspace path
 agents.defaults.repoRoot                        -- override auto-detect
-agents.defaults.bootstrapMaxChars (20000)       -- per bootstrap file
+agents.defaults.bootstrapMaxChars (25000)       -- per bootstrap file
 agents.defaults.bootstrapTotalMaxChars (150000) -- across all files
 agents.defaults.bootstrapPromptTruncationWarning -- "off" | "once" | "always"
 ```

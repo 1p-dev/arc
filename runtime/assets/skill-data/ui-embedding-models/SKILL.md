@@ -1,7 +1,7 @@
 ---
 name: ui-embedding-models
 description: "The Admin Embedding Models page (/admin/embedding-models): choose this installation's default embedding model, the model that turns text into embeddings so text can be compared by meaning. Load when the operator asks what an embedding model is, which one is set, or wants to change it."
-tags: [embedding, embeddings, embedding-models, vectors, dimensions, default-model, models, per-provider, page]
+tags: [embedding, embeddings, embedding-models, memory-models, vectors, dimensions, default-model, automatic, not-connected, re-embed, models, per-provider, page]
 parent: ui-admin
 metadata:
   easy:
@@ -21,7 +21,7 @@ This page does not change what agents find when they search: that search embeds 
 
 ## Acting on this page
 
-- **Choosing the model** is the operator's pick on this page. The setting is `agents.defaults.memorySearch.provider` and `.model`; the key keeps an older name, and Google is `gemini` there. A vector length set by hand stays when the new model offers it, and goes when it does not. You can explain the trade-off (cost, languages, what it embeds besides text) and change it through config if asked (the `config-safety` skill governs that write), or with the `models` tool (`set`, setting `embedding`), but the page is the simplest path.
+- **Choosing the model**: the operator picks on this page, or you set it with the `models` tool's `set` (setting `embedding`); as the main agent you pass `confirm: true`, since everything already embedded is embedded again, and any other agent's set asks the operator on an approval card in its chat. Automatic is the page's alone. A vector length set by hand stays when the new model offers it, and goes when it does not. Explain the trade-off (cost, languages, what it embeds besides text) before changing it.
 
 ## Related places
 
@@ -34,4 +34,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 ## Coverage
 
-Partial: you can explain embedding models and recommend one; choosing it on this page is the operator's pick (one config setting).
+Partial: you can explain embedding models and recommend one; it is the operator's pick on this page, or yours through the `models` tool with their approval unless you are the main agent.

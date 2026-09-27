@@ -1,7 +1,7 @@
 ---
 name: ui-phone-lines
-description: "The Phone lines page (/admin/phone-lines): every telephone line the agents answer and call from, with its provider, agent and numbers, the webhook URLs to copy into the provider, and recent calls. Load when the operator asks about a phone number, a call or telephony setup; the phone-lines skill holds the contract."
-tags: [phone, phone-lines, telephone, telephony, line, number, numbers, call, calls, callers, hang-up, live, webhook, provider, model, test, edit, remove, communications, recipe, phone-line-tool, ended, words, chat-link]
+description: "The Phone lines page (/admin/phone-lines): every telephone line the agents answer and call from, with its provider, agent and numbers, the webhook URLs to copy into the provider, and recent calls. Load when the operator asks about a phone number, a call or telephony setup."
+tags: [phone, telephone, telephony, line, number, numbers, call, calls, callers, hang-up, live, webhook, provider, model, test, edit, remove, communications, recipe, phone-line-tool, ended, words, chat-link, open-chat, register]
 parent: ui-admin
 metadata:
   easy:

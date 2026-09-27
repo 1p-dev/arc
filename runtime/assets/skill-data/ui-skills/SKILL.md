@@ -1,7 +1,7 @@
 ---
 name: ui-skills
-description: "The Skills page (/admin/skills, under Memory): the catalogue of skills the operator's agents can use, to browse, search, preview and install. Load when the operator asks what skills they have or where to add one; skill-router is the entry point for any skill task, skill-marketplace installs new ones."
-tags: [skills, skill, catalogue, catalog, browse, search, preview, install, marketplace, memory, configuring, loading, importing, writing]
+description: "The Skills page (/admin/skills, under Memory): the catalogue of skills the operator's agents can use, to browse, search, preview and install a missing dependency. Load when the operator asks what skills they have or where to add one."
+tags: [skills, skill, catalogue, catalog, browse, search, preview, install, marketplace, memory, configuring, loading, importing, writing, dependency, missing-deps]
 parent: ui-admin
 metadata:
   easy:

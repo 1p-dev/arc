@@ -1,7 +1,7 @@
 ---
 name: ui-voice
-description: "The Admin Voice Models page (/admin/voice): the installation's voice models (spoken replies, narration, file and live-call transcription, Fast voice), one pick per voice provider, and on its Health and agents tab (/admin/voice/health) the voice checks and each agent's voice. Load when the operator asks which model speaks or transcribes, why voice is not working, or where an agent's voice is set; easy-voice is the consumer picture."
-tags: [voice, speech, tts, stt, transcription, voice-notes, narration, realtime, fast-voice, voice-models, voice-health, diagnostics, per-agent, per-provider, models, page, tab]
+description: "The Admin Voice Models page (/admin/voice): the models that speak, narrate, transcribe and run Fast voice, and on its Health and agents tab the voice checks and each agent's voice. Load when the operator asks which model speaks or transcribes, why voice is not working, or where an agent's voice is set."
+tags: [voice, voice-models, speech, spoken-replies, tts, stt, transcription, voice-notes, narration, live-call, realtime, fast-voice, voice-key, easy-provider, included, files, voice-health, health-and-agents, voice-checks, diagnostics, per-agent, per-provider, models, page, tab]
 parent: ui-admin
 metadata:
   easy:
@@ -15,11 +15,11 @@ The page is **Voice Models**; the Admin menu lists it under Models. It has two t
 
 ## Models
 
-Five lists, each in the admin model pages' layout: a group per voice provider with its logo, the catalogue's **Default** marked, and a check on the model in use. A provider whose voice key is missing is greyed out and says voice needs its own key (the voice key store is separate from the provider connection on Providers).
+Five lists, each in the admin model pages' layout: a group per voice provider with its logo, the catalogue's **Default** marked, and a check on the model in use. A provider whose voice key is missing is greyed out with "Connected, but voice needs its own key: ask the assistant to set up voice." The voice key store is separate from the provider connection on Providers; when the operator asks, save the key with the `voice_setup` tool (the `voice-setup` skill has the flow).
 
-- **Spoken replies**: the model an agent speaks its replies with, on live calls and when it speaks a reply aloud (`audio_say`).
+- **Spoken replies**: the model an agent speaks its replies with, on live calls and when it speaks a reply aloud (the `audio_say` tool).
 - **Narration**: the model an agent narrates with when it reads something expressively, such as a voiceover.
-- **Transcription: files**: the model that turns voice notes, chat recordings and audio attachments into text, one pick for the whole installation, or **Automatic** (the platform's own transcription where it has one, else a connected provider). Only providers the operator has connected are listed, each labelled with its account kind (API, Subscription or Included). xAI transcribes on the xAI account connected under Providers; ElevenLabs (Scribe) on its voice key, since ElevenLabs connects only through voice. When the config lists its own audio models by hand, the page says so, and a pick asks before replacing that list.
+- **Transcription: files**: the model that turns voice notes, chat recordings and audio attachments into text, one pick for the whole installation, or **Automatic** (the platform's own transcription where it has one, else a connected provider). The platform's own is listed first as **Easy Provider**, labelled Included: it only transcribes, never runs chat, and while nothing is chosen its card carries the check, since it is what transcribes then. Only providers the operator has connected are listed, each labelled with its account kind (API, Subscription or Included). xAI transcribes on the xAI account connected under Providers; ElevenLabs (Scribe) on its voice key, since ElevenLabs connects only through voice. When the config lists its own audio models by hand, the page says so, and a pick asks before replacing that list.
 - **Transcription: live calls**: the model that listens on a live call. Only models that stream are listed.
 - **Fast voice**: the speech-to-speech model a call runs on when an agent has Fast voice switched on. That stays each agent's own switch, off by default, on the agent's page; choosing a model here switches nothing on.
 
@@ -34,8 +34,8 @@ Every list but Files is **one pick per voice provider**, because a voice job run
 
 ## Acting on this page
 
-- **Choosing the installation's voice models** is the operator's pick on the Models tab: `agents.defaults.voiceModels` (`speech`, `narration`, `realtimeTranscription`, `realtimeVoice`, each by provider) and `tools.media.audio.models` for files. You can explain the models and change them through config if asked (the `config-safety` skill governs that write). A live-call pick must be a model that streams; the runtime refuses one that does not.
-- **An agent's own voice** (provider, voice, speed, its own model pins, Fast voice) is set on that agent's page, Advanced > Voice, or with the voice setup tool, which saves provider keys, lists the voices and sets the agent's voice. When the operator asks to "change the voice", act on the agent, not this page. Leaving models out of a voice setup follows this page's picks.
+- **Choosing the installation's voice models**: the operator picks on the Models tab, or you set one provider's pick with the `models` tool's `set` (setting `speech`, `narration`, `realtime-transcription` or `realtime-voice`, a `provider/model` from its `list` with that kind). As the main agent it applies at once; any other agent's set asks the operator on an approval card in its chat. A live-call pick must be a model that streams; the runtime refuses one that does not. Files is not a `models` setting: it stays the operator's pick here, or a config change if they ask (the `config-safety` skill governs that write).
+- **An agent's own voice** (provider, voice, speed, its own model pins, Fast voice) is set on that agent's page, Advanced > Voice, or with the `voice_setup` tool, which saves provider keys, lists the voices and sets the agent's voice. When the operator asks to "change the voice", act on the agent, not this page. Leaving models out of a voice setup follows this page's picks.
 - **The browser's own voice options** (the recorder cog's Microphone, Speak back, Continue listening and Auto send, and the Voice Harness's call profile) are saved in the operator's browser; the `easy-voice` skill describes them.
 
 ## Related places
@@ -56,4 +56,4 @@ The `web-ui-pages` skill is the authority for any route not listed here -- never
 
 ## Coverage
 
-Partial: you speak, transcribe and set an agent's own voice with your tools, and can explain the models; choosing the installation's voice models on the Models tab is the operator's pick (config settings), and the health checks are read-only.
+Partial: you speak, transcribe and set an agent's own voice with your tools, and can explain the models; the installation's voice models are the operator's pick on the Models tab, or yours through the `models` tool with their approval unless you are the main agent (Files only through config), and the health checks are read-only.

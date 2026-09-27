@@ -1,7 +1,7 @@
 ---
 name: ui-rider-app
 parent: rider-router
-description: "The Easy Rider companion app on a person's Windows PC or Mac: the tray or menu bar menu, the Connections pages, the Access section with its four choices and tick boxes, the take control prompt, the setup wizard, the Permissions card and updates. Use to say where a control in the app is or what it does."
+description: "The Easy Rider app on a person's Windows PC or Mac: its tray or menu bar menu, connection pages, access choices, setup wizard and Permissions card. Load when the operator asks where a control in the app is, what it does, or how to change what Easy may do on their computer."
 tier: deferred
 tags: [easy-rider, rider, app, tray, menu-bar, connections, connection, access, observe-only, change-things, full-access, folders, take-control, wizard, permissions, screen-recording, accessibility, updates, windows, macos, about, add-connection, pause, idle-timeout, companion, tick-boxes, refusal]
 metadata:
