@@ -47,8 +47,15 @@ describe("saving an edit", () => {
       { kind: "cron", expr: "0 7 * * *", tz: "Europe/Malta", staggerMs: 30_000 },
       { kind: "every", everyMs: 3_600_000, anchorMs: 1_700_000_000_123 },
       { kind: "at", at: localIso(2026, 10, 3, 7, 30, 45) },
-      { kind: "times", times: ["08:00", "17:30"] },
-      { kind: "times", times: ["08:00", "17:30"], days: ["mon", "tue", "wed", "thu", "fri"], tz: "Europe/Malta" },
+      { kind: "times", rules: [{ times: ["08:00", "17:30"] }] },
+      {
+        kind: "times",
+        rules: [
+          { days: ["mon"], times: ["14:00", "16:00"] },
+          { days: ["thu"], times: ["13:00", "20:00"] },
+        ],
+        tz: "Europe/Malta",
+      },
     ] satisfies CronSchedule[]) {
       const opened = job(schedule);
       const form = { ...jobToFormState(opened), name: "Renamed" };
@@ -128,67 +135,85 @@ describe("a one-shot job", () => {
 });
 
 describe("a times job", () => {
-  const weekdays = job({
+  const monAndThu = job({
     kind: "times",
-    times: ["08:00", "17:30"],
-    days: ["mon", "tue", "wed", "thu", "fri"],
+    rules: [
+      { days: ["mon"], times: ["14:00", "16:00"] },
+      { days: ["thu"], times: ["13:00", "20:00"] },
+    ],
     tz: "Europe/Malta",
   });
 
-  it("opens on the Times tab with its times, weekdays and timezone", () => {
-    const form = jobToFormState(weekdays);
+  it("opens on the Times tab with one row per rule, and the timezone", () => {
+    const form = jobToFormState(monAndThu);
     expect(form.scheduleKind).toBe("times");
-    expect(form.times).toEqual(["08:00", "17:30"]);
-    expect(form.timesDays).toEqual(["mon", "tue", "wed", "thu", "fri"]);
+    expect(form.timesRules).toEqual([
+      { days: ["mon"], times: ["14:00", "16:00"] },
+      { days: ["thu"], times: ["13:00", "20:00"] },
+    ]);
     expect(form.cronTz).toBe("Europe/Malta");
   });
 
   it("round-trips to the same schedule", () => {
-    expect(formToCreatePayload(jobToFormState(weekdays)).schedule).toEqual(weekdays.schedule);
-    const everyDay = job({ kind: "times", times: ["07:15"] });
-    expect(jobToFormState(everyDay).timesDays).toEqual([...CRON_WEEKDAYS]);
-    expect(formToCreatePayload(jobToFormState(everyDay)).schedule).toEqual({ kind: "times", times: ["07:15"] });
+    expect(formToCreatePayload(jobToFormState(monAndThu)).schedule).toEqual(monAndThu.schedule);
+    const everyDay = job({ kind: "times", rules: [{ times: ["07:15"] }] });
+    expect(jobToFormState(everyDay).timesRules).toEqual([{ days: [...CRON_WEEKDAYS], times: ["07:15"] }]);
+    expect(formToCreatePayload(jobToFormState(everyDay)).schedule).toEqual({
+      kind: "times",
+      rules: [{ times: ["07:15"] }],
+    });
   });
 
-  it("is copied with its schedule by Clone", () => {
-    expect(formToCreatePayload(cloneJobToFormState(weekdays))).toMatchObject({
+  it("is copied with its rules by Clone", () => {
+    expect(formToCreatePayload(cloneJobToFormState(monAndThu))).toMatchObject({
       name: "Copy of Morning briefing",
-      schedule: weekdays.schedule,
+      schedule: monAndThu.schedule,
     });
   });
 
   it("counts the same times in another order, or the same days re-ticked, as unchanged", () => {
-    const opened = jobToFormState(weekdays);
+    const opened = jobToFormState(monAndThu);
     const reordered = {
       ...opened,
-      times: ["17:30", "08:00"],
-      timesDays: ["fri", "thu", "wed", "tue", "mon"] as typeof opened.timesDays,
+      timesRules: [
+        { days: ["mon" as const], times: ["16:00", "14:00"] },
+        { days: ["thu" as const], times: ["20:00", "13:00"] },
+      ],
     };
-    expect(formToUpdatePatch(reordered, weekdays)).not.toHaveProperty("schedule");
+    expect(formToUpdatePatch(reordered, monAndThu)).not.toHaveProperty("schedule");
   });
 
-  it("sends the schedule when a time, a day or the timezone changes", () => {
-    const opened = jobToFormState(weekdays);
-    expect(formToUpdatePatch({ ...opened, times: ["08:00", "17:30", "12:00"] }, weekdays).schedule).toEqual({
-      ...weekdays.schedule,
-      times: ["08:00", "12:00", "17:30"],
+  it("sends the schedule when a time, a day, a rule or the timezone changes", () => {
+    const opened = jobToFormState(monAndThu);
+    const [monday, thursday] = opened.timesRules;
+    expect(
+      formToUpdatePatch({ ...opened, timesRules: [monday, { ...thursday, times: ["13:00", "20:00", "09:00"] }] }, monAndThu)
+        .schedule,
+    ).toEqual({
+      ...monAndThu.schedule,
+      rules: [
+        { days: ["mon"], times: ["14:00", "16:00"] },
+        { days: ["thu"], times: ["09:00", "13:00", "20:00"] },
+      ],
     });
-    expect(formToUpdatePatch({ ...opened, timesDays: [...CRON_WEEKDAYS] }, weekdays).schedule).toEqual({
+    expect(
+      formToUpdatePatch({ ...opened, timesRules: [{ ...monday, days: ["mon", "wed"] }, thursday] }, monAndThu).schedule,
+    ).toMatchObject({ rules: [{ days: ["mon", "wed"], times: ["14:00", "16:00"] }, thursday] });
+    expect(formToUpdatePatch({ ...opened, timesRules: [monday] }, monAndThu).schedule).toEqual({
       kind: "times",
-      times: ["08:00", "17:30"],
+      rules: [{ days: ["mon"], times: ["14:00", "16:00"] }],
       tz: "Europe/Malta",
     });
-    expect(formToUpdatePatch({ ...opened, cronTz: "" }, weekdays).schedule).toEqual({
+    expect(formToUpdatePatch({ ...opened, cronTz: "" }, monAndThu).schedule).toEqual({
       kind: "times",
-      times: ["08:00", "17:30"],
-      days: ["mon", "tue", "wed", "thu", "fri"],
+      rules: monAndThu.schedule.kind === "times" ? monAndThu.schedule.rules : [],
     });
   });
 
-  it("becomes a cron job, without the weekdays, when the operator switches tab", () => {
+  it("becomes a cron job, keeping the timezone, when the operator switches tab", () => {
     const patch = formToUpdatePatch(
-      { ...jobToFormState(weekdays), scheduleKind: "cron", cronExpr: "0 9 * * *" },
-      weekdays,
+      { ...jobToFormState(monAndThu), scheduleKind: "cron", cronExpr: "0 9 * * *" },
+      monAndThu,
     );
     expect(patch.schedule).toEqual({ kind: "cron", expr: "0 9 * * *", tz: "Europe/Malta" });
   });
@@ -197,23 +222,60 @@ describe("a times job", () => {
 describe("creating a times job", () => {
   const base = { ...DEFAULT_FORM, name: "Check-in", payloadText: "Check in", scheduleKind: "times" as const };
 
-  it("sends the times padded, sorted and once each, and leaves out an every-day filter", () => {
-    const payload = formToCreatePayload({ ...base, times: ["17:30", "8:00", "08:00", ""], cronTz: "" });
-    expect(payload.schedule).toEqual({ kind: "times", times: ["08:00", "17:30"] });
+  it("sends each rule's times padded, sorted and once each, and leaves out an every-day filter", () => {
+    const payload = formToCreatePayload({
+      ...base,
+      timesRules: [{ days: [...CRON_WEEKDAYS], times: ["17:30", "8:00", "08:00", ""] }],
+      cronTz: "",
+    });
+    expect(payload.schedule).toEqual({ kind: "times", rules: [{ times: ["08:00", "17:30"] }] });
   });
 
-  it("sends the chosen weekdays in week order, and the timezone", () => {
-    const payload = formToCreatePayload({ ...base, timesDays: ["sun", "sat"], cronTz: "Asia/Tokyo" });
-    expect(payload.schedule).toEqual({ kind: "times", times: ["08:00"], days: ["sat", "sun"], tz: "Asia/Tokyo" });
+  it("sends two rules with their own weekdays, in week order, and the timezone", () => {
+    const payload = formToCreatePayload({
+      ...base,
+      timesRules: [
+        { days: ["mon"], times: ["16:00", "14:00"] },
+        { days: ["sun", "thu"], times: ["13:00"] },
+      ],
+      cronTz: "Asia/Tokyo",
+    });
+    expect(payload.schedule).toEqual({
+      kind: "times",
+      rules: [
+        { days: ["mon"], times: ["14:00", "16:00"] },
+        { days: ["thu", "sun"], times: ["13:00"] },
+      ],
+      tz: "Asia/Tokyo",
+    });
   });
 
-  it("asks for a time and a day before it saves", () => {
-    expect(validateForm({ ...base, times: [""] }).times).toBe("Add at least one time");
-    expect(validateForm({ ...base, timesDays: [] }).timesDays).toBe("Pick at least one day");
+  it("drops a row that repeats another exactly", () => {
+    const payload = formToCreatePayload({
+      ...base,
+      timesRules: [
+        { days: ["mon"], times: ["14:00"] },
+        { days: ["mon"], times: ["14:00"] },
+      ],
+    });
+    expect(payload.schedule).toMatchObject({ rules: [{ days: ["mon"], times: ["14:00"] }] });
+  });
+
+  it("asks for a time and a day in each row before it saves", () => {
+    expect(
+      validateForm({
+        ...base,
+        timesRules: [
+          { days: ["mon"], times: ["14:00"] },
+          { days: [], times: [""] },
+        ],
+      }),
+    ).toEqual({ "timesRules.1.days": "Pick at least one day", "timesRules.1.times": "Add at least one time" });
+    expect(validateForm({ ...base, timesRules: [] }).timesRules).toBe("Add at least one rule");
     expect(validateForm(base)).toEqual({});
   });
 
-  it("starts a new row at the next free hour", () => {
+  it("starts a new time at the next free hour", () => {
     expect(suggestNextTime(["08:00"])).toBe("09:00");
     expect(suggestNextTime(["08:00", "09:00"])).toBe("10:00");
     expect(suggestNextTime(["23:30"])).toBe("00:00");
@@ -225,24 +287,43 @@ describe("creating a times job", () => {
 const plainSpaces = (text: string) => text.replace(/\s/g, " ");
 
 describe("the row summary of a times job", () => {
-  it("lists the times and the weekdays in the browser's locale", () => {
+  it("gives one clause per rule, in the browser's locale", () => {
+    expect(
+      formatTimesSchedule(
+        {
+          kind: "times",
+          rules: [
+            { days: ["mon"], times: ["14:00", "16:00"] },
+            { days: ["thu"], times: ["13:00", "20:00"] },
+          ],
+        },
+        "en-GB",
+      ),
+    ).toBe("Mon 14:00 and 16:00; Thu 13:00 and 20:00");
     expect(
       plainSpaces(
-        formatTimesSchedule({ kind: "times", times: ["08:00", "17:30"], days: ["mon", "tue", "wed", "thu", "fri"] }, "en-GB"),
+        formatTimesSchedule(
+          { kind: "times", rules: [{ days: ["mon", "tue", "wed", "thu", "fri"], times: ["08:00", "17:30"] }] },
+          "en-GB",
+        ),
       ),
-    ).toBe("08:00 and 17:30, Mon – Fri");
-    expect(formatTimesSchedule({ kind: "times", times: ["08:00", "12:00", "17:30"] }, "en-GB")).toBe(
+    ).toBe("Mon – Fri 08:00 and 17:30");
+    expect(formatTimesSchedule({ kind: "times", rules: [{ times: ["08:00", "12:00", "17:30"] }] }, "en-GB")).toBe(
       "08:00, 12:00 and 17:30",
     );
     expect(
-      formatTimesSchedule({ kind: "times", times: ["09:00"], days: ["mon", "wed", "sat", "sun"], tz: "Europe/Malta" }, "en-GB"),
-    ).toBe("09:00, Mon, Wed, Sat and Sun (Europe/Malta)");
-    expect(formatTimesSchedule({ kind: "times", times: ["08:00"], days: ["mon", "tue"] }, "de-DE")).toBe(
-      "08:00, Mo und Di",
+      formatTimesSchedule(
+        { kind: "times", rules: [{ days: ["mon", "wed", "sat", "sun"], times: ["09:00"] }], tz: "Europe/Malta" },
+        "en-GB",
+      ),
+    ).toBe("Mon, Wed, Sat and Sun 09:00 (Europe/Malta)");
+    expect(formatTimesSchedule({ kind: "times", rules: [{ days: ["mon", "tue"], times: ["08:00"] }] }, "de-DE")).toBe(
+      "Mo und Di 08:00",
     );
   });
 
   it("is what the schedule column shows", () => {
-    expect(formatSchedule({ kind: "times", times: ["08:00"] })).toBe(formatTimesSchedule({ kind: "times", times: ["08:00"] }));
+    const schedule = { kind: "times" as const, rules: [{ times: ["08:00"] }] };
+    expect(formatSchedule(schedule)).toBe(formatTimesSchedule(schedule));
   });
 });

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useMemo, useState } from "react";
 import {
-  Sunrise, HeartPulse, BellRing, Moon, CalendarDays, ChevronDown, X, Plus,
+  Sunrise, HeartPulse, BellRing, Moon, CalendarDays, ChevronDown, X, Plus, Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,9 +23,11 @@ import { useConnectedModels } from "@/monitors/hooks";
 import { EntityProjectsTab } from "@/components/projects/EntityProjectsTab";
 import type {
   CronFormState, CronFieldErrors, CronPreset, CronJob, CronWakeMode, CronDeliveryMode, CronWeekday,
+  CronFormTimesRule,
 } from "./cron-utils";
 import {
   CRON_TIMES_MAX,
+  CRON_TIMES_RULES_MAX,
   CRON_WEEKDAYS,
   DEFAULT_FORM,
   formatWeekday,
@@ -164,6 +166,11 @@ export default function CronJobForm({
   }, [open, editingJob, cloneSource]);
 
   const patch = (p: Partial<CronFormState>) => setForm((f) => ({ ...f, ...p }));
+  const patchRule = (index: number, change: Partial<CronFormTimesRule>) =>
+    setForm((f) => ({
+      ...f,
+      timesRules: f.timesRules.map((rule, i) => (i === index ? { ...rule, ...change } : rule)),
+    }));
 
   // Auto-switch payload kind based on session target. Only re-runs when
   // sessionTarget changes; payloadKind is a snap-to value we want to set
@@ -283,61 +290,89 @@ export default function CronJobForm({
 
                 {form.scheduleKind === "times" && (
                   <div className="space-y-3">
-                    <div className="space-y-2">
-                      {form.times.map((time, index) => (
-                        <div key={index} className="flex items-center gap-2">
-                          <Input
-                            type="time"
-                            value={time}
-                            onChange={(e) =>
-                              patch({ times: form.times.map((t, i) => (i === index ? e.target.value : t)) })
-                            }
-                            aria-label={`Time ${index + 1}`}
-                            className="w-[140px] text-sm"
-                          />
+                    {form.timesRules.map((rule, ruleIndex) => {
+                      const ruleName = `Rule ${ruleIndex + 1}`;
+                      return (
+                        <div key={ruleIndex} role="group" aria-label={ruleName} className="space-y-2 rounded-lg border p-3">
+                          <div className="flex items-center justify-between">
+                            <Label className="text-xs text-muted-foreground">{ruleName}</Label>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label={`Remove ${ruleName.toLowerCase()}`}
+                              disabled={form.timesRules.length <= 1}
+                              onClick={() => patch({ timesRules: form.timesRules.filter((_, i) => i !== ruleIndex) })}
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </Button>
+                          </div>
+                          <ToggleGroup
+                            type="multiple"
+                            variant="outline"
+                            size="sm"
+                            className="flex-wrap justify-start"
+                            aria-label={`${ruleName} days`}
+                            value={rule.days}
+                            onValueChange={(v) => patchRule(ruleIndex, { days: v as CronWeekday[] })}
+                          >
+                            {CRON_WEEKDAYS.map((day) => (
+                              <ToggleGroupItem key={day} value={day} aria-label={formatWeekday(day)}>
+                                {formatWeekday(day)}
+                              </ToggleGroupItem>
+                            ))}
+                          </ToggleGroup>
+                          <FieldError error={errors[`timesRules.${ruleIndex}.days`]} />
+                          {rule.times.map((time, timeIndex) => (
+                            <div key={timeIndex} className="flex items-center gap-2">
+                              <Input
+                                type="time"
+                                value={time}
+                                onChange={(e) =>
+                                  patchRule(ruleIndex, {
+                                    times: rule.times.map((t, i) => (i === timeIndex ? e.target.value : t)),
+                                  })
+                                }
+                                aria-label={`Time ${timeIndex + 1}`}
+                                className="w-[140px] text-sm"
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={`Remove time ${timeIndex + 1}`}
+                                disabled={rule.times.length <= 1}
+                                onClick={() => patchRule(ruleIndex, { times: rule.times.filter((_, i) => i !== timeIndex) })}
+                              >
+                                <X className="w-4 h-4" />
+                              </Button>
+                            </div>
+                          ))}
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="icon"
-                            aria-label={`Remove time ${index + 1}`}
-                            disabled={form.times.length <= 1}
-                            onClick={() => patch({ times: form.times.filter((_, i) => i !== index) })}
+                            variant="outline"
+                            size="sm"
+                            disabled={rule.times.length >= CRON_TIMES_MAX}
+                            onClick={() => patchRule(ruleIndex, { times: [...rule.times, suggestNextTime(rule.times)] })}
                           >
-                            <X className="w-4 h-4" />
+                            <Plus className="w-4 h-4 mr-1" />
+                            Add time
                           </Button>
+                          <FieldError error={errors[`timesRules.${ruleIndex}.times`]} />
                         </div>
-                      ))}
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={form.times.length >= CRON_TIMES_MAX}
-                        onClick={() => patch({ times: [...form.times, suggestNextTime(form.times)] })}
-                      >
-                        <Plus className="w-4 h-4 mr-1" />
-                        Add time
-                      </Button>
-                      <FieldError error={errors.times} />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">Days</Label>
-                      <ToggleGroup
-                        type="multiple"
-                        variant="outline"
-                        size="sm"
-                        className="flex-wrap justify-start"
-                        aria-label="Days"
-                        value={form.timesDays}
-                        onValueChange={(v) => patch({ timesDays: v as CronWeekday[] })}
-                      >
-                        {CRON_WEEKDAYS.map((day) => (
-                          <ToggleGroupItem key={day} value={day} aria-label={formatWeekday(day)}>
-                            {formatWeekday(day)}
-                          </ToggleGroupItem>
-                        ))}
-                      </ToggleGroup>
-                      <FieldError error={errors.timesDays} />
-                    </div>
+                      );
+                    })}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={form.timesRules.length >= CRON_TIMES_RULES_MAX}
+                      onClick={() => patch({ timesRules: [...form.timesRules, { days: [], times: ["09:00"] }] })}
+                    >
+                      <Plus className="w-4 h-4 mr-1" />
+                      Add rule
+                    </Button>
+                    <FieldError error={errors.timesRules} />
                     <Input
                       value={form.cronTz}
                       onChange={(e) => patch({ cronTz: e.target.value })}
@@ -346,7 +381,7 @@ export default function CronJobForm({
                       className="w-[180px] text-sm"
                     />
                     <p className="text-xs text-muted-foreground">
-                      Runs at each time on the chosen days, in this timezone.
+                      Each rule runs at its times on its days, in this timezone. Add a rule for days with other times.
                     </p>
                   </div>
                 )}
