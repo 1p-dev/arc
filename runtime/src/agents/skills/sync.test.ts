@@ -18,10 +18,43 @@ import { createHash } from "node:crypto";
  */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { dirname, join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
-import { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } from "./sync.js";
+
+// Counts the calls in flight at once for the paths a case names, passing every
+// call through: the boot's copies and prune checks used to run one after
+// another, which is what `max` 1 would show.
+const inFlight = vi.hoisted(() => ({
+  track: null as null | ((call: "readFile" | "access", file: string) => boolean),
+  now: 0,
+  max: 0,
+}));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  function counted<F extends (...args: any[]) => Promise<any>>(call: "readFile" | "access", fn: F): F {
+    return (async (...args: Parameters<F>) => {
+      const tracked = inFlight.track?.(call, String(args[0])) ?? false;
+      if (tracked) {
+        inFlight.now += 1;
+        inFlight.max = Math.max(inFlight.max, inFlight.now);
+      }
+      try {
+        return await fn(...args);
+      } finally {
+        if (tracked) {
+          inFlight.now -= 1;
+        }
+      }
+    }) as F;
+  }
+  const readFile = counted("readFile", actual.readFile);
+  const access = counted("access", actual.access);
+  return { ...actual, readFile, access, default: { ...actual, readFile, access } };
+});
+
+const { SKILL_SYNC_CONCURRENCY, ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } =
+  await import("./sync.js");
 
 let home: string;
 let bundle: string;
@@ -86,6 +119,9 @@ function installed(dir: string, name: string): string {
 }
 
 beforeEach(() => {
+  inFlight.track = null;
+  inFlight.now = 0;
+  inFlight.max = 0;
   home = mkdtempSync(join(tmpdir(), "skills-sync-"));
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
@@ -182,6 +218,24 @@ describe("the hybrid prune (C4)", () => {
     expect(existsSync(kept)).toBe(true);
   });
 
+  it("checks every candidate at once rather than one after another (#878's boot)", async () => {
+    // Twenty-odd checks in a row, each waiting its turn on a loop the rest of
+    // the boot was holding, were 4 to 5 s of wall on ai.host.example.com for a prune
+    // that removed nothing. Four role dirs times two retired names is eight
+    // candidates before the child-data ones.
+    buildBundle({ retiredRole: ["old-a", "old-b"] });
+    const staleChild = installed(easyConfigHomePath("skill-data"), "agency-old");
+    const keptRole = installed(easyConfigHomePath("skills-main"), "old-a");
+    inFlight.track = (call, file) => call === "access" && !file.startsWith(bundle);
+
+    await ensureOrchestrationSkills(log, [bundle]);
+
+    expect(inFlight.max).toBeGreaterThanOrEqual(8);
+    // What it removes is unchanged: the stale child and the retired role skill.
+    expect(existsSync(staleChild)).toBe(false);
+    expect(existsSync(keptRole)).toBe(false);
+  });
+
   it("skips the whole prune when the index looks unhealthy", async () => {
     // The guard that stops a truncated or half-written index deleting the
     // instance's skills. Below 50 universal / 20 children, nothing is pruned.
@@ -252,6 +306,25 @@ describe("the search index", () => {
     const hits = await searchSkills("universal", 5);
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.every((h) => h.name.startsWith("universal-"))).toBe(true);
+  });
+
+  it("copies several skills at once, and every one of them arrives (#878's boot)", async () => {
+    // One after another, the ~430 copies of an upgrade boot were thousands of
+    // awaits in a row: 24 s of wall on ai.host.example.com at 0.3.266, the last step
+    // the readiness marker waited for.
+    buildBundle();
+    const synced = dirname(easyConfigHomePath("skills"));
+    inFlight.track = (call, file) => call === "readFile" && file.startsWith(synced) && file.endsWith("SKILL.md");
+
+    await ensureOrchestrationSkills(log, [bundle]);
+
+    expect(inFlight.max).toBe(SKILL_SYNC_CONCURRENCY);
+    for (let i = 0; i < 59; i += 1) {
+      expect(existsSync(join(easyConfigHomePath("skills"), `universal-${i}`, "SKILL.md"))).toBe(true);
+    }
+    for (let i = 0; i < 25; i += 1) {
+      expect(existsSync(join(easyConfigHomePath("skill-data"), `child-${i}`, "SKILL.md"))).toBe(true);
+    }
   });
 
   it("writes the sync marker so a restart skips the per-file sync", async () => {

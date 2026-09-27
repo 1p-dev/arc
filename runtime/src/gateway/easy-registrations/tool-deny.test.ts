@@ -306,6 +306,19 @@ describe("ensureToolsDenied", () => {
     );
   });
 
+  it("answers 'nothing to write' on an unlocked read when every denial is present, and only then", async () => {
+    // The boot's common case costs one read instead of the config lock: at
+    // 0.3.264 to 0.3.266 this step queued 7 to 10 s for a lock it never needed.
+    mutateConfigFileMock.mockResolvedValue(SKIP_WRITE as never);
+    await ensureToolsDenied(log);
+    const nothingToWrite = mutateConfigFileMock.mock.calls[0]?.[1]?.nothingToWrite;
+    expect(nothingToWrite).toBeTypeOf("function");
+    expect(nothingToWrite?.({ tools: { deny: ["some_other_tool", ...DENIED_TOOLS] } })).toBe(true);
+    expect(nothingToWrite?.({ tools: { deny: ["some_other_tool"] } })).toBe(false);
+    expect(nothingToWrite?.({ tools: {} })).toBe(false);
+    expect(nothingToWrite?.({})).toBe(false);
+  });
+
   it("fails open: a config patch that throws warns and never rejects", async () => {
     mutateConfigFileMock.mockRejectedValue(new Error("lock timeout"));
     await expect(ensureToolsDenied(log)).resolves.toBeUndefined();
