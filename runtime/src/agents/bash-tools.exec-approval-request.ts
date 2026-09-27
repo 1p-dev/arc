@@ -26,6 +26,8 @@ export type RequestExecApprovalDecisionParams = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+  /** The turn was the operator's own (`senderIsOwner`): the question may go into that chat. */
+  turnSourceOwner?: boolean;
 } & ExecApprovalCardFacts;
 
 /**
@@ -68,6 +70,7 @@ function buildExecApprovalRequestToolParams(params: RequestExecApprovalDecisionP
     turnSourceTo: params.turnSourceTo,
     turnSourceAccountId: params.turnSourceAccountId,
     turnSourceThreadId: params.turnSourceThreadId,
+    ...(params.turnSourceOwner === true ? { turnSourceOwner: true } : {}),
     ...(params.programs && params.programs.length > 0 ? { programs: params.programs } : {}),
     ...(params.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
@@ -203,6 +206,7 @@ type HostExecApprovalParams = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+  turnSourceOwner?: boolean;
 } & ExecApprovalCardFacts;
 
 type ExecApprovalRequesterContext = {
@@ -225,6 +229,7 @@ type ExecApprovalTurnSourceContext = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+  turnSourceOwner?: boolean;
 };
 
 export function buildExecApprovalTurnSourceContext(
@@ -235,6 +240,7 @@ export function buildExecApprovalTurnSourceContext(
     turnSourceTo: params.turnSourceTo,
     turnSourceAccountId: params.turnSourceAccountId,
     turnSourceThreadId: params.turnSourceThreadId,
+    ...(params.turnSourceOwner === true ? { turnSourceOwner: true } : {}),
   };
 }
 

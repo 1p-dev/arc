@@ -473,6 +473,26 @@ describe("/approve command", () => {
     );
   });
 
+  // The operator's decision of 2026-09-27: approvals are answered on Telegram
+  // by default, with no execApprovals config, by the owner alone.
+  it("lets the Telegram owner answer with no execApprovals config", async () => {
+    const cfg = {
+      commands: { text: true },
+      channels: { telegram: { allowFrom: ["123"] } },
+    } as EasyConfig;
+    callGatewayMock.mockReset();
+    callGatewayMock.mockResolvedValue({ ok: true });
+
+    const result = await handleCommands(
+      buildParams("/approve abc12345 once", cfg, { Provider: "telegram", Surface: "telegram", SenderId: "123" }),
+    );
+
+    expect(result.shouldContinue).toBe(false);
+    expect(callGatewayMock).toHaveBeenCalledWith(
+      expect.objectContaining({ method: "exec.approval.resolve", params: { id: "abc12345", decision: "allow-once" } }),
+    );
+  });
+
   it("rejects unauthorized or invalid Telegram /approve variants", async () => {
     for (const testCase of [
       {
@@ -503,8 +523,25 @@ describe("/approve command", () => {
         expectGatewayCalls: 1,
       },
       {
-        name: "telegram approvals disabled",
+        // No explicit execApprovals: only the owner answers, from their own chat.
+        name: "no explicit config, a sender who is not the owner",
         cfg: createTelegramApproveCfg(null),
+        commandBody: "/approve abc12345 allow-once",
+        ctx: {
+          Provider: "telegram",
+          Surface: "telegram",
+          SenderId: "123",
+        },
+        setup: undefined,
+        expectedText: "not authorized to approve",
+        expectGatewayCalls: 0,
+      },
+      {
+        name: "explicitly turned off",
+        cfg: {
+          commands: { text: true },
+          channels: { telegram: { allowFrom: ["123"], execApprovals: { enabled: false } } },
+        } as EasyConfig,
         commandBody: "/approve abc12345 allow-once",
         ctx: {
           Provider: "telegram",

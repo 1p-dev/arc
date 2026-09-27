@@ -63,6 +63,7 @@ export type ExecuteNodeHostCommandParams = {
   turnSourceTo?: string;
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
+  turnSourceOwner?: boolean;
   agentId?: string;
   security: ExecSecurity;
   ask: ExecAsk;
@@ -304,6 +305,7 @@ export async function executeNodeHostCommand(
       createApprovalSlug,
       turnSourceChannel: params.turnSourceChannel,
       turnSourceAccountId: params.turnSourceAccountId,
+      turnSourceOwner: params.turnSourceOwner,
     });
     const registerNodeApproval = async (approvalId: string) =>
       await registerExecApprovalRequestForHostOrThrow({

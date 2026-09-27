@@ -58,6 +58,8 @@ import { bootTimeSync } from "../infra/boot-profiler.js";
 import { ensureCanonicalGatewayDevicePairing } from "../infra/canonical-gateway-device.js";
 import { resolveControlUiRootOverrideSync } from "../infra/control-ui-assets.js";
 import { logAcceptedEnvOption } from "../infra/env.js";
+import { isExecApprovalChatOperatorSender } from "../infra/exec-approval-chat-approver.js";
+import { configureExecApprovalChat } from "../infra/exec-approval-chat.js";
 import { createExecApprovalForwarder } from "../infra/exec-approval-forwarder.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
 import { getMachineDisplayName } from "../infra/machine-name.js";
@@ -186,6 +188,7 @@ import { loadGatewayModelCatalog } from "./server-model-catalog.js";
 import { createNodeSubscriptionManager } from "./server-node-subscriptions.js";
 import {
   loadGatewayPlugins,
+  resolveExecApprovalAsChatButton,
   runGatewaySubagentFromSessionInput,
   setFallbackGatewayContextResolver,
 } from "./server-plugins.js";
@@ -464,6 +467,7 @@ export async function startGatewayServer(port = 18789, opts: GatewayServerOption
       close: async (closeOpts) => {
         await server.close(closeOpts);
         clearInProcessGatewayCredential();
+        configureExecApprovalChat(null);
         ownership.release();
       },
     };
@@ -1948,6 +1952,80 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
       }),
   });
 
+  // What the channel's message-tool discovery says it renders: a question's
+  // choices, or an approval's Once/Always/No, go out as buttons only where it
+  // offers them.
+  const channelHasButtons = (channel: string, accountId?: string | null): boolean => {
+    const capabilities = listChannelMessageCapabilitiesForChannel({
+      cfg: loadConfig(),
+      channel,
+      accountId: accountId ?? null,
+    });
+    return capabilities.includes("buttons") || capabilities.includes("interactive");
+  };
+  // Through the channel's own `edit` message action, the one the message
+  // tool uses, for any channel whose message-tool discovery offers it.
+  const editChannelMessage = async (params: {
+    channel: string;
+    accountId?: string;
+    conversationId: string;
+    messageId: string;
+    text: string;
+  }): Promise<boolean> => {
+    const plugin = getChannelPlugin(params.channel as ChannelId);
+    const cfg = loadConfig();
+    if (
+      !plugin ||
+      !resolveMessageActionDiscoveryForPlugin({
+        pluginId: plugin.id,
+        actions: plugin.actions,
+        context: { cfg, accountId: params.accountId ?? null },
+        includeActions: true,
+      }).actions.includes("edit")
+    ) {
+      return false;
+    }
+    const result = await dispatchChannelMessageAction({
+      channel: params.channel as ChannelId,
+      action: "edit",
+      cfg,
+      accountId: params.accountId ?? null,
+      params: { to: params.conversationId, messageId: params.messageId, message: params.text },
+    });
+    return result !== null;
+  };
+
+  // An exec approval raised by the operator's own turn on a channel: the
+  // question goes into that chat with Once, Always and No, and its message is
+  // edited however it is answered (infra/exec-approval-chat.ts).
+  configureExecApprovalChat({
+    getConfig: () => loadConfig(),
+    channelHasButtons,
+    deliver: async ({ channel, to, accountId, threadId, text, interactive }) => {
+      const { deliverOutboundPayloads } = await import("../infra/outbound/deliver.js");
+      const results = await deliverOutboundPayloads({
+        cfg: loadConfig(),
+        channel: channel as Parameters<typeof deliverOutboundPayloads>[0]["channel"],
+        to,
+        ...(accountId ? { accountId } : {}),
+        ...(threadId !== undefined ? { threadId } : {}),
+        payloads: [{ text, interactive }],
+        // A question replayed after a restart would be one nobody can answer.
+        skipQueue: true,
+      });
+      return results
+        .filter((result) => Boolean(result.messageId))
+        .map((result) => ({
+          messageId: result.messageId,
+          conversationId: result.chatId ?? result.channelId ?? result.roomId ?? result.conversationId ?? to,
+        }));
+    },
+    editMessage: (params) => editChannelMessage(params),
+    resolve: (params) => resolveExecApprovalAsChatButton(params),
+    isOperatorSender: (params) => isExecApprovalChatOperatorSender(params),
+    warn: (message) => log.warn(message),
+  });
+
   // Operator requests: the answer goes back to the chat that asked, and the
   // channel conversation the question was copied into learns where it came
   // from. The registry is reached from the plugin graph, so it holds these
@@ -1995,41 +2073,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         nativeReply: plugin.capabilities?.reply === true,
       };
     },
-    // What the channel's message-tool discovery says it renders: a question's
-    // choices go out as buttons only where it offers them.
-    channelHasButtons: (channel, accountId) => {
-      const capabilities = listChannelMessageCapabilitiesForChannel({
-        cfg: loadConfig(),
-        channel,
-        accountId: accountId ?? null,
-      });
-      return capabilities.includes("buttons") || capabilities.includes("interactive");
-    },
-    // Through the channel's own `edit` message action, the one the message
-    // tool uses, for any channel whose message-tool discovery offers it.
-    editMessage: async ({ channel, accountId, conversationId, messageId, text }) => {
-      const plugin = getChannelPlugin(channel as ChannelId);
-      const cfg = loadConfig();
-      if (
-        !plugin ||
-        !resolveMessageActionDiscoveryForPlugin({
-          pluginId: plugin.id,
-          actions: plugin.actions,
-          context: { cfg, accountId: accountId ?? null },
-          includeActions: true,
-        }).actions.includes("edit")
-      ) {
-        return false;
-      }
-      const result = await dispatchChannelMessageAction({
-        channel: channel as ChannelId,
-        action: "edit",
-        cfg,
-        accountId: accountId ?? null,
-        params: { to: conversationId, messageId, message: text },
-      });
-      return result !== null;
-    },
+    channelHasButtons,
+    editMessage: (params) => editChannelMessage(params),
     warn: (message) => log.warn(message),
   });
 

@@ -1,9 +1,16 @@
 import { getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import { loadConfig, type EasyConfig } from "../config/config.js";
 import { INTERNAL_MESSAGE_CHANNEL, normalizeMessageChannel } from "../utils/message-channel.js";
+import { execApprovalChatWouldPresent } from "./exec-approval-chat.js";
 
 export type ExecApprovalInitiatingSurfaceState =
-  | { kind: "enabled"; channel: string | undefined; channelLabel: string }
+  | {
+      kind: "enabled";
+      channel: string | undefined;
+      channelLabel: string;
+      /** The question goes into this chat with buttons (exec-approval-chat.ts), so nothing else is sent there. */
+      chatButtons?: true;
+    }
   | { kind: "disabled"; channel: string; channelLabel: string }
   | { kind: "unsupported"; channel: string; channelLabel: string };
 
@@ -26,6 +33,8 @@ export function resolveExecApprovalInitiatingSurfaceState(params: {
   channel?: string | null;
   accountId?: string | null;
   cfg?: EasyConfig;
+  /** The turn was the operator's own: its chat may carry the question with buttons. */
+  senderIsOwner?: boolean;
 }): ExecApprovalInitiatingSurfaceState {
   const channel = normalizeMessageChannel(params.channel);
   const channelLabel = labelForChannel(channel);
@@ -38,6 +47,12 @@ export function resolveExecApprovalInitiatingSurfaceState(params: {
     cfg,
     accountId: params.accountId,
   });
+  if (state?.kind === "enabled") {
+    return { ...state, channel, channelLabel };
+  }
+  if (execApprovalChatWouldPresent({ channel, accountId: params.accountId, senderIsOwner: params.senderIsOwner })) {
+    return { kind: "enabled", channel, channelLabel, chatButtons: true };
+  }
   if (state) {
     return { ...state, channel, channelLabel };
   }

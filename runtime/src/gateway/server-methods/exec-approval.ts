@@ -1,3 +1,4 @@
+import { presentExecApprovalInChat, settleExecApprovalInChat } from "../../infra/exec-approval-chat.js";
 import { renderExecApprovalRequestForClients } from "../../infra/exec-approval-client-payload.js";
 import { renderExecApprovalCommandText } from "../../infra/exec-approval-command-display.js";
 import type { ExecApprovalForwarder } from "../../infra/exec-approval-forwarder.js";
@@ -204,6 +205,7 @@ export function createExecApprovalHandlers(
         turnSourceTo?: string;
         turnSourceAccountId?: string;
         turnSourceThreadId?: string | number;
+        turnSourceOwner?: boolean;
         timeoutMs?: number;
         twoPhase?: boolean;
       };
@@ -291,6 +293,7 @@ export function createExecApprovalHandlers(
         turnSourceTo: typeof p.turnSourceTo === "string" ? p.turnSourceTo.trim() || null : null,
         turnSourceAccountId: typeof p.turnSourceAccountId === "string" ? p.turnSourceAccountId.trim() || null : null,
         turnSourceThreadId: p.turnSourceThreadId ?? null,
+        ...(p.turnSourceOwner === true ? { turnSourceOwner: true } : {}),
       };
       const request = {
         ...baseRequest,
@@ -359,15 +362,24 @@ export function createExecApprovalHandlers(
         });
       }
       const hasExecApprovalClients = context.hasExecApprovalClients?.() ?? false;
-      let forwarded = false;
+      // The operator's own turn on a channel with buttons: the question goes
+      // into that chat (infra/exec-approval-chat.ts), which is a route to an
+      // answer even when no approval client is connected.
+      let forwarded = presentExecApprovalInChat({
+        id: record.id,
+        request: clientRequest,
+        createdAtMs: record.createdAtMs,
+        expiresAtMs: record.expiresAtMs,
+      });
       if (opts?.forwarder) {
         try {
-          forwarded = await opts.forwarder.handleRequested({
-            id: record.id,
-            request: clientRequest,
-            createdAtMs: record.createdAtMs,
-            expiresAtMs: record.expiresAtMs,
-          });
+          forwarded =
+            (await opts.forwarder.handleRequested({
+              id: record.id,
+              request: clientRequest,
+              createdAtMs: record.createdAtMs,
+              expiresAtMs: record.expiresAtMs,
+            })) || forwarded;
         } catch (err) {
           context.logGateway?.error?.(`exec approvals: forward request failed: ${String(err)}`);
         }
@@ -539,6 +551,7 @@ export function createExecApprovalHandlers(
           idempotencyKey: `exec-approval:${approvalId}:resolved`,
         });
       }
+      settleExecApprovalInChat(approvalId, decision);
       void opts?.forwarder
         ?.handleResolved({
           id: approvalId,

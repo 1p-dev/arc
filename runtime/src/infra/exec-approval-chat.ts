@@ -1,0 +1,402 @@
+/**
+ * The approval question in the operator's own chat.
+ *
+ * When a turn the operator started on a channel (Telegram first, then any
+ * channel that shows buttons) needs an exec approval, the question goes into
+ * that same chat with Once, Always and No, as the web card asks it
+ * (planning/exec-approvals/agent-permission-modes.md, section 8, "Telegram and
+ * `/approve`"; the operator's decision of 2026-09-27: buttons on Telegram). It
+ * needs no `execApprovals` config: an explicit `execApprovals` block with
+ * `enabled` set still decides for that channel (`enabled: false` turns the
+ * buttons off, `enabled: true` hands it to the channel's own approval client).
+ *
+ * A press answers exactly as the web card does (`exec.approval.resolve`), and
+ * however it is answered -- a button here, the web card, the bell -- the
+ * message is edited: the question stays, the buttons go, and a mark says how
+ * it ended. The marks are symbols, as on a settled operator question
+ * (`channels/operator/request-entries.ts`), so they read the same in every
+ * language. A chat that gets no buttons (a sender who is not the operator, a
+ * channel without buttons, buttons turned off) gets one line with no words,
+ * pointing to Easy, where the question waits.
+ *
+ * Who may press is checked again when a button is pressed, on its own terms:
+ * the question's place comes from the turn that raised it, and a press is
+ * accepted only from the operator's identity on that channel (the host's
+ * `isOperatorSender`), never because the press came from the same chat.
+ */
+
+import type { EasyConfig } from "../config/types.easy.js";
+import type { InteractiveReply } from "../interactive/payload.js";
+import {
+  INTERNAL_MESSAGE_CHANNEL,
+  isDeliverableMessageChannel,
+  normalizeMessageChannel,
+} from "../utils/message-channel.js";
+import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
+import {
+  buildFence,
+  describeExecApprovalRequestQuestion,
+  EXEC_APPROVAL_ANSWER_LABELS,
+  EXEC_APPROVAL_WAITING_IN_EASY_LINE,
+  execApprovalAllowedDecisions,
+  resolveExecApprovalAgentName,
+  type ExecApprovalReplyDecision,
+} from "./exec-approval-reply.js";
+import type { ExecApprovalRequest } from "./exec-approvals.js";
+
+export { EXEC_APPROVAL_WAITING_IN_EASY_LINE };
+
+/** A pressed button's value starts with this, as an operator choice's starts with `opr`. */
+export const EXEC_APPROVAL_CHOICE_PREFIX = "exa";
+
+/** How a settled question is marked when its message is edited. */
+export const EXEC_APPROVAL_CHAT_MARKS: Readonly<Record<ExecApprovalReplyDecision | "expired", string>> = {
+  "allow-once": "✅",
+  "allow-always": "✅ ∞",
+  deny: "⛔",
+  expired: "⌛",
+};
+
+const CHOICE_PATTERN = /^exa:(allow-once|allow-always|deny):([A-Za-z0-9_-]{1,64})$/;
+
+/** The value a button carries, well inside Telegram's 64-byte callback data. */
+export function execApprovalChoiceValue(approvalId: string, decision: ExecApprovalReplyDecision): string {
+  return `${EXEC_APPROVAL_CHOICE_PREFIX}:${decision}:${approvalId}`;
+}
+
+/** A pressed approval button's value, or null for anything else. */
+export function parseExecApprovalChoiceValue(
+  text: string | undefined,
+): { approvalId: string; decision: ExecApprovalReplyDecision } | null {
+  const match = CHOICE_PATTERN.exec((text ?? "").trim());
+  if (!match) {
+    return null;
+  }
+  return { decision: match[1] as ExecApprovalReplyDecision, approvalId: match[2] };
+}
+
+function readRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+/**
+ * The channel's explicit `execApprovals.enabled`, for this account: the
+ * account's own block first, then the channel's. Undefined when neither says.
+ */
+export function resolveChannelExecApprovalsEnabled(
+  cfg: EasyConfig,
+  channel: string,
+  accountId?: string | null,
+): boolean | undefined {
+  const channelConfig = readRecord(readRecord(cfg.channels)?.[channel]);
+  const account = accountId?.trim() || "default";
+  const accountEnabled = readRecord(readRecord(readRecord(channelConfig?.accounts)?.[account])?.execApprovals)?.enabled;
+  if (typeof accountEnabled === "boolean") {
+    return accountEnabled;
+  }
+  const channelEnabled = readRecord(channelConfig?.execApprovals)?.enabled;
+  return typeof channelEnabled === "boolean" ? channelEnabled : undefined;
+}
+
+/**
+ * Whether the question goes into the chat the turn came from, with buttons:
+ * the operator's own turn on a channel that shows buttons, where no explicit
+ * `execApprovals.enabled` decides otherwise.
+ */
+export function execApprovalChatButtonsApply(params: {
+  cfg: EasyConfig;
+  channel?: string | null;
+  accountId?: string | null;
+  senderIsOwner?: boolean | null;
+  channelHasButtons: (channel: string, accountId?: string | null) => boolean;
+}): boolean {
+  const channel = normalizeMessageChannel(params.channel);
+  if (!channel || channel === INTERNAL_MESSAGE_CHANNEL || !isDeliverableMessageChannel(channel)) {
+    return false;
+  }
+  if (params.senderIsOwner !== true) {
+    return false;
+  }
+  if (resolveChannelExecApprovalsEnabled(params.cfg, channel, params.accountId) !== undefined) {
+    return false;
+  }
+  return params.channelHasButtons(channel, params.accountId);
+}
+
+/** The question as the chat reads it: the card's question and the command. */
+export function describeExecApprovalForChat(cfg: EasyConfig, request: ExecApprovalRequest): string {
+  const question = describeExecApprovalRequestQuestion(
+    request.request,
+    resolveExecApprovalAgentName(cfg, request.request.agentId),
+  );
+  const lines = [`🔒 ${question}`, buildFence(resolveExecApprovalCommandDisplay(request.request).commandText)];
+  if (request.request.nodeId) {
+    lines.push(`💻 ${request.request.nodeId}`);
+  }
+  return lines.join("\n\n");
+}
+
+/** Once, Always and No, with Always left out where it would not be kept. */
+export function execApprovalChatButtons(request: ExecApprovalRequest): InteractiveReply {
+  return {
+    blocks: [
+      {
+        type: "buttons",
+        buttons: execApprovalAllowedDecisions(request.request).map((decision) => ({
+          label: EXEC_APPROVAL_ANSWER_LABELS[decision],
+          value: execApprovalChoiceValue(request.id, decision),
+          style: decision === "deny" ? ("danger" as const) : ("primary" as const),
+        })),
+      },
+    ],
+  };
+}
+
+type ChatDelivery = { channel: string; accountId?: string; conversationId: string; messageId: string };
+
+export type ExecApprovalChatHost = {
+  getConfig: () => EasyConfig;
+  channelHasButtons: (channel: string, accountId?: string | null) => boolean;
+  /** Sends the question; the messages it became, for editing later. */
+  deliver: (params: {
+    channel: string;
+    to: string;
+    accountId?: string;
+    threadId?: string | number;
+    text: string;
+    interactive: InteractiveReply;
+  }) => Promise<Array<{ conversationId: string; messageId: string }>>;
+  /** Rewrites a delivered message; an edit without buttons drops them. */
+  editMessage: (params: ChatDelivery & { text: string }) => Promise<boolean>;
+  /** Answers the approval as the web card does. */
+  resolve: (params: { approvalId: string; decision: ExecApprovalReplyDecision; resolvedBy: string }) => Promise<void>;
+  /** Whether this sender is the operator on this channel. */
+  isOperatorSender: (params: {
+    cfg: EasyConfig;
+    channel: string;
+    accountId?: string;
+    senderId: string;
+    isGroup: boolean;
+  }) => boolean;
+  warn: (message: string) => void;
+};
+
+type PendingChatApproval = {
+  request: ExecApprovalRequest;
+  text: string;
+  channel: string;
+  accountId?: string;
+  deliveries: ChatDelivery[];
+  timer: ReturnType<typeof setTimeout> | null;
+};
+
+const hostSlot: { current: ExecApprovalChatHost | null } = { current: null };
+const pending = new Map<string, PendingChatApproval>();
+
+/** Installed once by the gateway; nothing is presented without it. */
+export function configureExecApprovalChat(host: ExecApprovalChatHost | null): void {
+  hostSlot.current = host;
+  if (!host) {
+    for (const entry of pending.values()) {
+      if (entry.timer) {
+        clearTimeout(entry.timer);
+      }
+    }
+    pending.clear();
+  }
+}
+
+/**
+ * Puts a new request's question into the operator's chat when it belongs
+ * there. Returns whether it will, synchronously: the send itself runs behind,
+ * and a failed send is logged, never a failed request.
+ */
+export function presentExecApprovalInChat(request: ExecApprovalRequest): boolean {
+  const host = hostSlot.current;
+  if (!host) {
+    return false;
+  }
+  const cfg = host.getConfig();
+  const r = request.request;
+  const channel = normalizeMessageChannel(r.turnSourceChannel);
+  const to = r.turnSourceTo?.trim();
+  if (
+    !channel ||
+    !to ||
+    pending.has(request.id) ||
+    !execApprovalChatButtonsApply({
+      cfg,
+      channel,
+      accountId: r.turnSourceAccountId,
+      senderIsOwner: r.turnSourceOwner,
+      channelHasButtons: host.channelHasButtons,
+    })
+  ) {
+    return false;
+  }
+  const accountId = r.turnSourceAccountId?.trim() || undefined;
+  const text = describeExecApprovalForChat(cfg, request);
+  const entry: PendingChatApproval = { request, text, channel, accountId, deliveries: [], timer: null };
+  const expiresInMs = Math.max(0, request.expiresAtMs - Date.now());
+  entry.timer = setTimeout(() => settleExecApprovalInChat(request.id, "expired"), expiresInMs);
+  entry.timer.unref?.();
+  pending.set(request.id, entry);
+  const threadId = r.turnSourceThreadId ?? undefined;
+  void host
+    .deliver({
+      channel,
+      to,
+      ...(accountId ? { accountId } : {}),
+      ...(threadId !== undefined && threadId !== null && threadId !== "" ? { threadId } : {}),
+      text,
+      interactive: execApprovalChatButtons(request),
+    })
+    .then((messages) => {
+      const current = pending.get(request.id);
+      const deliveries = messages.map((message) => ({ channel, accountId, ...message }));
+      if (current === entry) {
+        entry.deliveries.push(...deliveries);
+        return;
+      }
+      // Answered while the send was in flight: settle what was just sent.
+      const outcome = settledOutcomes.get(request.id);
+      if (outcome) {
+        editDeliveries(host, deliveries, text, outcome);
+      }
+    })
+    .catch((err) => host.warn(`exec approvals: could not put ${request.id} into its ${channel} chat: ${String(err)}`));
+  return true;
+}
+
+// The last few outcomes, for a send that lands after its question was settled.
+const settledOutcomes = new Map<string, ExecApprovalReplyDecision | "expired">();
+const MAX_REMEMBERED_OUTCOMES = 64;
+
+function rememberOutcome(approvalId: string, outcome: ExecApprovalReplyDecision | "expired"): void {
+  settledOutcomes.set(approvalId, outcome);
+  while (settledOutcomes.size > MAX_REMEMBERED_OUTCOMES) {
+    const oldest = settledOutcomes.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    settledOutcomes.delete(oldest);
+  }
+}
+
+function editDeliveries(
+  host: ExecApprovalChatHost,
+  deliveries: readonly ChatDelivery[],
+  text: string,
+  outcome: ExecApprovalReplyDecision | "expired",
+): void {
+  const settled = `${text}\n\n${EXEC_APPROVAL_CHAT_MARKS[outcome]}`;
+  for (const delivery of deliveries) {
+    void host
+      .editMessage({ ...delivery, text: settled })
+      .catch((err) =>
+        host.warn(`exec approvals: could not edit ${delivery.channel} message ${delivery.messageId}: ${String(err)}`),
+      );
+  }
+}
+
+/**
+ * Edits the question's messages once it is answered anywhere, or expires:
+ * the buttons go and the mark says how it ended.
+ */
+export function settleExecApprovalInChat(approvalId: string, outcome: ExecApprovalReplyDecision | "expired"): void {
+  const host = hostSlot.current;
+  const entry = pending.get(approvalId);
+  if (!host || !entry) {
+    return;
+  }
+  pending.delete(approvalId);
+  if (entry.timer) {
+    clearTimeout(entry.timer);
+  }
+  rememberOutcome(approvalId, outcome);
+  editDeliveries(host, entry.deliveries, entry.text, outcome);
+}
+
+/**
+ * Whether a request raised by this turn would have its question put into the
+ * turn's chat: what the exec host asks before it tells the chat anything
+ * itself. False where no gateway has installed the host (a CLI, a test).
+ */
+export function execApprovalChatWouldPresent(params: {
+  channel?: string | null;
+  accountId?: string | null;
+  senderIsOwner?: boolean | null;
+}): boolean {
+  const host = hostSlot.current;
+  if (!host) {
+    return false;
+  }
+  return execApprovalChatButtonsApply({
+    cfg: host.getConfig(),
+    channel: params.channel,
+    accountId: params.accountId,
+    senderIsOwner: params.senderIsOwner,
+    channelHasButtons: host.channelHasButtons,
+  });
+}
+
+/** Whether this approval's question is in its chat, for the channel's other paths to stay quiet. */
+export function isExecApprovalInChat(approvalId: string): boolean {
+  return pending.has(approvalId);
+}
+
+/**
+ * A pressed approval button, arriving as an inbound whose text is its value.
+ * Returns true when the inbound was one (it is then not something to say to
+ * the chat's agent), whether or not the press counted: a press is accepted
+ * only for a question this module put in a chat on the same channel, and only
+ * from the operator's identity on that channel.
+ */
+export async function answerExecApprovalChoice(params: {
+  content: string | undefined;
+  channel: string;
+  accountId?: string;
+  senderId?: string;
+  isGroup: boolean;
+}): Promise<boolean> {
+  const choice = parseExecApprovalChoiceValue(params.content);
+  if (!choice) {
+    return false;
+  }
+  const host = hostSlot.current;
+  const entry = pending.get(choice.approvalId);
+  const channel = normalizeMessageChannel(params.channel);
+  const senderId = params.senderId?.trim();
+  if (!host || !entry || !channel || channel !== entry.channel || !senderId) {
+    return true;
+  }
+  const accountId = params.accountId?.trim() || undefined;
+  if ((entry.accountId ?? "default") !== (accountId ?? "default")) {
+    return true;
+  }
+  const cfg = host.getConfig();
+  if (!host.isOperatorSender({ cfg, channel, accountId, senderId, isGroup: params.isGroup })) {
+    host.warn(
+      `exec approvals: ignored a ${channel} button press on ${choice.approvalId} from a sender who is not the operator`,
+    );
+    return true;
+  }
+  if (!execApprovalAllowedDecisions(entry.request.request).includes(choice.decision)) {
+    return true;
+  }
+  try {
+    await host.resolve({ approvalId: choice.approvalId, decision: choice.decision, resolvedBy: channel });
+  } catch (err) {
+    host.warn(`exec approvals: a ${channel} button press on ${choice.approvalId} was not taken: ${String(err)}`);
+  }
+  return true;
+}
+
+export const __testing = {
+  reset(): void {
+    configureExecApprovalChat(null);
+    settledOutcomes.clear();
+  },
+};

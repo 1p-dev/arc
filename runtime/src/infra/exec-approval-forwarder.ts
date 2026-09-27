@@ -12,6 +12,7 @@ import {
   normalizeMessageChannel,
   type DeliverableMessageChannel,
 } from "../utils/message-channel.js";
+import { isExecApprovalInChat } from "./exec-approval-chat.js";
 import { resolveExecApprovalCommandDisplay } from "./exec-approval-command-display.js";
 import {
   describeExecApprovalReplyCommand,
@@ -340,7 +341,10 @@ export function createExecApprovalForwarder(deps: ExecApprovalForwarderDeps = {}
             resolveSessionTarget,
           })
         : []),
-    ].filter((target) => !shouldSkipForwardingFallback({ target, cfg, request }));
+    ]
+      .filter((target) => !shouldSkipForwardingFallback({ target, cfg, request }))
+      // The chat the turn came from already has the question, with buttons.
+      .filter((target) => !(target.source === "session" && isExecApprovalInChat(request.id)));
 
     if (filteredTargets.length === 0) {
       return false;

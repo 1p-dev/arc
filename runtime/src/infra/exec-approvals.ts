@@ -95,6 +95,13 @@ export type ExecApprovalRequestPayload = {
   turnSourceTo?: string | null;
   turnSourceAccountId?: string | null;
   turnSourceThreadId?: string | number | null;
+  /**
+   * The turn that raised it was the operator's own, by the one owner-authority
+   * verdict the run already holds (`senderIsOwner`). Only then does the
+   * question go into that chat with buttons (exec-approval-chat.ts); who may
+   * press one is checked again, on its own, when it is pressed.
+   */
+  turnSourceOwner?: boolean | null;
 };
 
 export type ExecApprovalRequest = {

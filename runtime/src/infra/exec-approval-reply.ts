@@ -209,11 +209,19 @@ export type ExecApprovalUnavailableReplyParams = {
   sentApproverDms?: boolean;
 };
 
+/**
+ * What a chat that cannot answer an approval is told: a question is waiting,
+ * in Easy. No words, so it needs no language (the operator's rule of
+ * 2026-09-16); the agent is told in its own words
+ * (`bash-tools.exec-host-shared.ts`).
+ */
+export const EXEC_APPROVAL_WAITING_IN_EASY_LINE = "🔐 ⏳ → Easy";
+
 export function getExecApprovalApproverDmNoticeText(): string {
   return "Approval required. I sent the allowed approvers DMs.";
 }
 
-function buildFence(text: string, language?: string): string {
+export function buildFence(text: string, language?: string): string {
   let fence = "```";
   while (text.includes(fence)) {
     fence += "`";
@@ -279,40 +287,18 @@ export function buildExecApprovalPendingReplyPayload(params: ExecApprovalPending
   };
 }
 
+/**
+ * What the chat a turn came from is told when it cannot answer the approval:
+ * the one line with no words, whatever the reason. It never suggests turning
+ * an approval client on (agents never change permissions); where approver DMs
+ * were configured, it still says so.
+ */
 export function buildExecApprovalUnavailableReplyPayload(params: ExecApprovalUnavailableReplyParams): ReplyPayload {
-  const lines: string[] = [];
-  const warningText = params.warningText?.trim();
-  if (warningText) {
-    lines.push(warningText);
-  }
-
   if (params.sentApproverDms) {
-    lines.push(getExecApprovalApproverDmNoticeText());
+    const warningText = params.warningText?.trim();
     return {
-      text: lines.join("\n\n"),
+      text: [...(warningText ? [warningText] : []), getExecApprovalApproverDmNoticeText()].join("\n\n"),
     };
   }
-
-  if (params.reason === "initiating-platform-disabled") {
-    lines.push(
-      `Exec approval is required, but chat exec approvals are not enabled on ${params.channelLabel ?? "this platform"}.`,
-    );
-    lines.push(
-      "Approve it from the Web UI or terminal UI, or from Discord or Telegram if those approval clients are enabled.",
-    );
-  } else if (params.reason === "initiating-platform-unsupported") {
-    lines.push(
-      `Exec approval is required, but ${params.channelLabel ?? "this platform"} does not support chat exec approvals.`,
-    );
-    lines.push(
-      "Approve it from the Web UI or terminal UI, or from Discord or Telegram if those approval clients are enabled.",
-    );
-  } else {
-    lines.push("Exec approval is required, but no interactive approval client is currently available.");
-    lines.push("Open the Web UI or terminal UI, or enable Discord or Telegram exec approvals, then retry the command.");
-  }
-
-  return {
-    text: lines.join("\n\n"),
-  };
+  return { text: EXEC_APPROVAL_WAITING_IN_EASY_LINE };
 }
