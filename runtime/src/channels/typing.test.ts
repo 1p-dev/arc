@@ -192,6 +192,27 @@ describe("createTypingCallbacks", () => {
     });
   });
 
+  it("leaves no keepalive or TTL timer when cleaned up while the first start is in flight", async () => {
+    await withFakeTimers(async () => {
+      let finishStart: () => void = () => {};
+      const { start, callbacks } = createTypingHarness({
+        start: () =>
+          new Promise<void>((resolve) => {
+            finishStart = resolve;
+          }),
+      });
+
+      const starting = callbacks.onReplyStart();
+      callbacks.onCleanup?.();
+      finishStart();
+      await starting;
+      await vi.advanceTimersByTimeAsync(9_000);
+
+      expect(start).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  });
+
   // ========== TTL Safety Tests ==========
   describe("TTL safety", () => {
     it("auto-stops typing after maxDurationMs", async () => {

@@ -131,6 +131,18 @@ function isTerminalErrorEvent(event: AgentEventInput): boolean {
 }
 
 /**
+ * The run's last lifecycle event: it ended (finished or aborted) or failed for
+ * good. An attempt error with a model fallback still pending is not one.
+ */
+export function isTerminalLifecycleEvent(event: { stream: string; data: Record<string, unknown> }): boolean {
+  if (event.stream !== "lifecycle") {
+    return false;
+  }
+  const phase = event.data.phase;
+  return phase === "end" || (phase === "error" && event.data.fallbackPending !== true);
+}
+
+/**
  * Hold a run's terminal lifecycle error until its user turn is durable. Inner
  * runners can discover failure before the command boundary has finished its
  * transcript recovery; releasing the event afterwards keeps the system error
@@ -199,11 +211,7 @@ export function createAgentRunLifecycleOwner(params: { runId: string; sessionKey
 
   return {
     observe: (event) => {
-      if (event.stream !== "lifecycle") {
-        return;
-      }
-      const phase = event.data.phase;
-      if (phase === "end" || (phase === "error" && event.data.fallbackPending !== true)) {
+      if (isTerminalLifecycleEvent(event)) {
         terminalObserved = true;
       }
     },

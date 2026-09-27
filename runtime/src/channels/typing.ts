@@ -77,7 +77,9 @@ export function createTypingCallbacks(params: CreateTypingCallbacksParams): Typi
     keepaliveLoop.stop();
     clearTtlTimer();
     await fireStart();
-    if (startGuard.isTripped()) {
+    // Stopped while the first start was in flight: starting the keepalive now
+    // would leave an interval that nothing ever clears.
+    if (closed || startGuard.isTripped()) {
       return;
     }
     keepaliveLoop.start();
