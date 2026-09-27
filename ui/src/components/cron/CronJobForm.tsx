@@ -29,6 +29,7 @@ import {
   formToCreatePayload,
   formToUpdatePatch,
   jobToFormState,
+  cloneJobToFormState,
 } from "./cron-utils";
 
 const PRESET_ICONS: Record<string, typeof Sunrise> = {
@@ -44,6 +45,8 @@ type Props = {
   onClose: () => void;
   onSubmit: (payload: Record<string, unknown>) => Promise<void>;
   editingJob?: CronJob | null;
+  /** A saved job to copy: the form opens on it as a new job, and saving creates one. */
+  cloneSource?: CronJob | null;
   agents: { id: string; name?: string }[];
   busy?: boolean;
   /** The runtime's timezone, where a cron job with none of its own runs (`cron.status`). */
@@ -116,7 +119,16 @@ function AutoTextarea({ value, onChange, placeholder, id, className }: {
   );
 }
 
-export default function CronJobForm({ open, onClose, onSubmit, editingJob, agents, busy, runtimeTimezone }: Props) {
+export default function CronJobForm({
+  open,
+  onClose,
+  onSubmit,
+  editingJob,
+  cloneSource,
+  agents,
+  busy,
+  runtimeTimezone,
+}: Props) {
   const [form, setForm] = useState<CronFormState>({ ...DEFAULT_FORM });
   const [errors, setErrors] = useState<CronFieldErrors>({});
   const [showPresets, setShowPresets] = useState(true);
@@ -133,13 +145,16 @@ export default function CronJobForm({ open, onClose, onSubmit, editingJob, agent
       if (editingJob) {
         setForm(jobToFormState(editingJob));
         setShowPresets(false);
+      } else if (cloneSource) {
+        setForm(cloneJobToFormState(cloneSource));
+        setShowPresets(false);
       } else {
         setForm({ ...DEFAULT_FORM });
         setShowPresets(true);
       }
       setErrors({});
     }
-  }, [open, editingJob]);
+  }, [open, editingJob, cloneSource]);
 
   const patch = (p: Partial<CronFormState>) => setForm((f) => ({ ...f, ...p }));
 

@@ -163,12 +163,20 @@ vi.mock("@/components/cron/CronJobForm", () => ({
   default: ({
     onSubmit,
     editingJob,
+    cloneSource,
   }: {
     onSubmit: (payload: Record<string, unknown>) => Promise<void>;
     editingJob: { id: string } | null;
+    cloneSource?: { id: string } | null;
   }) => (
     <div role="dialog" aria-label="Scheduled job form">
-      <span>{editingJob ? `Editing ${editingJob.id}` : "Creating scheduled job"}</span>
+      <span>
+        {editingJob
+          ? `Editing ${editingJob.id}`
+          : cloneSource
+            ? `Copying ${cloneSource.id}`
+            : "Creating scheduled job"}
+      </span>
       <button type="button" onClick={() => void onSubmit({ name: "Saved schedule" })}>
         Submit scheduled job
       </button>
@@ -358,6 +366,25 @@ describe("CronJobs project scope", () => {
       name: "Saved schedule",
     }));
     expect(state.addJob).not.toHaveBeenCalled();
+  });
+
+  // Clone used to open an empty form: the page kept the job it was cloning
+  // and never handed it to the form.
+  it("opens Clone on a copy of the job and creates it on save", async () => {
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clone Launch follow-up" }));
+    expect(screen.getByText("Copying job-one")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Submit scheduled job" }));
+
+    await waitFor(() => expect(state.addJob).toHaveBeenCalledWith({ name: "Saved schedule" }));
+    expect(state.updateJob).not.toHaveBeenCalled();
+    await waitFor(() => expect(state.registerProjectEntityCreated).toHaveBeenCalledWith(
+      expect.anything(),
+      "scheduled_task",
+      "job-created",
+      ["project-one"],
+    ));
   });
 
   it("hard-stops a create submit after the scope changes to All or unresolved", () => {

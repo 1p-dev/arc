@@ -79,3 +79,31 @@ describe("editing a scheduled task", () => {
     expect(input?.value).toBe("2026-10-03T07:30");
   });
 });
+
+describe("copying a scheduled task", () => {
+  it("opens as a new job named as a copy, with the original's schedule, and creates it", async () => {
+    const source = job({ kind: "cron", expr: "0 7 * * 1-5", tz: "Europe/Malta" });
+    const onSubmit = vi.fn(async (_payload: Record<string, unknown>) => undefined);
+    render(
+      <TooltipProvider>
+        <CronJobForm open onClose={vi.fn()} onSubmit={onSubmit} cloneSource={source} agents={[]} />
+      </TooltipProvider>,
+    );
+
+    expect((screen.getByPlaceholderText("e.g. Morning briefing") as HTMLInputElement).value).toBe(
+      "Copy of Morning briefing",
+    );
+    expect(screen.queryByRole("button", { name: "Update" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0]?.[0]).toMatchObject({
+      name: "Copy of Morning briefing",
+      schedule: { kind: "cron", expr: "0 7 * * 1-5", tz: "Europe/Malta" },
+      sessionTarget: "isolated",
+      payload: { kind: "agentTurn", message: "Brief me" },
+      enabled: true,
+    });
+    expect(onSubmit.mock.calls[0]?.[0]).not.toHaveProperty("id");
+  });
+});

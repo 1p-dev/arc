@@ -490,6 +490,15 @@ export function formToUpdatePatch(form: CronFormState, job: CronJob): Record<str
   return patch;
 }
 
+/**
+ * The form for a copy of a saved job, to be created as a new one: everything
+ * the job has, under a "Copy of" name. The schedule is the job's own, timezone
+ * included (or its absence), so the copy runs when the original does.
+ */
+export function cloneJobToFormState(job: CronJob): CronFormState {
+  return { ...jobToFormState(job), name: `Copy of ${job.name}` };
+}
+
 export function jobToFormState(job: CronJob): CronFormState {
   const form: CronFormState = { ...DEFAULT_FORM };
   form.name = job.name;
