@@ -221,6 +221,11 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     const again = await run(line);
     expect(again.status).toBe("completed");
     expect(again.requests).toHaveLength(0);
+
+    // mai: `command -v gws; gws --version; command -v pdfinfo` asked about `command`.
+    sessionInputMocks.deliver.mockClear();
+    const lookedUp = await run("command -v nl; nl /dev/null; type tail");
+    expect(lookedUp.requests[0]).toMatchObject({ programs: ["nl"], alwaysAllowPersists: true });
   });
 
   it("runs cd, and a line of everyday programs, without asking", async () => {

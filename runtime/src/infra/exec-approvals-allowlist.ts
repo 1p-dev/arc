@@ -4,6 +4,7 @@ import {
   allowAlwaysEntryPattern,
   analyzeShellCommand,
   isDirectoryBuiltinSegment,
+  isLookupBuiltinSegment,
   isWindowsPlatform,
   matchAllowlist,
   resolveExecutionTargetCandidatePath,
@@ -259,6 +260,11 @@ function evaluateSegments(
     // `cd dir && ...` runs no program of its own: the line is judged by the rest.
     if (isDirectoryBuiltinSegment(segment)) {
       directory.moved = true;
+      segmentSatisfiedBy.push("allowlist");
+      return true;
+    }
+    // `command -v gws` and `type gws` only look a name up, like `which`.
+    if (isLookupBuiltinSegment(segment)) {
       segmentSatisfiedBy.push("allowlist");
       return true;
     }

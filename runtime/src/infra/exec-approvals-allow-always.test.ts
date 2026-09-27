@@ -884,6 +884,28 @@ describe.skipIf(process.platform === "win32")("a compound line: cd, pipes and 2>
     }
   });
 
+  // mai, 2026-09-28: `command -v gws; gws --version; command -v pdfinfo`
+  // gave `programs: ["command"]` and no Always.
+  it("reads `command -v` and `type` as lookups, like which, and asks about the program that runs", () => {
+    const { dir, paths } = bin(["gws", "pdfinfo"]);
+    const line = "command -v gws; gws --version; command -v pdfinfo";
+
+    const complete = evaluateCompleteShellAllowlist({ command: line, ...context(dir) });
+    const asked = complete?.segments
+      .filter((_, index) => !complete.segmentSatisfiedBy[index])
+      .map((segment) => segment.argv[0]);
+    expect(asked).toEqual(["gws"]);
+    expect(plan(line, dir)).toEqual({ keep: [paths.gws], interpreters: [] });
+
+    for (const lookup of ["command -v gws", "command -V gws", "type gws", "type -a pdfinfo"]) {
+      expect(evaluateShellAllowlist({ command: lookup, ...context(dir) }).allowlistSatisfied, lookup).toBe(true);
+    }
+    // Without -v, `command` runs the program it is given.
+    expect(evaluateShellAllowlist({ command: "command gws --version", ...context(dir) }).allowlistSatisfied).toBe(
+      false,
+    );
+  });
+
   it("does not trust a program named by a relative path after the line has moved", () => {
     const { dir, paths } = bin(["tool"]);
 

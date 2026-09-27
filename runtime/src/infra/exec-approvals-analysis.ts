@@ -48,6 +48,28 @@ export function isDirectoryBuiltinSegment(segment: ExecCommandSegment): boolean 
 }
 
 /**
+ * `command -v X`, `command -V X` and `type X` only say what a name is, the
+ * way `which` does: they run nothing (mai, 2026-09-28: `command -v gws; gws
+ * --version` asked about `command`). `command X` without `-v` or `-V` runs X,
+ * so it is not one of these.
+ */
+export function isLookupBuiltinSegment(segment: ExecCommandSegment): boolean {
+  if ((segment.resolution?.envAssignments?.length ?? 0) > 0) {
+    return false;
+  }
+  const [program, first] = segment.argv;
+  if (program === "type") {
+    return true;
+  }
+  return program === "command" && /^-[pvV]*[vV][pvV]*$/u.test(first ?? "");
+}
+
+/** A builtin that runs no program: `cd` and its kin, or a lookup like `command -v`. */
+export function isShellOnlyBuiltinSegment(segment: ExecCommandSegment): boolean {
+  return isDirectoryBuiltinSegment(segment) || isLookupBuiltinSegment(segment);
+}
+
+/**
  * A redirection that writes no file, at the start of `text`: a descriptor
  * duplicated or closed (`>&2`, `<&-`), or output thrown away (`>/dev/null`,
  * `&>>/dev/null`). Returned without inner spaces, or null.
@@ -739,7 +761,7 @@ export function resolvePlannedSegmentArgv(segment: ExecCommandSegment): string[]
   const argv = [...baseArgv];
   const execution = segment.resolution?.execution;
   const resolvedExecutable = execution?.resolvedRealPath?.trim() ?? execution?.resolvedPath?.trim() ?? "";
-  if (resolvedExecutable && !isDirectoryBuiltinSegment(segment)) {
+  if (resolvedExecutable && !isShellOnlyBuiltinSegment(segment)) {
     argv[0] = resolvedExecutable;
   }
   return argv;
