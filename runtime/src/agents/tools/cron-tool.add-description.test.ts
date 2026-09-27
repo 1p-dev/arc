@@ -65,10 +65,29 @@ describe("the cron tool's add description", () => {
     expect(description).toContain("agentId (at job level, never inside payload");
   });
 
-  it("offers fixed clock times as one job, and names their shape", () => {
-    expect(description).toContain('{kind:"times",times:["08:00","17:30"],days?:["mon",...],tz?}');
-    expect(description).toContain("never one job per time");
-    expect(description).toContain("reschedule-self{every|at|cron|times(+days)}");
+  it("offers several rules of clock times as one job, with a worked example", () => {
+    expect(description).toContain('{kind:"times",rules:[{days?:["mon",...],times:["14:00",...]},...],tz?}');
+    expect(description).toContain(
+      '{kind:"times",rules:[{days:["mon"],times:["14:00","16:00"]},{days:["thu"],times:["13:00","20:00"]}],tz:"Europe/London"}',
+    );
+    expect(description).toContain("never several jobs or clones for one task");
+    expect(description).toContain("reschedule-self{every|at|cron|rules}");
+  });
+
+  it("gives a worked example the gateway accepts as written", () => {
+    const example = description.match(/(\{kind:"times",rules:\[\{days:\["mon"\].*?tz:"Europe\/London"\})/)?.[1];
+    expect(example).toBeDefined();
+    // The description's shorthand keys are unquoted; quote them to read it as JSON.
+    const schedule = JSON.parse((example ?? "").replace(/([{,])(\w+):/g, '$1"$2":')) as Record<string, unknown>;
+    expect(
+      validateCronAddParams({
+        name: "Clinic check-in",
+        schedule,
+        sessionTarget: "isolated",
+        wakeMode: "now",
+        payload: { kind: "agentTurn", message: "check in" },
+      }),
+    ).toBe(true);
   });
 
   it("does not advertise createdBy, which the gateway stamps", () => {

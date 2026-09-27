@@ -182,13 +182,20 @@ describe("cron tool", () => {
     });
   });
 
-  it("normalizes a times schedule on cron.add to its canonical form", async () => {
+  it("normalizes a times schedule with two rules on cron.add to its canonical form", async () => {
     const tool = createCronTool();
     await tool.execute("call-times", {
       action: "add",
       job: {
-        name: "twice a day",
-        schedule: { kind: "times", times: ["17:30", "8:00"], days: [1, 2, 3, 4, 5], tz: "Europe/Malta" },
+        name: "clinic check-in",
+        schedule: {
+          kind: "times",
+          rules: [
+            { days: [1], times: ["16:00", "14:00"] },
+            { days: ["thu"], times: ["20:00", "13:00"] },
+          ],
+          tz: "Europe/Malta",
+        },
         sessionTarget: "isolated",
         payload: { kind: "agentTurn", message: "check in" },
         delivery: { mode: "none" },
@@ -198,13 +205,15 @@ describe("cron tool", () => {
     const params = expectSingleGatewayCallMethod("cron.add");
     expect(params?.schedule).toEqual({
       kind: "times",
-      times: ["08:00", "17:30"],
-      days: ["mon", "tue", "wed", "thu", "fri"],
+      rules: [
+        { days: ["mon"], times: ["14:00", "16:00"] },
+        { days: ["thu"], times: ["13:00", "20:00"] },
+      ],
       tz: "Europe/Malta",
     });
   });
 
-  it("normalizes a times schedule in a cron.update patch", async () => {
+  it("normalizes a times schedule in a cron.update patch, a flat one to one rule", async () => {
     const tool = createCronTool();
     await tool.execute("call-times-update", {
       action: "update",
@@ -215,7 +224,7 @@ describe("cron tool", () => {
     const params = expectSingleGatewayCallMethod("cron.update");
     expect(params).toEqual({
       id: "job-1",
-      patch: { schedule: { kind: "times", times: ["09:00", "21:00"], days: ["sat", "sun"] } },
+      patch: { schedule: { kind: "times", rules: [{ days: ["sat", "sun"], times: ["09:00", "21:00"] }] } },
     });
   });
 

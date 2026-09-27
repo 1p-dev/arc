@@ -129,12 +129,21 @@ const CronToolSchema = Type.Object(
     update: Type.Optional(Type.Boolean()),
     // attempt only: optional cap so the action also returns exhausted = count >= max.
     max: Type.Optional(Type.Number()),
-    // reschedule-self only: the new cadence (exactly one of every / at / cron / times).
+    // reschedule-self only: the new cadence (exactly one of every / at / cron / rules).
     // `every` accepts a duration string ("30s", "5m", "1h", "1d") or a number of ms.
     every: Type.Optional(Type.Union([Type.String(), Type.Number()])),
     at: Type.Optional(Type.String()),
     cron: Type.Optional(Type.String()),
-    // Fixed clock times, 24-hour HH:MM ("08:00"), with optional weekdays ("mon".."sun").
+    // Fixed clock times: each rule has optional weekdays ("mon".."sun", absent =
+    // every day) and 24-hour "HH:MM" times. `times` with `days` is one rule inline.
+    rules: Type.Optional(
+      Type.Array(
+        Type.Object({
+          days: Type.Optional(Type.Array(Type.String())),
+          times: Type.Array(Type.String()),
+        }),
+      ),
+    ),
     times: Type.Optional(Type.Array(Type.String())),
     days: Type.Optional(Type.Array(Type.String())),
     tz: Type.Optional(Type.String()),
@@ -353,7 +362,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
     label: "Cron",
     name: "cron",
     ownerOnly: true,
-    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake, disable-self, watch-state. add takes job:{...} whose required keys are name, schedule, sessionTarget, wakeMode and payload -- the kind tags the rest, schedule being {kind:"at",at} | {kind:"every",everyMs,anchorMs?} | {kind:"cron",expr,tz?,staggerMs?} | {kind:"times",times:["08:00","17:30"],days?:["mon",...],tz?}, and payload {kind:"agentTurn",message} | {kind:"systemEvent",text} | {kind:"sessionInput",systemMessage,uiMessage,maxRuns}. Everything else on the job is optional: agentId (at job level, never inside payload; omit it to use the default agent), sessionKey, description, enabled, deleteAfterRun, delivery{mode,channel?,to?,accountId?,bestEffort?,deliverWhenQuiet?,failureDestination?} and failureAlert -- and an agentTurn payload also takes model, thinking, fallbacks, timeoutSeconds, elevated, lightContext, deliver, channel, to and bestEffortDeliver. Read the cron-scheduling skill before using add/update -- it covers what belongs in those fields (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression), "times" (fixed clock times: 1 to 24 HH:MM times a day, optionally on chosen weekdays, in tz; one job for "08:00 and 17:30 on weekdays", never one job per time). Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir. WATCHER actions (call only from inside a recurring poll job; they resolve the calling job from its own session key, no jobId needed): disable-self turns the current job off once its condition is met; watch-state{value,key?,update?} compares the current observed value against the last run's (stored as a hash) and returns {changed,firstObservation,...} so a poll delivers only when the value actually changes -- the recipe is fetch -> watch-state(value) -> deliver only when changed is true AND firstObservation is false (the very first call records a baseline and returns changed+firstObservation both true, so do not alert on it). SELF-MANAGEMENT actions (call only from inside a recurring job; they resolve the calling job from its own session key, no jobId needed): attempt{max?} bumps a DURABLE per-job counter and returns {attemptCount, exhausted?} for bounded retries; reset-attempts zeros it; reschedule-self{every|at|cron|times(+days)} changes THIS job's own cadence (e.g. fast then slow); delete-self removes this job (the terminal action for stop-on-success or exhausted-budget). Load the cron-self-manage skill for the self-management/retry patterns.`,
+    description: `Manage Gateway cron jobs and send wake events. Actions: status, list, add, update, remove, run, runs, wake, disable-self, watch-state. add takes job:{...} whose required keys are name, schedule, sessionTarget, wakeMode and payload -- the kind tags the rest, schedule being {kind:"at",at} | {kind:"every",everyMs,anchorMs?} | {kind:"cron",expr,tz?,staggerMs?} | {kind:"times",rules:[{days?:["mon",...],times:["14:00",...]},...],tz?}, and payload {kind:"agentTurn",message} | {kind:"systemEvent",text} | {kind:"sessionInput",systemMessage,uiMessage,maxRuns}. Everything else on the job is optional: agentId (at job level, never inside payload; omit it to use the default agent), sessionKey, description, enabled, deleteAfterRun, delivery{mode,channel?,to?,accountId?,bestEffort?,deliverWhenQuiet?,failureDestination?} and failureAlert -- and an agentTurn payload also takes model, thinking, fallbacks, timeoutSeconds, elevated, lightContext, deliver, channel, to and bestEffortDeliver. Read the cron-scheduling skill before using add/update -- it covers what belongs in those fields (schedule, payload, delivery, sessionTarget) and common patterns. Schedule types: "at" (one-shot), "every" (interval), "cron" (expression), "times" (fixed clock times by rules: each rule has optional weekdays "mon".."sun", absent for every day, and 1 to 24 24-hour "HH:MM" times; up to 24 rules; runs in tz, else the runtime's zone). One job holds every rule of one task: "Mondays at 14:00 and 16:00, Thursdays at 13:00 and 20:00" is {kind:"times",rules:[{days:["mon"],times:["14:00","16:00"]},{days:["thu"],times:["13:00","20:00"]}],tz:"Europe/London"} -- never several jobs or clones for one task. Session targets: "main", "isolated", "current", "session:<id>". Default: isolated agentTurn jobs unless current-session binding is needed. update merges the patch; to clear a model or thinking pin pass payload.model:null (or payload.thinking:null) -- omitting the field leaves it unchanged. list accepts includeDisabled plus limit/offset/query/enabled/sortBy/sortDir. runs reads run history: pass jobId for one job, or omit it (or scope:"all") for history across every job, optionally filtered by status/deliveryStatus/query and paged with limit/offset/sortDir. WATCHER actions (call only from inside a recurring poll job; they resolve the calling job from its own session key, no jobId needed): disable-self turns the current job off once its condition is met; watch-state{value,key?,update?} compares the current observed value against the last run's (stored as a hash) and returns {changed,firstObservation,...} so a poll delivers only when the value actually changes -- the recipe is fetch -> watch-state(value) -> deliver only when changed is true AND firstObservation is false (the very first call records a baseline and returns changed+firstObservation both true, so do not alert on it). SELF-MANAGEMENT actions (call only from inside a recurring job; they resolve the calling job from its own session key, no jobId needed): attempt{max?} bumps a DURABLE per-job counter and returns {attemptCount, exhausted?} for bounded retries; reset-attempts zeros it; reschedule-self{every|at|cron|rules} changes THIS job's own cadence (e.g. fast then slow); delete-self removes this job (the terminal action for stop-on-success or exhausted-budget). Load the cron-self-manage skill for the self-management/retry patterns.`,
     parameters: CronToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -782,7 +791,7 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
         }
         case "reschedule-self": {
           // Change THIS job's own cadence (e.g. fast then slow). Exactly one of
-          // every / at / cron / times; routed through the existing cron.update RPC, which
+          // every / at / cron / rules; routed through the existing cron.update RPC, which
           // recomputes the next fire and re-arms the timer.
           const jobId = resolveCallingCronJobId(opts?.agentSessionKey);
           if (!jobId) {
@@ -799,18 +808,25 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
               'invalid every for reschedule-self; use a duration like "30s", "5m", "1h" or a number of milliseconds',
             );
           }
-          // A list, or one string of them ("08:00, 17:30"); the gateway reads both.
+          // Clock times come as rules, or as one rule inline (`times`, optional
+          // `days`); the normalizer turns either into the stored rules.
+          const rulesProvided = Array.isArray(params.rules) && params.rules.length > 0;
           const timesProvided =
             (Array.isArray(params.times) && params.times.length > 0) ||
             (typeof params.times === "string" && params.times.trim() !== "");
-          const chosen = [everyMs !== undefined, Boolean(atRaw), Boolean(cronRaw), timesProvided].filter(
-            Boolean,
-          ).length;
-          if (chosen !== 1) {
-            throw new Error("reschedule-self requires exactly one of every / at / cron / times");
+          const chosen = [
+            everyMs !== undefined,
+            Boolean(atRaw),
+            Boolean(cronRaw),
+            rulesProvided || timesProvided,
+          ].filter(Boolean).length;
+          if (chosen !== 1 || (rulesProvided && timesProvided)) {
+            throw new Error("reschedule-self requires exactly one of every / at / cron / rules");
           }
           if (params.days !== undefined && !timesProvided) {
-            throw new Error('days only goes with times: reschedule-self{times:["08:00"], days:["mon","fri"]}');
+            throw new Error(
+              'days goes inside a rule: reschedule-self{rules:[{days:["mon"],times:["14:00"]}]} (or with inline times)',
+            );
           }
           const tz = readStringParam(params, "tz");
           let schedule: Record<string, unknown>;
@@ -818,11 +834,12 @@ export function createCronTool(opts?: CronToolOptions, deps?: CronToolDeps): Any
             schedule = { kind: "every", everyMs };
           } else if (cronRaw) {
             schedule = { kind: "cron", expr: cronRaw, ...(tz ? { tz } : {}) };
-          } else if (timesProvided) {
+          } else if (rulesProvided || timesProvided) {
             schedule = {
               kind: "times",
-              times: params.times,
-              ...(params.days !== undefined ? { days: params.days } : {}),
+              ...(rulesProvided
+                ? { rules: params.rules }
+                : { times: params.times, ...(params.days !== undefined ? { days: params.days } : {}) }),
               ...(tz ? { tz } : {}),
             };
           } else {

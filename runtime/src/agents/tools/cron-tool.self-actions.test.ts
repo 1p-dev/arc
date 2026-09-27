@@ -156,24 +156,29 @@ describe("cron tool self-reference actions (G1, G4)", () => {
       });
     });
 
-    it("requires exactly one of every / at / cron / times", async () => {
+    it("requires exactly one of every / at / cron / rules", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
       await expect(tool.execute("c1", { action: "reschedule-self" })).rejects.toThrow(/exactly one of every/);
       await expect(tool.execute("c1", { action: "reschedule-self", every: "1h", cron: "0 * * * *" })).rejects.toThrow(
         /exactly one of every/,
       );
-      await expect(tool.execute("c1", { action: "reschedule-self", every: "1h", times: ["08:00"] })).rejects.toThrow(
-        /exactly one of every \/ at \/ cron \/ times/,
-      );
+      await expect(
+        tool.execute("c1", { action: "reschedule-self", every: "1h", rules: [{ times: ["08:00"] }] }),
+      ).rejects.toThrow(/exactly one of every \/ at \/ cron \/ rules/);
+      await expect(
+        tool.execute("c1", { action: "reschedule-self", rules: [{ times: ["08:00"] }], times: ["09:00"] }),
+      ).rejects.toThrow(/exactly one of every \/ at \/ cron \/ rules/);
       expect(calls).toHaveLength(0);
     });
 
-    it("moves the calling job to fixed clock times, canonical, with weekdays and a timezone", async () => {
+    it("moves the calling job to rules of clock times, canonical, with a timezone", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
       await tool.execute("c1", {
         action: "reschedule-self",
-        times: ["17:30", "8:00"],
-        days: ["fri", "mon", "tue", "wed", "thu"],
+        rules: [
+          { days: ["mon"], times: ["16:00", "14:00"] },
+          { days: ["thu"], times: ["20:00", "13:00"] },
+        ],
         tz: "Europe/London",
       });
       expect(calls).toEqual([
@@ -184,8 +189,10 @@ describe("cron tool self-reference actions (G1, G4)", () => {
             patch: {
               schedule: {
                 kind: "times",
-                times: ["08:00", "17:30"],
-                days: ["mon", "tue", "wed", "thu", "fri"],
+                rules: [
+                  { days: ["mon"], times: ["14:00", "16:00"] },
+                  { days: ["thu"], times: ["13:00", "20:00"] },
+                ],
                 tz: "Europe/London",
               },
             },
@@ -194,19 +201,19 @@ describe("cron tool self-reference actions (G1, G4)", () => {
       ]);
     });
 
-    it("reads one string of times, and runs every day without days", async () => {
+    it("takes one rule inline as times and days", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
-      await tool.execute("c1", { action: "reschedule-self", times: "12:00, 06:30" });
+      await tool.execute("c1", { action: "reschedule-self", times: "12:00, 06:30", days: ["fri", "mon"] });
       expect(calls[0]?.params).toEqual({
         id: "job-retry",
-        patch: { schedule: { kind: "times", times: ["06:30", "12:00"] } },
+        patch: { schedule: { kind: "times", rules: [{ days: ["mon", "fri"], times: ["06:30", "12:00"] }] } },
       });
     });
 
-    it("refuses days without times", async () => {
+    it("refuses days outside a rule when there are no inline times", async () => {
       const { tool, calls } = makeTool({ agentSessionKey: "agent:main:cron:job-retry" });
       await expect(tool.execute("c1", { action: "reschedule-self", every: "1h", days: ["mon"] })).rejects.toThrow(
-        /days only goes with times/,
+        /days goes inside a rule/,
       );
       expect(calls).toHaveLength(0);
     });

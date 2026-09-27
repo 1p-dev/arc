@@ -196,7 +196,7 @@ Scheduled tasks ("crons") have their own state tree separate from regular sessio
 
 **Schedule store — `<State dir>/cron/jobs.json`:**
 
-The canonical list of scheduled jobs. Each entry carries the `jobId`, `name`, `schedule` (`at` / `every` / `cron` + tz / `times` + days + tz), `agentId` (which agent the job is bound to — may be absent, in which case the runtime falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), and `enabled`. Edit only with the runtime stopped — the runtime loads it into memory and writes it back on changes.
+The canonical list of scheduled jobs. Each entry carries the `jobId`, `name`, `schedule` (`at` / `every` / `cron` + tz / `times` + rules of days and times + tz), `agentId` (which agent the job is bound to — may be absent, in which case the runtime falls back to the default agent), `sessionTarget` (`main` / `isolated` / `current` / `session:<custom>`), `payload` (`systemEvent` for main, `agentTurn` for isolated/custom), `delivery` (`announce` / `webhook` / `none`), and `enabled`. Edit only with the runtime stopped — the runtime loads it into memory and writes it back on changes.
 
 **Per-job run log — `<State dir>/cron/runs/<jobId>.jsonl`:**
 

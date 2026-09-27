@@ -20,7 +20,7 @@ The counter is **real job state**, not something you tally from the conversation
 
 - **`attempt`** -- increment this job's durable counter and return `{attemptCount}`. Pass `{max}` to also get `{exhausted: attemptCount >= max}`. Call it **first** each fire and branch on the result. The count persists across runs and shows in `status`/`list`.
 - **`reset-attempts`** -- zero the counter (start a fresh budget, e.g. once the condition recovered).
-- **`reschedule-self`** -- change THIS job's own cadence. Pass exactly one of `{every}` (a duration `"30s"`/`"5m"`/`"1h"`/`"1d"`, or a number of ms), `{at}` (an ISO instant), `{cron}` (an expression, optional `{tz}`), or `{times}` (24-hour `"HH:MM"` clock times, optional `{days}` such as `["mon","fri"]` and `{tz}`).
+- **`reschedule-self`** -- change THIS job's own cadence. Pass exactly one of `{every}` (a duration `"30s"`/`"5m"`/`"1h"`/`"1d"`, or a number of ms), `{at}` (an ISO instant), `{cron}` (an expression, optional `{tz}`), or `{rules}` (clock-time rules such as `[{"days":["mon"],"times":["14:00","16:00"]}]`, optional `{tz}`; see `cron-scheduling`).
 - **`delete-self`** -- remove this job. The terminal action: call it on success (stop spending) and when the budget is exhausted. It is **irreversible** -- the job is gone. If you might want to re-arm it later, use **`disable-self`** instead (it leaves the job in the list, disabled, re-enableable).
 
 ## The pattern

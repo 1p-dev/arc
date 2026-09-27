@@ -45,7 +45,17 @@ A recurring task has a fixed time budget and a workload that does not: unread ma
 
 ## Schedule and timing
 
-- **Several fixed clock times are one `times` job, never one job per time.** `{ "kind": "times", "times": ["08:00", "17:30"], "days": ["mon", "tue", "wed", "thu", "fri"], "tz": "Europe/London" }` runs at each listed time (24-hour `HH:MM`, 1 to 24 of them) on the chosen weekdays, and every day when `days` is left out. Use it whenever the operator names times of day ("8am and 5:30pm on weekdays", "at 9, 1 and 6"); keep `cron` for what a list of times cannot say (every 15 minutes, monthly, the first Monday). Two jobs for one task double its run history and its failure notices, and drift apart the first time one is edited. The times are exact: no stagger, and a time the clocks skip for summer time runs once, an hour later.
+**One task is one job, whatever its timing.** Pick the schedule kind that says the operator's timing directly:
+
+| Kind | Shape | For |
+|---|---|---|
+| `times` | `{ "kind": "times", "rules": [{ "days": ["mon"], "times": ["14:00", "16:00"] }, { "days": ["thu"], "times": ["13:00", "20:00"] }], "tz": "Europe/London" }` | Named clock times: "at 9", "8am and 5:30pm on weekdays", "Mondays at 2 and 4, Thursdays at 1 and 8" |
+| `cron` | `{ "kind": "cron", "expr": "0 9 1 * *", "tz": "Europe/London" }` | What a list of times cannot say: every 15 minutes, the 1st of the month |
+| `every` | `{ "kind": "every", "everyMs": 3600000 }` | A fixed interval from when it starts |
+| `at` | `{ "kind": "at", "at": "2026-06-22T15:00:00+01:00" }` | Once |
+
+A `times` schedule holds up to 24 **rules**, and each rule has its own weekdays (`mon`..`sun`; leave `days` out for every day) and its own 24-hour `HH:MM` times (up to 24). It runs at the earliest upcoming time of any rule. So different days with different times are more rules in the same job -- never a second job, and never a clone to edit. Separate jobs for one task split its run history and its failure notices, and drift apart the first time one of them is edited. The times are exact, with no stagger: a time the clocks skip for summer time runs once, an hour later, and a time they repeat runs once.
+
 - **Set a timezone on any wall-clock schedule.** A `cron` or `times` schedule with no `schedule.tz` runs in the *runtime's* timezone (its `TZ` env or host OS default, often UTC or a datacentre zone), not the operator's and not necessarily UTC -- so a `0 9 * * *` "9am" briefing can land hours off with nothing in the schedule to explain it, and no error. For any "9am" / "every morning" / daily-or-weekly-at-a-time job, confirm the operator's zone and set `schedule.tz` to an explicit IANA name (e.g. `"Europe/London"`).
 - **Top-of-hour expressions are auto-staggered 0-5 min.** A recurring top-of-hour expression (`0 * * * *`, `0 */2 * * *` -- minute `0` with a wildcard hour) fires at a deterministic per-job offset of 0-5 minutes past, to spread load across jobs. So a `:00` job runs at `:00`-`:05`; that is not a broken scheduler. If you need an exact on-the-hour fire, set `schedule.staggerMs: 0`. Fixed-hour expressions like `0 9 * * *` are not staggered.
 - **Catch-up after downtime is one replay, not a backfill.** A task that missed runs during an outage fires at most *once* on restart -- it does not run once per slot it missed. On startup up to 5 missed jobs run immediately (each a full turn), so a deploy or crash can cause a small one-off burst. If every individual occurrence must happen, that is a flow with its own state, not a scheduled task.
@@ -199,7 +209,7 @@ Starting points -- always validate delivery before saving:
 
 ## Before saving
 
-1. Schedule is valid and in the intended zone: an `at` resolves to a **future** instant with its timezone baked into the value (a bare `at` is UTC; `schedule.tz` is ignored for `at`, and the runtime rejects an `at` more than ~1 min in the past or more than 10 years ahead); `every` has interval > 0; `cron` has a valid expression; set clock times are one `times` job; and a wall-clock `cron` or `times` has `schedule.tz` set to the operator's zone (a tz-less schedule uses the runtime's zone).
+1. Schedule is valid and in the intended zone: an `at` resolves to a **future** instant with its timezone baked into the value (a bare `at` is UTC; `schedule.tz` is ignored for `at`, and the runtime rejects an `at` more than ~1 min in the past or more than 10 years ahead); `every` has interval > 0; `cron` has a valid expression; one task's clock times are one `times` job, with a rule for each set of days; and a wall-clock `cron` or `times` has `schedule.tz` set to the operator's zone (a tz-less schedule uses the runtime's zone).
 2. **Recurring task:** the operator has been warned about the running cost, the interval is as long as the goal allows (not minute-level without a stated reason), and a `failureAlert` is set.
 3. **Destination and runner are pinned:** which agent runs it, and which channel + recipient (or `none`) receives the output.
 4. `announce`: `delivery.channel` is set (or the runtime has one channel, or `bestEffort` is on).
