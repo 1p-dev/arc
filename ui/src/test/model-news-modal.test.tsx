@@ -318,11 +318,25 @@ describe("the model news modal", () => {
   it("records it seen when closed any other way, such as Escape", async () => {
     const server = fakeServer({ revision: 102, news: NEWS });
     renderTab(server.client());
+    const modal = await screen.findByRole("dialog");
 
-    fireEvent.keyDown(await screen.findByRole("dialog"), { key: "Escape" });
-
-    await waitFor(() => expect(server.writes).toEqual([{ [SEEN_KEY]: 102 }]));
-    expect(dialog()).not.toBeInTheDocument();
+    // Radix only takes Escape once the dialog's dismissable layer is live: its
+    // document listener and its place as the top layer are both set in effects
+    // that run after the dialog is already in the DOM, so a press as soon as
+    // findByRole returns can land before them and is ignored (the v0.3.266
+    // battery flake). An ignored press changes nothing, and a live one closes
+    // the news and writes the mark synchronously (markSeen calls ui.prefs.set
+    // before its first await). So press until the write is there: the loop
+    // ends on the write itself, after exactly one press that counts, not on a
+    // timer.
+    await waitFor(
+      () => {
+        if (server.writes.length === 0) fireEvent.keyDown(modal, { key: "Escape" });
+        expect(server.writes).toEqual([{ [SEEN_KEY]: 102 }]);
+      },
+      { timeout: 5000 },
+    );
+    await waitFor(() => expect(dialog()).not.toBeInTheDocument());
   });
 
   it("never lowers the mark another device has raised", async () => {
