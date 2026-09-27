@@ -31,7 +31,8 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/gateway` | Runtime | Connection details, session key and language, live status, the Advanced and Development toggles, Flush Caches, Restart Runtime, and component versions. |
 | `/admin/branding` | Branding | The installation name and description, display logo, app icon and the three colours: what everyone sees. |
 | `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
-| `/admin/usage` | Usage | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
+| `/admin/usage` | Usage: Overview | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
+| `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. |
 | `/admin/backups` | Backups | Export and import projects or selected resources, with dependency planning, connection mapping, merge-by-default apply and an audit log. `/admin/backups` is the Project Bundle tab. |
 | `/admin/backups/<tab>` | Backups: one tab | `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import`, `audit`. |
 
@@ -74,13 +75,12 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
 | `/admin/vault` | Vault | Encrypted API keys, private keys, passwords, bundles and secure notes. Stored values are never displayed. |
-| `/admin/api-keys` | API keys: LLM endpoints | The keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
-| `/admin/api-keys/mcp` | API keys: MCP | Harness access (MCP): the keys coding harnesses connect with, each with what it may do; revoke one, or create or reissue one with the MCP page's key picker, which then shows how to connect with it. |
-| `/admin/usage/calls` | Usage > API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. A tab of Usage, not a page of its own. |
 | `/admin/vault/items` | Vault: Items | The searchable inventory of secure items. |
 | `/admin/vault/requests` | Vault: Requests | Sharing changes waiting for an operator to approve or refuse. |
 | `/admin/vault/activity` | Vault: Activity | Who and what reached into the vault, and when. |
 | `/admin/vault/<itemId>` | Vault: one item | That item's overview; `/requests` and `/activity` under it are scoped to it. |
+| `/admin/api-keys` | API keys: LLM endpoints | The keys external apps use to reach this installation through its LLM endpoints: create with an optional expiry, revoke, and see when each was last used. The full key is shown once, at creation. Was a section on LLM Endpoints. |
+| `/admin/api-keys/mcp` | API keys: MCP | Harness access (MCP): the keys coding harnesses connect with, each with what it may do; revoke one, or create or reissue one with the MCP page's key picker, which then shows how to connect with it. |
 | `/admin/devices` | Devices | Every browser and Easy Rider computer holding a credential here: approve a pairing request (replacing an old row after a reinstall), rename, **Forget** (it can pair again) or **Revoke** (banned for good), tidy stale rows, sign this browser out. |
 
 ## Memory
@@ -104,10 +104,10 @@ Hidden unless the operator has turned on Advanced or Development. Do not send an
 | Route | Page | What the operator does here |
 |-------|------|------------------------------|
 | `/admin/logs` | System Logs | Live-tailing platform log viewer with filters and time ranges (Advanced). |
-| `/admin/voice-harness` | Voice Harness | Standalone voice-chat page for voice-only interaction and diagnostics (Advanced). |
 | `/admin/observe` | Observe | Read-only LLM trace viewer: prompts, tools loaded and token counts per turn (Development). A debug surface: it appears only while `diagnostics.promptCapture` is on, which it is not by default. |
 | `/admin/observe/conversations` | Observe: Conversations | Conversation-level diagnostics inside Observe (Development, and `diagnostics.promptCapture`). The same raw-transcript viewer is always at `/debug/sessions`. |
 | `/admin/development-testing` | Development Testing | Internal test surfaces, including disk-health simulation for exercising the low-disk safeguard (Development). |
+| `/admin/voice-harness` | Voice Harness | Standalone voice-chat page for voice-only interaction and diagnostics (Advanced). |
 
 ## When a page is not here
 
