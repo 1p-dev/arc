@@ -290,6 +290,60 @@ describe("a dynamic program word and a hidden recursive hint under Everything (f
   });
 });
 
+describe("the independent review's round-4 findings", () => {
+  // D1: quote and escape characters are removed, not turned into spaces, so a
+  // split rm still reads as rm; only `$`, `{`, `}` and the backquote become
+  // spaces.
+  it.each(['c=r""m; f=-rf; $c $f zz', "c=\\rm; f=-rf; $c $f zz", "c='r'm; f=-rf; $c $f zz"])(
+    "looksLikeRecursiveDelete still reads a quote- or escape-split rm in %j",
+    (command) => {
+      expect(looksLikeRecursiveDelete(command)).toBe(true);
+    },
+  );
+
+  // D3: a lone recursive flag is not a forced delete, and a default word or a
+  // URL query must not read as a flag, so these common lines do not fire.
+  it.each([
+    'time "$PY" bench.py',
+    '"$PY" x.py --resume',
+    'nice -n 10 "$PY" x.py --reload',
+    "$node -r ./reg.js app.js",
+    'curl -s "$URL?q=-rf" -o out.html',
+    'docker run --rm -v "$PWD":/app img',
+    "git log --format=%rf -n 3",
+    "grep -rf patterns.txt .",
+    "${X:-production} deploy",
+    'command -v "$x"',
+  ])("looksLikeRecursiveDelete does not flag %j", (command) => {
+    expect(looksLikeRecursiveDelete(command)).toBe(false);
+  });
+
+  // A3 / bracket glob: a `[...]` in a flag can expand to `-rf`.
+  it.each(["rm -[r]f zz", "rm -r[f] zz", "c=rm; $c -[r]f zz"])(
+    "looksLikeRecursiveDelete flags a bracket-glob forcing flag in %j",
+    (command) => {
+      expect(looksLikeRecursiveDelete(command)).toBe(true);
+    },
+  );
+
+  it("segmentHasDynamicProgramWord skips valued launcher options and lookups", () => {
+    // A valued option's value is not the program (`sudo -u root $c`).
+    expect(segmentHasDynamicProgramWord(["sudo", "-u", "root", "$c", "-rf"])).toBe(true);
+    expect(segmentHasDynamicProgramWord(["nice", "-n", "5", "$c", "-rf"])).toBe(true);
+    expect(segmentHasDynamicProgramWord(["flock", "/tmp/l", "$c", "-rf"])).toBe(true);
+    expect(segmentHasDynamicProgramWord(["taskset", "-c", "0", "$c", "-rf"])).toBe(true);
+    // A lookup runs nothing, so `command -v "$x"` is not a dynamic program word.
+    expect(segmentHasDynamicProgramWord(["command", "-v", "$x"])).toBe(false);
+    expect(segmentHasDynamicProgramWord(["type", "$x"])).toBe(false);
+  });
+
+  // D2: `${x:-rm}` in a body reduces to its default word for the scan.
+  it("mentionsRecursiveForceDelete reads through a ${x:-...} default", () => {
+    expect(mentionsRecursiveForceDelete("sh <<EOF\n${x:-rm} -rf zz\nEOF")).toBe(true);
+    expect(mentionsRecursiveForceDelete("${cmd:-rm} ${flags:--rf} zz")).toBe(true);
+  });
+});
+
 describe("mentionsRecursiveForceDelete", () => {
   it.each([
     "rm -rf build",

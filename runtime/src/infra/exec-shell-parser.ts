@@ -756,6 +756,13 @@ class ShellParser {
         this.pos += 2;
         continue;
       }
+      if (c === "$") {
+        // `<<$'EOF'` and `<<$"EOF"`: bash reads the `$'...'`/`$"..."` and drops
+        // the `$` from the terminator, while dash and this reading keep it, so
+        // the body ends on different lines. Any `$` in the delimiter word is
+        // refused (pre-existing bug, live since v0.3.269).
+        this.fail("a heredoc delimiter with $");
+      }
       delimiter += c;
       this.pos += 1;
     }
@@ -830,10 +837,12 @@ class ShellParser {
       this.pos += 1;
     }
     this.wordHadExpansion = this.expansionCount > expansionBefore;
-    // A glob or a brace expansion of unquoted text can split into words, one of
-    // which could be a flag. A lone `{...}` without a comma or range (a Vault
-    // reference `vault:{id}`, `{}` for `find`) does not expand, so it does not count.
-    this.wordHadGlob = /[*?]/u.test(unquoted) || /\{[^}]*(?:,|\.\.)[^}]*\}/u.test(unquoted);
+    // A glob (`*`, `?`, a `[...]` bracket) or a brace expansion of unquoted text
+    // can match a file or split into words, one of which could be a flag. A lone
+    // `{...}` without a comma or range (a Vault reference `vault:{id}`, `{}` for
+    // `find`) does not expand, so it does not count.
+    this.wordHadGlob =
+      /[*?]/u.test(unquoted) || /\[[^\]]*\]/u.test(unquoted) || /\{[^}]*(?:,|\.\.)[^}]*\}/u.test(unquoted);
     return any ? value : null;
   }
 

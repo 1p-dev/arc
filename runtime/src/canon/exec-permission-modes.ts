@@ -349,10 +349,16 @@ export function isRecursiveForceDelete(argv: readonly string[]): boolean {
  * quotes. It over-matches a delete inside a quoted string, which is the safe
  * side for this one command.
  */
+/**
+ * `${name:-word}`, `:=`, `:+` and `:?` reduce to their default word, so a hint
+ * in a default (`${x:-rm}`, `${f:--rf}`) is scanned, not read as one token.
+ */
+function stripParameterDefaults(text: string): string {
+  return text.replace(/\$\{[A-Za-z_]\w*:[-=+?]?([^{}]*)\}/gu, " $1 ");
+}
+
 export function mentionsRecursiveForceDelete(command: string): boolean {
-  const tokens = command
-    .replace(/\\\r?\n/gu, "")
-    .replace(/['"`\\]/gu, "")
+  const tokens = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, "")) // secret-scan-ok: strips a shell line, no secret
     .split(/[\s;&|()]+/u)
     .filter(Boolean);
   for (const [index, token] of tokens.entries()) {
@@ -390,37 +396,47 @@ export function mentionsRecursiveForceDelete(command: string): boolean {
   return false;
 }
 
-/** A `-` flag that carries a recursive letter (`-r`, `-rf`, `-Rf`), or an abbreviated `--r...`. */
-function looksRecursiveFlag(token: string): boolean {
-  return /^-[a-zA-Z]*[rR]/u.test(token) || token.startsWith("--r");
-}
-
 /**
  * A weaker recursive-delete signal for a command whose exact shape the parser
- * refused (a subshell, `$'...'`, a trailing `&`): the only remaining reading is
+ * refused (a subshell, `$'...'`, a trailing `&`), or whose program word is
+ * dynamic, or whose here-document feeds a shell: the only remaining reading is
  * the text, and Everything's one gate is this scan. It fires when a recursive
- * `rm` could be there: a recursive flag together with an `rm` token or an
- * expansion or brace that could spell one, or a literal `rm` beside an
- * expansion or brace that could supply the flags. Quote and escape characters
- * are stripped first (so `r""m`, `\rm` read as `rm`). Kept narrow: a plain
- * `(cd x && rm file.txt)` has no flag and no expansion, so it does not fire.
+ * forced `rm` could be there: the flags anywhere on the line make one (both a
+ * recursive and a force flag, as `isRecursiveForceDelete` judges), together
+ * with an `rm` token or an expansion or brace that could spell one; or a literal
+ * `rm` beside an expansion or brace that could supply the flags.
+ *
+ * The hint may hide in an assignment value (`f=-rf`), a parameter default
+ * (`${c:-rm}`, reduced to its word) or a here-string (`<<< 'rm:-rf'`), so quote
+ * and escape characters are removed (so `r""m`, `\rm` read as `rm`), the
+ * expansion punctuation that glues tokens becomes spaces, and the value
+ * separators `=` and `:` are split on. `$c` becomes the token `c`, so it never
+ * reads as `rm` itself; `hasExpansion` is read from the raw line. A lone
+ * recursive flag (`-r`, `--reload`) is not a forced delete, so `time "$PY" -r`
+ * and a `--recursive`-prefixed option that is not `--recursive` do not fire.
+ * Kept narrow: a plain `(cd x && rm file.txt)` has no forcing flag and no
+ * expansion, so it does not fire.
  */
 export function looksLikeRecursiveDelete(command: string): boolean {
-  // The hint may hide in an assignment value (`f=-rf`), a parameter default
-  // (`${c:-rm}`) or a here-string (`<<< 'rm:-rf'`), so the expansion
-  // punctuation that glues tokens is dropped and the value separators `=` and
-  // `:` are split on, exposing an `rm` or a recursive flag assigned earlier on
-  // the line (operator's item 1, 2026-09-28). A variable assigned to `rm` is a
-  // hint a dynamic program word (`$c`) then spends. `$c` becomes the token `c`,
-  // so it never reads as `rm` itself; `hasExpansion` is still read from the raw
-  // line. Quote and escape characters are removed first (so `r""m`, `\rm` read
-  // as `rm`).
-  const stripped = command.replace(/\\\r?\n/gu, "").replace(/['"`\\${}]/gu, " ");
-  const tokens = stripped.split(/[\s;&|()<>,:=]+/u).filter(Boolean); // secret-scan-ok: splits a shell line, no secret
+  const cleaned = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"\\]/gu, "")).replace(
+    /[$`{}]/gu,
+    " ",
+  );
+  // Split on whitespace and shell operators only, not on `=` or `:`: those
+  // separate an assignment's name from its value, but they also sit inside URLs
+  // and paths (`?q=-rf`, `a:b`), which must not read as flags. An assignment's
+  // value is expanded separately, so `f=-rf` still exposes `-rf`.
+  const tokens = cleaned.split(/[\s;&|()<>,]+/u).flatMap((token) => { // secret-scan-ok: splits a shell line, no secret
+    const assignment = /^[A-Za-z_][A-Za-z0-9_]*\+?=(.*)$/su.exec(token);
+    return assignment ? [token, ...assignment[1].split(/\s+/u).filter(Boolean)] : [token];
+  });
   const hasRm = tokens.some((token) => programNameOf(token) === "rm");
   const hasExpansion = /[$`{]/u.test(command);
-  const recursiveFlag = tokens.some(looksRecursiveFlag);
-  return (recursiveFlag && (hasRm || hasExpansion)) || (hasRm && hasExpansion);
+  // A glob in a flag can expand to a forcing flag (`-[r]f` -> `-rf`), so glob
+  // metacharacters are dropped from flag tokens before they are judged.
+  const flags = tokens.filter((token) => token.startsWith("-") && token !== "-").map((flag) => flag.replace(/[[\]*?]/gu, ""));
+  const recursiveForce = isRecursiveForceDelete(["rm", ...flags]);
+  return (recursiveForce && (hasRm || hasExpansion)) || (hasRm && hasExpansion);
 }
 
 /**
@@ -435,39 +451,83 @@ export function isDynamicProgramWord(word: string): boolean {
 }
 
 /**
- * The builtins that run the rest of their words as a command and that the
- * command resolution leaves in place (`env`, `nice`, `timeout` and `nohup` are
- * already unwrapped, so the program is their effective argv[0]). The program
- * word past them is the first word that is not one of them, an option, a
- * leading assignment or a bare number (`timeout`'s duration, `nice`'s
- * adjustment).
+ * Programs that run the rest of their words as a command, with the options that
+ * take a value, so the program word is found past them. One shared list: the
+ * file guard (`exec-permission-files.ts`) reads it for the same purpose.
+ * `timeout` also takes a bare duration, `nice` a bare adjustment (`count`).
+ * `command`/`builtin` with `-v`/`-V`, and `type`, are lookups that run nothing,
+ * handled where the program word is resolved.
  */
-const PROGRAM_RUNNING_BUILTINS = new Set([
-  "command",
-  "builtin",
-  "exec",
-  "nohup",
-  "setsid",
-  "stdbuf",
-  "time",
-  "nice",
-  "ionice",
-  "env",
-  "timeout",
-  "sudo",
-  "doas",
-]);
+export const LAUNCHER_WRAPPERS: Record<string, { valued: readonly string[]; count?: number }> = {
+  env: { valued: ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"] },
+  sudo: { valued: ["-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D", "-R"] },
+  doas: { valued: ["-u", "-C"] },
+  nice: { valued: ["-n", "--adjustment"] },
+  ionice: { valued: ["-c", "-n", "--class", "--classdata"] },
+  nohup: { valued: [] },
+  setsid: { valued: [] },
+  command: { valued: [] },
+  builtin: { valued: [] },
+  exec: { valued: ["-a"] },
+  stdbuf: { valued: ["-i", "-o", "-e"] },
+  timeout: { valued: ["-s", "--signal", "-k", "--kill-after"], count: 1 },
+  chronic: { valued: [] },
+  unbuffer: { valued: [] },
+  time: { valued: ["-o", "--output", "-f", "--format", "-a"] },
+  taskset: { valued: ["-c", "--cpu-list", "-p", "--pid"] },
+  // flock takes a lock file (or fd) before the command it runs.
+  flock: { valued: ["-w", "--timeout", "-E", "--conflict-exit-code"], count: 1 },
+  watch: { valued: ["-n", "--interval"] },
+  xargs: {
+    valued: ["-n", "-L", "-I", "-d", "-E", "-s", "-P", "-a", "--arg-file", "--delimiter", "--max-args", "--max-procs"],
+  },
+};
 
-/** The program word an effective argv runs, past the launcher builtins above; undefined if it names none. */
+/** `command -v X`, `command -V X` or `type X`: a lookup that runs nothing. */
+function isLookupInvocation(name: string, next: string): boolean {
+  return name === "type" || ((name === "command" || name === "builtin") && /^-[pvV]*[vV][pvV]*$/u.test(next));
+}
+
+/**
+ * The program word an effective argv runs, past the launcher wrappers above and
+ * their options; undefined if it names none (a bare assignment, or a lookup like
+ * `command -v X`).
+ */
 function effectiveProgramWord(argv: readonly string[]): string | undefined {
-  for (const word of argv) {
-    if (PROGRAM_RUNNING_BUILTINS.has(programNameOf(word))) {
+  let i = 0;
+  while (i < argv.length) {
+    const raw = argv[i] ?? "";
+    const name = programNameOf(raw);
+    if (isLookupInvocation(name, argv[i + 1] ?? "")) {
+      return undefined;
+    }
+    const wrapper = LAUNCHER_WRAPPERS[name];
+    if (wrapper) {
+      i += 1;
+      while (i < argv.length) {
+        const option = argv[i] ?? "";
+        if (option === "--") {
+          i += 1;
+          break;
+        }
+        if (!option.startsWith("-") || option === "-") {
+          break;
+        }
+        i += wrapper.valued.includes(option) ? 2 : 1;
+      }
+      if (name === "env") {
+        while (i < argv.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(argv[i] ?? "")) {
+          i += 1;
+        }
+      }
+      i += wrapper.count ?? 0;
       continue;
     }
-    if (word.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(word) || /^\d+$/u.test(word)) {
+    if (/^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(raw) || /^\d+$/u.test(raw)) {
+      i += 1;
       continue;
     }
-    return word;
+    return raw;
   }
   return undefined;
 }
@@ -502,7 +562,9 @@ export function segmentMayRecursivelyForceDelete(
     return isRecursiveForceDelete(argv) || flags.argDynamic === true;
   }
   if (flags.programDynamic === true) {
-    return argv.slice(1).some(looksRecursiveFlag);
+    // A program that could be `rm` (`$c -rf`): a recursive and a force flag
+    // among its arguments makes a forced delete; a lone `-r` does not.
+    return isRecursiveForceDelete(["rm", ...argv.slice(1)]);
   }
   return false;
 }

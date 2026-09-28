@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { describePermissionChange } from "../canon/exec-permission-modes.js";
+import { describePermissionChange, LAUNCHER_WRAPPERS } from "../canon/exec-permission-modes.js";
 import {
   easyStatePath,
   isSamePath,
@@ -10,7 +10,15 @@ import {
 } from "../canon/paths.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { parseShellCommand } from "./exec-shell-parser.js";
+import {
+  readShellCommand as readShellCommandLenient,
+  type ShellReading,
+  type ShellSimpleCommand,
+  type ShellWord,
+} from "./exec-shell-reading.js";
 import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
+
+export type { ShellSimpleCommand, ShellWord };
 
 /**
  * Agents never change permissions (planning/exec-approvals/
@@ -38,51 +46,53 @@ import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
  */
 
 /**
- * A command read for the file guard: its simple commands with their words and
- * the files they redirect to, and the text fed in through here-documents and
- * here-strings, off the one strict parser (`parseShellCommand`). What that
- * parser refuses (a subshell, `&`, `$'...'`, process substitution) is
- * `complete: false` with no commands, and the guard treats it as it treats any
- * command it cannot fully read: a write when it names one of the files. There
- * is no separate `nested` list, because the parser returns every command a
- * substitution runs in `commands`, in order.
- */
-export type ShellWord = { text: string; opaque: boolean; glob: boolean };
-type ShellRedirect = { op: string; target: ShellWord };
-export type ShellSimpleCommand = { words: ShellWord[]; redirects: ShellRedirect[]; input: string[] };
-type ShellReading = { commands: ShellSimpleCommand[]; complete: boolean };
-
-/**
- * A word's value is unknown here when it holds an expansion other than
- * `$HOME`/`${HOME}` (which the guard resolves): a `$var`, a `$(...)` or a
- * backquote. `$HOME` followed by a name character (`$HOMEX`) is a different
- * variable, so it stays opaque.
+ * The guard reads with the one strict parser (`parseShellCommand`); it is the
+ * same reader the gate uses. What that parser refuses (a subshell, `&`,
+ * `$'...'`, process substitution, a name-evaluating expansion) it must refuse
+ * for the gate, but the guard still has to flag a write it can only partly
+ * read, so on a refusal it falls back to the lenient tokenising reader
+ * (`exec-shell-reading.ts`): that reader never throws, reads inside subshells,
+ * `&` and here-document bodies, and marks what it cannot follow. The fallback
+ * is the guard's alone; the gate never runs on a lenient reading.
  */
 function wordOpaque(text: string): boolean {
   const withoutHome = text.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, "");
   return /[$`]/u.test(withoutHome);
 }
 
+/** `>&file` writes the file (a duplicated descriptor is already a harmless redirect). */
+function outputRedirectOp(op: string): string {
+  return op === ">&" ? ">" : op;
+}
+
 function readShellCommand(source: string): ShellReading {
   const parsed = parseShellCommand(source);
   if (!parsed.ok) {
-    return { commands: [], complete: false };
+    return readShellCommandLenient(source);
   }
-  const commands = parsed.commands.map((command) => ({
+  const commands: ShellSimpleCommand[] = parsed.commands.map((command) => ({
     words: command.words.map((text, index) => ({
       text,
       opaque: wordOpaque(text),
       glob: command.wordGlobs[index] ?? false,
+      quoted: false,
     })),
     redirects: command.redirections
       .filter((redirection) => redirection.kind === "file")
       .map((redirection) => ({
-        op: redirection.op,
-        target: { text: redirection.target.text, opaque: wordOpaque(redirection.target.text), glob: redirection.target.glob },
+        op: outputRedirectOp(redirection.op),
+        target: {
+          text: redirection.target.text,
+          opaque: wordOpaque(redirection.target.text),
+          glob: redirection.target.glob,
+          quoted: false,
+        },
       })),
     input: command.redirections.flatMap((redirection) => (redirection.kind === "heredoc" ? redirection.body : [])),
   }));
-  return { commands, complete: true };
+  // The strict parser returns every command a substitution runs in `commands`,
+  // so nothing is left to re-read.
+  return { commands, nested: [], complete: true };
 }
 
 type PermissionFile = { label: string; forms: string[] };
@@ -157,8 +167,27 @@ function expandHome(text: string): string {
 
 function globPattern(absolute: string): RegExp {
   let source = "";
-  for (const ch of absolute) {
-    source += ch === "*" ? "[^/]*" : ch === "?" ? "[^/]" : ch.replace(/[.+^${}()|\\]/gu, "\\$&");
+  for (let i = 0; i < absolute.length; i += 1) {
+    const ch = absolute[i] ?? "";
+    if (ch === "*") {
+      source += "[^/]*";
+      continue;
+    }
+    if (ch === "?") {
+      source += "[^/]";
+      continue;
+    }
+    // A `[...]` / `[!...]` bracket expression matches one character.
+    if (ch === "[") {
+      const close = absolute.indexOf("]", absolute[i + 1] === "!" || absolute[i + 1] === "]" ? i + 2 : i + 1);
+      if (close !== -1 && !absolute.slice(i + 1, close).includes("/")) {
+        const body = absolute.slice(i + 1, close).replace(/^!/u, "^");
+        source += `[${body.replace(/\\/gu, "\\\\")}]`;
+        i = close;
+        continue;
+      }
+    }
+    source += ch.replace(/[.+^${}()|[\]\\]/gu, "\\$&");
   }
   return new RegExp(`^${source}$`, "u");
 }
@@ -227,10 +256,10 @@ function firstHit(words: ShellWord[], scan: Scan): string | null {
   return null;
 }
 
-const OPAQUE: ShellWord = { text: "{}", opaque: true, glob: false };
+const OPAQUE: ShellWord = { text: "{}", opaque: true, glob: false, quoted: false };
 
 function word(text: string): ShellWord {
-  return { text, opaque: false, glob: false };
+  return { text, opaque: false, glob: false, quoted: false };
 }
 
 function isOption(word: ShellWord): boolean {
@@ -253,23 +282,8 @@ type Call = { program: string; programWord: ShellWord; args: ShellWord[] };
 
 const KEYWORDS = new Set(["!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time"]);
 
-/** Wrappers that run the rest of their words as a command, with the options that take a value. */
-const WRAPPERS: Record<string, { valued: string[]; count?: number }> = {
-  env: { valued: ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"] },
-  sudo: { valued: ["-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D", "-R"] },
-  doas: { valued: ["-u", "-C"] },
-  nice: { valued: ["-n", "--adjustment"] },
-  ionice: { valued: ["-c", "-n", "--class", "--classdata"] },
-  nohup: { valued: [] },
-  setsid: { valued: [] },
-  command: { valued: [] },
-  builtin: { valued: [] },
-  exec: { valued: ["-a"] },
-  stdbuf: { valued: ["-i", "-o", "-e"] },
-  timeout: { valued: ["-s", "--signal", "-k", "--kill-after"], count: 1 },
-  chronic: { valued: [] },
-  unbuffer: { valued: [] },
-};
+/** Wrappers that run the rest of their words as a command: the one shared list. */
+const WRAPPERS = LAUNCHER_WRAPPERS;
 
 const PACKAGE_RUNNERS = new Set(["npx", "pnpx", "bunx"]);
 const PACKAGE_MANAGERS = new Set(["pnpm", "yarn", "npm", "bun"]);
@@ -278,7 +292,7 @@ function isAssignment(word: ShellWord): boolean {
   return /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(word.text);
 }
 
-function skipOptions(words: ShellWord[], start: number, valued: string[]): number {
+function skipOptions(words: ShellWord[], start: number, valued: readonly string[]): number {
   let i = start;
   while (i < words.length) {
     const text = words[i]?.text ?? "";
@@ -308,6 +322,14 @@ function resolveCall(words: ShellWord[]): Call | null {
       continue;
     }
     const program = normalizeExecutableToken(current.text);
+    // `xargs` reads the names it runs on from standard input, so it stands for a
+    // program with an unknown operand; it is checked before the shared wrapper
+    // list, which also holds it (for the program word past it).
+    if (program === "xargs") {
+      i = skipOptions(words, i + 1, WRAPPERS.xargs?.valued ?? []);
+      stdinArgs = true;
+      continue;
+    }
     const wrapper = WRAPPERS[program];
     if (wrapper) {
       i = skipOptions(words, i + 1, wrapper.valued);
@@ -317,11 +339,6 @@ function resolveCall(words: ShellWord[]): Call | null {
         }
       }
       i += wrapper.count ?? 0;
-      continue;
-    }
-    if (program === "xargs") {
-      i = skipOptions(words, i + 1, ["-n", "-L", "-I", "-d", "-E", "-s", "-P", "-a", "--arg-file", "--delimiter"]);
-      stdinArgs = true;
       continue;
     }
     if (PACKAGE_RUNNERS.has(program)) {
@@ -783,6 +800,12 @@ function writesIn(command: string, scan: Scan): string | null {
   if (!reading.complete && scan.named) {
     return scan.named;
   }
+  for (const nested of reading.nested) {
+    const hit = writesIn(nested, { ...scan, depth: scan.depth + 1 });
+    if (hit) {
+      return hit;
+    }
+  }
   for (const simple of reading.commands) {
     for (const redirect of simple.redirects) {
       const hit = OUTPUT_REDIRECTS.has(redirect.op) ? wordHits(redirect.target, scan) : null;
@@ -796,6 +819,26 @@ function writesIn(command: string, scan: Scan): string | null {
     }
   }
   return null;
+}
+
+/**
+ * The permission file a protected basename in the command's de-quoted text
+ * names, or null: a last resort for a command the strict parser refuses and the
+ * lenient reading cannot pin a write in. Quote and escape characters are
+ * removed (so `easy.js'on'` reads as `easy.json`) and the text is split into
+ * path segments, so a whole filename must match, not a name that merely
+ * contains one (`easy.json.bak` is not the config).
+ */
+function protectedBasenameInText(command: string, env: NodeJS.ProcessEnv): string | null {
+  const bases: Array<[string, string]> = [
+    [path.basename(resolveExecApprovalsPath()), APPROVALS_LABEL],
+    [path.basename(resolveEasyConfigPath(env)), CONFIG_LABEL],
+    ["plugin-state.json", "the tool settings"],
+    ["orchestration.db", "the agents' tool groups"],
+    ["agent.json", "an agent's record"],
+  ];
+  const segments = new Set(command.replace(/['"\\]/gu, "").split(/[\s/;&|()<>{},=]+/u).filter(Boolean));
+  return bases.find(([base]) => segments.has(base))?.[1] ?? null;
 }
 
 /**
@@ -814,6 +857,11 @@ export function describePermissionFileWrite(
   } catch {
     // A command the reading cannot follow is refused only when it names one of the files.
     file = named;
+  }
+  // A shape the strict parser refuses may still hide a write the lenient
+  // reading cannot pin; if it names one of the files anywhere, refuse.
+  if (!file && !parseShellCommand(command).ok) {
+    file = named ?? protectedBasenameInText(command, env);
   }
   return file ? `exec refused: ${describePermissionChange(file)}.` : null;
 }

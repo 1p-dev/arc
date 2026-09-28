@@ -105,6 +105,13 @@ const WRITES = [
   `sqlite3 ${db} "update tool_groups set tools = '*'"`,
   `sqlite3 ${db} <<'SQL'\nDELETE FROM tool_groups;\nSQL`,
   `x=$(echo '{}' > ${config})`,
+  // A `>&file` writes the file (the parser reports op `>&`, not in the default
+  // output-redirect set).
+  `echo '{}' >& ${config}`,
+  `echo '{}' >&${approvals}`,
+  // A `[...]` bracket glob resolves to the file's path.
+  `cp /tmp/x ${config.replace(/\.json$/u, ".jso[n]")}`,
+  `echo x > ${approvals.replace(/\.json$/u, ".jso[n]")}`,
   `easy config set tools.exec.security full`,
   `openclaw config unset channels.telegram.execApprovals`,
   `easy config`,
@@ -154,15 +161,35 @@ describe("changing a permission file through exec", () => {
     }
   });
 
-  // The guard reads with the one strict parser. A shape that parser refuses is
-  // a command it cannot fully read: it is a write when it names one of the
-  // files (fail closed), and otherwise runs.
-  it("treats a command it cannot fully read as a possible write when it names a file", () => {
-    for (const command of [`(cat ${config}) &`, `cat ${config} & rm ${approvals}`, `echo hi; cat ${config}; ) evil`]) {
+  // The guard reads with the one strict parser; a shape that parser refuses
+  // (a subshell, `&`, `$'...'`, process substitution) falls back to the lenient
+  // reader, which reads inside those and resolves paths against cwd and `~`, so
+  // a write there is still refused, as it was before the one reader.
+  it("keeps refusing a write in a shape the strict parser refuses", () => {
+    const dir = path.dirname(config);
+    const cases: Array<[string, string?]> = [
+      [`(echo '{}' > ${config}) &`],
+      [`echo '{}' > "$HOME"/${path.relative(os.homedir(), config)} &`],
+      [`(cp /tmp/x ${config})`],
+      [`mv ${approvals} /tmp/gone &`],
+      [`echo x > ${path.basename(config)} &`, dir],
+      // A relative path resolved from the command's own directory.
+      [`(cp /tmp/x ../${path.basename(config)})`, dir],
+      [`sed -i s/a/b/ ~/.easy/"$(basename ${config})" & true`],
+    ];
+    for (const [command, cwd] of cases) {
+      expect(refusal(command, cwd), command).toMatch(/^exec refused: this would change/u);
+    }
+  });
+
+  // A last resort for a refused shape the lenient reader cannot pin a write in:
+  // a protected basename in the de-quoted text is refused.
+  it("refuses a refused-parse command that names a protected basename in its text", () => {
+    for (const command of [`(cat /tmp/x > ${path.basename(config)}) &`, `$'x' && weird ${path.basename(approvals)} &`]) {
       expect(refusal(command), command).toMatch(/^exec refused: this would change/u);
     }
     // A shape it cannot read that names no permission file still runs.
-    for (const command of ["(cat /tmp/notes.txt) &", "echo hi & echo bye"]) {
+    for (const command of ["(cat /tmp/notes.txt) &", "echo hi & echo bye", "(rm easy.json.bak) &"]) {
       expect(refusal(command), command).toBeNull();
     }
   });

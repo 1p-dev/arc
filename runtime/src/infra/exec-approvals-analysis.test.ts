@@ -240,6 +240,11 @@ describe("exec approvals shell analysis", () => {
           reason: HEREDOC_EXPANSION,
         },
         { command: "/usr/bin/cat <<EOF\nline one", reason: "unterminated heredoc" },
+        // bash drops the `$` from a `$'...'`/`$"..."` terminator while dash and
+        // this reading keep it, so the body ends on different lines: any `$` in
+        // the delimiter is refused (live since v0.3.269).
+        { command: "cat <<$'EOF'\nEOF\nrm -rf zz\n$EOF", reason: "a heredoc delimiter with $" },
+        { command: 'cat <<$"EOF"\nx\n$EOF', reason: "a heredoc delimiter with $" },
       ];
       for (const testCase of cases) {
         const res = analyzeShellCommand({ command: testCase.command });
@@ -683,6 +688,11 @@ describe.skipIf(process.platform === "win32")("[[ ... ]] and the declaration bui
       "[[ 1 -eq 1 && 2 -lt 3 ]]",
       "[[ ( -f a || -f b ) && -f c ]]",
       "[[ ( -n x || -n y ) ]]",
+      // `!` negation, single or repeated, and a `( )` group inside; all inert
+      // in dash (verified against real bash and dash with stubs).
+      "[[ ! -f a && -d b ]]",
+      "[[ ! ! -f a ]]",
+      "[[ -n x && ( ! -f b ) ]]",
     ]) {
       expect(analyzeShellCommand({ command }).ok, command).toBe(true);
     }
@@ -696,11 +706,16 @@ describe.skipIf(process.platform === "win32")("[[ ... ]] and the declaration bui
       "[[ -f a || -f b ]]",
       "[[ -n x || rm zz ]]",
       "[[ 1 -eq 1 || rm zz ]]",
+      "[[ ! -n x || evil ]]",
       // Arithmetic between non-literals, and the operators dash splits or opens.
       "[[ x -eq 1 && -f b ]]",
       "[[ a < b ]]",
       "[[ a > b ]]",
       "[[ $x =~ ^a ]]",
+      // A `;`, a newline or a nested `[[` inside the brackets (question C).
+      "[[ -f a ; -f b ]]",
+      "[[ -f a &&\n-f b ]]",
+      "[[ [[ -f a ]] ]]",
       "[[ -f a ]",
       "[[ -f a",
       "[[ -f a\n]]",
