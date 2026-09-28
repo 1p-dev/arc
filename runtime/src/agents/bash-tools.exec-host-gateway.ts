@@ -5,6 +5,7 @@ import {
   mentionsRecursiveForceDelete,
   PERMISSION_APPROVAL_WINDOW_MS,
   programNameOf,
+  segmentHasDynamicProgramWord,
   segmentMayRecursivelyForceDelete,
 } from "../canon/exec-permission-modes.js";
 import { expectExecApprovalFollowupTurn } from "../infra/exec-approval-chat-typing.js";
@@ -63,6 +64,30 @@ import {
 import { createApprovalSlug, runExecProcess } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
+
+/** Programs that run their standard input as code: a here-document body fed to one can hide a delete. */
+const RFD_STDIN_RUNNERS = new Set([
+  "sh",
+  "bash",
+  "dash",
+  "zsh",
+  "ksh",
+  "mksh",
+  "ash",
+  "busybox",
+  "python",
+  "python2",
+  "python3",
+  "pypy",
+  "pypy3",
+  "node",
+  "nodejs",
+  "bun",
+  "deno",
+  "perl",
+  "ruby",
+  "php",
+]);
 
 export type ProcessGatewayAllowlistParams = {
   command: string;
@@ -824,7 +849,22 @@ export async function processGatewayAllowlist(
     platform,
   });
   const rfdParseRefused = rfdSegments === null;
-  const rfdProgramDynamic = (rfdSegments ?? []).some((segment) => segment.programDynamic === true);
+  // A dynamic program word is not always the segment's first word: a launcher
+  // builtin (`command $c`, `env $c`, `timeout 5 $c`) runs the inner program, so
+  // the effective program can be an expansion the parser did not flag on the
+  // segment itself.
+  const rfdProgramDynamic = (rfdSegments ?? []).some((segment) =>
+    segmentHasDynamicProgramWord(segment.resolution?.effectiveArgv ?? segment.argv, segment.programDynamic),
+  );
+  // A here-document or here-string that feeds a shell or an interpreter runs its
+  // body as code, where a dynamic program or a hidden flag (`${x:-rm} -rf`) the
+  // parse does not judge could delete. The body text is in `params.command`, so
+  // the loose scan reads it once this shape is present.
+  const rfdHeredocToRunner = (rfdSegments ?? []).some(
+    (segment) =>
+      segment.heredoc === true &&
+      RFD_STDIN_RUNNERS.has(programNameOf((segment.resolution?.effectiveArgv ?? segment.argv)[0] ?? "")),
+  );
   const recursiveForceDelete =
     permission !== null &&
     (mentionsRecursiveForceDelete(params.command) ||
@@ -834,7 +874,7 @@ export async function processGatewayAllowlist(
           argDynamic: segment.argDynamic,
         }),
       ) ||
-      ((rfdParseRefused || rfdProgramDynamic) && looksLikeRecursiveDelete(params.command)));
+      ((rfdParseRefused || rfdProgramDynamic || rfdHeredocToRunner) && looksLikeRecursiveDelete(params.command)));
   // The process-inspection gate is NOT here: `enforceProcessInspectionGrant`
   // above runs at the exec tool's own host branch, which is the only place that
   // knows whether the command gets a jail. This function is reached for

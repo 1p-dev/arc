@@ -780,6 +780,65 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
   });
 
+  // Follow-up, 2026-09-28: a program word formed by an expansion, with a
+  // recursive hint hidden in an assignment value, a parameter default or behind
+  // a wrapper, still ran uncarded under Everything. A dynamic program word plus
+  // any recursive hint must ask, without making plain Everything commands ask.
+  describe("a dynamic program word with a hidden recursive hint", () => {
+    const EVERYTHING_ASK = [
+      "c=rm; f=-rf; $c $f zz",
+      "cmd=rm; args=-rf; $cmd $args zz",
+      "c=rm; f=--recursive; g=--force; $c $f $g zz",
+      "c=rm; env $c -rf zz",
+      "c=rm; f=-rf; command $c $f zz",
+      "c=rm; f=-rf; timeout 5 $c $f zz",
+      // A valued launcher option (`-u root`, `-n 5`, the lock file) does not hide
+      // the dynamic program (round-4 review).
+      "c=rm; f=-rf; sudo -u root $c $f zz",
+      "c=rm; f=-rf; nice -n 5 $c $f zz",
+      "c=rm; f=-rf; flock /tmp/l $c $f zz",
+      "c=rm; $c file.txt",
+      "${c:-rm} ${f:--rf} zz",
+      // A `[...]` glob in the flag can expand to `-rf`.
+      "touch ./-rf; rm -[r]f zz",
+      // A here-document or here-string that feeds a shell or interpreter runs
+      // its body, where a hidden delete lives (round-4 review, item D2).
+      "sh <<EOF\n${x:-rm} -rf zz\nEOF",
+      "bash <<EOF\n${x:-rm} ${y:--rf} zz\nEOF",
+      "cat <<EOF | sh\nrm -rf zz\nEOF",
+    ];
+    it.each(EVERYTHING_ASK)("asks under Everything: %j", async (command) => {
+      await writeApprovals({ defaults: { mode: "everything" } });
+      const asked = await run(command);
+      expect(asked.status, command).toBe("approval-pending");
+      expect(asked.requests[0], command).toMatchObject({ recursiveForceDelete: true, alwaysAllowPersists: false });
+    });
+
+    // The operator hates needless approvals: a dynamic program with no forcing
+    // hint, a lone recursive flag, a default word or a URL query must run
+    // uncarded under Everything (round-4 review, item D3).
+    it("does not ask under Everything for these common lines", async () => {
+      await writeApprovals({ defaults: { mode: "everything" } });
+      for (const command of [
+        "cmd=ls; $cmd -d /",
+        "p=python3; $p --version",
+        'command -v "$SHELL" && echo ok',
+        "PY=python3; time $PY --version",
+        "PY=python3; nice -n 5 $PY --version",
+        // A lone recursive flag (`-r`, `--resume`) is not a forced delete.
+        "p=echo; $p --resume --reload -r",
+        // `-rf` inside a quoted URL query is not a flag.
+        'p=echo; URL=http://x; $p "$URL?q=-rf"',
+        // A `${MODE:-time}` default is judged, not read as `-time`.
+        "p=echo; $p --sort=${MODE:-time}",
+      ]) {
+        sessionInputMocks.deliver.mockClear();
+        const ran = await run(command);
+        expect(ran.status, command).not.toBe("approval-pending");
+      }
+    });
+  });
+
   it("does not narrate the approval to the agent", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 
