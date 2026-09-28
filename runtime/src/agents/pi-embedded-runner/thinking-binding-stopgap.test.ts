@@ -47,17 +47,32 @@ function send(handle: ModelHandle, thinkingLevel?: string, apiKey = API_KEY, hea
   return { payload, headers: sent };
 }
 
+/** Runs the effort wrapper on a request pi-ai built, as it would arrive, and returns what it hands on. */
+function sendRaw(model: { provider: string; id: string }, payload: Record<string, unknown>): Sent {
+  let sent: Record<string, string | null> | undefined;
+  const underlying: StreamFn = (m, _context, options) => {
+    sent = options?.headers;
+    options?.onPayload?.(payload, m);
+    return {} as ReturnType<StreamFn>;
+  };
+  void createAnthropicEffortWrapper(underlying, "high")(
+    { api: "anthropic-messages", provider: model.provider, id: model.id } as Model<"anthropic-messages">,
+    { messages: [] } as Context,
+    { apiKey: API_KEY },
+  );
+  return { payload, headers: sent };
+}
+
 function betas(headers: Record<string, string | null> | undefined): string[] {
   const value = Object.entries(headers ?? {}).find(([key]) => key.toLowerCase() === "anthropic-beta")?.[1];
   return value ? value.split(",") : [];
 }
 
-/** The stopgap's models as the catalogue carries them, on the providers it covers. */
+/** The stopgap's models as the catalogue carries them, on every Anthropic Messages provider. */
 function bindingRows(): ModelHandle[] {
   return realCatalogue
     .all()
-    .filter((handle) => THINKING_BINDING_STOPGAP_MODEL_IDS.has(handle.id))
-    .filter((handle) => bindsThinkingToPrefixStopgap(handle.provider, handle.id));
+    .filter((handle) => handle.row.api === "anthropic-messages" && bindsThinkingToPrefixStopgap(handle.id));
 }
 
 const LEVELS: Array<EffortLevel | undefined> = [
@@ -73,9 +88,12 @@ const LEVELS: Array<EffortLevel | undefined> = [
 ];
 
 describe("the thinking-binding stopgap (#888)", () => {
-  it("covers the binding models on Anthropic and on Vertex, where the catalogue carries them", () => {
+  it("covers the binding models on every Anthropic Messages provider the catalogue has them on", () => {
     const rows = bindingRows();
-    expect(new Set(rows.map((handle) => handle.provider))).toEqual(new Set(["anthropic", "anthropic-vertex"]));
+    // Anthropic and Vertex, and the gateways whose spelling differs (`<maker>/<id>`, `.` for `-`).
+    expect(new Set(rows.map((handle) => handle.provider))).toEqual(
+      new Set(["anthropic", "anthropic-vertex", "github-copilot", "opencode", "vercel-ai-gateway"]),
+    );
     // Every row it covers is always-on adaptive: nothing it binds can be sent `disabled` or `between_tools`.
     for (const handle of rows) {
       expect(handle.row.compat?.anthropicAdaptiveThinking, handle.ref).toBe(true);
@@ -94,8 +112,9 @@ describe("the thinking-binding stopgap (#888)", () => {
           block_binding: { prefix_mismatch_behavior: "drop_block" },
         });
         expect(payload.temperature, at).toBeUndefined();
-        // The API-key client's own list, restated because the header replaces it, then the binding beta.
-        const expected = handle.provider === "anthropic" ? [INTERLEAVED_BETA, BINDING_BETA] : [BINDING_BETA];
+        // The list pi-ai's client sends, restated because the header replaces it, then the binding beta;
+        // the Vertex client Easy injects sends none of its own.
+        const expected = handle.provider === "anthropic-vertex" ? [BINDING_BETA] : [INTERLEAVED_BETA, BINDING_BETA];
         expect(betas(headers), at).toEqual(expected);
       }
     }
@@ -104,7 +123,7 @@ describe("the thinking-binding stopgap (#888)", () => {
   it("keeps the sign-in betas on the sign-in route", () => {
     const handle = realCatalogue.where(
       "a binding row on Anthropic",
-      (row) => row.provider === "anthropic" && bindsThinkingToPrefixStopgap(row.provider, row.id),
+      (row) => row.provider === "anthropic" && bindsThinkingToPrefixStopgap(row.id),
     );
     const { headers } = send(handle, "high", OAUTH_TOKEN);
     expect(betas(headers)).toEqual(["claude-code-20250219", "oauth-2025-04-20", INTERLEAVED_BETA, BINDING_BETA]);
@@ -116,12 +135,45 @@ describe("the thinking-binding stopgap (#888)", () => {
     expect(betas(headers)).toEqual(["some-beta-2026-01-01", BINDING_BETA]);
   });
 
-  it("covers a dated snapshot, and no other provider serving the same id", () => {
+  it("reads the maker's id in any provider's spelling, and nothing else", () => {
     const [id] = THINKING_BINDING_STOPGAP_MODEL_IDS;
-    expect(bindsThinkingToPrefixStopgap("anthropic", `${id}-20261001`)).toBe(true);
-    expect(bindsThinkingToPrefixStopgap("anthropic", `${id}-mini`)).toBe(false);
-    expect(bindsThinkingToPrefixStopgap("opencode", id)).toBe(false);
-    expect(bindsThinkingToPrefixStopgap(undefined, id)).toBe(false);
+    const dotted = id.replace(/-(\d+)-(\d+)$/, "-$1.$2");
+    expect(bindsThinkingToPrefixStopgap(`${id}-20261001`)).toBe(true);
+    expect(bindsThinkingToPrefixStopgap(dotted)).toBe(true);
+    expect(bindsThinkingToPrefixStopgap(`anthropic/${dotted}`)).toBe(true);
+    expect(bindsThinkingToPrefixStopgap(id.toUpperCase())).toBe(true);
+    expect(bindsThinkingToPrefixStopgap(`${id}-mini`)).toBe(false);
+    expect(bindsThinkingToPrefixStopgap(undefined)).toBe(false);
+  });
+
+  it("protects a custom Anthropic Messages provider's binding model, which the catalogue does not carry", () => {
+    const [id] = THINKING_BINDING_STOPGAP_MODEL_IDS;
+    const custom = { provider: "easy-custom-claude-proxy", id };
+    // A thinking budget becomes adaptive thinking with the binding, and sampling goes.
+    const budget = sendRaw(custom, {
+      thinking: { type: "enabled", budget_tokens: 2048, display: "summarized" },
+      temperature: 0.4,
+    });
+    expect(budget.payload).toEqual({
+      thinking: { type: "adaptive", display: "summarized", block_binding: { prefix_mismatch_behavior: "drop_block" } },
+    });
+    expect(betas(budget.headers)).toEqual([INTERLEAVED_BETA, BINDING_BETA]);
+    // Adaptive thinking gains the binding; no thinking field is the same as adaptive for a model that always thinks.
+    expect(sendRaw(custom, { thinking: { type: "adaptive" } }).payload.thinking).toEqual({
+      type: "adaptive",
+      block_binding: { prefix_mismatch_behavior: "drop_block" },
+    });
+    expect(sendRaw(custom, {}).payload.thinking).toEqual({
+      type: "adaptive",
+      block_binding: { prefix_mismatch_behavior: "drop_block" },
+    });
+    // A disabled request is left as it came.
+    expect(sendRaw(custom, { thinking: { type: "disabled" } }).payload).toEqual({ thinking: { type: "disabled" } });
+    // A model outside the stopgap on the same provider is untouched.
+    expect(sendRaw({ ...custom, id: "some-other-model" }, { temperature: 0.4 })).toEqual({
+      payload: { temperature: 0.4 },
+      headers: undefined,
+    });
   });
 
   it("leaves a model that does not bind exactly as before", () => {
@@ -130,7 +182,7 @@ describe("the thinking-binding stopgap (#888)", () => {
       (row) =>
         row.provider === "anthropic" &&
         row.compat?.anthropicAdaptiveThinking === true &&
-        !bindsThinkingToPrefixStopgap(row.provider, row.id) &&
+        !bindsThinkingToPrefixStopgap(row.id) &&
         (curatedEffortSpec(row.provider, row.id)?.levels.includes("off") ?? false),
     );
     expect(send(off, "high")).toEqual({

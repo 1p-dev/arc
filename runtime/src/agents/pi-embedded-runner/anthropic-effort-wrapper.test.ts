@@ -10,13 +10,11 @@ import { bindsThinkingToPrefixStopgap, createAnthropicEffortWrapper } from "./an
  * thinking-binding stopgap's field on the models it covers (#888,
  * thinking-binding-stopgap.test.ts).
  */
-function adaptiveThinking(modelId: string, provider = "anthropic"): Record<string, unknown> {
+function adaptiveThinking(modelId: string): Record<string, unknown> {
   return {
     type: "adaptive",
     display: "summarized",
-    ...(bindsThinkingToPrefixStopgap(provider, modelId)
-      ? { block_binding: { prefix_mismatch_behavior: "drop_block" } }
-      : {}),
+    ...(bindsThinkingToPrefixStopgap(modelId) ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
   };
 }
 
@@ -240,7 +238,7 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
         const payload = patchPayload({ modelId: handle.id, provider: handle.provider, payload: legacyBudgetPayload() });
         // The whole payload, not a part of it: the adaptive shape, the catalogue default, no sampling params.
         expect(payload, handle.ref).toEqual({
-          thinking: adaptiveThinking(handle.id, handle.provider),
+          thinking: adaptiveThinking(handle.id),
           output_config: { effort: spec?.default },
         });
         // Ours, never pi's forceAdaptiveThinking: on that one pi also changes max_tokens and the betas.

@@ -1676,7 +1676,7 @@ describe("applyExtraParamsToAgent", () => {
     });
     // The only beta is the thinking-binding stopgap's, on the models it covers (#888).
     expect(headers).toEqual(
-      bindsThinkingToPrefixStopgap(row.provider, row.id)
+      bindsThinkingToPrefixStopgap(row.id)
         ? { "X-Custom": "1", "anthropic-beta": "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01" }
         : { "X-Custom": "1" },
     );
@@ -1759,7 +1759,7 @@ describe("applyExtraParamsToAgent", () => {
       "anthropic-beta": [
         "prompt-caching-2024-07-31",
         // The thinking-binding stopgap's beta, on the models it covers (#888).
-        ...(bindsThinkingToPrefixStopgap(row.provider, row.id) ? ["thinking-binding-controls-2026-08-01"] : []),
+        ...(bindsThinkingToPrefixStopgap(row.id) ? ["thinking-binding-controls-2026-08-01"] : []),
         "fine-grained-tool-streaming-2025-05-14",
         "interleaved-thinking-2025-05-14",
         "files-api-2025-04-14",
