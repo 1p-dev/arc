@@ -403,6 +403,34 @@ describe("the lenient read of the kind blocks", () => {
     expect(bareFast && "voiceDetails" in bareFast).toBe(false);
   });
 
+  it("sets aside a socket or a voice setting it does not know, keeping the list even when that empties it", () => {
+    const file = kindFile();
+    Object.assign(row(file.speech, "speech-fast"), {
+      sockets: ["text-to-speech", "text-to-telepathy"],
+      voiceSettings: ["stability", "warmth"],
+    });
+    Object.assign(row(file.speech, "speech-expressive"), { sockets: ["text-to-telepathy"], voiceSettings: ["warmth"] });
+    const read = lenient(file, KINDS);
+    expect(read.ok && read.ignored).toEqual([
+      `${KINDS}.speech/speech-fast: unknown sockets member "text-to-telepathy"`,
+      `${KINDS}.speech/speech-fast: unknown voiceSettings member "warmth"`,
+      `${KINDS}.speech/speech-expressive: unknown sockets member "text-to-telepathy"`,
+      `${KINDS}.speech/speech-expressive: unknown voiceSettings member "warmth"`,
+    ]);
+    const models = read.ok ? (read.value.speech?.models ?? []) : [];
+    expect(models.find((candidate) => candidate.id === "speech-fast")).toMatchObject({
+      sockets: ["text-to-speech"],
+      voiceSettings: ["stability"],
+    });
+    // Emptied, the list stays: a socket or a setting this runtime cannot use
+    // is none it can use, which is not the same as not knowing.
+    expect(models.find((candidate) => candidate.id === "speech-expressive")).toMatchObject({
+      sockets: [],
+      voiceSettings: [],
+    });
+    expect(strict(file, KINDS).ok).toBe(false);
+  });
+
   it("reads a kind block it fully understands exactly as the strict read does", () => {
     const read = lenient(kindFile(), KINDS);
     const exact = strict(kindFile(), KINDS);

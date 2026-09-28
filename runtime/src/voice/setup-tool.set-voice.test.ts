@@ -6,6 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { speaksOnLiveCalls } from "../canon/voice-speech-models.js";
 
 const { getAgentVoiceConfig, listVoiceCredentials, setAgentVoiceConfig } = vi.hoisted(() => ({
   getAgentVoiceConfig: vi.fn(),
@@ -71,6 +72,26 @@ describe("set_voice", () => {
   it("stores the speech model the call names", async () => {
     await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc", ttsModel: " operator-speech " });
     expect(stored().patch.ttsModel).toBe("operator-speech");
+  });
+
+  it("stores a speech model live calls cannot stream, and says what the agent's live calls speak with", async () => {
+    const replyDefault = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
+    const offSocket = realCatalogue
+      .kindRows("speech", "elevenlabs")
+      .find((row) => !speaksOnLiveCalls("elevenlabs", row.row));
+    expect(offSocket).toBeDefined();
+    const result = await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc", ttsModel: offSocket?.id });
+    expect(stored().patch.ttsModel).toBe(offSocket?.id);
+    expect(result.liveCalls).toBe(
+      `${offSocket?.id} is not served on the socket live calls stream over, so this agent's live calls speak with ${replyDefault}. audio_say and channel replies use ${offSocket?.id}.`,
+    );
+    // A model live calls can stream, or one the catalogue does not know, gets no note.
+    expect(
+      await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc", ttsModel: replyDefault }),
+    ).not.toHaveProperty("liveCalls");
+    expect(
+      await setVoice({ provider: "elevenlabs", ttsVoiceId: "voice-abc", ttsModel: "operator-speech" }),
+    ).not.toHaveProperty("liveCalls");
   });
 
   it("drops models stored for another provider when the provider changes, unless the call names new ones", async () => {

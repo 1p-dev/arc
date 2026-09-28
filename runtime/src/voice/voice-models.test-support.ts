@@ -14,17 +14,23 @@ import { currentCatalogue, replaceCatalogue } from "../catalog/catalogue-holder.
 
 const FIXTURE_VOICE_PROVIDER = "easy-fixture-am";
 
-/** Installs it; returns the function that puts the previous catalogue back. */
-export function installFixtureVoiceProviderAs(realProvider: string): () => void {
+/**
+ * Installs it; returns the function that puts the previous catalogue back.
+ * `fixtureProvider` picks another fixture voice provider's file to serve.
+ */
+export function installFixtureVoiceProviderAs(
+  realProvider: string,
+  fixtureProvider: string = FIXTURE_VOICE_PROVIDER,
+): () => void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "voice-models-catalogue-"));
   try {
     for (const name of fs.readdirSync(FIXTURE_CATALOGUE_DIR)) {
       fs.copyFileSync(path.join(FIXTURE_CATALOGUE_DIR, name), path.join(dir, name));
     }
-    const source = fs.readFileSync(path.join(FIXTURE_CATALOGUE_DIR, `${FIXTURE_VOICE_PROVIDER}.jsonc`), "utf8");
+    const source = fs.readFileSync(path.join(FIXTURE_CATALOGUE_DIR, `${fixtureProvider}.jsonc`), "utf8");
     fs.writeFileSync(
       path.join(dir, `${realProvider}.jsonc`),
-      source.replace(`"provider": "${FIXTURE_VOICE_PROVIDER}"`, `"provider": "${realProvider}"`),
+      source.replace(`"provider": "${fixtureProvider}"`, `"provider": "${realProvider}"`),
     );
     const previous = currentCatalogue();
     replaceCatalogue(loadFixtureCatalogue(dir));

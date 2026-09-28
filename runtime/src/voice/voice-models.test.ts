@@ -9,7 +9,13 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { installFixtureCatalogue } from "../../test/helpers/models.js";
 import type { EasyConfig } from "../config/config.js";
 import type { VoiceModelsConfig } from "../config/types.agent-defaults.js";
-import { defaultVoiceModelFor, liveTranscriptionRefusals, offeredVoiceModel } from "./voice-models.js";
+import {
+  defaultVoiceModelFor,
+  liveCallSpeechModel,
+  liveTranscriptionRefusals,
+  offeredVoiceModel,
+} from "./voice-models.js";
+import { installFixtureVoiceProviderAs } from "./voice-models.test-support.js";
 
 const VOICE = "easy-fixture-am";
 
@@ -96,5 +102,53 @@ describe("liveTranscriptionRefusals", () => {
     // A pick already saved is left alone, so a catalogue change never blocks another write.
     const saved = cfg({ realtimeTranscription: { [VOICE]: "am-transcribe-file" } });
     expect(liveTranscriptionRefusals(saved, saved)).toEqual([]);
+  });
+});
+
+describe("liveCallSpeechModel", () => {
+  // ElevenLabs' live calls stream over its Text to Speech socket, so the
+  // fixture's socket rows are served as ElevenLabs' (easy-fixture-l21).
+  const LIVE = "elevenlabs";
+  let restoreVoice: (() => void) | undefined;
+  beforeEach(() => {
+    restoreVoice = installFixtureVoiceProviderAs(LIVE, "easy-fixture-l21");
+  });
+  afterEach(() => {
+    restoreVoice?.();
+  });
+
+  it("keeps a row the live socket serves, and one that does not say, as the catalogue's current id", () => {
+    expect(liveCallSpeechModel({}, LIVE, undefined)).toEqual({ model: "l21-speech-socket" });
+    expect(liveCallSpeechModel({}, LIVE, "l21-speech-unstated")).toEqual({ model: "l21-speech-unstated" });
+    expect(liveCallSpeechModel({}, LIVE, " L21-Speech-Unstated ")).toEqual({ model: "l21-speech-unstated" });
+    // An id the catalogue does not know is sent as written, as before.
+    expect(liveCallSpeechModel({}, LIVE, "not-a-speech-model")).toEqual({ model: "not-a-speech-model" });
+  });
+
+  it("replaces a row the socket does not serve, named or reached through a supersession, with the default", () => {
+    const replaced = { model: "l21-speech-socket", unfit: "l21-speech-dialogue" };
+    expect(liveCallSpeechModel({}, LIVE, "l21-speech-dialogue")).toEqual(replaced);
+    expect(liveCallSpeechModel({}, LIVE, "l21-speech-old")).toEqual(replaced);
+    // Served on no socket at all.
+    expect(liveCallSpeechModel({}, LIVE, "l21-speech-plain")).toEqual({
+      model: "l21-speech-socket",
+      unfit: "l21-speech-plain",
+    });
+  });
+
+  it("replaces it with the installation's pick first, and replaces an installation pick the socket does not serve", () => {
+    expect(
+      liveCallSpeechModel(cfg({ speech: { [LIVE]: "l21-speech-unstated" } }), LIVE, "l21-speech-dialogue"),
+    ).toEqual({ model: "l21-speech-unstated", unfit: "l21-speech-dialogue" });
+    expect(liveCallSpeechModel(cfg({ speech: { [LIVE]: "l21-speech-dialogue-fast" } }), LIVE, undefined)).toEqual({
+      model: "l21-speech-socket",
+      unfit: "l21-speech-dialogue-fast",
+    });
+  });
+
+  it("leaves a provider whose calls no socket bounds as it was", () => {
+    restoreVoice?.();
+    restoreVoice = installFixtureVoiceProviderAs("openai", "easy-fixture-l21");
+    expect(liveCallSpeechModel({}, "openai", "l21-speech-dialogue")).toEqual({ model: "l21-speech-dialogue" });
   });
 });

@@ -202,6 +202,17 @@ describe("Admin > Voice Models > Models: one pick per voice provider", () => {
     expect(patches()).toEqual([]);
   });
 
+  it("marks a spoken-reply model live calls cannot speak with, and still offers it", async () => {
+    const speech = voiceProvider("speech");
+    const off = speech.rows.find((row) => row.id !== speech.default)!;
+    off.liveCalls = false;
+    renderModels();
+    const list = await waitFor(() => screen.getByRole("group", { name: "Spoken reply models" }));
+    const mark = "Not on live calls, which speak with the default";
+    expect(within(cardFor(list, speech.provider, off.id)).getByText(mark)).toBeTruthy();
+    expect(within(cardFor(list, speech.provider, speech.default!)).queryByText(/Not on live calls/)).toBeNull();
+  });
+
   it("offers live calls only the models that stream", async () => {
     const live = voiceProvider("realtime-transcription");
     const files = voiceProvider("transcription");

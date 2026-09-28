@@ -734,6 +734,32 @@ describe("the kind blocks", () => {
     ]);
   });
 
+  it("takes the sockets and the voice settings a speech row is served with, each a list of known members", () => {
+    const at = "fixture-provider.speech.models[0] (a)";
+    const facts = { sockets: ["text-to-dialogue"], voiceSettings: ["stability", "similarity_boost"] };
+    const result = read(providerFile({ speech: block([speechRow("a", facts)]) }));
+    expect(result.ok ? [] : result.errors).toEqual([]);
+    expect(result.ok && result.value.speech?.models[0]).toMatchObject(facts);
+    // Empty is a fact: no socket, no setting. Absent is unknown.
+    const empty = read(providerFile({ speech: block([speechRow("a", { sockets: [], voiceSettings: [] })]) }));
+    expect(empty.ok ? [] : empty.errors).toEqual([]);
+    const errors = (fields: Record<string, unknown>) =>
+      errorsOf(providerFile({ speech: block([speechRow("a", fields)]) }));
+    expect(errors({ sockets: ["http"] })).toEqual([
+      `${at}.sockets[0] must be one of text-to-speech, text-to-dialogue, not "http"`,
+    ]);
+    expect(errors({ sockets: ["text-to-speech", "text-to-speech"] })).toEqual([`${at}.sockets repeats a member`]);
+    expect(errors({ voiceSettings: "stability" })).toEqual([`${at}.voiceSettings must be an array`]);
+    expect(errors({ voiceSettings: ["similarityBoost"] })).toEqual([
+      `${at}.voiceSettings[0] must be one of stability, similarity_boost, style, use_speaker_boost, speed, not "similarityBoost"`,
+    ]);
+    // Only a speech row is served over a speech socket.
+    const transcription = block([{ ...allKinds().transcription.models[0], sockets: ["text-to-speech"] }]);
+    expect(errorsOf(providerFile({ transcription }))).toEqual([
+      'fixture-provider.transcription.models[0] (stt-live): unknown field "sockets"',
+    ]);
+  });
+
   it("holds each voice's facts to what the provider can state: a known gender, text, and a list of use cases", () => {
     const at = "fixture-provider.speech.models[0] (a)";
     const errors = (voiceDetails: unknown, voices: unknown = ["v1"]) =>

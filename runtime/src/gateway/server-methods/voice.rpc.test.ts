@@ -13,6 +13,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
+import { speaksOnLiveCalls } from "../../canon/voice-speech-models.js";
 import { bundledCatalogue } from "../../catalog/catalogue-holder.js";
 
 const {
@@ -328,13 +329,63 @@ describe("voice.* as core handlers", () => {
       }),
     );
 
-    // A stored model the catalogue superseded speaks on its successor.
+    // A stored model the catalogue superseded speaks on its successor, where
+    // the live-call socket serves the successor.
     const speech = bundledCatalogue().providers.find((entry) => entry.id === "elevenlabs")?.kinds?.speech;
-    const [dropped, successor] = Object.entries(speech?.superseded ?? {})[0] ?? [];
+    const [dropped, successor] =
+      Object.entries(speech?.superseded ?? {}).find(([, next]) =>
+        realCatalogue
+          .kindRows("speech", "elevenlabs")
+          .some((row) => row.id === next && speaksOnLiveCalls("elevenlabs", row.row)),
+      ) ?? [];
     expect(dropped).toBeDefined();
     getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsModel: dropped });
     await expect(api.callStart()).resolves.toMatchObject({ ok: true });
     expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: successor }));
+  });
+
+  it("speaks only with a model the live-call socket serves: one off it, stored, superseded or asked for, takes the default", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    const api = makeApi();
+    const replyDefault = realCatalogue.kindDefault("speech", "elevenlabs", "speech").id;
+    const rows = realCatalogue.kindRows("speech", "elevenlabs");
+    const offSocket = rows.filter((row) => !speaksOnLiveCalls("elevenlabs", row.row));
+    expect(offSocket.length).toBeGreaterThan(0);
+
+    // Stored on the agent.
+    for (const row of offSocket) {
+      getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsModel: row.id });
+      await expect(api.callStart()).resolves.toMatchObject({ ok: true });
+      expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: replyDefault }));
+    }
+
+    // A superseded id whose successor is off the socket: the call used to send the successor.
+    const speech = bundledCatalogue().providers.find((entry) => entry.id === "elevenlabs")?.kinds?.speech;
+    const [dropped] =
+      Object.entries(speech?.superseded ?? {}).find(([, next]) => offSocket.some((row) => row.id === next)) ?? [];
+    expect(dropped).toBeDefined();
+    getAgentVoiceConfig.mockReturnValue({ ttsProvider: "elevenlabs", ttsModel: dropped });
+    await expect(api.callStart()).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: replyDefault }));
+
+    // Asked for by the request.
+    getAgentVoiceConfig.mockReturnValue(undefined);
+    await expect(api.callStart({ ttsModel: offSocket[0]?.id })).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: replyDefault }));
+
+    // A row the socket serves that is not the default is kept, as before.
+    const otherLive = rows.find((row) => speaksOnLiveCalls("elevenlabs", row.row) && row.id !== replyDefault);
+    expect(otherLive).toBeDefined();
+    await expect(api.callStart({ ttsModel: otherLive?.id })).resolves.toMatchObject({ ok: true });
+    expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: otherLive?.id }));
+
+    // OpenAI's live replies go over HTTP, so every OpenAI row is sent as asked.
+    for (const row of realCatalogue.kindRows("speech", "openai")) {
+      await expect(
+        api.callStart({ sttProvider: "openai", ttsProvider: "openai", ttsModel: row.id }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ ttsModel: row.id }));
+    }
   });
 
   it("offers a realtime model without choosing Realtime mode (#821: Realtime is an opt-in per agent)", async () => {

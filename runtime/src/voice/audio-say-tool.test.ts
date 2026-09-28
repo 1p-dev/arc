@@ -319,22 +319,61 @@ describe("the voice settings it sends and echoes", () => {
     return JSON.parse(textFromUnknown(fetchMock.mock.calls[0][1]!.body)) as Record<string, unknown>;
   }
 
-  it("sends exactly the settings the call sets, and echoes them", async () => {
+  it("sends exactly the settings the call sets, and echoes them, to every model whose row does not list its settings", async () => {
+    // Today's rows but the v4 ones: their request bodies are as they were.
+    const unlisted = realCatalogue.kindRows("speech", "elevenlabs").filter((row) => !row.row.voiceSettings);
+    expect(unlisted.map((row) => row.id)).toContain(reply("elevenlabs"));
+    for (const { id } of unlisted) {
+      const fetchMock = stubFetch();
+      const result = await run({
+        text: "hi",
+        provider: "elevenlabs",
+        model: id,
+        stability: 0.5,
+        similarityBoost: 0.75,
+        style: 0,
+        speed: 1,
+      });
+      expect(sentBody(fetchMock), id).toEqual({
+        text: "hi",
+        model_id: id,
+        voice_settings: { stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1 },
+      });
+      expect(result, id).toMatchObject({
+        model: id,
+        voiceSettings: { stability: 0.5, similarityBoost: 0.75, style: 0, speed: 1 },
+      });
+      expect(result, id).not.toHaveProperty("voiceSettingsNotSent");
+    }
+  });
+
+  it("sends a model whose row lists its settings only those, and names the ones it did not send", async () => {
+    // The narration default lists what it takes (stability and similarity).
+    const listed = realCatalogue.kindDefault("speech", "elevenlabs", "narration").row.voiceSettings ?? [];
+    expect(listed).toEqual(["stability", "similarity_boost"]);
     const fetchMock = stubFetch();
     const result = await run({
       text: "hi",
       provider: "elevenlabs",
-      model: narration("elevenlabs"),
+      model: "narration",
       stability: 0.5,
       similarityBoost: 0.75,
-      style: 0,
-      speed: 1,
+      style: 0.2,
+      speed: 1.1,
     });
-    expect(sentBody(fetchMock).voice_settings).toEqual({ stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1 });
+    expect(sentBody(fetchMock).voice_settings).toEqual({ stability: 0.5, similarity_boost: 0.75 });
     expect(result).toMatchObject({
       model: narration("elevenlabs"),
-      voiceSettings: { stability: 0.5, similarityBoost: 0.75, style: 0, speed: 1 },
+      voiceSettings: { stability: 0.5, similarityBoost: 0.75 },
+      voiceSettingsNotSent: ["style", "speed"],
     });
+    // Nothing it takes: no voice_settings at all, as when the call sets none.
+    const onlyUntaken = stubFetch();
+    expect(await run({ text: "hi", model: "narration", speed: 1.1 })).toMatchObject({
+      voiceSettings: {},
+      voiceSettingsNotSent: ["speed"],
+    });
+    expect(sentBody(onlyUntaken)).not.toHaveProperty("voice_settings");
   });
 
   it("sends no settings when none are set, and says so with an empty echo", async () => {

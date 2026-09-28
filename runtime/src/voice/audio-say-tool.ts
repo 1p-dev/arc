@@ -29,7 +29,11 @@
  */
 
 import * as path from "node:path";
-import { ELEVENLABS_STABILITY_PRESETS, isNarrationModelAlias } from "../canon/voice-speech-models.js";
+import {
+  ELEVENLABS_STABILITY_PRESETS,
+  isNarrationModelAlias,
+  speechVoiceSettingsToSend,
+} from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
@@ -458,6 +462,24 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
           voiceSettings.stability = storedStability;
         }
       }
+      // Only the settings the model's catalogue row takes, where it says. The
+      // rest are not sent, and the result names them.
+      const notSent: VoiceSettingName[] = [];
+      if (voiceSettings) {
+        const settings = voiceSettings;
+        const kept = speechVoiceSettingsToSend(
+          "elevenlabs",
+          model,
+          elevenLabsVoiceSettings(settings) ?? {},
+          "audio_say",
+        );
+        for (const key of Object.keys(settings) as VoiceSettingName[]) {
+          if (settings[key] !== undefined && !(WIRE_NAMES[key] in kept)) {
+            notSent.push(key);
+            delete settings[key];
+          }
+        }
+      }
       const wireVoiceSettings = voiceSettings ? elevenLabsVoiceSettings(voiceSettings) : undefined;
       const onNarrationModel = model === narrationDefault && model !== replyDefault;
       const timeoutMs = narrationRoute || onNarrationModel ? NARRATION_TIMEOUT_MS : REPLY_TIMEOUT_MS;
@@ -542,6 +564,8 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
         // What was sent, in this tool's parameter names, so an approved read
         // can be repeated exactly. A setting not listed was the voice's own.
         ...(voiceSettings ? { voiceSettings } : {}),
+        // Settings the call set that the model does not take (from its catalogue row).
+        ...(notSent.length > 0 ? { voiceSettingsNotSent: notSent } : {}),
         workspaceId,
         path: written.path,
         sizeBytes: written.size,

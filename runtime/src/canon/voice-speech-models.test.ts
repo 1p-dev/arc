@@ -18,9 +18,12 @@ import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import {
   isNarrationModelAlias,
+  LIVE_CALL_SPEECH_SOCKET,
   NARRATION_MODEL_ALIAS,
   realtimeVoiceDetailsFor,
   realtimeVoicesFor,
+  speaksOnLiveCalls,
+  speechVoiceSettingsToSend,
 } from "./voice-speech-models.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -40,9 +43,13 @@ describe("the speech defaults", () => {
       expect(narration(provider).id, provider).toBeTruthy();
     }
     // ElevenLabs' reply model is its real-time one and its narration model its
-    // expressive one, which is documented as unsuitable for real-time use, so
-    // the two are different rows there.
+    // expressive one, which the live-call socket does not serve, so the two
+    // are different rows there.
     expect(narration("elevenlabs").id).not.toBe(reply("elevenlabs").id);
+    for (const provider of ["elevenlabs", "openai"]) {
+      expect(speaksOnLiveCalls(provider, reply(provider).row), provider).toBe(true);
+    }
+    expect(speaksOnLiveCalls("elevenlabs", narration("elevenlabs").row)).toBe(false);
   });
 
   it("gives each voice provider a live transcription model that streams", () => {
@@ -62,6 +69,78 @@ describe("the speech defaults", () => {
     expect(isNarrationModelAlias(narration("elevenlabs").id)).toBe(false);
     expect(isNarrationModelAlias("")).toBe(false);
     expect(isNarrationModelAlias(undefined)).toBe(false);
+  });
+});
+
+describe("the socket a live call speaks over", () => {
+  const elevenlabs = () => realCatalogue.kindRows("speech", "elevenlabs");
+
+  it("takes a row its provider's live socket serves, or one that does not say, or any where no socket bounds the call", () => {
+    const socket = LIVE_CALL_SPEECH_SOCKET.elevenlabs;
+    expect(socket).toBe("text-to-speech");
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: [socket] })).toBe(true);
+    expect(speaksOnLiveCalls(" ElevenLabs ", { sockets: ["text-to-dialogue"] })).toBe(false);
+    expect(speaksOnLiveCalls("elevenlabs", { sockets: [] })).toBe(false);
+    // Unknown is sent as before.
+    expect(speaksOnLiveCalls("elevenlabs", {})).toBe(true);
+    // OpenAI's live replies go to its HTTP speech endpoint: no socket bounds them.
+    expect(speaksOnLiveCalls("openai", { sockets: [] })).toBe(true);
+    expect(speaksOnLiveCalls("constructor", { sockets: [] })).toBe(true);
+  });
+
+  it("knows every ElevenLabs speech row's sockets, and offers live calls at least the reply default", () => {
+    expect(
+      elevenlabs().every((row) => Array.isArray(row.row.sockets)),
+      "every row states its sockets",
+    ).toBe(true);
+    const live = elevenlabs().filter((row) => speaksOnLiveCalls("elevenlabs", row.row));
+    expect(live.map((row) => row.id)).toContain(reply("elevenlabs").id);
+    // The rows served only on the Text to Dialogue socket are off live calls.
+    expect(elevenlabs().some((row) => !speaksOnLiveCalls("elevenlabs", row.row))).toBe(true);
+  });
+
+  it("is the socket the voice-bot's ElevenLabs speech service opens", () => {
+    // pipecat's ElevenLabsTTSService opens /v1/text-to-speech/{voice}/multi-stream-input,
+    // the Text to Speech socket; its Text to Dialogue socket would need another
+    // service. When the voice-bot moves, LIVE_CALL_SPEECH_SOCKET moves with it.
+    const source = read("services", "voice-bot", "src", "voice_bot", "providers.py");
+    expect(source).toContain("class GuardedElevenLabsTTSService(ElevenLabsTTSService):");
+    const build = source.slice(source.indexOf("def build_tts_service("));
+    expect(build.slice(0, build.indexOf('if provider == "openai"'))).toContain("return GuardedElevenLabsTTSService(");
+    expect(source).not.toMatch(/text-to-dialogue|ElevenLabsHttpTTSService/);
+  });
+});
+
+describe("the voice settings a speech request sends", () => {
+  const all = { stability: 0.5, similarity_boost: 0.75, style: 0, use_speaker_boost: true, speed: 1 };
+  const listing = () => realCatalogue.kindRows("speech", "elevenlabs").filter((row) => row.row.voiceSettings);
+
+  it("sends every setting, unchanged, to a row that does not list them, and to a model the catalogue does not know", () => {
+    const unlisted = realCatalogue.kindRows("speech", "elevenlabs").filter((row) => !row.row.voiceSettings);
+    // Today's reply default is such a row: its request bodies are what they were.
+    expect(unlisted.map((row) => row.id)).toContain(reply("elevenlabs").id);
+    for (const row of unlisted) {
+      expect(speechVoiceSettingsToSend("elevenlabs", row.id, all, "test"), row.id).toBe(all);
+    }
+    expect(speechVoiceSettingsToSend("elevenlabs", "a-model-nobody-knows", all, "test")).toBe(all);
+    expect(speechVoiceSettingsToSend("openai", reply("openai").id, all, "test")).toBe(all);
+  });
+
+  it("sends a row that lists its settings only those, for its own id and for an id it supersedes", () => {
+    expect(listing().length).toBeGreaterThan(0);
+    for (const row of listing()) {
+      const accepted = row.row.voiceSettings ?? [];
+      const sent = speechVoiceSettingsToSend("elevenlabs", row.id, all, "test");
+      expect(Object.keys(sent).toSorted(), row.id).toEqual(accepted.filter((name) => name in all).toSorted());
+    }
+    const superseded = Object.entries(
+      bundledCatalogue().providers.find((entry) => entry.id === "elevenlabs")?.kinds?.speech?.superseded ?? {},
+    ).find(([, successor]) => listing().some((row) => row.id === successor));
+    expect(superseded, "a superseded id whose successor lists its settings").toBeDefined();
+    const [old, successor] = superseded!;
+    expect(speechVoiceSettingsToSend("elevenlabs", old, all, "test")).toEqual(
+      speechVoiceSettingsToSend("elevenlabs", successor, all, "test"),
+    );
   });
 });
 

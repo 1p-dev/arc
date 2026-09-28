@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 174,
+  "revision": 175,
   "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Easy Provider** transcribes your voice notes, included with Easy and on from the start. It only transcribes voice.\\n- Connect the rest under Settings, Providers, More providers: GitHub Copilot, Anthropic on Vertex, OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
@@ -182,8 +182,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "elevenlabs",
-      "sha256": "2feb4015142a52946d8395601c07a160895c218a340d8c0ba45ce02cddcd47b8",
-      "url": "elevenlabs.2feb4015142a5294.json"
+      "sha256": "a8139273fcb3b43e6a4743a078357c66b01d7180c12a1ddc7c89ab154fba78d3",
+      "url": "elevenlabs.a8139273fcb3b43e.json"
     },
     {
       "id": "deepgram",
@@ -11759,36 +11759,70 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "speech"
         ],
         "price": {
-          "perMillionCharacters": 50
+          "perMillionCharacters": 40
         },
         "releasedAt": "2024-12-18",
-        "tagline": "Lowest latency, 32 languages"
+        "tagline": "Lowest latency, 32 languages",
+        "sockets": [
+          "text-to-speech"
+        ]
       },
       {
         "id": "eleven_multilingual_v2",
         "name": "Eleven Multilingual v2",
         "price": {
-          "perMillionCharacters": 100
+          "perMillionCharacters": 80
         },
         "releasedAt": "2023-08-22",
-        "tagline": "Lifelike quality, 29 languages"
+        "tagline": "Lifelike quality, 29 languages",
+        "sockets": [
+          "text-to-speech"
+        ]
       },
       {
-        "id": "eleven_v3",
-        "name": "Eleven v3",
+        "id": "eleven_v4",
+        "name": "Eleven v4",
         "defaultFor": [
           "narration"
         ],
         "price": {
-          "perMillionCharacters": 100
+          "perMillionCharacters": 80
         },
-        "releasedAt": "2025-06-03",
-        "tagline": "Most expressive, follows audio tags"
+        "releasedAt": "2026-09-28",
+        "tagline": "Most expressive, follows audio tags, 85 languages",
+        "description": "ElevenLabs' highest-quality speech model, for narration, audiobooks and voiceovers. Takes audio tags such as [whispers]; stability and similarity are its only voice settings. Voices cloned before Eleven v4 sound best once retrained on it.",
+        "docs": "https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4",
+        "sockets": [
+          "text-to-dialogue"
+        ],
+        "voiceSettings": [
+          "stability",
+          "similarity_boost"
+        ]
+      },
+      {
+        "id": "eleven_v4_turbo",
+        "name": "Eleven v4 Turbo",
+        "price": {
+          "perMillionCharacters": 40
+        },
+        "releasedAt": "2026-09-28",
+        "tagline": "Expressive at about 100 ms, 85 languages",
+        "description": "The low-latency variant of Eleven v4, with its audio tags and expressive range. Stability and similarity are its only voice settings. Voices cloned before Eleven v4 sound best once retrained on it.",
+        "docs": "https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4",
+        "sockets": [
+          "text-to-dialogue"
+        ],
+        "voiceSettings": [
+          "stability",
+          "similarity_boost"
+        ]
       }
     ],
     "superseded": {
       "eleven_turbo_v2_5": "eleven_flash_v2_5",
-      "eleven_monolingual_v1": "eleven_multilingual_v2"
+      "eleven_monolingual_v1": "eleven_multilingual_v2",
+      "eleven_v3": "eleven_v4"
     },
     "removed": [],
     "disabled": []

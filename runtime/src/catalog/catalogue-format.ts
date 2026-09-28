@@ -824,6 +824,27 @@ export interface VoiceDetail {
   useCases?: string[];
 }
 
+/**
+ * The streaming sockets a provider serves a speech model on (`sockets` on a
+ * speech row), named by the provider's endpoint:
+ * - `text-to-speech`: one voice per connection, text streamed in
+ *   (ElevenLabs' `/v1/text-to-speech/{voice}/stream-input` and its
+ *   multi-context `multi-stream-input`);
+ * - `text-to-dialogue`: voices registered on the connection, each input naming
+ *   its voice (ElevenLabs' `/v1/text-to-dialogue/stream-input`).
+ * A live call streams its replies over the one socket the voice-bot speaks for
+ * the provider (`LIVE_CALL_SPEECH_SOCKET` in canon/voice-speech-models.ts).
+ */
+export const SPEECH_SOCKETS = ["text-to-speech", "text-to-dialogue"] as const;
+export type SpeechSocket = (typeof SPEECH_SOCKETS)[number];
+
+/**
+ * The voice settings a speech model can be sent (`voiceSettings` on a speech
+ * row), as the provider's request names them (ElevenLabs' `voice_settings`).
+ */
+export const SPEECH_VOICE_SETTINGS = ["stability", "similarity_boost", "style", "use_speaker_boost", "speed"] as const;
+export type SpeechVoiceSetting = (typeof SPEECH_VOICE_SETTINGS)[number];
+
 /** A kind row's price: USD, in the units PRICE_FIELDS describes. At least one rate. */
 export type KindPrice = Partial<Record<(typeof PRICE_FIELDS)[number], number>>;
 
@@ -855,6 +876,18 @@ export interface SpeechRow extends KindRowBase<"speech"> {
   instructions?: boolean;
   /** What the provider states about some of `voices`, keyed by voice id. */
   voiceDetails?: Record<string, VoiceDetail>;
+  /**
+   * The streaming sockets the provider serves it on. Empty: none (a request
+   * per text only). Absent: not known, and a live call sends it as it always
+   * did, whatever socket it streams over.
+   */
+  sockets?: SpeechSocket[];
+  /**
+   * The voice settings it takes. A request sends only these and drops the
+   * rest. Absent: not known, and a request sends every setting it has, as it
+   * always did.
+   */
+  voiceSettings?: SpeechVoiceSetting[];
 }
 
 /** A speech-to-text model (the `transcription` block). */
@@ -1301,7 +1334,7 @@ const KIND_ROW_COMMON_FIELDS = [
   "retiresOn",
 ] as const;
 const KIND_ROW_FIELDS: Readonly<Record<ModelKind, readonly string[]>> = {
-  speech: [...KIND_ROW_COMMON_FIELDS, "voices", "instructions", "voiceDetails"],
+  speech: [...KIND_ROW_COMMON_FIELDS, "voices", "instructions", "voiceDetails", "sockets", "voiceSettings"],
   transcription: [...KIND_ROW_COMMON_FIELDS, "realtime"],
   realtime: [...KIND_ROW_COMMON_FIELDS, "voices", "voiceDetails"],
   embedding: [...KIND_ROW_COMMON_FIELDS, "input", "dimensions", "dimensionOptions", "maxInputTokens", "taskTypes"],
@@ -1849,6 +1882,18 @@ function checkNameList(value: unknown, at: string, errors: string[]): void {
   }
 }
 
+/** A list of members of a fixed set, each at most once; it may be empty. */
+function checkMemberList(value: unknown, allowed: readonly string[], at: string, errors: string[]): void {
+  if (!Array.isArray(value)) {
+    errors.push(`${at} must be an array`);
+    return;
+  }
+  value.forEach((member, i) => checkOneOf(member, allowed, `${at}[${i}]`, errors));
+  if (new Set(value).size !== value.length) {
+    errors.push(`${at} repeats a member`);
+  }
+}
+
 /**
  * A speech or realtime row's `voiceDetails`: keyed by the row's own voices,
  * each entry naming at least one fact, a gender from VOICE_GENDERS, and text
@@ -1933,6 +1978,12 @@ function checkKindRow(kind: ModelKind, value: unknown, at: string, errors: strin
       }
       if (value.voiceDetails !== undefined) {
         checkVoiceDetails(value.voiceDetails, value.voices, label, errors);
+      }
+      if (value.sockets !== undefined) {
+        checkMemberList(value.sockets, SPEECH_SOCKETS, `${label}.sockets`, errors);
+      }
+      if (value.voiceSettings !== undefined) {
+        checkMemberList(value.voiceSettings, SPEECH_VOICE_SETTINGS, `${label}.voiceSettings`, errors);
       }
       break;
     case "transcription":
@@ -2829,7 +2880,8 @@ export function readPublishedIndex(input: unknown, options: { lenient?: boolean 
 //     grades go, not the row, because grades are optional;
 //   - a member it does not know in a list it knows (a row's `input`,
 //     `defaultFor` or `effort.levels`, a kind row's `defaultFor`, an embedding
-//     row's `input`): the member is dropped;
+//     row's `input`, a speech row's `sockets` and `voiceSettings`): the member
+//     is dropped;
 //   - a value it does not know in a field it knows that takes one of a fixed
 //     set (a row's `api`, a capability grade, `effort.native` or
 //     `effort.default`, `fast.kind` or `fast.tier`,
@@ -3255,6 +3307,21 @@ function relaxKindRow(kind: ModelKind, row: Json, where: string, ignored: string
     }
     if (Object.keys(row.voiceDetails).length === 0) {
       delete row.voiceDetails;
+    }
+  }
+  // A socket or a voice setting this runtime does not know is one it cannot
+  // use, so it goes alone. The list stays, even emptied: an empty list is a
+  // fact (no socket it can speak, no setting it can send), while an absent one
+  // is unknown and sends as before.
+  if (kind === "speech") {
+    for (const [field, allowed] of [
+      ["sockets", SPEECH_SOCKETS],
+      ["voiceSettings", SPEECH_VOICE_SETTINGS],
+    ] as const) {
+      const list = row[field];
+      if (Array.isArray(list)) {
+        row[field] = dropUnknownMembers(list, allowed, where, field, ignored);
+      }
     }
   }
   if (kind === "embedding" && Array.isArray(row.input)) {

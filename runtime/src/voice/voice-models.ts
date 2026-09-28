@@ -1,3 +1,4 @@
+import { speaksOnLiveCalls } from "../canon/voice-speech-models.js";
 import {
   curatedDefaultFor,
   curatedKindDispatchId,
@@ -67,6 +68,50 @@ export function defaultVoiceModelFor(
   const saved = cfg?.agents?.defaults?.voiceModels?.[purpose]?.[provider]?.trim();
   const offered = saved ? offeredVoiceModel(purpose, provider, saved) : undefined;
   return offered ?? curatedDefaultFor(provider, CATALOGUE_PURPOSE[purpose]);
+}
+
+/**
+ * The speech model a live call on `provider` speaks with. `named` is the one
+ * the request or the agent names; without one, the installation's pick, else
+ * the catalogue's `speech` default. It is sent as the catalogue's current id,
+ * when a live call can speak with that row (`speaksOnLiveCalls`: the call's
+ * socket serves it). A row the socket does not serve (one served only on a
+ * socket the voice-bot does not speak) falls to the first that it does serve
+ * of: the installation's pick, the catalogue's `speech` default, then the
+ * provider's other speech rows in file order; `unfit` names the row it
+ * replaced. An id the catalogue does not know is sent as written, as before.
+ * `model` is undefined when nothing is named and there is no default, or when
+ * no speech row of the provider can speak on a live call.
+ */
+export function liveCallSpeechModel(
+  cfg: EasyConfig | undefined,
+  provider: string,
+  named: string | undefined,
+): { model?: string; unfit?: string } {
+  const candidate = named?.trim() || defaultVoiceModelFor(cfg, "speech", provider);
+  if (!candidate) {
+    return {};
+  }
+  const id = curatedKindDispatchId("speech", provider, candidate);
+  const row = curatedKindModel("speech", provider, id);
+  if (!row) {
+    return { model: id };
+  }
+  if (speaksOnLiveCalls(provider, row)) {
+    return { model: row.id };
+  }
+  const fallbacks = [
+    defaultVoiceModelFor(cfg, "speech", provider),
+    curatedDefaultFor(provider, "speech"),
+    ...curatedKindModels("speech", provider).map((entry) => entry.id),
+  ];
+  for (const fallback of fallbacks) {
+    const fit = fallback ? curatedKindModel("speech", provider, fallback) : undefined;
+    if (fit && speaksOnLiveCalls(provider, fit)) {
+      return { model: fit.id, unfit: row.id };
+    }
+  }
+  return { unfit: row.id };
 }
 
 /**

@@ -42,6 +42,12 @@ export type PurposeRow = {
   voiceDetails?: Record<string, PurposeVoiceDetail>;
   /** Speech: it takes speaking instructions. */
   instructions?: true;
+  /**
+   * Spoken replies: false when a live call cannot speak with it (its
+   * provider's live-call socket does not serve it), so calls speak with the
+   * provider's default instead.
+   */
+  liveCalls?: false;
   /** Embedding: what it embeds. */
   input?: string[];
   /** Embedding: the vector length it returns by default. */

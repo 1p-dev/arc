@@ -14,7 +14,7 @@ import {
   realCatalogue,
 } from "../../../test/helpers/models.js";
 import { accountKindForCredential } from "../../agents/account-plan-predicate.js";
-import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { BUNDLED_MEDIA_UNDERSTANDING_PROVIDERS } from "../../media-understanding/bundled-providers.js";
 import type { MediaUnderstandingProvider } from "../../media-understanding/types.js";
@@ -629,5 +629,37 @@ describe("models.purposes on the real catalogue", () => {
       expect(live.rows.every((row) => row.realtime === true)).toBe(true);
       expect(live.default).toBe(realCatalogue.kindDefault("transcription", voice, "realtime-transcription").id);
     }
+  });
+
+  it("marks a spoken-reply row a live call cannot speak with, and only on the spoken-reply list", () => {
+    const payload = modelPurposesPayload({
+      ...deps({ connected: [] }),
+      voiceProviders: () => VOICE_CALL_PROVIDERS,
+      voiceKeyProviders: () => new Set(),
+    });
+    for (const voice of VOICE_CALL_PROVIDERS) {
+      const offSocket = realCatalogue
+        .kindRows("speech", voice)
+        .filter((row) => !speaksOnLiveCalls(voice, row.row))
+        .map((row) => row.id);
+      const speech = provider(payload, "speech", voice).rows;
+      expect(
+        speech.filter((row) => row.liveCalls === false).map((row) => row.id),
+        voice,
+      ).toEqual(offSocket);
+      // Every other row is as it was: no liveCalls key at all.
+      expect(
+        speech.filter((row) => !offSocket.includes(row.id)).some((row) => "liveCalls" in row),
+        voice,
+      ).toBe(false);
+      expect(
+        provider(payload, "narration", voice).rows.some((row) => "liveCalls" in row),
+        voice,
+      ).toBe(false);
+    }
+    // ElevenLabs has rows off its live socket; the reply default is never one.
+    const elevenlabs = provider(payload, "speech", "elevenlabs");
+    expect(elevenlabs.rows.some((row) => row.liveCalls === false)).toBe(true);
+    expect(elevenlabs.rows.find((row) => row.id === elevenlabs.default)).not.toHaveProperty("liveCalls");
   });
 });

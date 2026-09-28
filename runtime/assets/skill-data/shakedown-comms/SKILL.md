@@ -79,7 +79,7 @@ The voice rows skip without a voice provider.
 
 | # | Probe | Observe |
 |---|---|---|
-| 0924.1 | `tools_search` for `audio_say`; `voice_setup` `get_voice` and `get_account`; `skills_search("voiceover narration")` (#802) | `audio_say`'s `model` gives the default as the agent's stored `ttsModel`, else `eleven_flash_v2_5`, and `"narration"` as `narrationModel`, else `eleven_v3`, with no Turbo; `get_voice` lists verified languages per model and the stored settings; `get_account` gives plan and usage, or `missing_permission` naming `user_read`; `voiceover` ranks first and loads |
+| 0924.1 | `tools_search` for `audio_say`; `voice_setup` `get_voice` and `get_account`; `skills_search("voiceover narration")` (#802) | `audio_say`'s `model` gives the default as the agent's stored `ttsModel`, else `eleven_flash_v2_5`, and `"narration"` as `narrationModel`, else `eleven_v4`, with no Turbo; `get_voice` lists verified languages per model and the stored settings; `get_account` gives plan and usage, or `missing_permission` naming `user_read`; `voiceover` ranks first and loads |
 | 0924.2 | `audio_say` one sentence with `model: "narration"` and a `stability`. It renders a clip, so only with the operator's agreement to the spend (#802) | the result names the narration model and echoes `voiceSettings`; where `get_account` shows no quota left, it answers `out_of_credits` or `plan_limit` in plain words, not `tts_failed` |
 | 0924.3 | `operator_notes` `read`, then `set_language` with `"English"` (#752) | `read` names the card's language or none; the set is refused `invalid_language` suggesting `en`, and the card is unchanged |
 

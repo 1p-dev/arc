@@ -15,6 +15,7 @@ import { completeSimple } from "../agents/pi-api-registry.js";
 import { resolveModelAsync } from "../agents/pi-embedded-runner/model.js";
 import { mapThinkingLevel } from "../agents/pi-embedded-runner/utils.js";
 import { prepareModelForSimpleCompletion } from "../agents/simple-completion-transport.js";
+import { speechVoiceSettingsToSend } from "../canon/voice-speech-models.js";
 import { curatedKindDispatchId, curatedKindModel, curatedKindModels } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import type {
@@ -646,6 +647,8 @@ export async function elevenLabsTTS(params: {
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
+    // A spelling or a superseded id goes as the catalogue's current row.
+    const model = curatedKindDispatchId("speech", "elevenlabs", modelId);
     const url = new URL(`${normalizeElevenLabsBaseUrl(baseUrl)}/v1/text-to-speech/${voiceId}`);
     if (outputFormat) {
       url.searchParams.set("output_format", outputFormat);
@@ -660,18 +663,23 @@ export async function elevenLabsTTS(params: {
       },
       body: JSON.stringify({
         text,
-        // A spelling or a superseded id goes as the catalogue's current row.
-        model_id: curatedKindDispatchId("speech", "elevenlabs", modelId),
+        model_id: model,
         seed: normalizedSeed,
         apply_text_normalization: normalizedNormalization,
         language_code: normalizedLanguage,
-        voice_settings: {
-          stability: voiceSettings.stability,
-          similarity_boost: voiceSettings.similarityBoost,
-          style: voiceSettings.style,
-          use_speaker_boost: voiceSettings.useSpeakerBoost,
-          speed: voiceSettings.speed,
-        },
+        // Only the settings the model's catalogue row takes, where it says.
+        voice_settings: speechVoiceSettingsToSend(
+          "elevenlabs",
+          model,
+          {
+            stability: voiceSettings.stability,
+            similarity_boost: voiceSettings.similarityBoost,
+            style: voiceSettings.style,
+            use_speaker_boost: voiceSettings.useSpeakerBoost,
+            speed: voiceSettings.speed,
+          },
+          "tts",
+        ),
       }),
       signal: controller.signal,
     });

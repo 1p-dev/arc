@@ -93,6 +93,7 @@ function voiceFacts(row: PurposeRow): string[] {
   if (row.realtime === false) facts.push("Files only");
   if (row.voices && row.voices.length > 0) facts.push(`${row.voices.length} voices`);
   if (row.instructions) facts.push("Takes speaking instructions");
+  if (row.liveCalls === false) facts.push("Not on live calls, which speak with the default");
   return facts;
 }
 

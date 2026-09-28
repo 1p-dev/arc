@@ -68,7 +68,7 @@ import {
 import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
-import { defaultVoiceModelFor } from "../../voice/voice-models.js";
+import { defaultVoiceModelFor, liveCallSpeechModel } from "../../voice/voice-models.js";
 import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -425,17 +425,26 @@ export const voiceHandlers: GatewayRequestHandlers = {
                 defaultVoiceModel(resolvedSttProvider, "stt"),
             ),
       );
-      const ttsModel = modelToSend(
-        "speech",
+      // A live call streams its replies, so it speaks with a row the
+      // provider's live-call socket serves (liveCallSpeechModel), the same
+      // way it listens only with a model that streams.
+      const liveSpeech = liveCallSpeechModel(
+        loadConfig(),
         resolvedTtsProvider,
         realtime
-          ? defaultVoiceModel(resolvedTtsProvider, "tts")
+          ? undefined
           : withDefault(
               readVoiceParam(params, "ttsModel", "tts_model") as string | undefined,
-              (ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined) ??
-                defaultVoiceModel(resolvedTtsProvider, "tts"),
+              ttsProviderMatchesStored ? agentVoice?.ttsModel : undefined,
             ),
       );
+      const ttsModel = liveSpeech.model;
+      if (liveSpeech.unfit) {
+        logVoice.warn(
+          `voice.session.start: ${resolvedTtsProvider} model ${liveSpeech.unfit} is not served on the live-call socket; ` +
+            (ttsModel ? `speaking with ${ttsModel}` : "no speech model of the provider is"),
+        );
+      }
       if (!sttModel) {
         throw new Error(
           `The model catalogue has no ${resolvedSttProvider} live transcription model. Choose another speech-to-text provider for this agent with voice_setup, then try again.`,
@@ -443,7 +452,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
       }
       if (!ttsModel) {
         throw new Error(
-          `The model catalogue has no ${resolvedTtsProvider} speech model. Set one for this agent with voice_setup, then try again.`,
+          liveSpeech.unfit
+            ? `No ${resolvedTtsProvider} speech model in the model catalogue can speak on a live call. Choose another speech provider for this agent with voice_setup, then try again.`
+            : `The model catalogue has no ${resolvedTtsProvider} speech model. Set one for this agent with voice_setup, then try again.`,
         );
       }
       // The speech-to-speech model: the one a fast-voice call runs on, and on

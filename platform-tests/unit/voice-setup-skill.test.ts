@@ -40,7 +40,7 @@ describe("voice setup skill", () => {
     // Loaded on demand: audio-respond is force-loaded in Speak back and stays lean.
     expect(voiceoverSkill).toMatch(/^tier: deferred$/m);
     expect(voiceoverSkill).toContain('model: "narration"');
-    expect(voiceoverSkill).toContain("https://elevenlabs.io/docs/best-practices/prompting/eleven-v3.md");
+    expect(voiceoverSkill).toContain("https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices.md");
     expect(voiceoverSkill).toContain('save_memory({ skill: "voiceover", lesson })');
     // A free-form tag that left audible gaps in a live test; never taught.
     expect(voiceoverSkill).not.toContain("[emphasized]");

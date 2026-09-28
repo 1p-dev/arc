@@ -1,14 +1,22 @@
 // ElevenLabs: text to speech and speech to text. It serves no chat models, so `models` is empty and ElevenLabs stays
 // uncurated for chat; its models live in the kind blocks (catalogue-format.ts MODEL_KINDS). Read 2026-09-24 from
 // ElevenLabs' own pages: the models page (elevenlabs.io/docs/overview/models), API pricing (elevenlabs.io/pricing/api),
-// the changelog and the blog.
+// the changelog and the blog. The speech block was read again on 2026-09-28 for Eleven v4, with ElevenLabs /v1/models,
+// read 2026-09-28 on mai.
 //
-// Billing: "API usage is billed in US dollars, not credits" (/pricing/api FAQ). The model pricing table gives each rate
-// the same in every plan column (Free / Pay as you go, Starter, Creator, Pro, Scale, Business); a plan changes only how
-// much is included. So these rows carry the per-unit API rate: $0.05 per 1K characters for Flash / Turbo, $0.10 for v2
-// Multilingual and v3, stored per 1M characters, and per hour of audio for Scribe.
+// Billing: "API usage is billed in US dollars, not credits. Text to Speech $0.08 per 1,000 characters (multilingual
+// models) or $0.04 (Flash/Turbo)" (/pricing/api FAQ, read 2026-09-28). The model pricing table gives each rate the same
+// in every plan column (Free / Pay as you go, Starter, Creator, Pro, Scale, Business); a plan changes only how much is
+// included. So these rows carry the per-unit API rate, stored per 1M characters, and per hour of audio for Scribe. The
+// rates fell between 20 and 28 Sept 2026: the page archived on 2026-09-20 (web.archive.org/web/20260920155037) gave
+// $0.10 for v2 Multilingual and v3 and $0.05 for Flash / Turbo.
 //
 // Voices come from the account's own voice library, so no speech row lists fixed voices.
+//
+// `sockets`: ElevenLabs streams speech over two WebSockets ("Text to Speech vs Text to Dialogue WebSockets",
+// elevenlabs.io/docs/eleven-api/guides/how-to/websockets/tts-vs-ttd-websockets, read 2026-09-28). The Text to Speech
+// socket (stream-input, multi-stream-input) takes "Flash, Multilingual v2, and other supported TTS models. No eleven_v3
+// or eleven_v4 on this endpoint"; the Text to Dialogue socket's "model_id must start with eleven_v3 or eleven_v4".
 {
   "provider": "elevenlabs",
   // The provider's own pages, read 2026-09-24 (research/l9-links.md). `deprecations` is the models page's deprecated
@@ -35,46 +43,85 @@
   "speech": {
     "models": [
       // "Eleven Flash v2.5 is our fastest speech synthesis model, designed for real-time applications and Agents
-      // Platform ... (~75ms†) across 32 languages"; 40,000 characters a request (models page). Flash / Turbo, $0.05
-      // per 1K characters. Released 18 Dec 2024 (blog, "Meet Flash"). The default for spoken replies: live calls,
-      // audio_say's default route and messaging-channel TTS.
+      // Platform ... (~75ms†) across 32 languages"; 40,000 characters a request (models page). Flash / Turbo, $0.04
+      // per 1K characters (/pricing/api, read 2026-09-28; $0.05 on 2026-09-20). Credit cost factor 0.5, the same as
+      // Eleven v4 Turbo's (/v1/models). Released 18 Dec 2024 (blog, "Meet Flash"). The default for spoken replies: live
+      // calls, audio_say's default route and messaging-channel TTS. It stays the default beside Eleven v4 Turbo
+      // because live calls stream over the Text to Speech socket, which Turbo is not served on.
       {
         "id": "eleven_flash_v2_5",
         "name": "Eleven Flash v2.5",
         "defaultFor": ["speech"],
-        "price": { "perMillionCharacters": 50 },
+        "price": { "perMillionCharacters": 40 },
         "releasedAt": "2024-12-18",
         "tagline": "Lowest latency, 32 languages",
+        "sockets": ["text-to-speech"],
       },
       // "higher latency & cost per character than Flash models, it delivers superior quality ... Our multilingual v2
-      // models support 29 languages"; 10,000 characters a request (models page). v2 Multilingual, $0.10 per 1K
-      // characters. Released 22 Aug 2023 (blog).
+      // models support 29 languages"; 10,000 characters a request (models page). v2 Multilingual, $0.08 per 1K
+      // characters (/pricing/api, read 2026-09-28; $0.10 on 2026-09-20). Released 22 Aug 2023 (blog).
       {
         "id": "eleven_multilingual_v2",
         "name": "Eleven Multilingual v2",
-        "price": { "perMillionCharacters": 100 },
+        "price": { "perMillionCharacters": 80 },
         "releasedAt": "2023-08-22",
         "tagline": "Lifelike quality, 29 languages",
+        "sockets": ["text-to-speech"],
       },
-      // Eleven v3: 70+ languages, 5,000 characters a request, follows inline audio tags. "not suitable for real-time
-      // or conversational use cases" (help centre), and the TTS WebSocket does not take it. v3, $0.10 per 1K
-      // characters. Alpha 3 Jun 2025, generally available 2 Feb 2026 (blog). The default for audio_say's narration
-      // route (#802).
+      // Eleven v4, "our most emotive, high quality speech synthesis model ... 90+ languages supported, 10,000 character
+      // limit" (models page); 85 languages and 10,000 characters a request on /v1/models (read 2026-09-28 on mai).
+      // Audio tags: "The same tags work with both models" (v3 and v4), followed "more reliably than v3" (help centre,
+      // /v4). "Both variants use two voice settings: Stability and Similarity. Style and Speed sliders are not available
+      // in Eleven v4, and SSML is not supported" (help centre, "What is Eleven v4?"); /v1/models gives it no style and
+      // no speaker boost. Voice clones made before v4 "need to be retrained with Eleven v4" to work well (/v4 FAQ).
+      // v4, $0.08 per 1K characters, the same as v3; the launch rate is $0.022 until 12 Oct 2026 (/pricing/api, read
+      // 2026-09-28). Credit cost factor 1.0 (/v1/models). Released 28 Sep 2026 (blog, "Published Sep 28, 2026"). The
+      // default for audio_say's narration route, after Eleven v3.
       {
-        "id": "eleven_v3",
-        "name": "Eleven v3",
+        "id": "eleven_v4",
+        "name": "Eleven v4",
         "defaultFor": ["narration"],
-        "price": { "perMillionCharacters": 100 },
-        "releasedAt": "2025-06-03",
-        "tagline": "Most expressive, follows audio tags",
+        "price": { "perMillionCharacters": 80 },
+        "releasedAt": "2026-09-28",
+        "tagline": "Most expressive, follows audio tags, 85 languages",
+        "description": "ElevenLabs' highest-quality speech model, for narration, audiobooks and voiceovers. Takes audio tags such as [whispers]; stability and similarity are its only voice settings. Voices cloned before Eleven v4 sound best once retrained on it.",
+        "docs": "https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4",
+        "sockets": ["text-to-dialogue"],
+        "voiceSettings": ["stability", "similarity_boost"],
+      },
+      // Eleven v4 Turbo, "our most emotive, real-time speech synthesis model. Ultra-low latency (median inference
+      // latency of ~100ms†)" (models page), "time to first speech of ~150 ms" over WebSocket streaming (/v4, blog);
+      // 85 languages and 10,000 characters a request on /v1/models (read 2026-09-28 on mai). "Eleven v4 Turbo is
+      // available via the Text to Dialogue websocket" (models page), with exactly one voice per connection (realtime
+      // Text to Dialogue guide). Voice settings as Eleven v4. v4 Turbo, $0.04 per 1K characters, the same as Flash; the
+      // launch rate is $0.011 until 12 Oct 2026 (/pricing/api, read 2026-09-28). Credit cost factor 0.5 (/v1/models).
+      // Released 28 Sep 2026 (blog). It does not take `speech` from Flash, and does not supersede it: the voice-bot's
+      // live calls stream over the Text to Speech socket, which does not serve it.
+      {
+        "id": "eleven_v4_turbo",
+        "name": "Eleven v4 Turbo",
+        "price": { "perMillionCharacters": 40 },
+        "releasedAt": "2026-09-28",
+        "tagline": "Expressive at about 100 ms, 85 languages",
+        "description": "The low-latency variant of Eleven v4, with its audio tags and expressive range. Stability and similarity are its only voice settings. Voices cloned before Eleven v4 sound best once retrained on it.",
+        "docs": "https://elevenlabs.io/docs/overview/capabilities/text-to-speech/eleven-v4",
+        "sockets": ["text-to-dialogue"],
+        "voiceSettings": ["stability", "similarity_boost"],
       },
     ],
     "superseded": {
       // Deprecated. "We recommend using the Flash models over Turbo models in all use cases", and the deprecated table
-      // names eleven_flash_v2_5 as the replacement: the same $0.05 (Flash / Turbo) at lower latency.
+      // names eleven_flash_v2_5 as the replacement: the same Flash / Turbo rate at lower latency.
       "eleven_turbo_v2_5": "eleven_flash_v2_5",
       // Deprecated: "will be removed on July 9, 2026. Migrate to eleven_multilingual_v2" (changelog, 8 Jun 2026).
       "eleven_monolingual_v1": "eleven_multilingual_v2",
+      // Eleven v3 (70+ languages, 5,000 characters a request; 74 languages on /v1/models) is ElevenLabs' "previous
+      // generation" model, and it recommends "switching to Eleven v4 and testing it with your own content" (help
+      // centre, read 2026-09-28). Eleven v4 costs the same ($0.08 per 1K characters, credit cost factor 1.0 against
+      // v3's 1.0) and is better: higher quality, twice the characters a request, 85 languages, Professional Voice
+      // Clones and the same audio tags, on every plan, the free one included. Neither is served on the Text to Speech
+      // socket. v3 is not withdrawn; it is superseded under the same-or-less-and-better rule.
+      "eleven_v3": "eleven_v4",
     },
     "removed": [],
     "disabled": [],

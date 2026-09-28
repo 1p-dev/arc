@@ -15,6 +15,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { resolveEasyStateDir } from "../canon/paths.js";
 import { isNarrationModelAlias, realtimeVoicesFor } from "../canon/voice-speech-models.js";
+import { loadConfig } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { getVaultService } from "../vault/runtime.js";
 import type { VaultService } from "../vault/service.js";
@@ -27,6 +28,7 @@ import {
   validateVoiceCredential,
 } from "./credentials.js";
 import { readElevenLabsAccount, readElevenLabsVoice } from "./elevenlabs-api.js";
+import { liveCallSpeechModel } from "./voice-models.js";
 
 type VoiceProviderDefaults = {
   ttsVoiceId?: string;
@@ -377,7 +379,7 @@ const VoiceSetupInput = {
     ttsModel: {
       type: "string",
       description:
-        "The speech model this agent speaks with (set_voice). Leave it out to follow the installation's voice defaults (Admin > Voice Models), then the model catalogue's.",
+        "The speech model this agent speaks with (set_voice). Leave it out to follow the installation's voice defaults (Admin > Voice Models), then the model catalogue's. A model live calls cannot stream is stored, and the result's liveCalls says what calls speak with instead.",
     },
     ttsInstructions: { type: "string" },
     ttsSpeed: { type: "number", description: "TTS speed (0.7-1.2). set_voice only." },
@@ -564,7 +566,22 @@ export function createVoiceCredentialSaveTool(
               remove.length > 0
                 ? setAgentVoiceConfig(agentId, patch, undefined, { remove })
                 : setAgentVoiceConfig(agentId, patch);
-            return ok({ agentId, config, models: MODELS_FOLLOW_DEFAULTS });
+            // A model a live call cannot speak with is stored all the same
+            // (audio_say and channel replies use it); the result says what
+            // live calls speak with instead.
+            const live = ttsModel && provider ? liveCallSpeechModel(loadConfig(), provider, ttsModel) : undefined;
+            return ok({
+              agentId,
+              config,
+              models: MODELS_FOLLOW_DEFAULTS,
+              ...(live?.unfit
+                ? {
+                    liveCalls: live.model
+                      ? `${live.unfit} is not served on the socket live calls stream over, so this agent's live calls speak with ${live.model}. audio_say and channel replies use ${live.unfit}.`
+                      : `${live.unfit} is not served on the socket live calls stream over, and no other ${provider} speech model is, so this agent cannot take live calls on ${provider}.`,
+                  }
+                : {}),
+            });
           }
 
           case "get_config": {

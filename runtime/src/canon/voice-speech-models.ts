@@ -1,7 +1,10 @@
 /**
  * The voice words that are not model ids: the `"narration"` model alias
- * `audio_say` takes, ElevenLabs' stability presets, and the reader for the
- * built-in voices a provider's live calls take (from its realtime row).
+ * `audio_say` takes, ElevenLabs' stability presets, the reader for the
+ * built-in voices a provider's live calls take (from its realtime row), the
+ * socket each provider's live calls speak over (which speech rows a call can
+ * use, from their `sockets`), and the voice settings a speech request may send
+ * (from the row's `voiceSettings`).
  *
  * The models themselves are the model catalogue's, each provider's default for
  * a purpose, read when asked (`curatedDefaultFor`):
@@ -24,8 +27,11 @@
  * `voice-speech-models.test.ts`.
  */
 
-import type { VoiceDetail } from "../catalog/catalogue-format.js";
-import { curatedDefaultFor, curatedKindModel } from "../catalog/curated-models.js";
+import type { SpeechRow, SpeechSocket, VoiceDetail } from "../catalog/catalogue-format.js";
+import { curatedDefaultFor, curatedKindDispatchId, curatedKindModel } from "../catalog/curated-models.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
+
+const logVoice = createSubsystemLogger("voice");
 
 /**
  * The voice a fast-voice call speaks with when the agent has no OpenAI voice
@@ -41,6 +47,73 @@ export const OPENAI_REALTIME_DEFAULT_VOICE = "marin";
  * `realtime` rows are the ones a call, `audio_say` and the Voice page use.
  */
 export const VOICE_CALL_PROVIDERS: readonly string[] = ["elevenlabs", "openai"];
+
+/**
+ * The socket a live call streams each provider's spoken replies over: the one
+ * the voice-bot speaks for it, where one bounds which speech rows a call can
+ * use. ElevenLabs': the voice-bot's GuardedElevenLabsTTSService (pipecat's
+ * ElevenLabsTTSService) opens `/v1/text-to-speech/{voice}/multi-stream-input`,
+ * the Text to Speech socket. OpenAI has none here: its live replies go to its
+ * HTTP speech endpoint, which takes every speech row. The catalogue says which
+ * sockets each row is served on (`sockets`); this says which one our voice-bot
+ * speaks, so it changes with the voice-bot, and `voice-speech-models.test.ts`
+ * pins it to the voice-bot's source.
+ */
+export const LIVE_CALL_SPEECH_SOCKET: Readonly<Record<string, SpeechSocket>> = { elevenlabs: "text-to-speech" };
+
+/**
+ * True when a live call on `provider` can speak with `row`: the provider's
+ * live socket is one the row is served on. A row that does not say
+ * (`sockets` absent: unknown) is sent as it always was, and so is any row of
+ * a provider whose calls no socket bounds.
+ */
+export function speaksOnLiveCalls(provider: string, row: Pick<SpeechRow, "sockets">): boolean {
+  const key = provider.trim().toLowerCase();
+  const socket = Object.hasOwn(LIVE_CALL_SPEECH_SOCKET, key) ? LIVE_CALL_SPEECH_SOCKET[key] : undefined;
+  return socket === undefined || row.sockets === undefined || row.sockets.includes(socket);
+}
+
+/** Each (provider, model, dropped settings) logged once per process, so a busy channel does not repeat it. */
+const loggedDroppedSettings = new Set<string>();
+
+/**
+ * The voice settings a request may send `model` on `provider`: `settings`
+ * (keyed as the provider's request names them, ElevenLabs' `voice_settings`)
+ * without the ones the model's catalogue row does not list in `voiceSettings`.
+ * Anything dropped is logged, once per model and set. A row that lists none
+ * (`voiceSettings` absent: unknown), or a model the catalogue does not know,
+ * keeps every setting, as before. `model` may be a spelling or a superseded
+ * id: the row is the one the request is sent as.
+ */
+export function speechVoiceSettingsToSend<T extends Record<string, unknown>>(
+  provider: string,
+  model: string,
+  settings: T,
+  caller: string,
+): Partial<T> {
+  const row = curatedKindModel("speech", provider, curatedKindDispatchId("speech", provider, model));
+  const accepted = row?.voiceSettings;
+  if (!accepted) {
+    return settings;
+  }
+  const kept: Partial<T> = {};
+  const dropped: string[] = [];
+  for (const [name, value] of Object.entries(settings) as Array<[keyof T & string, T[keyof T & string]]>) {
+    if ((accepted as readonly string[]).includes(name)) {
+      kept[name] = value;
+    } else if (value !== undefined) {
+      dropped.push(name);
+    }
+  }
+  const key = `${provider}/${row.id}:${dropped.join(",")}`;
+  if (dropped.length > 0 && !loggedDroppedSettings.has(key)) {
+    loggedDroppedSettings.add(key);
+    logVoice.info(
+      `${caller}: ${provider} ${row.id} takes only ${accepted.join(", ") || "no voice settings"}; not sending ${dropped.join(", ")}`,
+    );
+  }
+  return kept;
+}
 
 /** The `audio_say` `model` value that asks for the agent's narration model. */
 export const NARRATION_MODEL_ALIAS = "narration";

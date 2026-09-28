@@ -7,8 +7,8 @@ import { resolveProviderWebSearchPluginConfig } from "../../agents/tools/web-sea
 import { accountKindOf, type AccountKind } from "../../canon/account-kind.js";
 import { EASY_VOICE_DISPLAY_NAME, isVoiceOnlyProvider } from "../../canon/easy-voice.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
-import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
-import { type ModelKind, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
+import { speaksOnLiveCalls, VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
+import { type ModelKind, type SpeechRow, type VoiceDetail, kindOfPurpose } from "../../catalog/catalogue-format.js";
 import {
   curatedCanonicalModelId,
   curatedCatalogueRevision,
@@ -89,6 +89,12 @@ export type PurposeRow = {
   voiceDetails?: Record<string, VoiceDetail>;
   /** Speech: it takes speaking instructions. */
   instructions?: true;
+  /**
+   * Spoken replies: false when a live call cannot speak with it (its
+   * provider's live-call socket does not serve it), so calls speak with the
+   * provider's default instead. Absent: calls can, or it is not known.
+   */
+  liveCalls?: false;
   /** Embedding: what it embeds. */
   input?: string[];
   /** Embedding: the vector length it returns by default. */
@@ -300,7 +306,13 @@ function rowsFor(purpose: ModelPurpose, provider: string): PurposeRow[] {
     // A live call streams, so only a streaming row can listen on one.
     const usable =
       purpose === "realtime-transcription" ? rows.filter((row) => "realtime" in row && row.realtime) : rows;
-    return usable.map((row) => kindRow(kind, row));
+    // Spoken replies are a live call's too: a row the call's socket does not
+    // serve is still offered (audio_say and channel replies use it) and marked.
+    return usable.map((row) =>
+      purpose === "speech" && kind === "speech" && !speaksOnLiveCalls(provider, row as SpeechRow)
+        ? { ...kindRow(kind, row), liveCalls: false as const }
+        : kindRow(kind, row),
+    );
   }
   if (purpose === "image-description") {
     // Any dispatchable chat row that takes images can describe one.
