@@ -580,9 +580,10 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
         expect(ran.requests, command).toHaveLength(0);
         expect(ran.text, command).toContain(output);
       }
-      // `[[` is bash's; whichever shell runs it, the line raises no card.
+      // A `[[` of literal words raises no card (a dynamic word would; see the
+      // second security round). Whichever shell runs it, this one is inert.
       sessionInputMocks.deliver.mockClear();
-      const doubled = await run('[[ -n "$(ls -d /)" ]] && echo y');
+      const doubled = await run("[[ -n abc ]] && echo y");
       expect(doubled.requests).toHaveLength(0);
       expect(doubled.status).not.toBe("approval-pending");
     });
@@ -699,6 +700,78 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       await writeApprovals({ defaults: { mode: "most-things" } });
 
       for (const command of ["echo $((6 * 7))", "[ 5 -gt 3 ] && ls -d /", "test 5 -eq 5 && ls -d /"]) {
+        sessionInputMocks.deliver.mockClear();
+        const ran = await run(command);
+        expect(ran.status, command).toBe("completed");
+        expect(ran.requests, command).toHaveLength(0);
+      }
+    });
+  });
+
+  // Second security review, 2026-09-28: more shapes where bash evaluates a
+  // command hidden in a variable's value. Each must ask; a recursive delete
+  // hidden from the parse must ask under Everything too.
+  describe("more evaluation tricks", () => {
+    const MOST_ASK = [
+      "echo $[x]",
+      ": $[x]",
+      "cd $[x]",
+      "RANDOM=x",
+      "export RANDOM=y",
+      "read RANDOM < /dev/null",
+      "for RANDOM in 1 2; do echo x; done",
+      "printf -v RANDOM x",
+      "f=-v; [ $f x ]",
+      "op=-v; test $op x",
+      "a=-exec; find . $a id {} ;",
+      "e=--filter; pandoc $e in.md",
+    ];
+    it.each(MOST_ASK)("asks under Most things: %j", async (command) => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+      const asked = await run(command);
+      expect(asked.status, command).toBe("approval-pending");
+      expect(asked.requests[0]?.alwaysAllowPersists, command).toBe(false);
+    });
+
+    it("asks under Conservative for $[ arithmetic that a no-op builtin would otherwise pass", async () => {
+      await writeApprovals({
+        defaults: { mode: "conservative" },
+        agents: { main: { allowlist: [{ pattern: programPath("true") ?? "" }] } },
+      });
+      // `:` runs nothing, so before the fix `: $[x]` slipped through with an empty allowlist.
+      expect((await run(": $[x]")).status).toBe("approval-pending");
+      expect((await run("RANDOM=x")).status).toBe("approval-pending");
+    });
+
+    const EVERYTHING_RM = ["f=-rf; rm $f zz", "c=rm; $c -rf zz", "{rm,cp} -rf zz", "rm --rec --forc zz", "rm zz -f -r"];
+    it.each(EVERYTHING_RM)("asks under Everything for a hidden recursive delete: %j", async (command) => {
+      await writeApprovals({ defaults: { mode: "everything" } });
+      const asked = await run(command);
+      expect(asked.status, command).toBe("approval-pending");
+      expect(asked.requests[0], command).toMatchObject({ recursiveForceDelete: true, alwaysAllowPersists: false });
+    });
+
+    it("does not ask under Everything for a plain non-recursive rm, even in a subshell", async () => {
+      await writeApprovals({ defaults: { mode: "everything" } });
+      // A named file, no recursive flag and no expansion: Everything runs it.
+      for (const command of ["cd /tmp && rm easy-epr-no-such-file", "(cd /tmp && rm easy-epr-no-such-file)"]) {
+        sessionInputMocks.deliver.mockClear();
+        const ran = await run(command);
+        expect(ran.status, command).not.toBe("approval-pending");
+      }
+    });
+
+    it("keeps the operator wins running uncarded under Most things", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+      const home = process.env.HOME ?? "";
+      await fs.writeFile(path.join(home, "in.txt"), "one\ntwo\n");
+      for (const command of [
+        `cd ${home} && python3 -c 'print(1)' > out.txt`,
+        'echo "today $(date +%Y)"',
+        "X=1 python3 --version",
+        "if [ -f in.txt ]; then cat in.txt; fi",
+        'while read l; do echo "$l"; done < in.txt',
+      ]) {
         sessionInputMocks.deliver.mockClear();
         const ran = await run(command);
         expect(ran.status, command).toBe("completed");

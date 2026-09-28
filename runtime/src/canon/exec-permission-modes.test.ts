@@ -19,9 +19,11 @@ import {
   isEverydayProgram,
   isPermissionMode,
   isRecursiveForceDelete,
+  looksLikeRecursiveDelete,
   mentionsRecursiveForceDelete,
   permissionFileNamedBy,
   recursiveForceDeleteTargets,
+  segmentMayRecursivelyForceDelete,
 } from "./exec-permission-modes.js";
 
 const argv = (command: string) => command.split(" ");
@@ -181,6 +183,11 @@ describe("the one thing Everything asks about (section 4)", () => {
     "rm -rfv build",
     "/bin/rm -rf /tmp/x",
     "rm -f -R build",
+    // GNU permutes options after operands and takes unambiguous prefixes.
+    "rm build -rf",
+    "rm --rec --forc build",
+    "rm --recursive --no-preserve-root /",
+    "rm -r --no-preserve-root /",
   ])("%s is a recursive forced delete", (command) => {
     expect(isRecursiveForceDelete(argv(command))).toBe(true);
   });
@@ -194,8 +201,40 @@ describe("the one thing Everything asks about (section 4)", () => {
     "git clean -fdx",
     "shred -u file",
     "rmdir build",
+    "rm --recursive build",
+    "rm --no-preserve-root build",
   ])("%s is not", (command) => {
     expect(isRecursiveForceDelete(argv(command))).toBe(false);
+  });
+});
+
+describe("the recursive forced delete under Everything (second review)", () => {
+  it.each([
+    "rm -rf zz &",
+    "(rm -rf zz)",
+    "{rm,cp} -rf zz",
+    "rm --rec --forc zz",
+    "$'\\x72m' -rf zz",
+    "rm -rf $(echo zz) &",
+  ])("looksLikeRecursiveDelete flags %j when the parse is refused", (command) => {
+    expect(looksLikeRecursiveDelete(command)).toBe(true);
+  });
+
+  it.each(["(cd x && rm file.txt)", "(echo hi)", "cat file.txt &", "(ls -la)", "rm file.txt &"])(
+    "looksLikeRecursiveDelete does not flag %j",
+    (command) => {
+      expect(looksLikeRecursiveDelete(command)).toBe(false);
+    },
+  );
+
+  it("segmentMayRecursivelyForceDelete catches rm with a dynamic arg and a dynamic program with a recursive flag", () => {
+    // A dynamic argument to rm could be `-rf`.
+    expect(segmentMayRecursivelyForceDelete(["rm", "$f", "zz"], { argDynamic: true })).toBe(true);
+    // A plain rm of a named file is not.
+    expect(segmentMayRecursivelyForceDelete(["rm", "file.txt"], {})).toBe(false);
+    // A program from an expansion, carrying a recursive flag, could be rm.
+    expect(segmentMayRecursivelyForceDelete(["$c", "-rf", "zz"], { programDynamic: true })).toBe(true);
+    expect(segmentMayRecursivelyForceDelete(["$editor", "file"], { programDynamic: true })).toBe(false);
   });
 });
 
@@ -214,6 +253,10 @@ describe("mentionsRecursiveForceDelete", () => {
     "rm 2>/dev/null -rf build",
     "rm > log.txt -rf build",
     "rm 2>&1 -rf build",
+    // GNU permutes: a flag after the operand, and abbreviated long options.
+    "rm build -rf",
+    "rm build -f -r",
+    "rm --rec --forc build",
   ])("finds it in %j", (command) => {
     expect(mentionsRecursiveForceDelete(command)).toBe(true);
   });

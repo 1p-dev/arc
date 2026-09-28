@@ -34,6 +34,10 @@ export type ShellSimpleCommand = {
   redirections: ShellRedirection[];
   /** Inside a `$(...)` or backquotes, or inside a loop or conditional; absent at the top of the line. */
   nested?: "substitution" | "compound";
+  /** The program word came from an expansion or brace, so what runs is not known here. */
+  programDynamic?: boolean;
+  /** An argument word came from an expansion or an unquoted glob/brace, so it could form a flag. */
+  argDynamic?: boolean;
   /** Which top-level part of the line holds it: parts are split at `;`, `&&`, `||` and line breaks. */
   part: number;
 };
@@ -105,7 +109,9 @@ type SharedReading = { commands: ShellSimpleCommand[]; loopVariables: string[] }
 
 /**
  * Whether an unquoted here-document line expands a command or a parameter
- * (`$(...)`, a backquote, `${...}`) that is not escaped.
+ * (`$(...)`, a backquote, `${...}`, `$((...))` or the old `$[...]` arithmetic)
+ * that is not escaped. Arithmetic and a parameter both evaluate a name whose
+ * value can hide a command, so both count.
  */
 function hasUnquotedHeredocExpansion(line: string): boolean {
   const escaped = (index: number) => {
@@ -120,7 +126,7 @@ function hasUnquotedHeredocExpansion(line: string): boolean {
     if (ch === "`" && !escaped(i)) {
       return true;
     }
-    if (ch === "$" && (line[i + 1] === "(" || line[i + 1] === "{") && !escaped(i)) {
+    if (ch === "$" && "({[".includes(line[i + 1] ?? "") && !escaped(i)) {
       return true;
     }
   }
@@ -140,6 +146,12 @@ class ShellParser {
   private expansionDepth = 0;
   /** The last word read had a quote, escape or expansion before its first `=`. */
   private quotedBeforeEquals = false;
+  /** Bumped whenever a `$`/backquote expansion is read, so a word that carried one is known. */
+  private expansionCount = 0;
+  /** The last word read had a live expansion (`$`/backquote, unquoted or double-quoted). */
+  private wordHadExpansion = false;
+  /** The last word read had an unquoted glob or brace (`*`, `?`, `[`, `{`). */
+  private wordHadGlob = false;
   private part: number;
   private partCount = 0;
 
@@ -428,6 +440,7 @@ class ShellParser {
     const start = this.pos;
     let end = this.pos;
     const words: string[] = [];
+    const dynamic: boolean[] = [];
     const redirections: ShellRedirection[] = [];
     for (;;) {
       this.skipBlanks();
@@ -456,17 +469,27 @@ class ShellParser {
         this.fail("a quoted assignment");
       }
       words.push(word);
+      dynamic.push(this.wordHadExpansion || this.wordHadGlob);
       end = this.pos;
     }
     if (words.length === 0) {
       this.fail(redirections.length > 0 ? "a redirect with no command" : "empty command");
     }
     const nested = this.nestedKind();
+    // The program is the first word that is not a leading `NAME=value`; whether
+    // it or any later argument came from an expansion or brace decides which
+    // argument-dependent rules can trust the words they read.
+    const programIndex = words.findIndex((w) => !ASSIGNMENT_SHAPE.test(w));
+    const at = programIndex < 0 ? words.length : programIndex;
+    const programDynamic = dynamic[at] === true;
+    const argDynamic = dynamic.some((d, i) => i > at && d);
     this.shared.commands.splice(index, 0, {
       raw: withoutContinuations(this.src.slice(start, end)),
       words,
       redirections,
       ...(nested ? { nested } : {}),
+      ...(programDynamic ? { programDynamic } : {}),
+      ...(argDynamic ? { argDynamic } : {}),
       part: this.part,
     });
   }
@@ -484,6 +507,7 @@ class ShellParser {
     const start = this.pos;
     this.pos += 2;
     const words: string[] = [];
+    let argDynamic = false;
     for (;;) {
       this.skipBlanks();
       const c = this.ch();
@@ -504,11 +528,13 @@ class ShellParser {
       if (word === "=~") {
         this.fail("unsupported shell token in [[: =~");
       }
+      argDynamic ||= this.wordHadExpansion || this.wordHadGlob;
       words.push(word);
     }
     // `-v name` evaluates the subscript of `name`, and the arithmetic operators
     // evaluate both operands as numbers; either runs a command hidden in a
-    // variable's value. The comparisons are safe only between integer literals.
+    // variable's value. A dynamic word could be any operator, so the literal
+    // checks below cannot see it: the analysis refuses `[[` with a dynamic word.
     if (words.includes("-v")) {
       this.fail("unsupported [[ -v ...");
     }
@@ -540,6 +566,7 @@ class ShellParser {
       words: ["[", ...words, "]"],
       redirections,
       ...(nested ? { nested } : {}),
+      ...(argDynamic ? { argDynamic } : {}),
       part: this.part,
     });
   }
@@ -663,6 +690,8 @@ class ShellParser {
   private readWord(): string | null {
     let value = "";
     let any = false;
+    let unquoted = "";
+    const expansionBefore = this.expansionCount;
     this.quotedBeforeEquals = false;
     const quoting = () => {
       if (!value.includes("=")) {
@@ -717,9 +746,15 @@ class ShellParser {
         value += this.readBackquote();
         continue;
       }
+      unquoted += c;
       value += c;
       this.pos += 1;
     }
+    this.wordHadExpansion = this.expansionCount > expansionBefore;
+    // A glob or a brace expansion of unquoted text can split into words, one of
+    // which could be a flag. A lone `{...}` without a comma or range (a Vault
+    // reference `vault:{id}`, `{}` for `find`) does not expand, so it does not count.
+    this.wordHadGlob = /[*?]/u.test(unquoted) || /\{[^}]*(?:,|\.\.)[^}]*\}/u.test(unquoted);
     return any ? value : null;
   }
 
@@ -766,13 +801,16 @@ class ShellParser {
   /**
    * `$` at `pos`. A command substitution is read as commands, arithmetic and
    * `${...}` are read for the substitutions inside them; the text returned is
-   * the expansion as written. A plain `$name` is left to the word.
+   * the expansion as written. A plain `$name` is left to the word. A dollar
+   * that begins any expansion bumps `expansionCount`, so a word that carried
+   * one is known; a bare literal `$` does not.
    */
   private readDollar(inDoubleQuotes: boolean): string {
     const start = this.pos;
     const after = this.skipContinuations(start + 1);
     const next = this.src[after];
     if (next === "(") {
+      this.expansionCount += 1;
       const second = this.skipContinuations(after + 1);
       if (this.src[second] === "(") {
         this.pos = second + 1;
@@ -783,7 +821,15 @@ class ShellParser {
       }
       return withoutContinuations(this.src.slice(start, this.pos));
     }
+    if (next === "[") {
+      // `$[...]` is bash's old arithmetic, evaluated exactly like `$((...))`.
+      this.expansionCount += 1;
+      this.pos = after + 1;
+      this.readArithmetic("]");
+      return withoutContinuations(this.src.slice(start, this.pos));
+    }
     if (next === "{") {
+      this.expansionCount += 1;
       this.pos = after + 1;
       this.readParameterExpansion(inDoubleQuotes);
       return withoutContinuations(this.src.slice(start, this.pos));
@@ -792,6 +838,10 @@ class ShellParser {
       // bash reads `$'\''` as one quote and dash as the start of a quoted
       // string, so the two shells find different commands after it.
       this.fail("unsupported shell token: $'");
+    }
+    // `$name`, `$1`, `$@`: an expansion bash performs, so the word is dynamic.
+    if (next !== undefined && /[A-Za-z0-9_@*#?$!-]/u.test(next)) {
+      this.expansionCount += 1;
     }
     this.pos = start + 1;
     return "$";
@@ -827,19 +877,23 @@ class ShellParser {
    * arithmetic is readable only when its body is integer literals, operators,
    * whitespace and parentheses: no name, no `$`, no substitution.
    */
-  private readArithmetic(): void {
+  private readArithmetic(close: "))" | "]" = "))"): void {
     let depth = 0;
     for (;;) {
       const c = this.ch();
       if (c === "") {
-        this.fail("unterminated $((");
+        this.fail("unterminated arithmetic");
+      }
+      if (close === "]" && c === "]") {
+        this.pos += 1;
+        return;
       }
       if (c === "(") {
         depth += 1;
         this.pos += 1;
         continue;
       }
-      if (c === ")") {
+      if (close === "))" && c === ")") {
         if (depth > 0) {
           depth -= 1;
           this.pos += 1;
@@ -1006,6 +1060,7 @@ class ShellParser {
    * refused: how it is unescaped depends on the shell and on the quotes around.
    */
   private readBackquote(): string {
+    this.expansionCount += 1;
     const start = this.pos;
     let end = start + 1;
     while (end < this.src.length && this.src[end] !== "`") {

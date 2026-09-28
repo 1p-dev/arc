@@ -42,6 +42,10 @@ export type ExecCommandSegment = {
   heredoc?: boolean;
   /** Inside a `$(...)` or backquotes, or inside a loop or conditional; absent at the top of the line. */
   nested?: "substitution" | "compound";
+  /** The program word came from an expansion or brace, so what runs is not known here. */
+  programDynamic?: boolean;
+  /** An argument word came from an expansion or an unquoted glob/brace, so it could form a flag. */
+  argDynamic?: boolean;
 };
 
 /**
@@ -95,6 +99,60 @@ export function isAssignmentOnlySegment(segment: ExecCommandSegment): boolean {
 
 /** Builtins that do nothing but steer the shell itself: they run no program, whatever their arguments. */
 const NO_PROGRAM_BUILTINS = new Set(["true", "false", ":", "break", "continue"]);
+
+/**
+ * Shell variables bash evaluates as arithmetic when they are assigned, so a
+ * value that hides `a[$(cmd)]` runs the command on assignment (checked against
+ * `bash -c 'declare -p'`: the writable `-i` names; `BASHPID` and the readonly
+ * `EUID`/`UID`/`PPID` do not evaluate). An assignment to one is safe only when
+ * the value is an integer literal.
+ */
+const ASSIGNMENT_EVALUATES = new Set(["RANDOM", "SRANDOM", "OPTIND", "HISTCMD"]);
+
+const INTEGER_VALUE = /^[+-]?\d+$/u;
+
+/** Whether `name` names an integer variable bash evaluates on assignment (`ASSIGNMENT_EVALUATES`). */
+export function assignmentEvaluatesArithmetic(name: string): boolean {
+  return ASSIGNMENT_EVALUATES.has(name);
+}
+
+/**
+ * An assignment `NAME=value` that changes what later programs run
+ * (`isExecAffectingEnvVarName`) or evaluates arithmetic on assignment
+ * (`ASSIGNMENT_EVALUATES`). `value` is undefined when it is set at runtime
+ * (`read`, `getopts`, a loop variable), which no integer literal can make safe.
+ */
+function dangerousAssignment(name: string, value: string | undefined): boolean {
+  if (isExecAffectingEnvVarName(name)) {
+    return true;
+  }
+  return ASSIGNMENT_EVALUATES.has(name) && (value === undefined || !INTEGER_VALUE.test(value));
+}
+
+/** A `NAME=value` word (or a bare name) is a safe assignment target. */
+function assignmentWordSafe(word: string): boolean {
+  const eq = word.indexOf("=");
+  return eq < 0 ? !dangerousAssignment(word, undefined) : !dangerousAssignment(word.slice(0, eq), word.slice(eq + 1));
+}
+
+/**
+ * Programs whose verdict depends on their argument words: a flag decides
+ * whether they run code (`[`/`test` `-v`, `printf -v`, `find -exec`) or stay
+ * everyday (`pandoc`, `exiftool`, `mutool`, `soffice`, `libreoffice`). A word
+ * from an expansion or an unquoted glob/brace could be any of those flags and
+ * the literal-word checks cannot see it, so such a command is unreadable.
+ */
+const ARGUMENT_DEPENDENT = new Set([
+  "[",
+  "test",
+  "printf",
+  "find",
+  "pandoc",
+  "exiftool",
+  "mutool",
+  "soffice",
+  "libreoffice",
+]);
 
 /**
  * POSIX special builtins among those read here: an assignment in front of one
@@ -175,26 +233,25 @@ export function judgeShellStateSegment(segment: ExecCommandSegment): boolean | n
   if (isDirectoryBuiltinSegment(segment) || isLookupBuiltinSegment(segment)) {
     return true;
   }
-  const setsSafely = (name: string) => !isExecAffectingEnvVarName(name);
   if (isAssignmentOnlySegment(segment)) {
-    return segment.argv.every((word) => setsSafely(word.slice(0, word.indexOf("="))));
+    return segment.argv.every(assignmentWordSafe);
   }
   // Leading assignments (`IFS= read -r line`) set the builtin's own
   // environment, and run nothing; see `SPECIAL_BUILTINS` for the ones that stay.
   const prefix = segment.resolution?.envAssignments ?? [];
   const [builtin = "", ...args] = segment.argv.slice(prefix.length);
   const prefixStays = SPECIAL_BUILTINS.has(builtin);
-  const prefixSafe = !prefixStays || prefix.every((word) => setsSafely(word.slice(0, word.indexOf("="))));
+  const prefixSafe = !prefixStays || prefix.every(assignmentWordSafe);
   if (NO_PROGRAM_BUILTINS.has(builtin)) {
     return prefixSafe;
   }
   if (builtin === "read") {
     const names = readAssignedNames(args);
-    return names === null ? null : names.every(setsSafely);
+    return names === null ? null : names.every((name) => !dangerousAssignment(name, undefined));
   }
   if (DECLARATION_BUILTINS.has(builtin) && prefix.length === 0 && unreadableDeclaration(segment) === null) {
     // A bare name exports, declares or clears what is already there: it sets nothing new.
-    return args.every((word) => !isEnvAssignment(word) || setsSafely(word.slice(0, word.indexOf("="))));
+    return args.every((word) => !isEnvAssignment(word) || assignmentWordSafe(word));
   }
   return null;
 }
@@ -234,8 +291,10 @@ const TEST_PROGRAMS = new Set(["[", "test"]);
  *
  * - `[ -v name ]` / `test -v name`: `-v` evaluates the name's subscript.
  * - `let`: it evaluates its arguments as arithmetic.
- * - `printf -v name`: a `name` with a subscript is evaluated.
+ * - `printf -v name`: a `name` with a subscript, or an integer variable, is evaluated.
  * - `mapfile -C cmd` / `readarray -C cmd`: the callback runs.
+ * - a program from `ARGUMENT_DEPENDENT` with a word from an expansion, an
+ *   unquoted glob or a brace: the word could be the deciding flag, unseen.
  *
  * `[[ ... ]]` is handled in the parser, which knows it from `[`.
  */
@@ -252,8 +311,8 @@ export function unreadableBuiltinForm(segment: ExecCommandSegment): string | nul
   if (program === "printf") {
     const flag = args.findIndex((word) => word === "-v" || word.startsWith("-v"));
     const target = flag < 0 ? undefined : args[flag] === "-v" ? args[flag + 1] : args[flag].slice(2);
-    if (target !== undefined && target.includes("[")) {
-      return "printf -v into a subscript";
+    if (target !== undefined && (target.includes("[") || assignmentEvaluatesArithmetic(target))) {
+      return "printf -v into a subscript or integer variable";
     }
   }
   if (
@@ -261,6 +320,11 @@ export function unreadableBuiltinForm(segment: ExecCommandSegment): string | nul
     args.some((word) => word === "-C" || word.startsWith("-C"))
   ) {
     return "mapfile -C runs a callback";
+  }
+  // A word from an expansion or an unquoted glob/brace could be the flag whose
+  // presence the everyday and `-v` rules turn on, so it cannot be judged here.
+  if (segment.argDynamic === true && ARGUMENT_DEPENDENT.has(program)) {
+    return `a dynamic argument to ${program}`;
   }
   return null;
 }
@@ -1128,7 +1192,12 @@ export function analyzeShellCommand(params: {
   }
   // `for PATH in ...` changes where every later program is found, as
   // `PATH=... prog` does, which the resolution refuses the same way.
-  const loopVariable = parsed.loopVariables.find(isExecAffectingEnvVarName);
+  // A loop assigns its variable each iteration, so a name that changes what
+  // runs (`PATH`) or evaluates arithmetic (`RANDOM`) sets a value the parse
+  // cannot see.
+  const loopVariable = parsed.loopVariables.find(
+    (name) => isExecAffectingEnvVarName(name) || assignmentEvaluatesArithmetic(name),
+  );
   if (loopVariable) {
     return { ok: false, reason: `a loop sets ${loopVariable}`, segments: [] };
   }
@@ -1176,6 +1245,8 @@ function segmentFromParsedCommand(
     ...(files.length > 0 ? { fileRedirects: files } : {}),
     ...(heredoc ? { heredoc: true } : {}),
     ...(command.nested ? { nested: command.nested } : {}),
+    ...(command.programDynamic ? { programDynamic: true } : {}),
+    ...(command.argDynamic ? { argDynamic: true } : {}),
   };
 }
 

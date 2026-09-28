@@ -302,6 +302,11 @@ export function isEverydayInvocation(argv: readonly string[]): boolean {
  * explicit target or match, and are not the classic accident of an empty or
  * wrong variable in front of `-rf`. Anything after `--` is an operand.
  *
+ * GNU getopt permutes options after operands and takes any unambiguous prefix
+ * of a long option, so every argument is scanned (not just the leading ones)
+ * and `--rec`, `--forc` and the like count. `--no-preserve-root` is a force
+ * flag too: it is the flag that lets a recursive delete reach `/`.
+ *
  * `argv` is one command's argv, program first; the caller walks every part of
  * a line (chains, pipes, `sh -c`, `$(...)`, `sudo`, `xargs`, `find -exec`).
  */
@@ -311,14 +316,14 @@ export function isRecursiveForceDelete(argv: readonly string[]): boolean {
   }
   let recursive = false;
   let force = false;
+  const isPrefixOf = (token: string, option: string) => token.length >= 3 && option.startsWith(token);
   for (const token of argv.slice(1)) {
     if (token === "--") {
       break;
     }
-    if (token === "--recursive") {
-      recursive = true;
-    } else if (token === "--force") {
-      force = true;
+    if (token.startsWith("--")) {
+      recursive ||= isPrefixOf(token, "--recursive");
+      force ||= isPrefixOf(token, "--force") || isPrefixOf(token, "--no-preserve-root");
     } else if (/^-[a-zA-Z]+$/u.test(token)) {
       recursive ||= /[rR]/u.test(token);
       force ||= token.includes("f");
@@ -354,23 +359,77 @@ export function mentionsRecursiveForceDelete(command: string): boolean {
     if (programNameOf(token) !== "rm") {
       continue;
     }
+    // GNU getopt permutes: a flag can follow an operand (`rm dir -rf`), so
+    // every following token is scanned, not only the leading run, up to `--`.
+    // A redirection and its target (`> -rf`, where `-rf` is a filename, not a
+    // flag) are stepped over.
     const flags: string[] = [];
     for (let at = index + 1; at < tokens.length; at += 1) {
       const next = tokens[at] ?? "";
-      // `2>/dev/null` is one token; `>` and its target are two.
-      const redirection = /^\d*(?:>>?|<|>\|)(.*)$/u.exec(next);
-      if (redirection) {
-        at += redirection[1] ? 0 : 1;
-        continue;
-      }
-      if (!next.startsWith("-")) {
+      if (next === "--") {
         break;
       }
-      flags.push(next);
+      // `2>/dev/null` is one token; a bare `>` or `<` takes the next token as its target.
+      const attachedRedirect = /^\d*(?:>>?|<|>\|)./u.test(next);
+      const bareRedirect = /^\d*(?:>>?|<|>\|)$/u.test(next);
+      if (attachedRedirect) {
+        continue;
+      }
+      if (bareRedirect) {
+        at += 1;
+        continue;
+      }
+      if (next.startsWith("-")) {
+        flags.push(next);
+      }
     }
     if (isRecursiveForceDelete(["rm", ...flags])) {
       return true;
     }
+  }
+  return false;
+}
+
+/** A `-` flag that carries a recursive letter (`-r`, `-rf`, `-Rf`), or an abbreviated `--r...`. */
+function looksRecursiveFlag(token: string): boolean {
+  return /^-[a-zA-Z]*[rR]/u.test(token) || token.startsWith("--r");
+}
+
+/**
+ * A weaker recursive-delete signal for a command whose exact shape the parser
+ * refused (a subshell, `$'...'`, a trailing `&`): the only remaining reading is
+ * the text, and Everything's one gate is this scan. It fires when a recursive
+ * `rm` could be there: a recursive flag together with an `rm` token or an
+ * expansion or brace that could spell one, or a literal `rm` beside an
+ * expansion or brace that could supply the flags. Quote and escape characters
+ * are stripped first (so `r""m`, `\rm` read as `rm`). Kept narrow: a plain
+ * `(cd x && rm file.txt)` has no flag and no expansion, so it does not fire.
+ */
+export function looksLikeRecursiveDelete(command: string): boolean {
+  const stripped = command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, "");
+  const tokens = stripped.split(/[\s;&|()<>{},]+/u).filter(Boolean); // secret-scan-ok: splits a shell line, no secret
+  const hasRm = tokens.some((token) => programNameOf(token) === "rm");
+  const hasExpansion = /[$`{]/u.test(command);
+  const recursiveFlag = tokens.some(looksRecursiveFlag);
+  return (recursiveFlag && (hasRm || hasExpansion)) || (hasRm && hasExpansion);
+}
+
+/**
+ * Whether a parsed segment could be a recursive forced delete, given whether
+ * its program or an argument came from an expansion. `rm` with a recursive and
+ * force flag is one; so is `rm` with a dynamic argument (which could be `-rf`),
+ * and a program the parse could not pin (from an expansion or brace) that
+ * carries a recursive flag (`$c -rf`, where `$c` could be `rm`).
+ */
+export function segmentMayRecursivelyForceDelete(
+  argv: readonly string[],
+  flags: { programDynamic?: boolean; argDynamic?: boolean },
+): boolean {
+  if (programNameOf(argv[0] ?? "") === "rm") {
+    return isRecursiveForceDelete(argv) || flags.argDynamic === true;
+  }
+  if (flags.programDynamic === true) {
+    return argv.slice(1).some(looksRecursiveFlag);
   }
   return false;
 }

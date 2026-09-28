@@ -642,19 +642,25 @@ describe.skipIf(process.platform === "win32")("reading the shapes agents write",
 // with its words, and the builtins that only set variables are read so
 // their arguments can be judged.
 describe.skipIf(process.platform === "win32")("[[ ... ]] and the declaration builtins", () => {
-  it("reads [[ ... ]] as the test [ with its words, and judges a $(...) inside it", () => {
-    const analysis = analyzeShellCommand({ command: '[[ -n "$(ls)" ]] && echo y' });
+  it("reads a literal [[ ... ]] as the test [ with its words", () => {
+    const analysis = analyzeShellCommand({ command: "[[ -n abc ]] && echo y" });
 
     expect(analysis.ok).toBe(true);
     expect(analysis.segments.map((segment) => segment.argv)).toEqual([
-      ["[", "-n", "$(ls)", "]"],
-      ["ls"],
+      ["[", "-n", "abc", "]"],
       ["echo", "y"],
     ]);
-    expect(analysis.segments[1]?.nested).toBe("substitution");
 
     const inIf = analyzeShellCommand({ command: "if [[ ! -f a ]]; then touch a; fi" });
     expect(inIf.segments.map((segment) => segment.argv[0])).toEqual(["[", "touch"]);
+  });
+
+  // A `[[` word from an expansion could be an operator (`-v`, `-eq`), and the
+  // literal-word checks cannot see it, so a dynamic `[[` is unreadable.
+  it("refuses a [[ ... ]] with a word from an expansion", () => {
+    for (const command of ['[[ -n "$(ls)" ]]', "[[ $x -eq 1 ]]", "[[ -f $file ]]", "[[ `id` = root ]]"]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+    }
   });
 
   it("refuses a [[ ... ]] a shell without [[ would split or redirect", () => {
@@ -776,5 +782,91 @@ describe.skipIf(process.platform === "win32")("shapes that evaluate a hidden com
     expect(analysis.segments.map((segment) => segment.resolution?.effectiveArgv?.[0] ?? segment.argv[0])).toEqual(
       expected,
     );
+  });
+});
+
+// Second security review, 2026-09-28: more shapes where bash evaluates a
+// command hidden in a variable's value. Each must ask in every mode; dash is
+// safe but the gate cannot tell which shell runs.
+describe.skipIf(process.platform === "win32")("second security round: hidden-command shapes", () => {
+  const context = {
+    allowlist: [],
+    safeBins: new Set<string>(),
+    cwd: "/tmp",
+    env: { PATH: "/usr/bin:/bin" },
+    platform: "linux" as const,
+  };
+  const runsUnderMostThings = (command: string) =>
+    evaluateShellAllowlist({ command, ...context, everydayPrograms: true, fileWrites: true }).allowlistSatisfied;
+  const runsUnderConservative = (command: string) => evaluateShellAllowlist({ command, ...context }).allowlistSatisfied;
+
+  // Unreadable at the parse: `$[ ... ]` old arithmetic, `for` on an integer
+  // special, `printf -v` into one, and a program whose flag came from an
+  // expansion the literal-word checks cannot see.
+  const parseUnreadable = [
+    "echo $[x]",
+    ": $[x]",
+    "cd $[x]",
+    "true $[x]",
+    "type $[x]",
+    "echo $[ $(id) ]",
+    "cat <<E\n$[x]\nE",
+    "for RANDOM in a b; do echo x; done",
+    "printf -v RANDOM x",
+    "printf -v 'a[$(id)]' x",
+    "[ $flag x ]",
+    "test $flag x",
+    "[[ $op x ]]",
+    "printf $flag y z",
+    "find . $action id {} ;",
+    'find . "$action" id {} ;',
+    "pandoc $opt in.md",
+    "exiftool $opt a.jpg",
+  ];
+  it.each(parseUnreadable)("does not parse: %j", (command) => {
+    expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+  });
+
+  // Parse, but the gate refuses in both modes: assigning an integer-attribute
+  // special (bare, prefix-less, via a declaration, or through read) evaluates
+  // its value as arithmetic.
+  const asks = [
+    "RANDOM=x",
+    "SRANDOM=x",
+    "OPTIND=x",
+    "HISTCMD=x",
+    "export RANDOM=x",
+    "declare RANDOM=x",
+    "readonly OPTIND=y",
+    "local HISTCMD=z",
+    "read RANDOM",
+    "read -r a RANDOM",
+  ];
+  it.each(asks)("asks in both modes: %j", (command) => {
+    expect(analyzeShellCommand({ command }).ok, command).toBe(true);
+    expect(runsUnderMostThings(command), command).toBe(false);
+    expect(runsUnderConservative(command), command).toBe(false);
+  });
+
+  // Safe: integer-literal arithmetic and integer-literal values, a prefix
+  // assignment to a command, and literal arguments to argument-dependent
+  // programs. The integer specials run with a literal value.
+  it("keeps the safe forms readable", () => {
+    expect(analyzeShellCommand({ command: "echo $[1 + 2]" }).ok).toBe(true);
+    for (const command of ["RANDOM=5", "export OPTIND=1", "RANDOM=5 ls -d /"]) {
+      expect(runsUnderMostThings(command), command).toBe(true);
+    }
+    // Argument-dependent programs read with literal arguments; a non-dependent
+    // everyday program keeps its dynamic arguments.
+    for (const command of [
+      "[ -f x ]",
+      "find . -name x",
+      "printf '%s' hi",
+      "pandoc in.md -o out.pdf",
+      'pdfinfo "$f"',
+      'echo "$x"',
+    ]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(true);
+    }
   });
 });

@@ -1,10 +1,11 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import {
   describeProgram,
-  isRecursiveForceDelete,
+  looksLikeRecursiveDelete,
   mentionsRecursiveForceDelete,
   PERMISSION_APPROVAL_WINDOW_MS,
   programNameOf,
+  segmentMayRecursivelyForceDelete,
 } from "../canon/exec-permission-modes.js";
 import { expectExecApprovalFollowupTurn } from "../infra/exec-approval-chat-typing.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
@@ -811,14 +812,29 @@ export async function processGatewayAllowlist(
   }
   // Every permission mode asks about a recursive forced delete, wherever it
   // sits in the line, and none may answer it Always (section 4 of the plan).
-  // The text is read, and so is every command the line runs, which finds one
-  // the text hides (`\rm -rf`, `rm 2>/dev/null -rf`, `rm -r"f"`).
+  // Under Everything this is the only gate, so it reads the line three ways:
+  // the text scan (catches quote-split names and permuted flags), every parsed
+  // segment's argv (catches one inside $(...) or a loop, and rm with a dynamic
+  // arg that could be -rf), and, when the parse was refused or a program came
+  // from an expansion, a loose text scan that fires only on a recursive hint.
+  const rfdSegments = analyzeCompleteShellCommand({
+    command: params.command,
+    cwd: params.workdir,
+    env: params.env,
+    platform,
+  });
+  const rfdParseRefused = rfdSegments === null;
+  const rfdProgramDynamic = (rfdSegments ?? []).some((segment) => segment.programDynamic === true);
   const recursiveForceDelete =
     permission !== null &&
     (mentionsRecursiveForceDelete(params.command) ||
-      (
-        analyzeCompleteShellCommand({ command: params.command, cwd: params.workdir, env: params.env, platform }) ?? []
-      ).some((segment) => isRecursiveForceDelete(segment.resolution?.effectiveArgv ?? segment.argv)));
+      (rfdSegments ?? []).some((segment) =>
+        segmentMayRecursivelyForceDelete(segment.resolution?.effectiveArgv ?? segment.argv, {
+          programDynamic: segment.programDynamic,
+          argDynamic: segment.argDynamic,
+        }),
+      ) ||
+      ((rfdParseRefused || rfdProgramDynamic) && looksLikeRecursiveDelete(params.command)));
   // The process-inspection gate is NOT here: `enforceProcessInspectionGrant`
   // above runs at the exec tool's own host branch, which is the only place that
   // knows whether the command gets a jail. This function is reached for
