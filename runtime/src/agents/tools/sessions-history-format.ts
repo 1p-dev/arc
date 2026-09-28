@@ -1,14 +1,11 @@
 import { redactSensitiveText } from "../../logging/redact.js";
-import {
-  localSourceModelMarker,
-  normalizeInputProvenance,
-  readFlowInputSource,
-} from "../../sessions/input-provenance.js";
+import { localSourceModelMarker, normalizeInputProvenance } from "../../sessions/input-provenance.js";
 import {
   buildRemoteAuthorModelMarker,
   OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
   UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
 } from "../../sessions/remote-author.js";
+import { isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
 /**
@@ -47,21 +44,13 @@ export function isSystemHistoryMessage(value: unknown): boolean {
   if (!message) {
     return false;
   }
-  if (message.role === "system") {
+  // A typed entry in any shape, by the test every transcript reader shares
+  // (a flow's message stays the conversation there, #770).
+  if (message.role === "system" || isTypedSystemEntry(message)) {
     return true;
   }
-  if (historyRecord(message.openclawSystem)) {
-    return true;
-  }
-  // A flow's message is platform input and still the conversation: its
-  // provenance names the flow, and it is labelled as the flow's (#770).
-  if (historyRecord(message.provenance)?.kind === "internal_system" && !readFlowInputSource(message.provenance)) {
-    return true;
-  }
+  // The reader's own dividers: compaction, model and thinking-level changes.
   const marker = historyRecord(message.__openclaw);
-  if (historyRecord(marker?.system)) {
-    return true;
-  }
   return typeof marker?.kind === "string" && SYSTEM_HISTORY_KINDS.has(marker.kind);
 }
 
@@ -175,9 +164,7 @@ export function historyMessageLabel(value: unknown): string {
     return "Message";
   }
   if (isSystemHistoryMessage(message)) {
-    const system = historyRecord(message.openclawSystem) ?? historyRecord(historyRecord(message.__openclaw)?.system);
-    const type = typeof system?.type === "string" ? system.type : undefined;
-    return type ? `System:${type}` : "System";
+    return systemEntryLabel(message);
   }
   if (message.role === "user") {
     return userSpeakerLabel(message);

@@ -50,6 +50,7 @@ import { SessionStore } from "easy/plugin-sdk/config-runtime";
 import { putTrashItem } from "easy/plugin-sdk/chat-catalog";
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import { sessionIndexGet } from "../../runtime/src/chat-catalog/session-index.js";
+import { buildSystemEntryMessage } from "../../runtime/src/sessions/system-entry.js";
 import {
   createSessionsAdoptTool,
   createSessionsBatchTool,
@@ -609,6 +610,35 @@ describe("oc_sessions_find_reset_stubs", () => {
       },
       archiveInfo: { bytes: nodeFs.statSync(archive).size, archivedAt: "2026-06-08T12:20:53.328Z" },
     });
+  });
+
+  // A fresh chat gets typed system entries without anybody speaking: an Easy
+  // Rider line, a mode change, the trailing context. Each is stored as a user
+  // row, and each used to count as a real turn, so the stub was never found.
+  it("does not count typed system entries as turns, so a stub that holds only them is still a stub", async () => {
+    const key = `agent:${agent}:aa:entries`;
+    await seed(key, "stub-6");
+    write("stub-6.jsonl", [
+      header("stub-6", "2026-06-08T12:20:53.828Z"),
+      { message: { role: "user", content: "/model claude" } },
+      { message: { role: "assistant", model: "gateway-injected", content: "Model set to claude" } },
+      { message: buildSystemEntryMessage({ type: "rider-mode-changed", text: "Easy Rider on Studio PC switched to Full access." }) },
+      { message: buildSystemEntryMessage({ type: "mode-change", text: "Speak back is on." }) },
+      { message: buildSystemEntryMessage({ type: "agent-turn-context", text: "[Active surfaces: web chat]" }) },
+      { message: buildSystemEntryMessage({ type: "system-notice", text: "The voice call ended." }) },
+    ]);
+    const archive = write("real-6.jsonl.reset.2026-06-08T12-20-53.328Z", [
+      header("real-6", "2026-06-01T00:00:00.000Z"),
+      { message: { role: "user", content: "a real question with enough bytes to outweigh the stub, and then some more" } },
+      { message: { role: "assistant", model: "claude", content: "a real answer with enough bytes to outweigh the stub, and then some more" } },
+      { message: { role: "user", content: "x".repeat(1_000) } },
+    ]);
+
+    const result = await tool.execute("4", { agentId: agent });
+    expect(result).toMatchObject({ stubsSeen: 1, proposalsCount: 1 });
+    expect((result as any).proposals).toEqual([
+      expect.objectContaining({ key, archive, sessionId: "real-6", kind: "stub-swap" }),
+    ]);
   });
 
   it("leaves a stub alone when no larger archive sits inside the reset window, and answers plainly when nothing is found", async () => {

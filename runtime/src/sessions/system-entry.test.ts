@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import {
   formatSystemEntryText,
   normalizeSystemEntryMeta,
+  SYSTEM_ENTRY_MEMORY_POLICY,
   SYSTEM_ENTRY_TYPE_VALUES,
   SYSTEM_EVENT_TEXT_PREFIX,
+  systemEntryMemoryPolicy,
   systemForwardingPolicy,
 } from "./system-entry.js";
 
@@ -159,5 +161,18 @@ describe("normalizeSystemEntryMeta", () => {
     expect(normalizeSystemEntryMeta({ type: "context-overflow" })?.forwardToModel).toBe(true);
     expect(normalizeSystemEntryMeta({ type: "system-notice", forwardToModel: false })?.forwardToModel).toBe(true);
     expect(normalizeSystemEntryMeta({ type: "rate-limit" })?.forwardToModel).toBe(true);
+  });
+});
+
+describe("SYSTEM_ENTRY_MEMORY_POLICY", () => {
+  it("classifies every type in the catalogue and nothing else", () => {
+    expect(Object.keys(SYSTEM_ENTRY_MEMORY_POLICY).toSorted()).toEqual([...SYSTEM_ENTRY_TYPE_VALUES].toSorted());
+  });
+
+  it("answers for a known type and has no answer for one the catalogue does not know", () => {
+    expect(systemEntryMemoryPolicy("job-completion")).toBe("keep");
+    expect(systemEntryMemoryPolicy("agent-turn-context")).toBe("omit");
+    expect(systemEntryMemoryPolicy("retired-kind")).toBeUndefined();
+    expect(systemEntryMemoryPolicy(undefined)).toBeUndefined();
   });
 });

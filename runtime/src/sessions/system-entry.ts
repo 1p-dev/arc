@@ -22,7 +22,10 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
  * bounded model-context history while every occurrence remains durable in the
  * transcript.
  *
- * This module is pure (no IO): types, compatibility policy, and validation.
+ * This module is pure (no IO) and has no runtime imports: types,
+ * compatibility policy, validation, and the memory policy per type. The test
+ * every transcript reader uses to tell an entry from somebody's words is in
+ * `./system-entry-reader.ts`, kept apart so this catalogue stays a leaf.
  * The writer lives in `gateway/system-entry.ts`; the reader surfaces the meta
  * under `__openclaw.kind === "system"` in `gateway/session-utils.fs.ts`; the
  * wire adapter lives in `agents/system-message-context.ts`.
@@ -374,4 +377,96 @@ export function normalizeSystemEntryMeta(value: unknown): SystemEntryMeta | unde
     ...(modelContextLimit !== undefined ? { modelContextLimit } : {}),
     ...(data ? { data } : {}),
   };
+}
+
+export type SystemEntryMemoryPolicy = "keep" | "omit";
+
+/**
+ * Whether an entry goes with a chat when the chat is remembered or summarised
+ * outside itself: the memory index, the session-memory hook, `session_digest`
+ * and a reminder's recent context. Each of them labels a kept entry
+ * `System:<type>`. None labels an entry as the operator's or counts it as a
+ * turn, whichever way it is classified here.
+ *
+ * `keep` is for a durable fact, one a later reader could still act on.
+ * `omit` is for the rest: model-only context that is rewritten whenever it
+ * changes (the trailing context above all), a run's errors and recoveries,
+ * which were true only at the time, and the chatter an approval or a hand-off
+ * makes on its way to work that is remembered in its own right.
+ *
+ * Every type is classified, so a new one cannot reach a memory unexamined.
+ */
+export const SYSTEM_ENTRY_MEMORY_POLICY = {
+  // Durable facts.
+  "mode-change": "keep", // which conversation mode is on
+  "rider-mode-changed": "keep", // the access an Easy Rider computer grants
+  "connection-status": "keep", // an account connected, or stopped working
+  "job-completion": "keep", // a delegated job's outcome and summary
+  "job-cancelled": "keep", // a delegated job was cancelled
+  "timer-callback": "keep", // what a scheduled callback asked for
+  "operator-request": "keep", // the operator's answer, and the chat it went to
+  "a2a-pair-approved": "keep", // which peer may use which agent
+  "a2a-pair-revoked": "keep",
+  "a2a-chat-joined": "keep", // who from another installation joined
+  "audio-transcript-ready": "keep", // where a recording's transcript was saved
+  "prepared-agent-task": "keep", // a worker's task
+  "prepared-agent-result": "keep", // a worker's result
+  // Model-only context, rewritten as it changes.
+  "agent-turn-context": "omit",
+  "team-chat-guidance": "omit",
+  "engram-session-context": "omit",
+  // A run's weather: true only at the time.
+  "api-error": "omit",
+  "rate-limit": "omit",
+  "usage-limit": "omit",
+  overloaded: "omit",
+  billing: "omit",
+  auth: "omit",
+  timeout: "omit",
+  "context-overflow": "omit",
+  "inline-user-turn-rejected": "omit",
+  transport: "omit",
+  "run-incomplete": "omit",
+  "model-fallback": "omit",
+  "model-refused": "omit",
+  abort: "omit",
+  "gateway-restart": "omit",
+  compaction: "omit",
+  "compaction-warning": "omit",
+  "tool-guard": "omit",
+  "tool-call-recovery": "omit",
+  "cli-watchdog": "omit",
+  "acp-progress": "omit",
+  "session-input-failed": "omit",
+  "resource-pressure": "omit",
+  "disk-safeguard": "omit",
+  "fold-unindexed": "omit",
+  "scheduled-task-alert": "omit",
+  // The catch-all notice: voice call events, store and provider config alerts.
+  "system-notice": "omit",
+  // Steps on the way to work that is remembered in its own right.
+  "job-cancelled-stop": "omit", // the stop order; the fact is job-cancelled
+  "exec-approval": "omit",
+  "vault-approval": "omit",
+  "permission-request": "omit",
+  "connection-setup": "omit",
+  "exec-event": "omit",
+  "notification-event": "omit",
+  "browser-handback": "omit",
+  "browser-control-request": "omit",
+  "prepared-agent-attachment": "omit", // untrusted source material, not a fact
+  "onboarding-kickoff": "omit",
+  "storage-cleanup-requested": "omit",
+  "a2a-pair-requested": "omit", // superseded by approved or revoked
+  "a2a-delivery-failed": "omit",
+  "a2a-transfer": "omit",
+  "a2a-undelivered": "omit",
+} as const satisfies Record<SystemEntryType, SystemEntryMemoryPolicy>;
+
+/**
+ * The memory policy for a type as a transcript row names it: undefined for a
+ * type this catalogue does not know, which a memory treats as `omit`.
+ */
+export function systemEntryMemoryPolicy(type: string | undefined): SystemEntryMemoryPolicy | undefined {
+  return isSystemEntryType(type) ? SYSTEM_ENTRY_MEMORY_POLICY[type] : undefined;
 }

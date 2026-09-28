@@ -36,6 +36,7 @@ import { resolveStorePath, SessionStore } from "../../../config/sessions.js";
 import { withLoopbackGateway, type LoopbackGatewayClient } from "../../../gateway/loopback/client.js";
 import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
 import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../../sessions/session-files.js";
+import { isTypedSystemEntry } from "../../../sessions/system-entry-reader.js";
 import { readTranscript } from "../../../sessions/transcript-read.js";
 import { textFromUnknown } from "../../../shared/unknown-text.js";
 import { getTrashItem } from "../../../trash/store.js";
@@ -1661,6 +1662,12 @@ export function createSessionsFindResetStubsTool() {
             }
             const msg = o?.message;
             if (!msg || typeof msg !== "object") {
+              continue;
+            }
+            // A typed system entry (a mode change, an Easy Rider line, the
+            // trailing context) is written into a fresh chat without anybody
+            // speaking, so it is never a turn and never makes a stub real.
+            if (isTypedSystemEntry(msg)) {
               continue;
             }
             if (msg.role === "user") {

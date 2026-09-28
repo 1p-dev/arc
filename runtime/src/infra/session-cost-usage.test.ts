@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { EasyConfig } from "../config/config.js";
+import { OPERATOR_FIRST, typedEntryChatJsonl } from "../test-helpers/typed-entry-transcript.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import {
   discoverAllSessions,
@@ -201,6 +202,37 @@ describe("session cost usage", () => {
     expect(summary?.dailyLatency?.[0]?.count).toBe(1);
     expect(summary?.dailyModelUsage?.[0]?.date).toBe("2026-02-01");
     expect(summary?.dailyModelUsage?.[0]?.model).toBe("gpt-5.4");
+  });
+
+  // Typed system entries are stored as user rows. An Easy Rider line landing
+  // in a fresh chat became the session's label, and every entry counted as a
+  // message the operator sent.
+  it("labels a session by the operator's first message and never counts a typed system entry", async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), "easy-cost-typed-entries-"));
+    const sessionsDir = path.join(root, "agents", "main", "sessions");
+    await fs.mkdir(sessionsDir, { recursive: true });
+    const sessionFile = path.join(sessionsDir, "sess-typed.jsonl");
+    await fs.writeFile(sessionFile, typedEntryChatJsonl("sess-typed"), "utf-8");
+
+    await withStateDir(root, async () => {
+      const sessions = await discoverAllSessions();
+      expect(sessions.map((session) => [session.sessionId, session.firstUserMessage])).toEqual([
+        ["sess-typed", OPERATOR_FIRST],
+      ]);
+    });
+
+    const summary = await loadSessionCostSummary({ sessionFile });
+    expect(summary?.messageCounts).toEqual({
+      total: 4,
+      user: 2,
+      assistant: 2,
+      toolCalls: 0,
+      toolResults: 0,
+      errors: 0,
+    });
+    expect(summary?.dailyMessageCounts?.map(({ total, user, assistant }) => ({ total, user, assistant }))).toEqual([
+      { total: 4, user: 2, assistant: 2 },
+    ]);
   });
 
   it("does not exclude sessions with mtime after endMs during discovery", async () => {
