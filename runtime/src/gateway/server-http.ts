@@ -8,10 +8,8 @@ import {
 import { createServer as createHttpsServer } from "node:https";
 import type { TlsOptions } from "node:tls";
 import type { WebSocketServer } from "ws";
-// The Slack HTTP route registry itself, not the extension's `api.ts` barrel: that barrel
-// re-exports the Slack actions and sender, which load the Slack web client (`@slack/web-api`
-// with axios) into the gateway's eager import graph.
-import { handleSlackHttpRequest } from "../../extensions/slack/src/http/registry.js";
+// The light surface, not `api.ts`, which loads the Slack web client (see light-runtime-api.ts).
+import { handleSlackHttpRequest } from "../../extensions/slack/light-runtime-api.js";
 import { resolveAgentAvatar } from "../agents/identity-avatar.js";
 import { handleBrowserLoginHttpRequest, handleBrowserLoginUpgrade } from "../browser/human-login.js";
 import { HOOK_TOKEN_HEADER } from "../canon/wire-headers.js";
