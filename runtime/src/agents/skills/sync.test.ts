@@ -16,7 +16,16 @@ import { createHash } from "node:crypto";
  * Paths come from `EASY_HOME` through the canon; the bundle root is a temp
  * directory passed in the way the plugin wrapper passes its own.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -70,18 +79,41 @@ vi.mock("node:fs/promises", async (importOriginal) => {
         }
       }
     }) as F;
-  const readFile = recordCall("readFile", actual.readFile);
+  // The index merges' stats and reads in flight at once, for the paths a case names.
+  const merging = <F extends (...args: never[]) => Promise<unknown>>(fn: F): F =>
+    (async (...args: Parameters<F>) => {
+      const tracked = typeof args[0] === "string" && (mergeWork.track?.(args[0]) ?? false);
+      if (tracked) {
+        mergeWork.now += 1;
+        mergeWork.max = Math.max(mergeWork.max, mergeWork.now);
+      }
+      try {
+        return await fn(...args);
+      } finally {
+        if (tracked) {
+          mergeWork.now -= 1;
+        }
+      }
+    }) as F;
+  const readFile = merging(recordCall("readFile", actual.readFile));
   const writeFile = concurrent("writeFile", recordCall("writeFile", actual.writeFile));
   const readdir = concurrent("readdir", actual.readdir);
+  const stat = merging(actual.stat);
   return {
     ...actual,
     access,
     readFile,
     writeFile,
     readdir,
-    default: { ...actual, access, readFile, writeFile, readdir },
+    stat,
+    default: { ...actual, access, readFile, writeFile, readdir, stat },
   };
 });
+const mergeWork = vi.hoisted(() => ({
+  track: null as null | ((file: string) => boolean),
+  now: 0,
+  max: 0,
+}));
 const fixedWork = vi.hoisted(() => ({
   track: null as null | ((call: "readdir" | "writeFile", file: string) => boolean),
   now: 0,
@@ -210,6 +242,9 @@ beforeEach(() => {
   inFlight.track = null;
   inFlight.now = 0;
   inFlight.max = 0;
+  mergeWork.track = null;
+  mergeWork.now = 0;
+  mergeWork.max = 0;
   home = mkdtempSync(join(tmpdir(), "skills-sync-"));
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
@@ -381,6 +416,60 @@ describe("the orphan and custom merges (C6)", () => {
     await ensureOrchestrationSkills(log, [bundle]);
 
     expect(getSearchIndex().map((s) => s.name)).toContain("operator-custom");
+  });
+
+  it("checks every custom skill at once, on the parse and on the cached path (0.3.269's boot)", async () => {
+    // One stat after another over ai.host.example.com's 152 custom-skill folders, each
+    // waiting its turn on a boot the other steps were holding, was most of the
+    // 11 s tail that made an upgrade with no skill changes a 16 s skills-sync.
+    await buildBundle();
+    const customDir = resolveEasyCustomSkillsDir();
+    const names = Array.from({ length: 12 }, (_, i) => `operator-custom-${String(i).padStart(2, "0")}`);
+    for (const name of names) {
+      mkdirSync(join(customDir, name), { recursive: true });
+      writeFileSync(join(customDir, name, "SKILL.md"), body(name, `${name} is the operator's`), "utf8");
+    }
+    mergeWork.track = (file) => file.startsWith(customDir);
+
+    // The first boot parses every custom skill and writes the cache ...
+    await ensureOrchestrationSkills(log, [bundle]);
+    expect(mergeWork.max).toBeGreaterThanOrEqual(8);
+    expect(getSearchIndex().map((s) => s.name)).toEqual(expect.arrayContaining(names));
+
+    // ... and the next is answered from the cache, its stats at once too.
+    mergeWork.max = 0;
+    resetSearchIndexForTest();
+    await ensureOrchestrationSkills(log, [bundle]);
+    expect(mergeWork.max).toBeGreaterThanOrEqual(8);
+    const rows = getSearchIndex().filter((s) => s.name.startsWith("operator-custom-"));
+    // In name order, as before.
+    expect(rows.map((s) => s.name)).toEqual(names);
+  });
+
+  it("reads every non-bundled folder at once, and the first folder to claim a name still wins it", async () => {
+    await buildBundle();
+    const universal = easyConfigHomePath("skills");
+    for (let i = 0; i < 10; i += 1) {
+      installed(universal, `forge-orphan-${i}`);
+    }
+    // Two folders whose front matter claims the same name: directory order decides.
+    for (const folder of ["claim-one", "claim-two"]) {
+      mkdirSync(join(universal, folder), { recursive: true });
+      writeFileSync(join(universal, folder, "SKILL.md"), body("claimed-name", `claimed by ${folder}`), "utf8");
+    }
+    mergeWork.track = (file) => file.startsWith(join(universal, "forge-orphan-"));
+
+    await ensureOrchestrationSkills(log, [bundle]);
+
+    expect(mergeWork.max).toBeGreaterThanOrEqual(8);
+    const index = getSearchIndex();
+    for (let i = 0; i < 10; i += 1) {
+      expect(index.map((s) => s.name)).toContain(`forge-orphan-${i}`);
+    }
+    const first = readdirSync(universal).find((entry) => entry === "claim-one" || entry === "claim-two");
+    const claimed = index.filter((s) => s.name === "claimed-name");
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0]!.description).toBe(`claimed by ${first}`);
   });
 });
 

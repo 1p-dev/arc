@@ -1350,17 +1350,32 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
   // when we change what we read out of them: without it, a deploy that fixes a
   // reader serves the old rows back out of the cache for as long as nobody
   // edits a skill (#697 left every custom skill's emoji behind that way).
-  const sigParts: string[] = [`reader:${CUSTOM_SKILL_ROW_READER}`];
-  for (const name of names) {
-    try {
-      const st = await fs.stat(path.join(dir, name, "SKILL.md"));
-      sigParts.push(`${name}:${st.mtimeMs}`);
-    } catch {
-      /* no SKILL.md -- not a skill dir */
-    }
-  }
-  const sig = md5(sigParts.join("|"));
+  //
+  // Every stat at once, in name order. One after another, the 152 folders of
+  // ai.host.example.com's custom-skills were 152 awaits in a row, each waiting its turn
+  // on a boot the other steps were holding: with the orphan merge below, 11 s
+  // of the 0.3.269 upgrade boot's 16 s skills-sync, which copied nothing. The
+  // cache is read beside them.
   const cachePath = easyStatePath("migrations", "custom-skills-cache.json");
+  const [mtimes, cachedRaw] = await Promise.all([
+    Promise.all(
+      names.map(async (name) => {
+        try {
+          return (await fs.stat(path.join(dir, name, "SKILL.md"))).mtimeMs;
+        } catch {
+          return null; // no SKILL.md -- not a skill dir
+        }
+      }),
+    ),
+    readFileOrNull(cachePath),
+  ]);
+  const sigParts: string[] = [`reader:${CUSTOM_SKILL_ROW_READER}`];
+  names.forEach((name, i) => {
+    if (mtimes[i] !== null) {
+      sigParts.push(`${name}:${mtimes[i]}`);
+    }
+  });
+  const sig = md5(sigParts.join("|"));
 
   const pushEntry = (e: SearchableSkill): void => {
     const existing = indexState.searchIndex.findIndex((s) => s.name === e.name && !s.role);
@@ -1370,7 +1385,7 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
 
   // Fast path: a valid cache means one JSON parse instead of N frontmatter parses.
   try {
-    const cached = JSON.parse(await fs.readFile(cachePath, "utf-8")) as { sig: string; skills: SearchableSkill[] };
+    const cached = JSON.parse(cachedRaw ?? "") as { sig: string; skills: SearchableSkill[] };
     if (cached.sig === sig && Array.isArray(cached.skills)) {
       for (const e of cached.skills) pushEntry(e);
       return cached.skills.length;
@@ -1379,10 +1394,12 @@ async function mergeCustomSkillsIntoIndex(): Promise<number> {
     /* no/stale/corrupt cache -- re-parse */
   }
 
-  // Re-parse and refresh the cache.
+  // Re-parse and refresh the cache. The reads at once too; the rows are pushed
+  // in name order, as before.
   const parsed: SearchableSkill[] = [];
-  for (const name of names) {
-    const content = await readFileOrNull(path.join(dir, name, "SKILL.md"));
+  const contents = await Promise.all(names.map((name) => readFileOrNull(path.join(dir, name, "SKILL.md"))));
+  for (const [i, name] of names.entries()) {
+    const content = contents[i];
     if (!content) continue;
     const skillName = parseFrontmatterField(content, "name") || name;
     const entry: SearchableSkill = {
@@ -1423,12 +1440,20 @@ async function mergeOrphanMainSkillsIntoIndex(retired: string[]): Promise<number
   }
   const known = new Set(indexState.searchIndex.filter((s) => !s.role).map((s) => s.name));
   const skip = new Set([...retired, ...LEGACY_OURS]);
+  // The folders worth reading, then every read at once (see the stats in
+  // `mergeCustomSkillsIntoIndex`). The rows are taken in directory order, as
+  // before, so the first folder to claim a name still wins it.
+  const candidates = entries.filter(
+    (entry) =>
+      !known.has(entry) && !skip.has(entry) && entry !== "skill-catalogue" && !entry.startsWith("skill-catalogue-"),
+  );
+  const contents = await Promise.all(candidates.map((entry) => readFileOrNull(path.join(dir, entry, "SKILL.md"))));
   let merged = 0;
-  for (const entry of entries) {
-    if (known.has(entry) || skip.has(entry)) continue;
-    if (entry === "skill-catalogue" || entry.startsWith("skill-catalogue-")) continue;
-    const content = await readFileOrNull(path.join(dir, entry, "SKILL.md"));
-    if (!content) continue;
+  for (const [i, entry] of candidates.entries()) {
+    const content = contents[i];
+    // `known` grows as rows are taken: a folder named for a skill an earlier
+    // folder claimed through its front matter is still skipped.
+    if (!content || known.has(entry)) continue;
     const name = parseFrontmatterField(content, "name") || entry;
     if (known.has(name)) continue;
     const description = parseFrontmatterField(content, "description") || "";
@@ -1789,15 +1814,20 @@ export async function ensureOrchestrationSkills(
   // Re-index non-bundled skills that live in ~/.openclaw/skills (forge packs +
   // pre-custom-skills operator skills) so they stay searchable under the index
   // fast-path. Then merge custom-skills LAST so a custom skill overrides a
-  // same-named orphan.
+  // same-named orphan. Its own span: untimed, this tail was 11 of skills-sync's
+  // 16 s on ai.host.example.com at 0.3.269 and read as the file sync's.
   const retiredNames = loaded?.index.retired?.length ? loaded.index.retired : RETIRED_UNIVERSAL_SKILLS;
-  const orphanCount = await mergeOrphanMainSkillsIntoIndex(retiredNames);
-  const customCount = await mergeCustomSkillsIntoIndex();
-  if (orphanCount > 0 || customCount > 0) {
-    rebuildStemIndex();
-    if (orphanCount > 0) log.info(`skills-sync: indexed ${orphanCount} non-bundled skill(s) from ~/.openclaw/skills`);
-    if (customCount > 0)
-      log.info(`skills-sync: merged ${customCount} custom skill(s) from ${resolveEasyCustomSkillsDir()}`);
+  const { orphanCount, customCount } = await bootTime("skills:index-merge", async () => {
+    const orphans = await mergeOrphanMainSkillsIntoIndex(retiredNames);
+    const customs = await mergeCustomSkillsIntoIndex();
+    if (orphans > 0 || customs > 0) {
+      rebuildStemIndex();
+    }
+    return { orphanCount: orphans, customCount: customs };
+  });
+  if (orphanCount > 0) log.info(`skills-sync: indexed ${orphanCount} non-bundled skill(s) from ~/.openclaw/skills`);
+  if (customCount > 0) {
+    log.info(`skills-sync: merged ${customCount} custom skill(s) from ${resolveEasyCustomSkillsDir()}`);
   }
   log.info(`skills-sync: search index built with ${indexState.searchIndex.length} skills`);
 }
