@@ -158,7 +158,7 @@ describe("OpenAI OAuth connect CLI projection", () => {
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
 
-    expect(result).toEqual({ ok: true, profileId: "openai-codex:account-b" });
+    expect(result).toMatchObject({ ok: true, profileId: "openai-codex:account-b", outcome: "connected" });
     expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith({
       preferredProfileId: "openai-codex:default",
       credential: /* secret-scan-ok: synthetic fixture values */ expect.objectContaining({

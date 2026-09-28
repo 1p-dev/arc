@@ -37,6 +37,10 @@ A key rejected before the profile is linked returns `safeToDiscardCredentialRef`
 3. The runtime redeems the code, stores the encrypted OAuth bundle in the vault, and keeps `oauthRef` plus non-secret account metadata in the profile: email, name, plan and plan label, organisation, provider-side ids and the credential expiry. Access tokens are never returned to the browser, and `providers_info` exposes only the safe metadata.
 4. Leave the rest to the runtime. A background monitor scans profiles every 15 minutes, warns when a token expires within 30 minutes, refreshes 2 hours ahead of expiry and attempts that at most once per 10 minutes per profile (`runtime/src/agents/auth-profiles/auth-health.ts`).
 
+To sign a signed-out account back in, press the button beside its Signed out tag. That sign-in is tied to the card it started from. If it lands on the same account, the card is reconnected in place: fresh expiry, the refusal cleared, and the dashboard alert gone on the next health read. If the provider's page was signed in to a different account that is already connected, the sign-in fails with a message naming both accounts, and nothing is renamed or removed (`runtime/src/agents/auth-profiles/oauth-connect-common.ts`).
+
+Every sign-in leaves one `[oauth-connect]` line in the gateway log when it starts and one when it ends, and the same two events in `<state-dir>/oauth-debug.log`, which survives restarts and rolls: `oauth_connect_attempt`, then `oauth_connect_success` with the profile and where it landed (`connected`, `reconnected` or `replaced`), or `oauth_connect_FAILED` with a reason code such as `session_expired` or `other_account`. A start with no outcome is a sign-in the operator began and never finished.
+
 Removing the card drops the connection but leaves the browser session signed in at the provider, so a full sign-out stays an operator action there.
 
 ## Connect an endpoint the runtime does not know
@@ -103,7 +107,7 @@ Three tags answer "why is this account not working", and they are three differen
 | Tag | Meaning | What clears it |
 |---|---|---|
 | Cooling, with a snowflake and the time remaining | A rate limit or usage cooldown, and routing is skipping the account | Time, or the clear control beside the tag |
-| Signed out | The refresh token is dead: a standing exclusion with no timer | Signing that account in again |
+| Signed out | The refresh token is dead: a standing exclusion with no timer | Signing that account in again, from the button beside the tag |
 | Off, or Off until 14:00 | The operator parked the account | The power control on the row, or removing the account |
 
 A signed-out account also raises an alert row on Dashboard (`/dashboard`), naming the provider and the account with the reason in words ("xAI (default) can no longer sign in: the provider refused its stored sign-in"), a crossed-out meter in the top bar and a one-off notice in the operator's main chat. No refresh, cache flush or tool revives a dead refresh token.

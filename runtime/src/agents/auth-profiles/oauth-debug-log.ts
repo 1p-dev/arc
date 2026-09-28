@@ -4,6 +4,7 @@ import { OAUTH_REFRESH_RECOGNIZED_CODES } from "../../canon/oauth-refresh-codes.
 import { resolveStateDir } from "../../config/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { OAUTH_CONNECT_FAILURE_CODES, OAUTH_CONNECT_OUTCOMES } from "./oauth-connect-codes.js";
 
 export const OAUTH_DIAGNOSTIC_LOG_MAX_BYTES = 8 * 1024 * 1024;
 const OAUTH_DIAGNOSTIC_WARNING_INTERVAL_MS = 5 * 60_000;
@@ -24,6 +25,9 @@ export type OAuthDiagnosticEventName =
   | "manual_refresh_attempt"
   | "manual_refresh_FAILED"
   | "manual_refresh_success"
+  | "oauth_connect_attempt"
+  | "oauth_connect_FAILED"
+  | "oauth_connect_success"
   | "oauth_exchange_FAILED"
   | "proactive_refresh_attempt"
   | "proactive_refresh_FAILED"
@@ -46,6 +50,8 @@ export type OAuthDiagnosticFields = {
     | "reactive_refresh"
     | "reactive_rescue";
   profileId?: string;
+  /** The row an interactive sign-in was started from (reconnect intent). */
+  originProfileId?: string;
   provider?: string;
   expiresAt?: number | string;
   expiresInMinutes?: number;
@@ -67,6 +73,9 @@ const EVENT_NAMES = new Set<OAuthDiagnosticEventName>([
   "manual_refresh_attempt",
   "manual_refresh_FAILED",
   "manual_refresh_success",
+  "oauth_connect_attempt",
+  "oauth_connect_FAILED",
+  "oauth_connect_success",
   "oauth_exchange_FAILED",
   "proactive_refresh_attempt",
   "proactive_refresh_FAILED",
@@ -89,7 +98,9 @@ const SOURCES = new Set([
   "reactive_refresh",
   "reactive_rescue",
 ]);
-const STATUS_CODES = new Set([
+const STATUS_CODES = new Set<string>([
+  // Where a completed interactive sign-in landed.
+  ...OAUTH_CONNECT_OUTCOMES,
   "exchange_failed",
   "profile_not_found",
   "provider_mismatch",
@@ -114,7 +125,11 @@ const SYNTHETIC_FAILURE_CODES = [
   "store_unavailable",
   "terminal_suppressed",
 ];
-const FAILURE_CODES = new Set([...OAUTH_REFRESH_RECOGNIZED_CODES, ...SYNTHETIC_FAILURE_CODES]);
+const FAILURE_CODES = new Set<string>([
+  ...OAUTH_REFRESH_RECOGNIZED_CODES,
+  ...SYNTHETIC_FAILURE_CODES,
+  ...OAUTH_CONNECT_FAILURE_CODES,
+]);
 const FAILURE_KINDS = new Set(["in_flight", "terminal", "transient"]);
 const FAILURE_STAGES = new Set(["exchange", "persist"]);
 
@@ -181,6 +196,10 @@ function sanitizeDiagnosticFields(data: OAuthDiagnosticFields): Record<string, u
   const profileId = sanitizeIdentifier(data.profileId, 160);
   if (profileId) {
     fields.profileId = profileId;
+  }
+  const originProfileId = sanitizeIdentifier(data.originProfileId, 160);
+  if (originProfileId) {
+    fields.originProfileId = originProfileId;
   }
   const provider = sanitizeIdentifier(data.provider, 64);
   if (provider) {

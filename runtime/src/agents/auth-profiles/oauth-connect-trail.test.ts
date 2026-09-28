@@ -1,0 +1,171 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OAuthConnectResult } from "./oauth-connect-common.js";
+
+/**
+ * Every interactive sign-in leaves a record of starting and of how it ended,
+ * in the gateway log and in the durable trail.
+ *
+ * The incident this pins (2026-09-28): an operator signed an account back in,
+ * the dashboard kept calling it signed out, and nothing on the tenant could say
+ * whether the sign-in had ever reached it. A success wrote no durable event, an
+ * expired session wrote nothing anywhere, and the gateway log had gone with the
+ * pod that wrote it.
+ */
+
+const trail = vi.hoisted(() => ({ write: vi.fn() }));
+const providers = vi.hoisted(() => ({
+  anthropic: vi.fn<() => Promise<OAuthConnectResult>>(),
+}));
+
+vi.mock("./oauth-debug-log.js", () => ({ writeOAuthDiagnosticEvent: trail.write }));
+vi.mock("./oauth-callback-anthropic.js", () => ({ handleAnthropicOAuthCallback: providers.anthropic }));
+vi.mock("./oauth-callback-openai.js", () => ({ handleOpenAIOAuthCallback: vi.fn() }));
+vi.mock("./oauth-callback-xai.js", () => ({ handleXaiOAuthCallback: vi.fn() }));
+
+const { handleOnboardOAuthStart, pendingOAuthSessions } = await import("./oauth-start.js");
+const { handleOnboardOAuthCallback } = await import("./oauth-callback.js");
+
+const PASTED_CODE = "pasted-authorization-code-secret"; // secret-scan-ok: synthetic fixture
+
+function logger() {
+  return { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
+}
+
+function lines(log: ReturnType<typeof logger>): string[] {
+  return [...log.info.mock.calls, ...log.warn.mock.calls, ...log.error.mock.calls].map((call) => String(call[0]));
+}
+
+async function startAnthropic(log: ReturnType<typeof logger>, profileId?: string): Promise<string> {
+  const started = await handleOnboardOAuthStart({ provider: "anthropic", ...(profileId ? { profileId } : {}), log });
+  if (!started.ok) {
+    throw new Error(started.error);
+  }
+  return started.sessionId;
+}
+
+describe("the sign-in trail", () => {
+  beforeEach(() => {
+    trail.write.mockReset();
+    providers.anthropic.mockReset();
+    pendingOAuthSessions.clear();
+  });
+
+  it("records a sign-in's start and the row it was started from", async () => {
+    const log = logger();
+    await startAnthropic(log, "anthropic:d3");
+
+    expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_attempt", {
+      source: "oauth_connect",
+      provider: "anthropic",
+      originProfileId: "anthropic:d3",
+    });
+    expect(lines(log)).toEqual(["[oauth-connect] sign-in started provider=anthropic origin=anthropic:d3"]);
+  });
+
+  it("records a completed reconnect with the row it landed on", async () => {
+    const log = logger();
+    const sessionId = await startAnthropic(log, "anthropic:d3");
+    trail.write.mockClear();
+    log.info.mockClear();
+    const expiresAt = Date.UTC(2026, 8, 28, 20);
+    providers.anthropic.mockResolvedValue({
+      ok: true,
+      profileId: "anthropic:d3",
+      outcome: "reconnected",
+      created: false,
+      expiresAt,
+    });
+
+    const result = await handleOnboardOAuthCallback({ sessionId, callbackUrl: PASTED_CODE, stateDir: "/state", log });
+
+    expect(result).toMatchObject({ ok: true, outcome: "reconnected" });
+    expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_success", {
+      source: "oauth_connect",
+      provider: "anthropic",
+      profileId: "anthropic:d3",
+      originProfileId: "anthropic:d3",
+      status: "reconnected",
+      expiresAt,
+    });
+    expect(lines(log)).toEqual([
+      "[oauth-connect] sign-in completed provider=anthropic outcome=reconnected profile=anthropic:d3 " +
+        "row=existing origin=anthropic:d3 expires=2026-09-28T20:00:00.000Z",
+    ]);
+  });
+
+  it("records an expired or unknown session, which used to leave no trace at all", async () => {
+    const log = logger();
+
+    const result = await handleOnboardOAuthCallback({
+      sessionId: "started-before-the-gateway-restarted",
+      callbackUrl: PASTED_CODE,
+      stateDir: "/state",
+      log,
+    });
+
+    expect(result).toMatchObject({ ok: false, code: "session_expired" });
+    expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+      source: "oauth_connect",
+      provider: "unknown",
+      code: "session_expired",
+    });
+    expect(lines(log)).toEqual(["[oauth-connect] sign-in failed provider=unknown code=session_expired"]);
+    expect(providers.anthropic).not.toHaveBeenCalled();
+  });
+
+  it("records a reconnect that signed in as another connected account against both rows", async () => {
+    const log = logger();
+    const sessionId = await startAnthropic(log, "anthropic:d3");
+    trail.write.mockClear();
+    providers.anthropic.mockResolvedValue({
+      ok: false,
+      code: "other_account",
+      wroteProfileId: "anthropic:d1",
+      error: "That sign-in was for Claude (D1), which is already connected",
+    });
+
+    await handleOnboardOAuthCallback({ sessionId, callbackUrl: PASTED_CODE, stateDir: "/state", log });
+
+    expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+      source: "oauth_connect",
+      provider: "anthropic",
+      profileId: "anthropic:d1",
+      originProfileId: "anthropic:d3",
+      code: "other_account",
+    });
+    expect(log.warn).toHaveBeenCalledExactlyOnceWith(
+      "[oauth-connect] sign-in failed provider=anthropic code=other_account origin=anthropic:d3 wrote=anthropic:d1",
+    );
+  });
+
+  it("records a callback that threw, and still throws", async () => {
+    const log = logger();
+    const sessionId = await startAnthropic(log);
+    trail.write.mockClear();
+    providers.anthropic.mockRejectedValue(new Error("boom"));
+
+    await expect(
+      handleOnboardOAuthCallback({ sessionId, callbackUrl: PASTED_CODE, stateDir: "/state", log }),
+    ).rejects.toThrow("boom");
+    expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+      source: "oauth_connect",
+      provider: "anthropic",
+      code: "internal_error",
+    });
+  });
+
+  it("never writes the pasted code or the provider's words", async () => {
+    const log = logger();
+    const sessionId = await startAnthropic(log, "anthropic:d3");
+    providers.anthropic.mockResolvedValue({
+      ok: false,
+      code: "exchange_rejected",
+      error: `Token exchange failed: provider said ${PASTED_CODE}`,
+    });
+
+    await handleOnboardOAuthCallback({ sessionId, callbackUrl: PASTED_CODE, stateDir: "/state", log });
+
+    expect(JSON.stringify(trail.write.mock.calls)).not.toContain(PASTED_CODE);
+    expect(lines(log).join("\n")).not.toContain(PASTED_CODE);
+  });
+});

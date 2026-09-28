@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power } from "lucide-react";
+import { GripVertical, Info, Link2, Loader2, Plus, Shield, Trash2, Key, Globe, Zap, Check, X, RefreshCw, ChevronRight, Snowflake, Image as ImageIcon, Scale, UserX, Ban, Power, LogIn } from "lucide-react";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
@@ -369,7 +369,8 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
     "connected and signed in, nothing routes to it meanwhile, and reconnecting the account also turns it back " +
     "on. Its card then reads \"Off\" or \"Off until 14:00\" in the red-with-white of operator intent, with a one-click way back — deliberately " +
     "unlike the amber \"Cooling\" of a rate limit, which is transient and heals itself, or the red \"Signed " +
-    "out\" of an expired sign-in, which means something broke: this means the operator chose it. " +
+    "out\" of an expired sign-in, which means something broke: this means the operator chose it. A signed-out " +
+    "card has its own one-click way back too, a button beside the tag that opens that account's sign-in. " +
     "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],
@@ -1655,13 +1656,31 @@ export function ProvidersSection({
                           rotate to a healthy sibling, so Test is now an honest
                           way to re-check a credential after reconnect. */}
                       {!operatorDisabled && signedOutAccounts[p.id] && (
-                        <span
-                          className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
-                          title="This account's sign-in has expired and can no longer refresh itself. Remove and reconnect the account to use it again."
-                        >
-                          <UserX className="w-3.5 h-3.5 shrink-0" />
-                          <span className="hidden sm:inline">Signed out</span>
-                        </span>
+                        <>
+                          <span
+                            className="flex h-7 items-center gap-1 px-1.5 sm:px-2 rounded text-xs font-medium text-[hsl(var(--destructive))] bg-[hsl(var(--destructive)/0.12)]"
+                            title="This account's sign-in has expired and can no longer refresh itself. Sign in again to use it."
+                          >
+                            <UserX className="w-3.5 h-3.5 shrink-0" />
+                            <span className="hidden sm:inline">Signed out</span>
+                          </span>
+                          {/* One click to sign this account back in, the same
+                              shape as the Off tag's way back on. It opens the
+                              sign-in for THIS row, so the callback knows which
+                              account it is meant to reconnect and can say so
+                              when the browser signs in as a different one. The
+                              refresh button below would get there too, but
+                              only after spending a refresh the provider has
+                              already refused. */}
+                          <button
+                            onClick={() => openModal(setupIdForProvider(p), p.id)}
+                            className="inline-flex h-7 w-7 items-center justify-center rounded bg-primary text-primary-foreground shadow-sm hover:bg-primary/90 transition-colors"
+                            title={`Sign in to ${providerName} again`}
+                            aria-label={`Sign in to ${providerName} again`}
+                          >
+                            <LogIn className="w-4 h-4" strokeWidth={2.75} />
+                          </button>
+                        </>
                       )}
                       {/* Turn off: park this account without disconnecting it.
                           Sits to the LEFT of Test (operator placement): the

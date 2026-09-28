@@ -1,22 +1,38 @@
 /**
  * What all three provider callbacks share: the OAuth credential shape they
- * build, and the reconnect-from-a-row semantics (#485).
+ * build, the result they return, and the reconnect-from-a-row semantics (#485).
  *
- * The reconnect pair is the subtle part. When the operator starts a sign-in
- * from a specific row and allocation lands somewhere else -- because the
- * identities did not provably match -- a terminally dead origin row is retired
- * so it cannot linger as a parallel signed-out ghost, and its operator-assigned
- * name follows the intent onto the row the sign-in did land on. A LIVE origin is
- * never touched: signing into a different account from a working row's button
- * must not delete the working row.
+ * The reconnect is the subtle part. When the operator starts a sign-in from a
+ * specific row, the sign-in can land in three places:
+ *
+ * - on that row, because the incoming account provably is that account:
+ *   `reconnected`, the ordinary case;
+ * - on a NEW row, because the identities did not provably match: `replaced`.
+ *   A terminally dead origin is then retired so it cannot linger as a parallel
+ *   signed-out ghost, and its operator-assigned name follows the intent onto
+ *   the new row. A LIVE origin is never touched: signing into a different
+ *   account from a working row's button must not delete the working row;
+ * - on ANOTHER EXISTING row, because the browser signed in as a different
+ *   account that is already connected (several accounts, one browser, and
+ *   the sign-in page picked whichever was active): `other_account`. The origin
+ *   was not reconnected, so this is a failure the operator must be told about,
+ *   never a quiet success. The other account keeps its own name and the
+ *   origin stays where it is; renaming one and retiring the other would leave
+ *   a healthy card under the wrong name and delete the account the operator
+ *   was trying to fix.
  */
 
 import { resolveEasyCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
+import { describeStoredProviderAccount } from "./account-subject.js";
+import type { OAuthConnectFailureCode, OAuthConnectOutcome } from "./oauth-connect-codes.js";
 import { deleteAuthProfile } from "./profiles.js";
 import { loadAuthProfileStore } from "./store.js";
-import type { AuthProfileCredential as CoreAuthProfileCredential } from "./types.js";
+import type { AuthProfileStore } from "./types.js";
+
+export type { OAuthConnectFailureCode, OAuthConnectOutcome } from "./oauth-connect-codes.js";
+
 export type OAuthCredential = {
   type: "oauth";
   provider: string;
@@ -34,17 +50,14 @@ type OAuthRefreshFailureKindCarrier = {
 
 /**
  * Name continuity for reconnect-from-a-row (#485): a terminally dead origin
- * row's operator-assigned name follows the operator's intent onto whichever
- * row the fresh sign-in lands on. Writer-stated metadata wins in the shared
- * carry-forward, so attaching it to the outgoing credential is sufficient.
+ * row's operator-assigned name, for the NEW row a reconnect opens. A pure read;
+ * the write applies it only when allocation really opened a row
+ * (`newProfileMetadata`), so a sign-in that lands on another connected account
+ * never renames that account.
  */
-export function carryNameFromDeadOrigin(
-  credential: CoreAuthProfileCredential, // secret-scan-ok: shape only
-  originProfileId: string | undefined,
-  log: Logger,
-): void {
+export function deadOriginName(originProfileId: string | undefined): string | undefined {
   if (!originProfileId) {
-    return;
+    return undefined;
   }
   try {
     const store = loadAuthProfileStore({ mode: "canonical-no-external-sync" });
@@ -52,16 +65,17 @@ export function carryNameFromDeadOrigin(
     const name = (origin?.metadata as { displayName?: string } | undefined)?.displayName;
     const stats = store.usageStats?.[originProfileId] as OAuthRefreshFailureKindCarrier | undefined;
     const terminal = stats?.oauthRefreshFailure?.kind === "terminal";
-    if (origin && terminal && typeof name === "string" && name.trim()) {
-      credential.metadata = {
-        ...credential.metadata,
-        displayName: name.trim(),
-      };
-      log.info(`[oauth-reconnect] carrying name "${name.trim()}" from dead origin ${originProfileId}`);
-    }
+    return origin && terminal && typeof name === "string" && name.trim() ? name.trim() : undefined;
   } catch {
     // Best effort; the reconnect itself must not fail over a name.
+    return undefined;
   }
+}
+
+/** The operator metadata a reconnect's NEW row inherits, if any. */
+export function newRowMetadataForConnect(originProfileId: string | undefined): Record<string, string> | undefined {
+  const name = deadOriginName(originProfileId);
+  return name ? { displayName: name } : undefined;
 }
 
 /**
@@ -117,4 +131,105 @@ export async function retireSupersededDeadOriginProfile(params: {
  */
 export function preferredProfileIdForConnect(provider: string, session: { profileId?: string }): string {
   return session.profileId ?? `${provider}:default`;
+}
+
+export type OAuthConnectSuccess = {
+  ok: true;
+  profileId: string;
+  outcome: Exclude<OAuthConnectOutcome, "other_account">;
+  /** Whether allocation opened a new row or rebound an existing one. */
+  created: boolean;
+  /** The new credential's expiry, for the durable trail. */
+  expiresAt: number;
+};
+
+export type OAuthConnectFailure = {
+  ok: false;
+  /** Operator-facing words; never logged, since they can echo provider text. */
+  error: string;
+  code: OAuthConnectFailureCode;
+  /** Set when a credential WAS written although the sign-in failed its intent:
+   * the account it landed on, which callers must announce as changed. */
+  wroteProfileId?: string;
+};
+
+export type OAuthConnectResult = OAuthConnectSuccess | OAuthConnectFailure;
+
+export function oauthConnectFailure(code: OAuthConnectFailureCode, error: string): OAuthConnectFailure {
+  return { ok: false, code, error };
+}
+
+/** Classify where a written sign-in landed. Pure; the tests pin the table. */
+export function oauthConnectOutcome(params: {
+  originProfileId: string | undefined;
+  profileId: string;
+  created: boolean;
+}): OAuthConnectOutcome {
+  if (!params.originProfileId) {
+    return "connected";
+  }
+  if (params.originProfileId === params.profileId) {
+    return "reconnected";
+  }
+  return params.created ? "replaced" : "other_account";
+}
+
+/**
+ * Finish the reconnect half of a written sign-in: classify it, retire a dead
+ * origin a new row replaced, and turn a sign-in that landed on another
+ * connected account into the failure the operator must see.
+ *
+ * Every provider callback calls this once, after its store write and its
+ * provider-specific tail, and returns what it returns.
+ */
+export async function settleOAuthConnect(params: {
+  provider: string;
+  originProfileId: string | undefined;
+  stored: { profileId: string; created: boolean; store: AuthProfileStore };
+  expiresAt: number;
+  log: Logger;
+}): Promise<OAuthConnectResult> {
+  const { profileId, created, store } = params.stored;
+  const outcome = oauthConnectOutcome({ originProfileId: params.originProfileId, profileId, created });
+  if (outcome === "other_account") {
+    return {
+      ok: false,
+      code: "other_account",
+      wroteProfileId: profileId,
+      error: otherAccountMessage({
+        provider: params.provider,
+        originProfileId: params.originProfileId!,
+        landedProfileId: profileId,
+        store,
+      }),
+    };
+  }
+  if (outcome === "replaced") {
+    await retireSupersededDeadOriginProfile({
+      originProfileId: params.originProfileId,
+      chosenProfileId: profileId,
+      log: params.log,
+    });
+  }
+  return { ok: true, profileId, outcome, created, expiresAt: params.expiresAt };
+}
+
+/**
+ * The words for a reconnect that signed in as the wrong account. Names both
+ * accounts the way every other surface does, so the operator can see which
+ * account the browser used and which one still needs signing in.
+ */
+function otherAccountMessage(params: {
+  provider: string;
+  originProfileId: string;
+  landedProfileId: string;
+  store: AuthProfileStore;
+}): string {
+  const landed = describeStoredProviderAccount(params.store, params.landedProfileId, params.provider);
+  const origin = describeStoredProviderAccount(params.store, params.originProfileId, params.provider);
+  const wanted = origin.account ? `the account ${origin.account} uses` : `the account you meant to reconnect`;
+  return (
+    `That sign-in was for ${landed.subject}, which is already connected, so ${origin.subject} was not ` +
+    `reconnected. On ${origin.provider}'s sign-in page, switch to ${wanted}, then try again.`
+  );
 }

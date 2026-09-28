@@ -21,9 +21,9 @@ import { providerHealthIndicatesSignedOut, type ProviderAccountIssue } from "@/g
  * the row reads it rather than re-deriving a name from the parts.
  *
  * It also issues NO RPC. The only action is a link to the Providers page, where
- * reconnect is account-scoped (`buildOAuthRefreshRequest`); a "reconnect" button
- * here would have to pick a provider for the operator, and this alert is
- * precisely the surface that has several dead accounts at once.
+ * each signed-out card carries its own sign-in button, scoped to that account; a
+ * "reconnect" button here would have to pick a provider for the operator, and
+ * this alert is precisely the surface that has several dead accounts at once.
  */
 function subjectOf(issue: ProviderAccountIssue): string {
   // Wire payloads are not validated on the way in; fall back rather than render

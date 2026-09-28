@@ -1,4 +1,4 @@
-import { authProfileDisplayName, storedAccountIdentityForProfile } from "../../agents/auth-profiles/accounts.js";
+import { describeStoredProviderAccount } from "../../agents/auth-profiles/account-subject.js";
 import { refreshProviderOAuthProfile } from "../../agents/auth-profiles/provider-refresh.js";
 import { loadAuthProfileStoreForRuntime } from "../../agents/auth-profiles/store.js";
 import type { AuthProfileStore, ProfileUsageStats } from "../../agents/auth-profiles/types.js";
@@ -8,7 +8,6 @@ import { MIN_PROVIDER_PROBE_OUTPUT_TOKENS, probeProviderAccount } from "../../ag
 import { presentProviderIssue } from "../../agents/providers/provider-issue.js";
 import { isProviderStatedUsageWindowReason } from "../../canon/availability.js";
 import { describeOAuthRefreshFailure } from "../../canon/oauth-refresh-codes.js";
-import { describeProviderAccount } from "../../canon/provider-account-subject.js";
 import { loadConfig } from "../../config/config.js";
 import { listFaults, type FaultRecord } from "../../faults/injection-store.js";
 import { redactSensitiveText } from "../../logging/redact.js";
@@ -74,26 +73,6 @@ export type ProviderHealthFault = Omit<FaultRecord, "requestedBy">;
 function toHealthFault(record: FaultRecord): ProviderHealthFault {
   const { requestedBy: _requestedBy, ...rest } = record;
   return rest;
-}
-
-/**
- * How this account is named on every surface that reads a health issue.
- *
- * Precedence is the canon's: the operator's own account name, then the sign-in
- * email, then the profile id's tail. The email rung is why this reads the
- * accounts map rather than the credential alone -- an operator who never named
- * an account still recognises the address they signed in with.
- */
-function describeAccount(store: AuthProfileStore, profileId: string, provider: string) {
-  const credential = store.profiles[profileId]; // secret-scan-ok -- metadata only
-  const email = storedAccountIdentityForProfile(store, profileId)?.email;
-  const accountName = authProfileDisplayName(credential);
-  return describeProviderAccount({
-    provider,
-    profileId,
-    ...(accountName ? { accountName } : {}),
-    ...(email ? { email } : {}),
-  });
 }
 
 function isActive(until: number | undefined, now: number): until is number {
@@ -197,7 +176,7 @@ export function buildProviderHealthSnapshot(
       credentialType: credential.type,
       activeAccountState: true,
     });
-    const described = describeAccount(store, profileId, credential.provider);
+    const described = describeStoredProviderAccount(store, profileId, credential.provider);
     issues.push({
       ...presentation,
       profileId,
@@ -226,7 +205,7 @@ export function buildProviderHealthSnapshot(
       credentialType: credential.type,
       activeAccountState: true,
     });
-    const described = describeAccount(store, profileId, credential.provider);
+    const described = describeStoredProviderAccount(store, profileId, credential.provider);
     const refreshCode = active.source === "oauth_refresh" ? stats.oauthRefreshFailure?.code : undefined;
     issues.push({
       ...presentation,
