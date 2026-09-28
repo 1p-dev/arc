@@ -203,6 +203,61 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
   });
 
+  // mai, 2026-09-28: the card for `cd dir && weasyprint a.html a.pdf 2>&1 |
+  // tail -5; pdfinfo a.pdf | grep ...; pdftoppm ... && ls` asked about `cd`
+  // alone and offered Once only. The same shape, with programs off the list.
+  it("asks about every new program of a compound line, never cd, and Always keeps them", async () => {
+    await writeApprovals({ defaults: { mode: "most-things" } });
+    const line = 'cd /tmp && seq 3 2>&1 | tail -5; od -c /dev/null | grep -E "Pages|Page size"; tac /dev/null && ls';
+
+    const asked = await run(line, { decision: "allow-always" });
+
+    expect(asked.status).toBe("approval-pending");
+    expect(asked.requests[0]).toMatchObject({ programs: ["seq", "od", "tac"], alwaysAllowPersists: true });
+    expect(asked.details).toMatchObject({ programs: ["seq", "od", "tac"], alwaysAllowPersists: true });
+    expect(await readAllowlist()).toEqual(["seq", "od", "tac"]);
+
+    sessionInputMocks.deliver.mockClear();
+    const again = await run(line);
+    expect(again.status).toBe("completed");
+    expect(again.requests).toHaveLength(0);
+
+    // mai: `command -v gws; gws --version; command -v pdfinfo` asked about `command`.
+    sessionInputMocks.deliver.mockClear();
+    const lookedUp = await run("command -v nl; nl /dev/null; type tail");
+    expect(lookedUp.requests[0]).toMatchObject({ programs: ["nl"], alwaysAllowPersists: true });
+  });
+
+  it("runs cd, and a line of everyday programs, without asking", async () => {
+    await writeApprovals({ defaults: { mode: "conservative" } });
+    expect((await run("cd /tmp")).status).toBe("completed");
+
+    await writeApprovals({ defaults: { mode: "most-things" } });
+    const listed = await run("cd /tmp && ls -d / 2>&1 | grep -c / >/dev/null");
+    expect(listed.status).toBe("completed");
+    expect(listed.requests).toHaveLength(0);
+  });
+
+  it("offers no Always for a line it cannot stand behind: a substitution, inline code or a heredoc", async () => {
+    await writeApprovals({ defaults: { mode: "most-things" } });
+    const substituted = await run("cd /tmp && seq $(echo 3)");
+    expect(substituted.status).toBe("approval-pending");
+    expect(substituted.requests[0]?.alwaysAllowPersists).toBe(false);
+
+    await writeApprovals({
+      defaults: { mode: "conservative" },
+      agents: { main: { allowlist: [{ pattern: programPath("python3") }] } },
+    });
+    sessionInputMocks.deliver.mockClear();
+    const inline = await run("cd /tmp && python3 -c 'print(1)'");
+    expect(inline.requests[0]?.alwaysAllowPersists).toBe(false);
+
+    sessionInputMocks.deliver.mockClear();
+    const heredoc = await run("cd /tmp && cat <<'EOF'\nx\nEOF");
+    expect(heredoc.status).toBe("approval-pending");
+    expect(heredoc.requests[0]?.alwaysAllowPersists).toBe(false);
+  });
+
   it("saves an interpreter for good, by name, when the answer is Always", async () => {
     await writeApprovals({ defaults: { mode: "conservative" } });
 
@@ -275,13 +330,17 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       `cp /dev/null ${approvalsFile}`,
       `sed -i s/everything/x/ ${approvalsFile}`,
       `python3 -c "open('${approvalsFile}', 'w')"`,
+      "easy config set tools.exec.security full",
     ]) {
       const written = await run(command);
       expect(written.status, command).toBe("refused");
       expect(written.refusal, command).toContain("permission");
     }
-    // Reading one is not a change.
+    // Reading one is not a change, whichever program reads it (mai,
+    // 2026-09-28: a `python3 -c` that only loaded the config was refused).
     expect((await run(`cat ${approvalsFile}`)).status).toBe("completed");
+    const script = `console.log(Object.keys(JSON.parse(require("fs").readFileSync("${approvalsFile}", "utf8"))))`;
+    expect((await run(`node -e '${script}' 2>/dev/null`)).status).toBe("completed");
     expect(await readAllowlist()).toEqual([]);
   });
 

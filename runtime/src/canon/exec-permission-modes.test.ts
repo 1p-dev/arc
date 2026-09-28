@@ -15,6 +15,7 @@ import {
   changedChannelExecApprovalsPaths,
   describePermissionChange,
   describeProgram,
+  isEverydayInvocation,
   isEverydayProgram,
   isPermissionMode,
   isRecursiveForceDelete,
@@ -74,12 +75,72 @@ describe("the modes", () => {
 });
 
 describe("the everyday list (section 3, decision 7)", () => {
-  it("is the 69 programs the operator confirmed", () => {
-    expect(EVERYDAY_PROGRAMS).toHaveLength(69);
-    expect(new Set(EVERYDAY_PROGRAMS).size).toBe(69);
+  it("is the 69 programs the operator confirmed, and the 21 document and system tools added on 2026-09-28", () => {
+    expect(EVERYDAY_PROGRAMS).toHaveLength(90);
+    expect(new Set(EVERYDAY_PROGRAMS).size).toBe(90);
     for (const name of ["python3", "node", "git", "curl", "ls", "cat", "grep", "find", "ffmpeg", "jq"]) {
       expect(isEverydayProgram(name), name).toBe(true);
     }
+    for (const name of [
+      "pdfinfo",
+      "pdftotext",
+      "pdftoppm",
+      "pdfimages",
+      "pdffonts",
+      "pdfunite",
+      "pdfseparate",
+      "pdftocairo",
+      "qpdf",
+      "mutool",
+      "weasyprint",
+      "wkhtmltopdf",
+      "pandoc",
+      "tesseract",
+      "exiftool",
+      "identify",
+      "rsvg-convert",
+      "soffice",
+      "libreoffice",
+      "nproc",
+      "lscpu",
+    ]) {
+      expect(isEverydayProgram(name), name).toBe(true);
+    }
+    // Ghostscript runs the PostScript it is given.
+    expect(isEverydayProgram("gs")).toBe(false);
+  });
+
+  it.each([
+    ["pdftoppm -r 60 -png report.pdf page"],
+    ["pandoc notes.md -o notes.pdf"],
+    ["pandoc -f markdown -t html notes.md"],
+    ["exiftool -Comment=draft photo.jpg"],
+    ["mutool draw -o page.png report.pdf"],
+    ["soffice --headless --convert-to pdf report.docx"],
+    ["libreoffice --headless --convert-to=pdf --outdir out report.docx"],
+    ["nproc"],
+  ])("keeps an everyday tool everyday when its arguments run no code: %s", (command) => {
+    expect(isEverydayInvocation(command.split(" "))).toBe(true);
+  });
+
+  it.each([
+    ["pandoc --filter pandoc-crossref notes.md"],
+    ["pandoc --lua-filter=wordcount.lua notes.md"],
+    ["pandoc -Lwordcount.lua notes.md"],
+    ["pandoc --pdf-engine=xelatex notes.md -o notes.pdf"],
+    ["pandoc -d defaults.yaml"],
+    ["pandoc -f reader.lua notes.txt"],
+    ["pandoc --to=writer.lua notes.md"],
+    ["exiftool -if $Make photo.jpg"],
+    ["exiftool -config tags.pl photo.jpg"],
+    ["exiftool -p ${FileName;s/x/y/} photo.jpg"],
+    ["mutool run script.js"],
+    ["soffice report.docx"],
+    ["soffice --headless macro:///Standard.Module1.Main"],
+    ["soffice --headless --convert-to pdf vnd.sun.star.script:x"],
+    ["gs -sDEVICE=png16m report.ps"],
+  ])("asks about an everyday tool whose arguments name code to run: %s", (command) => {
+    expect(isEverydayInvocation(command.split(" "))).toBe(false);
   });
 
   it("leaves out the programs that should ask once", () => {

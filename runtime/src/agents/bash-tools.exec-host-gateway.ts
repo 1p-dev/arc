@@ -16,6 +16,7 @@ import {
   type ExecCommandSegment,
   type ExecSecurity,
   buildEnforcedShellCommand,
+  evaluateCompleteShellAllowlist,
   evaluateShellAllowlist,
   matchBlockedProgram,
   planAllowAlways,
@@ -880,6 +881,25 @@ export async function processGatewayAllowlist(
     // Always allow, what the answer writes, and what the agent is told it got
     // all read this, so the button can no longer promise a standing answer the
     // write then declines to keep.
+    // The whole line, judged part by part without stopping at the first miss.
+    const complete = evaluateCompleteShellAllowlist({
+      command: params.command,
+      allowlist: approvals.allowlist,
+      safeBins: params.safeBins,
+      safeBinProfiles: params.safeBinProfiles,
+      cwd: params.workdir,
+      env: params.env,
+      platform,
+      trustedSafeBinDirs: params.trustedSafeBinDirs,
+      everydayPrograms,
+    });
+    // Where the strict gates stand, a heredoc asks however the list is set, so
+    // Always could not stop this card coming back, even while a program in
+    // the line is what asks today.
+    const heredocAlwaysAsks =
+      strictGates &&
+      hostSecurity === "allowlist" &&
+      (complete?.segments ?? securitySegments).some((segment) => segment.argv.some((token) => token.startsWith("<<")));
     const allowAlwaysPlan = planAllowAlways({
       command: params.command,
       security: hostSecurity,
@@ -888,7 +908,7 @@ export async function processGatewayAllowlist(
         ? "recursive-force-delete"
         : requiresInlineEvalApproval
           ? "inline-eval"
-          : requiresHeredocApproval
+          : requiresHeredocApproval || heredocAlwaysAsks
             ? "heredoc"
             : obfuscation.detected
               ? "obfuscation"
@@ -906,6 +926,9 @@ export async function processGatewayAllowlist(
       platform,
       trustedSafeBinDirs: params.trustedSafeBinDirs,
     });
+    // Every program the line runs that nothing lets through yet, not only the
+    // first part's: `cd dir && weasyprint ...` asks about weasyprint, not `cd`.
+    const programs = programsAskedAbout(complete ?? allowlistEval);
     const requestArgs = buildDefaultExecApprovalRequestArgs({
       warnings: params.warnings,
       approvalRunningNoticeMs: params.approvalRunningNoticeMs,
@@ -932,7 +955,7 @@ export async function processGatewayAllowlist(
         ...buildExecApprovalTurnSourceContext(params),
         // What the card asks ("Can Nova use Python and rsync?"), and under a
         // mode the 30-minute window (planning/exec-approvals/agent-permission-modes.md).
-        programs: programsAskedAbout(allowlistEval),
+        programs,
         ...(recursiveForceDelete ? { recursiveForceDelete: true } : {}),
         ...(permission ? { permissionMode: permission.mode, timeoutMs: PERMISSION_APPROVAL_WINDOW_MS } : {}),
       });
@@ -1163,7 +1186,7 @@ export async function processGatewayAllowlist(
         quiet: permission !== null,
         facts: {
           ...(params.agentId ? { agentId: params.agentId } : {}),
-          programs: programsAskedAbout(allowlistEval),
+          programs,
           ...(recursiveForceDelete
             ? {
                 recursiveForceDelete: true,

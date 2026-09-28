@@ -168,6 +168,28 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "ffprobe",
   "magick",
   "convert",
+  // Documents and media (the operator's ruling, 2026-09-28). The runtime
+  // counts `pandoc`, `exiftool`, `mutool`, `soffice` and `libreoffice` only
+  // when their arguments name no code to run. Ghostscript is left out.
+  "pdfinfo",
+  "pdftotext",
+  "pdftoppm",
+  "pdfimages",
+  "pdffonts",
+  "pdfunite",
+  "pdfseparate",
+  "pdftocairo",
+  "qpdf",
+  "mutool",
+  "weasyprint",
+  "wkhtmltopdf",
+  "pandoc",
+  "tesseract",
+  "exiftool",
+  "identify",
+  "rsvg-convert",
+  "soffice",
+  "libreoffice",
   // System information
   "ps",
   "uptime",
@@ -176,6 +198,8 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "id",
   "hostname",
   "free",
+  "nproc",
+  "lscpu",
 ];
 
 const EVERYDAY_PROGRAM_SET = new Set(EVERYDAY_PROGRAMS);
