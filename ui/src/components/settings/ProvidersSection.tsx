@@ -47,6 +47,7 @@ import type { AccountKind } from "@/lib/accountKind";
 import { accountKindFor, type AccountKindEvidence } from "@/lib/providerAccountKind";
 import { parseProviderLinks, type ProviderPageLinks } from "@/lib/provider-links";
 import { formatLocalInstant, formatTimeUntil } from "@/lib/duration";
+import { signInNoAnswerMessage } from "@/lib/signInErrors";
 import { useMinuteNow } from "@/hooks/useMinuteNow";
 
 // ---------------------------------------------------------------------------
@@ -108,7 +109,52 @@ type ProviderInfo = {
    *  credential and its provider's catalogue facts, read before the account
    *  block is cut down to its notes. */
   accountKind?: AccountKind;
+  /** Its last sign-in attempt, when that failed or never finished within the
+   *  last day and nothing has signed it in since (onboard.status, from the
+   *  runtime's durable sign-in record). `summary` is the runtime's words. */
+  lastSignIn?: LastSignIn;
 };
+
+type LastSignIn = { at: string; status: "failed" | "unfinished"; summary: string };
+
+/** A well-formed `lastSignIn` from the wire, or nothing. */
+function parseLastSignIn(value: unknown): LastSignIn | undefined {
+  const v = value as Partial<LastSignIn> | null | undefined;
+  if (
+    typeof v?.at !== "string" ||
+    !Number.isFinite(Date.parse(v.at)) ||
+    (v.status !== "failed" && v.status !== "unfinished") ||
+    typeof v.summary !== "string"
+  ) {
+    return undefined;
+  }
+  return { at: v.at, status: v.status, summary: v.summary };
+}
+
+const DISMISSED_SIGN_INS_KEY = "easy.providers.dismissedSignIns";
+
+function readDismissedSignIns(): Record<string, string> {
+  try {
+    const parsed = JSON.parse(window.localStorage.getItem(DISMISSED_SIGN_INS_KEY) ?? "{}") as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDismissedSignIns(value: Record<string, string>): void {
+  try {
+    window.localStorage.setItem(DISMISSED_SIGN_INS_KEY, JSON.stringify(value));
+  } catch {
+    // A convenience only; the note simply shows again next time.
+  }
+}
+
+/** "Last sign-in attempt failed (Mon, 28 Sep, 11:05 CEST): <why>." One shape
+ *  for both kinds: the runtime's summary already says which it was. */
+function describeLastSignIn(attempt: LastSignIn): string {
+  return `Last sign-in attempt failed (${formatLocalInstant(Date.parse(attempt.at))}): ${attempt.summary}.`;
+}
 
 type TestResult = {
   // "media" => a specialist provider with no chat model to probe -- fal's image
@@ -370,7 +416,8 @@ const PROVIDERS_ASSIST_DEF = defineAssist({
     "on. Its card then reads \"Off\" or \"Off until 14:00\" in the red-with-white of operator intent, with a one-click way back — deliberately " +
     "unlike the amber \"Cooling\" of a rate limit, which is transient and heals itself, or the red \"Signed " +
     "out\" of an expired sign-in, which means something broke: this means the operator chose it. A signed-out " +
-    "card has its own one-click way back too, a button beside the tag that opens that account's sign-in. " +
+    "card has its own one-click way back too, a button beside the tag that opens that account's sign-in, and a card " +
+    "whose last sign-in failed or never finished says so, with the reason and time, until dismissed. " +
     "Provider order chooses the implicit default model; account order chooses failover within one provider. " +
     "OAuth is interactive, while API-key and custom-provider lifecycle is available through the provider tools.",
   skills: ["ui-providers"],
@@ -443,6 +490,11 @@ export function ProvidersSection({
   // Reconnect intent (#485): the profile row the flow was initiated from.
   const [modalProfileId, setModalProfileId] = useState<string | undefined>(undefined);
   const [showModal, setShowModal] = useState(false);
+  // Why the operator is being asked to sign in (a refresh the provider refused).
+  const [modalNotice, setModalNotice] = useState<string | undefined>(undefined);
+  // A sign-in's finishing call is in flight: the dialog stays open, or its
+  // answer would reach nobody.
+  const [modalBusy, setModalBusy] = useState(false);
   const modalReturnFocusRef = useRef<HTMLElement | null>(null);
   // Display name of the provider picked inside the add-modal, for its title.
   const [addingName, setAddingName] = useState<string | null>(null);
@@ -545,9 +597,10 @@ export function ProvidersSection({
         accountOrder?: Record<string, string[]>;
       };
       const list = (statusPayload.providers ?? []).map((row) => {
-        const { catalogueAccount, catalogueLinks, ...rest } = row;
+        const { catalogueAccount, catalogueLinks, lastSignIn: rawLastSignIn, ...rest } = row;
         const notes = parseAccountNotes(catalogueAccount);
         const links = parseProviderLinks(catalogueLinks);
+        const lastSignIn = parseLastSignIn(rawLastSignIn);
         // The card's kind comes from its own credential: two accounts of one
         // provider (an API key and a Claude Max sign-in) say different things.
         const accountKind = accountKindFor(row as AccountKindEvidence);
@@ -556,6 +609,7 @@ export function ProvidersSection({
           ...(notes ? { catalogueAccount: notes } : {}),
           ...(links ? { catalogueLinks: links } : {}),
           ...(accountKind ? { accountKind } : {}),
+          ...(lastSignIn ? { lastSignIn } : {}),
         };
       });
       const statusAccountOrder = statusPayload.accountOrder ?? {};
@@ -951,12 +1005,13 @@ export function ProvidersSection({
     }
   }, [gw]);
 
-  const openModal = useCallback((providerId?: string, profileId?: string) => {
+  const openModal = useCallback((providerId?: string, profileId?: string, notice?: string) => {
     modalReturnFocusRef.current = document.activeElement instanceof HTMLElement
       ? document.activeElement
       : null;
     setModalProviderId(providerId);
     setModalProfileId(profileId);
+    setModalNotice(notice);
     setShowModal(true);
   }, []);
 
@@ -964,11 +1019,22 @@ export function ProvidersSection({
     setShowModal(false);
     setModalProviderId(undefined);
     setModalProfileId(undefined);
+    setModalNotice(undefined);
     setAddingName(null);
   }, []);
 
   const [refreshing, setRefreshing] = useState<string | null>(null);
   const [refreshMsg, setRefreshMsg] = useState<Record<string, { text: string; ok: boolean }>>({});
+  // Last-sign-in notes the operator dismissed, by profile id -> the attempt's
+  // time, so a dismissed note stays dismissed and a newer failure shows again.
+  const [dismissedSignIns, setDismissedSignIns] = useState<Record<string, string>>(readDismissedSignIns);
+  const dismissLastSignIn = useCallback((profileId: string, at: string) => {
+    setDismissedSignIns((prev) => {
+      const next = { ...prev, [profileId]: at };
+      writeDismissedSignIns(next);
+      return next;
+    });
+  }, []);
 
   const handleRefresh = useCallback(async (p: ProviderInfo) => {
     // Only OAuth credentials can be refreshed; others go straight to re-auth.
@@ -979,11 +1045,20 @@ export function ProvidersSection({
 
     setRefreshing(p.id);
     setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
+    let res: Awaited<ReturnType<typeof gw.request>>;
     try {
-      const res = await gw.request(
+      res = await gw.request(
         "onboard.oauth.refresh",
         buildOAuthRefreshRequest(p.provider, p.id),
       );
+    } catch (err) {
+      // No answer at all: signing in would need the same connection, so say
+      // what happened rather than open a sign-in that cannot finish.
+      setRefreshing(null);
+      setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: signInNoAnswerMessage("refresh", err), ok: false } }));
+      return;
+    }
+    try {
       if (res.ok) {
         const payload = res.payload as { expiresAt?: string };
         // A SIXTH copy of the duration rule lived here -- "valid for 8h 5m",
@@ -1007,19 +1082,21 @@ export function ProvidersSection({
         await loadProviders();
         return;
       }
-    } catch {
-      // Network or RPC error -- fall through to re-auth.
     } finally {
       setRefreshing(null);
     }
 
-    // Refresh failed -- show brief message then open re-auth modal.
-    setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: "Refresh failed -- re-authenticating...", ok: false } }));
-    setTimeout(() => {
-      setRefreshMsg((prev) => { const next = { ...prev }; delete next[p.id]; return next; });
-      openModal(setupIdForProvider(p), p.id);
-    }, 1500);
+    // The provider (or the runtime) refused the refresh: say why on the card,
+    // where it stays until dismissed, and open this account's sign-in with the
+    // same reason above it.
+    const reason = res.error?.message ?? "Easy gave no reason";
+    setRefreshMsg((prev) => ({ ...prev, [p.id]: { text: `Refresh failed: ${reason}`, ok: false } }));
+    openModal(setupIdForProvider(p), p.id, `Refreshing this account failed: ${reason}. Sign in again to reconnect it.`);
   }, [gw, openModal, loadProviders]);
+
+  const dismissRefreshMsg = useCallback((profileId: string) => {
+    setRefreshMsg((prev) => { const next = { ...prev }; delete next[profileId]; return next; });
+  }, []);
 
   const handleAddSuccess = useCallback(() => {
     closeModal();
@@ -1852,17 +1929,50 @@ export function ProvidersSection({
                     </div>
                   </div>
 
-                  {/* Refresh message row -- animates into view */}
+                  {/* Refresh message row -- animates into view. A failure
+                      stays until dismissed, so its reason can be read. */}
                   {refreshMsg[p.id] && (
-                    <div className="flex items-center gap-1.5 px-3 py-1.5 border-t border-border">
+                    <div
+                      role={refreshMsg[p.id].ok ? "status" : "alert"}
+                      className="flex items-center gap-1.5 px-3 py-1.5 border-t border-border"
+                    >
                       {refreshMsg[p.id].ok ? (
                         <Check className="w-3 h-3 text-green-500 shrink-0" />
                       ) : (
                         <X className="w-3 h-3 text-destructive shrink-0" />
                       )}
-                      <span className={`text-[11px] truncate ${refreshMsg[p.id].ok ? "text-green-600" : "text-destructive"}`}>
+                      <span className={`min-w-0 flex-1 text-[11px] ${refreshMsg[p.id].ok ? "truncate text-green-600" : "text-destructive"}`}>
                         {refreshMsg[p.id].text}
                       </span>
+                      {!refreshMsg[p.id].ok && (
+                        <button
+                          type="button"
+                          onClick={() => dismissRefreshMsg(p.id)}
+                          className="shrink-0 rounded px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                        >
+                          Dismiss
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {/* The last sign-in attempt from this card that failed or
+                      never finished, from the runtime's durable record: what
+                      the operator would have read in the sign-in window if it
+                      had still been open when the answer came. */}
+                  {p.lastSignIn && dismissedSignIns[p.id] !== p.lastSignIn.at && (
+                    <div role="status" className="flex items-center gap-1.5 px-3 py-1.5 border-t border-border">
+                      <X className="w-3 h-3 text-destructive shrink-0" />
+                      <span className="min-w-0 flex-1 text-[11px] text-destructive">
+                        {describeLastSignIn(p.lastSignIn)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => { if (p.lastSignIn) dismissLastSignIn(p.id, p.lastSignIn.at); }}
+                        className="shrink-0 rounded px-1.5 text-[11px] text-muted-foreground hover:bg-accent hover:text-foreground"
+                      >
+                        Dismiss
+                      </button>
                     </div>
                   )}
 
@@ -2006,11 +2116,20 @@ export function ProvidersSection({
       <Dialog
         open={showModal}
         onOpenChange={(open) => {
-          if (!open) closeModal();
+          if (open || modalBusy) return;
+          closeModal();
+          // A sign-in that failed in the dialog is now on the card's record.
+          void loadProviders();
         }}
       >
         <DialogContent
           className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg"
+          onInteractOutside={(event) => {
+            if (modalBusy) event.preventDefault();
+          }}
+          onEscapeKeyDown={(event) => {
+            if (modalBusy) event.preventDefault();
+          }}
           onCloseAutoFocus={(event) => {
             event.preventDefault();
             if (modalReturnFocusRef.current?.isConnected) modalReturnFocusRef.current.focus();
@@ -2033,6 +2152,8 @@ export function ProvidersSection({
               onSelectedNameChange={setAddingName}
               initialProviderId={modalProviderId}
               initialProfileId={modalProfileId}
+              notice={modalNotice}
+              onBusyChange={setModalBusy}
             />
           </div>
         </DialogContent>

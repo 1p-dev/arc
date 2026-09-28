@@ -27,6 +27,7 @@ import {
 } from "@/components/ui/dialog";
 import { useProject } from "@/contexts/ProjectContext";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import type { ResponseFrame } from "@/gateway/types";
 import { createVaultApi, type VaultItemKind, type VaultRef } from "@/gateway/vaultApi";
 import { ProjectActionGuardTooltip } from "@/components/ProjectActionGuardTooltip";
 import { ProviderDataTermsConsent } from "@/components/setup/ProviderDataTermsConsent";
@@ -40,6 +41,7 @@ import {
   setProviderDataTermsConfirmed,
 } from "@/lib/provider-data-terms";
 import { useProjectActionGuard } from "@/hooks/useProjectActionGuard";
+import { isConfirmedSignIn, signInNoAnswerMessage } from "@/lib/signInErrors";
 import { Switch } from "@/components/ui/switch";
 import {
   type ConnectableProvider,
@@ -348,6 +350,13 @@ interface Props {
   initialProviderId?: string;
   /** Reconnect intent (#485): the profile row the operator initiated from. */
   initialProfileId?: string;
+  /** Why the operator is being asked to sign in, shown above the sign-in
+   *  (the refresh that fell back to it says what the provider answered). */
+  notice?: string;
+  /** Reports while a sign-in's finishing call is in flight, so an embedding
+   *  dialog can refuse to close on a stray click or Escape and lose the
+   *  answer. The wait is bounded by the gateway client's own timeout. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 type Phase =
@@ -463,7 +472,7 @@ type DiscoverResult = {
   error?: string;
 };
 
-export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId, initialProfileId }: Props) {
+export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNameChange, initialProviderId, initialProfileId, notice, onBusyChange }: Props) {
   const gw = useGateway();
   const { enabled: projectsEnabled, lastProjectId, requireProjectId } = useProject();
   const projectGuard = useProjectActionGuard();
@@ -475,6 +484,14 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
 
   const [phase, setPhase] = useState<Phase>("select");
   const [selected, setSelected] = useState<ProviderDef | null>(null);
+
+  // The sign-in's finishing call is in flight. Only that call: it is the one
+  // whose answer must not be lost, and the gateway client bounds it.
+  const [finishing, setFinishing] = useState(false);
+  useEffect(() => {
+    onBusyChange?.(finishing);
+  }, [finishing, onBusyChange]);
+  useEffect(() => () => onBusyChange?.(false), [onBusyChange]);
 
   // The connectable list (providers.available): the generic cards, and the
   // catalogue's account notes for every provider. Read once per mount (the
@@ -950,33 +967,43 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     }
   }, [canSaveToken, captureProviderCredential, gw, projectGuard.disabled, projectId, selected, tokenValue]);
 
-  // Start browser OAuth flow (ChatGPT / Anthropic).
+  // Every sign-in failure lands here and stays on screen until the operator
+  // goes Back, starts again or closes the dialog.
+  const failSignIn = useCallback((message: string) => {
+    setPhase("error");
+    setErrorMsg(message);
+  }, []);
+
+  // Start browser OAuth flow (ChatGPT / Claude / xAI).
   const startOAuthFlow = useCallback(async (provider: ProviderDef) => {
     setPhase("saving");
     setErrorMsg(null);
+    let res: ResponseFrame;
     try {
-      const res = await gw.request("onboard.oauth.start", {
+      res = await gw.request("onboard.oauth.start", {
         provider: provider.oauthProvider,
         // Reconnect intent (#485): lets the callback rebind or retire the
         // originating row instead of silently creating a parallel profile.
         ...(initialProfileId ? { profileId: initialProfileId } : {}),
       });
-      if (!res.ok) {
-        throw new Error(res.error?.message ?? "Failed to start OAuth flow");
-      }
-      const payload = res.payload as { authUrl?: string; sessionId?: string; flowType?: string };
-      if (!payload.authUrl || !payload.sessionId) {
-        throw new Error("Invalid response from OAuth start");
-      }
-      setOauthAuthUrl(payload.authUrl);
-      setOauthSessionId(payload.sessionId);
-      setOauthFlowType((payload.flowType as "redirect" | "code") ?? "redirect");
-      setPhase("oauth-flow");
     } catch (err) {
-      setPhase("error");
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      failSignIn(signInNoAnswerMessage("start", err));
+      return;
     }
-  }, [gw, initialProfileId]);
+    if (!res.ok) {
+      failSignIn(res.error?.message ?? "Easy could not start the sign-in and gave no reason. Try again.");
+      return;
+    }
+    const payload = res.payload as { authUrl?: string; sessionId?: string; flowType?: string } | undefined;
+    if (!payload?.authUrl || !payload.sessionId) {
+      failSignIn("Easy started the sign-in but did not send the address to sign in at. Try again.");
+      return;
+    }
+    setOauthAuthUrl(payload.authUrl);
+    setOauthSessionId(payload.sessionId);
+    setOauthFlowType((payload.flowType as "redirect" | "code") ?? "redirect");
+    setPhase("oauth-flow");
+  }, [failSignIn, gw, initialProfileId]);
 
   // Auto-select on mount when initialProviderId is provided.
   // A generic card's id resolves once the connectable list has loaded.
@@ -989,26 +1016,44 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
     }
   }, [initialProviderId, genericDefs]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Complete browser OAuth flow by sending the callback URL to the plugin.
+  // Finish the browser sign-in: send the pasted code or address to the runtime.
+  // The dialog closes as a success ONLY on the runtime's confirmation, which
+  // names the row it wrote and where it landed. A refusal shows the runtime's
+  // own words; silence (a timeout, a dropped connection) says so, and that the
+  // sign-in may have gone through regardless.
   const handleOAuthComplete = useCallback(async (urlOverride?: string) => {
     const url = (urlOverride ?? callbackUrl).trim();
     if (!oauthSessionId || !url) return;
     setPhase("saving");
     setErrorMsg(null);
+    let res: ResponseFrame;
+    setFinishing(true);
     try {
-      const res = await gw.request("onboard.oauth.callback", {
+      res = await gw.request("onboard.oauth.callback", {
         sessionId: oauthSessionId,
         callbackUrl: url,
+        // Names the row for the runtime's record if the pending sign-in is
+        // gone (a restart), since the session that knew it is what is missing.
+        ...(initialProfileId ? { profileId: initialProfileId } : {}),
       });
-      if (!res.ok) {
-        throw new Error(res.error?.message ?? "OAuth callback failed");
-      }
-      setPhase("restarting");
     } catch (err) {
-      setPhase("error");
-      setErrorMsg(err instanceof Error ? err.message : String(err));
+      failSignIn(signInNoAnswerMessage("finish", err));
+      return;
+    } finally {
+      setFinishing(false);
     }
-  }, [gw, oauthSessionId, callbackUrl]);
+    if (!res.ok) {
+      failSignIn(res.error?.message ?? "The sign-in failed and Easy gave no reason. Start the sign-in again.");
+      return;
+    }
+    if (!isConfirmedSignIn(res.payload)) {
+      failSignIn(
+        "Easy answered without confirming the sign-in. Check this account's card: if it still needs signing in, start the sign-in again.",
+      );
+      return;
+    }
+    setPhase("restarting");
+  }, [callbackUrl, failSignIn, gw, initialProfileId, oauthSessionId]);
 
   const handleRetry = () => {
     if (selected?.auth === "paste-token") {
@@ -1199,6 +1244,11 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {/* Phase: browser OAuth flow (ChatGPT / Anthropic) */}
           {phase === "oauth-flow" && selected && oauthAuthUrl && (
             <div className="space-y-4">
+              {notice && (
+                <p role="status" className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">
+                  {notice}
+                </p>
+              )}
               {/* Merged from the old pre-sign-in gate modal: the subscription
                   caveat and authorization-code guidance now render
                   inline on the sign-in screen itself. */}
@@ -1829,7 +1879,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
           {/* Phase: error */}
           {phase === "error" && (
             <div className="space-y-4">
-              <div className="bg-destructive/10 text-destructive rounded-lg px-4 py-3 text-sm">
+              <div role="alert" className="bg-destructive/10 text-destructive rounded-lg px-4 py-3 text-sm">
                 {errorMsg ?? "An unknown error occurred."}
               </div>
               <div className="flex gap-3">
@@ -1843,7 +1893,7 @@ export function ProviderSetupScreen({ recheck, embedded, onSuccess, onSelectedNa
                   onClick={handleRetry}
                   className="flex-1 h-11 rounded-lg bg-foreground text-background text-sm font-semibold hover:opacity-90 transition-opacity"
                 >
-                  Try again
+                  {selected?.auth === "browser-oauth" ? "Start sign-in again" : "Try again"}
                 </button>
               </div>
             </div>

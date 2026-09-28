@@ -36,6 +36,7 @@ import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { isPlatformCredentialEnvironmentKey } from "../../vault/platform-credential-env.js";
 import { normalizeProviderIdForAuth } from "../provider-id.js";
 import { evaluateStoredCredentialEligibility } from "./credential-state.js";
+import type { LastSignInAttempt } from "./oauth-connect-last-attempt.js";
 import { loadAuthProfileStoreForAgent } from "./store.js";
 import { isAuthSingleStore } from "./symlinks.js";
 import type { AuthProfileCredential as CoreAuthProfileCredential } from "./types.js";
@@ -315,6 +316,11 @@ export type ProviderInfo = {
    *  pricing, terms and the rest; never the models endpoint), attached by the
    *  same handler; absent when the provider's catalogue file declares none. */
   catalogueLinks?: Omit<ProviderLinks, "modelsEndpoint">;
+  /** This account's last sign-in attempt, when it failed or never finished
+   *  within the last day and nothing has signed the account in since. Read
+   *  from the durable trail by the gateway's onboard.status handler, so the
+   *  card can say so after the sign-in window that showed the error is gone. */
+  lastSignIn?: LastSignInAttempt;
 };
 
 export type OnboardStatus = {

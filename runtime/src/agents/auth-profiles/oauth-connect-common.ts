@@ -23,6 +23,7 @@
  */
 
 import { resolveEasyCanonicalAuthDir as getCanonicalAuthDir } from "../../canon/paths.js";
+import { providerConsumerLabel } from "../../canon/provider-account-subject.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import type { Logger } from "./account-identity.js";
 import { describeStoredProviderAccount } from "./account-subject.js";
@@ -157,6 +158,81 @@ export type OAuthConnectResult = OAuthConnectSuccess | OAuthConnectFailure;
 
 export function oauthConnectFailure(code: OAuthConnectFailureCode, error: string): OAuthConnectFailure {
   return { ok: false, code, error };
+}
+
+/**
+ * How long a provider's token endpoint may take to redeem a code.
+ *
+ * The browser gives up on any gateway call after 30 seconds, so an exchange
+ * with no bound could still be running when the operator's screen had already
+ * said it failed, and then succeed behind it. Half that window leaves the rest
+ * of the connect (the account lookup, the store write) room to answer in time.
+ */
+export const OAUTH_EXCHANGE_TIMEOUT_MS = 15_000;
+
+/** Why an exchange request threw, as the trail's code for it. */
+export function exchangeNetworkCode(error: unknown): "request_timeout" | "network_error" {
+  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")
+    ? "request_timeout"
+    : "network_error";
+}
+
+/** The provider's token endpoint could not be reached, or did not answer in time. */
+export function exchangeUnreachableFailure(provider: string, error: unknown): OAuthConnectFailure {
+  const why =
+    exchangeNetworkCode(error) === "request_timeout"
+      ? `it did not answer within ${OAUTH_EXCHANGE_TIMEOUT_MS / 1000} seconds`
+      : "a network error";
+  return oauthConnectFailure(
+    "exchange_unreachable",
+    `Easy could not reach ${providerConsumerLabel(provider)} to finish the sign-in (${why}). Start the sign-in again.`,
+  );
+}
+
+/**
+ * The provider's token endpoint refused the code. Worded from the HTTP status
+ * and the provider's structured error code (allowlisted, never its prose), so
+ * the operator can tell a wrong or reused code from an outage. On an
+ * authorization-code grant `invalid_grant` is the code itself: mistyped,
+ * already redeemed, or past its short life. That is not the refresh meaning
+ * canon/oauth-refresh-codes.ts owns, where it says the stored credential died.
+ */
+export function exchangeRejectedFailure(
+  provider: string,
+  status: number,
+  providerCode: string | undefined,
+): OAuthConnectFailure {
+  const label = providerConsumerLabel(provider);
+  const detail = `HTTP ${status}${providerCode ? `, ${providerCode}` : ""}`;
+  let error: string;
+  if (providerCode === "invalid_grant") {
+    error =
+      `${label} did not accept that code (${detail}): it is wrong, has already been used or has expired. ` +
+      "Start the sign-in again and paste the new code.";
+  } else if (status === 429) {
+    error = `${label} is limiting sign-in attempts (${detail}). Wait a minute, then start the sign-in again.`;
+  } else if (status >= 500) {
+    error = `${label}'s sign-in service failed (${detail}). Wait a moment, then start the sign-in again.`;
+  } else {
+    error = `${label} refused the sign-in (${detail}). Start the sign-in again.`;
+  }
+  return oauthConnectFailure("exchange_rejected", error);
+}
+
+/** The token response lacked a token or an expiry. */
+export function incompleteTokensFailure(provider: string): OAuthConnectFailure {
+  return oauthConnectFailure(
+    "incomplete_tokens",
+    `${providerConsumerLabel(provider)} answered without the sign-in tokens Easy needs. Start the sign-in again.`,
+  );
+}
+
+/** The credential could not be stored. */
+export function writeFailedFailure(provider: string, error: unknown): OAuthConnectFailure {
+  return oauthConnectFailure(
+    "write_failed",
+    `Easy could not save the ${providerConsumerLabel(provider)} sign-in: ${textFromUnknown(error)}. Start the sign-in again.`,
+  );
 }
 
 /** Classify where a written sign-in landed. Pure; the tests pin the table. */

@@ -41,7 +41,7 @@ export function recordOAuthConnectStart(params: { log?: Logger; provider: string
  * return it in the same expression. Exactly one line and one event per call.
  */
 export function recordOAuthConnectResult(params: {
-  log: Logger;
+  log?: Logger;
   provider?: string;
   originProfileId?: string;
   result: OAuthConnectResult;
@@ -49,7 +49,7 @@ export function recordOAuthConnectResult(params: {
   const { result } = params;
   const provider = params.provider ?? "unknown";
   if (result.ok) {
-    params.log.info(
+    params.log?.info(
       `[oauth-connect] sign-in completed provider=${provider} outcome=${result.outcome} ` +
         `profile=${result.profileId} row=${result.created ? "new" : "existing"}` +
         field("origin", params.originProfileId) +
@@ -65,7 +65,7 @@ export function recordOAuthConnectResult(params: {
     });
     return result;
   }
-  params.log.warn(
+  params.log?.warn(
     `[oauth-connect] sign-in failed provider=${provider} code=${result.code}` +
       field("origin", params.originProfileId) +
       field("wrote", result.wroteProfileId),

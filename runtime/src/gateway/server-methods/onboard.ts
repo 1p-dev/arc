@@ -2,6 +2,10 @@ import { backfillAccountProfiles } from "../../agents/auth-profiles/account-iden
 import { handleOnboardOAuthRefresh } from "../../agents/auth-profiles/auth-refresh.js";
 import { handleOnboardAuthRemove } from "../../agents/auth-profiles/auth-remove.js";
 import { handleOnboardOAuthCallback } from "../../agents/auth-profiles/oauth-callback.js";
+import {
+  type LastSignInAttempt,
+  readLastSignInAttempts,
+} from "../../agents/auth-profiles/oauth-connect-last-attempt.js";
 import { handleOnboardOAuthStart } from "../../agents/auth-profiles/oauth-start.js";
 import { checkOnboardStatus, type OnboardStatus } from "../../agents/auth-profiles/onboard-status.js";
 import { impliedBilling } from "../../canon/account-kind.js";
@@ -60,6 +64,37 @@ export function withCatalogueAccounts(status: OnboardStatus): OnboardStatus {
       };
     }),
   };
+}
+
+/**
+ * Each account row with its last sign-in attempt that did not succeed, when
+ * the trail holds one (oauth-connect-last-attempt.ts): what the card says
+ * after the sign-in window that would have shown the error is gone.
+ */
+export function withLastSignInAttempts(
+  status: OnboardStatus,
+  attempts: ReadonlyMap<string, LastSignInAttempt> = readLastSignInAttempts(),
+): OnboardStatus {
+  if (attempts.size === 0) {
+    return status;
+  }
+  return {
+    ...status,
+    providers: status.providers.map((row) => {
+      const lastSignIn = row.source === "profile" ? attempts.get(row.id) : undefined;
+      return lastSignIn ? { ...row, lastSignIn } : row;
+    }),
+  };
+}
+
+/**
+ * The words a thrown sign-in handler answers with. The throw's own message is
+ * kept, since it is the only specific thing there is, inside a sentence that
+ * says what happened and what to do.
+ */
+function signInThrewMessage(stage: "start" | "finish", error: unknown): string {
+  const reason = error instanceof Error ? error.message : String(error);
+  return `The sign-in could not ${stage} because of an error in Easy (${reason}). Start the sign-in again.`;
 }
 
 /**
@@ -154,10 +189,11 @@ export const onboardHandlers: GatewayRequestHandlers = {
    */
   "onboard.oauth.callback": async ({ params, respond, context }) => {
     try {
-      const input = params as { sessionId?: unknown; callbackUrl?: unknown } | undefined;
+      const input = params as { sessionId?: unknown; callbackUrl?: unknown; profileId?: unknown } | undefined;
       const result = await handleOnboardOAuthCallback({
         sessionId: input?.sessionId,
         callbackUrl: input?.callbackUrl,
+        profileId: input?.profileId,
         stateDir: resolveEasyStateDir(),
         log: context.logGateway,
       });
@@ -173,12 +209,14 @@ export const onboardHandlers: GatewayRequestHandlers = {
         respond(false, undefined, {
           code: result.code === "other_account" ? "onboard_oauth_other_account" : "onboard_oauth_failed",
           message: result.error,
+          details: { reason: result.code },
         });
       }
     } catch (error) {
       respond(false, undefined, {
         code: "onboard_oauth_error",
-        message: error instanceof Error ? error.message : String(error),
+        message: signInThrewMessage("finish", error),
+        details: { reason: "internal_error" },
       });
     }
   },
@@ -211,12 +249,17 @@ export const onboardHandlers: GatewayRequestHandlers = {
           flowType: result.flowType,
         });
       } else {
-        respond(false, undefined, { code: "onboard_oauth_failed", message: result.error });
+        respond(false, undefined, {
+          code: "onboard_oauth_failed",
+          message: result.error,
+          details: { reason: "start_failed" },
+        });
       }
     } catch (error) {
       respond(false, undefined, {
         code: "onboard_oauth_error",
-        message: error instanceof Error ? error.message : String(error),
+        message: signInThrewMessage("start", error),
+        details: { reason: "start_failed" },
       });
     }
   },
@@ -247,7 +290,7 @@ export const onboardHandlers: GatewayRequestHandlers = {
           `[onboard.status] slow: ${elapsed}ms hasCredentials=${result?.hasCredentials} sources=${result?.sources?.length ?? 0}`,
         );
       }
-      respond(true, withCatalogueAccounts(result));
+      respond(true, withLastSignInAttempts(withCatalogueAccounts(result)));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       context.logGateway.error(`[onboard.status] failed after ${Date.now() - startedAt}ms: ${message}`);

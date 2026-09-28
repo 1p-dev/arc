@@ -134,6 +134,7 @@ describe("the onboard gateway methods that change credentials", () => {
     expect(respond).toHaveBeenCalledWith(false, undefined, {
       code: "onboard_oauth_other_account",
       message: "That sign-in was for Claude (D1), which is already connected, so Claude (D3) was not reconnected.",
+      details: { reason: "other_account" },
     });
   });
 
@@ -143,8 +144,8 @@ describe("the onboard gateway methods that change credentials", () => {
     );
     auth.callback.mockResolvedValue({
       ok: false,
-      code: "session_expired",
-      error: "Session expired or not found. Please start again.",
+      code: "session_restarted",
+      error: "This sign-in expired because Easy restarted after it began. Start the sign-in again.",
     });
     const broadcast = vi.fn();
     const respond = vi.fn();
@@ -158,7 +159,45 @@ describe("the onboard gateway methods that change credentials", () => {
     expect(broadcast).not.toHaveBeenCalled();
     expect(respond).toHaveBeenCalledWith(false, undefined, {
       code: "onboard_oauth_failed",
-      message: "Session expired or not found. Please start again.",
+      message: "This sign-in expired because Easy restarted after it began. Start the sign-in again.",
+      details: { reason: "session_restarted" },
+    });
+  });
+
+  it("hands the callback the row the UI started from, for a failure whose session is gone", async () => {
+    const { onboardHandlers } = await import(
+      "../../runtime/src/gateway/server-methods/onboard.js"
+    );
+    auth.callback.mockResolvedValue({ ok: false, code: "session_used", error: "used" });
+
+    await onboardHandlers["onboard.oauth.callback"]!({
+      params: { sessionId: "session", callbackUrl: "callback", profileId: "anthropic:d3" },
+      respond: vi.fn(),
+      context: { broadcast: vi.fn(), logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
+    } as never);
+
+    expect(auth.callback).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sessionId: "session", callbackUrl: "callback", profileId: "anthropic:d3" }),
+    );
+  });
+
+  it("answers a callback that threw with what happened and what to do, not the bare throw", async () => {
+    const { onboardHandlers } = await import(
+      "../../runtime/src/gateway/server-methods/onboard.js"
+    );
+    auth.callback.mockRejectedValue(new Error("vault locked"));
+    const respond = vi.fn();
+
+    await onboardHandlers["onboard.oauth.callback"]!({
+      params: { sessionId: "session", callbackUrl: "callback" },
+      respond,
+      context: { broadcast: vi.fn(), logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
+    } as never);
+
+    expect(respond).toHaveBeenCalledExactlyOnceWith(false, undefined, {
+      code: "onboard_oauth_error",
+      message: "The sign-in could not finish because of an error in Easy (vault locked). Start the sign-in again.",
+      details: { reason: "internal_error" },
     });
   });
 });

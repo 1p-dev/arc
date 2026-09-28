@@ -10,6 +10,7 @@ import type {
   ServerInfo,
 } from "./types";
 import { describeClientName } from "./client-name";
+import { GatewayRequestError, REQUEST_TIMEOUT_MS } from "./requestError";
 import { loadConfig, saveConfig } from "./settings";
 import {
   loadOrCreateDeviceIdentity,
@@ -33,7 +34,6 @@ interface PendingRequest {
   timer: ReturnType<typeof setTimeout>;
 }
 
-const REQUEST_TIMEOUT_MS = 30_000;
 const SIGNED_URL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 
 // ---------------------------------------------------------------------------
@@ -276,7 +276,7 @@ export class GatewayClient {
   request(method: string, params: Record<string, unknown> = {}): Promise<ResponseFrame> {
     return new Promise((resolve, reject) => {
       if (this._status !== "connected" || !this.ws) {
-        reject(new Error("Not connected"));
+        reject(new GatewayRequestError("Not connected", "not_connected"));
         return;
       }
 
@@ -297,7 +297,7 @@ export class GatewayClient {
           pendingCount: this.pending.size,
           status: this._status,
         });
-        reject(new Error(`Request ${method} timed out`));
+        reject(new GatewayRequestError(`Request ${method} timed out`, "timeout"));
       }, REQUEST_TIMEOUT_MS);
 
       this.pending.set(id, { resolve, reject, timer });
@@ -926,7 +926,7 @@ export class GatewayClient {
   private rejectPendingRequests(message: string): void {
     for (const [id, req] of this.pending) {
       clearTimeout(req.timer);
-      req.reject(new Error(message));
+      req.reject(new GatewayRequestError(message, "connection_lost"));
       this.pending.delete(id);
     }
   }

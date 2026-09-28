@@ -21,7 +21,7 @@ import { handleOpenAIOAuthCallback } from "./oauth-callback-openai.js";
 import { handleXaiOAuthCallback } from "./oauth-callback-xai.js";
 import { oauthConnectFailure, type OAuthConnectResult } from "./oauth-connect-common.js";
 import { recordOAuthConnectResult } from "./oauth-connect-trail.js";
-import { cleanExpiredSessions, pendingOAuthSessions } from "./oauth-start.js";
+import { cleanExpiredSessions, explainMissingOAuthSession, pendingOAuthSessions } from "./oauth-start.js";
 
 /**
  * Handle `onboard.oauth.callback` RPC.
@@ -35,10 +35,14 @@ import { cleanExpiredSessions, pendingOAuthSessions } from "./oauth-start.js";
  * Params:
  * - sessionId: string
  * - callbackUrl: string (OpenAI: full URL; Anthropic: raw auth code)
+ * - profileId: string, optional: the row the UI started this sign-in from.
+ *   Read ONLY when the session is gone, to say which row the failure belongs
+ *   to; the session's own record of it wins whenever there is one.
  */
 export async function handleOnboardOAuthCallback(params: {
   sessionId?: unknown;
   callbackUrl?: unknown;
+  profileId?: unknown;
   stateDir: string;
   log: Logger;
 }): Promise<OAuthConnectResult> {
@@ -64,10 +68,16 @@ export async function handleOnboardOAuthCallback(params: {
   }
   if (!session) {
     // The pending session lives in process memory: an expired one, an already
-    // redeemed one, and one started before a gateway restart all land here.
+    // redeemed one, and one started before a gateway restart all land here,
+    // and the id says which. The session that would have named the row is the
+    // thing that is missing, so the UI's word for it labels the record.
+    const hinted = typeof params.profileId === "string" ? params.profileId.trim() : "";
+    const originProfileId = /^[a-z0-9-]+:\S+$/i.test(hinted) ? hinted : undefined;
     return recordOAuthConnectResult({
       log,
-      result: oauthConnectFailure("session_expired", "Session expired or not found. Please start again."),
+      provider: originProfileId?.slice(0, originProfileId.indexOf(":")),
+      originProfileId,
+      result: explainMissingOAuthSession(sessionId),
     });
   }
 

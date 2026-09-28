@@ -148,6 +148,11 @@ function resolveLogPaths(): { active: string; backup: string } {
   return { active, backup: path.join(path.dirname(active), "oauth-debug.1.log") };
 }
 
+/** The active log, for a reader of recent events (oauth-connect-last-attempt.ts). */
+export function oauthDiagnosticLogPath(): string {
+  return resolveLogPaths().active;
+}
+
 function sanitizeIdentifier(value: unknown, maxLength: number): string | undefined {
   if (typeof value !== "string" || value.length === 0 || value.length > maxLength) {
     return undefined;

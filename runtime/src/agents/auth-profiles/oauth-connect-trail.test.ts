@@ -154,6 +154,126 @@ describe("the sign-in trail", () => {
     });
   });
 
+  it("records a sign-in that could not start, with its reason code", async () => {
+    // A start that failed used to leave nothing: the operator's attempt was
+    // indistinguishable from no attempt at all.
+    const log = logger();
+
+    const started = await handleOnboardOAuthStart({ provider: "gopher", profileId: "gopher:d3", log });
+
+    expect(started).toMatchObject({ ok: false, error: "Unsupported OAuth provider: gopher" });
+    expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+      source: "oauth_connect",
+      provider: "gopher",
+      originProfileId: "gopher:d3",
+      code: "start_failed",
+    });
+    expect(lines(log)).toEqual(["[oauth-connect] sign-in failed provider=gopher code=start_failed origin=gopher:d3"]);
+  });
+
+  describe("a callback whose pending sign-in is gone says why", () => {
+    /** The same id as if another process (before a restart or a roll) had issued it. */
+    function fromAnotherBoot(sessionId: string): string {
+      const [, issued, uuid] = sessionId.split(".");
+      return ["0badb0070000", issued, uuid].join(".");
+    }
+
+    it("a restart between start and paste fails as session_restarted, on the row the UI names", async () => {
+      // The 2026-09-28 shape: the operator started a reconnect, the gateway
+      // restarted, and the pasted code came back to a process that had never
+      // heard of it. It used to read "Session expired or not found", the same
+      // as a sign-in abandoned for an hour, against no row at all.
+      const log = logger();
+      const sessionId = await startAnthropic(log, "anthropic:d3");
+      trail.write.mockClear();
+      log.info.mockClear();
+
+      const result = await handleOnboardOAuthCallback({
+        sessionId: fromAnotherBoot(sessionId),
+        callbackUrl: PASTED_CODE,
+        profileId: "anthropic:d3",
+        stateDir: "/state",
+        log,
+      });
+
+      expect(result).toEqual({
+        ok: false,
+        code: "session_restarted",
+        error: "This sign-in expired because Easy restarted after it began. Start the sign-in again.",
+      });
+      expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+        source: "oauth_connect",
+        provider: "anthropic",
+        originProfileId: "anthropic:d3",
+        code: "session_restarted",
+      });
+      expect(lines(log)).toEqual([
+        "[oauth-connect] sign-in failed provider=anthropic code=session_restarted origin=anthropic:d3",
+      ]);
+      expect(providers.anthropic).not.toHaveBeenCalled();
+    });
+
+    it("a sign-in older than its window fails as session_expired, whatever else happened", async () => {
+      vi.useFakeTimers();
+      try {
+        const log = logger();
+        const sessionId = await startAnthropic(log, "anthropic:d3");
+        vi.advanceTimersByTime(10 * 60 * 1000 + 1);
+
+        const result = await handleOnboardOAuthCallback({
+          sessionId: fromAnotherBoot(sessionId),
+          callbackUrl: PASTED_CODE,
+          stateDir: "/state",
+          log,
+        });
+
+        expect(result).toEqual({
+          ok: false,
+          code: "session_expired",
+          error: "This sign-in expired: more than 10 minutes passed since it started. Start the sign-in again.",
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("a sign-in that already ended fails as session_used", async () => {
+      const log = logger();
+      const sessionId = await startAnthropic(log, "anthropic:d3");
+      // What a redeemed code or a refused exchange does to its session.
+      pendingOAuthSessions.delete(sessionId);
+      trail.write.mockClear();
+
+      const result = await handleOnboardOAuthCallback({ sessionId, callbackUrl: PASTED_CODE, stateDir: "/state", log });
+
+      expect(result).toMatchObject({ ok: false, code: "session_used" });
+      expect(!result.ok && result.error).toContain("already been used");
+      expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+        source: "oauth_connect",
+        provider: "unknown",
+        code: "session_used",
+      });
+    });
+
+    it("ignores a row hint that is not a profile id", async () => {
+      const log = logger();
+
+      await handleOnboardOAuthCallback({
+        sessionId: "not-a-session",
+        callbackUrl: PASTED_CODE,
+        profileId: "anthropic d3 <script>",
+        stateDir: "/state",
+        log,
+      });
+
+      expect(trail.write).toHaveBeenCalledExactlyOnceWith("oauth_connect_FAILED", {
+        source: "oauth_connect",
+        provider: "unknown",
+        code: "session_expired",
+      });
+    });
+  });
+
   it("never writes the pasted code or the provider's words", async () => {
     const log = logger();
     const sessionId = await startAnthropic(log, "anthropic:d3");

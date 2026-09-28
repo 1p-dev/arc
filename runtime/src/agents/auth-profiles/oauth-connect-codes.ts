@@ -24,9 +24,19 @@ export type OAuthConnectOutcome = (typeof OAUTH_CONNECT_OUTCOMES)[number];
 
 /** Why a sign-in did not complete. */
 export const OAUTH_CONNECT_FAILURE_CODES = [
-  /** No pending sign-in under that id: it timed out, was already used, or the
-   * gateway restarted between starting the sign-in and pasting the code. */
+  /** The sign-in could not begin: an unsupported provider, or the provider's
+   * sign-in endpoints could not be read. */
+  "start_failed",
+  /** No pending sign-in under that id because it timed out, or because the id
+   * is not one this gateway issued. */
   "session_expired",
+  /** No pending sign-in under that id because the gateway restarted (or the
+   * instance rolled) between starting the sign-in and pasting the code: the
+   * pending session lives in process memory. */
+  "session_restarted",
+  /** No pending sign-in under that id because it already ended: a code was
+   * redeemed with it, or an exchange failure closed it. */
+  "session_used",
   /** No session id, callback URL or authorization code reached the handler. */
   "missing_input",
   /** The provider's page returned an error instead of a code. */
@@ -48,3 +58,26 @@ export const OAUTH_CONNECT_FAILURE_CODES = [
 ] as const;
 
 export type OAuthConnectFailureCode = (typeof OAUTH_CONNECT_FAILURE_CODES)[number];
+
+/**
+ * What each failure means, in a few words the Providers card can show after
+ * the sign-in window is gone ("Last sign-in failed at 11:05: <summary>.").
+ * The sign-in itself answers with fuller, provider-specific words; this is the
+ * reading of a bare code from the trail. A `Record` so a new code cannot be
+ * added without its words.
+ */
+export const OAUTH_CONNECT_FAILURE_SUMMARIES: Record<OAuthConnectFailureCode, string> = {
+  start_failed: "the sign-in could not start",
+  session_expired: "it expired before the code was pasted (a sign-in lasts 10 minutes)",
+  session_restarted: "Easy restarted between starting the sign-in and pasting the code",
+  session_used: "that sign-in had already been used",
+  missing_input: "no code was pasted",
+  provider_error: "the provider's sign-in page returned an error",
+  state_mismatch: "the pasted address belonged to a different sign-in",
+  exchange_unreachable: "Easy could not reach the provider to finish the sign-in",
+  exchange_rejected: "the provider did not accept the code",
+  incomplete_tokens: "the provider's answer was missing the sign-in tokens",
+  write_failed: "Easy could not save the new sign-in",
+  other_account: "the browser signed in as a different account that is already connected",
+  internal_error: "Easy hit an internal error finishing the sign-in",
+};
