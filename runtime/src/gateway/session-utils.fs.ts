@@ -861,6 +861,16 @@ type TranscriptMessage = {
   provenance?: unknown;
 };
 
+/**
+ * A typed system entry: a user-role row with internal_system provenance,
+ * bookkeeping rather than anything the operator said. The derived title skips
+ * one (below); the chat renders no user bubble for one, so no preview may
+ * label one as the operator either.
+ */
+function isInternalSystemEntry(message: { role?: string; provenance?: unknown } | undefined): boolean {
+  return message?.role === "user" && normalizeInputProvenance(message.provenance)?.kind === "internal_system";
+}
+
 export function readSessionTitleFieldsFromTranscript(
   sessionId: string,
   storePath: string | undefined,
@@ -1074,6 +1084,13 @@ function readLastMessagePreviewFromOpenTranscript(params: { fd: number; size: nu
         continue;
       }
       if (msg?.role !== "user" && msg?.role !== "assistant") {
+        continue;
+      }
+      // A typed system entry is stored as a user-role message but is
+      // bookkeeping, never what the operator said: the chat renders no bubble
+      // for it, so the preview must not quote it either (the trailing context,
+      // written after the operator's message, would otherwise be the preview).
+      if (isInternalSystemEntry(msg)) {
         continue;
       }
       const text = extractTextFromContent(msg.content);
@@ -1334,6 +1351,7 @@ type TranscriptPreviewMessage = {
   text?: string;
   toolName?: string;
   tool_name?: string;
+  provenance?: unknown;
 };
 
 function normalizeRole(role: string | undefined, isTool: boolean): SessionPreviewItem["role"] {
@@ -1444,6 +1462,10 @@ function buildPreviewItems(
 ): SessionPreviewItem[] {
   const items: SessionPreviewItem[] = [];
   for (const message of messages) {
+    // Typed system entries are not conversation (see isInternalSystemEntry).
+    if (isInternalSystemEntry(message)) {
+      continue;
+    }
     // Label by the message's true role, not "tool": an assistant turn that also
     // fired a tool is still the assistant talking, and its prose stays below.
     const role = normalizeRole(message.role, /* isTool */ false);

@@ -2435,6 +2435,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
     let sessionManager: ReturnType<typeof guardSessionManager> | undefined;
     let session: Awaited<ReturnType<typeof createHeadlessAgentSession>>["session"] | undefined;
     let removeReplyTimeContext: (() => void) | undefined;
+    let removeTrailingModelContext: (() => void) | undefined;
     let removeToolResultContextGuard: (() => void) | undefined;
     let removeTeamChatRunInputRecord: (() => void) | undefined;
     try {
@@ -3732,13 +3733,19 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           // array, never in the cached system prompt. Deliberately outside the
           // mid-turn-prompt gate above: this is not prompt composition, and an
           // agent with a suppressed base prompt still gets its own context.
-          // Model-only -- appended to the provider Context and never handed to
-          // SessionManager, so a per-turn value cannot grow the transcript.
-          // See trailing-model-context.ts. Speak back's "call audio_say first"
-          // block leaves it once audio_say has spoken in this run (#748).
+          // Append-only (#888): a hidden `agent-turn-context` entry after the
+          // turn's input, written only when its text changed, kept in place by
+          // pi's loop and persisted in order, so every later call and the next
+          // run replay the prefix this call sent. Installed after the
+          // reply-time context, so a copy follows that turn's time line. See
+          // trailing-model-context.ts. Speak back's "call audio_say first"
+          // block leaves the next copy once audio_say has spoken (#748).
           const trailingModelContext = hookResult?.appendTrailingModelContext?.trim();
           if (trailingModelContext) {
-            attachTrailingModelContext(activeSession.agent, { runId: params.runId, trailingModelContext });
+            removeTrailingModelContext = attachTrailingModelContext(activeSession.agent, {
+              runId: params.runId,
+              trailingModelContext,
+            });
           }
         }
 
@@ -4538,6 +4545,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // synthetic "missing tool result" errors and causing silent agent failures.
       // See: https://github.com/openclaw/openclaw/issues/8643
       removeReplyTimeContext?.();
+      removeTrailingModelContext?.();
       removeToolResultContextGuard?.();
       removeTeamChatRunInputRecord?.();
       // G1 patch (auto-yield-after-tools-load): drop the per-session yield

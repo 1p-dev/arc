@@ -1544,15 +1544,17 @@ export type PluginHookBeforePromptBuildResult = {
    */
   appendFinalSystemContext?: string;
   /**
-   * Per-turn context delivered at the END of the model-bound message array
-   * instead of in the system prompt, and never persisted to the transcript.
+   * Per-turn context delivered after the turn's input instead of in the system
+   * prompt, as a hidden `agent-turn-context` transcript entry written only when
+   * its text changed since the copy the model last saw.
    *
    * Use this for anything whose VALUE changes between turns of one session --
    * live counters, status lines, anything recomputed per turn. In the system
    * prompt such text invalidates every message token behind it (Anthropic
    * caches tools -> system -> messages), which cost a live tenant $4.40 a turn
-   * for a 41-character job-counter line. At the tail it costs only its own
-   * tokens. Static text belongs in `appendFinalSystemContext`, where it is
+   * for a 41-character job-counter line. After the turn's input it costs only
+   * its own tokens, once. A copy stays where it was sent and is never edited
+   * (#888). Static text belongs in `appendFinalSystemContext`, where it is
    * cached. See `agents/pi-embedded-runner/trailing-model-context.ts`.
    */
   appendTrailingModelContext?: string;

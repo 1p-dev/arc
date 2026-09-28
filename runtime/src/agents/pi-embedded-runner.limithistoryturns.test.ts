@@ -1,6 +1,8 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { describe, expect, it } from "vitest";
 import { limitHistoryTurns } from "./pi-embedded-runner.js";
+import { buildAgentTurnContextEntry } from "./pi-embedded-runner/trailing-model-context.js";
+import { finalizeSystemMessagesForModel } from "./system-message-context.js";
 
 describe("limitHistoryTurns", () => {
   const mockUsage = {
@@ -121,5 +123,30 @@ describe("limitHistoryTurns", () => {
     const limited = limitHistoryTurns(messages, 1);
     expect(firstText(limited[0])).toBe("second");
     expect(firstText(limited[1])).toBe("response");
+  });
+
+  // #888: a trailing-context copy follows the operator's message whenever the
+  // runtime's context changed. It is not a turn: counted as one, every copy
+  // would push a real turn out of the window, and the cut would land between
+  // the operator's message and its copy.
+  it.each([
+    ["as written", (copy: AgentMessage) => copy],
+    ["as replayed to the model", (copy: AgentMessage) => finalizeSystemMessagesForModel([copy])[0]],
+  ])("does not count a trailing-context copy %s as a user turn", (_shape, shape) => {
+    const copy = (text: string) => shape(buildAgentTurnContextEntry(text));
+    const messages: AgentMessage[] = [
+      userMessage("first"),
+      copy("context one"),
+      assistantTextMessage("first reply"),
+      userMessage("second"),
+      copy("context two"),
+      assistantTextMessage("second reply"),
+    ];
+
+    expect(limitHistoryTurns(messages, 2)).toBe(messages);
+    const limited = limitHistoryTurns(messages, 1);
+    expect(limited).toHaveLength(3);
+    expect(firstText(limited[0])).toBe("second");
+    expect(limited[1]).toBe(messages[4]);
   });
 });

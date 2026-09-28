@@ -61,10 +61,13 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "mode-change", // a conversation mode was enabled or disabled
   "team-chat-guidance", // hidden delivery guidance paired with an incoming teammate message
   "engram-session-context", // context and admitted work injected for an Engram turn
-  // Per-turn agent context (today: a coordinator's job counters) appended to the
-  // MODEL-bound message array only. Never persisted, so it never reaches the
-  // transcript, the UI, or a later compaction sizing pass; it exists so volatile
-  // per-turn text stays out of the cached system prompt. See
+  // The trailing model context (surfaces, conversation mode, job counters, the
+  // loop-break warning): volatile per-turn text kept out of the cached system
+  // prompt. Written after the turn's input only when its text changed, and
+  // persisted, so the next run replays the exact prefix the thinking and the
+  // cache were bound to (#888). Hidden: the UI renders no card for it, the
+  // user-turn merge never joins it, history limits do not count it as a turn,
+  // and compaction leaves it out of the summariser's input. See
   // `agents/pi-embedded-runner/trailing-model-context.ts`. Cannot start a turn,
   // so it needs no `engram/runtime-policy.ts` tool classification.
   "agent-turn-context",

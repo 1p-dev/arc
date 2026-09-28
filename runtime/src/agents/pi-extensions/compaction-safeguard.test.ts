@@ -10,6 +10,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { parseProvisionalCompactionEntryMarkers, validateCheckpointStructure } from "../compaction-prompt.js";
 import * as compactionModule from "../compaction.js";
 import { buildEmbeddedExtensionFactories } from "../pi-embedded-runner/extensions.js";
+import { buildAgentTurnContextEntry } from "../pi-embedded-runner/trailing-model-context.js";
 import { castAgentMessage } from "../test-helpers/agent-message-fixtures.js";
 import { getCompactionSafeguardRuntime, setCompactionSafeguardRuntime } from "./compaction-safeguard-runtime.js";
 import compactionSafeguardExtension, { __testing } from "./compaction-safeguard.js";
@@ -1208,6 +1209,62 @@ describe("compaction-safeguard recent-turn preservation", () => {
     expect(result.source.originalMessageByMarkedMessage.get(result.source.preparation.messagesToSummarize[0])).toBe(
       userMessage,
     );
+  });
+
+  // #888: a trailing-context copy is the runtime's own context, written after
+  // the operator's message whenever it changed. The summariser must never read
+  // one (it would arrive as `[User]: ...`, the operator's words), in the range
+  // it summarises or in the retained trail it is told about. The entry is still
+  // cited, so the covered range stays whole, and the first call after the
+  // compaction writes the current context afresh.
+  it("leaves trailing-context copies out of what the summariser reads", () => {
+    const firstUser = { role: "user" as const, content: "summarise the report", timestamp: 1 } as AgentMessage;
+    const firstCopy = buildAgentTurnContextEntry("[Active surfaces: web chat] first-copy-sentinel");
+    const firstReply = {
+      role: "assistant" as const,
+      content: [{ type: "text", text: "Here it is." }],
+      timestamp: 3,
+    } as AgentMessage;
+    const keptUser = { role: "user" as const, content: "and the appendix?", timestamp: 4 } as AgentMessage;
+    const keptCopy = buildAgentTurnContextEntry("[Active surfaces: web chat] kept-copy-sentinel");
+    const message = (id: string, parentId: string | null, value: AgentMessage, ts: string): SessionEntry =>
+      ({ type: "message", id, parentId, timestamp: ts, message: value }) as SessionEntry;
+    const branchEntries = [
+      message("e0", null, firstUser, "2026-09-29T10:00:00.000Z"),
+      message("e1", "e0", firstCopy, "2026-09-29T10:00:01.000Z"),
+      message("e2", "e1", firstReply, "2026-09-29T10:00:02.000Z"),
+      message("e3", "e2", keptUser, "2026-09-29T10:00:03.000Z"),
+      message("e4", "e3", keptCopy, "2026-09-29T10:00:04.000Z"),
+    ];
+
+    const result = buildMarkedCompactionSource({
+      preparation: {
+        firstKeptEntryId: "e3",
+        messagesToSummarize: [firstUser, firstCopy, firstReply],
+        turnPrefixMessages: [],
+        isSplitTurn: false,
+        tokensBefore: 100,
+        fileOps: { read: new Set(), edited: new Set(), written: new Set() },
+        settings: { enabled: true, reserveTokens: 4_000, keepRecentTokens: 1_000 },
+      },
+      branchEntries,
+      operationId: "operation-nonce",
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const summarised = result.source.preparation.messagesToSummarize;
+    expect(summarised).toHaveLength(2);
+    expect(JSON.stringify(summarised)).not.toContain("first-copy-sentinel");
+    expect(JSON.stringify(summarised)).toContain("summarise the report");
+    // Still cited: the covered range runs through the copy's entry.
+    expect(result.source.orderedEntryIds).toEqual(["e0", "e1", "e2"]);
+    expect(result.source.coveredRange).toMatchObject({ firstEntryId: "e0", lastEntryId: "e2" });
+    // And not in the retained trail the summariser is told about.
+    expect(result.source.retainedTrailMessages).toEqual([keptUser]);
+    expect(buildRetainedTrailContinuityHint(result.source.retainedTrailMessages)).not.toContain("kept-copy-sentinel");
   });
 
   it("provides a bounded newest-first retained trail as untrusted continuity data", () => {

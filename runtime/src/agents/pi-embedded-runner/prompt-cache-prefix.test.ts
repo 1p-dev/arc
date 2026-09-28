@@ -13,7 +13,7 @@ import { __testing as extraParamsTesting, applyExtraParamsToAgent } from "./extr
 import { sanitizeSessionHistory } from "./google.js";
 import { agentPromptCacheKey } from "./prompt-cache-key.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./run/attempt.js";
-import { withTrailingModelContext } from "./trailing-model-context.js";
+import { buildAgentTurnContextEntry, withTrailingModelContext } from "./trailing-model-context.js";
 
 /**
  * Two chats of one agent, as the providers see them (#849).
@@ -31,7 +31,8 @@ import { withTrailingModelContext } from "./trailing-model-context.js";
  *
  * Guarded, for both the OpenAI and the Anthropic request shapes:
  * - two chats of one agent share everything up to their first conversation item;
- * - a chat's second turn keeps its first turn's prefix, less the ephemeral tail;
+ * - a chat's second turn keeps the whole of its first turn, trailing context
+ *   included (#888: the context is append-only, persisted where it was sent);
  * - every chat of one agent and model carries one cache key, and the key
  *   separates agents and models.
  */
@@ -185,9 +186,18 @@ function firstTurn(opening: string): AgentMessage[] {
   ];
 }
 
-/** The same chat one turn later: the reply, then the next message. */
+/**
+ * The same chat one turn later: the first turn's trailing-context copy where
+ * the first call put it, the reply, then the next message. The context has not
+ * changed, so the second turn appends no copy of its own.
+ */
 function secondTurn(shape: Shape, opening: string): AgentMessage[] {
-  return [...firstTurn(opening), assistantText(shape, "Here is my answer."), userText("And a follow-up.")];
+  return [
+    ...firstTurn(opening),
+    buildAgentTurnContextEntry(TRAILING_CONTEXT),
+    assistantText(shape, "Here is my answer."),
+    userText("And a follow-up."),
+  ];
 }
 
 type Sanitiser = Pick<TranscriptPolicy, "validateGeminiTurns" | "validateAnthropicTurns">;
@@ -195,16 +205,30 @@ type Sanitiser = Pick<TranscriptPolicy, "validateGeminiTurns" | "validateAnthrop
 /**
  * The provider-facing half of the stack attempt.ts builds: extra params, the
  * per-request transcript sanitiser when a policy is given, then the trailing
- * tail outermost.
+ * context outermost. `introducesContext` is the call on which the run's
+ * steering drain appends a new copy (the context changed, or the chat has
+ * none yet); on any other call the copy already in the history is all there is.
  */
-function buildStack(shape: Shape, agentId: string, modelId: string, sanitiser?: Sanitiser): StreamFn {
+function buildStack(
+  shape: Shape,
+  agentId: string,
+  modelId: string,
+  sanitiser?: Sanitiser,
+  introducesContext = true,
+): StreamFn {
   const agent = { streamFn: streamSimple as unknown as StreamFn };
   applyExtraParamsToAgent(agent, undefined, shape.provider, modelId, undefined, "high", agentId);
   const inner = sanitiser
     ? wrapStreamFnSanitizeMalformedToolCalls(agent.streamFn, new Set(TOOLS.map((tool) => tool.name)), sanitiser)
     : agent.streamFn;
   return (model, context, options) =>
-    inner(model, withTrailingModelContext(context as unknown as Context, TRAILING_CONTEXT) as never, options);
+    inner(
+      model,
+      (introducesContext
+        ? withTrailingModelContext(context as unknown as Context, TRAILING_CONTEXT)
+        : context) as never,
+      options,
+    );
 }
 
 /**
@@ -238,9 +262,10 @@ async function capture(params: {
   modelId?: string;
   options?: Record<string, unknown>;
   sanitiser?: Sanitiser;
+  introducesContext?: boolean;
 }): Promise<Capture> {
   const modelId = params.modelId ?? MODEL_ID;
-  const stack = buildStack(params.shape, params.agentId ?? "main", modelId, params.sanitiser);
+  const stack = buildStack(params.shape, params.agentId ?? "main", modelId, params.sanitiser, params.introducesContext);
   let payload: Payload | undefined;
   lastHeaders = {};
   try {
@@ -344,7 +369,7 @@ function keptSegments(earlier: Payload, later: Payload): number {
   return kept;
 }
 
-/** The segments of a first turn that are stable: everything before its ephemeral trailing item. */
+/** Where a first turn's trailing context starts: the first segment of the item that carries it. */
 function stableSegmentCount(payload: Payload): number {
   const segments = prefixSegments(payload);
   const tail = segments.find((segment) => segment.text.includes(TRAILING_CONTEXT));
@@ -402,6 +427,7 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
       const chatATurn2 = await capture({
         shape,
         sessionId: "chat-a",
+        introducesContext: false,
         messages: secondTurn(shape, "Summarise the report."),
       });
 
@@ -410,7 +436,8 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
       const opening = prefixSegments(chatA.payload).find((segment) => segment.text.includes("Summarise the report."));
       const difference = firstDifference(chatA.payload, chatB.payload);
       expect(difference?.item, `first difference at ${difference?.name}`).toBe(opening?.item);
-      expect(keptSegments(chatA.payload, chatATurn2.payload)).toBe(stableSegmentCount(chatA.payload));
+      // The next turn keeps all of the first, its trailing context included.
+      expect(keptSegments(chatA.payload, chatATurn2.payload)).toBe(prefixSegments(chatA.payload).length);
     });
 
     if (shape.keyAt) {
@@ -420,6 +447,7 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
         const chatATurn2 = await capture({
           shape,
           sessionId: "chat-a",
+          introducesContext: false,
           messages: secondTurn(shape, "Summarise the report."),
         });
 
@@ -453,10 +481,18 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
   // Completions matched nothing after the system prompt on turn 2. Each turn
   // here goes through the history pipeline and the per-request sanitiser as
   // the run does.
+  //
+  // #888. The trailing context is now part of what turn 2 keeps: turn 1's copy
+  // is persisted where it was sent, replayed as a message of its own (never
+  // merged into the operator's), and turn 2, whose context has not changed,
+  // appends no new one. On every provider shape turn 2 therefore carries the
+  // whole of turn 1 unchanged, which is what the cache and Anthropic's bound
+  // thinking blocks both need.
   describe.each(SHAPES)("$label, through the history pipeline and the per-request sanitiser", (shape) => {
-    it("sends turn 1's messages, less the ephemeral tail, at the start of turn 2", async () => {
+    it("sends the whole of turn 1, trailing context included, at the start of turn 2", async () => {
       const policy = resolveTranscriptPolicy({ modelApi: shape.api, provider: shape.provider, modelId: MODEL_ID });
       const [timeEntry, opening] = firstTurn("Summarise the report.");
+      const copy = buildAgentTurnContextEntry(TRAILING_CONTEXT);
       const reply = assistantText(shape, "Here is my answer.");
 
       const turn1 = await capture({
@@ -469,21 +505,30 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
         shape,
         sessionId: "chat-a",
         sanitiser: policy,
+        introducesContext: false,
         messages: [
-          ...(await historyAtAttemptStart(shape, [timeEntry, opening, reply], policy)),
+          ...(await historyAtAttemptStart(shape, [timeEntry, opening, copy, reply], policy)),
           userText("And a follow-up."),
         ],
       });
 
-      const stable = stableSegmentCount(turn1.payload);
-      const difference = prefixSegments(turn1.payload)[keptSegments(turn1.payload, turn2.payload)];
-      expect(keptSegments(turn1.payload, turn2.payload), `turn 2 left turn 1 at ${difference?.name}`).toBe(stable);
-      // The opening message is inside what turn 2 keeps.
-      const openingAt = prefixSegments(turn1.payload).findIndex((segment) =>
-        segment.text.includes("Summarise the report."),
-      );
+      const turn1Segments = prefixSegments(turn1.payload);
+      const kept = keptSegments(turn1.payload, turn2.payload);
+      expect(kept, `turn 2 left turn 1 at ${turn1Segments[kept]?.name}`).toBe(turn1Segments.length);
+      // The opening message and the context both sit inside what turn 2 keeps,
+      // as items of their own.
+      const openingAt = turn1Segments.findIndex((segment) => segment.text.includes("Summarise the report."));
+      const contextAt = stableSegmentCount(turn1.payload);
       expect(openingAt).toBeGreaterThan(-1);
-      expect(openingAt).toBeLessThan(stable);
+      expect(openingAt).toBeLessThan(contextAt);
+      expect(turn1Segments[openingAt]?.text).not.toContain(TRAILING_CONTEXT);
+      // Nothing changed, so turn 2 holds the one copy turn 1 wrote.
+      const copies = new Set(
+        prefixSegments(turn2.payload)
+          .filter((segment) => segment.text.includes(TRAILING_CONTEXT))
+          .map((segment) => segment.item),
+      );
+      expect(copies.size).toBe(1);
     });
   });
 

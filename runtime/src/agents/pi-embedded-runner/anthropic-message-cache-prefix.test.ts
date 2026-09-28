@@ -11,7 +11,7 @@ import {
 } from "./anthropic-stream-wrappers.js";
 import { createAnthropicNativeCacheControlWrapper } from "./proxy-stream-wrappers.js";
 import { wrapStreamFnSanitizeMalformedToolCalls } from "./run/attempt.js";
-import { withTrailingModelContext } from "./trailing-model-context.js";
+import { buildAgentTurnContextEntry, withNewAgentTurnContextMarkedEphemeral } from "./trailing-model-context.js";
 
 /**
  * The Anthropic message cache across the consecutive provider requests of ONE
@@ -28,6 +28,10 @@ import { withTrailingModelContext } from "./trailing-model-context.js";
  * That is the shape the tenant measurement showed on 2026-09-15: cacheRead flat
  * at the system-prompt size for fourteen consecutive steps while cacheWrite grew
  * with the conversation.
+ *
+ * The trailing context is append-only (#888): one copy after the turn's input,
+ * appended by the run's steering drain before the first call and kept in place
+ * for every later call. It is ephemeral only on the call that introduces it.
  *
  * The payloads here are the real ones. pi-ai builds them and hands them to
  * `onPayload` before dispatch, and every wrapper patch has run by then, so the
@@ -105,12 +109,12 @@ function withExtraParamsStreamOptions(inner: StreamFn, extraParams: Record<strin
 
 /**
  * The Anthropic half of the stream-function stack `attempt.ts` builds, in the
- * same order: the trailing-model-context wrapper outermost, the per-call
- * transcript sanitiser under it (it re-runs `finalizeSystemMessagesForModel` on
- * the exact provider payload), then the extra-params wrappers with the native
- * cache-control wrapper inside them.
+ * same order: the trailing-model-context wrapper outermost (it registers the
+ * copy a call introduces), the per-call transcript sanitiser under it (it
+ * re-runs `finalizeSystemMessagesForModel` on the exact provider payload), then
+ * the extra-params wrappers with the native cache-control wrapper inside them.
  */
-function buildStack(trailingContext: string | undefined, extraParams: Record<string, unknown> | undefined): StreamFn {
+function buildStack(extraParams: Record<string, unknown> | undefined): StreamFn {
   let fn: StreamFn = streamSimple as unknown as StreamFn;
   fn = withExtraParamsStreamOptions(fn, extraParams);
   fn = createAnthropicOAuthPreambleWrapper(fn, { agentId: "main" });
@@ -121,11 +125,9 @@ function buildStack(trailingContext: string | undefined, extraParams: Record<str
     validateAnthropicTurns: true,
     validateGeminiTurns: false,
   });
-  if (trailingContext) {
-    const inner = fn;
-    fn = (model, context, options) =>
-      inner(model, withTrailingModelContext(context as unknown as Context, trailingContext) as never, options);
-  }
+  const inner = fn;
+  fn = (model, context, options) =>
+    inner(model, withNewAgentTurnContextMarkedEphemeral(context as unknown as Context) as never, options);
   return fn;
 }
 
@@ -299,11 +301,15 @@ describe("Anthropic message cache prefix across the steps of one turn", () => {
     extraParams?: Record<string, unknown>;
   }): Promise<Payload[]> {
     const model = anthropicModel();
-    const live: AgentMessage[] = [...params.history];
+    // The run's steering drain appends the copy after the turn's input, before
+    // the first call; pi's loop then carries it in place.
+    const live: AgentMessage[] = params.trailing
+      ? [...params.history, buildAgentTurnContextEntry(params.trailing)]
+      : [...params.history];
     const payloads: Payload[] = [];
 
     for (let step = 0; step < params.steps; step += 1) {
-      const stack = buildStack(params.trailing, params.extraParams);
+      const stack = buildStack(params.extraParams);
       let captured: Payload | undefined;
       let failure: unknown;
       let onPayloadCalls = 0;
@@ -342,7 +348,7 @@ describe("Anthropic message cache prefix across the steps of one turn", () => {
   ];
 
   describe.each(CACHE_SHAPES)("configured with $label", ({ extraParams }) => {
-    it("never leaves the final message breakpoint on the ephemeral trailing context", async () => {
+    it("never leaves the final message breakpoint on the trailing context", async () => {
       const payloads = await runTurn({ history: history(), steps: 4, trailing: TRAILING_CONTEXT, extraParams });
 
       for (const [index, payload] of payloads.entries()) {
@@ -353,10 +359,61 @@ describe("Anthropic message cache prefix across the steps of one turn", () => {
         const markedText = contentBlocks(marked).map(blockText).join("\n");
         expect(
           markedText.includes(TRAILING_CONTEXT),
-          `request ${index} marked the ephemeral trailing context: ${JSON.stringify(markerSites(payload))}`,
+          `request ${index} marked the trailing context: ${JSON.stringify(markerSites(payload))}`,
         ).toBe(false);
-        // The ephemeral tail must be the LAST message and must sit behind the marker.
-        expect((marker as MarkerPosition).message).toBeLessThan(messages.length - 1);
+      }
+    });
+
+    // The rule: the final message breakpoint goes on the newest STABLE
+    // user-role message. On the call that introduces the copy that is the
+    // operator's message just before it; on every later call the copy is
+    // history and the newest message, the last tool result, carries it.
+    it("puts the final message breakpoint on the newest stable user-role message", async () => {
+      const payloads = await runTurn({ history: history(), steps: 4, trailing: TRAILING_CONTEXT, extraParams });
+
+      const [introducing, ...later] = payloads;
+      const introducingMessages = introducing.messages as Block[];
+      const copyAt = introducingMessages.findIndex((message) =>
+        contentBlocks(message).map(blockText).join("\n").includes(TRAILING_CONTEXT),
+      );
+      expect(copyAt).toBe(introducingMessages.length - 1);
+      expect(lastMessageMarker(introducing)?.message).toBe(copyAt - 1);
+      for (const [index, payload] of later.entries()) {
+        const messages = payload.messages as Block[];
+        expect(lastMessageMarker(payload)?.message, `request ${index + 1}`).toBe(messages.length - 1);
+        expect(messages.at(-1)?.role).toBe("user");
+      }
+    });
+
+    it("leaves the tools and system breakpoints where a turn without trailing context puts them", async () => {
+      const withTrailing = await runTurn({ history: history(), steps: 3, trailing: TRAILING_CONTEXT, extraParams });
+      const withoutTrailing = await runTurn({ history: history(), steps: 3, extraParams });
+
+      const outsideMessages = (payload: Payload) =>
+        markerSites(payload).filter((site) => site.startsWith("tools[") || site.startsWith("system["));
+      for (let index = 0; index < withTrailing.length; index += 1) {
+        expect(outsideMessages(withTrailing[index]), `request ${index}`).toEqual(
+          outsideMessages(withoutTrailing[index]),
+        );
+        expect(JSON.stringify(withTrailing[index].tools)).toBe(JSON.stringify(withoutTrailing[index].tools));
+        expect(JSON.stringify(withTrailing[index].system)).toBe(JSON.stringify(withoutTrailing[index].system));
+      }
+    });
+
+    it("makes every request of the turn the one before it with messages appended", async () => {
+      const payloads = await runTurn({ history: history(), steps: 4, trailing: TRAILING_CONTEXT, extraParams });
+
+      // Markers are request metadata, and a string is the shorthand for one
+      // text block (pi-ai writes the marked message as blocks).
+      const unmarked = (payload: Payload) =>
+        (payload.messages as Block[]).map((message) => {
+          const blocks =
+            typeof message.content === "string" ? [{ type: "text", text: message.content }] : contentBlocks(message);
+          return JSON.stringify({ role: message.role, content: blocks.map(({ cache_control: _m, ...rest }) => rest) });
+        });
+      for (let index = 1; index < payloads.length; index += 1) {
+        const earlier = unmarked(payloads[index - 1]);
+        expect(unmarked(payloads[index]).slice(0, earlier.length), `request ${index}`).toEqual(earlier);
       }
     });
 

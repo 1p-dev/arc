@@ -1,5 +1,5 @@
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import { TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
+import { isAgentTurnContextMessage, TEAM_CHAT_GUIDANCE_WIRE_STAMP } from "../system-message-context.js";
 
 type AnthropicContentBlock = {
   type: "text" | "toolUse" | "toolResult";
@@ -326,17 +326,27 @@ function isTeamChatGuidanceBoundary(message: AgentMessage): boolean {
 
 export type UserTurnMergeOptions = {
   /**
-   * A message that must stay a message of its own: model-only content the
-   * request appends after the stable history (`trailing-model-context.ts`),
-   * which is gone next turn and so must not become part of a message that is not.
+   * A message that must stay a message of its own on this request: model-only
+   * content registered as ephemeral (`trailing-model-context.ts`), which is
+   * gone next turn and so must not become part of a message that is not.
    */
   keepApart?: (message: AgentMessage) => boolean;
 };
 
 /**
  * Merges consecutive user messages into one, the user-turn half of
- * `validateAnthropicTurns`, except across a team-chat-guidance entry or a
- * message `keepApart` names. Returns the input itself when nothing merges.
+ * `validateAnthropicTurns`, except across a team-chat-guidance entry, a
+ * trailing-context copy, or a message `keepApart` names. Returns the input
+ * itself when nothing merges.
+ *
+ * A trailing-context copy (`agent-turn-context`) is never merged, in any shape
+ * and on every path (attempt start, every request, compaction): it sits right
+ * after the operator's message, the survivor of a merge is the later message,
+ * and the Anthropic adapter promotes a stamped text-only message to the
+ * system role, so a merge would hand the operator's words system authority.
+ * It must also merge the same way when replayed as when it was sent, or the
+ * next run's history differs from what the thinking and the cache were
+ * bound to (#888).
  *
  * The history merges this way at attempt start, and every request of a
  * provider that does must merge the same way (#867): the prompt joins pi's
@@ -359,6 +369,8 @@ export function mergeConsecutiveUserMessages(
     shouldMerge: (previous, current) =>
       !isTeamChatGuidanceBoundary(previous) &&
       !isTeamChatGuidanceBoundary(current) &&
+      !isAgentTurnContextMessage(previous) &&
+      !isAgentTurnContextMessage(current) &&
       !keepApart?.(previous) &&
       !keepApart?.(current),
   });

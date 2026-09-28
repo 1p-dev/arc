@@ -1,0 +1,495 @@
+import { Agent, type AgentMessage, type AgentTool, type StreamFn } from "@earendil-works/pi-agent-core";
+import { createAssistantMessageEventStream, type AssistantMessage, type Model } from "@earendil-works/pi-ai";
+import { streamSimple } from "@earendil-works/pi-ai/compat";
+import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
+import { Type } from "@sinclair/typebox";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { realCatalogue } from "../../../../test/helpers/models.js";
+import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
+import { sanitizeToolUseResultPairing } from "../../session-transcript-repair.js";
+import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
+import { resolveTranscriptPolicy, type TranscriptPolicy } from "../../transcript-policy.js";
+import {
+  createAnthropicEffortWrapper,
+  createAnthropicSystemRoleMessagesWrapper,
+} from "../anthropic-stream-wrappers.js";
+import { sanitizeSessionHistory } from "../google.js";
+import { limitHistoryTurns } from "../history.js";
+import { createAnthropicNativeCacheControlWrapper } from "../proxy-stream-wrappers.js";
+import { dropThinkingBlocks } from "../thinking.js";
+import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
+import { wrapStreamFnSanitizeMalformedToolCalls } from "./attempt.js";
+
+/**
+ * #888: the trailing model context is append-only.
+ *
+ * Claude Opus 5.5, Fable 5.1 and Sonnet 5.5 bind every thinking block to the
+ * exact prefix that preceded it when it was made, and the prompt cache reads
+ * only a byte-identical prefix. So every request of a chat must be the request
+ * before it with messages appended, and nothing else: within a run (the calls
+ * of one tool loop) and across runs (the next run replays the transcript).
+ * The per-call trailing copy broke both: call N's copy was gone from in front
+ * of the assistant turn it produced by call N+1, and the transcript never held
+ * one at all.
+ *
+ * These drive pi's real agent loop with a scripted model, persist the loop's
+ * messages the way the session does, replay the transcript through the
+ * runtime's own history pipeline, and capture the real Anthropic payloads at
+ * onPayload. Nothing is dispatched.
+ *
+ * Only modules that predate the fix are imported, so the file runs against
+ * the old code too, where every assertion below on consecutive requests fails.
+ */
+
+type Payload = Record<string, unknown>;
+type PayloadMessage = { role?: unknown; content?: unknown };
+
+const ROW = realCatalogue.where(
+  "a direct Anthropic row that takes mid-conversation system messages",
+  (row) => row.provider === "anthropic" && row.systemRoleMessages === true,
+);
+const TRAILING = '[Active surfaces: web chat]\n\n[Job "Rollout" status: 1 pending, 0 in progress, 0 done, 0 failed]';
+const CHANGED_TRAILING =
+  '[Active surfaces: web chat]\n\n[Job "Rollout" status: 0 pending, 0 in progress, 1 done, 0 failed]';
+const CACHE_PARAMS = { cache_control: { type: "ephemeral", ttl: "1h" } };
+const API_KEY = "sk-ant-api03-trailing-append-only-test"; // secret-scan-ok: fake key, nothing is dispatched
+
+const model = {
+  id: ROW.id,
+  name: ROW.id,
+  api: "anthropic-messages",
+  provider: "anthropic",
+  baseUrl: "https://api.anthropic.com",
+  reasoning: true,
+  input: ["text"],
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+  contextWindow: 200_000,
+  maxTokens: 8_192, // secret-scan-ok: model output limit
+} as unknown as Model<"anthropic-messages">;
+
+const usage = {
+  input: 1,
+  output: 1,
+  cacheRead: 0,
+  cacheWrite: 0,
+  totalTokens: 2,
+  cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+};
+
+/**
+ * The two ways a Claude row can treat thinking today: the built-in providers
+ * strip every block before dispatch (`dropThinkingBlockModelHints`), and any
+ * other provider id on the Anthropic API replays them signed. The second is
+ * where the binding check fires; both must stay append-only.
+ */
+const POLICIES: Array<{ label: string; policy: () => TranscriptPolicy }> = [
+  {
+    label: "thinking stripped (the built-in anthropic provider)",
+    policy: () => resolveTranscriptPolicy({ modelApi: "anthropic-messages", provider: "anthropic", modelId: ROW.id }),
+  },
+  {
+    label: "thinking replayed signed (the binding check applies)",
+    policy: () => ({
+      ...resolveTranscriptPolicy({ modelApi: "anthropic-messages", provider: "anthropic", modelId: ROW.id }),
+      dropThinkingBlocks: false,
+    }),
+  },
+];
+
+function assistant(content: AssistantMessage["content"], stopReason: AssistantMessage["stopReason"]): AssistantMessage {
+  return {
+    role: "assistant",
+    content,
+    api: model.api,
+    provider: model.provider,
+    model: model.id,
+    usage,
+    stopReason,
+    timestamp: Date.now(),
+  };
+}
+
+/** A tool round: a signed thinking block, then the call. */
+function toolCallTurn(id: string): AssistantMessage {
+  return assistant(
+    [
+      { type: "thinking", thinking: "", thinkingSignature: `signature-${id}` },
+      { type: "toolCall", id, name: "read", arguments: { path: `${id}.txt` } },
+    ],
+    "toolUse",
+  );
+}
+
+function answerTurn(text: string): AssistantMessage {
+  return assistant(
+    [
+      { type: "thinking", thinking: "", thinkingSignature: `signature-${text.length}` },
+      { type: "text", text },
+    ],
+    "stop",
+  );
+}
+
+function completed(message: AssistantMessage) {
+  const stream = createAssistantMessageEventStream();
+  stream.push({ type: "done", reason: message.stopReason as "stop" | "toolUse", message });
+  stream.end();
+  return stream;
+}
+
+const readTool = {
+  name: "read",
+  label: "Read",
+  description: "Read a file from the workspace.",
+  parameters: Type.Object({ path: Type.String() }),
+  execute: async (_id: string, args: unknown) => ({
+    content: [{ type: "text" as const, text: `contents of ${(args as { path: string }).path}` }],
+    details: {},
+  }),
+} satisfies AgentTool;
+
+/**
+ * The provider half of the stack `run/attempt.ts` builds for a direct
+ * Anthropic model, in its order: the per-call transcript sanitiser outermost,
+ * the per-call tool-call id sanitiser under it (the history pipeline applies
+ * the same one when the transcript is replayed), the thinking strip when the
+ * policy asks for one, then the system role, effort and cache wrappers over
+ * pi-ai's own serialiser.
+ */
+function providerStack(policy: TranscriptPolicy): StreamFn {
+  let fn: StreamFn = streamSimple as unknown as StreamFn;
+  fn = createAnthropicNativeCacheControlWrapper(fn, CACHE_PARAMS);
+  fn = createAnthropicEffortWrapper(fn, "high");
+  fn = createAnthropicSystemRoleMessagesWrapper(fn);
+  if (policy.dropThinkingBlocks) {
+    const inner = fn;
+    fn = (m, context, options) =>
+      inner(m, { ...context, messages: dropThinkingBlocks(context.messages as AgentMessage[]) } as never, options);
+  }
+  const mode = policy.toolCallIdMode;
+  if (policy.sanitizeToolCallIds && mode) {
+    const inner = fn;
+    fn = (m, context, options) =>
+      inner(
+        m,
+        {
+          ...context,
+          messages: sanitizeToolCallIdsForCloudCodeAssist(context.messages as AgentMessage[], mode),
+        } as never,
+        options,
+      );
+  }
+  return wrapStreamFnSanitizeMalformedToolCalls(fn, new Set(["read"]), policy);
+}
+
+async function capturePayload(stack: StreamFn, context: Parameters<StreamFn>[1]): Promise<Payload> {
+  let captured: Payload | undefined;
+  try {
+    const stream = await stack(
+      model as never,
+      { ...context, tools: context.tools ?? [] } as never,
+      {
+        apiKey: API_KEY,
+        onPayload: (payload: unknown) => {
+          captured ??= JSON.parse(JSON.stringify(payload)) as Payload;
+        },
+      } as never,
+    );
+    await stream.result();
+  } catch {
+    // The transport is deliberately absent; the payload is what matters.
+  }
+  expect(captured, "the request built no payload").toBeDefined();
+  return captured as Payload;
+}
+
+/**
+ * One run: pi's loop over a scripted model, every request captured at
+ * onPayload, every message persisted the way `AgentSession` persists it.
+ */
+async function runOnce(params: {
+  policy: TranscriptPolicy;
+  history: AgentMessage[];
+  transcript: SessionManager;
+  trailing: string;
+  prompt: string;
+  script: AssistantMessage[];
+  runId: string;
+}): Promise<Payload[]> {
+  const stack = providerStack(params.policy);
+  const payloads: Payload[] = [];
+  let call = 0;
+  const streamFn: StreamFn = async (_model, context) => {
+    payloads.push(await capturePayload(stack, context));
+    const reply = params.script[call];
+    call += 1;
+    if (!reply) {
+      throw new Error(`the script has no reply for call ${call}`);
+    }
+    return completed(reply);
+  };
+  const agent = new Agent({ initialState: { model, tools: [readTool], messages: params.history }, streamFn });
+  agent.subscribe((event) => {
+    if (event.type !== "message_end") {
+      return;
+    }
+    const role = (event.message as { role?: unknown }).role;
+    if (role === "user" || role === "assistant" || role === "toolResult") {
+      params.transcript.appendMessage(event.message as never);
+    }
+  });
+  attachTrailingModelContext(agent, { runId: params.runId, trailingModelContext: params.trailing });
+  await agent.prompt(params.prompt);
+  return payloads;
+}
+
+/** Everything `run/attempt.ts` puts between the session file and pi's state. */
+async function replay(transcript: SessionManager, policy: TranscriptPolicy): Promise<AgentMessage[]> {
+  const prior = await sanitizeSessionHistory({
+    messages: transcript.buildSessionContext().messages,
+    modelApi: model.api,
+    modelId: model.id,
+    provider: model.provider,
+    sessionManager: SessionManager.inMemory(),
+    sessionId: "trailing-append-only",
+    policy,
+  });
+  const validatedGemini = policy.validateGeminiTurns ? validateGeminiTurns(prior) : prior;
+  const validated = policy.validateAnthropicTurns ? validateAnthropicTurns(validatedGemini) : validatedGemini;
+  const limited = limitHistoryTurns(validated, 20);
+  return policy.repairToolUseResultPairing ? sanitizeToolUseResultPairing(limited) : limited;
+}
+
+/**
+ * A payload's messages as the prefix match reads them: cache markers are
+ * request metadata, not cached content, and a string is the shorthand for one
+ * text block.
+ */
+function serialisedMessages(payload: Payload): string[] {
+  const messages = (Array.isArray(payload.messages) ? payload.messages : []) as PayloadMessage[];
+  return messages.map((message) => {
+    const content =
+      typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content as unknown[]);
+    return JSON.stringify({
+      role: message.role,
+      content: (content ?? []).map((block) => {
+        const { cache_control: _marker, ...rest } = block as Record<string, unknown>;
+        return rest;
+      }),
+    });
+  });
+}
+
+/** The serialised messages before the first assistant turn of a payload. */
+function prefixBeforeFirstAssistant(payload: Payload): string[] {
+  const messages = serialisedMessages(payload);
+  const firstAssistant = messages.findIndex((message) => JSON.parse(message).role === "assistant");
+  return firstAssistant < 0 ? messages : messages.slice(0, firstAssistant);
+}
+
+function textsOf(payload: Payload): string[] {
+  return serialisedMessages(payload).map((message) => {
+    const parsed = JSON.parse(message) as { content: Array<{ text?: string }> };
+    return parsed.content.map((block) => block.text ?? "").join("\n");
+  });
+}
+
+function copiesIn(payload: Payload, text: string): number {
+  return textsOf(payload).filter((body) => body.includes(text)).length;
+}
+
+describe("the trailing context is append-only (#888)", () => {
+  let realFetch: typeof globalThis.fetch;
+
+  beforeEach(() => {
+    realFetch = globalThis.fetch;
+    // pi-ai awaits onPayload before sending, so the capture is complete by the
+    // time the transport is asked for.
+    globalThis.fetch = (() => Promise.reject(new Error("payload captured"))) as typeof globalThis.fetch;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  describe.each(POLICIES)("with $label", ({ policy: policyOf }) => {
+    const toolLoop = () => [toolCallTurn("call_a"), toolCallTurn("call_b"), answerTurn("Both files summarised.")];
+
+    it("keeps the prefix before the first assistant turn byte-identical across the calls of one run", async () => {
+      const policy = policyOf();
+      const payloads = await runOnce({
+        policy,
+        history: [],
+        transcript: SessionManager.inMemory(),
+        trailing: TRAILING,
+        prompt: "Read both files and summarise them.",
+        script: toolLoop(),
+        runId: "run-within",
+      });
+
+      expect(payloads).toHaveLength(3);
+      const first = prefixBeforeFirstAssistant(payloads[1]);
+      expect(prefixBeforeFirstAssistant(payloads[0])).toEqual(first);
+      expect(prefixBeforeFirstAssistant(payloads[2])).toEqual(first);
+      // The context the first call read is still there, in front of the
+      // assistant turn it produced, and the model reads it once.
+      expect(first.some((message) => message.includes("[Active surfaces: web chat]"))).toBe(true);
+      for (const payload of payloads) {
+        expect(copiesIn(payload, "[Active surfaces: web chat]")).toBe(1);
+      }
+    });
+
+    it("makes every request of the run the one before it with messages appended", async () => {
+      const policy = policyOf();
+      const payloads = await runOnce({
+        policy,
+        history: [],
+        transcript: SessionManager.inMemory(),
+        trailing: TRAILING,
+        prompt: "Read both files and summarise them.",
+        script: toolLoop(),
+        runId: "run-appended",
+      });
+
+      for (let index = 1; index < payloads.length; index += 1) {
+        const earlier = serialisedMessages(payloads[index - 1]);
+        const later = serialisedMessages(payloads[index]);
+        expect(later.slice(0, earlier.length), `request ${index} edited request ${index - 1}`).toEqual(earlier);
+      }
+    });
+
+    it("sends the operator's words as a user turn and the context apart from them", async () => {
+      const payloads = await runOnce({
+        policy: policyOf(),
+        history: [],
+        transcript: SessionManager.inMemory(),
+        trailing: TRAILING,
+        prompt: "Read both files and summarise them.",
+        script: toolLoop(),
+        runId: "run-roles",
+      });
+
+      const messages = (payloads[2].messages ?? []) as PayloadMessage[];
+      const texts = textsOf(payloads[2]);
+      const operator = texts.findIndex((text) => text.includes("Read both files and summarise them."));
+      const copy = texts.findIndex((text) => text.includes("[Active surfaces: web chat]"));
+      expect(operator).toBeGreaterThan(-1);
+      expect(copy).toBe(operator + 1);
+      expect(messages[operator]?.role).toBe("user");
+      expect(texts[operator]).not.toContain("[Active surfaces");
+      // Promoted where the row takes mid-conversation system messages: it
+      // follows a user turn and precedes the assistant reply.
+      expect(messages[copy]?.role).toBe("system");
+    });
+
+    it("replays the whole of the previous run in front of the next one", async () => {
+      const policy = policyOf();
+      const transcript = SessionManager.inMemory();
+      const first = await runOnce({
+        policy,
+        history: [],
+        transcript,
+        trailing: TRAILING,
+        prompt: "Read both files and summarise them.",
+        script: toolLoop(),
+        runId: "run-one",
+      });
+      const second = await runOnce({
+        policy,
+        history: await replay(transcript, policy),
+        transcript,
+        trailing: TRAILING,
+        prompt: "Now compare them.",
+        script: [answerTurn("They agree.")],
+        runId: "run-two",
+      });
+
+      const lastOfFirst = serialisedMessages(first.at(-1) as Payload);
+      const firstOfSecond = serialisedMessages(second[0]);
+      expect(firstOfSecond.slice(0, lastOfFirst.length)).toEqual(lastOfFirst);
+      expect(prefixBeforeFirstAssistant(second[0])).toEqual(prefixBeforeFirstAssistant(first[0]));
+      // Nothing changed, so nothing new was written: one copy, the first run's.
+      expect(copiesIn(second[0], "[Active surfaces: web chat]")).toBe(1);
+    });
+
+    it("writes a new copy after the next operator message when the context changed, and edits nothing", async () => {
+      const policy = policyOf();
+      const transcript = SessionManager.inMemory();
+      const first = await runOnce({
+        policy,
+        history: [],
+        transcript,
+        trailing: TRAILING,
+        prompt: "Read both files and summarise them.",
+        script: toolLoop(),
+        runId: "run-before",
+      });
+      const second = await runOnce({
+        policy,
+        history: await replay(transcript, policy),
+        transcript,
+        trailing: CHANGED_TRAILING,
+        prompt: "Is the rollout done?",
+        script: [answerTurn("Yes.")],
+        runId: "run-after",
+      });
+
+      const lastOfFirst = serialisedMessages(first.at(-1) as Payload);
+      expect(serialisedMessages(second[0]).slice(0, lastOfFirst.length)).toEqual(lastOfFirst);
+      const texts = textsOf(second[0]);
+      expect(texts.at(-2)).toContain("Is the rollout done?");
+      expect(texts.at(-1)).toContain("1 done");
+      expect(copiesIn(second[0], "[Active surfaces: web chat]")).toBe(2);
+    });
+  });
+
+  it("writes the context afresh after a compaction took the old copy away", async () => {
+    const policy = POLICIES[0].policy();
+    const transcript = SessionManager.inMemory();
+    await runOnce({
+      policy,
+      history: [],
+      transcript,
+      trailing: TRAILING,
+      prompt: "Read both files and summarise them.",
+      script: [toolCallTurn("call_a"), answerTurn("Summarised.")],
+      runId: "run-pre-compaction",
+    });
+    await runOnce({
+      policy,
+      history: await replay(transcript, policy),
+      transcript,
+      trailing: TRAILING,
+      prompt: "Thanks.",
+      script: [answerTurn("You're welcome.")],
+      runId: "run-kept",
+    });
+    // Compact everything before the second operator message: its turn is the
+    // retained trail, and that turn carries no copy of its own.
+    const kept = transcript
+      .getEntries()
+      .find(
+        (entry) =>
+          entry.type === "message" &&
+          (entry.message as { role?: unknown }).role === "user" &&
+          JSON.stringify(entry.message).includes("Thanks."),
+      );
+    expect(kept).toBeDefined();
+    transcript.appendCompaction("The operator asked for a summary of two files; it was given.", kept?.id ?? "", 1_000);
+
+    const after = await runOnce({
+      policy,
+      history: await replay(transcript, policy),
+      transcript,
+      trailing: TRAILING,
+      prompt: "One more question.",
+      script: [answerTurn("Go ahead.")],
+      runId: "run-post-compaction",
+    });
+
+    const texts = textsOf(after[0]);
+    expect(copiesIn(after[0], "[Active surfaces: web chat]")).toBe(1);
+    expect(texts.at(-2)).toContain("One more question.");
+    expect(texts.at(-1)).toContain("[Active surfaces: web chat]");
+  });
+});

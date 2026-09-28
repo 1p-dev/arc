@@ -44,6 +44,7 @@ import {
   repairToolUseResultPairing,
   stripToolResultDetails,
 } from "../session-transcript-repair.js";
+import { isAgentTurnContextMessage } from "../system-message-context.js";
 import { testHarnessContextHeaders } from "../test-harness/stream-wrapper.js";
 import { resolveCompactionInstructions } from "./compaction-instructions.js";
 import { recordCompactionRefusal } from "./compaction-refusal.js";
@@ -146,11 +147,24 @@ type MarkedCompactionSourceResult =
         | "invalid_entry_timestamp";
     };
 
+/**
+ * The message a discarded entry contributes to the summariser's source, or
+ * undefined for an entry that is only cited. A trailing-context copy is cited
+ * and never summarised: it is the runtime's own context rather than anything
+ * said, it would reach the summariser as `[User]: ...`, and the first call
+ * after the compaction writes the current context afresh (#888).
+ */
 function messageFromDiscardedEntry(entry: SessionEntry): AgentMessage | undefined {
   if (entry.type === "compaction") {
     return undefined;
   }
-  return sessionEntryToContextMessages(entry)[0];
+  const message = sessionEntryToContextMessages(entry)[0];
+  return message && isAgentTurnContextMessage(message) ? undefined : message;
+}
+
+/** The messages the summariser reads: everything but trailing-context copies. */
+function withoutAgentTurnContext(messages: readonly AgentMessage[]): AgentMessage[] {
+  return messages.filter((message) => !isAgentTurnContextMessage(message));
 }
 
 function buildMarkedCompactionSource(params: {
@@ -171,9 +185,9 @@ function buildMarkedCompactionSource(params: {
   }
   let retainedTrailMessages: AgentMessage[];
   try {
-    retainedTrailMessages = params.branchEntries
-      .slice(firstKeptEntryIndex)
-      .flatMap((entry) => sessionEntryToContextMessages(entry));
+    retainedTrailMessages = withoutAgentTurnContext(
+      params.branchEntries.slice(firstKeptEntryIndex).flatMap((entry) => sessionEntryToContextMessages(entry)),
+    );
   } catch {
     return { ok: false, reason: "preparation_entry_identity_mismatch" };
   }
@@ -212,7 +226,8 @@ function buildMarkedCompactionSource(params: {
     sources.at(-1)?.markerEntries.push(...pendingMarkerEntries);
   }
 
-  const expectedMessages = [...params.preparation.messagesToSummarize, ...params.preparation.turnPrefixMessages];
+  const historyMessages = withoutAgentTurnContext(params.preparation.messagesToSummarize);
+  const expectedMessages = [...historyMessages, ...withoutAgentTurnContext(params.preparation.turnPrefixMessages)];
   if (sources.length !== expectedMessages.length) {
     return { ok: false, reason: "preparation_entry_count_mismatch" };
   }
@@ -282,7 +297,7 @@ function buildMarkedCompactionSource(params: {
   if (!firstEntry || !lastEntry || !Number.isSafeInteger(fromTs) || !Number.isSafeInteger(toTs) || fromTs > toTs) {
     return { ok: false, reason: "invalid_entry_timestamp" };
   }
-  const historyMessageCount = params.preparation.messagesToSummarize.length;
+  const historyMessageCount = historyMessages.length;
   const coveredRange: CompactionCoveredRange = {
     firstEntryId: firstEntry.id,
     lastEntryId: lastEntry.id,
@@ -1170,7 +1185,12 @@ export default function compactionSafeguardExtension(api: ExtensionAPI): void {
         recordCompactionRefusal({ outcome: "skipped", reason: "missing active operation id" });
         return { cancel: true };
       }
-      const originalMessages = [...preparation.messagesToSummarize, ...preparation.turnPrefixMessages];
+      // Trailing-context copies are not the conversation: the latest ask and
+      // the identifiers are read from what was said.
+      const originalMessages = withoutAgentTurnContext([
+        ...preparation.messagesToSummarize,
+        ...preparation.turnPrefixMessages,
+      ]);
       const qualityGuardEnabled = runtime?.qualityGuardEnabled ?? false;
       // Nothing from here to the provider call yields, so each synchronous step
       // is charged to one name the event-loop monitor can report (#776).

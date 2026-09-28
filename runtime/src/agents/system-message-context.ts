@@ -18,6 +18,16 @@ export const SYSTEM_MESSAGE_MODEL_EXPLANATION =
 export const SYSTEM_ENTRY_WIRE_STAMP = "openclawSystemEntry";
 /** Wire-only marker preserving the team-message/guidance boundary during validation. */
 export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "openclawTeamChatGuidance";
+/**
+ * Wire-only marker naming a converted `agent-turn-context` entry, the
+ * trailing context the runtime appends after the turn's input
+ * (`pi-embedded-runner/trailing-model-context.ts`). Conversion deletes
+ * `openclawSystem`, and a replayed history is converted when it loads, so
+ * without this the entry could be told apart only while it was live, and the
+ * rules that keep it byte-stable (never merged, compared before a new copy is
+ * written) would hold on the call that sent it and not on the replay (#888).
+ */
+export const AGENT_TURN_CONTEXT_WIRE_STAMP = "openclawAgentTurnContext";
 
 const SYSTEM_MESSAGE_TEXT_BLOCK = Symbol("openclaw-system-message-text-block");
 type TextBlock = {
@@ -127,7 +137,56 @@ function convertSystemMessage(message: AgentMessage, meta: SystemEntryMeta): Age
   if (meta.type === "team-chat-guidance") {
     next[TEAM_CHAT_GUIDANCE_WIRE_STAMP] = true;
   }
+  if (meta.type === "agent-turn-context") {
+    next[AGENT_TURN_CONTEXT_WIRE_STAMP] = true;
+  }
   return next as unknown as AgentMessage;
+}
+
+/**
+ * Is this message a trailing-context copy (`agent-turn-context`)? One answer
+ * for every shape it takes: the live entry, which still carries its typed
+ * metadata, and the entry converted for the model, on the call that sent it or
+ * after a reload from the transcript.
+ */
+export function isAgentTurnContextMessage(message: unknown): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
+  const raw = message as Record<string, unknown>;
+  if (raw[AGENT_TURN_CONTEXT_WIRE_STAMP] === true) {
+    return true;
+  }
+  const system = raw.openclawSystem;
+  return (
+    !!system &&
+    typeof system === "object" &&
+    !Array.isArray(system) &&
+    (system as { type?: unknown }).type === "agent-turn-context"
+  );
+}
+
+/**
+ * The body of a trailing-context copy, with every label the adapter applies
+ * taken off: `[system]` as stored, `[System message]` and the one-time
+ * explanation as sent. The same text for the same copy in every shape, so a
+ * copy can be compared with the context a call would send.
+ */
+export function agentTurnContextBody(message: unknown): string | undefined {
+  if (!isAgentTurnContextMessage(message)) {
+    return undefined;
+  }
+  const content = (message as { content?: unknown }).content;
+  const text =
+    typeof content === "string"
+      ? content
+      : Array.isArray(content)
+        ? content
+            .filter(isTextBlock)
+            .map((block) => block.text)
+            .join("\n")
+        : "";
+  return stripSystemMessagePrefix(text);
 }
 
 /** The caller's authoritative `[[e:voice-interrupt]]` turn already carries

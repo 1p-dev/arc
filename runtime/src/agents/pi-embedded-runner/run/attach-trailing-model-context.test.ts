@@ -8,11 +8,13 @@ import { SPEAK_BACK_STANDING_CONTEXT } from "../../../voice/conversation-modes.j
 import { attachTrailingModelContext } from "./attach-trailing-model-context.js";
 
 // #748: with Speak back on, one reply came back with dozens of identical
-// clips. The "call audio_say first" block rides the trailing context of EVERY
-// model call, so after the audio_say result the model was told to call it
-// again. Once audio_say has spoken in a run, the calls after it go without the
-// block; the next run asks for its clip again. These drive the real Pi agent
-// loop, so the calls and the tool result are the ones production makes.
+// clips. The "call audio_say first" block was re-sent after the audio_say
+// result, so the model was told to call it again. Once audio_say has spoken in
+// a run, the next copy of the trailing context goes without the block; the
+// copy already sent stays byte-identical in front of the call that obeyed it
+// (#888, the context is append-only); the next run asks for its clip again.
+// These drive the real Pi agent loop, so the calls and the tool result are the
+// ones production makes.
 
 const usage = {
   input: 1,
@@ -62,20 +64,26 @@ function completed(message: AssistantMessage) {
   return stream;
 }
 
-/** The trailing text of one model call: the last, model-only message. */
+function isContextCopy(message: unknown): boolean {
+  return (message as { openclawSystem?: { type?: unknown } }).openclawSystem?.type === "agent-turn-context";
+}
+
+/** The trailing context one model call reads: the newest copy in front of it. */
 function trailingOf(messages: readonly unknown[]): string {
-  return JSON.stringify(messages.at(-1));
+  return JSON.stringify(messages.findLast(isContextCopy));
 }
 
 /**
  * One attempt: the model calls audio_say, gets `toolResult`, then answers.
- * Returns the trailing text each model call carried.
+ * Returns the trailing context each model call read, and every call's messages.
  */
 async function runAttempt(runId: string, toolResult: Record<string, unknown>, opts: { speakFirst?: boolean } = {}) {
   const seen: string[] = [];
+  const requests: string[][] = [];
   let calls = 0;
   const streamFn = vi.fn<StreamFn>((_model, context) => {
     seen.push(trailingOf(context.messages));
+    requests.push(context.messages.map((message) => JSON.stringify(message)));
     calls += 1;
     if (calls === 1 && opts.speakFirst !== false) {
       return completed(
@@ -100,7 +108,7 @@ async function runAttempt(runId: string, toolResult: Record<string, unknown>, op
   const agent = new Agent({ initialState: { model, tools: [audioSay], messages: [] }, streamFn });
   attachTrailingModelContext(agent, { runId, trailingModelContext: TRAILING });
   await agent.prompt("Say hello.");
-  return { seen, audioSay };
+  return { seen, requests, audioSay };
 }
 
 afterEach(() => {
@@ -122,6 +130,16 @@ describe("the Speak back block in the per-call trailing context (#748)", () => {
     expect(seen[1]).toContain(SURFACE_LINE);
   });
 
+  it("keeps the copy the first call read byte-identical, and puts the new one after the audio_say result", async () => {
+    const { requests } = await runAttempt("run-1", SPOKEN);
+
+    // Call 2 is call 1 with messages appended: nothing sent is edited.
+    expect(requests[1].slice(0, requests[0].length)).toEqual(requests[0]);
+    const appended = requests[1].slice(requests[0].length).map((message) => JSON.parse(message) as { role?: string });
+    expect(appended.map((message) => message.role)).toEqual(["assistant", "toolResult", "user"]);
+    expect(isContextCopy(appended[2])).toBe(true);
+  });
+
   it("comes back for the next run", async () => {
     await runAttempt("run-1", SPOKEN);
     const next = await runAttempt("run-2", SPOKEN);
@@ -131,9 +149,11 @@ describe("the Speak back block in the per-call trailing context (#748)", () => {
   });
 
   it("stays after a failed audio_say, so the model can try again", async () => {
-    const { seen } = await runAttempt("run-failed", FAILED);
+    const { seen, requests } = await runAttempt("run-failed", FAILED);
 
     expect(seen[1]).toContain("Call audio_say once, first");
+    // Nothing changed, so no second copy was written.
+    expect(requests[1].filter((message) => isContextCopy(JSON.parse(message)))).toHaveLength(1);
   });
 
   it("stays out of a fallback attempt of the same run once the reply was spoken", async () => {
@@ -155,12 +175,24 @@ describe("the Speak back block in the per-call trailing context (#748)", () => {
       return completed(assistant([{ type: "text", text: "ok" }], "stop"));
     });
     const agent = new Agent({ initialState: { model, tools: [], messages: [] }, streamFn });
-    const subscribe = vi.spyOn(agent, "subscribe");
     attachTrailingModelContext(agent, { runId: "run-1", trailingModelContext: SURFACE_LINE });
     await agent.prompt("hi");
 
-    expect(seen[0]).toContain(SURFACE_LINE);
-    // Nothing to drop, so nothing listens for audio_say.
-    expect(subscribe).not.toHaveBeenCalled();
+    const copy = JSON.parse(seen[0]) as { content?: unknown };
+    expect(copy.content).toBe(`[system] ${SURFACE_LINE}`);
+  });
+
+  it("restores the queues it wrapped when the attempt ends", async () => {
+    const agent = new Agent({ initialState: { model, tools: [], messages: [] }, streamFn: vi.fn<StreamFn>() });
+    const queues = agent as unknown as { steeringQueue: { drain: unknown }; followUpQueue: { drain: unknown } };
+    const steeringDrain = queues.steeringQueue.drain;
+    const followUpDrain = queues.followUpQueue.drain;
+    const detach = attachTrailingModelContext(agent, { runId: "run-1", trailingModelContext: SURFACE_LINE });
+    expect(queues.steeringQueue.drain).not.toBe(steeringDrain);
+
+    detach();
+
+    expect(queues.steeringQueue.drain).toBe(steeringDrain);
+    expect(queues.followUpQueue.drain).toBe(followUpDrain);
   });
 });

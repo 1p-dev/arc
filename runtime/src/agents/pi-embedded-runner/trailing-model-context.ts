@@ -1,47 +1,66 @@
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Context } from "@earendil-works/pi-ai";
 import { buildSystemEntryMessage } from "../../sessions/system-entry.js";
+import { agentTurnContextBody, isAgentTurnContextMessage } from "../system-message-context.js";
 
 /**
- * Ephemeral model-only content, and the placement rule that keeps it cheap.
+ * Ephemeral model-only content, the trailing context, and the placement rule
+ * that keeps both cheap.
  *
  * Anthropic's cache hierarchy is tools -> system -> messages, so anything in the
  * system prompt that changes between turns invalidates every message token
  * behind it. A coordinator's job counters (`[Job "..." status: 2 pending, ...]`)
  * did exactly that: 41 characters at 98.9% of the system prompt rewrote a
- * 730,000-token cache entry, measured at $4.40 a turn on a live tenant.
+ * 730,000-token cache entry, measured at $4.40 a turn on a live tenant. Such
+ * content belongs at the END of the message array, where a change costs only
+ * the tail.
  *
- * Such content belongs at the END of the message array, where a change costs
- * only the tail. Two properties make that work, and BOTH are required:
+ * ## The trailing context is append-only (#888)
  *
- *   - **model-only** -- appended to the Context handed to the provider and
- *     never written back through SessionManager, so a per-turn value cannot
- *     grow the transcript (a persisted per-turn entry would inflate the very
- *     threads this exists to shrink). Same contract as
- *     `prepareInputSystemEntryRetryForModel`: it never enters the
- *     SessionManager copy. Being unpersisted it never reaches the UI either.
- *   - **after the final cache breakpoint** -- see the rule below.
+ * Until 2026-09-29 the trailing context was a fresh model-only entry appended
+ * to every model call and never persisted, on the premise that "the latest
+ * turn is never cached anyway, so it is free to change every turn". That
+ * premise is false inside a tool loop: the entry sent on call N sits BEFORE
+ * the assistant turn call N produces, and call N+1 dropped it. Claude Opus 5.5,
+ * Fable 5.1 and Sonnet 5.5 bind every thinking block to the exact prefix that
+ * preceded it, so that removal is an edit before a bound block: a 400 on
+ * accounts created since 2026-08-31, and silently lost reasoning elsewhere.
  *
- * ## The placement rule
+ * Now the context is a transcript entry of type `agent-turn-context`, written
+ * only when its text changed:
+ *
+ *   - **After the turn's own input, before the call it is for.** The run's
+ *     steering drain appends it (`run/attach-trailing-model-context.ts`), so
+ *     pi's loop carries it in place for every later call and the session
+ *     persists it in order, like the reply-time context. On Anthropic it
+ *     follows a user turn and precedes the assistant reply, so it is promoted
+ *     to the system role.
+ *   - **Only when the text differs from the newest copy the model can see.**
+ *     The text is built once per attempt, so a run normally gets one copy, or
+ *     none when nothing changed since the last. Speak back gets a second after
+ *     `audio_say` has spoken, without its "call audio_say first" block (#748).
+ *   - **Never edited, never merged, never summarised.** `isAgentTurnContextMessage`
+ *     names a copy the same way live and after a reload; the user-turn merge
+ *     never joins one to its neighbours; compaction leaves copies out of the
+ *     summariser's input and the next call writes the context afresh.
+ *
+ * ## The placement rule for ephemeral content
  *
  * The payload gets four cache breakpoints, and the message-array cache exists
- * ONLY as the prefix ending at the last one. Today that marker goes on the last
- * user-role message (`proxy-stream-wrappers.ts`), which is precisely where
- * ephemeral content lands. Marking ephemeral text caches something that changes
- * next turn: the next request cannot match that entry and falls back to the
- * system breakpoint, losing the whole message cache — the original defect, one
- * layer down, for the same price. Moving text out of the system prompt without
- * moving the marker changes nothing measurable.
+ * ONLY as the prefix ending at the last one. pi-ai puts that marker on the last
+ * user-role message (`proxy-stream-wrappers.ts`), which is exactly where a
+ * trailing copy lands on the call that introduces it. So the rule is
+ * centralised rather than special-cased per caller:
  *
- * So the rule is centralised rather than special-cased per caller:
+ *   **the final message marker goes on the last STABLE message, and content
+ *   registered as ephemeral is appended after it.**
  *
- *   **the final message marker goes on the last STABLE message — the newest
- *   content that will be byte-identical next turn — and every ephemeral
- *   injection is appended after it.**
- *
- * Register ephemeral content here and the rule applies to it automatically.
- * Persisted per-turn content (the `[system] time:` custom messages, team-chat
- * guidance) is NOT ephemeral: it is written to the transcript and is therefore
- * byte-identical next turn, so it is a legitimate marker site.
+ * A new copy is registered for the call that introduces it only
+ * (`withNewAgentTurnContextMarkedEphemeral`), which keeps the marker exactly
+ * where it sat before the copy existed. On every later call the copy is
+ * history, followed by the turns after it, and the marker goes where it always
+ * goes. Persisted per-turn content (the `[system] time:` messages, team-chat
+ * guidance) is never ephemeral.
  *
  * ## Register the BODY, never the framed entry text
  *
@@ -112,9 +131,43 @@ export function carriesEphemeralModelContent(message: unknown, ephemeralTexts: r
   return ephemeralTexts.some((ephemeral) => texts.some((text) => text.includes(ephemeral)));
 }
 
+/** A new trailing-context copy: the typed hidden entry the run appends and persists. */
+export function buildAgentTurnContextEntry(text: string): AgentMessage {
+  return buildSystemEntryMessage({ type: "agent-turn-context", text: text.trim() });
+}
+
+/** The body of the newest trailing-context copy in `messages`, if there is one. */
+export function newestAgentTurnContextBody(messages: readonly unknown[]): string | undefined {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const body = agentTurnContextBody(messages[index]);
+    if (body !== undefined) {
+      return body;
+    }
+  }
+  return undefined;
+}
+
 /**
- * Append per-turn context to the model-bound message array as a typed hidden
- * system entry, and register it as ephemeral so the cache marker stays off it.
+ * Register the copy a call introduces as ephemeral, so the final message cache
+ * marker stays on the stable message before it. A copy is appended only right
+ * before the call it is for, so a copy that is the LAST message of a request is
+ * that call's new copy; one followed by anything is history, and the context is
+ * returned unchanged.
+ */
+export function withNewAgentTurnContextMarkedEphemeral(context: Context): Context {
+  const last = context.messages.at(-1);
+  if (!last || !isAgentTurnContextMessage(last)) {
+    return context;
+  }
+  const body = agentTurnContextBody(last);
+  return body ? withEphemeralModelContent(context, [body]) : context;
+}
+
+/**
+ * The request shape of the call that introduces a copy: the copy appended
+ * after `context.messages`, registered as ephemeral. Production reaches it in
+ * two steps (the steering drain appends and persists, the stream wrapper
+ * registers); this builds it in one, for callers that hold a bare context.
  *
  * Returns the context unchanged when there is nothing to add, so a turn without
  * such context pays nothing and keeps a byte-identical payload.
@@ -124,15 +177,8 @@ export function withTrailingModelContext(context: Context, trailingContext: stri
   if (!trimmed) {
     return context;
   }
-
-  const entry = buildSystemEntryMessage({
-    type: "agent-turn-context",
-    text: trimmed,
-  });
-  const withMessage: Context = {
+  return withNewAgentTurnContextMarkedEphemeral({
     ...context,
-    messages: [...context.messages, entry],
-  };
-  // The BODY, not `entry.content`: see "Register the BODY" above.
-  return withEphemeralModelContent(withMessage, [trimmed]);
+    messages: [...context.messages, buildAgentTurnContextEntry(trimmed)] as Context["messages"],
+  });
 }

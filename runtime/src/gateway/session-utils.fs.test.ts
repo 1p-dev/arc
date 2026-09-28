@@ -872,6 +872,35 @@ describe("readSessionPreviewItemsFromTranscript", () => {
     return readSessionPreviewItemsFromTranscript(sessionId, storePath, undefined, undefined, maxItems, maxChars);
   }
 
+  // #888: the trailing context is persisted after the operator's message as
+  // a hidden typed entry. The chat renders no bubble for one, and a preview
+  // must not quote one as "You" either.
+  test("leaves typed system entries out of the preview", () => {
+    const sessionId = "preview-session-system-entries";
+    const systemEntry = (type: string, text: string) =>
+      JSON.stringify({
+        message: {
+          role: "user",
+          content: `[system] ${text}`,
+          provenance: { kind: "internal_system" },
+          openclawSystem: { type, severity: "info", forwardToModel: true },
+        },
+      });
+    writeTranscriptLines(sessionId, [
+      JSON.stringify({ type: "session", version: 1, id: sessionId }),
+      JSON.stringify({ message: { role: "user", content: "Is the rollout done?" } }),
+      systemEntry("agent-turn-context", '[Job "Rollout" status: 0 pending, 1 done]'),
+      JSON.stringify({ message: { role: "assistant", content: "Yes." } }),
+      JSON.stringify({ message: { role: "user", content: "Thanks." } }),
+      systemEntry("agent-turn-context", "[Active surfaces: web chat]"),
+    ]);
+
+    const result = readPreview(sessionId, 5);
+
+    expect(result.map((item) => item.text)).toEqual(["Is the rollout done?", "Yes.", "Thanks."]);
+    expect(readLastMessagePreviewFromTranscript(sessionId, storePath)).toBe("Thanks.");
+  });
+
   test("drops tool calls and keeps only the conversation", () => {
     const sessionId = "preview-session";
     const lines = createToolSummaryPreviewTranscriptLines(sessionId);
