@@ -8,6 +8,7 @@ import {
   buildEnforcedShellCommand,
   buildSafeBinsShellCommand,
   resolvePlannedSegmentArgv,
+  splitCommandChain,
 } from "./exec-approvals-analysis.js";
 import { makePathEnv, makeTempDir } from "./exec-approvals-test-helpers.js";
 import type { ExecAllowlistEntry } from "./exec-approvals.js";
@@ -398,5 +399,60 @@ describe.skipIf(process.platform === "win32")("redirections that write no file",
     for (const command of ["ls > out.txt", "ls 2>errors.log", "cat < in.txt", "ls | >/dev/null", "ls &"]) {
       expect(analyzeShellCommand({ command }).ok, command).toBe(false);
     }
+  });
+});
+
+// mai, 2026-09-28: a line after a heredoc's terminator was read as more words
+// of the command before the heredoc, so `rm` became arguments to `python3`.
+// Since a command runs as written, the reading has to find every command the
+// shell will run.
+describe.skipIf(process.platform === "win32")("heredocs and comments in a line", () => {
+  const MAI =
+    "cd /work/hk && python3 - <<'EOF'\n" +
+    "src = open('a.html').read()\n" +
+    "open('a.html', 'w').write(src + '; && |')\n" +
+    "EOF\n" +
+    'rm -f tail.html page-*.png && weasyprint a.html a.pdf 2>&1 | tail -5; pdfinfo a.pdf | grep -E "Pages"';
+
+  it("keeps a heredoc's body with its command and starts a new one after the terminator", () => {
+    expect(splitCommandChain(MAI)).toEqual([
+      "cd /work/hk",
+      "python3 - <<'EOF'\nsrc = open('a.html').read()\nopen('a.html', 'w').write(src + '; && |')\nEOF",
+      "rm -f tail.html page-*.png",
+      "weasyprint a.html a.pdf 2>&1 | tail -5",
+      'pdfinfo a.pdf | grep -E "Pages"',
+    ]);
+    const analysis = analyzeShellCommand({ command: MAI });
+    expect(analysis.ok).toBe(true);
+    expect(analysis.segments.map((segment) => segment.argv[0])).toEqual([
+      "cd",
+      "python3",
+      "rm",
+      "weasyprint",
+      "tail",
+      "pdfinfo",
+      "grep",
+    ]);
+  });
+
+  it("ends a body where the shell does: the whole word, quotes removed, and <<- tabs", () => {
+    // `'EO'F` is the terminator EOF: a line reading EO is still body.
+    const partlyQuoted = analyzeShellCommand({ command: "cat <<'EO'F\nx\nEO\nEOF\nrsync -a a b" });
+    expect(partlyQuoted.segments.map((segment) => segment.argv[0])).toEqual(["cat", "rsync"]);
+
+    const tabbed = analyzeShellCommand({ command: "cat <<-END\n\tx\n\tEND\nrsync -a a b" });
+    expect(tabbed.segments.map((segment) => segment.argv[0])).toEqual(["cat", "rsync"]);
+
+    const escaped = analyzeShellCommand({ command: "cat <<\\EOF\nx\nEOF\nrsync -a a b" });
+    expect(escaped.segments.map((segment) => segment.argv[0])).toEqual(["cat", "rsync"]);
+  });
+
+  it("does not stop reading at a comment: the next line is a command too", () => {
+    expect(analyzeShellCommand({ command: "ls # a note\nrsync -a a b" }).ok).toBe(false);
+    expect(analyzeShellCommand({ command: "ls # a note" }).segments.map((segment) => segment.argv)).toEqual([["ls"]]);
+  });
+
+  it("cannot read a heredoc that never ends", () => {
+    expect(analyzeShellCommand({ command: "cat <<EOF\nx\nrsync -a a b" }).ok).toBe(false);
   });
 });

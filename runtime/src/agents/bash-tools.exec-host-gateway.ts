@@ -16,7 +16,6 @@ import {
   type ExecCommandAnalysis,
   type ExecCommandSegment,
   type ExecSecurity,
-  buildEnforcedShellCommand,
   evaluateCompleteShellAllowlist,
   evaluateShellAllowlist,
   matchBlockedProgram,
@@ -99,7 +98,7 @@ export type ProcessGatewayAllowlistParams = {
   attended?: boolean;
   waitForApproval?: boolean;
   /** Prepare isolated execution after an asynchronous approval, before process spawn. */
-  prepareApprovedExecution?: (input: { execCommandOverride?: string }) => Promise<{
+  prepareApprovedExecution?: () => Promise<{
     execCommand: string;
     env: Record<string, string>;
   }>;
@@ -182,7 +181,6 @@ export async function enforceProcessInspectionGrant(params: {
 }
 
 export type ProcessGatewayAllowlistResult = {
-  execCommandOverride?: string;
   pendingResult?: AgentToolResult<ExecToolDetails>;
 };
 
@@ -782,20 +780,11 @@ export async function processGatewayAllowlist(
       )}.`,
     );
   }
-  let enforcedCommand: string | undefined;
-  if (hostSecurity === "allowlist" && analysisOk && allowlistSatisfied) {
-    const enforced = buildEnforcedShellCommand({
-      command: params.command,
-      segments: allowlistEval.segments,
-      platform: process.platform,
-    });
-    if (!enforced.ok || !enforced.command) {
-      // A denial, not a defect of the caller's: the allowlist was satisfied and
-      // the plan builder could not render it, so the command does not run.
-      throw new PlatformRefusalError(`exec denied: allowlist execution plan unavailable (${enforced.reason})`);
-    }
-    enforcedCommand = enforced.command;
-  }
+  // What runs is the command exactly as the agent wrote it. The parse above
+  // decides whether it may run (its programs, the list, Always); it is never
+  // rendered back into the line that runs. A line rebuilt from parsed words
+  // lost every heredoc body, quoted globs and variables into literals, and
+  // dropped what followed a heredoc's terminator (mai, 2026-09-28).
   const detectedObfuscation = detectCommandObfuscation(params.command);
   if (detectedObfuscation.detected) {
     logInfo(`exec: obfuscation detected (gateway): ${detectedObfuscation.reasons.join(", ")}`);
@@ -1069,7 +1058,7 @@ export async function processGatewayAllowlist(
         throw new PlatformRefusalError(`exec denied: ${outcome.reason}`);
       }
       recordMatchedAllowlistUse(resolvedPath ?? undefined);
-      return { execCommandOverride: enforcedCommand };
+      return {};
     }
 
     // The run is reported by a follow-up turn, so a Once or Always pressed in
@@ -1105,9 +1094,7 @@ export async function processGatewayAllowlist(
       let run: Awaited<ReturnType<typeof runExecProcess>> | null = null;
       let prepared: { execCommand: string; env: Record<string, string> } | undefined;
       try {
-        prepared = params.prepareApprovedExecution
-          ? await params.prepareApprovedExecution({ execCommandOverride: enforcedCommand })
-          : undefined;
+        prepared = params.prepareApprovedExecution ? await params.prepareApprovedExecution() : undefined;
       } catch {
         await sendExecApprovalFollowupResult(followupTarget, {
           status: "failed",
@@ -1119,7 +1106,7 @@ export async function processGatewayAllowlist(
       try {
         run = await runExecProcess({
           command: params.command,
-          execCommand: prepared?.execCommand ?? enforcedCommand,
+          execCommand: prepared?.execCommand,
           workdir: params.workdir,
           env: prepared?.env ?? params.env,
           sandbox: undefined,
@@ -1218,5 +1205,5 @@ export async function processGatewayAllowlist(
     resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir) ?? undefined,
   );
 
-  return { execCommandOverride: enforcedCommand };
+  return {};
 }

@@ -385,6 +385,23 @@ describe("exec approvals safe bins", () => {
     expect(deny).toBe(false);
   });
 
+  // The command runs as written (mai, 2026-09-28), not re-quoted, so a word
+  // the shell would expand is no literal a stdin-only filter can be trusted with.
+  it("refuses a word the shell would expand into a file name", () => {
+    if (process.platform === "win32") {
+      return;
+    }
+    // A filter that takes one literal word, as an operator's own profile may.
+    const safeBinProfiles = resolveSafeBinProfiles({ echo: { maxPositional: 1 } });
+    const resolution = { rawExecutable: "echo", resolvedPath: "/bin/echo", executableName: "echo" };
+    const safeBins = normalizeSafeBins(["echo"]);
+    const usage = (word: string) => isSafeBinUsage({ argv: ["echo", word], resolution, safeBins, safeBinProfiles });
+    for (const word of ["$HOME/.ssh/id_rsa", "${HOME}/x", "`echo /etc/passwd`", "{/etc/passwd,x}", "{1..3}"]) {
+      expect(usage(word), word).toBe(false);
+    }
+    expect(usage("hello")).toBe(true);
+  });
+
   it("blocks sort output flags independent of file existence", () => {
     if (process.platform === "win32") {
       return;

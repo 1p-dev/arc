@@ -635,3 +635,19 @@ describe("hardenApprovedExecutionPaths", () => {
     }
   });
 });
+
+// A command approved on a paired computer runs as the agent wrote it: the
+// shell payload is carried whole, heredoc bodies included (mai, 2026-09-28).
+describe("buildSystemRunApprovalPlan and a heredoc", () => {
+  it.skipIf(process.platform === "win32")("keeps the shell command byte for byte", () => {
+    const command = "cd /tmp && python3 - <<'EOF'\nprint('kept', 6 * 7)\nEOF\nls -d /tm? 2>&1 | head -1";
+
+    const prepared = buildSystemRunApprovalPlan({ command: ["/bin/sh", "-lc", command], rawCommand: command });
+
+    expect(prepared.ok).toBe(true);
+    if (!prepared.ok) {
+      throw new Error("unreachable");
+    }
+    expect(prepared.plan.argv.slice(1)).toEqual(["-lc", command]);
+  });
+});

@@ -524,7 +524,6 @@ export function createExecTool(
       // holds the whole run for paging and the second caps it at the wire.
       const requestedOutputChars = modelAskedForOutputChars ? requestedMaxOutput : undefined;
       const warnings: string[] = [];
-      let execCommandOverride: string | undefined;
       const backgroundRequested = params.background === true;
       const yieldRequested = typeof params.yieldMs === "number";
       if (vaultImportRequested && (backgroundRequested || yieldRequested || params.pty === true)) {
@@ -783,7 +782,7 @@ export function createExecTool(
         workdir,
         workspaceRoots: [projectWorkspace?.workspaceDir, trustedWorkspaceRoot],
       });
-      const prepareVaultImportRuntime = async (commandOverride?: string) => {
+      const prepareVaultImportRuntime = async () => {
         if (!vaultImport || !agentId) {
           throw new Error("Secure Vault import requires an agent runtime identity.");
         }
@@ -802,7 +801,7 @@ export function createExecTool(
         }
         const shell = getShellConfig();
         const runtime = await prepareAgentExecRuntime({
-          command: commandOverride ?? params.command,
+          command: params.command,
           workdir,
           env: runtimeEnv,
           usePty,
@@ -944,9 +943,7 @@ export function createExecTool(
           // refused by name instead of held on the approval channel.
           attended: defaults?.attended === true,
           waitForApproval: isolatedConnectionRequested && !vaultImportRequested,
-          prepareApprovedExecution: vaultImportRequested
-            ? async ({ execCommandOverride: approvedCommand }) => await prepareVaultImportRuntime(approvedCommand)
-            : undefined,
+          prepareApprovedExecution: vaultImportRequested ? async () => await prepareVaultImportRuntime() : undefined,
           vaultReferenceUse: vaultCommandRefs.length > 0,
           vaultBindingUse: Boolean(vaultBindingId),
           vaultConnectionUse: Boolean(connectionRef),
@@ -954,7 +951,6 @@ export function createExecTool(
         if (gatewayResult.pendingResult) {
           return gatewayResult.pendingResult;
         }
-        execCommandOverride = gatewayResult.execCommandOverride;
       }
 
       const explicitTimeoutSec = typeof params.timeout === "number" ? params.timeout : null;
@@ -974,7 +970,7 @@ export function createExecTool(
       // in a narrower scope below.
       let resolvedMemoryClass: ExecMemoryClass | undefined;
 
-      let runtimeExecCommand = execCommandOverride;
+      let runtimeExecCommand: string | undefined;
       let preparedVaultUse: AgentExecVaultUse | undefined;
       let preparedVaultRuntimeIdentity: string | undefined;
       let vaultReleasePromise: Promise<void> | undefined;
@@ -1013,7 +1009,7 @@ export function createExecTool(
         try {
           await (async () => {
             if (vaultImportRequested) {
-              const preparedImportRuntime = await prepareVaultImportRuntime(execCommandOverride);
+              const preparedImportRuntime = await prepareVaultImportRuntime();
               env = preparedImportRuntime.env;
               runtimeExecCommand = preparedImportRuntime.execCommand;
               return;
@@ -1042,7 +1038,7 @@ export function createExecTool(
                   }
                 : undefined;
             const runtime = await prepareAgentExecRuntime({
-              command: execCommandOverride ?? params.command,
+              command: params.command,
               workdir,
               env: runtimeEnv,
               usePty,

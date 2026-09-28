@@ -21,17 +21,26 @@ function isPathLikeToken(value: string): boolean {
 
 function hasGlobToken(value: string): boolean {
   // Safe bins are stdin-only; globbing is both surprising and a historical bypass vector.
-  // Note: we still harden execution-time expansion separately.
   return /[*?[\]]/.test(value);
 }
 
 const NO_FLAGS: ReadonlySet<string> = new Set();
 
+/**
+ * A word the shell would expand: a variable or substitution (`$HOME/x`, a
+ * backquote) or a brace list (`{/etc/passwd,x}`). The command runs as the
+ * agent wrote it, not re-quoted, so a safe bin's word must already be the
+ * literal it will be.
+ */
+function hasExpansionToken(value: string): boolean {
+  return /[$`]/.test(value) || /\{[^}]*(?:,|\.\.)[^}]*\}/.test(value);
+}
+
 function isSafeLiteralToken(value: string): boolean {
   if (!value || value === "-") {
     return true;
   }
-  return !hasGlobToken(value) && !isPathLikeToken(value);
+  return !hasGlobToken(value) && !isPathLikeToken(value) && !hasExpansionToken(value);
 }
 
 function isInvalidValueToken(value: string | undefined): boolean {

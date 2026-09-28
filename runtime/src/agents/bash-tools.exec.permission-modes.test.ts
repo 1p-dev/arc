@@ -344,6 +344,103 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect(await readAllowlist()).toEqual([]);
   });
 
+  // mai, 2026-09-28 (0.3.268 candidate): `cd dir && python3 - <<'EOF' ... EOF`
+  // followed by more commands ran without its heredoc. What ran was a line
+  // rebuilt from the parsed words, which never carry a heredoc body, quote a
+  // glob and drop what follows the terminator. A command runs as written.
+  describe("runs the command exactly as the agent wrote it", () => {
+    // Each body computes what it prints, so the output cannot be read back
+    // from the command text the notice quotes.
+    const HEREDOCS: Array<[string, string, string]> = [
+      ["a quoted terminator", "python3 - <<'EOF'\nprint('quoted', 6 * 7)\nEOF", "quoted 42"],
+      ["an unquoted terminator", "python3 - <<EOF\nprint('unquoted', 5 * 5)\nEOF", "unquoted 25"],
+      ["<<- and tabs", "python3 - <<-EOF\n\tprint('tabbed', 3 * 3)\n\tEOF", "tabbed 9"],
+      [
+        "two heredocs on one line",
+        "python3 - <<A; python3 - <<B\nprint('first', 20 + 1)\nA\nprint('second', 30 + 3)\nB",
+        "first 21\nsecond 33",
+      ],
+      [
+        "a heredoc inside a chain",
+        "cd /tmp && python3 - <<'EOF'\nprint('spliced', 6 * 7)\nEOF\npython3 -c 'print(\"after\", 2 ** 5)' && ls -d /tm? 2>&1 | head -1",
+        "spliced 42\nafter 32\n/tmp",
+      ],
+    ];
+
+    it.each(HEREDOCS)("after Once, with %s", async (_label, command, output) => {
+      await writeApprovals({
+        defaults: { mode: "conservative" },
+        agents: {
+          main: {
+            allowlist: ["python3", "ls", "head"].map((name) => ({ pattern: programPath(name) })),
+          },
+        },
+      });
+
+      const answered = await run(command, { decision: "allow-once" });
+
+      expect(answered.status).toBe("approval-pending");
+      expect(answered.followup).toContain(output);
+    });
+
+    it("after Always, with a heredoc inside a chain", async () => {
+      await writeApprovals({
+        defaults: { mode: "conservative" },
+        agents: {
+          main: {
+            allowlist: ["python3", "ls", "head"].map((name) => ({ pattern: programPath(name) })),
+          },
+        },
+      });
+      const [, command, output] = HEREDOCS[4] ?? ["", "", ""];
+
+      const answered = await run(command, { decision: "allow-always" });
+
+      expect(answered.status).toBe("approval-pending");
+      expect(answered.followup).toContain(output);
+    });
+
+    it.each(HEREDOCS)("without a card under Most things, with %s", async (_label, command, output) => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const ran = await run(command, { decision: "allow-once" });
+
+      expect(ran.text.includes(output) || ran.followup.includes(output), `${ran.status}: ${ran.text}`).toBe(true);
+    });
+
+    it("keeps NAME=value, 2>&1 and globs as the shell reads them", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const timezone = await run("TZ=UTC date +%Z");
+      expect(timezone.status).toBe("completed");
+      expect(timezone.text).toContain("UTC");
+
+      const merged = await run("ls /easy-no-such-path-probe 2>&1 | head -1");
+      expect(merged.status).toBe("completed");
+      expect(merged.text).toContain("No such file");
+
+      const globbed = await run("ls -d /tm?");
+      expect(globbed.text).toContain("/tmp");
+    });
+
+    it("reads a line after a heredoc's terminator as its own command, and asks about it", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const after = await run("python3 - <<'EOF'\nprint(1)\nEOF\nrsync --version");
+
+      expect(after.status).toBe("approval-pending");
+      expect(after.requests[0]).toMatchObject({ programs: ["rsync"] });
+    });
+
+    it("reads a line after a comment, and asks about it", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const after = await run("ls -d / # a note\nrsync --version");
+
+      expect(after.status).toBe("approval-pending");
+    });
+  });
+
   it("does not narrate the approval to the agent", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 

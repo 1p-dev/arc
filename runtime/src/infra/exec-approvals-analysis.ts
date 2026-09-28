@@ -116,6 +116,86 @@ function isShellCommentStart(source: string, index: number): boolean {
   return Boolean(prev && /\s/.test(prev));
 }
 
+/**
+ * The word after `<<` or `<<-`, read as the shell reads it: the terminator is
+ * the word with its quotes removed, and the body is literal when any part of
+ * the word was quoted. Reading only a leading quoted run (`'EO'F` as `EO`)
+ * would end the body where the shell does not, and let the analysis treat
+ * commands the shell runs as body text.
+ */
+function readHeredocDelimiter(
+  source: string,
+  start: number,
+): { delimiter: string; end: number; quoted: boolean } | null {
+  let i = start;
+  while (i < source.length && (source[i] === " " || source[i] === "\t")) {
+    i += 1;
+  }
+  let delimiter = "";
+  let quoted = false;
+  while (i < source.length) {
+    const ch = source[i] ?? "";
+    if (ch === "'") {
+      const close = source.indexOf("'", i + 1);
+      if (close === -1 || /[\r\n]/u.test(source.slice(i + 1, close))) {
+        return null;
+      }
+      delimiter += source.slice(i + 1, close);
+      quoted = true;
+      i = close + 1;
+      continue;
+    }
+    if (ch === '"') {
+      quoted = true;
+      i += 1;
+      let closed = false;
+      while (i < source.length) {
+        const inner = source[i] ?? "";
+        if (inner === "\n" || inner === "\r") {
+          return null;
+        }
+        if (inner === "\\" && '"\\$`'.includes(source[i + 1] ?? "\n")) {
+          delimiter += source[i + 1];
+          i += 2;
+          continue;
+        }
+        i += 1;
+        if (inner === '"') {
+          closed = true;
+          break;
+        }
+        delimiter += inner;
+      }
+      if (!closed) {
+        return null;
+      }
+      continue;
+    }
+    if (ch === "\\") {
+      const escapedChar = source[i + 1];
+      if (escapedChar === undefined || escapedChar === "\n" || escapedChar === "\r") {
+        return null;
+      }
+      delimiter += escapedChar;
+      quoted = true;
+      i += 2;
+      continue;
+    }
+    if (/\s/u.test(ch) || "|&;<>()".includes(ch)) {
+      break;
+    }
+    delimiter += ch;
+    i += 1;
+  }
+  return delimiter || quoted ? { delimiter, end: i, quoted } : null;
+}
+
+/** Where a comment that starts at `start` ends: the line break after it, or the end. */
+function commentEnd(source: string, start: number): number {
+  const lineBreak = source.slice(start).search(/[\r\n]/u);
+  return lineBreak === -1 ? source.length : start + lineBreak;
+}
+
 function splitShellPipeline(command: string): {
   ok: boolean;
   reason?: string;
@@ -126,57 +206,6 @@ function splitShellPipeline(command: string): {
     delimiter: string;
     stripTabs: boolean;
     quoted: boolean;
-  };
-
-  const parseHeredocDelimiter = (
-    source: string,
-    start: number,
-  ): { delimiter: string; end: number; quoted: boolean } | null => {
-    let i = start;
-    while (i < source.length && (source[i] === " " || source[i] === "\t")) {
-      i += 1;
-    }
-    if (i >= source.length) {
-      return null;
-    }
-
-    const first = source[i];
-    if (first === "'" || first === '"') {
-      const quote = first;
-      i += 1;
-      let delimiter = "";
-      while (i < source.length) {
-        const ch = source[i];
-        if (ch === "\n" || ch === "\r") {
-          return null;
-        }
-        if (quote === '"' && ch === "\\" && i + 1 < source.length) {
-          delimiter += source[i + 1];
-          i += 2;
-          continue;
-        }
-        if (ch === quote) {
-          return { delimiter, end: i + 1, quoted: true };
-        }
-        delimiter += ch;
-        i += 1;
-      }
-      return null;
-    }
-
-    let delimiter = "";
-    while (i < source.length) {
-      const ch = source[i];
-      if (/\s/.test(ch) || ch === "|" || ch === "&" || ch === ";" || ch === "<" || ch === ">") {
-        break;
-      }
-      delimiter += ch;
-      i += 1;
-    }
-    if (!delimiter) {
-      return null;
-    }
-    return { delimiter, end: i, quoted: false };
   };
 
   const segments: string[] = [];
@@ -190,6 +219,7 @@ function splitShellPipeline(command: string): {
   let emptySegment = false;
   const pendingHeredocs: HeredocSpec[] = [];
   let inHeredocBody = false;
+  let heredocsDone = false;
   let heredocLine = "";
 
   const pushPart = () => {
@@ -246,6 +276,7 @@ function splitShellPipeline(command: string): {
         heredocLine = "";
         if (pendingHeredocs.length === 0) {
           inHeredocBody = false;
+          heredocsDone = true;
         }
         if (ch === "\r" && next === "\n") {
           i += 1;
@@ -254,6 +285,13 @@ function splitShellPipeline(command: string): {
         heredocLine += ch;
       }
       continue;
+    }
+    // After the last terminator a new line is a new command. The chain split
+    // separates it; one that reaches here is not read as more words of the
+    // command before the heredoc (mai, 2026-09-28: an `rm` after `EOF` became
+    // arguments to `python3`).
+    if (heredocsDone && !/\s/u.test(ch ?? "")) {
+      return { ok: false, reason: "a command after a heredoc", segments: [] };
     }
 
     if (escaped) {
@@ -316,7 +354,9 @@ function splitShellPipeline(command: string): {
       continue;
     }
     if (isShellCommentStart(command, i)) {
-      break;
+      // A comment ends at the line break, and what follows it is read too.
+      i = commentEnd(command, i) - 1;
+      continue;
     }
 
     if ((ch === "\n" || ch === "\r") && pendingHeredocs.length > 0) {
@@ -369,7 +409,7 @@ function splitShellPipeline(command: string): {
         scanIndex += 1;
       }
 
-      const parsed = parseHeredocDelimiter(command, scanIndex);
+      const parsed = readHeredocDelimiter(command, scanIndex);
       if (parsed) {
         pendingHeredocs.push({ delimiter: parsed.delimiter, stripTabs, quoted: parsed.quoted });
         buf += command.slice(scanIndex, parsed.end);
@@ -533,6 +573,7 @@ export function splitCommandChainWithOperators(command: string): ShellChainPart[
   let escaped = false;
   let foundChain = false;
   let invalidChain = false;
+  const pendingHeredocs: Array<{ delimiter: string; stripTabs: boolean }> = [];
 
   const pushPart = (opToNext: ShellChainOperator | null) => {
     const trimmed = buf.trim();
@@ -592,7 +633,54 @@ export function splitCommandChainWithOperators(command: string): ShellChainPart[
       continue;
     }
     if (isShellCommentStart(command, i)) {
-      break;
+      // A comment ends at the line break; the next line is read too.
+      i = commentEnd(command, i) - 1;
+      continue;
+    }
+
+    // A heredoc's body follows the line that opens it and belongs to that
+    // command, whatever it contains; the line after its terminator starts a
+    // new command, as `;` would.
+    if (ch === "<" && next === "<" && command[i + 2] !== "<") {
+      let wordStart = i + 2;
+      let stripTabs = false;
+      if (command[wordStart] === "-") {
+        stripTabs = true;
+        wordStart += 1;
+      }
+      const parsed = readHeredocDelimiter(command, wordStart);
+      const wordEnd = parsed ? parsed.end : wordStart;
+      if (parsed) {
+        pendingHeredocs.push({ delimiter: parsed.delimiter, stripTabs });
+      }
+      buf += command.slice(i, wordEnd);
+      i = wordEnd - 1;
+      continue;
+    }
+    if ((ch === "\n" || ch === "\r") && pendingHeredocs.length > 0) {
+      let at = i;
+      while (pendingHeredocs.length > 0 && at < command.length) {
+        const lineStart = at + (command[at] === "\r" && command[at + 1] === "\n" ? 2 : 1);
+        const rest = command.slice(lineStart).search(/[\r\n]/u);
+        const lineEnd = rest === -1 ? command.length : lineStart + rest;
+        const line = command.slice(lineStart, lineEnd);
+        const doc = pendingHeredocs[0];
+        if (doc && (doc.stripTabs ? line.replace(/^\t+/u, "") : line) === doc.delimiter) {
+          pendingHeredocs.shift();
+        }
+        buf += command.slice(at, lineEnd);
+        at = lineEnd;
+      }
+      i = at - 1;
+      if (pendingHeredocs.length === 0 && command.slice(at).trim()) {
+        if (!pushPart(";")) {
+          invalidChain = true;
+        }
+        foundChain = true;
+        // The line break after the terminator is the separator.
+        i = at + (command[at] === "\r" && command[at + 1] === "\n" ? 1 : 0);
+      }
+      continue;
     }
 
     if (ch === "&" && next === "&") {
