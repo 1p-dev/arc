@@ -5,6 +5,7 @@ import {
   mentionsRecursiveForceDelete,
   PERMISSION_APPROVAL_WINDOW_MS,
   programNameOf,
+  segmentHasDynamicProgramWord,
   segmentMayRecursivelyForceDelete,
 } from "../canon/exec-permission-modes.js";
 import { expectExecApprovalFollowupTurn } from "../infra/exec-approval-chat-typing.js";
@@ -824,7 +825,13 @@ export async function processGatewayAllowlist(
     platform,
   });
   const rfdParseRefused = rfdSegments === null;
-  const rfdProgramDynamic = (rfdSegments ?? []).some((segment) => segment.programDynamic === true);
+  // A dynamic program word is not always the segment's first word: a launcher
+  // builtin (`command $c`, `env $c`, `timeout 5 $c`) runs the inner program, so
+  // the effective program can be an expansion the parser did not flag on the
+  // segment itself.
+  const rfdProgramDynamic = (rfdSegments ?? []).some((segment) =>
+    segmentHasDynamicProgramWord(segment.resolution?.effectiveArgv ?? segment.argv, segment.programDynamic),
+  );
   const recursiveForceDelete =
     permission !== null &&
     (mentionsRecursiveForceDelete(params.command) ||

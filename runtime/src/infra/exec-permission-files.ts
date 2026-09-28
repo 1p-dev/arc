@@ -9,7 +9,7 @@ import {
   resolveEasyConfigPath,
 } from "../canon/paths.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
-import { readShellCommand, type ShellSimpleCommand, type ShellWord } from "./exec-shell-reading.js";
+import { parseShellCommand } from "./exec-shell-parser.js";
 import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
 
 /**
@@ -36,6 +36,54 @@ import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
  * config with `json.load(open(p))` was refused, because every program but a
  * short list of viewers counted as a write.
  */
+
+/**
+ * A command read for the file guard: its simple commands with their words and
+ * the files they redirect to, and the text fed in through here-documents and
+ * here-strings, off the one strict parser (`parseShellCommand`). What that
+ * parser refuses (a subshell, `&`, `$'...'`, process substitution) is
+ * `complete: false` with no commands, and the guard treats it as it treats any
+ * command it cannot fully read: a write when it names one of the files. There
+ * is no separate `nested` list, because the parser returns every command a
+ * substitution runs in `commands`, in order.
+ */
+export type ShellWord = { text: string; opaque: boolean; glob: boolean };
+type ShellRedirect = { op: string; target: ShellWord };
+export type ShellSimpleCommand = { words: ShellWord[]; redirects: ShellRedirect[]; input: string[] };
+type ShellReading = { commands: ShellSimpleCommand[]; complete: boolean };
+
+/**
+ * A word's value is unknown here when it holds an expansion other than
+ * `$HOME`/`${HOME}` (which the guard resolves): a `$var`, a `$(...)` or a
+ * backquote. `$HOME` followed by a name character (`$HOMEX`) is a different
+ * variable, so it stays opaque.
+ */
+function wordOpaque(text: string): boolean {
+  const withoutHome = text.replace(/\$\{HOME\}|\$HOME(?![A-Za-z0-9_])/gu, "");
+  return /[$`]/u.test(withoutHome);
+}
+
+function readShellCommand(source: string): ShellReading {
+  const parsed = parseShellCommand(source);
+  if (!parsed.ok) {
+    return { commands: [], complete: false };
+  }
+  const commands = parsed.commands.map((command) => ({
+    words: command.words.map((text, index) => ({
+      text,
+      opaque: wordOpaque(text),
+      glob: command.wordGlobs[index] ?? false,
+    })),
+    redirects: command.redirections
+      .filter((redirection) => redirection.kind === "file")
+      .map((redirection) => ({
+        op: redirection.op,
+        target: { text: redirection.target.text, opaque: wordOpaque(redirection.target.text), glob: redirection.target.glob },
+      })),
+    input: command.redirections.flatMap((redirection) => (redirection.kind === "heredoc" ? redirection.body : [])),
+  }));
+  return { commands, complete: true };
+}
 
 type PermissionFile = { label: string; forms: string[] };
 
@@ -179,10 +227,10 @@ function firstHit(words: ShellWord[], scan: Scan): string | null {
   return null;
 }
 
-const OPAQUE: ShellWord = { text: "{}", opaque: true, glob: false, quoted: false };
+const OPAQUE: ShellWord = { text: "{}", opaque: true, glob: false };
 
 function word(text: string): ShellWord {
-  return { text, opaque: false, glob: false, quoted: false };
+  return { text, opaque: false, glob: false };
 }
 
 function isOption(word: ShellWord): boolean {
@@ -734,12 +782,6 @@ function writesIn(command: string, scan: Scan): string | null {
   const reading = readShellCommand(command);
   if (!reading.complete && scan.named) {
     return scan.named;
-  }
-  for (const nested of reading.nested) {
-    const hit = writesIn(nested, { ...scan, depth: scan.depth + 1 });
-    if (hit) {
-      return hit;
-    }
   }
   for (const simple of reading.commands) {
     for (const redirect of simple.redirects) {

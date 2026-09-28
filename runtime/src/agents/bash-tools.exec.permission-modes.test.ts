@@ -780,6 +780,38 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
   });
 
+  // Follow-up, 2026-09-28: a program word formed by an expansion, with a
+  // recursive hint hidden in an assignment value, a parameter default or behind
+  // a wrapper, still ran uncarded under Everything. A dynamic program word plus
+  // any recursive hint must ask, without making plain Everything commands ask.
+  describe("a dynamic program word with a hidden recursive hint", () => {
+    const EVERYTHING_ASK = [
+      "c=rm; f=-rf; $c $f zz",
+      "cmd=rm; args=-rf; $cmd $args zz",
+      "c=rm; f=--recursive; g=--force; $c $f $g zz",
+      "c=rm; env $c -rf zz",
+      "c=rm; f=-rf; command $c $f zz",
+      "c=rm; f=-rf; timeout 5 $c $f zz",
+      "c=rm; $c file.txt",
+      "${c:-rm} ${f:--rf} zz",
+    ];
+    it.each(EVERYTHING_ASK)("asks under Everything: %j", async (command) => {
+      await writeApprovals({ defaults: { mode: "everything" } });
+      const asked = await run(command);
+      expect(asked.status, command).toBe("approval-pending");
+      expect(asked.requests[0], command).toMatchObject({ recursiveForceDelete: true, alwaysAllowPersists: false });
+    });
+
+    it("does not ask under Everything for a dynamic program with no recursive hint", async () => {
+      await writeApprovals({ defaults: { mode: "everything" } });
+      for (const command of ["cmd=ls; $cmd -d /", "p=python3; $p --version", "c=cat; f=/etc/hostname; $c $f"]) {
+        sessionInputMocks.deliver.mockClear();
+        const ran = await run(command);
+        expect(ran.status, command).not.toBe("approval-pending");
+      }
+    });
+  });
+
   it("does not narrate the approval to the agent", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 

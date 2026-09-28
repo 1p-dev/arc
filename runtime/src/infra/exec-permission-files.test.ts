@@ -153,4 +153,17 @@ describe("changing a permission file through exec", () => {
       expect(refusal(command), command).toBeNull();
     }
   });
+
+  // The guard reads with the one strict parser. A shape that parser refuses is
+  // a command it cannot fully read: it is a write when it names one of the
+  // files (fail closed), and otherwise runs.
+  it("treats a command it cannot fully read as a possible write when it names a file", () => {
+    for (const command of [`(cat ${config}) &`, `cat ${config} & rm ${approvals}`, `echo hi; cat ${config}; ) evil`]) {
+      expect(refusal(command), command).toMatch(/^exec refused: this would change/u);
+    }
+    // A shape it cannot read that names no permission file still runs.
+    for (const command of ["(cat /tmp/notes.txt) &", "echo hi & echo bye"]) {
+      expect(refusal(command), command).toBeNull();
+    }
+  });
 });

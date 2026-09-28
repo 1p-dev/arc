@@ -6,31 +6,48 @@
  *
  * A command runs exactly as the agent wrote it; this reading only decides
  * whether it may (commit 6f3e66ce6). So it must find every program the shell
- * runs, and it is strict where `exec-shell-reading.ts` (the permission-file
- * guard's reading) is lenient: whatever it cannot read the way both bash and
- * dash would, it refuses with a reason, and the command is unreadable and asks.
- * `[[ ... ]]` is read as the test `[` with its words, and only in its plainest
- * form (see `parseDoubleBracket`). Refused on purpose: subshells and groups in parentheses, process
+ * runs: whatever it cannot read the way both bash and dash would, it refuses
+ * with a reason, and the command is unreadable and asks. It is the one reader
+ * the gate and the permission-file guard (`exec-permission-files.ts`) share;
+ * the guard treats a refusal as a command it cannot fully read, so it fails
+ * closed. `[[ ... ]]` is read as the test `[` with its operand words, its `&&`
+ * and `( )` structure kept where dash stays inert (see `parseDoubleBracket`).
+ * Refused on purpose: subshells and groups in parentheses, process
  * substitution, background `&`, `|&`, `$'...'`, function definitions, `select`
  * and `coproc`, arithmetic `for ((...))`, a backslash inside backquotes, quotes
- * inside `${...}` inside double quotes, and a line continuation or expansion in
- * an unquoted here-document body.
+ * inside `${...}` inside double quotes, and a line continuation, command
+ * substitution or name-evaluating expansion in an unquoted here-document body
+ * (a plain `$name` or `${name}` there evaluates nothing and is read).
  */
+
+/** A redirection's target file, as the file guard reads it. */
+export type ShellRedirectTarget = {
+  /** The target with its quotes removed; expansions stay as written. */
+  text: string;
+  /** It has an unquoted glob character. */
+  glob: boolean;
+};
 
 /** What a redirection does, as the gate judges it. */
 export type ShellRedirection =
   /** Writes no file: a descriptor duplicated or closed (`2>&1`, `<&-`), or `/dev/null`. */
-  | { kind: "harmless"; spelled: string }
+  | { kind: "harmless"; spelled: string; op: string }
   /** Opens a named file: `< in.txt` reads it, `> out.txt` and `2>>err.log` write it. */
-  | { kind: "file"; spelled: string; writes: boolean }
-  /** Feeds the command text of its own: a here-document or a here-string. */
-  | { kind: "heredoc"; spelled: string };
+  | { kind: "file"; spelled: string; writes: boolean; op: string; target: ShellRedirectTarget }
+  /**
+   * Feeds the command text of its own: a here-document or a here-string. `body`
+   * is the text fed in (a here-document's body, filled once its lines are read,
+   * or a here-string's word), for the file guard reading a script's writes.
+   */
+  | { kind: "heredoc"; spelled: string; op: string; body: string[] };
 
 export type ShellSimpleCommand = {
   /** The command as written, from its first word to its last. */
   raw: string;
   /** Its words with quotes removed, leading `NAME=value` words included; expansions stay as written. */
   words: string[];
+  /** Whether each word has an unquoted glob character (`*`, `?`, `[`), parallel to `words`. */
+  wordGlobs: boolean[];
   redirections: ShellRedirection[];
   /** Inside a `$(...)` or backquotes, or inside a loop or conditional; absent at the top of the line. */
   nested?: "substitution" | "compound";
@@ -103,35 +120,16 @@ const UNTIL_DO: ReadonlySet<string> = new Set(["do"]);
 const UNTIL_DONE: ReadonlySet<string> = new Set(["done"]);
 const UNTIL_CASE_ITEM_END: ReadonlySet<string> = new Set([";;", "esac"]);
 
-type PendingHeredoc = { delimiter: string; stripTabs: boolean; quoted: boolean; substitutionDepth: number };
+type PendingHeredoc = {
+  delimiter: string;
+  stripTabs: boolean;
+  quoted: boolean;
+  substitutionDepth: number;
+  /** The redirection's `body`, filled with the here-document's lines as they are read. */
+  body: string[];
+};
 
 type SharedReading = { commands: ShellSimpleCommand[]; loopVariables: string[] };
-
-/**
- * Whether an unquoted here-document line expands a command or a parameter
- * (`$(...)`, a backquote, `${...}`, `$((...))` or the old `$[...]` arithmetic)
- * that is not escaped. Arithmetic and a parameter both evaluate a name whose
- * value can hide a command, so both count.
- */
-function hasUnquotedHeredocExpansion(line: string): boolean {
-  const escaped = (index: number) => {
-    let slashes = 0;
-    for (let i = index - 1; i >= 0 && line[i] === "\\"; i -= 1) {
-      slashes += 1;
-    }
-    return slashes % 2 === 1;
-  };
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
-    if (ch === "`" && !escaped(i)) {
-      return true;
-    }
-    if (ch === "$" && "({[".includes(line[i + 1] ?? "") && !escaped(i)) {
-      return true;
-    }
-  }
-  return false;
-}
 
 /** Drops line continuations from text kept for display and judging. */
 function withoutContinuations(text: string): string {
@@ -262,18 +260,69 @@ class ShellParser {
         if ((doc.stripTabs ? line.replace(/^\t+/u, "") : line) === doc.delimiter) {
           break;
         }
+        doc.body.push(line);
         if (!doc.quoted) {
           if (/(?:^|[^\\])(?:\\\\)*\\$/u.test(line)) {
             this.fail("a line continuation in an unquoted heredoc");
           }
-          if (hasUnquotedHeredocExpansion(line)) {
-            this.fail("command substitution in unquoted heredoc");
+          if (this.heredocBodyUnreadable(line)) {
+            this.fail("an expansion that runs or evaluates code in an unquoted heredoc");
           }
         }
         if (lineBreak === -1) {
           this.fail("unterminated heredoc");
         }
       }
+    }
+  }
+
+  /**
+   * Whether an unquoted here-document body line runs or evaluates something the
+   * gate does not read. A command substitution or backquote is refused in a
+   * body (not judged, as it is in a word), and so is arithmetic or a parameter
+   * expansion whose header would evaluate a name (indirection, a transform, a
+   * non-integer subscript or substring): those hide a command in a variable's
+   * value. A plain `$name` or `${name}`, and an operator word (`${name:-word}`)
+   * with no such expansion inside it, evaluate nothing and are readable, so
+   * `cat <<EOF > file` with `${VAR}` in the body reads (operator's item 4,
+   * 2026-09-28). The line is read as the body's own expansion context, where
+   * `$( )`, backquotes and `${ }` are live but quotes are literal text.
+   */
+  private heredocBodyUnreadable(line: string): boolean {
+    const scratch: SharedReading = { commands: [], loopVariables: [] };
+    const scan = new ShellParser(line, scratch, { nesting: this.nesting, part: this.part });
+    try {
+      scan.scanBodyExpansions();
+    } catch {
+      return true;
+    }
+    return scratch.commands.length > 0;
+  }
+
+  /**
+   * Reads every expansion in a here-document body line, leaving literal text
+   * alone. A command substitution or backquote records a command (the caller
+   * refuses the body when any is found); a parameter expansion or arithmetic is
+   * validated by the same readers a word uses, which throw on a name-evaluating
+   * form. A backslash escapes only `$`, a backquote and itself in a body.
+   */
+  private scanBodyExpansions(): void {
+    while (this.pos < this.src.length) {
+      const c = this.ch();
+      if (c === "\\") {
+        const next = this.ch(1);
+        this.pos += next !== "" && "$`\\".includes(next) ? 2 : 1;
+        continue;
+      }
+      if (c === "$") {
+        this.readDollar(true);
+        continue;
+      }
+      if (c === "`") {
+        this.readBackquote();
+        continue;
+      }
+      this.pos += 1;
     }
   }
 
@@ -441,6 +490,7 @@ class ShellParser {
     let end = this.pos;
     const words: string[] = [];
     const dynamic: boolean[] = [];
+    const wordGlobs: boolean[] = [];
     const redirections: ShellRedirection[] = [];
     for (;;) {
       this.skipBlanks();
@@ -470,6 +520,7 @@ class ShellParser {
       }
       words.push(word);
       dynamic.push(this.wordHadExpansion || this.wordHadGlob);
+      wordGlobs.push(this.wordHadGlob);
       end = this.pos;
     }
     if (words.length === 0) {
@@ -486,6 +537,7 @@ class ShellParser {
     this.shared.commands.splice(index, 0, {
       raw: withoutContinuations(this.src.slice(start, end)),
       words,
+      wordGlobs,
       redirections,
       ...(nested ? { nested } : {}),
       ...(programDynamic ? { programDynamic } : {}),
@@ -496,11 +548,16 @@ class ShellParser {
 
   /**
    * `[[ ... ]]`, bash's test, read as the test it is: the command `[` with the
-   * words between, so the gate judges it as it judges `[` and `test`, and a
-   * `$(...)` in a word is judged as its own command. Only words (and `!`) are
-   * read inside. `&&`, `||`, parentheses, `<`, `>` and `=~` are refused: a
-   * shell without `[[` (dash) splits the line at them and runs what follows,
-   * or opens a file.
+   * operand words between, so the gate judges it as it judges `[` and `test`,
+   * and a `$(...)` in a word is judged as its own command. The boolean
+   * operators `&&`, `||`, `!` and `( )` grouping are read as the expression's
+   * structure, where it is safe: under dash `[[` is no keyword, so it runs
+   * `[[` (command not found) and splits the line. A `&&` then skips its right
+   * side (the failed `[[`), and a `(` is a syntax error that rejects the whole
+   * line, so both run nothing; but a bare `||` runs its right side as a command
+   * (any program), so a `||` is read only when a `(` elsewhere makes dash
+   * reject the line. `<`, `>` and `=~` stay refused: dash opens a file at
+   * `<`/`>`, and `=~` is bash-only.
    */
   private parseDoubleBracket(): void {
     const index = this.shared.commands.length;
@@ -508,11 +565,27 @@ class ShellParser {
     this.pos += 2;
     const words: string[] = [];
     let argDynamic = false;
+    let sawOr = false;
+    let sawParen = false;
     for (;;) {
       this.skipBlanks();
       const c = this.ch();
       if (c === "" || c === "\n") {
         this.fail("unterminated [[");
+      }
+      if (c === "&" && this.ch(1) === "&") {
+        this.pos += 2;
+        continue;
+      }
+      if (c === "|" && this.ch(1) === "|") {
+        this.pos += 2;
+        sawOr = true;
+        continue;
+      }
+      if (c === "(" || c === ")") {
+        this.pos += 1;
+        sawParen = true;
+        continue;
       }
       if (WORD_END.has(c)) {
         this.fail(`unsupported shell token in [[: ${c}`);
@@ -530,6 +603,9 @@ class ShellParser {
       }
       argDynamic ||= this.wordHadExpansion || this.wordHadGlob;
       words.push(word);
+    }
+    if (sawOr && !sawParen) {
+      this.fail("|| in [[ without grouping");
     }
     // `-v name` evaluates the subscript of `name`, and the arithmetic operators
     // evaluate both operands as numbers; either runs a command hidden in a
@@ -564,6 +640,7 @@ class ShellParser {
     this.shared.commands.splice(index, 0, {
       raw: withoutContinuations(this.src.slice(start, end)),
       words: ["[", ...words, "]"],
+      wordGlobs: Array.from({ length: words.length + 2 }, () => false),
       redirections,
       ...(nested ? { nested } : {}),
       ...(argDynamic ? { argDynamic } : {}),
@@ -602,25 +679,27 @@ class ShellParser {
     if (op === "<<" || op === "<<-") {
       this.skipBlanks();
       const heredoc = this.readHeredocDelimiter();
-      this.pending.push({ ...heredoc, stripTabs: op === "<<-", substitutionDepth: this.substitutionDepth });
-      return { kind: "heredoc", spelled: `${fd}${op}${heredoc.delimiter}` };
+      const body: string[] = [];
+      this.pending.push({ ...heredoc, stripTabs: op === "<<-", substitutionDepth: this.substitutionDepth, body });
+      return { kind: "heredoc", spelled: `${fd}${op}${heredoc.delimiter}`, op, body };
     }
     this.skipBlanks();
     const target = this.readWord();
     if (target === null) {
       this.fail("a redirect with no target");
     }
+    const glob = this.wordHadGlob;
     const spelled = `${fd}${op}${target}`;
     if (op === "<<<") {
-      return { kind: "heredoc", spelled };
+      return { kind: "heredoc", spelled, op, body: [target] };
     }
     if ((op === ">&" || op === "<&") && /^(?:\d+-?|-)$/u.test(target)) {
-      return { kind: "harmless", spelled };
+      return { kind: "harmless", spelled, op };
     }
     if (target === "/dev/null") {
-      return { kind: "harmless", spelled };
+      return { kind: "harmless", spelled, op };
     }
-    return { kind: "file", spelled, writes: op !== "<" && op !== "<&" };
+    return { kind: "file", spelled, writes: op !== "<" && op !== "<&", op, target: { text: target, glob } };
   }
 
   /**

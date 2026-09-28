@@ -406,12 +406,85 @@ function looksRecursiveFlag(token: string): boolean {
  * `(cd x && rm file.txt)` has no flag and no expansion, so it does not fire.
  */
 export function looksLikeRecursiveDelete(command: string): boolean {
-  const stripped = command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, "");
-  const tokens = stripped.split(/[\s;&|()<>{},]+/u).filter(Boolean); // secret-scan-ok: splits a shell line, no secret
+  // The hint may hide in an assignment value (`f=-rf`), a parameter default
+  // (`${c:-rm}`) or a here-string (`<<< 'rm:-rf'`), so the expansion
+  // punctuation that glues tokens is dropped and the value separators `=` and
+  // `:` are split on, exposing an `rm` or a recursive flag assigned earlier on
+  // the line (operator's item 1, 2026-09-28). A variable assigned to `rm` is a
+  // hint a dynamic program word (`$c`) then spends. `$c` becomes the token `c`,
+  // so it never reads as `rm` itself; `hasExpansion` is still read from the raw
+  // line. Quote and escape characters are removed first (so `r""m`, `\rm` read
+  // as `rm`).
+  const stripped = command.replace(/\\\r?\n/gu, "").replace(/['"`\\${}]/gu, " ");
+  const tokens = stripped.split(/[\s;&|()<>,:=]+/u).filter(Boolean); // secret-scan-ok: splits a shell line, no secret
   const hasRm = tokens.some((token) => programNameOf(token) === "rm");
   const hasExpansion = /[$`{]/u.test(command);
   const recursiveFlag = tokens.some(looksRecursiveFlag);
   return (recursiveFlag && (hasRm || hasExpansion)) || (hasRm && hasExpansion);
+}
+
+/**
+ * A program word whose value the parse cannot pin, so what runs is decided when
+ * the line runs: it came from an expansion (`$c`, `${c}`, a backquote) or a
+ * brace list (`{rm,-rf,zz}`). The recursive-delete gate treats such a word as
+ * a dynamic program, wherever it sits, and then reads the whole line for a
+ * recursive hint (`looksLikeRecursiveDelete`).
+ */
+export function isDynamicProgramWord(word: string): boolean {
+  return /[$`]/u.test(word) || /\{[^}]*(?:,|\.\.)[^}]*\}/u.test(word);
+}
+
+/**
+ * The builtins that run the rest of their words as a command and that the
+ * command resolution leaves in place (`env`, `nice`, `timeout` and `nohup` are
+ * already unwrapped, so the program is their effective argv[0]). The program
+ * word past them is the first word that is not one of them, an option, a
+ * leading assignment or a bare number (`timeout`'s duration, `nice`'s
+ * adjustment).
+ */
+const PROGRAM_RUNNING_BUILTINS = new Set([
+  "command",
+  "builtin",
+  "exec",
+  "nohup",
+  "setsid",
+  "stdbuf",
+  "time",
+  "nice",
+  "ionice",
+  "env",
+  "timeout",
+  "sudo",
+  "doas",
+]);
+
+/** The program word an effective argv runs, past the launcher builtins above; undefined if it names none. */
+function effectiveProgramWord(argv: readonly string[]): string | undefined {
+  for (const word of argv) {
+    if (PROGRAM_RUNNING_BUILTINS.has(programNameOf(word))) {
+      continue;
+    }
+    if (word.startsWith("-") || /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(word) || /^\d+$/u.test(word)) {
+      continue;
+    }
+    return word;
+  }
+  return undefined;
+}
+
+/**
+ * Whether the program word a segment runs is dynamic: the parser flagged it, or
+ * the effective program (past the launcher builtins) came from an expansion or
+ * a brace. This is the gate for the loose recursive-delete scan: it must be a
+ * true program word (`command $c`, `env $c`), never a dynamic argument to a
+ * fixed program (`grep -r "$pat" .`), which the scan would otherwise ask about.
+ */
+export function segmentHasDynamicProgramWord(argv: readonly string[], programDynamic?: boolean): boolean {
+  if (programDynamic === true) {
+    return true;
+  }
+  const program = effectiveProgramWord(argv);
+  return program !== undefined && isDynamicProgramWord(program);
 }
 
 /**
