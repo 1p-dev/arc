@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import type { SessionEntry } from "../config/sessions.js";
 import {
   assertSessionFitsCandidateModel,
@@ -29,6 +30,15 @@ function entry(inputTokens?: number, measuredOn: { provider: string; model: stri
     usageModelProvider: measuredOn.provider,
     usageModel: measuredOn.model,
   };
+}
+
+/** The first Anthropic row on `tokenizerFamily` other than `not`, as a session records a model. */
+function anthropicRowOn(tokenizerFamily: string, not?: string): { provider: string; model: string } {
+  const { provider, id } = realCatalogue.where(
+    `an Anthropic row on the ${tokenizerFamily} tokenizer${not ? ` other than ${not}` : ""}`,
+    (row) => row.provider === "anthropic" && row.tokenizerFamily === tokenizerFamily && row.id !== not,
+  );
+  return { provider, model: id };
 }
 
 /** A session whose snapshot was written before provenance existed. */
@@ -209,14 +219,16 @@ describe("assertSessionFitsCandidateModel", () => {
   });
 
   it("admits a cross-family switch instead of refusing on a number that does not transfer", () => {
-    // The live defect. A Sonnet 5 measurement of 288,090 exceeds Haiku 4.5's
-    // 200,000 window, but Anthropic changed tokenizer at Opus 4.7 and Haiku
-    // would measure the same thread at roughly 199k. Refusing here strands the
-    // operator; admitting lets the provider be the authority.
+    // The live defect. A measurement of 288,090 on a Claude from the 4.7
+    // tokenizer on exceeds a 200,000 window on a Claude from before it, but
+    // Anthropic changed tokenizer at Opus 4.7 and the older model would measure
+    // the same thread at roughly 199k. Refusing here strands the operator;
+    // admitting lets the provider be the authority.
+    const candidate = anthropicRowOn("anthropic-pre-4.7");
     const result = assertSessionFitsCandidateModel({
-      entry: entry(288_090, { provider: "anthropic", model: "claude-sonnet-5" }),
-      candidateProvider: "anthropic",
-      candidateModel: "claude-haiku-4-5-20251001",
+      entry: entry(288_090, anthropicRowOn("anthropic-4.7+")),
+      candidateProvider: candidate.provider,
+      candidateModel: candidate.model,
       candidateContextWindow: 200_000,
       currentContextWindow: 1_000_000,
     });
@@ -232,10 +244,12 @@ describe("assertSessionFitsCandidateModel", () => {
   it("still refuses an oversized thread within one tokenizer family", () => {
     // Leniency is scoped to evidence that does not transfer, not to every
     // downsize: a same-family measurement keeps the numeric rule intact.
+    const measuredOn = anthropicRowOn("anthropic-4.7+");
+    const candidate = anthropicRowOn("anthropic-4.7+", measuredOn.model);
     const result = assertSessionFitsCandidateModel({
-      entry: entry(288_090, { provider: "anthropic", model: "claude-opus-5-5" }),
-      candidateProvider: "anthropic",
-      candidateModel: "claude-sonnet-5",
+      entry: entry(288_090, measuredOn),
+      candidateProvider: candidate.provider,
+      candidateModel: candidate.model,
       candidateContextWindow: 200_000,
       currentContextWindow: 1_000_000,
     });

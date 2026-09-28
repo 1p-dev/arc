@@ -147,6 +147,9 @@
     // Maker-reported agent, from the maker's own published results (read 2026-09-25):
     //   OSWorld-Verified 81.2: OSWorld-Verified, max effort, five runs;
     //     https://www-cdn.anthropic.com/283ef97c476cf442c91d9a37d5b214242a55bb92/Claude%20Sonnet%205%20System%20Card.pdf
+    // No reference row since Sonnet 5.5 replaced Sonnet 5 on Anthropic's own API (2026-09-28); Venice and OpenCode Zen
+    // still serve it. Anthropic's list price, https://platform.claude.com/docs/en/about-claude/pricing (read
+    // 2026-09-28): $2 base input, $10 output, $0.20 cache hits, now the standard price.
     "claude-sonnet-5": {
       "name": "Claude Sonnet 5",
       "grades": { "overall": 7, "reasoning": 6, "coding": 7, "agent": 7 },
@@ -156,7 +159,7 @@
         "coding": "independent",
         "agent": "maker-reported",
       },
-      "reference": "anthropic/claude-sonnet-5",
+      "listPrice": { "input": 2, "output": 10, "cacheRead": 0.2 },
     },
     "claude-haiku-4.5": {
       "name": "Claude Haiku 4.5",

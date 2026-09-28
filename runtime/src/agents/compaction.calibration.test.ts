@@ -1,15 +1,22 @@
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { resolveCompactionCharsPerToken } from "./compaction.js";
 
 type ModelArg = Parameters<typeof resolveCompactionCharsPerToken>[0];
 
-const HAIKU_4_5 = { provider: "anthropic", id: "claude-haiku-4-5-20251001" } as ModelArg;
-const SONNET_5 = { provider: "anthropic", id: "claude-sonnet-5" } as ModelArg;
+/** An Anthropic row on the given tokenizer generation, as the shipped catalogue has it. */
+function anthropicRowOn(tokenizerFamily: string): ModelArg {
+  const { provider, id } = realCatalogue.where(
+    `an Anthropic row on the ${tokenizerFamily} tokenizer`,
+    (row) => row.provider === "anthropic" && row.tokenizerFamily === tokenizerFamily,
+  );
+  return { provider, id } as ModelArg;
+}
 
 describe("resolveCompactionCharsPerToken", () => {
   it("charges the two Anthropic tokenizer generations differently", () => {
-    const pre = resolveCompactionCharsPerToken(HAIKU_4_5);
-    const post = resolveCompactionCharsPerToken(SONNET_5);
+    const pre = resolveCompactionCharsPerToken(anthropicRowOn("anthropic-pre-4.7"));
+    const post = resolveCompactionCharsPerToken(anthropicRowOn("anthropic-4.7+"));
     expect(pre).toBe(4.2);
     expect(post).toBe(2.9);
     // The whole point: the old single constant sat between these two and was
@@ -30,10 +37,12 @@ describe("resolveCompactionCharsPerToken", () => {
     // Codex used to fall through to legacy 3.33 because its rows carried no
     // tokenizer family; the compaction log then printed estimates ~30% high
     // beside provider verdicts (measured ~4.3 on a production session).
-    expect(resolveCompactionCharsPerToken({ provider: "openai-codex", id: "gpt-6-sol" } as ModelArg)).toBeCloseTo(
-      4.0,
-      10,
-    );
-    expect(resolveCompactionCharsPerToken({ provider: "openai", id: "gpt-6-sol" } as ModelArg)).toBeCloseTo(4.0, 10);
+    for (const provider of ["openai-codex", "openai"]) {
+      const { id } = realCatalogue.where(
+        `a ${provider} row on the openai-o200k tokenizer`,
+        (row) => row.provider === provider && row.tokenizerFamily === "openai-o200k",
+      );
+      expect(resolveCompactionCharsPerToken({ provider, id } as ModelArg)).toBeCloseTo(4.0, 10);
+    }
   });
 });

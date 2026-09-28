@@ -69,11 +69,16 @@ describe("anthropic effort wrapper", () => {
   // reads `spec.default` and that value is what goes on the wire. This row is
   // the proof that raising the Claude default to `high` (operator, 2026-08-21)
   // reaches the provider request, and it bites if the default is lowered again.
-  // Every LIVE Claude row with an adaptive spec. Haiku 4.5 is deliberately
-  // absent: it has no adaptive mode, so the wrapper passes it through and its
-  // effort travels by pi-ai's legacy budget path instead. claude-sonnet-4-6 is
-  // absent because it is parked in DISABLED and is not in CURATED at all.
-  it.each(["claude-opus-5-5", "claude-fable-5-1", "claude-sonnet-5"])(
+  // Every LIVE Anthropic row that takes the adaptive payload. Rows with no
+  // adaptive mode are absent: the wrapper passes them through and their
+  // effort travels by pi-ai's legacy budget path instead. A paused row is not
+  // current, so it is absent too.
+  it.each(
+    realCatalogue
+      .all()
+      .filter((handle) => handle.provider === "anthropic" && handle.row.compat?.anthropicAdaptiveThinking === true)
+      .map((handle) => handle.id),
+  )(
     "sends the catalogue default when the chat has chosen nothing: %s",
     (modelId) => {
       const payload = patchPayload({ modelId, payload: legacyBudgetPayload() });
@@ -102,26 +107,6 @@ describe("anthropic effort wrapper", () => {
     });
     expect(payload.thinking).toEqual(adaptiveThinking("claude-opus-5-5"));
     expect(payload.output_config).toBeUndefined();
-  });
-
-  it("minimal maps to thinking-disabled with low effort", () => {
-    const payload = patchPayload({
-      modelId: "claude-sonnet-5",
-      thinkingLevel: "minimal",
-      payload: legacyBudgetPayload(),
-    });
-    expect(payload.thinking).toEqual({ type: "disabled" });
-    expect(payload.output_config).toEqual({ effort: "low" });
-  });
-
-  it("off sends an explicit disabled on Sonnet 5 (provider default is adaptive-on)", () => {
-    const payload = patchPayload({
-      modelId: "claude-sonnet-5",
-      thinkingLevel: "off",
-      payload: { temperature: 0.5 },
-    });
-    expect(payload.thinking).toEqual({ type: "disabled" });
-    expect(payload.temperature).toBeUndefined();
   });
 
   it("clamps off to the lowest thinking tier on always-on Fable 5.1", () => {
@@ -226,6 +211,32 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
 
     it("leaves a flagged row whose effort spec has no adaptive level alone", () => {
       expect(rewrite("named-messages-fixed")).toEqual(legacyBudgetPayload());
+    });
+
+    // A row that thinks by default and offers off: thinking only stops when the
+    // request says so.
+    it("minimal maps to thinking-disabled with low effort", () => {
+      const model = fixtureModel("switchable-adaptive");
+      const payload = patchPayload({
+        modelId: model.id,
+        provider: model.provider,
+        thinkingLevel: "minimal",
+        payload: legacyBudgetPayload(),
+      });
+      expect(payload.thinking).toEqual({ type: "disabled" });
+      expect(payload.output_config).toEqual({ effort: "low" });
+    });
+
+    it("off sends an explicit disabled where the provider's default is adaptive-on", () => {
+      const model = fixtureModel("switchable-adaptive");
+      const payload = patchPayload({
+        modelId: model.id,
+        provider: model.provider,
+        thinkingLevel: "off",
+        payload: { temperature: 0.5 },
+      });
+      expect(payload.thinking).toEqual({ type: "disabled" });
+      expect(payload.temperature).toBeUndefined();
     });
   });
 

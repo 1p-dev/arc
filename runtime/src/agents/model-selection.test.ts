@@ -602,9 +602,11 @@ describe("model-selection", () => {
     });
 
     it("still admits a dated snapshot of a current curated row", () => {
-      const cfg = { agents: { defaults: { models: { "anthropic/claude-sonnet-5-20260630": {} } } } } as EasyConfig;
+      // A provider-style dated snapshot of the provider's current default row.
+      const snapshot = `${realCatalogue.recommended("anthropic").ref}-20260630`;
+      const cfg = { agents: { defaults: { models: { [snapshot]: {} } } } } as EasyConfig;
       const result = buildAllowedModelSet({ cfg, catalog: BUNDLED_ALLOWLIST_CATALOG, defaultProvider: "anthropic" });
-      expect(result.allowedKeys.has("anthropic/claude-sonnet-5-20260630")).toBe(true);
+      expect(result.allowedKeys.has(snapshot)).toBe(true);
     });
 
     it("does not let per-model settings narrow the gateway catalogue", () => {

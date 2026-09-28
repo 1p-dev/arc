@@ -3,6 +3,7 @@
 // the resolver refuses to validate an unstamped number against a target model.
 
 import { describe, expect, it } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { deriveSessionTokenUsageSnapshot } from "../agents/usage.js";
 import {
   copySessionTokenUsage,
@@ -13,23 +14,50 @@ import {
 } from "../config/sessions/types.js";
 import { admissionTokens, resolveThreadSize } from "./thread-size.js";
 
-const SONNET_5 = { provider: "anthropic", model: "claude-sonnet-5" };
-const HAIKU_4_5 = { provider: "anthropic", model: "claude-haiku-4-5-20251001" };
+type ModelRef = { provider: string; model: string };
 
-function snapshotMeasuredOnSonnet5() {
+/** The first Anthropic row matching `predicate`, as the provider and model a session records. */
+function anthropicRow(description: string, predicate: (tokenizerFamily: string | undefined, id: string) => boolean) {
+  const { provider, id } = realCatalogue.where(
+    description,
+    (row) => row.provider === "anthropic" && predicate(row.tokenizerFamily, row.id),
+  );
+  return { provider, model: id };
+}
+
+/** The model a session was measured on: an Anthropic row on the 4.7+ tokenizer. */
+function measuredOnModel(): ModelRef {
+  return anthropicRow("an Anthropic row on the anthropic-4.7+ tokenizer", (family) => family === "anthropic-4.7+");
+}
+
+/** Another Anthropic model on the same tokenizer as `measuredOnModel()`. */
+function sameFamilyModel(): ModelRef {
+  const measuredOn = measuredOnModel();
+  return anthropicRow(
+    "a second Anthropic row on the anthropic-4.7+ tokenizer",
+    (family, id) => family === "anthropic-4.7+" && id !== measuredOn.model,
+  );
+}
+
+/** An Anthropic model from before the 4.7 tokenizer change. */
+function otherFamilyModel(): ModelRef {
+  return anthropicRow("an Anthropic row on the anthropic-pre-4.7 tokenizer", (family) => family === "anthropic-pre-4.7");
+}
+
+function snapshotMeasuredOnModel() {
   return deriveSessionTokenUsageSnapshot({
     lastCallUsage: { input: 2, output: 3, cacheRead: 36_217, cacheWrite: 250_945 },
-    measuredOn: SONNET_5,
+    measuredOn: measuredOnModel(),
   });
 }
 
 describe("usage snapshot provenance", () => {
   it("stamps the model that produced the measurement", () => {
-    const snapshot = snapshotMeasuredOnSonnet5();
+    const snapshot = snapshotMeasuredOnModel();
     expect(snapshot).toBeDefined();
     expect(snapshot).toMatchObject({
-      usageModelProvider: "anthropic",
-      usageModel: "claude-sonnet-5",
+      usageModelProvider: measuredOnModel().provider,
+      usageModel: measuredOnModel().model,
     });
     // The measurement itself is unchanged: input + cacheRead + cacheWrite.
     expect(snapshot?.totalTokens).toBe(287_164);
@@ -47,16 +75,16 @@ describe("usage snapshot provenance", () => {
   it("does not invent a snapshot just because a model was supplied", () => {
     // An all-zero synthetic completion is not a provider measurement, and
     // naming a model must not promote it into one.
-    expect(deriveSessionTokenUsageSnapshot({ lastCallUsage: null, measuredOn: SONNET_5 })).toBeUndefined();
+    expect(deriveSessionTokenUsageSnapshot({ lastCallUsage: null, measuredOn: measuredOnModel() })).toBeUndefined();
   });
 });
 
 describe("resolveSessionThreadMeasurement", () => {
   it("returns the measurement with its model when provenance is stored", () => {
-    const entry = { ...snapshotMeasuredOnSonnet5() } as SessionEntry;
+    const entry = { ...snapshotMeasuredOnModel() } as SessionEntry;
     expect(resolveSessionThreadMeasurement(entry)).toMatchObject({
       tokens: 287_167,
-      measuredOn: SONNET_5,
+      measuredOn: measuredOnModel(),
     });
   });
 
@@ -77,7 +105,7 @@ describe("legacy and mutated sessions degrade safely", () => {
     const legacy = { totalTokens: 191_646, totalTokensFresh: true } as SessionEntry;
     const size = resolveThreadSize({
       measurement: resolveSessionThreadMeasurement(legacy),
-      target: HAIKU_4_5,
+      target: otherFamilyModel(),
     });
     expect(size).toMatchObject({ kind: "unknown", reason: "no_measurement_provenance" });
     // Leniency is the point: the switch proceeds and the provider decides.
@@ -85,27 +113,27 @@ describe("legacy and mutated sessions degrade safely", () => {
   });
 
   it("a stamped session in the same family stays refusable", () => {
-    const entry = { ...snapshotMeasuredOnSonnet5() } as SessionEntry;
+    const entry = { ...snapshotMeasuredOnModel() } as SessionEntry;
     const size = resolveThreadSize({
       measurement: resolveSessionThreadMeasurement(entry),
-      target: { provider: "anthropic", model: "claude-opus-5-5" },
+      target: sameFamilyModel(),
     });
     expect(size.kind).toBe("measured");
     expect(admissionTokens(size)).toBe(287_167);
   });
 
   it("a stamped session across the 4.7 boundary is not refusable", () => {
-    const entry = { ...snapshotMeasuredOnSonnet5() } as SessionEntry;
+    const entry = { ...snapshotMeasuredOnModel() } as SessionEntry;
     const size = resolveThreadSize({
       measurement: resolveSessionThreadMeasurement(entry),
-      target: HAIKU_4_5,
+      target: otherFamilyModel(),
     });
     expect(size).toMatchObject({ kind: "unknown", reason: "tokenizer_family_mismatch" });
     expect(admissionTokens(size)).toBeUndefined();
   });
 
   it("clearing usage clears its provenance", () => {
-    const entry = { ...snapshotMeasuredOnSonnet5() } as SessionEntry;
+    const entry = { ...snapshotMeasuredOnModel() } as SessionEntry;
     const cleared = invalidateSessionTokenUsage(entry);
     expect(cleared.usageModelProvider).toBeUndefined();
     expect(cleared.usageModel).toBeUndefined();
@@ -113,28 +141,28 @@ describe("legacy and mutated sessions degrade safely", () => {
   });
 
   it("a conservative bound drops provenance so it cannot pose as a measurement", () => {
-    const entry = { ...snapshotMeasuredOnSonnet5() } as SessionEntry;
+    const entry = { ...snapshotMeasuredOnModel() } as SessionEntry;
     const bounded = createConservativeSessionTokenUsage(entry);
     expect(bounded.usageModelProvider).toBeUndefined();
     expect(bounded.usageModel).toBeUndefined();
     const size = resolveThreadSize({
       measurement: resolveSessionThreadMeasurement(bounded as SessionEntry),
-      target: SONNET_5,
+      target: measuredOnModel(),
     });
     expect(size).toMatchObject({ kind: "unknown", reason: "no_measurement_provenance" });
   });
 
   it("a full fork carries provenance with the copied snapshot", () => {
-    const entry = { ...snapshotMeasuredOnSonnet5() } as SessionEntry;
+    const entry = { ...snapshotMeasuredOnModel() } as SessionEntry;
     const copied = copySessionTokenUsage(entry);
     expect(copied).toMatchObject({
-      usageModelProvider: "anthropic",
-      usageModel: "claude-sonnet-5",
+      usageModelProvider: measuredOnModel().provider,
+      usageModel: measuredOnModel().model,
     });
     expect(
       resolveThreadSize({
         measurement: resolveSessionThreadMeasurement(copied as SessionEntry),
-        target: SONNET_5,
+        target: measuredOnModel(),
       }).kind,
     ).toBe("measured");
   });

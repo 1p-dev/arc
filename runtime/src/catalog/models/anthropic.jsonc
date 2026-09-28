@@ -1,5 +1,5 @@
-// Anthropic. Opus 5.5 is published at $4/$20 input/output with a 1M-token context. Sonnet 5 is $2/$10. Sonnet 4.6 and
-// Haiku 4.5 use their published values. Fable 5.1 (Mythos-class, the tier above Opus) is published at $10/$50 in/out.
+// Anthropic. Opus 5.5 is published at $4/$20 input/output with a 1M-token context. Sonnet 5.5 is $2/$10. Sonnet 4.6
+// and Haiku 4.5 use their published values. Fable 5.1 (Mythos-class, the tier above Opus) is published at $10/$50 in/out.
 // Cache reads are 0.1x input EXCEPT Opus 5.5 ($0.20, 0.05x) and Fable 5.1, whose reads Anthropic cut to $0.25
 // (0.025x) at its 1 Sep 2026 release. Every curated Anthropic model uses the one-hour cache policy
 // (params.cache_control, ttl 1h), whose writes are 2x input.
@@ -56,8 +56,9 @@
   "models": [
     // Opus 5.5 replaced Opus 5 on 2026-09-22; the Opus 5 and Opus 4.8 rows were dropped the same day as fully
     // superseded (curation, not retirement: Anthropic still serves both, so they are not in `removed` and stale pins
-    // repoint to this flagship). Sonnet 5 remains the Anthropic row that can switch thinking off and accept a forced
-    // tool choice. Opus 5.5 shares Fable 5.1's API shape rather than Opus 5's: thinking is always on (no "off", no
+    // repoint to this flagship). Since Sonnet 5.5 replaced Sonnet 5 on 2026-09-28, Haiku 4.5 is the only Anthropic
+    // row that can switch thinking off and accept a forced tool choice. Opus 5.5 shares Fable 5.1's API shape rather
+    // than Opus 5's: thinking is always on (no "off", no
     // "minimal"; {type:"disabled"} and budget mode both 400) and a forced tool choice 400s. Anthropic's API default
     // effort is medium; the platform floor still starts sessions at high.
     //
@@ -161,10 +162,16 @@
     // 5). A forced tool choice and a non-default temperature, top_p or top_k are 400s. Thinking turns off only with
     // `between_tools` at low, medium or high; `disabled` is a 400. The row has no "off" until the catalogue can say
     // that, so no request sends `disabled`.
+    //
     {
       "id": "claude-sonnet-5-5",
       "name": "Claude Sonnet 5.5",
       "family": "claude-sonnet-5.5",
+      // The short name a config labels this row with and an operator types (`/model sonnet`); it moved here from
+      // Sonnet 5 with the tier.
+      "alias": "sonnet",
+      // acpx exposes the plain Sonnet tier as `default`; the Claude CLI calls it `sonnet`.
+      "harnessNames": { "claude": "default", "claude-cli": "sonnet" },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -204,55 +211,6 @@
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
       // The model page, "Reliable knowledge cutoff": Jun 2026.
       "knowledgeCutoff": "2026-06",
-    },
-    {
-      "id": "claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
-      // The short name a config labels this row with and an operator types (`/model sonnet`); it moves with the tier.
-      "alias": "sonnet",
-      // acpx exposes the plain Sonnet tier as `default`; the Claude CLI calls it `sonnet`.
-      "harnessNames": { "claude": "default", "claude-cli": "sonnet" },
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image", "document"],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      // $2/$10 in/out (cacheRead 0.1x, one-hour cacheWrite 2x). Launched as an introductory price through 31 Aug
-      // 2026; Anthropic then made it the standard price and cancelled the scheduled rise to $3/$15.
-      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 4 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 6 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
-      // non-reasoning index; +1 speed: AA's timing is at low (adaptive); the pick runs it at minimal, which thinks
-      // less.
-      "grades": { "power": 6, "speed": 6, "powerOff": 4 },
-      "tokenizerFamily": "anthropic-4.7+",
-      // Near-Opus coder and reasoner -- graded for both capability routes (coder + researcher worker domains).
-      // Agentic, mid-tier cost.
-      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      // The one Claude that thinks BY DEFAULT when the param is omitted -- "off" must send an explicit
-      // {type:"disabled"}. First Sonnet with xhigh.
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out.",
-      },
-      // Declared deferred tool universe. Sonnet 5 appears in neither of Anthropic's feature tables, so this row is on
-      // by measurement rather than by documentation: it took defer_loading and client-side tool_reference exactly as
-      // Opus 5 did in the step 1 probe (.local/next-stage/anthropic-deferred-tools-step1.md).
-      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
-      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
-      // 30 Jun 2026: sorts by date in the newest-first picker (below Fable 5.1). The recommended flagship is
-      // whichever row carries recommended: true, not this one.
-      "releasedAt": "2026-06-30",
-      "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
-      "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
-      "docs": "https://platform.claude.com/docs/en/models/sonnet-5/overview",
-      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
-      // (platform.claude.com/docs/en/models/overview)
-      "knowledgeCutoff": "2026-01",
     },
     // NO compat.supportsDeferredToolUniverse, deliberately: Haiku rejects client-side tool_reference blocks, which is
     // also why pi's own defaultSupportsToolReferences excludes it. It keeps today's path.
@@ -310,10 +268,12 @@
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
-    // Sonnet line -> Sonnet 5 (Sonnet 4.6 paused in `disabled` since 2026-08-09).
-    "claude-sonnet-4": "claude-sonnet-5",
-    "claude-sonnet-4-5": "claude-sonnet-5",
-    "claude-sonnet-4-6": "claude-sonnet-5",
+    // Sonnet line -> Sonnet 5.5 (Sonnet 4.6 paused in `disabled` since 2026-08-09). Sonnet 5 -> Sonnet 5.5 on
+    // 2026-09-28: the same $2/$10, $0.20 cache reads and $4 one-hour cache writes, and the newer model. Every id that pointed at Sonnet 5 now points at Sonnet 5.5, one step.
+    "claude-sonnet-5": "claude-sonnet-5-5",
+    "claude-sonnet-4": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-6": "claude-sonnet-5-5",
     // Fable 5.1 replaced Fable 5 on 2026-09-01.
     "claude-fable-5": "claude-fable-5-1",
     // Short spellings of those dropped ids, each a dropped id itself (the spelling tables in model-selection.ts and the
@@ -321,12 +281,12 @@
     "opus-4": "claude-opus-5-5",
     "opus-4.5": "claude-opus-5-5",
     "opus-4.6": "claude-opus-5-5",
-    "sonnet-4.0": "claude-sonnet-5",
-    "sonnet-4.1": "claude-sonnet-5",
-    "sonnet-4.5": "claude-sonnet-5",
-    "sonnet-4.6": "claude-sonnet-5",
-    "claude-sonnet-4-0": "claude-sonnet-5",
-    "claude-sonnet-4-1": "claude-sonnet-5",
+    "sonnet-4.0": "claude-sonnet-5-5",
+    "sonnet-4.1": "claude-sonnet-5-5",
+    "sonnet-4.5": "claude-sonnet-5-5",
+    "sonnet-4.6": "claude-sonnet-5-5",
+    "claude-sonnet-4-0": "claude-sonnet-5-5",
+    "claude-sonnet-4-1": "claude-sonnet-5-5",
     // Haiku 3.5, withdrawn 2026-02-19; Anthropic names claude-haiku-4-5-20251001 as the replacement
     // (platform.claude.com/docs/en/about-claude/model-deprecations); $0.80/$4 -> $1/$5. A withdrawn model has no row
     // to keep, so its ids go to the named same-tier replacement whatever the price.

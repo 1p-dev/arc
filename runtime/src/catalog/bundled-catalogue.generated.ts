@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "b5ddac752bcd6289263c084f2bbc1a35fc30ca72fff958d911f758736fd11f89",
-      "url": "anthropic.b5ddac752bcd6289.json"
+      "sha256": "025cbd3f0b57aab430fadaf65b5b525659fed5222df2d532d6a714d0b7a0d23b",
+      "url": "anthropic.025cbd3f0b57aab4.json"
     },
     {
       "id": "openai",
@@ -278,7 +278,11 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "coding": "independent",
         "agent": "maker-reported"
       },
-      "reference": "anthropic/claude-sonnet-5"
+      "listPrice": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2
+      }
     },
     "claude-haiku-4.5": {
       "name": "Claude Haiku 4.5",
@@ -1074,6 +1078,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-sonnet-5-5",
       "name": "Claude Sonnet 5.5",
       "family": "claude-sonnet-5.5",
+      "alias": "sonnet",
+      "harnessNames": {
+        "claude": "default",
+        "claude-cli": "sonnet"
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -1132,74 +1141,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
       "knowledgeCutoff": "2026-06"
-    },
-    {
-      "id": "claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
-      "alias": "sonnet",
-      "harnessNames": {
-        "claude": "default",
-        "claude-cli": "sonnet"
-      },
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image",
-        "document"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 128000,
-      "cost": {
-        "input": 2,
-        "output": 10,
-        "cacheRead": 0.2,
-        "cacheWrite": 4
-      },
-      "grades": {
-        "power": 6,
-        "speed": 6,
-        "powerOff": 4,
-        "cost": 7
-      },
-      "tokenizerFamily": "anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "off",
-          "minimal",
-          "low",
-          "medium",
-          "high",
-          "xhigh",
-          "max",
-          "adaptive"
-        ],
-        "native": "adaptive",
-        "default": "high",
-        "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out."
-      },
-      "compat": {
-        "supportsDeferredToolUniverse": true,
-        "anthropicAdaptiveThinking": true
-      },
-      "params": {
-        "cache_control": {
-          "type": "ephemeral",
-          "ttl": "1h"
-        }
-      },
-      "releasedAt": "2026-06-30",
-      "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
-      "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
-      "docs": "https://platform.claude.com/docs/en/models/sonnet-5/overview",
-      "knowledgeCutoff": "2026-01"
     },
     {
       "id": "claude-haiku-4-5-20251001",
@@ -1271,19 +1212,20 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
-    "claude-sonnet-4": "claude-sonnet-5",
-    "claude-sonnet-4-5": "claude-sonnet-5",
-    "claude-sonnet-4-6": "claude-sonnet-5",
+    "claude-sonnet-5": "claude-sonnet-5-5",
+    "claude-sonnet-4": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-6": "claude-sonnet-5-5",
     "claude-fable-5": "claude-fable-5-1",
     "opus-4": "claude-opus-5-5",
     "opus-4.5": "claude-opus-5-5",
     "opus-4.6": "claude-opus-5-5",
-    "sonnet-4.0": "claude-sonnet-5",
-    "sonnet-4.1": "claude-sonnet-5",
-    "sonnet-4.5": "claude-sonnet-5",
-    "sonnet-4.6": "claude-sonnet-5",
-    "claude-sonnet-4-0": "claude-sonnet-5",
-    "claude-sonnet-4-1": "claude-sonnet-5",
+    "sonnet-4.0": "claude-sonnet-5-5",
+    "sonnet-4.1": "claude-sonnet-5-5",
+    "sonnet-4.5": "claude-sonnet-5-5",
+    "sonnet-4.6": "claude-sonnet-5-5",
+    "claude-sonnet-4-0": "claude-sonnet-5-5",
+    "claude-sonnet-4-1": "claude-sonnet-5-5",
     "haiku-3.5": "claude-haiku-4-5-20251001",
     "claude-haiku-3-5": "claude-haiku-4-5-20251001"
   },
