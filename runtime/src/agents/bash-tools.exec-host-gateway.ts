@@ -1,6 +1,7 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import {
   describeProgram,
+  isRecursiveForceDelete,
   mentionsRecursiveForceDelete,
   PERMISSION_APPROVAL_WINDOW_MS,
   programNameOf,
@@ -10,6 +11,7 @@ import { renderExecApprovalCommandText } from "../infra/exec-approval-command-di
 import { execApprovalDeleteTargets } from "../infra/exec-approval-reply.js";
 import {
   addAllowlistEntry,
+  analyzeCompleteShellCommand,
   analyzeShellCommand,
   type ExecAllowlistEntry,
   type ExecAsk,
@@ -808,7 +810,14 @@ export async function processGatewayAllowlist(
   }
   // Every permission mode asks about a recursive forced delete, wherever it
   // sits in the line, and none may answer it Always (section 4 of the plan).
-  const recursiveForceDelete = permission !== null && mentionsRecursiveForceDelete(params.command);
+  // The text is read, and so is every command the line runs, which finds one
+  // the text hides (`\rm -rf`, `rm 2>/dev/null -rf`, `rm -r"f"`).
+  const recursiveForceDelete =
+    permission !== null &&
+    (mentionsRecursiveForceDelete(params.command) ||
+      (
+        analyzeCompleteShellCommand({ command: params.command, cwd: params.workdir, env: params.env, platform }) ?? []
+      ).some((segment) => isRecursiveForceDelete(segment.resolution?.effectiveArgv ?? segment.argv)));
   // The process-inspection gate is NOT here: `enforceProcessInspectionGrant`
   // above runs at the exec tool's own host branch, which is the only place that
   // knows whether the command gets a jail. This function is reached for

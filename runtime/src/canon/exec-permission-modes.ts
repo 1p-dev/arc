@@ -323,16 +323,28 @@ export function isRecursiveForceDelete(argv: readonly string[]): boolean {
  * `find -exec`. Read from the text rather than a parse, because the places it
  * hides are the ones a parse refuses or unwraps differently; a match inside a
  * quoted `echo` asks once more than it needs to, which is the side to err on
- * for this one command.
+ * for this one command. A line continuation (`rm -r \` and `-f dir` on the
+ * next line) is joined first, and a redirection between the flags
+ * (`rm 2>/dev/null -rf dir`) is stepped over.
  */
 export function mentionsRecursiveForceDelete(command: string): boolean {
-  const tokens = command.split(/[\s;&|()`'"]+/u).filter(Boolean);
+  const tokens = command
+    .replace(/\\\r?\n/gu, "")
+    .split(/[\s;&|()`'"]+/u)
+    .filter(Boolean);
   for (const [index, token] of tokens.entries()) {
     if (programNameOf(token) !== "rm") {
       continue;
     }
     const flags: string[] = [];
-    for (const next of tokens.slice(index + 1)) {
+    for (let at = index + 1; at < tokens.length; at += 1) {
+      const next = tokens[at] ?? "";
+      // `2>/dev/null` is one token; `>` and its target are two.
+      const redirection = /^\d*(?:>>?|<|>\|)(.*)$/u.exec(next);
+      if (redirection) {
+        at += redirection[1] ? 0 : 1;
+        continue;
+      }
       if (!next.startsWith("-")) {
         break;
       }

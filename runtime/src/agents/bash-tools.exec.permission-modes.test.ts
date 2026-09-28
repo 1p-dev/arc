@@ -517,6 +517,29 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       expect(await fs.readFile(target, "utf8")).toContain("/");
     });
 
+    it("asks about a recursive forced delete inside $(...), a loop, after a redirect or a continuation, in every mode", async () => {
+      const probe = "/tmp/easy-epr-probe-that-does-not-exist";
+      for (const mode of ["most-things", "everything"]) {
+        await writeApprovals({ defaults: { mode } });
+        for (const command of [
+          `echo $(rm -rf ${probe})`,
+          `for d in ${probe}; do rm -rf $d; done`,
+          `rm 2>/dev/null -rf ${probe}`,
+          `rm -r \\\n  -f ${probe}`,
+          `\\rm -rf ${probe}`,
+          `rm -r"f" ${probe}`,
+        ]) {
+          sessionInputMocks.deliver.mockClear();
+          const asked = await run(command);
+          expect(asked.status, `${mode}: ${command}`).toBe("approval-pending");
+          expect(asked.requests[0], `${mode}: ${command}`).toMatchObject({
+            recursiveForceDelete: true,
+            alwaysAllowPersists: false,
+          });
+        }
+      }
+    });
+
     it("asks, with no Always, for eval, a shell fed a substitution, and a line it cannot read", async () => {
       await writeApprovals({ defaults: { mode: "most-things" } });
       for (const command of [

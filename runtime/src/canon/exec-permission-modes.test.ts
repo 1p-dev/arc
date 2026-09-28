@@ -194,11 +194,17 @@ describe("mentionsRecursiveForceDelete", () => {
     "sudo rm -rf /",
     "find . -name tmp -exec rm -rf {} \\;",
     "ls | xargs rm -rf",
-  ])("finds it in %s", (command) => {
+    "for d in a b; do rm -rf $d; done",
+    "rm -r \\\n  -f build",
+    "rm 2>/dev/null -rf build",
+    "rm > log.txt -rf build",
+    "rm 2>&1 -rf build",
+  ])("finds it in %j", (command) => {
     expect(mentionsRecursiveForceDelete(command)).toBe(true);
   });
 
-  it.each(["rm -r build", "rm notes.txt", "git rm -r --cached x", "npm run clean", "find . -delete"])(
+  // `> -rf` sends output to a file named -rf; the rm deletes one file.
+  it.each(["rm -r build", "rm notes.txt", "git rm -r --cached x", "npm run clean", "find . -delete", "rm > -rf build"])(
     "does not find it in %s",
     (command) => {
       expect(mentionsRecursiveForceDelete(command)).toBe(false);
