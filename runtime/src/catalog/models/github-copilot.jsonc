@@ -108,16 +108,14 @@
     "note": "nothing measures this provider's endpoints; each row takes its model's timing on the maker's own API, or the median across the hosts Artificial Analysis measures for an open model",
   },
   "models": [
-    // Models page (read 2026-09-28): GA, on Pro, Pro+, Max, Business and Enterprise, on every client, with 1M context
-    // and configurable reasoning; not yet in Auto model selection, and its minimum VS Code version is "TBD". Rates
-    // (models-and-pricing, read 2026-09-28): $2 in, $0.20 cached, $2.50 cache write, $10 out, Sonnet 5's rates.
-    // Recommended: Sonnet 5's successor at the same rate, so the default moves with the supersession below. Id
-    // claude-sonnet-5.5: unconfirmed, no Copilot account to verify (the CLI changelog names claude-opus-5.5 in 1.0.89,
-    // and no Sonnet 5.5 id yet).
+    // Models page: GA, 1M context and configurable reasoning. Rates: $2 in, $0.20 cached, $2.50 cache write, $10 out.
+    // Task guide: "General-purpose coding and agent tasks". Recommended: the Claude generation Copilot has served
+    // longest of the current rows (VS Code v1.124, in Auto model selection), at the same rate as GPT-6 Sol, whose
+    // model card GitHub still lists as "Coming soon". Id claude-sonnet-5: unconfirmed, no Copilot account to verify.
     {
-      "id": "claude-sonnet-5.5",
-      "name": "Claude Sonnet 5.5",
-      "family": "claude-sonnet-5.5",
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -125,30 +123,26 @@
       "contextWindow": 128000,
       "maxTokens": 8192,
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
-      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
-      // Sonnet 5's 6 plus one; speed 5 at low, at least Sonnet 5's 5 on this provider, as the maker reports 5.5
-      // faster.
-      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
+      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
+      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
+      // non-reasoning index; no allowance point: the timing is borrowed from another host.
+      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
-      // Anthropic's effort levels, low to max (anthropic.jsonc). Thinking off is `between_tools`, which the catalogue
-      // cannot say yet, so there is no off.
       "effort": {
-        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinks by default; Anthropic's own default effort is high.",
+        "note": "Thinking is on by default; off is an explicit opt-out.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
-      // Refuses a forced tool choice on Anthropic's API (anthropic.jsonc).
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-28",
-      "tagline": "Fast Claude for everyday coding and agent work, on your Copilot plan",
-      "description": "Claude Sonnet 5.5 on GitHub Copilot: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work, and over 30% faster than Sonnet 5, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as Sonnet 5.",
-      // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
-      // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
-      "knowledgeCutoff": "2026-06",
+      "releasedAt": "2026-06-30",
+      "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
+      "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
+      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
+      // (platform.claude.com/docs/en/models/overview)
+      "knowledgeCutoff": "2026-01",
     },
     // Models page: GA, 1M context and configurable reasoning; it is GitHub's suggested alternative for every retired
     // Opus. Rates: $4 in, $0.20 cached, $5 cache write, $20 out. Task guide: "Long-running agentic coding and knowledge
@@ -427,14 +421,11 @@
     "claude-opus-4.7": "claude-opus-5.5",
     "claude-opus-4.6": "claude-opus-5.5",
     "claude-opus-4.5": "claude-opus-5.5",
-    // Sonnet: Sonnet 5 -> Sonnet 5.5 (2026-09-28), both GA on the same plans at $2/$10, $0.20 cached and $2.50 cache
-    // write, and the newer model. GitHub retired 4.6 and 4.5 on 2026-09-01 to Sonnet 5 (4.6 stays on annual Pro and
-    // Pro+ plans), and Sonnet 4 on 2026-05-01 to 4.6; Sonnet 4.6 and 4 at $3/$15. So they go one step on, to Sonnet
-    // 5.5.
-    "claude-sonnet-5": "claude-sonnet-5.5",
-    "claude-sonnet-4.6": "claude-sonnet-5.5",
-    "claude-sonnet-4.5": "claude-sonnet-5.5",
-    "claude-sonnet-4": "claude-sonnet-5.5",
+    // Sonnet: GitHub retired 4.6 and 4.5 on 2026-09-01 to Sonnet 5 (4.6 stays on annual Pro and Pro+ plans), and
+    // Sonnet 4 on 2026-05-01 to 4.6. Sonnet 4.6 and 4 at $3/$15 -> Sonnet 5 at $2/$10.
+    "claude-sonnet-4.6": "claude-sonnet-5",
+    "claude-sonnet-4.5": "claude-sonnet-5",
+    "claude-sonnet-4": "claude-sonnet-5",
     // Fable 5 -> 5.1: the same $10/$50, cache reads $1.00 -> $0.25.
     "claude-fable-5": "claude-fable-5.1",
     // GPT-5 generation -> GPT-6 Sol at $2/$10: GPT-5.4 $2.50/$15, GPT-5.5 $5/$30, GPT-5.6 Sol $4/$20 and Terra $2/$12.

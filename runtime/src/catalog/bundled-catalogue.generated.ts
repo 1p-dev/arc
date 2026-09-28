@@ -177,8 +177,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "ef78bf9d70fa0e7855da317e61a0d13bc7c8979e6e6221cb303bcd350a5758d8",
-      "url": "github-copilot.ef78bf9d70fa0e78.json"
+      "sha256": "cfd0fe630ace1ae55d4aa046e8e9b5e2029918fc9c7bc02e6d5104b860c373f4",
+      "url": "github-copilot.cfd0fe630ace1ae5.json"
     },
     {
       "id": "elevenlabs",
@@ -11235,9 +11235,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "models": [
     {
-      "id": "claude-sonnet-5.5",
-      "name": "Claude Sonnet 5.5",
-      "family": "claude-sonnet-5.5",
+      "id": "claude-sonnet-5",
+      "name": "Claude Sonnet 5",
+      "family": "claude-sonnet-5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -11254,9 +11254,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheWrite": 2.5
       },
       "grades": {
-        "power": 7,
+        "power": 6,
         "speed": 5,
-        "speedBasis": "estimate",
+        "powerOff": 4,
         "cost": 7
       },
       "tokenizerFamily": "anthropic-4.7+",
@@ -11267,6 +11267,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
+          "off",
+          "minimal",
           "low",
           "medium",
           "high",
@@ -11277,16 +11279,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinks by default; Anthropic's own default effort is high."
+        "note": "Thinking is on by default; off is an explicit opt-out."
       },
       "compat": {
         "anthropicAdaptiveThinking": true
       },
-      "forcedToolChoice": false,
-      "releasedAt": "2026-09-28",
-      "tagline": "Fast Claude for everyday coding and agent work, on your Copilot plan",
-      "description": "Claude Sonnet 5.5 on GitHub Copilot: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work, and over 30% faster than Sonnet 5, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as Sonnet 5.",
-      "knowledgeCutoff": "2026-06"
+      "releasedAt": "2026-06-30",
+      "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
+      "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
+      "knowledgeCutoff": "2026-01"
     },
     {
       "id": "claude-opus-5.5",
@@ -11684,10 +11685,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4.7": "claude-opus-5.5",
     "claude-opus-4.6": "claude-opus-5.5",
     "claude-opus-4.5": "claude-opus-5.5",
-    "claude-sonnet-5": "claude-sonnet-5.5",
-    "claude-sonnet-4.6": "claude-sonnet-5.5",
-    "claude-sonnet-4.5": "claude-sonnet-5.5",
-    "claude-sonnet-4": "claude-sonnet-5.5",
+    "claude-sonnet-4.6": "claude-sonnet-5",
+    "claude-sonnet-4.5": "claude-sonnet-5",
+    "claude-sonnet-4": "claude-sonnet-5",
     "claude-fable-5": "claude-fable-5.1",
     "gpt-5.6-sol": "gpt-6-sol",
     "gpt-5.6-terra": "gpt-6-sol",
