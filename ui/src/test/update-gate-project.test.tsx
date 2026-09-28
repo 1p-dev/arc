@@ -327,7 +327,11 @@ describe("UpdateGate Project assignment", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Manage providers" }));
     expect(await screen.findByRole("heading", { name: "Manage providers" })).toBeInTheDocument();
-    expect(mocks.providerProps.at(-1)).toMatchObject({ embedded: true });
+    // The section is lazy by design (lazyWithRetry, behind Suspense), so it
+    // mounts after the modal's heading, once its chunk has loaded. Asserting
+    // on it in the same tick passed only while the import happened to win the
+    // race, and lost it under a loaded full-suite run.
+    await waitFor(() => expect(mocks.providerProps.at(-1)).toMatchObject({ embedded: true }));
     fireEvent.click(screen.getByRole("button", { name: "Continue here instead" }));
 
     await screen.findByTestId("update-chat");
