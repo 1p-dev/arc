@@ -81,6 +81,15 @@ const ASSIGNMENT_SHAPE = /^[A-Za-z_][A-Za-z0-9_]*=/u;
 
 const REDIRECTION_OPERATORS = ["<<<", "<<-", "&>>", "<<", ">>", ">|", ">&", "<&", "<>", "&>", "<", ">"] as const;
 
+/** A character an integer-literal arithmetic body may hold: a digit, whitespace, an operator or a paren. */
+const ARITHMETIC_CHAR = /[0-9\s()+\-*/%<>=!&|~^?:,]/u;
+
+/** `[[ ... ]]`'s arithmetic comparison operators, which evaluate their operands as numbers. */
+const DOUBLE_BRACKET_ARITHMETIC = new Set(["-eq", "-ne", "-lt", "-le", "-gt", "-ge"]);
+
+/** An integer literal, the only operand those operators may carry without evaluating a hidden name. */
+const INTEGER_LITERAL = /^[+-]?\d+$/u;
+
 const NONE: ReadonlySet<string> = new Set();
 const UNTIL_CLOSE_PAREN: ReadonlySet<string> = new Set([")"]);
 const UNTIL_THEN: ReadonlySet<string> = new Set(["then"]);
@@ -497,6 +506,20 @@ class ShellParser {
       }
       words.push(word);
     }
+    // `-v name` evaluates the subscript of `name`, and the arithmetic operators
+    // evaluate both operands as numbers; either runs a command hidden in a
+    // variable's value. The comparisons are safe only between integer literals.
+    if (words.includes("-v")) {
+      this.fail("unsupported [[ -v ...");
+    }
+    words.forEach((word, at) => {
+      if (
+        DOUBLE_BRACKET_ARITHMETIC.has(word) &&
+        !(INTEGER_LITERAL.test(words[at - 1] ?? "") && INTEGER_LITERAL.test(words[at + 1] ?? ""))
+      ) {
+        this.fail("a name or expansion in a [[ arithmetic comparison");
+      }
+    });
     let end = this.pos;
     const redirections: ShellRedirection[] = [];
     for (;;) {
@@ -797,9 +820,14 @@ class ShellParser {
     this.expansionDepth += 1;
   }
 
-  /** `$((...))`: no program of its own, but a substitution inside it runs. */
+  /**
+   * `$((...))`. Bash evaluates a name inside arithmetic (`$((x))`) as the value
+   * of `x`, and if that value holds an array subscript `a[$(cmd)]` it runs the
+   * command, wherever the value came from. The parser can never see it, so
+   * arithmetic is readable only when its body is integer literals, operators,
+   * whitespace and parentheses: no name, no `$`, no substitution.
+   */
   private readArithmetic(): void {
-    this.enterExpansion();
     let depth = 0;
     for (;;) {
       const c = this.ch();
@@ -819,29 +847,114 @@ class ShellParser {
         }
         if (this.ch(1) === ")") {
           this.pos += 2;
-          this.expansionDepth -= 1;
           return;
         }
         this.fail("unsupported arithmetic expansion");
       }
-      if (c === "'" || c === '"' || c === "\\") {
-        this.fail("a quote inside $((...))");
-      }
-      if (c === "$") {
-        this.readDollar(true);
-        continue;
-      }
-      if (c === "`") {
-        this.readBackquote();
-        continue;
+      if (!ARITHMETIC_CHAR.test(c)) {
+        this.fail("a name or expansion inside arithmetic");
       }
       this.pos += 1;
     }
   }
 
-  /** `${...}`, which ends at the first `}` that is not quoted or inside another expansion. */
+  /**
+   * `${...}`. The header (the name, any subscript, a substring's offsets) is
+   * read strictly, because bash evaluates parts of it as arithmetic or as an
+   * indirect name and would run a command hidden in a variable's value; the
+   * body of a default, alternate or replacement operator is read as a word, so
+   * a real `$(...)` in it is parsed and judged.
+   *
+   * Unreadable: `${!x}` (indirect), `${x@op}` (transform), a subscript other
+   * than an integer literal, `@` or `*`, and a substring `${x:off:len}` whose
+   * offset or length is not an integer literal.
+   */
   private readParameterExpansion(inDoubleQuotes: boolean): void {
     this.enterExpansion();
+    const c0 = this.ch();
+    if (c0 === "!") {
+      this.fail("indirect ${!...}");
+    }
+    let lengthPrefix = false;
+    if (c0 === "#" && this.ch(1) !== "}" && this.ch(1) !== ":") {
+      lengthPrefix = true;
+      this.pos += 1;
+    }
+    // The parameter name: a shell name, or a single special parameter.
+    if (/[A-Za-z_]/u.test(this.ch())) {
+      while (/[A-Za-z0-9_]/u.test(this.ch())) {
+        this.pos += 1;
+      }
+    } else if (/[@*#?$!0-9-]/u.test(this.ch())) {
+      this.pos += 1;
+    } else {
+      this.fail("unsupported ${ } parameter");
+    }
+    // An array subscript: only an integer literal, `@` or `*`.
+    if (this.ch() === "[") {
+      const close = this.src.indexOf("]", this.pos + 1);
+      if (close === -1) {
+        this.fail("unterminated ${ } subscript");
+      }
+      const subscript = this.src.slice(this.pos + 1, close);
+      if (!/^\s*(?:@|\*|[+-]?\d+)\s*$/u.test(subscript)) {
+        this.fail("a name or expansion in a ${ } subscript");
+      }
+      this.pos = close + 1;
+    }
+    const op = this.ch();
+    if (op === "}") {
+      this.pos += 1;
+      this.expansionDepth -= 1;
+      return;
+    }
+    if (lengthPrefix) {
+      this.fail("unsupported ${# } form");
+    }
+    if (op === "@") {
+      this.fail("a ${x@...} transform");
+    }
+    if (op === ":" && !"-=?+".includes(this.ch(1))) {
+      this.readSubstringExpansion();
+      return;
+    }
+    this.readExpansionWordBody(inDoubleQuotes);
+  }
+
+  /** `${x:off}` or `${x:off:len}`: each of off and len must be an integer literal. */
+  private readSubstringExpansion(): void {
+    this.pos += 1; // the ':'
+    let fields = 1;
+    let field = "";
+    for (;;) {
+      const c = this.ch();
+      if (c === "") {
+        this.fail("unterminated ${");
+      }
+      if (c === "}") {
+        if (!/^\s*[+-]?\d+\s*$/u.test(field)) {
+          this.fail("a name or expansion in a ${ } substring");
+        }
+        this.pos += 1;
+        this.expansionDepth -= 1;
+        return;
+      }
+      if (c === ":" && fields === 1) {
+        if (!/^\s*[+-]?\d+\s*$/u.test(field)) {
+          this.fail("a name or expansion in a ${ } substring");
+        }
+        fields = 2;
+        field = "";
+        this.pos += 1;
+        continue;
+      }
+      field += c;
+      this.pos += 1;
+    }
+  }
+
+  /** The word after a `${x:-word}` / `${x/a/b}` operator, read to the closing `}`. */
+  private readExpansionWordBody(inDoubleQuotes: boolean): void {
     for (;;) {
       const c = this.ch();
       if (c === "") {

@@ -644,6 +644,69 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
   });
 
+  // Security review, 2026-09-28: bash runs a command hidden in a variable's
+  // value through arithmetic, an array subscript, -v, a ${x@..} transform, an
+  // indirect ${!x} or a non-literal substring. Each must ask, never run
+  // uncarded, under Most things; a hidden recursive delete must ask under
+  // Everything too. Run through the exec tool, so nothing executes when it asks.
+  describe("evaluation tricks that hide a command", () => {
+    const HIDDEN = [
+      "echo $((x))",
+      "declare y=1; echo $((y))",
+      "let 'x=1'",
+      "[[ $x -eq 1 ]]",
+      "[[ -v x ]]",
+      "[ -v x ]",
+      "test -v x",
+      "echo ${!x}",
+      'echo "${x@P}"',
+      "echo ${a[x]}",
+      "echo ${x:0:$(id)}",
+      "printf -v 'a[1]' x",
+      "mapfile -C cb z <<< 1",
+    ];
+
+    it.each(HIDDEN)("asks under Most things: %j", async (command) => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const asked = await run(command);
+
+      expect(asked.status, command).toBe("approval-pending");
+      expect(asked.requests[0]?.alwaysAllowPersists, command).toBe(false);
+    });
+
+    it("asks about find with an -exec action, which runs an unjudged program", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const asked = await run("find . -maxdepth 1 -exec id {} ;");
+
+      expect(asked.status).toBe("approval-pending");
+      expect(asked.requests[0]?.programs).toEqual(["find"]);
+    });
+
+    it("asks under Everything for a recursive delete hidden by quotes and arithmetic", async () => {
+      const probe = "/tmp/easy-epr-hidden-probe-that-does-not-exist";
+      await writeApprovals({ defaults: { mode: "everything" } });
+
+      // `r""m` reads as rm; the delete only runs when $((x)) evaluates the value.
+      const asked = await run(`x='a[$(r""m -rf ${probe})]'; echo $((x))`);
+
+      expect(asked.status).toBe("approval-pending");
+      expect(asked.requests[0]).toMatchObject({ recursiveForceDelete: true, alwaysAllowPersists: false });
+    });
+
+    it("still runs the safe arithmetic and integer tests without a card", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      for (const command of ["echo $((6 * 7))", "[ 5 -gt 3 ] && ls -d /", "test 5 -eq 5 && ls -d /"]) {
+        sessionInputMocks.deliver.mockClear();
+        const ran = await run(command);
+        expect(ran.status, command).toBe("completed");
+        expect(ran.requests, command).toHaveLength(0);
+      }
+    });
+  });
+
   it("does not narrate the approval to the agent", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 

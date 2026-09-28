@@ -217,6 +217,54 @@ export function unreadableDeclaration(segment: ExecCommandSegment): string | nul
   return readable ? null : `unsupported ${builtin} form`;
 }
 
+/** `/usr/bin/[` -> `[`: the program's name, matched without importing the canon here. */
+function builtinName(token: string): string {
+  const base = token.split(/[\\/]/u).pop() ?? token;
+  const lower = base.toLowerCase();
+  return lower.endsWith(".exe") ? lower.slice(0, -4) : lower;
+}
+
+/** The arithmetic-test flags on `[` and `test`; unlike `[[`, the test builtin does not evaluate them. */
+const TEST_PROGRAMS = new Set(["[", "test"]);
+
+/**
+ * Why a builtin runs a command the parse cannot see, or null. These evaluate
+ * an argument as a variable name (whose value may hold `a[$(cmd)]`), so a
+ * subscript or the `-v` test runs a hidden command:
+ *
+ * - `[ -v name ]` / `test -v name`: `-v` evaluates the name's subscript.
+ * - `let`: it evaluates its arguments as arithmetic.
+ * - `printf -v name`: a `name` with a subscript is evaluated.
+ * - `mapfile -C cmd` / `readarray -C cmd`: the callback runs.
+ *
+ * `[[ ... ]]` is handled in the parser, which knows it from `[`.
+ */
+export function unreadableBuiltinForm(segment: ExecCommandSegment): string | null {
+  const assignments = segment.resolution?.envAssignments?.length ?? 0;
+  const [rawProgram = "", ...args] = segment.argv.slice(assignments);
+  const program = builtinName(rawProgram);
+  if (TEST_PROGRAMS.has(program) && args.includes("-v")) {
+    return "unsupported test -v";
+  }
+  if (program === "let") {
+    return "let evaluates arithmetic";
+  }
+  if (program === "printf") {
+    const flag = args.findIndex((word) => word === "-v" || word.startsWith("-v"));
+    const target = flag < 0 ? undefined : args[flag] === "-v" ? args[flag + 1] : args[flag].slice(2);
+    if (target !== undefined && target.includes("[")) {
+      return "printf -v into a subscript";
+    }
+  }
+  if (
+    (program === "mapfile" || program === "readarray") &&
+    args.some((word) => word === "-C" || word.startsWith("-C"))
+  ) {
+    return "mapfile -C runs a callback";
+  }
+  return null;
+}
+
 /** Whether the segment writes a named file through a redirection (`> out.txt`, `2>>err.log`). */
 export function writesFileByRedirect(segment: ExecCommandSegment): boolean {
   return segment.fileRedirects?.some((redirect) => redirect.writes) === true;
@@ -1091,9 +1139,9 @@ export function analyzeShellCommand(params: {
     if (namesProgramBySubstitution(segment)) {
       return { ok: false, reason: "a command substitution names the program", segments: [] };
     }
-    const declaration = unreadableDeclaration(segment);
-    if (declaration) {
-      return { ok: false, reason: declaration, segments: [] };
+    const unreadable = unreadableDeclaration(segment) ?? unreadableBuiltinForm(segment);
+    if (unreadable) {
+      return { ok: false, reason: unreadable, segments: [] };
     }
     segments.push(segment);
     parts.set(command.part, [...(parts.get(command.part) ?? []), segment]);

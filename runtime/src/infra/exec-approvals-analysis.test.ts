@@ -515,11 +515,13 @@ describe.skipIf(process.platform === "win32")("reading the shapes agents write",
     expect(inner?.argv).toEqual(["date", "+%F"]);
   });
 
-  it("reads arithmetic as no program, and a substitution inside it as one", () => {
+  it("reads integer-literal arithmetic as no program, and refuses a name or substitution inside it", () => {
     expect(programs("echo $((1 + 2))")).toEqual(["echo"]);
     expect(programs("echo $(( (2 + 3) * 4 ))")).toEqual(["echo"]);
-    expect(programs("echo $(( $(wc -l < list.txt) + 1 ))")).toEqual(["echo", "wc"]);
-    expect(programs("echo $(( `nproc` * 2 ))")).toEqual(["echo", "nproc"]);
+    // A name or a substitution inside arithmetic hides a command bash evaluates.
+    for (const command of ["echo $(( $(wc -l < list.txt) + 1 ))", "echo $(( `nproc` * 2 ))", "echo $((x))"]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+    }
   });
 
   it("fails closed on a substitution it cannot read", () => {
@@ -695,5 +697,84 @@ describe.skipIf(process.platform === "win32")("[[ ... ]] and the declaration bui
     ]) {
       expect(analyzeShellCommand({ command }).ok, command).toBe(false);
     }
+  });
+});
+
+// Security review, 2026-09-28: bash evaluates a name inside arithmetic, an
+// array subscript, `-v`, a `${x@..}` transform, an indirect `${!x}` or a
+// non-literal substring as the value of a variable, and runs a command hidden
+// in that value (`a[$(cmd)]`), which the parser can never see. dash does not.
+// Every one of these must be unreadable, so the gate asks.
+describe.skipIf(process.platform === "win32")("shapes that evaluate a hidden command are unreadable", () => {
+  const unreadable = [
+    // Arithmetic with a name or a substitution.
+    "echo $((x))",
+    "echo $((x + 1))",
+    "echo $(( $y ))",
+    "echo $((0x$(id)))",
+    "x=1; echo $((x * 2))",
+    "declare x=1; echo $((x))",
+    "let 'x=1'",
+    "let x=1+2",
+    // [[ ]] arithmetic comparison and -v.
+    "[[ $x -eq 1 ]]",
+    "[[ 1 -eq $x ]]",
+    "[[ 5 -lt y ]]",
+    "[[ -v x ]]",
+    "[[ -v 'a[1]' ]]",
+    // [ / test -v (the integer operators are safe on the test builtin).
+    "[ -v x ]",
+    "test -v x",
+    "/usr/bin/[ -v x ]",
+    // Parameter expansion.
+    "echo ${!x}",
+    "echo ${!prefix@}",
+    "echo ${!prefix*}",
+    "echo ${x@P}",
+    "echo ${x@Q}",
+    "echo ${a[x]}",
+    "echo ${a[$(id)]}",
+    "echo ${a[1+1]}",
+    "echo ${#a[x]}",
+    "echo ${x:y}",
+    "echo ${x:0:y}",
+    "echo ${x: $(id)}",
+    "echo ${x:1:$(id)}",
+    // Builtins that evaluate a target.
+    "printf -v 'a[1]' x",
+    "printf -v 'a[$(id)]' x",
+    "printf -vout[0] x",
+    "mapfile -C cb z",
+    "readarray -C cb -c 1 z",
+  ];
+  it.each(unreadable)("is unreadable: %j", (command) => {
+    expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+  });
+
+  const readable: Array<[string, string[]]> = [
+    ["echo $((1 + 2))", ["echo"]],
+    ["echo $(( (2 + 3) * 4 % 5 ))", ["echo"]],
+    ["test 5 -eq 6 || ls", ["test", "ls"]],
+    ["[ 5 -gt 3 ]", ["["]],
+    ["echo ${a[0]}", ["echo"]],
+    ["echo ${a[@]}", ["echo"]],
+    ["echo ${a[*]}", ["echo"]],
+    ["echo ${x:1}", ["echo"]],
+    ["echo ${x:1:2}", ["echo"]],
+    ["echo ${x: -1}", ["echo"]],
+    ["echo ${#x}", ["echo"]],
+    ["echo ${x:-default}", ["echo"]],
+    // A $(...) in a default or replacement word is a real command, and judged.
+    ["echo ${x:-$(id)}", ["echo", "id"]],
+    ["echo ${x/a/$(id)}", ["echo", "id"]],
+    ["printf -v out hi", ["printf"]],
+    ["printf -vout hi", ["printf"]],
+  ];
+  it.each(readable)("is readable and judges the right programs: %j", (command, expected) => {
+    const analysis = analyzeShellCommand({ command });
+    expect(analysis.ok, command).toBe(true);
+    expect(analysis.segments.map((segment) => segment.resolution?.effectiveArgv?.[0] ?? segment.argv[0])).toEqual(
+      expected,
+    );
   });
 });

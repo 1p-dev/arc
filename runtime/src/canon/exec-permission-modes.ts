@@ -245,6 +245,8 @@ function namesOption(token: string, names: readonly string[]): boolean {
  * - `mutool run`, which runs a JavaScript file.
  * - `soffice` and `libreoffice` unless both `--headless` and `--convert-to`
  *   are given, and never with a macro URL.
+ * - `find` with an action that runs a program (`-exec`, `-execdir`, `-ok`,
+ *   `-okdir`): the program it runs is not judged, so the line asks.
  *
  * `argv` is the program first; any other program's arguments are its own business.
  */
@@ -255,6 +257,8 @@ export function isEverydayInvocation(argv: readonly string[]): boolean {
   }
   const args = argv.slice(1);
   switch (program) {
+    case "find":
+      return !args.some((token) => token === "-exec" || token === "-execdir" || token === "-ok" || token === "-okdir");
     case "pandoc": {
       // A Lua reader or writer is named as the format: `-f x.lua`, `--to=x.lua`.
       const formats = args.flatMap((token, index) => {
@@ -332,11 +336,19 @@ export function isRecursiveForceDelete(argv: readonly string[]): boolean {
  * for this one command. A line continuation (`rm -r \` and `-f dir` on the
  * next line) is joined first, and a redirection between the flags
  * (`rm 2>/dev/null -rf dir`) is stepped over.
+ *
+ * The quote and escape characters are removed before tokenising, not split on,
+ * so a name split by them (`r""m`, `'r'm`, `\rm`, `"rm"`) is still read as `rm`.
+ * Under Everything this text scan is the only thing that catches a delete, and
+ * a name written that way is exactly how one hides from a scan that splits on
+ * quotes. It over-matches a delete inside a quoted string, which is the safe
+ * side for this one command.
  */
 export function mentionsRecursiveForceDelete(command: string): boolean {
   const tokens = command
     .replace(/\\\r?\n/gu, "")
-    .split(/[\s;&|()`'"]+/u)
+    .replace(/['"`\\]/gu, "")
+    .split(/[\s;&|()]+/u)
     .filter(Boolean);
   for (const [index, token] of tokens.entries()) {
     if (programNameOf(token) !== "rm") {

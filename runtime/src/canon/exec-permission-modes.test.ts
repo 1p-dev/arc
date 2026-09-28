@@ -125,6 +125,19 @@ describe("the everyday list (section 3, decision 7)", () => {
     expect(isEverydayInvocation(command.split(" "))).toBe(true);
   });
 
+  it.each([["find . -exec id {} ;"], ["find . -execdir rm {} +"], ["find . -ok id {} ;"], ["find . -okdir id {} ;"]])(
+    "stops being everyday when find runs a program: %s",
+    (command) => {
+      expect(isEverydayInvocation(command.split(" "))).toBe(false);
+    },
+  );
+
+  it("stays everyday when find only searches", () => {
+    for (const command of ["find . -name x", "find /tmp -type f -delete", "find . -newer a"]) {
+      expect(isEverydayInvocation(command.split(" ")), command).toBe(true);
+    }
+  });
+
   it.each([
     ["pandoc --filter pandoc-crossref notes.md"],
     ["pandoc --lua-filter=wordcount.lua notes.md"],
