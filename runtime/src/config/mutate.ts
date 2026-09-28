@@ -21,7 +21,13 @@ import { resolveEasyConfigPath } from "../canon/paths.js";
 import { composeAgentsListFromFiles } from "./agent-files.js";
 import { ConfigRuntimeRefreshError, readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import type { EasyConfig } from "./types.js";
-import { type ConfigWriteLease, withConfigWriteLease, DEFAULT_LOCK_TIMEOUT_MS } from "./write-transaction.js";
+import {
+  type ConfigWriteLease,
+  ConfigWriteConflictError,
+  DEFAULT_LOCK_TIMEOUT_MS,
+  hashConfigSourceRaw,
+  withConfigWriteLease,
+} from "./write-transaction.js";
 
 export type ConfigLockRelease = (() => Promise<void>) & { readonly lease: ConfigWriteLease };
 
@@ -117,6 +123,17 @@ export function composeAgentsIntoConfig<T extends Record<string, any> | null>(co
  * or write failure -- including ConfigRuntimeRefreshError when the file was
  * written but the live snapshot refresh failed (callers that treat that as
  * soft-success can match /runtime snapshot refresh failed/ on the message).
+ *
+ * `nothingToWrite`, when given, is asked first on an UNLOCKED read of the
+ * same composed view: true returns SKIP_WRITE without taking the lock at all.
+ * For an idempotent boot writer whose answer is almost always "already done"
+ * (`tools-denied`, the skills enablement, the legacy model key cleanup): a
+ * lock acquisition is a chain of file operations, at boot each of them waits
+ * its turn on a loop the other boot steps are holding, and the boot's writers
+ * queue behind one another for the lock (`tools-denied` spent 7 to 11 s of
+ * wall on ai.host.example.com from 0.3.258 to 0.3.266 and wrote nothing). A false, or
+ * any failure of the unlocked read, takes the locked path as before, and the
+ * mutator decides on the fresh locked read.
  */
 export async function mutateConfigFile<T>(
   mutator: (config: Record<string, any>) => T | typeof SKIP_WRITE | Promise<T | typeof SKIP_WRITE>,
@@ -125,8 +142,12 @@ export async function mutateConfigFile<T>(
     label?: string;
     agentFileDeleteIds?: readonly string[];
     agentFileReviveIds?: readonly string[];
+    nothingToWrite?: (config: Record<string, any>) => boolean;
   } = {},
 ): Promise<T | typeof SKIP_WRITE> {
+  if (opts.nothingToWrite && (await nothingToWriteUnlocked(opts.nothingToWrite))) {
+    return SKIP_WRITE;
+  }
   // The transaction's one number. A second default of five seconds here
   // outlived 8e6f5ee96's fix to `acquireConfigLock`, so every boot writer that
   // named no wait of its own still gave up at five (#879: dev-fake).
@@ -134,7 +155,6 @@ export async function mutateConfigFile<T>(
   let operationError: unknown;
   let writeCompleted = false;
   try {
-    const baseline = await readConfigFileSnapshotForWrite();
     const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
     // Composed read: in files-only mode the disk file has no agents.list, so
     // the mutator must see the file-backed agents or its existence checks and
@@ -143,6 +163,19 @@ export async function mutateConfigFile<T>(
     const result = await mutator(config);
     if (result === SKIP_WRITE) {
       return SKIP_WRITE;
+    }
+    // The write baseline only when there is a write. It is the full validated
+    // snapshot (includes, env references, plugin schemas), and it used to be
+    // read before the mutator on every call, so every writer that found
+    // nothing to do paid for a validation it never used, under the lock.
+    // Taken after the mutator, it must still describe the bytes the mutator
+    // read: the lock keeps other writers out, and an edit made outside it in
+    // between is refused here as the write would refuse one after the baseline.
+    const baseline = await readConfigFileSnapshotForWrite();
+    if (baseline.snapshot.hash !== hashConfigSourceRaw(raw)) {
+      throw new ConfigWriteConflictError(
+        "Config changed while the mutation was prepared; reload the config and retry.",
+      );
     }
     await writeConfigFile(config, {
       ...baseline.writeOptions,
@@ -182,5 +215,15 @@ export async function mutateConfigFile<T>(
         throw error;
       }
     }
+  }
+}
+
+/** The unlocked half of `nothingToWrite`: any failure means "ask under the lock". */
+async function nothingToWriteUnlocked(check: (config: Record<string, any>) => boolean): Promise<boolean> {
+  try {
+    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    return check(composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>)) === true;
+  } catch {
+    return false;
   }
 }

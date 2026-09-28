@@ -25,6 +25,7 @@ import {
   bootTimeLate,
   bootTimeSync,
   bootTimingReportPath,
+  formatPluginWindowCpu,
   heapSnapshotPath,
   openBootStepNames,
   openBootWorkNames,
@@ -367,6 +368,41 @@ describe("the summary carries the core boot marks", () => {
     expect(report.coreMarks?.map((mark) => mark.phase)).toEqual(
       expect.arrayContaining(["marks-test-entry", "marks-test-cli-entry"]),
     );
+  });
+});
+
+describe("the summary says how busy the process was since the plugin loaded", () => {
+  // Span cpu cannot say it: spans overlap and each reads the whole process.
+  // Since #878 time to ready is the back half's wall, and whether that wall is
+  // work or waiting decides what can shorten it.
+  it("prints the process CPU against the wall since the anchor on the header line", () => {
+    bootRecord({ name: spanName("with-cpu"), startOffsetMs: 12_000_000, wallMs: 10 });
+
+    records.length = 0;
+    bootEmitNow("cpu-test");
+
+    const header = (
+      records.find((r) => r.startsWith("[boot] ===== boot timing summary (reason=cpu-test)")) ?? ""
+    ).split("\n")[0];
+    expect(header).toMatch(/ pluginWindowCpu=\d+ms\/\d+ms$/);
+  });
+
+  it("measures from the anchor, and names nothing for a state built without one", () => {
+    const cpuNow = () => {
+      const usage = process.cpuUsage();
+      return usage.user + usage.system;
+    };
+    const anchorCpuMicros = cpuNow();
+    const anchorOffsetMs = process.uptime() * 1000;
+    // Burn CPU until the process has used 30 ms of it, whatever the wall.
+    while (cpuNow() - anchorCpuMicros < 30_000) {
+      Math.sqrt(Math.random());
+    }
+    const figure = formatPluginWindowCpu({ anchorOffsetMs, anchorCpuMicros }) ?? "";
+    const [, cpu, wall] = /^pluginWindowCpu=(\d+)ms\/(\d+)ms$/.exec(figure) ?? [];
+    expect(Number(cpu)).toBeGreaterThanOrEqual(30);
+    expect(Number(wall)).toBeGreaterThan(0);
+    expect(formatPluginWindowCpu({ anchorOffsetMs })).toBeNull();
   });
 });
 

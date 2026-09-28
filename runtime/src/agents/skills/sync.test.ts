@@ -19,9 +19,37 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
-import { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } from "./sync.js";
+
+// Counts the SKILL.md checks in flight at once for the paths a case names,
+// passing every call through: the prune's checks used to run one after
+// another, which is what `max` 1 would show.
+const inFlight = vi.hoisted(() => ({
+  track: null as null | ((file: string) => boolean),
+  now: 0,
+  max: 0,
+}));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const access = (async (...args: Parameters<typeof actual.access>) => {
+    const tracked = typeof args[0] === "string" && (inFlight.track?.(args[0]) ?? false);
+    if (tracked) {
+      inFlight.now += 1;
+      inFlight.max = Math.max(inFlight.max, inFlight.now);
+    }
+    try {
+      return await actual.access(...args);
+    } finally {
+      if (tracked) {
+        inFlight.now -= 1;
+      }
+    }
+  }) as typeof actual.access;
+  return { ...actual, access, default: { ...actual, access } };
+});
+
+const { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } = await import("./sync.js");
 
 let home: string;
 let bundle: string;
@@ -86,6 +114,9 @@ function installed(dir: string, name: string): string {
 }
 
 beforeEach(() => {
+  inFlight.track = null;
+  inFlight.now = 0;
+  inFlight.max = 0;
   home = mkdtempSync(join(tmpdir(), "skills-sync-"));
   bundle = join(home, "bundle");
   mkdirSync(bundle, { recursive: true });
@@ -180,6 +211,24 @@ describe("the hybrid prune (C4)", () => {
 
     expect(existsSync(retired)).toBe(false);
     expect(existsSync(kept)).toBe(true);
+  });
+
+  it("checks every candidate at once rather than one after another (#878's boot)", async () => {
+    // Twenty-odd checks in a row, each waiting its turn on a loop the rest of
+    // the boot was holding, were 4 to 5 s of wall on ai.host.example.com for a prune
+    // that removed nothing. Four role dirs times two retired names is eight
+    // candidates before the child-data ones.
+    buildBundle({ retiredRole: ["old-a", "old-b"] });
+    const staleChild = installed(easyConfigHomePath("skill-data"), "agency-old");
+    const keptRole = installed(easyConfigHomePath("skills-main"), "old-a");
+    inFlight.track = (file) => !file.startsWith(bundle);
+
+    await ensureOrchestrationSkills(log, [bundle]);
+
+    expect(inFlight.max).toBeGreaterThanOrEqual(8);
+    // What it removes is unchanged: the stale child and the retired role skill.
+    expect(existsSync(staleChild)).toBe(false);
+    expect(existsSync(keptRole)).toBe(false);
   });
 
   it("skips the whole prune when the index looks unhealthy", async () => {

@@ -1,14 +1,31 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  agentProfilePath,
-  clearAgentProfileCache,
-  listPersistedAgentProfiles,
-  readAgentProfile,
-  writeAgentProfile,
-} from "./agent-registry.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// Counts the profile reads in flight at once, passing every call through.
+const profileReads = vi.hoisted(() => ({ inFlight: 0, max: 0 }));
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:fs/promises")>();
+  const readFile = (async (...args: Parameters<typeof actual.readFile>) => {
+    const counted = typeof args[0] === "string" && args[0].endsWith("profile.json");
+    if (counted) {
+      profileReads.inFlight += 1;
+      profileReads.max = Math.max(profileReads.max, profileReads.inFlight);
+    }
+    try {
+      return await actual.readFile(...args);
+    } finally {
+      if (counted) {
+        profileReads.inFlight -= 1;
+      }
+    }
+  }) as typeof actual.readFile;
+  return { ...actual, readFile, default: { ...actual, readFile } };
+});
+
+const { agentProfilePath, clearAgentProfileCache, listPersistedAgentProfiles, readAgentProfile, writeAgentProfile } =
+  await import("./agent-registry.js");
 
 /**
  * The profile writer beside its reader: what writeAgentProfile puts on disk is
@@ -76,6 +93,23 @@ describe("listPersistedAgentProfiles", () => {
 
     const profiles = await listPersistedAgentProfiles(env);
     expect(profiles.map((p) => p.agentId).toSorted()).toEqual(["bay", "scout"]);
+  });
+
+  it("reads several profiles at once and keeps directory order (agent-profile-hydration, #878's boot)", async () => {
+    // One after another, each read waited its turn on a loop the rest of the
+    // boot was holding: 19 to 27 s of wall on ai.host.example.com for ~22 agents.
+    const ids = Array.from({ length: 12 }, (_, i) => `agent-${String(i).padStart(2, "0")}`);
+    for (const agentId of ids) {
+      await writeAgentProfile({ ...scout, agentId, name: agentId }, env);
+    }
+    profileReads.inFlight = 0;
+    profileReads.max = 0;
+
+    const profiles = await listPersistedAgentProfiles(env);
+
+    expect(profileReads.max).toBe(8);
+    const listed = fs.readdirSync(path.join(stateDir, "agents"));
+    expect(profiles.map((p) => p.agentId)).toEqual(listed);
   });
 
   it("an absent agents dir lists nothing", async () => {

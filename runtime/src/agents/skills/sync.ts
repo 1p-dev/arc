@@ -449,8 +449,6 @@ async function pruneStaleSkills(
     return;
   }
 
-  let pruned = 0;
-
   // Main (~/.openclaw/skills): delete names that are confirmed OURS and wrong to
   // keep -- the retired renames, the confirmed-legacy stale set, and any current
   // child name (a child here is a stale shadow). The index's `retired` list is
@@ -462,71 +460,46 @@ async function pruneStaleSkills(
   const retired = index.retired?.length ? index.retired : RETIRED_UNIVERSAL_SKILLS;
   const mainKill = new Set<string>([...retired, ...LEGACY_OURS, ...childrenSet]);
   const skillsDir = resolveEasyManagedSkillsDir();
-  let mainEntries: string[] = [];
-  try {
-    mainEntries = await fs.readdir(skillsDir);
-  } catch {
-    /* no main dir */
-  }
-  for (const name of mainEntries) {
-    if (!mainKill.has(name)) continue;
-    const dir = path.join(skillsDir, name);
-    if (await isSkillDir(dir)) {
-      try {
-        await fs.rm(dir, { recursive: true, force: true });
-        log.info(`skills-sync: pruned ${dir} (retired/child-shadow)`);
-        pruned++;
-      } catch (err) {
-        log.warn(`skills-sync: failed to prune ${dir}: ${err}`);
-      }
-    }
-  }
-
   // Plugin-exclusive child-data dir: full-set prune against the index.
-  {
-    const dir = easyConfigHomePath("skill-data");
-    let entries: string[];
-    try {
-      entries = await fs.readdir(dir);
-    } catch {
-      entries = [];
-    }
-    for (const name of entries) {
-      if (childrenSet.has(name)) continue;
-      const d = path.join(dir, name);
-      if (await isSkillDir(d)) {
-        try {
-          await fs.rm(d, { recursive: true, force: true });
-          log.info(`skills-sync: pruned stale child ${d}`);
-          pruned++;
-        } catch (err) {
-          log.warn(`skills-sync: failed to prune ${d}: ${err}`);
-        }
-      }
-    }
-  }
-
+  const childDataDir = easyConfigHomePath("skill-data");
   // Role dirs (~/.openclaw/skills-<role>): NARROW, list-based prune -- delete ONLY
   // the confirmed retired-role names (e.g. a renamed role skill like a future
   // nano-main-flow -> nano-main-router). These dirs are plugin-exclusive, but we
   // keep this list-based rather than full-set so it can never surprise. The
   // index's `retiredRole` is authoritative; the in-code constant is the fallback.
   const retiredRole = index.retiredRole?.length ? index.retiredRole : RETIRED_ROLE_SKILLS;
-  if (retiredRole.length) {
-    for (const role of ROLE_SKILL_DIRS) {
-      const roleDir = roleSkillsDestDir(role);
-      for (const name of retiredRole) {
-        const d = path.join(roleDir, name);
-        if (await isSkillDir(d)) {
-          try {
-            await fs.rm(d, { recursive: true, force: true });
-            log.info(`skills-sync: pruned ${d} (retired role)`);
-            pruned++;
-          } catch (err) {
-            log.warn(`skills-sync: failed to prune ${d}: ${err}`);
-          }
-        }
-      }
+
+  // Every listing and every SKILL.md check at once, then the removals. Asked
+  // one after another they were twenty-odd awaits in a row, each waiting its
+  // turn on a loop the rest of the boot is holding: 4 to 5 s of wall on
+  // ai.host.example.com at 0.3.263 to 0.3.266 for a prune that removed nothing, and it
+  // sits on the skills chain the readiness marker waits for (#878).
+  const [mainEntries, childEntries] = await Promise.all([
+    fs.readdir(skillsDir).catch(() => [] as string[]),
+    fs.readdir(childDataDir).catch(() => [] as string[]),
+  ]);
+  const candidates = [
+    ...mainEntries.filter((name) => mainKill.has(name)).map((name) => path.join(skillsDir, name)),
+    ...childEntries.filter((name) => !childrenSet.has(name)).map((name) => path.join(childDataDir, name)),
+    ...ROLE_SKILL_DIRS.flatMap((role) => retiredRole.map((name) => path.join(roleSkillsDestDir(role), name))),
+  ];
+  const isSkill = await Promise.all(candidates.map((dir) => isSkillDir(dir)));
+
+  let pruned = 0;
+  for (const [i, dir] of candidates.entries()) {
+    if (!isSkill[i]) continue;
+    const why =
+      path.dirname(dir) === skillsDir
+        ? `pruned ${dir} (retired/child-shadow)`
+        : path.dirname(dir) === childDataDir
+          ? `pruned stale child ${dir}`
+          : `pruned ${dir} (retired role)`;
+    try {
+      await fs.rm(dir, { recursive: true, force: true });
+      log.info(`skills-sync: ${why}`);
+      pruned++;
+    } catch (err) {
+      log.warn(`skills-sync: failed to prune ${dir}: ${err}`);
     }
   }
 
@@ -777,6 +750,13 @@ async function syncSkillFiles(
     }
   }
 
+  // One skill at a time. Copying eight at once was tried for the 24 s this
+  // step took on ai.host.example.com's 0.3.266 upgrade boot and changed nothing
+  // measurable on the boot matrix: at one CPU the back half is CPU-bound
+  // (`pluginWindowCpu` reads CPU equal to wall), so this step's wall is set by
+  // the work that overlaps it rather than by its own awaits, and it grew the
+  // same amount with the copies serial or concurrent. Syncing only the skills
+  // that changed would do less work, which is what can shorten it.
   for (const [skillName, skill] of skills) {
     const isChild = !!skill.parent;
     // Role-tagged skills land in ~/.openclaw/skills-<role>/ so the runtime
@@ -855,6 +835,9 @@ async function syncSkillFiles(
   }
 }
 
+/** The logger for a pass whose outcome is only asked, never acted on. */
+const SILENT_LOG = { info: () => {}, warn: () => {} };
+
 /**
  * Ensure each discovered skill is enabled in openclaw.json
  * under `skills.entries.<name>.enabled: true`.
@@ -885,7 +868,15 @@ async function ensureSkillsEnabled(
       // made this writer lose the lock on every clean boot (observed on
       // 0.3.121-123), deferring skill enablement indefinitely. With the FIFO
       // handoff a long budget just waits its turn -- no polling waste.
-      { lockTimeoutMs: 60_000, label: "skills-sync" },
+      {
+        lockTimeoutMs: 60_000,
+        label: "skills-sync",
+        // Almost every boot finds nothing to enable, and saying so now takes
+        // one read rather than the lock and the validated write baseline
+        // (10.9 s of wall on ai.host.example.com at 0.3.264, for no change). The same
+        // pure mutation, on a throwaway copy, unlogged.
+        nothingToWrite: (config) => !applySkillsConfigMutations(config, skills, SILENT_LOG).changed,
+      },
     );
     if (outcome !== SKIP_WRITE) {
       log.info(`skills-sync: config updated (${outcome.enabledCount} enabled, ${outcome.deferredCount} deferred)`);

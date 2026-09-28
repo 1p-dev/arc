@@ -93,6 +93,13 @@ function pathNamesGuardedFile(lowerPath: string, lowerPattern: string): boolean 
   }
 }
 
+/** The entries of DENIED_TOOLS that the config's `tools.deny` does not carry yet. */
+function deniedToolsMissingFrom(config: Record<string, any>): string[] {
+  const deny: unknown = config.tools && typeof config.tools === "object" ? config.tools.deny : undefined;
+  const existing = new Set(Array.isArray(deny) ? deny : []);
+  return DENIED_TOOLS.filter((tool) => !existing.has(tool));
+}
+
 /**
  * Read the live config file, ensure tools.deny contains every entry
  * from DENIED_TOOLS, and write back if anything was added.
@@ -109,22 +116,26 @@ export async function ensureToolsDenied(log: {
   try {
     const outcome = await mutateConfigFile(
       (config) => {
-        if (!config.tools || typeof config.tools !== "object") {
-          config.tools = {};
-        }
-        const existing: string[] = Array.isArray(config.tools.deny) ? config.tools.deny : [];
-        const existingSet = new Set(existing);
-        const toAdd = DENIED_TOOLS.filter((t) => !existingSet.has(t));
+        const toAdd = deniedToolsMissingFrom(config);
         if (toAdd.length === 0) {
           return SKIP_WRITE;
         } // already up to date
-        config.tools.deny = [...existing, ...toAdd];
+        if (!config.tools || typeof config.tools !== "object") {
+          config.tools = {};
+        }
+        config.tools.deny = [...(Array.isArray(config.tools.deny) ? config.tools.deny : []), ...toAdd];
         return toAdd;
         // Generous lock budget: a queued boot write must wait its turn, not
         // silently drop. In-process waiters hand off FIFO without polling, so
         // this budget is only ever consumed by real cross-process contention.
       },
-      { lockTimeoutMs: 60_000, label: "tools-denied" },
+      {
+        lockTimeoutMs: 60_000,
+        label: "tools-denied",
+        // Every boot but the first finds the list complete; that answer needs
+        // one read, not the config lock (#878's boot: 9 to 10 s in the queue).
+        nothingToWrite: (config) => deniedToolsMissingFrom(config).length === 0,
+      },
     );
     if (outcome !== SKIP_WRITE) {
       log.info(`tool-deny: added [${outcome.join(", ")}] to tools.deny in config`);

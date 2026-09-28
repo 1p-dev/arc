@@ -35,6 +35,15 @@ function routingStoreMigrated(): boolean {
   }
 }
 
+/** Whether the config still carries a legacy model key the mutator below would remove. */
+function hasLegacyModelKeys(config: Record<string, any>): boolean {
+  const agents = config.agents as
+    | { defaults?: Record<string, unknown>; list?: Array<Record<string, unknown>> }
+    | undefined;
+  const hasDefaultsModel = agents?.defaults ? "model" in agents.defaults : false;
+  return hasDefaultsModel || (agents?.list ?? []).some((entry) => entry && "model" in entry);
+}
+
 export async function cleanupLegacyModelKeys(params: {
   logger: Logger;
 }): Promise<{ changed: false; reason: string } | { changed: true; removed: string[] }> {
@@ -70,7 +79,13 @@ export async function cleanupLegacyModelKeys(params: {
         return removed;
         // Generous lock budget: boot writers queue on the shared config lock.
       },
-      { lockTimeoutMs: 60_000, label: "cleanup-legacy-model-keys" },
+      {
+        lockTimeoutMs: 60_000,
+        label: "cleanup-legacy-model-keys",
+        // Once the keys are gone, every boot says so from one read instead of
+        // a turn in the boot writers' lock queue.
+        nothingToWrite: (config) => !hasLegacyModelKeys(config),
+      },
     );
     if (outcome === SKIP_WRITE) {
       return { changed: false, reason: "no legacy model keys" };

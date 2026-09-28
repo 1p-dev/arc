@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetFileLockStateForTest } from "../plugin-sdk/file-lock.js";
 import { agentFilesMode, stripAgentsListForDisk } from "./agent-files.js";
 import {
@@ -11,6 +11,21 @@ import {
   setRuntimeConfigSnapshotRefreshHandler,
 } from "./io.js";
 import { acquireConfigLock, composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "./mutate.js";
+import { isConfigWriteConflictError } from "./write-transaction.js";
+
+// A pass-through spy on the write baseline, so a case can tell whether a
+// mutation paid for the validated snapshot at all.
+const baselineReads = vi.hoisted(() => ({ count: 0 }));
+vi.mock("./io.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./io.js")>();
+  return {
+    ...actual,
+    readConfigFileSnapshotForWrite: (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
+      baselineReads.count += 1;
+      return actual.readConfigFileSnapshotForWrite(...args);
+    },
+  };
+});
 
 /**
  * The live-config mutation helpers at the boundary the plugin used them at: the composed view a mutator sees, the
@@ -57,6 +72,7 @@ beforeEach(() => {
   delete process.env.EASY_CONFIG_PATH;
   process.env.EASY_AGENT_FILES = "only";
   fs.writeFileSync(configPath(), "{}\n", "utf-8");
+  baselineReads.count = 0;
 });
 
 afterEach(async () => {
@@ -269,6 +285,94 @@ describe("mutateConfigFile", () => {
     expect(fs.readFileSync(configPath(), "utf-8")).toBe(before);
     const release = await acquireConfigLock(500, "after-throw");
     await release();
+  });
+
+  it("a mutator that skips never reads the validated write baseline; one that writes reads it once", async () => {
+    // The baseline is the full validated snapshot. It was read before the
+    // mutator on every call, so each boot writer that found nothing to do
+    // paid for a validation it never used, under the lock (#878's boot).
+    await mutateConfigFile(() => SKIP_WRITE);
+    expect(baselineReads.count).toBe(0);
+
+    await mutateConfigFile((config) => {
+      config.gateway = { port: 3 };
+      return "written";
+    });
+    expect(baselineReads.count).toBe(1);
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8")).gateway).toEqual({ port: 3 });
+  });
+
+  it("refuses the write when the file changed outside the lock after the mutator read it", async () => {
+    // The baseline is now read after the mutator, so it must still describe
+    // the bytes the mutator saw; an out-of-lock edit in between is refused as
+    // the write refuses one made after the baseline, and the edit survives.
+    const outsideEdit = `${JSON.stringify({ gateway: { port: 4444 } })}\n`;
+    const outcome = mutateConfigFile((config) => {
+      fs.writeFileSync(configPath(), outsideEdit, "utf-8");
+      config.gateway = { port: 5 };
+      return "written";
+    });
+    await expect(outcome).rejects.toSatisfy(isConfigWriteConflictError);
+    expect(fs.readFileSync(configPath(), "utf-8")).toBe(outsideEdit);
+  });
+
+  it("nothingToWrite answers on an unlocked read: true skips without the lock or the mutator", async () => {
+    writeAgentFile("scout", { id: "scout", name: "Scout" });
+    // Another writer holds the lock for the whole case. The pre-check must not
+    // queue behind it, which is the point: at boot every acquisition waits.
+    const held = await acquireConfigLock(1000, "holder");
+    try {
+      const seen: string[] = [];
+      const mutator = vi.fn(() => "written");
+      const result = await mutateConfigFile(mutator, {
+        label: "precheck-pin",
+        lockTimeoutMs: 50,
+        nothingToWrite: (config) => {
+          seen.push(...config.agents.list.map((entry: { id: string }) => entry.id));
+          return true;
+        },
+      });
+      expect(result).toBe(SKIP_WRITE);
+      expect(mutator).not.toHaveBeenCalled();
+      // The same composed view the mutator would have had.
+      expect(seen).toEqual(["scout"]);
+    } finally {
+      await held();
+    }
+    expect(baselineReads.count).toBe(0);
+  });
+
+  it("nothingToWrite false, or a pre-check that fails, takes the locked path and the mutator decides", async () => {
+    const decided = await mutateConfigFile(
+      (config) => {
+        config.gateway = { port: 6 };
+        return "written";
+      },
+      { nothingToWrite: () => false },
+    );
+    expect(decided).toBe("written");
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8")).gateway).toEqual({ port: 6 });
+
+    // A pre-check that throws is "ask under the lock", never a skip.
+    const afterThrow = await mutateConfigFile(() => SKIP_WRITE, {
+      nothingToWrite: () => {
+        throw new Error("predicate exploded");
+      },
+    });
+    expect(afterThrow).toBe(SKIP_WRITE);
+    const control = await mutateConfigFile(
+      (config) => {
+        config.gateway = { port: 7 };
+        return "written";
+      },
+      {
+        nothingToWrite: () => {
+          throw new Error("predicate exploded");
+        },
+      },
+    );
+    expect(control).toBe("written");
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8")).gateway).toEqual({ port: 7 });
   });
 
   it("threads the label into the lock and passes the mutator's value through unchanged", async () => {

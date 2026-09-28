@@ -23,6 +23,7 @@
 import * as fs from "fs/promises";
 import * as path from "path";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { runTasksWithConcurrency } from "../../utils/run-with-concurrency.js";
 import { listToolsForAgent } from "../tools/dynamic/catalogue.js";
 import { SANDBOX_BUILTINS } from "../tools/policy/agent-groups-access.js";
 
@@ -1263,6 +1264,9 @@ export async function buildSmartDefault(workspaceDir: string, role: AgentRoleHin
 // Read / Write
 // ---------------------------------------------------------------------------
 
+/** How many agents' files the boot reads at once. */
+const PER_AGENT_BOOT_CONCURRENCY = 8;
+
 /**
  * Boot-time enforcement: scan the given workspace directories and ensure each
  * prompt-config.json has basePrompt.mode = "custom" (or "none" for passthrough).
@@ -1273,27 +1277,42 @@ export async function buildSmartDefault(workspaceDir: string, role: AgentRoleHin
 export async function enforceCustomModeOnDisk(
   workspaceDirs: Array<{ id: string; workspace: string }>,
 ): Promise<string[]> {
-  const rewritten: string[] = [];
-  for (const { id, workspace } of workspaceDirs) {
-    const filePath = path.join(workspace, CONFIG_FILENAME);
-    try {
-      const raw = await fs.readFile(filePath, "utf-8");
-      const parsed = JSON.parse(raw);
-      if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) {
-        continue;
-      }
-      const migrated = migrateConfig(parsed);
-      const { config: coerced, changed } = coerceToCustomMode(migrated);
-      if (changed) {
-        await fs.writeFile(filePath, JSON.stringify(coerced, null, 2) + "\n", "utf-8");
-        configCache.delete(workspace);
-        rewritten.push(id);
-      }
-    } catch {
-      // Missing file or unreadable -- skip silently.
+  // Several agents at a time. One after another, 22 reads at boot were 22
+  // awaits in a row on a loop the rest of the boot was holding: 17 to 25 s of
+  // wall on ai.host.example.com, in one of the two boot-task slots, for a pass that
+  // rewrote nothing (#878's boot). The ids come back in the input order.
+  const outcomes = await runTasksWithConcurrency({
+    tasks: workspaceDirs.map(
+      ({ id, workspace }) =>
+        async () =>
+          (await enforceCustomModeInWorkspace(workspace)) ? id : null,
+    ),
+    limit: PER_AGENT_BOOT_CONCURRENCY,
+  });
+  return outcomes.results.filter((id): id is string => typeof id === "string");
+}
+
+/** One workspace's pass: true when its prompt-config.json was rewritten. Never throws. */
+async function enforceCustomModeInWorkspace(workspace: string): Promise<boolean> {
+  const filePath = path.join(workspace, CONFIG_FILENAME);
+  try {
+    const raw = await fs.readFile(filePath, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) {
+      return false;
     }
+    const migrated = migrateConfig(parsed);
+    const { config: coerced, changed } = coerceToCustomMode(migrated);
+    if (!changed) {
+      return false;
+    }
+    await fs.writeFile(filePath, JSON.stringify(coerced, null, 2) + "\n", "utf-8");
+    configCache.delete(workspace);
+    return true;
+  } catch {
+    // Missing file or unreadable -- skip silently.
+    return false;
   }
-  return rewritten;
 }
 
 /** Read prompt-config.json from a workspace directory. Returns null if missing or invalid. */

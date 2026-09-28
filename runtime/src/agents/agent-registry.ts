@@ -41,6 +41,7 @@ import { resolveEasyAgentDir, resolveEasyAgentsDir } from "../canon/paths.js";
 import type { AgentEntry } from "../config/agent-files.js";
 import type { EasyConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
+import { runTasksWithConcurrency } from "../utils/run-with-concurrency.js";
 import { isRegisteredAgentId, listAgentEntries, listAgentIds } from "./agent-scope.js";
 import { isActiveSandboxMode } from "./sandbox/sandboxed-agents.js";
 
@@ -135,19 +136,23 @@ export async function listPersistedAgentProfiles(env: NodeJS.ProcessEnv = proces
   } catch {
     return [];
   }
-  const profiles: AgentProfileRecord[] = [];
-  for (const dir of dirs) {
-    try {
-      const raw = await fsp.readFile(path.join(agentsDir, dir, AGENT_PROFILE_BASENAME), "utf-8");
-      const profile = JSON.parse(raw);
-      if (profile && profile.agentId) {
-        profiles.push(profile);
+  // Several at a time, in directory order: one after another these were an
+  // await per agent at boot, each waiting its turn on a loop the rest of the
+  // boot was holding (agent-profile-hydration, 19 to 27 s of wall on
+  // ai.host.example.com, #878's boot).
+  const reads = await runTasksWithConcurrency({
+    tasks: dirs.map((dir) => async (): Promise<AgentProfileRecord | null> => {
+      try {
+        const profile = JSON.parse(await fsp.readFile(path.join(agentsDir, dir, AGENT_PROFILE_BASENAME), "utf-8"));
+        return profile && profile.agentId ? (profile as AgentProfileRecord) : null;
+      } catch {
+        // No profile.json for this agent -- skip
+        return null;
       }
-    } catch {
-      // No profile.json for this agent -- skip
-    }
-  }
-  return profiles;
+    }),
+    limit: 8,
+  });
+  return reads.results.filter((profile): profile is AgentProfileRecord => profile !== null);
 }
 
 /**

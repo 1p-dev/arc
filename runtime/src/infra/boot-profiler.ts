@@ -119,6 +119,14 @@ type ProfilerState = {
   /** process.uptime()*1000 at first profiler load = time spent in Easy
    *  core before our plugin first registered. */
   anchorOffsetMs: number;
+  /**
+   * process.cpuUsage() (user + system, microseconds) at the same moment. The
+   * summary reports the process's CPU since then against the wall since then:
+   * the one figure that says whether the boot's back half is waiting or
+   * working. Span cpu cannot: spans overlap and each reads the whole process.
+   * Optional, like `openSteps`, for a state built by an older evaluation.
+   */
+  anchorCpuMicros?: number;
   spans: BootSpan[];
   seen: Set<string>;
   samples: RssSample[];
@@ -156,6 +164,25 @@ type ProfilerState = {
    */
   openLateSteps?: Map<string, number>;
 };
+
+function processCpuMicros(): number {
+  const usage = process.cpuUsage();
+  return usage.user + usage.system;
+}
+
+/**
+ * The process's CPU and wall since the profiler's anchor (the first plugin
+ * load), as `pluginWindowCpu=<cpu>ms/<wall>ms`. CPU counts every thread of
+ * the process (GC helpers and the fs thread pool too), so it can exceed wall.
+ */
+export function formatPluginWindowCpu(st: { anchorOffsetMs: number; anchorCpuMicros?: number }): string | null {
+  if (typeof st.anchorCpuMicros !== "number") {
+    return null;
+  }
+  const cpuMs = Math.round((processCpuMicros() - st.anchorCpuMicros) / 1000);
+  const wallMs = Math.round(nowMs() - st.anchorOffsetMs);
+  return `pluginWindowCpu=${cpuMs}ms/${wallMs}ms`;
+}
 
 function nowMs(): number {
   // ms since process start. Monotonic-ish and survives wall-clock changes.
@@ -250,6 +277,7 @@ function getState(): ProfilerState {
   if (!st) {
     st = {
       anchorOffsetMs: nowMs(),
+      anchorCpuMicros: processCpuMicros(),
       spans: [],
       seen: new Set<string>(),
       samples: [],
@@ -794,12 +822,14 @@ function logSummary(st: ProfilerState, reason: string): void {
   const memNow = process.memoryUsage();
   const heapNowMb = Math.round((memNow.heapUsed / MB) * 10) / 10;
   const extNowMb = Math.round((memNow.external / MB) * 10) / 10;
+  const pluginWindowCpu = formatPluginWindowCpu(st);
   const lines: string[] = [];
   lines.push(
     `[boot] ===== boot timing summary (reason=${reason}) ===== ` +
       `core-before-plugin=${st.anchorOffsetMs}ms spans=${st.spans.length} ` +
       `peakRss=${st.peakRssMb}MB nowRss=${rssMb()}MB heapUsed=${heapNowMb}MB external=${extNowMb}MB ` +
-      `cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms`,
+      `cpuTotal=${totalCpu}ms lastEnd=+${lastEnd}ms` +
+      (pluginWindowCpu ? ` ${pluginWindowCpu}` : ""),
   );
 
   // The pre-plugin window, which no span covers: the `[core-boot]` marks,

@@ -25,6 +25,19 @@ export type BootWindowOptions = {
   isReady?: () => boolean;
 };
 
+/**
+ * Whether the gateway has PUBLISHED readiness: the warm-up state that
+ * `/health` serves says `ready`. Since #878 that is written only once the
+ * boot steps have closed, so it is the end of the boot, where `__gatewayReady`
+ * (the default `isReady` below) flips at the catalogue load, half way through
+ * it. For work that must not compete with the boot steps at all. Read off
+ * globalThis for the same reason as `__gatewayReady`.
+ */
+export function isGatewayReadinessPublished(): boolean {
+  const state = (globalThis as Record<string, unknown>).__gatewayWarmupState as { status?: unknown } | undefined;
+  return state?.status === "ready";
+}
+
 function sleepUnref(ms: number): Promise<void> {
   return new Promise((resolve) => {
     const t = setTimeout(resolve, ms);
@@ -90,4 +103,14 @@ export async function waitForBootWindowToClear(opts: BootWindowOptions = {}): Pr
   }
 
   return { waitedMs: Date.now() - startedAt, reason };
+}
+
+/**
+ * `waitForBootWindowToClear`, with the ready phase keyed on published
+ * readiness (`isGatewayReadinessPublished`) rather than the catalogue load:
+ * for background work that must not compete with the boot steps the marker
+ * waits for, such as the first walk of a file watcher's tree.
+ */
+export function waitForPublishedBootWindowToClear(opts: BootWindowOptions = {}): Promise<BootWindowWait> {
+  return waitForBootWindowToClear({ isReady: isGatewayReadinessPublished, ...opts });
 }
