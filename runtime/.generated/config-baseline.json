@@ -46197,6 +46197,30 @@
       "hasChildren": false
     },
     {
+      "path": "models.thinkingReplayByProvider",
+      "kind": "core",
+      "type": "object",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [
+        "models"
+      ],
+      "label": "Thinking Replay by Provider",
+      "help": "Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped (\"drop_block\"), or refused when EASY_THINKING_BINDING_MISMATCH=error, for tests.",
+      "hasChildren": true
+    },
+    {
+      "path": "models.thinkingReplayByProvider.*",
+      "kind": "core",
+      "type": "boolean",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "nodeHost",
       "kind": "core",
       "type": "object",
