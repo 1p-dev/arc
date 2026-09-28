@@ -1,7 +1,7 @@
 import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
-import { realCatalogue, type ModelHandle } from "../../../test/helpers/models.js";
+import { fixtureModel, realCatalogue, useFixtureCatalogue, type ModelHandle } from "../../../test/helpers/models.js";
 import { curatedEffortSpec, type EffortLevel, toModelDefinition } from "../../catalog/curated-models.js";
 import { __testing as vertexTesting } from "../anthropic-vertex-stream.js";
 import { streamSimple } from "../pi-api-registry.js";
@@ -175,21 +175,29 @@ describe("the thinking-binding stopgap (#888)", () => {
       headers: undefined,
     });
   });
+});
+
+// Anthropic's own API no longer has an adaptive row that can switch thinking
+// off (Sonnet 5.5 replaced Sonnet 5), so the rows these cases need come from
+// the fixture: an adaptive Claude-shaped row that thinks by default and takes
+// an explicit `disabled` for off, outside the stopgap.
+describe("a model that does not bind (on the fixture)", () => {
+  useFixtureCatalogue();
 
   it("leaves a model that does not bind exactly as before", () => {
-    const off = realCatalogue.where(
-      "an adaptive Claude row on Anthropic that can switch thinking off, outside the stopgap",
-      (row) =>
-        row.provider === "anthropic" &&
-        row.compat?.anthropicAdaptiveThinking === true &&
-        !bindsThinkingToPrefixStopgap(row.id) &&
-        (curatedEffortSpec(row.provider, row.id)?.levels.includes("off") ?? false),
-    );
+    const off = fixtureModel("switchable-adaptive");
+    expect(bindsThinkingToPrefixStopgap(off.id)).toBe(false);
+    expect(curatedEffortSpec(off.provider, off.id)?.levels).toContain("off");
     expect(send(off, "high")).toEqual({
       payload: { thinking: { type: "adaptive", display: "summarized" }, output_config: { effort: "high" } },
       headers: undefined,
     });
     expect(send(off, "off")).toEqual({ payload: { thinking: { type: "disabled" } }, headers: undefined });
+  });
+
+  it("still sends `disabled` on a completion with no level where the row can switch thinking off", async () => {
+    const off = fixtureModel("switchable-adaptive");
+    expect((await probeBody(off)).thinking).toEqual({ type: "disabled" });
   });
 });
 
@@ -264,16 +272,5 @@ describe("a completion with no level on a row that cannot switch thinking off", 
       const body = await probeBody(handle);
       expect("thinking" in body, handle.ref).toBe(false);
     }
-  });
-
-  it("still sends `disabled` where the row can switch thinking off", async () => {
-    const off = realCatalogue.where(
-      "an adaptive Claude row on Anthropic that can switch thinking off",
-      (row) =>
-        row.provider === "anthropic" &&
-        row.compat?.anthropicAdaptiveThinking === true &&
-        (curatedEffortSpec(row.provider, row.id)?.levels.includes("off") ?? false),
-    );
-    expect((await probeBody(off)).thinking).toEqual({ type: "disabled" });
   });
 });
