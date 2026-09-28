@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 176,
+  "revision": 177,
   "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Easy Provider** transcribes your voice notes, included with Easy and on from the start. It only transcribes voice.\\n- Connect the rest under Settings, Providers, More providers: GitHub Copilot, Anthropic on Vertex, OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot, Venice and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "025cbd3f0b57aab430fadaf65b5b525659fed5222df2d532d6a714d0b7a0d23b",
-      "url": "anthropic.025cbd3f0b57aab4.json"
+      "sha256": "6ec79ceece9e31fcb11502abd55a40f0d66168413c6483ed959edcf00cbb5745",
+      "url": "anthropic.6ec79ceece9e31fc.json"
     },
     {
       "id": "openai",
@@ -132,8 +132,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "27cb3c447a993b72b0f31c745d920358edeb40e6335c6984bdf330f8f9e00907",
-      "url": "anthropic-vertex.27cb3c447a993b72.json"
+      "sha256": "28756a5c02a599ab9f5553e598091de79ab569bc960b91a3ce555a21f215af74",
+      "url": "anthropic-vertex.28756a5c02a599ab.json"
     },
     {
       "id": "volcengine-plan",
@@ -142,8 +142,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "20e90af5849d07375f33b19f56316902579ef4dc5698fabe7ced870f7897a0d5",
-      "url": "vercel-ai-gateway.20e90af5849d0737.json"
+      "sha256": "83a2500378792cad0b17a33d80b7893d7d633fb07768041801c73fd1fe02f808",
+      "url": "vercel-ai-gateway.83a2500378792cad.json"
     },
     {
       "id": "minimax",
@@ -162,8 +162,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "opencode",
-      "sha256": "96178ca391c83dcd46d4876ee8e56a4f1d1137b927b82c424cfca612234c5c7b",
-      "url": "opencode.96178ca391c83dcd.json"
+      "sha256": "c3c948c3a64d9fc5dd2cf38711d115d446d647ab0b1c36164845824a6fbce79a",
+      "url": "opencode.c3c948c3a64d9fc5.json"
     },
     {
       "id": "opencode-go",
@@ -177,8 +177,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "cfd0fe630ace1ae55d4aa046e8e9b5e2029918fc9c7bc02e6d5104b860c373f4",
-      "url": "github-copilot.cfd0fe630ace1ae5.json"
+      "sha256": "8d96f8529f76a63697bcf943cef74c31c30ab9e63d9636e65e124d90f985b967",
+      "url": "github-copilot.8d96f8529f76a636.json"
     },
     {
       "id": "elevenlabs",
@@ -996,6 +996,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsDeferredToolUniverse": true,
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -1058,6 +1063,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsDeferredToolUniverse": true,
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -1126,6 +1136,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "supportsDeferredToolUniverse": true,
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -8150,6 +8165,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -8211,6 +8231,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -8273,6 +8298,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -9026,6 +9056,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Anthropic's flagship Claude, through Vercel AI Gateway",
@@ -9078,6 +9113,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Vercel",
@@ -9132,6 +9172,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding and agent work, through Vercel",
@@ -10079,6 +10124,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Anthropic's flagship Claude, through OpenCode Zen",
@@ -10132,6 +10182,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-01",
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price, through Zen",
@@ -10188,6 +10243,14 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "thinkingOff": {
+        "type": "disabled"
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "releasedAt": "2026-06-30",
       "tagline": "Near-Opus Claude at Sonnet price, through Zen",
       "description": "Claude Sonnet 5 through OpenCode Zen: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output, vision and PDF input, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
@@ -11284,6 +11347,14 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "thinkingOff": {
+        "type": "disabled"
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "releasedAt": "2026-06-30",
       "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
       "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
@@ -11335,6 +11406,11 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "compat": {
         "anthropicAdaptiveThinking": true
       },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Flagship Claude for long-running agentic work, on your Copilot plan",

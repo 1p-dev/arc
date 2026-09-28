@@ -366,6 +366,37 @@ export type CuratedImageGeometry = Partial<Record<(typeof IMAGE_GEOMETRY_FIELDS)
 export const OPENAI_PAYLOAD_NORMALIZATIONS = ["moonshot-thinking"] as const;
 export type OpenAiPayloadNormalization = (typeof OPENAI_PAYLOAD_NORMALIZATIONS)[number];
 
+/**
+ * How an adaptive Anthropic row switches thinking off (`thinkingOff.type`), as
+ * the `thinking` field carries it: `disabled` is `{type: "disabled"}`;
+ * `between_tools` is the lowest setting on a model that refuses `disabled`, and
+ * takes no other thinking field.
+ */
+export const THINKING_OFF_TYPES = ["disabled", "between_tools"] as const;
+export type ThinkingOffType = (typeof THINKING_OFF_TYPES)[number];
+
+/** The request parameters a row can say its model refuses (`refusedParams`): the sampling parameters. */
+export const REFUSABLE_REQUEST_PARAMS = ["temperature", "top_p", "top_k"] as const;
+export type RefusableRequestParam = (typeof REFUSABLE_REQUEST_PARAMS)[number];
+
+/**
+ * What a row's thinking blocks are bound to (`thinkingBinding`). `prefix`: a
+ * replayed block is valid only while everything before it (the system prompt,
+ * the tools and every earlier message) is unchanged since the model produced it.
+ */
+export const THINKING_BINDINGS = ["prefix"] as const;
+export type ThinkingBinding = (typeof THINKING_BINDINGS)[number];
+
+/** A versioned tool type as a request's `tools[].type` carries it, such as `<name>_20250101`. */
+const VERSIONED_TOOL_TYPE = /^[a-z][a-z0-9_]*_\d{8}$/;
+
+/**
+ * A client version a sign-in route claims (`signIn.clientVersion`,
+ * `signInClientVersion`): a release version, `<major>.<minor>.<patch>`, and
+ * nothing else.
+ */
+export const SIGN_IN_CLIENT_VERSION = /^(\d+)\.(\d+)\.(\d+)$/;
+
 // ── Row types ───────────────────────────────────────────────────────────────
 
 /**
@@ -487,6 +518,18 @@ export interface CuratedModelCompat {
    * curated-models.ts, in place of a model-id version check.
    */
   supportsExplicitPromptCacheMode?: boolean;
+}
+
+/**
+ * How an adaptive Anthropic row sends effort `off` and `minimal`
+ * (`thinkingOff`). `off` sends `thinking: {type}` with no effort, so the
+ * provider's own default effort applies; `minimal` sends it with effort `low`.
+ * `maxEffort` is the highest effort the off setting accepts: an effort above it
+ * is clamped to it, and the row's effort note says so.
+ */
+export interface CuratedThinkingOff {
+  type: ThinkingOffType;
+  maxEffort?: EffortLevel;
 }
 
 /**
@@ -648,6 +691,42 @@ export interface CuratedModel extends CuratedModelMeta {
    * exists because exactly that drifted before.
    */
   forcedToolChoice?: boolean;
+  /**
+   * How this adaptive Anthropic row sends effort `off` and `minimal`
+   * (CuratedThinkingOff). Required on an adaptive row whose effort levels
+   * include either (the publish gate); an older catalogue without it reads by
+   * the rule it replaces (`disabled` when the provider thinks by default).
+   * Read by the one Anthropic request shaper (agents/anthropic-request-shape.ts).
+   */
+  thinkingOff?: CuratedThinkingOff;
+  /**
+   * The request parameters this model refuses, on an anthropic-messages row. The
+   * shaper strips each one from every request and logs it, rather than send it
+   * and take a 400. Absent: the model takes them.
+   */
+  refusedParams?: RefusableRequestParam[];
+  /**
+   * The versioned tool types this model refuses (`tools[].type`), on an
+   * anthropic-messages row. The shaper strips a tool of that type and logs it;
+   * it never rewrites one to a newer type, since a newer tool generation is a
+   * different contract for the agent loop.
+   */
+  refusedToolTypes?: string[];
+  /**
+   * What this model's replayed thinking blocks are bound to (ThinkingBinding),
+   * on an adaptive Anthropic row. `prefix`: adaptive requests ask the provider
+   * to drop a block whose prefix changed rather than refuse the request, and a
+   * request at a `between_tools` off setting (which takes no binding field)
+   * replays none of this model's thinking blocks.
+   */
+  thinkingBinding?: ThinkingBinding;
+  /**
+   * The lowest client version this model needs a sign-in route to claim, where
+   * it needs more than its provider's `signIn.clientVersion`. Only on a
+   * sign-in provider (account plan "oauth"). The runtime never claims less
+   * than its own compiled-in version.
+   */
+  signInClientVersion?: string;
   /**
    * How this model goes faster when a chat turns fast mode on. Declared per
    * row, read by the one dispatch wrapper (createCatalogueFastModeWrapper),
@@ -947,6 +1026,17 @@ export interface KindBlock<K extends ModelKind = ModelKind> {
 /** A kind row as the runtime holds it: stamped with its provider, as a CuratedModel is. */
 export type CuratedKindModel<K extends ModelKind = ModelKind> = KindRow<K> & { provider: string };
 
+/**
+ * What a sign-in route claims about its client, for a provider whose sign-in
+ * gates models on the client version it claims. `clientVersion` is a release
+ * version; the runtime claims the highest of its own compiled-in version, this
+ * and the row's `signInClientVersion`, so a catalogue can raise the claim but
+ * never lower it.
+ */
+export interface ProviderSignIn {
+  clientVersion: string;
+}
+
 /** One provider file, as authored. */
 export interface ProviderFile {
   provider: string;
@@ -962,6 +1052,8 @@ export interface ProviderFile {
   billing?: ProviderBilling;
   /** Where its rows' speeds come from, unless a row says otherwise (`grades.speedBasis`). */
   speedSource?: SpeedSource;
+  /** What its sign-in route claims about the client (ProviderSignIn); only on a sign-in provider. */
+  signIn?: ProviderSignIn;
   models: CatalogueRow[];
   /** Dropped id -> the current row that replaces it, on this provider. */
   superseded: Record<string, string>;
@@ -1277,6 +1369,11 @@ const ROW_FIELDS = [
   "params",
   "systemRoleMessages",
   "forcedToolChoice",
+  "thinkingOff",
+  "refusedParams",
+  "refusedToolTypes",
+  "thinkingBinding",
+  "signInClientVersion",
   "releasedAt",
   "grades",
   "tagline",
@@ -1298,6 +1395,8 @@ const COMPAT_FLAGS = [
 ] as const;
 const COMPAT_FIELDS = [...COMPAT_FLAGS, "openAiPayloadNormalization"] as const;
 const EFFORT_TOGGLE_FIELDS = ["fast", "verbosity"] as const;
+const THINKING_OFF_FIELDS = ["type", "maxEffort"] as const;
+const SIGN_IN_FIELDS = ["clientVersion"] as const;
 const FAST_KINDS = ["service-tier", "model-id"] as const;
 const FAST_SERVICE_TIERS = ["priority"] as const;
 const ACCOUNT_FIELDS = ["termsNote", "billingNote", "accountPlan", "plan", "planUnlessDeclined", "unattended"] as const;
@@ -1313,6 +1412,7 @@ const PROVIDER_FILE_FIELDS = [
   "account",
   "billing",
   "speedSource",
+  "signIn",
   "models",
   "superseded",
   "removed",
@@ -1512,6 +1612,105 @@ function checkImageGeometry(value: Record<string, unknown>, label: string, error
   }
 }
 
+/** The efforts an off setting can take as its ceiling: a real effort, never off, minimal or adaptive. */
+const OFF_CEILING_LEVELS: readonly EffortLevel[] = ["low", "medium", "high", "xhigh", "max"];
+
+/** A non-empty list of distinct strings, each passing `valid`. */
+function checkDistinctList(
+  value: unknown,
+  valid: (member: unknown) => boolean,
+  what: string,
+  at: string,
+  errors: string[],
+): void {
+  if (!Array.isArray(value) || value.length === 0) {
+    errors.push(`${at} must be a non-empty list`);
+    return;
+  }
+  value.forEach((member, i) => {
+    if (!valid(member)) {
+      errors.push(`${at}[${i}] must be ${what}, not ${JSON.stringify(member)}`);
+    }
+  });
+  if (new Set(value).size !== value.length) {
+    errors.push(`${at} repeats a member`);
+  }
+}
+
+/**
+ * The fields that shape an Anthropic request from the row: how thinking is
+ * switched off, the parameters and tool types the model refuses, what its
+ * thinking blocks are bound to, and the client version its sign-in needs. Each
+ * is read by the one Anthropic request shaper, so each is allowed only where
+ * that shaper runs: a field no adapter reads would be a switch that does nothing.
+ */
+function checkRequestShape(value: Record<string, unknown>, label: string, errors: string[]): void {
+  const anthropic = value.api === "anthropic-messages";
+  const adaptive = isObject(value.compat) && value.compat.anthropicAdaptiveThinking === true;
+  const levels = isObject(value.effort) && Array.isArray(value.effort.levels) ? value.effort.levels : [];
+  if (value.thinkingOff !== undefined) {
+    const off = value.thinkingOff;
+    if (!isObject(off)) {
+      errors.push(`${label}.thinkingOff must be an object`);
+    } else {
+      checkKeys(off, THINKING_OFF_FIELDS, ["type"], `${label}.thinkingOff`, errors);
+      checkOneOf(off.type, THINKING_OFF_TYPES, `${label}.thinkingOff.type`, errors);
+      if (off.maxEffort !== undefined) {
+        checkOneOf(off.maxEffort, OFF_CEILING_LEVELS, `${label}.thinkingOff.maxEffort`, errors);
+        if (!levels.includes(off.maxEffort)) {
+          errors.push(
+            `${label}.thinkingOff.maxEffort ${JSON.stringify(off.maxEffort)} is not one of its effort levels`,
+          );
+        }
+      }
+    }
+    if (!adaptive) {
+      errors.push(`${label}.thinkingOff needs compat.anthropicAdaptiveThinking`);
+    }
+    if (!levels.includes("off") && !levels.includes("minimal")) {
+      errors.push(`${label}.thinkingOff needs "off" or "minimal" among its effort levels`);
+    }
+  }
+  if (value.refusedParams !== undefined) {
+    checkDistinctList(
+      value.refusedParams,
+      (member) => typeof member === "string" && (REFUSABLE_REQUEST_PARAMS as readonly string[]).includes(member),
+      `one of ${REFUSABLE_REQUEST_PARAMS.join(", ")}`,
+      `${label}.refusedParams`,
+      errors,
+    );
+    if (!anthropic) {
+      errors.push(`${label}.refusedParams needs api "anthropic-messages"`);
+    }
+  }
+  if (value.refusedToolTypes !== undefined) {
+    checkDistinctList(
+      value.refusedToolTypes,
+      (member) => typeof member === "string" && VERSIONED_TOOL_TYPE.test(member),
+      "a versioned tool type such as <name>_20250101",
+      `${label}.refusedToolTypes`,
+      errors,
+    );
+    if (!anthropic) {
+      errors.push(`${label}.refusedToolTypes needs api "anthropic-messages"`);
+    }
+  }
+  if (value.thinkingBinding !== undefined) {
+    checkOneOf(value.thinkingBinding, THINKING_BINDINGS, `${label}.thinkingBinding`, errors);
+    if (!adaptive) {
+      errors.push(`${label}.thinkingBinding needs compat.anthropicAdaptiveThinking`);
+    }
+  }
+  if (value.signInClientVersion !== undefined) {
+    if (typeof value.signInClientVersion !== "string" || !SIGN_IN_CLIENT_VERSION.test(value.signInClientVersion)) {
+      errors.push(`${label}.signInClientVersion must be a release version such as 2.1.0`);
+    }
+    if (!anthropic) {
+      errors.push(`${label}.signInClientVersion needs api "anthropic-messages"`);
+    }
+  }
+}
+
 function checkRow(value: unknown, at: string, errors: string[]): void {
   if (!isObject(value)) {
     errors.push(`${at} is not an object`);
@@ -1628,6 +1827,7 @@ function checkRow(value: unknown, at: string, errors: string[]): void {
       checkBoolean(value[field], `${label}.${field}`, errors);
     }
   }
+  checkRequestShape(value, label, errors);
   if (value.releasedAt !== undefined) {
     if (!isCalendarDate(value.releasedAt)) {
       errors.push(`${label}.releasedAt must be an ISO date YYYY-MM-DD`);
@@ -1769,6 +1969,10 @@ export function checkSourceProviderFile(
   }
   const errors: string[] = [];
   let chatProvider = false;
+  const signInProvider = isObject(raw.account) && raw.account.plan === "oauth";
+  if (raw.signIn !== undefined && !signInProvider) {
+    errors.push(`${provider}.signIn is only for a sign-in provider (account plan "oauth")`);
+  }
   for (const field of ["models", "disabled"] as const) {
     const rows = raw[field];
     if (!Array.isArray(rows)) {
@@ -1787,6 +1991,23 @@ export function checkSourceProviderFile(
       }
       const chats = row.api !== undefined && !(isObject(row.capabilities) && row.capabilities.chat === "unsupported");
       chatProvider ||= chats;
+      // A source rule, not a runtime one: a runtime may read a catalogue
+      // published before thinkingOff existed, and reads such a row by the rule
+      // the field replaced.
+      const levels = isObject(row.effort) && Array.isArray(row.effort.levels) ? row.effort.levels : [];
+      if (
+        isObject(row.compat) &&
+        row.compat.anthropicAdaptiveThinking === true &&
+        (levels.includes("off") || levels.includes("minimal")) &&
+        row.thinkingOff === undefined
+      ) {
+        errors.push(
+          `${label} can switch thinking off but has no thinkingOff: say how, "disabled" or "between_tools" (dev-skills/models-runbook, "Request shape")`,
+        );
+      }
+      if (row.signInClientVersion !== undefined && !signInProvider) {
+        errors.push(`${label}.signInClientVersion is only for a sign-in provider (account plan "oauth")`);
+      }
       if (!options.requireGrades) {
         return;
       }
@@ -2054,6 +2275,18 @@ function checkBilling(value: unknown, at: string, errors: string[]): void {
 }
 
 /** A provider's `speedSource`: its basis, and the page behind a measurement or a claim, with when it was read. */
+/** A provider's `signIn`: its client version, a release version and nothing else. */
+function checkSignIn(value: unknown, at: string, errors: string[]): void {
+  if (!isObject(value)) {
+    errors.push(`${at} must be an object`);
+    return;
+  }
+  checkKeys(value, SIGN_IN_FIELDS, SIGN_IN_FIELDS, at, errors);
+  if (typeof value.clientVersion !== "string" || !SIGN_IN_CLIENT_VERSION.test(value.clientVersion)) {
+    errors.push(`${at}.clientVersion must be a release version such as 2.1.0`);
+  }
+}
+
 function checkSpeedSource(value: unknown, at: string, errors: string[]): void {
   if (!isObject(value)) {
     errors.push(`${at} must be an object of basis, url, readAt and note`);
@@ -2489,6 +2722,9 @@ export function readProviderFile(
   if (raw.speedSource !== undefined) {
     checkSpeedSource(raw.speedSource, `${provider}.speedSource`, errors);
   }
+  if (raw.signIn !== undefined) {
+    checkSignIn(raw.signIn, `${provider}.signIn`, errors);
+  }
   const rows = (field: "models" | "disabled"): unknown[] => {
     const list = raw[field];
     if (!Array.isArray(list)) {
@@ -2534,6 +2770,7 @@ export function readProviderFile(
     ...(raw.account !== undefined ? { account: { ...(raw.account as ProviderAccount) } } : {}),
     ...(raw.billing !== undefined ? { billing: { ...(raw.billing as ProviderBilling) } } : {}),
     ...(raw.speedSource !== undefined ? { speedSource: { ...(raw.speedSource as SpeedSource) } } : {}),
+    ...(raw.signIn !== undefined ? { signIn: { ...(raw.signIn as ProviderSignIn) } } : {}),
     models: models as CatalogueRow[],
     superseded: { ...(raw.superseded as Record<string, string>) },
     removed: raw.removed as RemovedEntry[],
@@ -3030,6 +3267,98 @@ function relaxGrades(row: Json, where: string, ignored: string[]): void {
 }
 
 /**
+ * A row's effort without `off` and `minimal`, in place: the levels this runtime
+ * would send through an off setting it cannot write. A default or native level
+ * that was one of them moves up to the lowest level left. Returns why the row
+ * must be dropped when no level is left, else undefined.
+ */
+function withoutOffLevels(row: Json): string | undefined {
+  if (!isObject(row.effort) || !Array.isArray(row.effort.levels)) {
+    return undefined;
+  }
+  const effort = row.effort;
+  const left = (effort.levels as unknown[]).filter((level) => level !== "off" && level !== "minimal");
+  if (left.length === 0) {
+    return "no effort level is left once off and minimal go with its unreadable thinkingOff";
+  }
+  const lowest = EFFORT_LEVEL_ORDER.find((level) => left.includes(level)) ?? left[0];
+  effort.levels = left;
+  for (const field of ["default", "native"] as const) {
+    if (effort[field] === "off" || effort[field] === "minimal") {
+      effort[field] = lowest;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The lenient read of a row's request-shape fields, in place. A refused
+ * parameter or tool type this runtime does not know goes from its list, a list
+ * left empty goes, and a binding or client version it cannot read goes: each is
+ * then read as absent, which is what a runtime without the field does anyway.
+ *
+ * An off setting this runtime cannot write (an unknown type or ceiling) goes
+ * together with the `off` and `minimal` levels it would serve, so the runtime
+ * never sends an off it does not understand and the model stays available at
+ * its thinking levels. Returns why the row must be dropped, else undefined.
+ */
+function relaxRequestShape(row: Json, where: string, ignored: string[]): string | undefined {
+  if (isObject(row.thinkingOff)) {
+    const off = row.thinkingOff;
+    dropUnknownFields(off, THINKING_OFF_FIELDS, where, "thinkingOff.", ignored);
+    const unknown = isUnknownValue(off.type, THINKING_OFF_TYPES)
+      ? `type ${JSON.stringify(off.type)}`
+      : isUnknownValue(off.maxEffort, EFFORT_LEVELS)
+        ? `maxEffort ${JSON.stringify(off.maxEffort)}`
+        : undefined;
+    if (unknown !== undefined) {
+      delete row.thinkingOff;
+      const dropRow = withoutOffLevels(row);
+      if (dropRow !== undefined) {
+        return dropRow;
+      }
+      ignored.push(
+        `${where}: thinkingOff dropped with the off and minimal levels, because its ${unknown} is not a value this runtime knows`,
+      );
+    }
+  }
+  if (Array.isArray(row.refusedParams)) {
+    const kept = dropUnknownMembers(row.refusedParams, REFUSABLE_REQUEST_PARAMS, where, "refusedParams", ignored);
+    if (kept.length === 0) {
+      delete row.refusedParams;
+    } else {
+      row.refusedParams = kept;
+    }
+  }
+  if (Array.isArray(row.refusedToolTypes)) {
+    const kept = row.refusedToolTypes.filter((member) => {
+      if (typeof member === "string" && !VERSIONED_TOOL_TYPE.test(member)) {
+        ignored.push(`${where}: unknown refusedToolTypes member ${JSON.stringify(member)}`);
+        return false;
+      }
+      return true;
+    });
+    if (kept.length === 0) {
+      delete row.refusedToolTypes;
+    } else {
+      row.refusedToolTypes = kept;
+    }
+  }
+  if (isUnknownValue(row.thinkingBinding, THINKING_BINDINGS)) {
+    ignored.push(`${where}: unknown thinkingBinding ${JSON.stringify(row.thinkingBinding)}`);
+    delete row.thinkingBinding;
+  }
+  if (
+    row.signInClientVersion !== undefined &&
+    !(typeof row.signInClientVersion === "string" && SIGN_IN_CLIENT_VERSION.test(row.signInClientVersion))
+  ) {
+    ignored.push(`${where}: signInClientVersion dropped, because it is not a release version`);
+    delete row.signInClientVersion;
+  }
+  return undefined;
+}
+
+/**
  * Sets aside what this runtime does not know in one row, in place. Returns why
  * the row must be dropped, or undefined to keep it.
  */
@@ -3072,6 +3401,10 @@ function relaxRow(row: Json, where: string, ignored: string[]): string | undefin
     }
   }
   relaxGrades(row, where, ignored);
+  const shapeDrop = relaxRequestShape(row, where, ignored);
+  if (shapeDrop !== undefined) {
+    return shapeDrop;
+  }
   const unknown = unknownValueIn(row);
   if (unknown !== undefined) {
     return `${unknown} is not a value this runtime knows`;
@@ -3148,9 +3481,15 @@ function relaxProviderFile(
   if (isObject(raw.speedSource)) {
     dropUnknownFields(raw.speedSource, SPEED_SOURCE_FIELDS, provider, "speedSource.", ignored);
   }
+  // A sign-in claim this runtime cannot read is set aside: the runtime then
+  // claims its own compiled-in version, never nothing.
+  if (isObject(raw.signIn)) {
+    dropUnknownFields(raw.signIn, SIGN_IN_FIELDS, provider, "signIn.", ignored);
+  }
   for (const [field, check] of [
     ["billing", checkBilling],
     ["speedSource", checkSpeedSource],
+    ["signIn", checkSignIn],
   ] as const) {
     if (raw[field] !== undefined) {
       const problems: string[] = [];

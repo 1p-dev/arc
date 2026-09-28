@@ -118,6 +118,7 @@ import {
   type CuratedModelApi,
   type CuratedModelCompat,
   type CuratedModelMeta,
+  type CuratedThinkingOff,
   type DefaultPurpose,
   EFFORT_LEVEL_ORDER,
   type EffortLevel,
@@ -137,11 +138,13 @@ import {
   type ProviderBilling,
   type ProviderLinks,
   type RankingSource,
+  type RefusableRequestParam,
   type RelativeCost,
   type RelativeCostBasis,
   relativeCostsForCatalogue,
   type SpeedBasis,
   type SpeedSource,
+  type ThinkingBinding,
 } from "./catalogue-format.js";
 import {
   type CatalogueSnapshot,
@@ -160,6 +163,7 @@ export type {
   CuratedModelApi,
   CuratedModelCompat,
   CuratedModelMeta,
+  CuratedThinkingOff,
   DefaultPurpose,
   EffortLevel,
   EffortSpec,
@@ -179,13 +183,17 @@ export type {
   ProviderAccount,
   ProviderBilling,
   ProviderLinks,
+  ProviderSignIn,
   RankingSource,
   RealtimeRow,
+  RefusableRequestParam,
   RelativeCostBasis,
   RowGrades,
   SpeechRow,
   SpeedBasis,
   SpeedSource,
+  ThinkingBinding,
+  ThinkingOffType,
   TranscriptionRow,
 } from "./catalogue-format.js";
 export {
@@ -201,6 +209,7 @@ export {
   HARNESS_NAME_KEYS,
   KIND_PURPOSES,
   MODEL_KINDS,
+  SIGN_IN_CLIENT_VERSION,
 } from "./catalogue-format.js";
 
 /**
@@ -1939,6 +1948,54 @@ export function curatedSupportsExplicitPromptCacheMode(provider: string, id: str
  */
 export function curatedSupportsForcedToolChoice(provider: string, id: string): boolean {
   return findCuratedRowFuzzy(provider, id)?.forcedToolChoice !== false;
+}
+
+/**
+ * The facts that shape an Anthropic request for a curated row (dated snapshot
+ * ids resolve to their row): how thinking is switched off, the parameters and
+ * tool types the model refuses, whether it takes a forced tool choice, and what
+ * its thinking blocks are bound to. Undefined for an uncurated id, whose request
+ * goes out as its caller built it. Read by agents/anthropic-request-shape.ts,
+ * the one place these facts become a request.
+ */
+export interface CuratedRequestShape {
+  /** How `off` and `minimal` are sent; absent on a row that cannot switch thinking off, or whose catalogue predates the field. */
+  thinkingOff?: CuratedThinkingOff;
+  refusedParams: readonly RefusableRequestParam[];
+  refusedToolTypes: readonly string[];
+  /** False only where the row says the model refuses a forced tool choice (curatedSupportsForcedToolChoice). */
+  forcedToolChoice: boolean;
+  thinkingBinding?: ThinkingBinding;
+}
+
+export function curatedRequestShape(provider: string, id: string): CuratedRequestShape | undefined {
+  const row = findCuratedRowFuzzy(provider, id);
+  if (!row) {
+    return undefined;
+  }
+  return {
+    ...(row.thinkingOff ? { thinkingOff: { ...row.thinkingOff } } : {}),
+    refusedParams: [...(row.refusedParams ?? [])],
+    refusedToolTypes: [...(row.refusedToolTypes ?? [])],
+    forcedToolChoice: row.forcedToolChoice !== false,
+    ...(row.thinkingBinding ? { thinkingBinding: row.thinkingBinding } : {}),
+  };
+}
+
+/**
+ * The client versions the catalogue asks a provider's sign-in route to claim:
+ * the provider's own (`signIn.clientVersion`) and, for a curated model, the
+ * model's minimum (`signInClientVersion`). Either is absent when the catalogue
+ * says nothing. The caller holds the compiled-in floor and never claims less
+ * (agents/anthropic-oauth.ts). Read from the catalogue in hand at call time.
+ */
+export function curatedSignInClientVersions(provider: string, id?: string): { provider?: string; model?: string } {
+  const own = providerFilePart(provider, (entry) => entry.signIn)?.clientVersion;
+  const model = id ? findCuratedRowFuzzy(provider, id)?.signInClientVersion : undefined;
+  return {
+    ...(own !== undefined ? { provider: own } : {}),
+    ...(model !== undefined ? { model } : {}),
+  };
 }
 
 /** The model's declared fast-mode mechanism (dated snapshots resolve to their row), or undefined when it has none. */

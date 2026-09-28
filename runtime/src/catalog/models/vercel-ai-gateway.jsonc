@@ -102,6 +102,10 @@
         "note": "Always thinks; reasoning cannot be switched off. Anthropic's own default effort is medium.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
@@ -138,6 +142,10 @@
         "note": "Always thinks; reasoning cannot be switched off. Effort goes up to xhigh on Vercel.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "forcedToolChoice": false,
       // Claude Fable 5.1's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-01",
@@ -177,6 +185,10 @@
         "note": "Thinks by default; Anthropic's own default effort is high.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "forcedToolChoice": false,
       // Claude Sonnet 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-28",

@@ -81,6 +81,10 @@
       "compat": {
         "anthropicAdaptiveThinking": true,
       },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -134,6 +138,10 @@
       "compat": {
         "anthropicAdaptiveThinking": true,
       },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "params": {
         "cache_control": {
           "type": "ephemeral",
@@ -191,6 +199,10 @@
       "compat": {
         "anthropicAdaptiveThinking": true,
       },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "params": {
         "cache_control": {
           "type": "ephemeral",

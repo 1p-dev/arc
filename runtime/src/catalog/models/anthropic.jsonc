@@ -96,6 +96,10 @@
       // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse. Opus
       // 5.5 is in Anthropic's tool search model table.
       "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
       "systemRoleMessages": true,
       // Refuses a FORCED tool choice like Fable 5.1: tool_choice {"type":"any"} and {"type":"tool","name":...} both
@@ -140,6 +144,10 @@
       },
       // Declared deferred tool universe: mechanism detail on CuratedModelCompat.supportsDeferredToolUniverse.
       "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
       "systemRoleMessages": true,
       // 5.1 refuses a FORCED tool choice: tool_choice {"type":"any"} and {"type":"tool","name":...} both return 400.
@@ -199,6 +207,10 @@
       // Declared deferred tool universe: Sonnet 5.5 is in Anthropic's tool search model table
       // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-09-28).
       "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
       // "Claude Sonnet 5.5 supports ... mid-conversation system messages" (whats-new), which Sonnet 5 does not.
       "systemRoleMessages": true,

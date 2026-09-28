@@ -35,6 +35,7 @@ import {
   type ProviderBilling,
   type ProviderFile,
   type ProviderLinks,
+  type ProviderSignIn,
   type PublishedIndex,
   readCatalogueSourceDir,
   readProviderFile,
@@ -57,6 +58,8 @@ export interface LoadedProvider {
   billing?: ProviderBilling;
   /** Where its rows' speeds come from, when the file declares it. */
   speedSource?: SpeedSource;
+  /** What its sign-in route claims about the client, when the file declares it. */
+  signIn?: ProviderSignIn;
   /** SHA-256 of `bytes`. */
   sha256: string;
   /** The provider file's exact published bytes (see catalogue-format.ts canonicalJson), kept so the cache can be written. */
@@ -191,6 +194,7 @@ export function buildCatalogueSnapshot(params: {
       ...(file.account ? { account: file.account } : {}),
       ...(file.billing ? { billing: file.billing } : {}),
       ...(file.speedSource ? { speedSource: file.speedSource } : {}),
+      ...(file.signIn ? { signIn: file.signIn } : {}),
       sha256: entry.sha256,
       bytes,
       models: withProvider(entry.id, file.models),

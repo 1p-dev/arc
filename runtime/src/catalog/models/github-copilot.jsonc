@@ -137,6 +137,13 @@
         "note": "Thinking is on by default; off is an explicit opt-out.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
+      // Thinking off is thinking: {type: "disabled"}, which our effort wrapper derived before the row said so
+      // (2026-09-28).
+      "thinkingOff": { "type": "disabled" },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "releasedAt": "2026-06-30",
       "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
       "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
@@ -170,6 +177,10 @@
         "note": "Always thinks; reasoning cannot be switched off.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
+      // Anthropic's adaptive generation refuses non-default sampling parameters
+      // (platform.claude.com/docs/en/models/sonnet-5-5/migration-guide, read 2026-09-28), and our requests have always
+      // dropped temperature, top_p and top_k for this row.
+      "refusedParams": ["temperature", "top_p", "top_k"],
       "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Flagship Claude for long-running agentic work, on your Copilot plan",
