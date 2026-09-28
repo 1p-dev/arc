@@ -20,6 +20,7 @@ import {
   type ExecSecurity,
   evaluateCompleteShellAllowlist,
   evaluateShellAllowlist,
+  judgeShellStateSegment,
   matchBlockedProgram,
   planAllowAlways,
   recordAllowlistUse,
@@ -661,8 +662,8 @@ function programsAskedAbout(evaluation: {
 }): string[] {
   const names: string[] = [];
   evaluation.segments.forEach((segment, index) => {
-    // An assignment on its own (`PATH=...`) asks, but it is no program to name.
-    if (evaluation.segmentSatisfiedBy[index] || segment.resolution === null) {
+    // A builtin or an assignment (`export PATH=...`) may ask, but it is no program to name.
+    if (evaluation.segmentSatisfiedBy[index] || judgeShellStateSegment(segment) !== null) {
       return;
     }
     const target = resolvePolicyTargetResolution(segment.resolution);

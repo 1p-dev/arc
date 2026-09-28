@@ -134,7 +134,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("changes nothing before the migration has stamped a mode", async () => {
     await writeApprovals({ agents: { main: {} } });
 
-    const hostless = await run("true");
+    const hostless = await run("seq 1");
 
     expect(hostless.status).toBe("completed");
     expect(hostless.requests).toHaveLength(0);
@@ -145,7 +145,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     // `defaults.mode`, and the migration's marker stops a re-stamp.
     await writeApprovals({ defaults: {}, agents: { main: { allowlist: [{ pattern: "python3" }] } } });
 
-    const hostless = await run("true");
+    const hostless = await run("seq 1");
 
     expect(hostless.status).toBe("completed");
     expect(hostless.requests).toHaveLength(0);
@@ -154,8 +154,8 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("puts a command that names no host through the same gate as one that names the gateway", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 
-    const hostless = await run("true");
-    const gateway = await run("true", { host: "gateway" });
+    const hostless = await run("seq 1");
+    const gateway = await run("seq 1", { host: "gateway" });
 
     expect(hostless.status).toBe("approval-pending");
     expect(gateway.status).toBe("approval-pending");
@@ -173,7 +173,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("runs anything without asking under Everything", async () => {
     await writeApprovals({ defaults: { mode: "everything" } });
 
-    expect((await run("true")).status).toBe("completed");
+    expect((await run("seq 1")).status).toBe("completed");
   });
 
   it("asks about a recursive forced delete in every mode, wherever it sits, and never offers Always", async () => {
@@ -284,22 +284,22 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("asks about a disguised command only under Conservative", async () => {
     obfuscation.detected = true;
     await writeApprovals({ defaults: { mode: "everything" } });
-    expect((await run("true")).status).toBe("completed");
+    expect((await run("seq 1")).status).toBe("completed");
 
     await writeApprovals({
       defaults: { mode: "conservative" },
-      agents: { main: { allowlist: [{ pattern: programPath("true") }] } },
+      agents: { main: { allowlist: [{ pattern: programPath("seq") }] } },
     });
-    expect((await run("true")).status).toBe("approval-pending");
+    expect((await run("seq 1")).status).toBe("approval-pending");
   });
 
   it("never runs a program blocked on the agent's tab, even under Everything", async () => {
     await writeApprovals({
       defaults: { mode: "everything" },
-      agents: { main: { allowlist: [{ pattern: programPath("true"), blocked: true }] } },
+      agents: { main: { allowlist: [{ pattern: programPath("seq"), blocked: true }] } },
     });
 
-    const blocked = await run("true");
+    const blocked = await run("seq 1");
 
     expect(blocked.status).toBe("refused");
     expect(blocked.refusal).toContain("blocked");
@@ -308,7 +308,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("uses an agent's own mode over the site default", async () => {
     await writeApprovals({ defaults: { mode: "everything" }, agents: { main: { mode: "conservative" } } });
 
-    expect((await run("true")).status).toBe("approval-pending");
+    expect((await run("seq 1")).status).toBe("approval-pending");
   });
 
   it("lets Everything read another process without the Vault grant, and keeps the grant otherwise", async () => {
@@ -558,10 +558,96 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     });
   });
 
+  // Coordinator follow-up, 2026-09-28: builtins that run no program follow
+  // `cd`, the shell tests are everyday under Most things, and a declaration
+  // is judged like an assignment.
+  describe("builtins and shell tests", () => {
+    it("runs tests, reads, declarations and no-op builtins around everyday programs without asking", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+      const home = process.env.HOME ?? "";
+      await fs.writeFile(path.join(home, "x"), "from x\n");
+      await fs.writeFile(path.join(home, "in.txt"), "line one\nline two\n");
+      const cases: Array<[string, string]> = [
+        [`cd ${home} && if [ -f x ]; then cat x; fi`, "from x"],
+        [`cd ${home} && while read l; do echo "got $l"; done < in.txt`, "got line two"],
+        ["export X=exported && python3 -c 'import os; print(os.environ[\"X\"])'", "exported"],
+        ["true && ls -d /", "/"],
+      ];
+      for (const [command, output] of cases) {
+        sessionInputMocks.deliver.mockClear();
+        const ran = await run(command);
+        expect(ran.status, command).toBe("completed");
+        expect(ran.requests, command).toHaveLength(0);
+        expect(ran.text, command).toContain(output);
+      }
+      // `[[` is bash's; whichever shell runs it, the line raises no card.
+      sessionInputMocks.deliver.mockClear();
+      const doubled = await run('[[ -n "$(ls -d /)" ]] && echo y');
+      expect(doubled.requests).toHaveLength(0);
+      expect(doubled.status).not.toBe("approval-pending");
+    });
+
+    it("asks only about the program after an export, and Always keeps it", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const asked = await run("export X=1 && seq 2", { decision: "allow-always" });
+
+      expect(asked.status).toBe("approval-pending");
+      expect(asked.requests[0]).toMatchObject({ programs: ["seq"], alwaysAllowPersists: true });
+      expect(await readAllowlist()).toEqual(["seq"]);
+    });
+
+    it("asks about an export of PATH, names no program and offers no Always", async () => {
+      await writeApprovals({ defaults: { mode: "most-things" } });
+
+      const asked = await run("export PATH=/tmp:$PATH");
+
+      expect(asked.status).toBe("approval-pending");
+      expect(asked.requests[0]?.alwaysAllowPersists).toBe(false);
+      // No program is named, so the card shows the command itself.
+      expect(asked.requests[0]?.programs ?? []).toEqual([]);
+    });
+
+    it("asks about [ and test under Conservative, and lets the builtins through as it does cd", async () => {
+      await writeApprovals({
+        defaults: { mode: "conservative" },
+        agents: { main: { allowlist: [{ pattern: programPath("ls") }] } },
+      });
+
+      const tested = await run("if [ -d / ]; then ls -d /; fi");
+      expect(tested.status).toBe("approval-pending");
+      expect(tested.requests[0]).toMatchObject({ programs: ["["], alwaysAllowPersists: true });
+
+      sessionInputMocks.deliver.mockClear();
+      expect((await run("true && export X=1 && ls -d /")).status).toBe("completed");
+    });
+
+    it("asks about a recursive forced delete in an if [ ... ] or while read body, with no Always, in every mode", async () => {
+      const probe = "/tmp/easy-epr-builtin-probe-that-does-not-exist";
+      const home = process.env.HOME ?? "";
+      await fs.writeFile(path.join(home, "in.txt"), `${probe}\n`);
+      for (const mode of ["most-things", "everything"]) {
+        await writeApprovals({ defaults: { mode } });
+        for (const command of [
+          `if [ -d ${probe} ]; then rm -rf ${probe}; fi`,
+          `cd ${home} && while read l; do rm -rf "$l"; done < in.txt`,
+        ]) {
+          sessionInputMocks.deliver.mockClear();
+          const asked = await run(command);
+          expect(asked.status, `${mode}: ${command}`).toBe("approval-pending");
+          expect(asked.requests[0], `${mode}: ${command}`).toMatchObject({
+            recursiveForceDelete: true,
+            alwaysAllowPersists: false,
+          });
+        }
+      }
+    });
+  });
+
   it("does not narrate the approval to the agent", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 
-    const answered = await run("true", { decision: "allow-once" });
+    const answered = await run("seq 1", { decision: "allow-once" });
 
     expect(answered.text).toBe(
       "Waiting for the operator's answer. The question is in front of them, so do not ask them about it.",
@@ -579,9 +665,9 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
   it("names the approval each run answered, so two runs of one command read as two", async () => {
     await writeApprovals({ defaults: { mode: "most-things" } });
 
-    const first = await run("true", { decision: "allow-once" });
+    const first = await run("seq 1", { decision: "allow-once" });
     sessionInputMocks.deliver.mockClear();
-    const second = await run("true", { decision: "allow-once" });
+    const second = await run("seq 1", { decision: "allow-once" });
 
     const idOf = (value: unknown): string => (typeof value === "string" ? value : "");
     const firstId = idOf(first.details?.approvalId);
@@ -591,7 +677,7 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
     expect(first.followup).toContain(`Your command ran just now (approval ${firstId.slice(0, 8)}) and has finished.`);
     expect(second.followup).toContain(`Your command ran just now (approval ${secondId.slice(0, 8)}) and has finished.`);
     expect(second.followup).toContain("This is the result of that run; do not run it again.");
-    expect(second.followup).toContain("Command: true\n");
+    expect(second.followup).toContain("Command: seq 1\n");
     expect(second.followup).not.toContain("[#");
   });
 });

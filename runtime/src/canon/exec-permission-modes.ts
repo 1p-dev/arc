@@ -49,8 +49,9 @@ export const NEW_INSTANCE_PERMISSION_MODE: PermissionMode = "most-things";
  *
  * - `security` / `ask`: the allowlist gate's two settings.
  * - `everydayPrograms`: the everyday list satisfies the allowlist.
- * - `strictGates`: inline code (`python3 -c`), heredocs and disguised commands
- *   ask even for an allowed program. Conservative only.
+ * - `strictGates`: inline code (`python3 -c`), heredocs, a redirect that
+ *   writes a file (`> out.txt`) and disguised commands ask even for an
+ *   allowed program. Conservative only.
  * - `processInspectionAsks`: reading another process's memory or environment
  *   goes through the Vault grant. Everything runs it (decision 1): an agent
  *   there already runs anything as the same user.
@@ -201,6 +202,11 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "free",
   "nproc",
   "lscpu",
+  // Shell tests (the operator's ruling, 2026-09-28): a comparison, with no
+  // side effects. `[[ ... ]]` is read as `[`. Conservative, having no
+  // everyday list, asks about them like any program.
+  "[",
+  "test",
 ];
 
 const EVERYDAY_PROGRAM_SET = new Set(EVERYDAY_PROGRAMS);

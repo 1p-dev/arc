@@ -644,12 +644,12 @@ describe("exec approvals", () => {
   it.skipIf(process.platform === "win32")(
     "offers Always allow for a line with a command substitution, and keeps the program inside it",
     async () => {
-      const { request, followup } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+      const { request, followup } = await raiseAllowlistApproval('echo "BOOT: $(uname -s)"; echo done', "allow-always");
 
       expect(request.alwaysAllowPersists).toBe(true);
       const kept = (await readAllowlistPatterns()).map((pattern) => path.basename(pattern)).toSorted();
-      expect(kept).toEqual(["echo", "true"]);
-      expect(followup.text).toContain("this agent now runs echo and true without asking");
+      expect(kept).toEqual(["echo", "uname"]);
+      expect(followup.text).toContain("this agent now runs echo and uname without asking");
     },
   );
 

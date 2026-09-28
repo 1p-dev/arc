@@ -76,7 +76,11 @@ export function isLookupBuiltinSegment(segment: ExecCommandSegment): boolean {
   return program === "command" && /^-[pvV]*[vV][pvV]*$/u.test(first ?? "");
 }
 
-/** A builtin that runs no program: `cd` and its kin, or a lookup like `command -v`. */
+/**
+ * A builtin a rebuilt line keeps by name: `cd` and its kin, or a lookup like
+ * `command -v`. The gate's wider question, whether a segment runs a program
+ * at all, is `judgeShellStateSegment`.
+ */
 export function isShellOnlyBuiltinSegment(segment: ExecCommandSegment): boolean {
   return isDirectoryBuiltinSegment(segment) || isLookupBuiltinSegment(segment);
 }
@@ -87,6 +91,130 @@ export function isShellOnlyBuiltinSegment(segment: ExecCommandSegment): boolean 
  */
 export function isAssignmentOnlySegment(segment: ExecCommandSegment): boolean {
   return segment.resolution === null && segment.argv.length > 0 && segment.argv.every(isEnvAssignment);
+}
+
+/** Builtins that do nothing but steer the shell itself: they run no program, whatever their arguments. */
+const NO_PROGRAM_BUILTINS = new Set(["true", "false", ":", "break", "continue"]);
+
+/**
+ * POSIX special builtins among those read here: an assignment in front of one
+ * stays set in the shell afterwards (dash, and bash in POSIX mode), so
+ * `PATH=/tmp/x :` changes what later parts run. In front of `true`, `false`
+ * or `read` it lasts for that builtin alone.
+ */
+const SPECIAL_BUILTINS = new Set([":", "break", "continue"]);
+
+/**
+ * Builtins that set, export or clear shell variables. Each argument is an
+ * assignment (`NAME=value`) or a bare name; any other form (`export -f`,
+ * `declare -i`, `local "$name"=1`) is not read (`unreadableDeclaration`).
+ */
+const DECLARATION_BUILTINS = new Set(["export", "local", "declare", "readonly", "unset"]);
+
+const SHELL_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/u;
+
+/** `read`'s options that take a value, in the word or the next one (`-p prompt`, `-d:`). */
+const READ_OPTIONS_WITH_VALUE = "padnNtui";
+/** `read`'s options that stand alone (`-r`, `-rs`). */
+const READ_FLAGS = "rse";
+
+/** The names `read` with its usual options assigns (`read -r -p "Name: " a b`), or null for any other form. */
+function readAssignedNames(args: readonly string[]): string[] | null {
+  const names: string[] = [];
+  let index = 0;
+  while (index < args.length) {
+    const word = args[index] ?? "";
+    index += 1;
+    if (word === "--") {
+      break;
+    }
+    if (!word.startsWith("-") || word === "-") {
+      index -= 1;
+      break;
+    }
+    for (let at = 1; at < word.length; at += 1) {
+      const option = word[at] ?? "";
+      if (READ_FLAGS.includes(option)) {
+        continue;
+      }
+      if (!READ_OPTIONS_WITH_VALUE.includes(option)) {
+        return null;
+      }
+      const attached = word.slice(at + 1);
+      const value = attached || args[index];
+      if (value === undefined) {
+        return null;
+      }
+      if (!attached) {
+        index += 1;
+      }
+      if (option === "a") {
+        names.push(value);
+      }
+      break;
+    }
+  }
+  names.push(...args.slice(index));
+  return names.every((name) => SHELL_NAME.test(name)) ? names : null;
+}
+
+/**
+ * A segment that runs no program of its own: a builtin that only moves or
+ * steers the shell (`cd`, `true`, `:`, `break`), looks a name up (`command -v`,
+ * `type`), reads a line into variables (`read -r line`), or sets variables
+ * (`X=1`, `export X=1`, `unset X`).
+ *
+ * `null` when the segment is a program to judge; `true` when it runs nothing;
+ * `false` when it sets a variable that changes what later programs run
+ * (`export PATH=...`, `read LD_PRELOAD`, as `isExecAffectingEnvVarName` names
+ * them), which asks, with no program to name or keep. It decides on its own
+ * whether a leading assignment matters, ahead of the resolution's
+ * `policyBlocked`, which reads every such prefix as one set for a program.
+ */
+export function judgeShellStateSegment(segment: ExecCommandSegment): boolean | null {
+  if (isDirectoryBuiltinSegment(segment) || isLookupBuiltinSegment(segment)) {
+    return true;
+  }
+  const setsSafely = (name: string) => !isExecAffectingEnvVarName(name);
+  if (isAssignmentOnlySegment(segment)) {
+    return segment.argv.every((word) => setsSafely(word.slice(0, word.indexOf("="))));
+  }
+  // Leading assignments (`IFS= read -r line`) set the builtin's own
+  // environment, and run nothing; see `SPECIAL_BUILTINS` for the ones that stay.
+  const prefix = segment.resolution?.envAssignments ?? [];
+  const [builtin = "", ...args] = segment.argv.slice(prefix.length);
+  const prefixStays = SPECIAL_BUILTINS.has(builtin);
+  const prefixSafe = !prefixStays || prefix.every((word) => setsSafely(word.slice(0, word.indexOf("="))));
+  if (NO_PROGRAM_BUILTINS.has(builtin)) {
+    return prefixSafe;
+  }
+  if (builtin === "read") {
+    const names = readAssignedNames(args);
+    return names === null ? null : names.every(setsSafely);
+  }
+  if (DECLARATION_BUILTINS.has(builtin) && prefix.length === 0 && unreadableDeclaration(segment) === null) {
+    // A bare name exports, declares or clears what is already there: it sets nothing new.
+    return args.every((word) => !isEnvAssignment(word) || setsSafely(word.slice(0, word.indexOf("="))));
+  }
+  return null;
+}
+
+/**
+ * Why a declaration builtin cannot be read, or null when it can: every
+ * argument must be a bare name or `NAME=value` (`unset` takes names only), and
+ * nothing may be assigned in front of it.
+ */
+export function unreadableDeclaration(segment: ExecCommandSegment): string | null {
+  const assignments = segment.resolution?.envAssignments?.length ?? 0;
+  const [builtin = "", ...args] = segment.argv.slice(assignments);
+  if (!DECLARATION_BUILTINS.has(builtin)) {
+    return null;
+  }
+  if (assignments > 0) {
+    return `an assignment before ${builtin}`;
+  }
+  const readable = args.every((word) => SHELL_NAME.test(word) || (builtin !== "unset" && isEnvAssignment(word)));
+  return readable ? null : `unsupported ${builtin} form`;
 }
 
 /** Whether the segment writes a named file through a redirection (`> out.txt`, `2>>err.log`). */
@@ -962,6 +1090,10 @@ export function analyzeShellCommand(params: {
     const segment = segmentFromParsedCommand(command, params.cwd, params.env);
     if (namesProgramBySubstitution(segment)) {
       return { ok: false, reason: "a command substitution names the program", segments: [] };
+    }
+    const declaration = unreadableDeclaration(segment);
+    if (declaration) {
+      return { ok: false, reason: declaration, segments: [] };
     }
     segments.push(segment);
     parts.set(command.part, [...(parts.get(command.part) ?? []), segment]);

@@ -200,6 +200,10 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "free",
   "nproc",
   "lscpu",
+  // Shell tests (the operator's ruling, 2026-09-28): a comparison, with no
+  // side effects. The runtime reads `[[ ... ]]` as `[`.
+  "[",
+  "test",
 ];
 
 const EVERYDAY_PROGRAM_SET = new Set(EVERYDAY_PROGRAMS);

@@ -9,7 +9,8 @@
  * runs, and it is strict where `exec-shell-reading.ts` (the permission-file
  * guard's reading) is lenient: whatever it cannot read the way both bash and
  * dash would, it refuses with a reason, and the command is unreadable and asks.
- * Refused on purpose: subshells and groups in parentheses, process
+ * `[[ ... ]]` is read as the test `[` with its words, and only in its plainest
+ * form (see `parseDoubleBracket`). Refused on purpose: subshells and groups in parentheses, process
  * substitution, background `&`, `|&`, `$'...'`, function definitions, `select`
  * and `coproc`, arithmetic `for ((...))`, a backslash inside backquotes, quotes
  * inside `${...}` inside double quotes, and a line continuation or expansion in
@@ -376,6 +377,10 @@ class ShellParser {
     if (this.nesting >= MAX_NESTING) {
       this.fail("shell nesting too deep");
     }
+    if (this.src.startsWith("[[", this.pos) && (this.ch(2) === " " || this.ch(2) === "\t")) {
+      this.parseDoubleBracket();
+      return;
+    }
     const word = this.peekReserved();
     if (word === "for") {
       this.parseFor();
@@ -451,6 +456,65 @@ class ShellParser {
     this.shared.commands.splice(index, 0, {
       raw: withoutContinuations(this.src.slice(start, end)),
       words,
+      redirections,
+      ...(nested ? { nested } : {}),
+      part: this.part,
+    });
+  }
+
+  /**
+   * `[[ ... ]]`, bash's test, read as the test it is: the command `[` with the
+   * words between, so the gate judges it as it judges `[` and `test`, and a
+   * `$(...)` in a word is judged as its own command. Only words (and `!`) are
+   * read inside. `&&`, `||`, parentheses, `<`, `>` and `=~` are refused: a
+   * shell without `[[` (dash) splits the line at them and runs what follows,
+   * or opens a file.
+   */
+  private parseDoubleBracket(): void {
+    const index = this.shared.commands.length;
+    const start = this.pos;
+    this.pos += 2;
+    const words: string[] = [];
+    for (;;) {
+      this.skipBlanks();
+      const c = this.ch();
+      if (c === "" || c === "\n") {
+        this.fail("unterminated [[");
+      }
+      if (WORD_END.has(c)) {
+        this.fail(`unsupported shell token in [[: ${c}`);
+      }
+      const wordStart = this.pos;
+      const word = this.readWord();
+      if (word === null) {
+        this.fail(`unsupported shell token in [[: ${c}`);
+      }
+      if (this.src.slice(wordStart, this.pos) === "]]") {
+        break;
+      }
+      if (word === "=~") {
+        this.fail("unsupported shell token in [[: =~");
+      }
+      words.push(word);
+    }
+    let end = this.pos;
+    const redirections: ShellRedirection[] = [];
+    for (;;) {
+      this.skipBlanks();
+      if (!this.redirectionAhead()) {
+        break;
+      }
+      redirections.push(this.readRedirection());
+      end = this.pos;
+    }
+    const c = this.ch();
+    if (!(c === "" || c === "\n" || c === ";" || c === "|" || c === "&" || c === ")")) {
+      this.fail(`unsupported shell token: ${c}`);
+    }
+    const nested = this.nestedKind();
+    this.shared.commands.splice(index, 0, {
+      raw: withoutContinuations(this.src.slice(start, end)),
+      words: ["[", ...words, "]"],
       redirections,
       ...(nested ? { nested } : {}),
       part: this.part,

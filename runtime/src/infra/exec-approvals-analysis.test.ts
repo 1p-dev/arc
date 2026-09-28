@@ -635,3 +635,65 @@ describe.skipIf(process.platform === "win32")("reading the shapes agents write",
     expect(analyzeShellCommand({ command: braces }).ok).toBe(false);
   });
 });
+
+// Coordinator follow-up, 2026-09-28: `[[ ... ]]` is read as the test `[`
+// with its words, and the builtins that only set variables are read so
+// their arguments can be judged.
+describe.skipIf(process.platform === "win32")("[[ ... ]] and the declaration builtins", () => {
+  it("reads [[ ... ]] as the test [ with its words, and judges a $(...) inside it", () => {
+    const analysis = analyzeShellCommand({ command: '[[ -n "$(ls)" ]] && echo y' });
+
+    expect(analysis.ok).toBe(true);
+    expect(analysis.segments.map((segment) => segment.argv)).toEqual([
+      ["[", "-n", "$(ls)", "]"],
+      ["ls"],
+      ["echo", "y"],
+    ]);
+    expect(analysis.segments[1]?.nested).toBe("substitution");
+
+    const inIf = analyzeShellCommand({ command: "if [[ ! -f a ]]; then touch a; fi" });
+    expect(inIf.segments.map((segment) => segment.argv[0])).toEqual(["[", "touch"]);
+  });
+
+  it("refuses a [[ ... ]] a shell without [[ would split or redirect", () => {
+    for (const command of [
+      "[[ -f a && -f b ]]",
+      "[[ -f a || -f b ]]",
+      "[[ ( -f a ) ]]",
+      "[[ a < b ]]",
+      "[[ a > b ]]",
+      "[[ $x =~ ^a ]]",
+      "[[ -f a ]",
+      "[[ -f a",
+      "[[ -f a\n]]",
+    ]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+    }
+  });
+
+  it("reads export, local, declare, readonly and unset of names and assignments, and nothing else", () => {
+    const exported = analyzeShellCommand({ command: 'export X=1 Y="a b" Z && ls' });
+    expect(exported.ok).toBe(true);
+    expect(exported.segments[0]?.argv).toEqual(["export", "X=1", "Y=a b", "Z"]);
+
+    const substituted = analyzeShellCommand({ command: "export STAMP=$(date +%s)" });
+    expect(substituted.segments.map((segment) => segment.argv[0])).toEqual(["export", "date"]);
+
+    for (const command of ["local a=1 b", "declare X=1", "readonly X", "unset X Y"]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(true);
+    }
+    for (const command of [
+      "export -f fn",
+      "export -n X",
+      "declare -i x=1",
+      "local -r x=1",
+      "unset -f fn",
+      "unset X=1",
+      'export "$name"=1',
+      "export X+=1",
+      "X=1 export Y=2",
+    ]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+    }
+  });
+});

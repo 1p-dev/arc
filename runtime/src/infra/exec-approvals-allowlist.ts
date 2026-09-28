@@ -3,10 +3,9 @@ import { isEverydayInvocation, isEverydayProgram } from "../canon/exec-permissio
 import {
   allowAlwaysEntryPattern,
   analyzeShellCommand,
-  isAssignmentOnlySegment,
   isDirectoryBuiltinSegment,
-  isLookupBuiltinSegment,
   isWindowsPlatform,
+  judgeShellStateSegment,
   matchAllowlist,
   resolveExecutionTargetCandidatePath,
   resolveExecutionTargetResolution,
@@ -34,7 +33,6 @@ import {
 } from "./exec-wrapper-resolution.js";
 import { resolveExecWrapperTrustPlan } from "./exec-wrapper-trust-plan.js";
 import { expandHomePrefix } from "./home-dir.js";
-import { isExecAffectingEnvVarName } from "./host-env-security.js";
 import { POSIX_INLINE_COMMAND_FLAGS, resolveInlineCommandMatch } from "./shell-inline-command.js";
 
 export function normalizeSafeBins(entries?: readonly string[]): Set<string> {
@@ -258,26 +256,23 @@ function evaluateSegments(
   const segmentSatisfiedBy: ExecSegmentSatisfiedBy[] = [];
 
   const satisfied = segments.every((segment) => {
+    // `cd dir && ...`, `true`, `read -r line`, `command -v gws` and `export
+    // X=1` run no program of their own: the line is judged by the rest. One
+    // that sets PATH or its kin changes what every later part runs, so it
+    // asks; so does writing a file through a redirection where the strict
+    // gates stand (`: > file` truncates one).
+    const shellState = judgeShellStateSegment(segment);
+    if (shellState !== null) {
+      if (isDirectoryBuiltinSegment(segment)) {
+        directory.moved = true;
+      }
+      const runs = shellState && (!writesFileByRedirect(segment) || params.fileWrites === true);
+      segmentSatisfiedBy.push(runs ? "allowlist" : null);
+      return runs;
+    }
     if (segment.resolution?.policyBlocked === true) {
       segmentSatisfiedBy.push(null);
       return false;
-    }
-    // `cd dir && ...` runs no program of its own: the line is judged by the rest.
-    if (isDirectoryBuiltinSegment(segment)) {
-      directory.moved = true;
-      segmentSatisfiedBy.push("allowlist");
-      return true;
-    }
-    // `command -v gws` and `type gws` only look a name up, like `which`.
-    if (isLookupBuiltinSegment(segment)) {
-      segmentSatisfiedBy.push("allowlist");
-      return true;
-    }
-    // `X=1` runs nothing; `PATH=/tmp/x` changes what every later part runs, so it asks.
-    if (isAssignmentOnlySegment(segment)) {
-      const harmless = segment.argv.every((word) => !isExecAffectingEnvVarName(word.slice(0, word.indexOf("="))));
-      segmentSatisfiedBy.push(harmless ? "allowlist" : null);
-      return harmless;
     }
     if (directory.moved) {
       const raw = resolveExecutionTargetResolution(segment.resolution)?.rawExecutable?.trim() ?? segment.argv[0] ?? "";
@@ -784,7 +779,7 @@ export function evaluateCompleteShellAllowlist(
  * - `gate`: a heredoc, a redirect that writes a file (where the strict gates stand), inline code or an obfuscated command always asks.
  * - `unreadable`: the allowlist cannot read the command's shell syntax (a subshell, `&`, `$'...'`), so it has no programs to name.
  * - `interpreter`: a program that runs whatever code it is given gets no standing entry.
- * - `unnamed-part`: a part of it is no program a rule can name (`export`, `read`, a program that is not installed).
+ * - `unnamed-part`: a part of it is no program a rule can name (an assignment to `PATH`, a program that is not installed).
  */
 export type AllowAlwaysShortfall = "policy" | "ask-always" | "gate" | "unreadable" | "interpreter" | "unnamed-part";
 

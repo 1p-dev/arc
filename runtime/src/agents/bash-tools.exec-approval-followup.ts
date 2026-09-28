@@ -138,7 +138,7 @@ const SHORTFALL_CLAUSES: Record<AllowAlwaysShortfall, string> = {
     "Easy cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...')",
   interpreter: "an interpreter runs whatever code it is given, so it gets no standing entry",
   "unnamed-part":
-    "part of it is not a program a rule can name (such as export, read or a program that is not installed)",
+    "part of it is not a program a rule can name (such as an assignment to PATH, or a program that is not installed)",
 };
 
 /** `["/usr/bin/ps", "/usr/bin/grep", "/usr/bin/head"]` -> `ps, grep and head`. */

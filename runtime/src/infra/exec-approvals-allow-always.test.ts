@@ -1139,3 +1139,150 @@ describe.skipIf(process.platform === "win32")("the shapes agents write, under Mo
     }
   });
 });
+
+// Coordinator follow-up, 2026-09-28: the builtins that run no program follow
+// `cd` in every mode, the shell tests `[`, `test` and `[[` are everyday under
+// Most things, and a declaration is judged like an assignment.
+describe.skipIf(process.platform === "win32")("builtins that run no program, and the shell tests", () => {
+  function bin(names: string[]): { dir: string; paths: Record<string, string> } {
+    const dir = makeTempDir();
+    const paths: Record<string, string> = {};
+    for (const name of names) {
+      paths[name] = path.join(dir, name);
+      fs.writeFileSync(paths[name], "");
+      fs.chmodSync(paths[name], 0o755);
+    }
+    return { dir, paths };
+  }
+
+  function context(dir: string, overrides: Record<string, unknown> = {}) {
+    return {
+      allowlist: [],
+      safeBins: new Set<string>(),
+      cwd: dir,
+      env: makePathEnv(dir),
+      platform: process.platform,
+      ...overrides,
+    };
+  }
+
+  const mostThings = { everydayPrograms: true, fileWrites: true };
+  const PROGRAMS = ["[", "test", "cat", "echo", "ls", "rm", "rsync"];
+
+  it.each([
+    "if [ -f x ]; then cat x; fi",
+    'while read l; do echo "$l"; done < in.txt',
+    'while IFS= read -r l; do echo "$l"; done < in.txt',
+    "export X=1 && ls",
+    "true && ls",
+    '[[ -n "$(ls)" ]] && echo y',
+    "test -d out || echo missing",
+    "for f in a b; do [ -f $f ] || continue; cat $f; done",
+    "read -r -p 'Name: ' name; echo $name",
+    ': "${OUT:=$(ls)}"',
+    "local a=1 b; unset b; readonly a; declare c=2",
+  ])("runs %j without asking under Most things", (command) => {
+    const { dir } = bin(PROGRAMS);
+
+    expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) })).toMatchObject({
+      analysisOk: true,
+      allowlistSatisfied: true,
+    });
+  });
+
+  it("lets the builtins through under Conservative as it does cd, and asks about [ and test like any program", () => {
+    const { dir, paths } = bin(PROGRAMS);
+    const allowlist = [{ pattern: paths.ls ?? "" }, { pattern: paths.echo ?? "" }];
+
+    for (const command of [
+      "true && ls",
+      "export X=1 && ls",
+      "while read l; do echo $l; done < in.txt",
+      "false || ls",
+    ]) {
+      expect(evaluateShellAllowlist({ command, ...context(dir, { allowlist }) }).allowlistSatisfied, command).toBe(
+        true,
+      );
+    }
+    for (const command of ["if [ -f x ]; then ls; fi", "test -f x && ls", "[[ -f x ]] && ls"]) {
+      expect(evaluateShellAllowlist({ command, ...context(dir, { allowlist }) }).allowlistSatisfied, command).toBe(
+        false,
+      );
+    }
+    // Always keeps the test program, and then the line runs.
+    const result = planAllowAlways({
+      command: "[[ -f x ]] && ls",
+      security: "allowlist",
+      ask: "on-miss",
+      ...context(dir, { allowlist }),
+    });
+    expect(result).toEqual({ keep: [paths["["]], interpreters: [] });
+  });
+
+  it("asks about an assignment that changes what later programs run, with nothing to keep", () => {
+    const { dir } = bin(PROGRAMS);
+    for (const command of [
+      "export PATH=/tmp:$PATH",
+      "export LD_PRELOAD=/tmp/x.so && ls",
+      "declare BASH_ENV=/tmp/x",
+      "read PATH < in.txt",
+      "read -a PATH < in.txt",
+      "PATH=/tmp/x :; ls",
+      "for i in 1; do PATH=/tmp/x break; done; ls",
+    ]) {
+      const verdict = evaluateShellAllowlist({ command, ...context(dir, mostThings) });
+      expect(verdict.analysisOk, command).toBe(true);
+      expect(verdict.allowlistSatisfied, command).toBe(false);
+      expect(
+        planAllowAlways({ command, security: "allowlist", ask: "on-miss", ...context(dir, mostThings) }),
+        command,
+      ).toMatchObject({ keep: [], shortfall: "unnamed-part" });
+    }
+    // A bare name exports or clears what is already there; `true` and `read`
+    // keep an assignment in front of them for themselves alone.
+    for (const command of ["export PATH", "unset LD_PRELOAD", "PATH=/tmp/x true; ls", "IFS=, read -r a b < in.txt"]) {
+      expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) }).allowlistSatisfied, command).toBe(true);
+    }
+  });
+
+  it("judges a program in a declaration's value, and keeps it with Always", () => {
+    const { dir, paths } = bin(PROGRAMS);
+    const command = "export V=$(rsync --version) && ls";
+
+    expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) }).allowlistSatisfied).toBe(false);
+    expect(planAllowAlways({ command, security: "allowlist", ask: "on-miss", ...context(dir, mostThings) })).toEqual({
+      keep: [paths.rsync],
+      interpreters: [],
+    });
+  });
+
+  it("still asks when a builtin writes a file where the strict gates stand", () => {
+    const { dir } = bin(PROGRAMS);
+
+    for (const command of [": > out.txt", "true > out.txt", "cd /tmp > out.txt", "export X=1 > out.txt"]) {
+      expect(evaluateShellAllowlist({ command, ...context(dir) }).allowlistSatisfied, command).toBe(false);
+      expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) }).allowlistSatisfied, command).toBe(true);
+    }
+  });
+
+  it("asks about a recursive forced delete in the body of an if [ ... ] or a while read, with no Always", () => {
+    const { dir } = bin(PROGRAMS);
+    for (const command of [
+      "if [ -d build ]; then rm -rf build; fi",
+      'while read l; do rm -rf "$l"; done < in.txt',
+      "[[ -d build ]] && rm -rf build",
+    ]) {
+      expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) }).allowlistSatisfied, command).toBe(false);
+      expect(
+        planAllowAlways({
+          command,
+          security: "allowlist",
+          ask: "on-miss",
+          gate: "recursive-force-delete",
+          ...context(dir, mostThings),
+        }),
+        command,
+      ).toEqual({ keep: [], interpreters: [], shortfall: "gate" });
+    }
+  });
+});
