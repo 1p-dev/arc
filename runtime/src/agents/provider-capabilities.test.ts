@@ -4,7 +4,6 @@ import {
   __testing,
   isAnthropicProviderFamily,
   isOpenAiProviderFamily,
-  replaysAnthropicThinkingForModel,
   requiresOpenAiCompatibleAnthropicToolPayload,
   resolveProviderCapabilities,
   resolveTranscriptToolCallIdMode,
@@ -195,18 +194,15 @@ describe("resolveProviderCapabilities", () => {
   // Claude provider still strips thinking, and none sends the binding controls.
   it("keeps thinking replay off on every bundled provider", () => {
     for (const provider of ["anthropic", "anthropic-vertex", "amazon-bedrock", "github-copilot"]) {
-      expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test" }), provider).toBe(false);
+      expect(resolveProviderCapabilities(provider).anthropicThinkingReplay, provider).toBe(false);
       expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test" }), provider).toBe(true);
     }
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
 
-  it("stops stripping and replays thinking for a provider whose switch is on", () => {
+  it("stops stripping thinking for a provider whose switch is on", () => {
     const provider = "workspace-claude-replay";
     expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test" })).toBe(false);
-    expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test" })).toBe(true);
-    // Only for the models the provider would otherwise strip.
-    expect(replaysAnthropicThinkingForModel({ provider, modelId: "other-model" })).toBe(false);
   });
 
   // The operator's switch: `models.thinkingReplayByProvider.<id>` overrides
@@ -215,10 +211,8 @@ describe("resolveProviderCapabilities", () => {
     const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as EasyConfig;
 
     expect(shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test", config })).toBe(false);
-    expect(replaysAnthropicThinkingForModel({ provider: "anthropic", modelId: "claude-test", config })).toBe(true);
     for (const provider of ["anthropic-vertex", "amazon-bedrock", "github-copilot"]) {
       expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config }), provider).toBe(true);
-      expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test", config }), provider).toBe(false);
     }
     // Without the config the code default holds.
     expect(shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test" })).toBe(true);
@@ -230,7 +224,6 @@ describe("resolveProviderCapabilities", () => {
     const provider = "workspace-claude-replay";
 
     expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config })).toBe(true);
-    expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test", config })).toBe(false);
   });
 
   it("consults the plugin lookup only for providers unknown to the gateway", () => {

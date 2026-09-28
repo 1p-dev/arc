@@ -9,7 +9,6 @@ import {
   wrapProviderStreamFn as wrapProviderStreamFnRuntime,
 } from "../../plugins/provider-runtime.js";
 import { streamSimple } from "../pi-api-registry.js";
-import { replaysAnthropicThinkingForModel } from "../provider-capabilities.js";
 import { isTestHarnessAnthropicModel } from "../test-harness/catalog.js";
 import {
   createAnthropicBetaHeadersWrapper,
@@ -17,12 +16,10 @@ import {
   createAnthropicEffortWrapper,
   createAnthropicOAuthPreambleWrapper,
   createAnthropicSystemRoleMessagesWrapper,
-  createAnthropicThinkingBindingWrapper,
   createAnthropicToolPayloadCompatibilityWrapper,
   isAnthropicBedrockModel,
   resolveAnthropicBetas,
   resolveCacheRetention,
-  resolveThinkingPrefixMismatchBehavior,
 } from "./anthropic-stream-wrappers.js";
 import { createCatalogueFastModeWrapper } from "./catalogue-fast-mode.js";
 import { createGoogleThinkingPayloadWrapper } from "./google-stream-wrappers.js";
@@ -326,13 +323,6 @@ export function applyExtraParamsToAgent(
   // Fable 5 and Sonnet 5 reject its legacy budget shape and were silently
   // failing over to thinking-off (planning/models/effort-control.md §6.1).
   agent.streamFn = createAnthropicEffortWrapper(agent.streamFn, thinkingLevel);
-
-  // #888 step 2: a provider that sends thinking blocks back states the
-  // binding controls on every request. After the effort wrapper, which writes
-  // `thinking`. Off on every provider until step 1 is measured.
-  if (replaysAnthropicThinkingForModel({ provider, modelId, config: cfg, workspaceDir })) {
-    agent.streamFn = createAnthropicThinkingBindingWrapper(agent.streamFn, resolveThinkingPrefixMismatchBehavior());
-  }
 
   // Re-emit typed system transcript entries as mid-conversation
   // `role: "system"` messages on Anthropic models that support them (Opus

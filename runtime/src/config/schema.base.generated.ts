@@ -15316,7 +15316,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "models.thinkingReplayByProvider": {
       label: "Thinking Replay by Provider",
-      help: 'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. When true, every request also states that a block whose earlier conversation changed is dropped ("drop_block", or "error" when EASY_THINKING_BINDING_MISMATCH=error). Applies only to the models that provider would otherwise strip. Absent or false keeps the built-in default, which strips.',
+      help: 'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. Applies only to the models that provider would otherwise strip; absent or false keeps the built-in default, which strips. What happens to a block whose earlier conversation changed is set separately, on every request to a model that binds its thinking: it is dropped ("drop_block"), or refused when EASY_THINKING_BINDING_MISMATCH=error, for tests.',
       tags: ["models"],
     },
     "models.bedrockDiscovery": {

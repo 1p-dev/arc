@@ -85,6 +85,24 @@ export function resetAnthropicRequestShapeNotesForTest(): void {
   noted.clear();
 }
 
+/** What the provider does with a thinking block whose prefix changed. */
+export type ThinkingPrefixMismatchBehavior = "drop_block" | "error";
+
+/**
+ * The binding field every request to a binding model carries on adaptive
+ * thinking: drop a block whose prefix changed rather than refuse the request,
+ * so an edit the runtime could not avoid degrades to lost reasoning instead of
+ * a 400. `EASY_THINKING_BINDING_MISMATCH=error` asks for the refusal instead,
+ * where an edit can only mean a bug: tests and test instances (#888). The one
+ * place the value is decided, for the shaper and the stopgap beside it.
+ */
+export function thinkingBlockBinding(env: NodeJS.ProcessEnv = process.env): {
+  prefix_mismatch_behavior: ThinkingPrefixMismatchBehavior;
+} {
+  const behavior = env.EASY_THINKING_BINDING_MISMATCH?.trim().toLowerCase() === "error" ? "error" : "drop_block";
+  return { prefix_mismatch_behavior: behavior };
+}
+
 export interface AnthropicShapeInput {
   /** `<provider>/<id>`, for the log. */
   ref: string;
@@ -170,7 +188,7 @@ export function shapeAnthropicPayload(payload: Record<string, unknown>, input: A
       // reads as "changing effort does nothing" and silences the progress
       // notes some models write between tool calls. Billing is the same either way.
       display: "summarized",
-      ...(binds ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
+      ...(binds ? { block_binding: thinkingBlockBinding() } : {}),
     };
     setEffort(payload, plan.effort);
   }

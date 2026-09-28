@@ -17,15 +17,15 @@ export type ProviderCapabilities = {
   /**
    * Send the model's thinking blocks back instead of stripping them (#888,
    * step 2). Applies to the models `dropThinkingBlockModelHints` names: with it
-   * on they are no longer stripped, and every request states
-   * `thinking.block_binding.prefix_mismatch_behavior` explicitly under the
-   * `thinking-binding-controls-2026-08-01` beta
-   * (`createAnthropicThinkingBindingWrapper`). Anthropic requires the blocks
-   * back within a tool loop and binds each to the exact prefix before it,
-   * which is safe only while every history the runtime sends is append-only.
-   * False in code for every provider; the operator turns it on per provider
-   * with `models.thinkingReplayByProvider.<id>: true`, which is read wherever
-   * the lookup is handed the config.
+   * on they are no longer stripped. It decides only that; what the provider
+   * does with a block whose prefix changed is the request shaper's
+   * (`anthropic-request-shape.ts`), which asks a binding model to drop such a
+   * block on every request whether blocks are sent or not. Anthropic requires
+   * the blocks back within a tool loop and binds each to the exact prefix before
+   * it, which is safe only while every history the runtime sends is
+   * append-only. False in code for every provider; the operator turns it on per
+   * provider with `models.thinkingReplayByProvider.<id>: true`, which is read
+   * wherever the lookup is handed the config.
    */
   anthropicThinkingReplay: boolean;
 };
@@ -277,25 +277,6 @@ export function shouldDropThinkingBlocksForModel(params: {
   const capabilities = resolveProviderCapabilities(params.provider, params);
   return (
     !capabilities.anthropicThinkingReplay &&
-    modelIncludesAnyHint(params.modelId, capabilities.dropThinkingBlockModelHints)
-  );
-}
-
-/**
- * Does this provider send the model's thinking blocks back, under the explicit
- * binding controls (#888, step 2)? True only for the models the provider would
- * otherwise strip, when its `anthropicThinkingReplay` switch is on.
- */
-export function replaysAnthropicThinkingForModel(params: {
-  provider?: string | null;
-  modelId?: string | null;
-  config?: EasyConfig;
-  workspaceDir?: string;
-  env?: NodeJS.ProcessEnv;
-}): boolean {
-  const capabilities = resolveProviderCapabilities(params.provider, params);
-  return (
-    capabilities.anthropicThinkingReplay &&
     modelIncludesAnyHint(params.modelId, capabilities.dropThinkingBlockModelHints)
   );
 }

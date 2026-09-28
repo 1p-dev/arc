@@ -145,7 +145,7 @@ Failover exhausts every usable account on a provider before the chain moves to t
 
 The precedence between all of these is on [Models, providers and routing](../subsystems/models.md).
 
-Claude's thinking is stripped from every request by default, on every built-in provider. `models.thinkingReplayByProvider` in `openclaw.json` sends it back for the providers it names, for example `{ "anthropic": true }`, and each request then tells Anthropic to drop a thinking block whose earlier conversation changed rather than fail (`EASY_THINKING_BINDING_MISMATCH=error` makes it fail, for tests). A `models.*` change is a hot reload and the setting is read on every turn, so it applies from the next turn, with no restart or deploy. Watch the cache hit rate and cost before leaving it on (#888).
+Claude's thinking is stripped from every request by default, on every built-in provider. `models.thinkingReplayByProvider` in `openclaw.json` sends it back for the providers it names, for example `{ "anthropic": true }`. Requests to a model that binds its thinking to the conversation always ask Anthropic to drop a thinking block whose earlier conversation changed rather than fail, with replay on or off (`EASY_THINKING_BINDING_MISMATCH=error` makes them fail, for tests). A `models.*` change is a hot reload and the setting is read on every turn, so it applies from the next turn, with no restart or deploy. Watch the cache hit rate and cost before leaving it on (#888).
 
 ## Watch what it costs
 
