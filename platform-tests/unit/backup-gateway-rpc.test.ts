@@ -134,7 +134,16 @@ beforeEach(() => {
   register();
 });
 
-afterEach(() => {
+afterEach(async () => {
+  // Every export a case started has finished before its store closes and its directory
+  // goes. Several cases start one and assert only on the answer, and an export builds
+  // detached from the request: one still writing its zip part when the directory was
+  // removed was the v0.3.271 battery's uncaught ENOENT.
+  for (const rec of registry.listExports(1000, 0)) {
+    if (rec.status === "building") {
+      await waitForExport(rec.id);
+    }
+  }
   closeDb();
   closeEasyDb();
   setDbPathForTests(null);
