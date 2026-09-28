@@ -147,7 +147,10 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * listening UI that config changed, and a broadcast that throws is swallowed
    * because the credential is already durable -- a broken listener must not
    * turn a successful write into a reported failure the operator then retries.
-   * Only `profileId` is returned; the credential never crosses the wire.
+   * Only `profileId` and where it landed (`outcome`) are returned; the
+   * credential never crosses the wire. A reconnect that signed in as another
+   * account already connected is a failure with its own code,
+   * `onboard_oauth_other_account`, whose message names both accounts.
    */
   "onboard.oauth.callback": async ({ params, respond, context }) => {
     try {
@@ -158,18 +161,19 @@ export const onboardHandlers: GatewayRequestHandlers = {
         stateDir: resolveEasyStateDir(),
         log: context.logGateway,
       });
+      // A sign-in that landed on another connected account still wrote that
+      // account's credential, so listening UIs hear about it even though the
+      // reconnect itself failed.
+      if (result.ok || result.wroteProfileId) {
+        broadcastProviderAuthChanged(context);
+      }
       if (result.ok) {
-        try {
-          context.broadcast?.("config.changed", {
-            reasons: ["auth:providers.changed"],
-          });
-        } catch {
-          // See above: the credential is durable, the notification is not
-          // worth failing the connect over.
-        }
-        respond(true, { profileId: result.profileId });
+        respond(true, { profileId: result.profileId, outcome: result.outcome });
       } else {
-        respond(false, undefined, { code: "onboard_oauth_failed", message: result.error });
+        respond(false, undefined, {
+          code: result.code === "other_account" ? "onboard_oauth_other_account" : "onboard_oauth_failed",
+          message: result.error,
+        });
       }
     } catch (error) {
       respond(false, undefined, {
@@ -192,12 +196,13 @@ export const onboardHandlers: GatewayRequestHandlers = {
    * one sign-in currently run in different module graphs. They share the
    * pending-session map because it is a global singleton; see oauth-start.ts.
    */
-  "onboard.oauth.start": async ({ params, respond }) => {
+  "onboard.oauth.start": async ({ params, respond, context }) => {
     try {
       const input = params as { provider?: unknown; profileId?: unknown } | undefined;
       const result = await handleOnboardOAuthStart({
         provider: input?.provider,
         profileId: input?.profileId,
+        log: context.logGateway,
       });
       if (result.ok) {
         respond(true, {

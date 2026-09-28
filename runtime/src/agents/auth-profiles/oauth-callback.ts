@@ -5,12 +5,22 @@
  * seam and the runtime handler reach for. It looks the session up, sweeps
  * expired ones, and dispatches to the provider that started the flow; the
  * provider-specific exchanges live beside it, one module each.
+ *
+ * It is also the one place every sign-in ENDS, so it owns the record of how it
+ * ended: one gateway log line and one durable diagnostic event per callback,
+ * success or failure. On 2026-09-28 an operator reported signing an account
+ * back in while the dashboard kept calling it signed out, and nothing on the
+ * tenant could say whether that sign-in had ever reached it: a success wrote
+ * no durable event, several failures (an expired session among them) wrote
+ * nothing at all, and the gateway log had gone with the pod it was written in.
  */
 
 import type { Logger } from "./account-identity.js";
 import { handleAnthropicOAuthCallback } from "./oauth-callback-anthropic.js";
 import { handleOpenAIOAuthCallback } from "./oauth-callback-openai.js";
 import { handleXaiOAuthCallback } from "./oauth-callback-xai.js";
+import { oauthConnectFailure, type OAuthConnectResult } from "./oauth-connect-common.js";
+import { recordOAuthConnectResult } from "./oauth-connect-trail.js";
 import { cleanExpiredSessions, pendingOAuthSessions } from "./oauth-start.js";
 
 /**
@@ -31,34 +41,58 @@ export async function handleOnboardOAuthCallback(params: {
   callbackUrl?: unknown;
   stateDir: string;
   log: Logger;
-}): Promise<{ ok: true; profileId: string } | { ok: false; error: string }> {
+}): Promise<OAuthConnectResult> {
   const { stateDir, log } = params;
 
   const sessionId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
   if (!sessionId) {
-    return { ok: false, error: "Missing sessionId" };
+    return recordOAuthConnectResult({ log, result: oauthConnectFailure("missing_input", "Missing sessionId") });
   }
 
   const callbackValue = typeof params.callbackUrl === "string" ? params.callbackUrl.trim() : "";
-  if (!callbackValue) {
-    return { ok: false, error: "Missing callbackUrl" };
-  }
-
-  // Look up the pending session.
+  // Look the session up before judging the pasted value, so a failure can name
+  // the provider and the row the sign-in was started from.
   cleanExpiredSessions();
   const session = pendingOAuthSessions.get(sessionId);
+  if (!callbackValue) {
+    return recordOAuthConnectResult({
+      log,
+      provider: session?.provider,
+      originProfileId: session?.profileId,
+      result: oauthConnectFailure("missing_input", "Missing callbackUrl"),
+    });
+  }
   if (!session) {
-    return {
-      ok: false,
-      error: "Session expired or not found. Please start again.",
-    };
+    // The pending session lives in process memory: an expired one, an already
+    // redeemed one, and one started before a gateway restart all land here.
+    return recordOAuthConnectResult({
+      log,
+      result: oauthConnectFailure("session_expired", "Session expired or not found. Please start again."),
+    });
   }
 
-  if (session.provider === "xai") {
-    return handleXaiOAuthCallback(sessionId, callbackValue, session, stateDir, log);
+  let result: OAuthConnectResult;
+  try {
+    if (session.provider === "xai") {
+      result = await handleXaiOAuthCallback(sessionId, callbackValue, session, stateDir, log);
+    } else if (session.provider === "anthropic") {
+      result = await handleAnthropicOAuthCallback(sessionId, callbackValue, session, stateDir, log);
+    } else {
+      result = await handleOpenAIOAuthCallback(sessionId, callbackValue, session, stateDir, log);
+    }
+  } catch (error) {
+    recordOAuthConnectResult({
+      log,
+      provider: session.provider,
+      originProfileId: session.profileId,
+      result: oauthConnectFailure("internal_error", "OAuth callback failed"),
+    });
+    throw error;
   }
-  if (session.provider === "anthropic") {
-    return handleAnthropicOAuthCallback(sessionId, callbackValue, session, stateDir, log);
-  }
-  return handleOpenAIOAuthCallback(sessionId, callbackValue, session, stateDir, log);
+  return recordOAuthConnectResult({
+    log,
+    provider: session.provider,
+    originProfileId: session.profileId,
+    result,
+  });
 }

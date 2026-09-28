@@ -144,8 +144,9 @@ describe("OAuth multi-account connect", () => {
     coreAuth.upsertOAuthAccountProfileVaultBacked.mockImplementation(
       async (input: {
         preferredProfileId: string;
-        credential: Record<string, unknown> & { provider: string };
+        credential: Record<string, unknown> & { provider: string; metadata?: Record<string, string> }; // secret-scan-ok: type only
         account?: Record<string, unknown>;
+        newProfileMetadata?: Record<string, string>;
       }) => {
         const storePath = path.join(paths.canonicalDir, "auth-profiles.json");
         const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
@@ -155,13 +156,27 @@ describe("OAuth multi-account connect", () => {
           preferredProfileId: input.preferredProfileId,
           store,
         });
-        store.profiles[profileId] = input.credential;
+        const previous = store.profiles[profileId];
+        const created = !previous;
+        // The real writer's two metadata rules: operator metadata on an
+        // existing row is carried forward, and `newProfileMetadata` applies
+        // only to a row this write opens.
+        store.profiles[profileId] = {
+          ...input.credential,
+          metadata: {
+            ...(created ? input.newProfileMetadata : previous.metadata),
+            ...input.credential.metadata,
+          },
+        };
         if (input.account) {
           store.accounts ??= {};
           store.accounts[profileId] = input.account;
         }
+        if (store.usageStats?.[profileId]) {
+          delete store.usageStats[profileId].oauthRefreshFailure;
+        }
         fs.writeFileSync(storePath, JSON.stringify(store));
-        return { profileId, credential: input.credential, store };
+        return { profileId, credential: input.credential, store, created }; // secret-scan-ok: fixture passthrough
       },
     );
     // The #485 reconnect helpers read the store and retire through these two.
@@ -258,7 +273,7 @@ describe("OAuth multi-account connect", () => {
     });
 
     // The different account got its own derived profile id...
-    expect(result).toEqual({ ok: true, profileId: "anthropic:u-new" });
+    expect(result).toMatchObject({ ok: true, profileId: "anthropic:u-new" });
     expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith(
       expect.objectContaining({
         preferredProfileId: "anthropic:default",
@@ -330,7 +345,7 @@ describe("OAuth multi-account connect", () => {
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
 
-    expect(result).toEqual({ ok: true, profileId: "anthropic:default" });
+    expect(result).toMatchObject({ ok: true, profileId: "anthropic:default" });
     expect(coreAuth.upsertOAuthAccountProfileVaultBacked).toHaveBeenCalledWith(
       expect.objectContaining({
         preferredProfileId: "anthropic:default",
@@ -410,7 +425,7 @@ describe("OAuth multi-account connect", () => {
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
 
-    expect(result).toEqual({ ok: true, profileId: "openai-codex:membership-two" });
+    expect(result).toMatchObject({ ok: true, profileId: "openai-codex:membership-two" });
     const reloaded = JSON.parse(fs.readFileSync(storePath, "utf-8"));
     expect(reloaded.profiles["openai-codex:default"]).toEqual(firstCredential);
     expect(reloaded.profiles["openai-codex:membership-two"]).toMatchObject({
@@ -503,7 +518,7 @@ describe("OAuth multi-account connect", () => {
       log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
     });
 
-    expect(result).toEqual({ ok: true, profileId: "xai:user-b" });
+    expect(result).toMatchObject({ ok: true, profileId: "xai:user-b" });
     const reloaded = JSON.parse(fs.readFileSync(storePath, "utf-8"));
     expect(reloaded.profiles["xai:default"]).toEqual(firstCredential);
     expect(reloaded.profiles["xai:user-b"]).toMatchObject({
@@ -648,6 +663,71 @@ describe("OAuth multi-account connect", () => {
       expect(coreAuth.deleteAuthProfile).not.toHaveBeenCalled();
     });
 
+    it("refuses to pass off a sign-in as ANOTHER connected account as a reconnect", async () => {
+      // Several accounts, one browser: the operator reconnects D3 and the
+      // sign-in page uses whichever account is active, here D1. Before, that
+      // was reported as success, D1's card was renamed "D3", and the real D3
+      // row was retired: the alert went away and the account it named was
+      // gone. Now D1 keeps its name and its fresh credential, D3 stays exactly
+      // as it was, and the operator is told which account the browser used.
+      const storePath = seedStore({
+        version: 1,
+        profiles: {
+          "anthropic:d1": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "d1-access", // secret-scan-ok: synthetic fixture
+            refresh: "d1-refresh", // secret-scan-ok: synthetic fixture
+            expires: Date.now() + 60_000,
+            metadata: { displayName: "D1" },
+          },
+          "anthropic:d3": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "d3-access", // secret-scan-ok: synthetic fixture
+            refresh: "d3-dead-refresh", // secret-scan-ok: synthetic fixture
+            expires: Date.now() - 60_000,
+            metadata: { displayName: "D3" },
+          },
+        },
+        accounts: {
+          "anthropic:d1": { provider: "anthropic", accountId: "u-one", email: "one@x.com" }, // pii-ok: synthetic
+          "anthropic:d3": { provider: "anthropic", accountId: "u-three", email: "three@x.com" }, // pii-ok: synthetic
+        },
+        usageStats: {
+          "anthropic:d3": {
+            oauthRefreshFailure: { credentialHash: "h", kind: "terminal", attemptCount: 1, failedAt: Date.now() - 1_000 },
+          },
+        },
+      });
+      wire({ "*": ["one@x.com", "u-one"] }); // pii-ok: synthetic
+
+      const { handleOnboardOAuthCallback } = await import(
+        "../../runtime/src/agents/auth-profiles/oauth-callback.js"
+      );
+      const { handleOnboardOAuthStart } = await import("../../runtime/src/agents/auth-profiles/oauth-start.js");
+      const started = await handleOnboardOAuthStart({ provider: "anthropic", profileId: "anthropic:d3" });
+      expect(started.ok).toBe(true);
+      if (!started.ok) return;
+      const result = await handleOnboardOAuthCallback({
+        sessionId: started.sessionId,
+        callbackUrl: "test-auth-code",
+        stateDir: paths.stateDir,
+        log: log(),
+      });
+
+      expect(result).toMatchObject({ ok: false, code: "other_account", wroteProfileId: "anthropic:d1" });
+      if (result.ok) return;
+      expect(result.error).toContain("Claude (D1)");
+      expect(result.error).toContain("Claude (D3) was not reconnected");
+      const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
+      expect(store.profiles["anthropic:d1"].metadata.displayName).toBe("D1");
+      expect(store.profiles["anthropic:d1"].access).toBe("new-access");
+      expect(store.profiles["anthropic:d3"]).toMatchObject({ refresh: "d3-dead-refresh" }); // secret-scan-ok: synthetic
+      expect(store.usageStats["anthropic:d3"].oauthRefreshFailure.kind).toBe("terminal");
+      expect(coreAuth.deleteAuthProfile).not.toHaveBeenCalled();
+    });
+
     it("rebinds the origin row when the incoming identity provably matches it", async () => {
       const storePath = seedStore({
         version: 1,
@@ -695,7 +775,7 @@ describe("OAuth multi-account connect", () => {
       });
 
       // The identity scan rebinds THAT row: same profile id, fresh credential.
-      expect(result).toEqual({ ok: true, profileId: "anthropic:d1-dead" });
+      expect(result).toMatchObject({ ok: true, profileId: "anthropic:d1-dead", outcome: "reconnected", created: false });
       const store = JSON.parse(fs.readFileSync(storePath, "utf-8"));
       expect(Object.keys(store.profiles)).toEqual(["anthropic:d1-dead"]);
       expect(store.profiles["anthropic:d1-dead"].access).toBe("new-access");

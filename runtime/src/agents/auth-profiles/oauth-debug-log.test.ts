@@ -212,6 +212,59 @@ describe("OAuth diagnostic log", () => {
     }
   });
 
+  it("keeps every sign-in outcome and failure code the connect path can produce", async () => {
+    // The trail is what answers "did that sign-in reach the tenant, and how did
+    // it end" after the pod that logged it is gone (2026-09-28). An outcome or
+    // code missing from the allowlist would be dropped from the line without a
+    // sound, so every member of the connect vocabulary must survive the write.
+    const { OAUTH_CONNECT_FAILURE_CODES, OAUTH_CONNECT_OUTCOMES } = await import("./oauth-connect-codes.js");
+    writeOAuthDiagnosticEvent("oauth_connect_attempt", {
+      source: "oauth_connect",
+      provider: "anthropic",
+      originProfileId: "anthropic:work-seat",
+    });
+    for (const outcome of OAUTH_CONNECT_OUTCOMES) {
+      writeOAuthDiagnosticEvent("oauth_connect_success", {
+        source: "oauth_connect",
+        provider: "anthropic",
+        profileId: "anthropic:work-seat",
+        originProfileId: "anthropic:work-seat",
+        status: outcome,
+        expiresAt: 1_800_000_000_000,
+      });
+    }
+    for (const code of OAUTH_CONNECT_FAILURE_CODES) {
+      writeOAuthDiagnosticEvent("oauth_connect_FAILED", {
+        source: "oauth_connect",
+        provider: "anthropic",
+        originProfileId: "anthropic:work-seat",
+        code,
+      });
+    }
+
+    const records = fs
+      .readFileSync(path.join(stateDir, "oauth-debug.log"), "utf8")
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+    expect(records[0]).toEqual({
+      ts: expect.any(String),
+      event: "oauth_connect_attempt",
+      source: "oauth_connect",
+      provider: "anthropic",
+      originProfileId: "anthropic:work-seat",
+    });
+    const successes = records.filter((record) => record.event === "oauth_connect_success");
+    expect(successes.map((record) => record.status)).toEqual([...OAUTH_CONNECT_OUTCOMES]);
+    expect(successes[0]).toMatchObject({
+      profileId: "anthropic:work-seat",
+      originProfileId: "anthropic:work-seat",
+      expiresAt: new Date(1_800_000_000_000).toISOString(),
+    });
+    const failures = records.filter((record) => record.event === "oauth_connect_FAILED");
+    expect(failures.map((record) => record.code)).toEqual([...OAUTH_CONNECT_FAILURE_CODES]);
+  });
+
   it("never throws for write failures and rate-limits the warning", () => {
     const blockedStateDir = path.join(stateDir, "not-a-directory");
     fs.writeFileSync(blockedStateDir, "blocked");

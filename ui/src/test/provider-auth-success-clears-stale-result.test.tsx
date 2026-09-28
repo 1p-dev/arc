@@ -70,8 +70,16 @@ vi.mock("@/site-assist/schema", () => ({ defineAssist: (definition: unknown) => 
 vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: vi.fn() }));
 
 vi.mock("@/components/setup/ProviderSetupScreen", () => ({
-  ProviderSetupScreen: ({ onSuccess }: { onSuccess?: () => void }) => (
-    <button type="button" onClick={onSuccess}>
+  ProviderSetupScreen: ({
+    onSuccess,
+    initialProviderId,
+    initialProfileId,
+  }: {
+    onSuccess?: () => void;
+    initialProviderId?: string;
+    initialProfileId?: string;
+  }) => (
+    <button type="button" onClick={onSuccess} data-setup={initialProviderId} data-profile={initialProfileId}>
       Complete provider sign-in
     </button>
   ),
@@ -209,6 +217,34 @@ describe("ProvidersSection credential changes", () => {
         profileId: "openai-codex:default",
       });
     });
+  });
+
+  it("offers a one-click sign-in on a signed-out account, scoped to that account", async () => {
+    // The dashboard's signed-out alert sends the operator here. The card must
+    // offer the way back itself, open the sign-in for THIS account (so the
+    // runtime knows which row the sign-in is meant to reconnect), and not
+    // spend a refresh the provider has already refused on the way.
+    state.providerUsage = {
+      updatedAt: Date.now(),
+      providers: [{ profileId: "openai-codex:default", error: "Signed out" }],
+    };
+
+    render(<ProvidersSection />);
+
+    expect(await screen.findByText("Signed out")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Sign in to ChatGPT again" }));
+
+    const signIn = await screen.findByRole("button", { name: "Complete provider sign-in" });
+    expect(signIn).toHaveAttribute("data-setup", "codex");
+    expect(signIn).toHaveAttribute("data-profile", "openai-codex:default");
+    expect(state.request).not.toHaveBeenCalledWith("onboard.oauth.refresh", expect.anything());
+  });
+
+  it("offers no sign-in button on an account that is not signed out", async () => {
+    render(<ProvidersSection />);
+
+    await screen.findByText("ChatGPT");
+    expect(screen.queryByRole("button", { name: "Sign in to ChatGPT again" })).not.toBeInTheDocument();
   });
 
   it("returns focus to Add provider when the provider picker closes", async () => {

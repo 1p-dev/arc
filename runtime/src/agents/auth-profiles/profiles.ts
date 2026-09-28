@@ -263,6 +263,14 @@ export type UpsertOAuthAccountProfileResult = {
   profileId: string;
   credential: OAuthCredential; // secret-scan-ok: persisted public credential
   store: AuthProfileStore;
+  /**
+   * True when allocation opened a row that did not exist before this write;
+   * false when it rebound an existing one (the same account signing back in).
+   * A reconnect needs the difference: landing on an EXISTING row other than
+   * the one it started from means the browser signed in as another account
+   * that is already connected, not that the origin was replaced.
+   */
+  created: boolean;
 };
 
 function optionalCredentialString(value: unknown): string | undefined {
@@ -308,6 +316,14 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
   account?: StoredProviderAccount;
   /** Replace mutable provider snapshot fields while preserving stable identity. */
   replaceAccountMetadata?: boolean;
+  /**
+   * Operator metadata for a row this write CREATES, and only then. The #485
+   * name carry: a reconnect whose sign-in opened a new row takes the dead
+   * origin's name. Decided here, under the lock that chose the row, because
+   * the caller cannot know beforehand whether allocation will open a row or
+   * rebind an existing one -- and an existing account must keep its own name.
+   */
+  newProfileMetadata?: Record<string, string>;
   agentDir?: string;
 }): Promise<UpsertOAuthAccountProfileResult> {
   const runtimeCredential = resolveInlineOAuthCredential(params.credential);
@@ -322,6 +338,7 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
     : undefined;
   let selectedProfileId: string | undefined;
   let persistedCredential: OAuthCredential | undefined;
+  let created = false;
 
   const updated = await updateAuthProfileStoreWithLock({
     agentDir: params.agentDir,
@@ -332,13 +349,20 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
         preferredProfileId: params.preferredProfileId,
         store,
       });
+      created = !(selectedProfileId in store.profiles);
 
-      persistedCredential = params.credential;
+      persistedCredential =
+        created && params.newProfileMetadata && Object.keys(params.newProfileMetadata).length > 0
+          ? {
+              ...params.credential,
+              metadata: { ...params.credential.metadata, ...params.newProfileMetadata },
+            }
+          : params.credential;
       if (runtimeCredential) {
         persistedCredential = (
           await storeOAuthCredential({
             profileId: selectedProfileId,
-            credential: params.credential,
+            credential: persistedCredential, // secret-scan-ok: runtime value
             metadata: {
               vaultCutover: "easy-vault-v1",
               vaultCutoverMode: "secure",
@@ -362,7 +386,19 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
       return true;
     },
     onSavedSync: (savedStore) => {
-      if (!runtimeCredential || !selectedProfileId) {
+      if (!selectedProfileId) {
+        return;
+      }
+      // A sign-in replaces the credential, so the in-process terminal block
+      // for the old one goes with it -- the same release the plain upsert
+      // seam makes. The durable failure state was cleared in the write.
+      clearOAuthRefreshCredentialTerminal({
+        scope: {
+          storeIdentity: resolveAuthProfileStoreIdentity(params.agentDir),
+          profileId: selectedProfileId,
+        },
+      });
+      if (!runtimeCredential) {
         return;
       }
       const storedCredential = savedStore.profiles[selectedProfileId]; // secret-scan-ok
@@ -385,6 +421,7 @@ export async function upsertOAuthAccountProfileVaultBacked(params: {
     profileId: selectedProfileId,
     credential: persistedCredential,
     store: updated,
+    created,
   };
 }
 

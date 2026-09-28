@@ -91,7 +91,7 @@ describe("the onboard gateway methods that change credentials", () => {
     const { onboardHandlers } = await import(
       "../../runtime/src/gateway/server-methods/onboard.js"
     );
-    auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default" });
+    auth.callback.mockResolvedValue({ ok: true, profileId: "anthropic:default", outcome: "connected" });
     const respond = vi.fn();
 
     await onboardHandlers["onboard.oauth.callback"]!({
@@ -105,6 +105,60 @@ describe("the onboard gateway methods that change credentials", () => {
       },
     } as never);
 
-    expect(respond).toHaveBeenCalledWith(true, { profileId: "anthropic:default" });
+    expect(respond).toHaveBeenCalledWith(true, { profileId: "anthropic:default", outcome: "connected" });
+  });
+
+  it("announces the account a wrong-account reconnect wrote, and fails the reconnect in its own words", async () => {
+    // The browser signed in as D1 while the operator was reconnecting D3. D1's
+    // credential did change, so every UI must re-read it; D3 did not, so the
+    // operator must be told the reconnect failed rather than see a success.
+    const { onboardHandlers } = await import(
+      "../../runtime/src/gateway/server-methods/onboard.js"
+    );
+    auth.callback.mockResolvedValue({
+      ok: false,
+      code: "other_account",
+      wroteProfileId: "anthropic:d1",
+      error: "That sign-in was for Claude (D1), which is already connected, so Claude (D3) was not reconnected.",
+    });
+    const broadcast = vi.fn();
+    const respond = vi.fn();
+
+    await onboardHandlers["onboard.oauth.callback"]!({
+      params: { sessionId: "session", callbackUrl: "callback" },
+      respond,
+      context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
+    } as never);
+
+    expect(broadcast).toHaveBeenCalledExactlyOnceWith("config.changed", { reasons: ["auth:providers.changed"] });
+    expect(respond).toHaveBeenCalledWith(false, undefined, {
+      code: "onboard_oauth_other_account",
+      message: "That sign-in was for Claude (D1), which is already connected, so Claude (D3) was not reconnected.",
+    });
+  });
+
+  it("does NOT broadcast a callback that failed before writing anything", async () => {
+    const { onboardHandlers } = await import(
+      "../../runtime/src/gateway/server-methods/onboard.js"
+    );
+    auth.callback.mockResolvedValue({
+      ok: false,
+      code: "session_expired",
+      error: "Session expired or not found. Please start again.",
+    });
+    const broadcast = vi.fn();
+    const respond = vi.fn();
+
+    await onboardHandlers["onboard.oauth.callback"]!({
+      params: { sessionId: "session", callbackUrl: "callback" },
+      respond,
+      context: { broadcast, logGateway: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } },
+    } as never);
+
+    expect(broadcast).not.toHaveBeenCalled();
+    expect(respond).toHaveBeenCalledWith(false, undefined, {
+      code: "onboard_oauth_failed",
+      message: "Session expired or not found. Please start again.",
+    });
   });
 });

@@ -235,4 +235,111 @@ describe("upsertOAuthAccountProfileVaultBacked", () => {
     expect(persisted.accounts?.[preferredProfileId]?.accountId).toBe("project-a");
     expect(persisted.accounts?.["google-gemini-cli:project-b"]?.accountId).toBe("project-b");
   });
+
+  // The write a reconnect of a signed-out account makes (2026-09-28). The
+  // dashboard's "signed out" alert is a projection of exactly two stored facts,
+  // an expired row and a terminal refresh failure, so a sign-in of the same
+  // account must replace both on the SAME row, or the alert outlives it.
+  it("reconnects a signed-out account in place and clears what made it signed out", async () => {
+    const { buildProviderHealthSnapshot } = await import("../../gateway/server-methods/provider-health.js");
+    const now = Date.now();
+    const seeded = {
+      version: 1,
+      profiles: {
+        "anthropic:d3": {
+          type: "oauth",
+          provider: "anthropic",
+          access: "access-dead", // secret-scan-ok: synthetic fixture
+          refresh: "refresh-dead", // secret-scan-ok: synthetic fixture
+          expires: now - 3 * 60 * 60_000,
+          metadata: { displayName: "D3" },
+        },
+      },
+      accounts: {
+        "anthropic:d3": { provider: "anthropic", profileSource: "oauth", accountId: "account-d3" },
+      },
+      usageStats: {
+        "anthropic:d3": {
+          oauthRefreshFailure: {
+            credentialHash: "dead",
+            kind: "terminal",
+            attemptCount: 1,
+            failedAt: now - 5 * 60 * 60_000,
+          },
+          disabledUntil: now + 60 * 60_000,
+          disabledReason: "auth_permanent",
+        },
+      },
+    };
+    fs.writeFileSync(path.join(agentDir, "auth-profiles.json"), JSON.stringify(seeded));
+    expect(
+      buildProviderHealthSnapshot(seeded as unknown as AuthProfileStore, now).issues.map((issue) => issue.reason),
+    ).toEqual(["auth_permanent"]);
+
+    const result = await upsertOAuthAccountProfileVaultBacked({
+      preferredProfileId: "anthropic:d3",
+      credential: oauth("anthropic", "fresh"),
+      account: { provider: "anthropic", profileSource: "oauth", accountId: "account-d3" },
+      newProfileMetadata: { displayName: "not for an existing row" },
+      agentDir,
+    });
+
+    expect(result).toMatchObject({ profileId: "anthropic:d3", created: false });
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
+    ) as AuthProfileStore;
+    expect(Object.keys(persisted.profiles)).toEqual(["anthropic:d3"]);
+    const row = persisted.profiles["anthropic:d3"] as OAuthCredential;
+    expect(row.expires).toBeGreaterThan(now);
+    expect(row.metadata?.displayName).toBe("D3");
+    expect(persisted.usageStats?.["anthropic:d3"]?.oauthRefreshFailure).toBeUndefined();
+    expect(persisted.usageStats?.["anthropic:d3"]?.disabledUntil).toBeUndefined();
+    expect(buildProviderHealthSnapshot(persisted, now).issues).toEqual([]);
+  });
+
+  it("gives a new row the reconnect's carried name and leaves an existing account's own name alone", async () => {
+    fs.writeFileSync(
+      path.join(agentDir, "auth-profiles.json"),
+      JSON.stringify({
+        version: 1,
+        profiles: {
+          "anthropic:d1": {
+            type: "oauth",
+            provider: "anthropic",
+            access: "access-d1", // secret-scan-ok: synthetic fixture
+            refresh: "refresh-d1", // secret-scan-ok: synthetic fixture
+            expires: Date.now() + 60_000,
+            metadata: { displayName: "D1" },
+          },
+        },
+        accounts: { "anthropic:d1": { provider: "anthropic", profileSource: "oauth", accountId: "account-d1" } },
+      }),
+    );
+
+    // The browser signed in as D1 while the operator was reconnecting D3: the
+    // row it lands on already exists, so D3's name must not be written onto it.
+    const existing = await upsertOAuthAccountProfileVaultBacked({
+      preferredProfileId: "anthropic:d3",
+      credential: oauth("anthropic", "d1-again"),
+      account: { provider: "anthropic", profileSource: "oauth", accountId: "account-d1" },
+      newProfileMetadata: { displayName: "D3" },
+      agentDir,
+    });
+    // A genuinely new account opens a row, and that row takes the name (#485).
+    const fresh = await upsertOAuthAccountProfileVaultBacked({
+      preferredProfileId: "anthropic:d3",
+      credential: oauth("anthropic", "new"),
+      account: { provider: "anthropic", profileSource: "oauth", accountId: "account-new" },
+      newProfileMetadata: { displayName: "D3" },
+      agentDir,
+    });
+
+    expect(existing).toMatchObject({ profileId: "anthropic:d1", created: false });
+    expect(fresh.created).toBe(true);
+    const persisted = JSON.parse(
+      fs.readFileSync(path.join(agentDir, "auth-profiles.json"), "utf8"),
+    ) as AuthProfileStore;
+    expect(persisted.profiles["anthropic:d1"]?.metadata?.displayName).toBe("D1");
+    expect(persisted.profiles[fresh.profileId]?.metadata?.displayName).toBe("D3");
+  });
 });
