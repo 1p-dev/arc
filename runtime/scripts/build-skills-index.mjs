@@ -12,7 +12,10 @@ import * as crypto from "crypto";
  * immune to a momentarily-incomplete live scan.
  *
  * Each entry carries an md5 of its SKILL.md so the sync can skip reading source
- * content on a warm boot (target md5 == index md5 -> no work).
+ * content on a warm boot (target md5 == index md5 -> no work), and a digest of
+ * the whole skill folder (every file, see src/agents/skills/skill-digest.ts)
+ * that the boot compares with what it installed, so an upgrade copies only the
+ * skills that changed, a change to any of their files included.
  *
  * Usage:  node --import tsx runtime/scripts/build-skills-index.mjs
  * A step of the runtime build chains (`pnpm build` / `pnpm build:docker`),
@@ -27,6 +30,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { fileURLToPath } from "url";
 import { resolveSkillEmoji } from "../src/agents/skills/frontmatter.js";
+import { digestSkillDirectory } from "../src/agents/skills/skill-digest.js";
 
 // A runtime build step since ruling R4: the skill content ships as runtime
 // assets, and the index is written beside it so every layout reads
@@ -152,6 +156,7 @@ async function indexEntry(name, kind, role, dir) {
     emoji: resolveSkillEmoji(content),
     tags: arrayField(content, "tags"),
     md5: md5(content),
+    digest: await digestSkillDirectory(path.join(dir, name)),
   };
 }
 

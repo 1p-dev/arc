@@ -16,9 +16,9 @@ import { createHash } from "node:crypto";
  * Paths come from `EASY_HOME` through the canon; the bundle root is a temp
  * directory passed in the way the plugin wrapper passes its own.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
 
@@ -46,10 +46,31 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       }
     }
   }) as typeof actual.access;
-  return { ...actual, access, default: { ...actual, access } };
+  // Every file the sync reads or writes, while a case records them.
+  const recordCall = <F extends (...args: never[]) => Promise<unknown>>(call: "readFile" | "writeFile", fn: F): F =>
+    ((...args: Parameters<F>) => {
+      if (fileCalls.recording && typeof args[0] === "string") {
+        fileCalls.calls.push({ call, file: args[0] });
+      }
+      return fn(...args);
+    }) as F;
+  const readFile = recordCall("readFile", actual.readFile);
+  const writeFile = recordCall("writeFile", actual.writeFile);
+  return {
+    ...actual,
+    access,
+    readFile,
+    writeFile,
+    default: { ...actual, access, readFile, writeFile },
+  };
 });
+const fileCalls = vi.hoisted(() => ({
+  recording: false,
+  calls: [] as Array<{ call: "readFile" | "writeFile"; file: string }>,
+}));
 
 const { ensureOrchestrationSkills, getSearchIndex, resetSearchIndexForTest, searchSkills } = await import("./sync.js");
+const { digestSkillDirectory } = await import("./skill-digest.js");
 
 let home: string;
 let bundle: string;
@@ -65,45 +86,94 @@ function md5(text: string): string {
   return createHash("md5").update(text).digest("hex");
 }
 
-/** Write a SKILL.md under the bundle and return its index row. */
-function ship(dir: string, name: string, kind: "universal" | "child" | "role", role?: string): Record<string, unknown> {
+/** Write a SKILL.md under the bundle and return its index row and folder. */
+function ship(
+  dir: string,
+  name: string,
+  kind: "universal" | "child" | "role",
+  role?: string,
+): { row: Record<string, unknown>; folder: string } {
   const content = body(name, `${name} does a thing`);
   mkdirSync(join(dir, name), { recursive: true });
   writeFileSync(join(dir, name, "SKILL.md"), content, "utf8");
   return {
-    name,
-    kind,
-    ...(role ? { role } : {}),
-    tier: "deferred",
-    description: `${name} does a thing`,
-    tags: ["alpha"],
-    md5: md5(content),
+    row: {
+      name,
+      kind,
+      ...(role ? { role } : {}),
+      tier: "deferred",
+      description: `${name} does a thing`,
+      tags: ["alpha"],
+      md5: md5(content),
+    },
+    folder: join(dir, name),
   };
 }
+
+type BundleOptions = { retired?: string[]; retiredRole?: string[]; omit?: string[] };
 
 /**
  * A bundle the prune will actually act on. Its health guard skips the whole
  * prune below 50 universal or 20 child skills, so a thin fixture would make
- * every prune assertion pass by doing nothing at all.
+ * every prune assertion pass by doing nothing at all. Every row carries the
+ * build's folder digest, as the real index does. A skill named in `omit` is
+ * left out of the bundle altogether, folder and row.
  */
-function buildBundle(opts: { retired?: string[]; retiredRole?: string[] } = {}): void {
-  const skills: Array<Record<string, unknown>> = [];
+async function buildBundle(opts: BundleOptions = {}): Promise<void> {
+  const shipped: Array<{ row: Record<string, unknown>; folder: string }> = [];
   // skill-router is the sentinel ensureOrchestrationSkills checks on disk.
-  skills.push(ship(join(bundle, "skills"), "skill-router", "universal"));
+  shipped.push(ship(join(bundle, "skills"), "skill-router", "universal"));
   for (let i = 0; i < 59; i += 1) {
-    skills.push(ship(join(bundle, "skills"), `universal-${i}`, "universal"));
+    shipped.push(ship(join(bundle, "skills"), `universal-${i}`, "universal"));
   }
   for (let i = 0; i < 25; i += 1) {
-    skills.push(ship(join(bundle, "skill-data"), `child-${i}`, "child"));
+    shipped.push(ship(join(bundle, "skill-data"), `child-${i}`, "child"));
   }
   for (const role of ["main", "worker", "coordinator", "sandbox"]) {
-    skills.push(ship(join(bundle, "skills-agent", role), `role-skill-${role}`, "role", role));
+    shipped.push(ship(join(bundle, "skills-agent", role), `role-skill-${role}`, "role", role));
+  }
+  const kept = shipped.filter(({ row }) => !opts.omit?.includes(row.name as string));
+  for (const { row, folder } of shipped) {
+    if (opts.omit?.includes(row.name as string)) {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  }
+  await writeIndex(kept, opts);
+}
+
+/** The index for what is in the bundle now, digests included, as the build writes it. */
+async function writeIndex(
+  shipped: Array<{ row: Record<string, unknown>; folder: string }>,
+  opts: BundleOptions,
+): Promise<void> {
+  const skills = [];
+  for (const { row, folder } of shipped) {
+    skills.push({ ...row, digest: await digestSkillDirectory(folder) });
   }
   writeFileSync(
     join(bundle, "skills-index.json"),
     JSON.stringify({ version: 1, retired: opts.retired ?? [], retiredRole: opts.retiredRole ?? [], skills }),
     "utf8",
   );
+}
+
+/** Rebuild the index after a case edited the bundle's files, keeping the same skills. */
+async function reindex(opts: BundleOptions = {}): Promise<void> {
+  const index = JSON.parse(readFileSync(join(bundle, "skills-index.json"), "utf8")) as {
+    skills: Array<Record<string, unknown> & { name: string; kind: string; role?: string }>;
+  };
+  const shipped = index.skills.map((row) => {
+    const folder =
+      row.kind === "child"
+        ? join(bundle, "skill-data", row.name)
+        : row.kind === "role"
+          ? join(bundle, "skills-agent", row.role as string, row.name)
+          : join(bundle, "skills", row.name);
+    const content = readFileSync(join(folder, "SKILL.md"), "utf8");
+    const { digest: _digest, ...rest } = row;
+    return { row: { ...rest, md5: md5(content) }, folder };
+  });
+  await writeIndex(shipped, opts);
 }
 
 /** Put a skill directory on disk in the SYNCED destination, not the bundle. */
@@ -138,7 +208,7 @@ afterEach(() => {
 
 describe("role directories (C3)", () => {
   it("routes each role's skills to its own destination and nowhere else", async () => {
-    buildBundle();
+    await buildBundle();
     await ensureOrchestrationSkills(log, [bundle]);
 
     for (const role of ["main", "worker", "coordinator", "sandbox"]) {
@@ -156,7 +226,7 @@ describe("role directories (C3)", () => {
   });
 
   it("keeps children out of the universal directory and the search index", async () => {
-    buildBundle();
+    await buildBundle();
     await ensureOrchestrationSkills(log, [bundle]);
 
     expect(existsSync(easyConfigHomePath("skill-data", "child-0", "SKILL.md"))).toBe(true);
@@ -169,7 +239,7 @@ describe("role directories (C3)", () => {
 
 describe("the hybrid prune (C4)", () => {
   it("is full-set for children: an unlisted child goes, a listed one stays", async () => {
-    buildBundle();
+    await buildBundle();
     const stale = installed(easyConfigHomePath("skill-data"), "child-gone-from-the-build");
     const kept = installed(easyConfigHomePath("skill-data"), "child-3");
 
@@ -180,7 +250,7 @@ describe("the hybrid prune (C4)", () => {
   });
 
   it("is retired-list-only for the universal dir, so operator content survives", async () => {
-    buildBundle({ retired: ["retired-universal"] });
+    await buildBundle({ retired: ["retired-universal"] });
     const retired = installed(easyConfigHomePath("skills"), "retired-universal");
     // A forge pack or an operator-authored skill: NOT in the bundle, and it must
     // survive. This is the difference between the two prune strategies.
@@ -193,7 +263,7 @@ describe("the hybrid prune (C4)", () => {
   });
 
   it("removes a universal shadow of a current child so the child resolves", async () => {
-    buildBundle();
+    await buildBundle();
     const shadow = installed(easyConfigHomePath("skills"), "child-7");
 
     await ensureOrchestrationSkills(log, [bundle]);
@@ -203,7 +273,7 @@ describe("the hybrid prune (C4)", () => {
   });
 
   it("is retired-list-only for role dirs too", async () => {
-    buildBundle({ retiredRole: ["retired-role-skill"] });
+    await buildBundle({ retiredRole: ["retired-role-skill"] });
     const retired = installed(easyConfigHomePath("skills-main"), "retired-role-skill");
     const kept = installed(easyConfigHomePath("skills-main"), "operator-role-skill");
 
@@ -218,7 +288,7 @@ describe("the hybrid prune (C4)", () => {
     // the boot was holding, were 4 to 5 s of wall on ai.host.example.com for a prune
     // that removed nothing. Four role dirs times two retired names is eight
     // candidates before the child-data ones.
-    buildBundle({ retiredRole: ["old-a", "old-b"] });
+    await buildBundle({ retiredRole: ["old-a", "old-b"] });
     const staleChild = installed(easyConfigHomePath("skill-data"), "agency-old");
     const keptRole = installed(easyConfigHomePath("skills-main"), "old-a");
     inFlight.track = (file) => !file.startsWith(bundle);
@@ -234,7 +304,7 @@ describe("the hybrid prune (C4)", () => {
   it("skips the whole prune when the index looks unhealthy", async () => {
     // The guard that stops a truncated or half-written index deleting the
     // instance's skills. Below 50 universal / 20 children, nothing is pruned.
-    const skills = [ship(join(bundle, "skills"), "skill-router", "universal")];
+    const skills = [ship(join(bundle, "skills"), "skill-router", "universal").row];
     writeFileSync(
       join(bundle, "skills-index.json"),
       JSON.stringify({ version: 1, retired: ["retired-universal"], skills }),
@@ -251,7 +321,7 @@ describe("the hybrid prune (C4)", () => {
 
 describe("the orphan and custom merges (C6)", () => {
   it("re-indexes a non-bundled skill sitting in the universal dir", async () => {
-    buildBundle();
+    await buildBundle();
     installed(easyConfigHomePath("skills"), "forge-pack-skill");
 
     await ensureOrchestrationSkills(log, [bundle]);
@@ -260,7 +330,7 @@ describe("the orphan and custom merges (C6)", () => {
   });
 
   it("lets a custom skill override a same-named orphan", async () => {
-    buildBundle();
+    await buildBundle();
     installed(easyConfigHomePath("skills"), "same-name");
     mkdirSync(join(resolveEasyCustomSkillsDir(), "same-name"), { recursive: true });
     writeFileSync(
@@ -277,7 +347,7 @@ describe("the orphan and custom merges (C6)", () => {
   });
 
   it("indexes a custom skill that has no bundled counterpart", async () => {
-    buildBundle();
+    await buildBundle();
     mkdirSync(join(resolveEasyCustomSkillsDir(), "operator-custom"), { recursive: true });
     writeFileSync(
       join(resolveEasyCustomSkillsDir(), "operator-custom", "SKILL.md"),
@@ -293,7 +363,7 @@ describe("the orphan and custom merges (C6)", () => {
 
 describe("the search index", () => {
   it("is built from the bundle and searchable by stem", async () => {
-    buildBundle();
+    await buildBundle();
     await ensureOrchestrationSkills(log, [bundle]);
 
     // 60 universal + 4 role skills; children are excluded by design.
@@ -302,19 +372,201 @@ describe("the search index", () => {
     expect(hits.length).toBeGreaterThan(0);
     expect(hits.every((h) => h.name.startsWith("universal-"))).toBe(true);
   });
+});
 
-  it("writes the sync marker so a restart skips the per-file sync", async () => {
-    buildBundle();
+describe("the file sync copies only the skills that changed", () => {
+  // The boot decided with one hash over every SKILL.md: any change re-read and
+  // re-compared all ~430 skills (24 s of wall on ai.host.example.com's 0.3.266 upgrade
+  // boot), and a change to a skill's other files alone changed nothing, so it
+  // was never copied. Each skill now carries the build's digest of its whole
+  // folder, and the instance records the digest of what it installed.
+
+  const manifestFile = () => easyConfigHomePath("skills-installed.json");
+  const readManifest = () =>
+    JSON.parse(readFileSync(manifestFile(), "utf8")) as {
+      version: number;
+      skills: Record<string, { digest: string; md5: string }>;
+    };
+  const indexDigest = (name: string) =>
+    (
+      JSON.parse(readFileSync(join(bundle, "skills-index.json"), "utf8")) as {
+        skills: Array<{ name: string; digest: string }>;
+      }
+    ).skills.find((row) => row.name === name)?.digest;
+
+  /** Run a boot with the file reads and writes under the config home recorded. */
+  async function recordedBoot(): Promise<{ reads: string[]; writes: string[]; lines: string[] }> {
+    const lines: string[] = [];
+    const home = dirname(easyConfigHomePath("skills"));
+    fileCalls.calls.length = 0;
+    fileCalls.recording = true;
+    try {
+      await ensureOrchestrationSkills({ info: (line) => lines.push(line), warn: (line) => lines.push(line) }, [bundle]);
+    } finally {
+      fileCalls.recording = false;
+    }
+    const under = (call: "readFile" | "writeFile") =>
+      fileCalls.calls
+        // Skill files only: not the manifest (or its temp file), and not the
+        // `.foldignore` create-if-absent, which is a no-op once it exists.
+        .filter(
+          (entry) =>
+            entry.call === call &&
+            entry.file.startsWith(home) &&
+            !entry.file.includes("skills-installed.json") &&
+            !entry.file.endsWith(".foldignore"),
+        )
+        .map((entry) => entry.file);
+    return { reads: under("readFile"), writes: under("writeFile"), lines };
+  }
+
+  it("the first boot does a full sync and writes the manifest; the old whole-bundle hash is gone", async () => {
+    await buildBundle();
+    const first = await recordedBoot();
+
+    const manifest = readManifest();
+    expect(manifest.version).toBe(1);
+    // 60 universal, 25 children, 4 role skills.
+    expect(Object.keys(manifest.skills)).toHaveLength(89);
+    expect(manifest.skills["skills/universal-3"]?.digest).toBe(indexDigest("universal-3"));
+    expect(manifest.skills["skill-data/child-4"]?.digest).toBe(indexDigest("child-4"));
+    expect(manifest.skills["skills-worker/role-skill-worker"]?.digest).toBe(indexDigest("role-skill-worker"));
+    expect(first.lines).toContainEqual(
+      expect.stringContaining("89 skill(s) copied, 0 checked and already current, 0 unchanged"),
+    );
+    expect(first.lines).toContainEqual(expect.stringContaining("installed-skills manifest absent"));
+    expect(existsSync(join(home, "state", "migrations", "skills-synced.hash"))).toBe(false);
+  });
+
+  it("an unchanged skill is not copied, read or rewritten, and the manifest is left as it was", async () => {
+    await buildBundle();
+    await ensureOrchestrationSkills(log, [bundle]);
+    const before = readFileSync(manifestFile(), "utf8");
+    const beforeMtime = statSync(manifestFile()).mtimeMs;
+
+    const restart = await recordedBoot();
+
+    expect(restart.writes).toEqual([]);
+    // No bundled skill's installed files are read. (The generated catalogue is
+    // still compared, and the orphan scan still looks at the universal dir.)
+    const bundledSkill = /\/(skill-router|universal-\d+|child-\d+|role-skill-[a-z]+)\//;
+    expect(restart.reads.filter((file) => bundledSkill.test(file))).toEqual([]);
+    expect(restart.lines).toContainEqual(
+      expect.stringContaining("0 skill(s) copied, 0 checked and already current, 89 unchanged"),
+    );
+    expect(readFileSync(manifestFile(), "utf8")).toBe(before);
+    expect(statSync(manifestFile()).mtimeMs).toBe(beforeMtime);
+  });
+
+  it("a change to a skill's other files alone re-syncs that skill, and only it", async () => {
+    // A script beside SKILL.md: the old hash covered SKILL.md only, so this
+    // change was never copied.
+    await buildBundle();
+    mkdirSync(join(bundle, "skills", "universal-3", "scripts"), { recursive: true });
+    writeFileSync(join(bundle, "skills", "universal-3", "scripts", "run.sh"), "echo one\n", "utf8");
+    await reindex();
+    await ensureOrchestrationSkills(log, [bundle]);
+    const installedScript = join(easyConfigHomePath("skills"), "universal-3", "scripts", "run.sh");
+    expect(readFileSync(installedScript, "utf8")).toBe("echo one\n");
+
+    writeFileSync(join(bundle, "skills", "universal-3", "scripts", "run.sh"), "echo two\n", "utf8");
+    await reindex();
+    const upgrade = await recordedBoot();
+
+    expect(readFileSync(installedScript, "utf8")).toBe("echo two\n");
+    expect(upgrade.writes).toEqual([installedScript]);
+    expect(upgrade.lines).toContainEqual(
+      expect.stringContaining("1 skill(s) copied, 0 checked and already current, 88 unchanged"),
+    );
+    expect(readManifest().skills["skills/universal-3"]?.digest).toBe(indexDigest("universal-3"));
+  });
+
+  it("removes a skill the bundle dropped, and leaves custom, operator and replaced skills alone", async () => {
+    await buildBundle();
+    await ensureOrchestrationSkills(log, [bundle]);
+    const custom = installed(resolveEasyCustomSkillsDir(), "universal-5");
+    const operator = installed(easyConfigHomePath("skills"), "operator-authored-skill");
+    // Ours once, then replaced in place by someone else before the bundle dropped it.
+    writeFileSync(
+      join(easyConfigHomePath("skills"), "universal-6", "SKILL.md"),
+      body("universal-6", "mine now"),
+      "utf8",
+    );
+
+    rmSync(bundle, { recursive: true, force: true });
+    mkdirSync(bundle, { recursive: true });
+    await buildBundle({ omit: ["universal-5", "universal-6", "child-7"] });
     await ensureOrchestrationSkills(log, [bundle]);
 
-    const marker = join(home, "state", "migrations", "skills-synced.hash");
-    expect(existsSync(marker)).toBe(true);
-    const hash = readFileSync(marker, "utf8").trim();
-    expect(hash).toMatch(/^[0-9a-f]{32}$/);
+    expect(existsSync(join(easyConfigHomePath("skills"), "universal-5"))).toBe(false);
+    expect(existsSync(join(easyConfigHomePath("skill-data"), "child-7"))).toBe(false);
+    // The controls.
+    expect(existsSync(join(custom, "SKILL.md"))).toBe(true);
+    expect(existsSync(join(operator, "SKILL.md"))).toBe(true);
+    expect(readFileSync(join(easyConfigHomePath("skills"), "universal-6", "SKILL.md"), "utf8")).toContain("mine now");
+    expect(existsSync(join(easyConfigHomePath("skills"), "universal-4", "SKILL.md"))).toBe(true);
+    const manifest = readManifest();
+    expect(manifest.skills["skills/universal-5"]).toBeUndefined();
+    expect(manifest.skills["skills/universal-6"]).toBeUndefined();
+    expect(Object.keys(manifest.skills)).toHaveLength(86);
+  });
 
-    // A second run with the same bundle leaves the same hash: the bundle did
-    // not change, so nothing re-synced.
+  it("an interrupted sync recovers: the next boot finishes it and records it", async () => {
+    await buildBundle();
     await ensureOrchestrationSkills(log, [bundle]);
-    expect(readFileSync(marker, "utf8").trim()).toBe(hash);
+    const recordedBefore = readManifest();
+
+    // The release changes three skills: a SKILL.md, a script, and a new skill.
+    writeFileSync(join(bundle, "skills", "universal-1", "SKILL.md"), body("universal-1", "better"), "utf8");
+    mkdirSync(join(bundle, "skill-data", "child-2", "references"), { recursive: true });
+    writeFileSync(join(bundle, "skill-data", "child-2", "references", "notes.md"), "v2\n", "utf8");
+    await reindex();
+    // The boot that died part way: universal-1 copied, child-2's reference not
+    // yet, and the manifest still the previous boot's, since it is written last.
+    writeFileSync(join(easyConfigHomePath("skills"), "universal-1", "SKILL.md"), body("universal-1", "better"), "utf8");
+    expect(readManifest()).toEqual(recordedBefore);
+
+    await ensureOrchestrationSkills(log, [bundle]);
+
+    expect(readFileSync(join(easyConfigHomePath("skill-data"), "child-2", "references", "notes.md"), "utf8")).toBe(
+      "v2\n",
+    );
+    const after = readManifest();
+    expect(after.skills["skills/universal-1"]?.digest).toBe(indexDigest("universal-1"));
+    expect(after.skills["skill-data/child-2"]?.digest).toBe(indexDigest("child-2"));
+    expect(after.skills["skills/universal-1"]?.digest).not.toBe(recordedBefore.skills["skills/universal-1"]?.digest);
+  });
+
+  it("a corrupt manifest falls back to a full sync; a partial one, to a full sync of the skills it lost", async () => {
+    await buildBundle();
+    await ensureOrchestrationSkills(log, [bundle]);
+
+    writeFileSync(manifestFile(), '{"version":1,"skills":{"skills/univ', "utf8");
+    const corrupt = await recordedBoot();
+    expect(corrupt.lines).toContainEqual(
+      expect.stringContaining("0 skill(s) copied, 89 checked and already current, 0 unchanged"),
+    );
+    expect(corrupt.lines).toContainEqual(expect.stringContaining("installed-skills manifest unreadable"));
+    expect(Object.keys(readManifest().skills)).toHaveLength(89);
+
+    const manifest = readManifest();
+    manifest.skills["skills/universal-9"] = { digest: "not-a-digest", md5: "x" };
+    writeFileSync(manifestFile(), JSON.stringify(manifest), "utf8");
+    const partial = await recordedBoot();
+    expect(partial.lines).toContainEqual(
+      expect.stringContaining("0 skill(s) copied, 1 checked and already current, 88 unchanged"),
+    );
+    expect(partial.lines).toContainEqual(expect.stringContaining("1 record(s) unreadable"));
+    expect(readManifest().skills["skills/universal-9"]?.digest).toBe(indexDigest("universal-9"));
+  });
+
+  it("copies again a skill whose folder went missing, whatever the manifest says", async () => {
+    await buildBundle();
+    await ensureOrchestrationSkills(log, [bundle]);
+    rmSync(join(easyConfigHomePath("skills"), "skill-router"), { recursive: true, force: true });
+
+    await ensureOrchestrationSkills(log, [bundle]);
+
+    expect(existsSync(join(easyConfigHomePath("skills"), "skill-router", "SKILL.md"))).toBe(true);
   });
 });

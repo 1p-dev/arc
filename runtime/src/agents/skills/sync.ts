@@ -51,6 +51,13 @@ import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projec
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import type { AgentSkillRole } from "./agent-skill-role.js";
 import { resolveSkillEmoji } from "./frontmatter.js";
+import {
+  type InstalledSkillRecord,
+  installedSkillsManifestChanged,
+  isInstalledSkillKey,
+  readInstalledSkillsManifest,
+  writeInstalledSkillsManifest,
+} from "./installed-skills-manifest.js";
 import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
 import { listSearchableProjectSkills, type SkillResolutionContext } from "./resolution.js";
 
@@ -89,36 +96,50 @@ async function syncCompanionFiles(
   sourceDir: string,
   targetDir: string,
   log: { info: (msg: string) => void; warn: (msg: string) => void },
-): Promise<void> {
+  nested = false,
+  onWrite: () => void = () => {},
+): Promise<boolean> {
   let entries: { name: string; isDirectory: () => boolean }[];
   try {
     entries = await fs.readdir(sourceDir, { withFileTypes: true });
   } catch {
-    return; // source dir gone or unreadable
+    return true; // source dir gone or unreadable: nothing to copy
   }
 
+  // Every file but dotfiles, as the bundle's digest counts them
+  // (`skill-digest.ts`); the skill's own SKILL.md is written by the caller.
+  let complete = true;
   for (const entry of entries) {
-    if (entry.name === "SKILL.md") continue; // already handled
+    if (!nested && entry.name === "SKILL.md") continue; // already handled
     if (entry.name.startsWith(".")) continue; // skip dotfiles
 
     const src = path.join(sourceDir, entry.name);
     const dst = path.join(targetDir, entry.name);
 
     if (entry.isDirectory()) {
-      await fs.mkdir(dst, { recursive: true });
-      await syncCompanionFiles(src, dst, log);
+      try {
+        await fs.mkdir(dst, { recursive: true });
+      } catch (err) {
+        log.warn(`skills-sync: failed to create ${dst}: ${err}`);
+        complete = false;
+        continue;
+      }
+      complete = (await syncCompanionFiles(src, dst, log, true, onWrite)) && complete;
     } else {
       try {
         const srcContent = await fs.readFile(src);
         const dstContent = await fs.readFile(dst).catch(() => null);
         if (dstContent && srcContent.equals(dstContent)) continue; // unchanged
         await fs.writeFile(dst, srcContent);
+        onWrite();
         log.info(`skills-sync: synced ${dst}`);
       } catch (err) {
         log.warn(`skills-sync: failed to sync ${dst}: ${err}`);
+        complete = false;
       }
     }
   }
+  return complete;
 }
 
 async function readFileOrNull(filePath: string): Promise<string | null> {
@@ -197,6 +218,9 @@ export interface DiscoveredSkill {
   /** Content md5 from the build-time index, used to skip source reads on a warm
    *  boot (target md5 == this -> nothing to write). Absent on the tree-walk path. */
   md5?: string;
+  /** Digest of the whole bundled folder from the build-time index (`skill-digest.ts`),
+   *  compared with the installed manifest. Absent on the tree-walk path. */
+  digest?: string;
   /** Absolute path to the source SKILL.md, for lazy content loading. */
   sourceFile?: string;
   tier: "core" | "deferred";
@@ -318,6 +342,8 @@ interface BundledSkillIndex {
     emoji?: string;
     tags: string[];
     md5: string;
+    /** Digest of the whole skill folder (`skill-digest.ts`); absent in an index built before it existed. */
+    digest?: string;
   }>;
 }
 
@@ -391,6 +417,7 @@ function discoverFromIndex(index: BundledSkillIndex, root: string): Map<string, 
     skills.set(e.name, {
       name: e.name,
       md5: e.md5,
+      digest: e.digest,
       sourceFile: path.join(sourceDir, "SKILL.md"),
       tier: e.tier,
       description: e.description,
@@ -727,9 +754,103 @@ async function ensureFoldIgnore(dir: string): Promise<void> {
   }
 }
 
+/** The folder names in each install dir, one listing per dir rather than a check per skill. */
+async function listInstalledSkillFolders(dirs: string[]): Promise<Map<string, Set<string>>> {
+  const listed = await Promise.all(
+    dirs.map(async (dir) => {
+      try {
+        const entries = await fs.readdir(dir, { withFileTypes: true });
+        return [dir, new Set(entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name))] as const;
+      } catch {
+        return [dir, new Set<string>()] as const;
+      }
+    }),
+  );
+  return new Map(listed);
+}
+
+/**
+ * Copy one bundled skill into place: SKILL.md when it differs, then every
+ * other file that differs. `wrote` or `same` when the copy is complete
+ * (`same` when nothing on disk needed changing), `failed` when it is not.
+ */
+async function syncOneSkill(
+  skillName: string,
+  skill: DiscoveredSkill,
+  targetDir: string,
+  log: { info: (msg: string) => void; warn: (msg: string) => void },
+): Promise<"wrote" | "same" | "failed"> {
+  const targetFile = path.join(targetDir, "SKILL.md");
+  let wrote = false;
+  const noteWrite = () => {
+    wrote = true;
+  };
+  try {
+    const existing = await readFileOrNull(targetFile);
+    // Prefer the index-supplied md5 so an unchanged SKILL.md is not read from
+    // the bundle; fall back to hashing in-memory content (tree-walk path).
+    const wantMd5 = skill.md5 ?? (skill.content !== undefined ? md5(skill.content) : undefined);
+    if (!(existing && wantMd5 && md5(existing) === wantMd5)) {
+      // A write is needed -- load the source content now (lazy for the index path).
+      const content =
+        skill.content ?? (await readFileOrNull(skill.sourceFile ?? path.join(skill.sourceDir, "SKILL.md")));
+      if (content === null || content === undefined) {
+        log.warn(`skills-sync: no source content for ${skillName}, skipping`);
+        return "failed";
+      }
+      await fs.mkdir(targetDir, { recursive: true });
+      await fs.writeFile(targetFile, content, "utf-8");
+      noteWrite();
+      log.info(`skills-sync: ${existing ? "updated" : "created"} ${targetFile}`);
+    }
+    // Companion files (scripts/, references, config.json, ...).
+    const complete = await syncCompanionFiles(skill.sourceDir, targetDir, log, false, noteWrite);
+    return !complete ? "failed" : wrote ? "wrote" : "same";
+  } catch (err) {
+    log.warn(`skills-sync: failed to write ${targetFile}: ${err}`);
+    return "failed";
+  }
+}
+
+/**
+ * Remove a skill the bundle dropped, if the folder is still the copy we
+ * installed: its SKILL.md is the one we wrote, or it has none left (a removal
+ * that was interrupted). A folder whose SKILL.md is anything else was
+ * replaced after we installed it (a forge pack, the operator), so it stays
+ * and leaves the record. Custom skills are never here: they are never
+ * installed, so never recorded.
+ */
+async function removeDroppedSkill(
+  key: string,
+  record: InstalledSkillRecord,
+  log: { info: (msg: string) => void; warn: (msg: string) => void },
+): Promise<"removed" | "kept" | "gone" | "failed"> {
+  const dir = easyConfigHomePath(key);
+  const skillMd = await readFileOrNull(path.join(dir, "SKILL.md"));
+  if (skillMd === null) {
+    try {
+      await fs.access(dir);
+    } catch {
+      return "gone";
+    }
+  } else if (md5(skillMd) !== record.md5) {
+    log.warn(`skills-sync: kept ${dir}: no longer bundled, but its SKILL.md is not the copy we installed`);
+    return "kept";
+  }
+  try {
+    await fs.rm(dir, { recursive: true, force: true });
+    log.info(`skills-sync: removed ${dir} (no longer bundled)`);
+    return "removed";
+  } catch (err) {
+    log.warn(`skills-sync: failed to remove ${dir}: ${err}`);
+    return "failed";
+  }
+}
+
 async function syncSkillFiles(
   skills: Map<string, DiscoveredSkill>,
   log: { info: (msg: string) => void; warn: (msg: string) => void },
+  opts: { removeDropped: boolean },
 ): Promise<void> {
   const skillsDir = resolveEasyManagedSkillsDir();
 
@@ -750,49 +871,92 @@ async function syncSkillFiles(
     }
   }
 
-  // One skill at a time. Copying eight at once was tried for the 24 s this
-  // step took on ai.host.example.com's 0.3.266 upgrade boot and changed nothing
-  // measurable on the boot matrix: at one CPU the back half is CPU-bound
-  // (`pluginWindowCpu` reads CPU equal to wall), so this step's wall is set by
-  // the work that overlaps it rather than by its own awaits, and it grew the
-  // same amount with the copies serial or concurrent. Syncing only the skills
-  // that changed would do less work, which is what can shorten it.
+  // Copy only what changed (see `installed-skills-manifest.ts`). A skill is
+  // left alone when the bundle's digest of its folder is the one recorded when
+  // it was installed and its folder is still there; anything else is copied:
+  // new, changed in any file, missing from disk, or with no usable record
+  // (the first boot after this landed, or an unreadable manifest).
+  //
+  // One skill at a time: at one CPU the back half is CPU-bound, and copying
+  // eight at once was measured to change nothing (the 0.3.266 work); doing
+  // less is what shortens it.
+  const manifest = await readInstalledSkillsManifest();
+  const onDisk = await listInstalledSkillFolders([
+    skillsDir,
+    childSkillsDir,
+    ...ROLE_SKILL_DIRS.map(roleSkillsDestDir),
+  ]);
+  const installed = new Map<string, InstalledSkillRecord>();
+  const bundledKeys = new Set<string>();
+  let copied = 0;
+  let checked = 0;
+  let unchanged = 0;
+  let failed = 0;
   for (const [skillName, skill] of skills) {
     const isChild = !!skill.parent;
     // Role-tagged skills land in ~/.openclaw/skills-<role>/ so the runtime
     // can filter them per agent; children stay in skill-data/; everything
     // else lands in the universal skills/ dir.
     const baseDir = isChild ? childSkillsDir : skill.role ? roleSkillsDestDir(skill.role) : skillsDir;
-    const targetDir = path.join(baseDir, skillName);
-    const targetFile = path.join(targetDir, "SKILL.md");
-
-    const existing = await readFileOrNull(targetFile);
-    // Prefer the index-supplied md5 so a warm boot skips reading source content
-    // entirely; fall back to hashing in-memory content (tree-walk path).
-    const wantMd5 = skill.md5 ?? (skill.content !== undefined ? md5(skill.content) : undefined);
-    if (existing && wantMd5 && md5(existing) === wantMd5) {
-      // SKILL.md unchanged -- still sync companion files if missing
-      await syncCompanionFiles(skill.sourceDir, targetDir, log);
+    const key = `${path.basename(baseDir)}/${skillName}`;
+    bundledKeys.add(key);
+    const recorded = manifest.skills.get(key);
+    if (skill.digest && recorded?.digest === skill.digest && onDisk.get(baseDir)?.has(skillName)) {
+      installed.set(key, recorded);
+      unchanged++;
       continue;
     }
-
-    // A write is needed -- load the source content now (lazy for the index path).
-    const content = skill.content ?? (await readFileOrNull(skill.sourceFile ?? path.join(skill.sourceDir, "SKILL.md")));
-    if (content === null || content === undefined) {
-      log.warn(`skills-sync: no source content for ${skillName}, skipping`);
+    const outcome = await syncOneSkill(skillName, skill, path.join(baseDir, skillName), log);
+    if (outcome === "failed") {
+      // No record, so the next boot tries this skill again.
+      failed++;
       continue;
     }
-
-    try {
-      await fs.mkdir(targetDir, { recursive: true });
-      await fs.writeFile(targetFile, content, "utf-8");
-      log.info(`skills-sync: ${existing ? "updated" : "created"} ${targetFile}`);
-      // Sync companion files (scripts/, config.json, etc.)
-      await syncCompanionFiles(skill.sourceDir, targetDir, log);
-    } catch (err) {
-      log.warn(`skills-sync: failed to write ${targetFile}: ${err}`);
+    if (outcome === "wrote") {
+      copied++;
+    } else {
+      checked++;
+    }
+    if (skill.digest && skill.md5 && isInstalledSkillKey(key)) {
+      installed.set(key, { digest: skill.digest, md5: skill.md5 });
     }
   }
+
+  // Skills the bundle no longer carries: removed when the manifest says we
+  // installed them and the folder still holds our copy. Only at boot; a
+  // runtime refresh must never delete a folder out from under a running agent.
+  let removed = 0;
+  for (const [key, record] of manifest.skills) {
+    if (bundledKeys.has(key)) {
+      continue;
+    }
+    if (!opts.removeDropped) {
+      installed.set(key, record);
+      continue;
+    }
+    const outcome = await removeDroppedSkill(key, record, log);
+    if (outcome === "removed") {
+      removed++;
+    } else if (outcome === "failed") {
+      // Kept on record so the next boot tries again.
+      installed.set(key, record);
+    }
+  }
+
+  if (installedSkillsManifestChanged(manifest, installed)) {
+    try {
+      await writeInstalledSkillsManifest(installed);
+    } catch (err) {
+      // The next boot then compares against the last record it has, which at
+      // worst copies again what this boot copied.
+      log.warn(`skills-sync: could not write the installed-skills manifest: ${err}`);
+    }
+  }
+  log.info(
+    `skills-sync: ${copied} skill(s) copied, ${checked} checked and already current, ${unchanged} unchanged, ${removed} removed` +
+      (failed > 0 ? `, ${failed} failed` : "") +
+      ` (installed-skills manifest ${manifest.state}${manifest.dropped > 0 ? `, ${manifest.dropped} record(s) unreadable` : ""})`,
+  );
 
   // Generate catalogue that points agents to skills_search tool
   const catalogueContent = generateCatalogue();
@@ -1598,13 +1762,6 @@ export function getSearchIndex(): SearchableSkill[] {
 /**
  * Main entry point -- call from plugin register().
  */
-/** Content hash of the bundled set (kind+role+name+md5 of every skill), used to
- *  skip the per-file sync when the on-disk copies already match this build. */
-function bundleSyncHash(index: BundledSkillIndex): string {
-  const parts = index.skills.map((s) => `${s.kind}:${s.role ?? ""}:${s.name}:${s.md5}`).sort();
-  return md5(parts.join("|"));
-}
-
 export async function ensureOrchestrationSkills(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
   bundledRoots: BundledRoots,
@@ -1621,34 +1778,12 @@ export async function ensureOrchestrationSkills(
   }
   const skills = await bootTime("skills:discover", () => discoverSkills(log, bundledRoots, loaded));
 
-  // Skip the per-file sync (which reads + md5s ~270 SKILL.md files and readdirs
-  // each source dir) when the on-disk copies already match this exact build. The
-  // hash covers every bundled skill's content md5, so a new deploy (changed
-  // bundle) re-syncs while a plain restart does nothing. Sentinel guard: a core
-  // skill must actually exist on disk, else we re-sync regardless of the marker.
-  const syncHash = loaded ? bundleSyncHash(loaded.index) : null;
-  const syncMarker = easyStatePath("migrations", "skills-synced.hash");
-  let alreadySynced = false;
-  if (syncHash) {
-    try {
-      alreadySynced = (await fs.readFile(syncMarker, "utf-8")).trim() === syncHash;
-    } catch {
-      /* no marker */
-    }
-    if (alreadySynced && !(await isSkillDir(path.join(resolveEasyManagedSkillsDir(), "skill-router")))) {
-      alreadySynced = false;
-      log.warn("skills-sync: sync marker present but synced skills missing -- re-syncing");
-    }
-  }
-  if (alreadySynced) {
-    log.info("skills-sync: bundle unchanged since last sync -- skipping file sync");
-  } else {
-    await bootTime("skills:sync-files", () => syncSkillFiles(skills, log));
-    if (syncHash) {
-      await fs.mkdir(path.dirname(syncMarker), { recursive: true }).catch(() => {});
-      await fs.writeFile(syncMarker, syncHash, "utf-8").catch(() => {});
-    }
-  }
+  // Every boot: with the installed-skills manifest an unchanged bundle costs
+  // one small read and a listing per install dir, and an upgrade copies only
+  // the skills whose folders changed (`installed-skills-manifest.ts`). This
+  // replaced a single hash over every SKILL.md, which re-read all ~430 skills
+  // on any change and missed a change to a skill's other files entirely.
+  await bootTime("skills:sync-files", () => syncSkillFiles(skills, log, { removeDropped: true }));
   await bootTime("skills:ensure-enabled", () => ensureSkillsEnabled(skills, log));
   bootTimeSync("skills:build-index", () => buildSearchIndex(skills));
   // Re-index non-bundled skills that live in ~/.openclaw/skills (forge packs +
@@ -1684,7 +1819,7 @@ export async function refreshSkillIndex(
   // A refresh is the "pick up what was just installed" path, so the memo of
   // every workspace's own skills goes with the index it feeds.
   clearWorkspaceSkillScanCache();
-  await syncSkillFiles(skills, log);
+  await syncSkillFiles(skills, log, { removeDropped: false });
   await ensureSkillsEnabled(skills, log);
   buildSearchIndex(skills);
   const retiredNames = loaded?.index.retired?.length ? loaded.index.retired : RETIRED_UNIVERSAL_SKILLS;

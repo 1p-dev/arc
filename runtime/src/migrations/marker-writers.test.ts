@@ -80,7 +80,7 @@ const ALLOWLIST: Record<string, string> = {
   "runtime/src/easy-db/orchestration-schema.ts":
     "the orchestration store's one migrator: its flowdown_schema_version stamp, the agent_tags_seeded fresh-install seed (a durable seeded flag so a deleted tag stays deleted, not a migration) and the sync_baselines_authoritative forensic stamp. Its one-time marker migrations were retired on 2026-08-29 at fleet floor v0.3.171.",
   "runtime/src/agents/skills/sync.ts":
-    "a custom-skills cache and a skills-synced hash kept under the state directory's migrations folder. Neither is a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache and a hash, but moving them is a state-path change, not this runner's business. Keyed at plugin/src/skills-sync.ts until the sync engine moved into the gateway on 2026-08-29; the writer and the reasoning are unchanged.",
+    "a custom-skills cache kept under the state directory's migrations folder. It is not a migration marker: the two that were (migration-of-custom-skills.done, forge-skills-workspace-sweep.done) were deleted on 2026-08-29. The folder is a poor home for a cache, but moving it is a state-path change, not this runner's business. The skills-synced hash that used to sit beside it was replaced by the installed-skills manifest in the config home (2026-09-28). Keyed at plugin/src/skills-sync.ts until the sync engine moved into the gateway on 2026-08-29.",
 };
 
 function walk(dir: string, out: string[] = []): string[] {
