@@ -78,17 +78,14 @@ describe("anthropic effort wrapper", () => {
       .all()
       .filter((handle) => handle.provider === "anthropic" && handle.row.compat?.anthropicAdaptiveThinking === true)
       .map((handle) => handle.id),
-  )(
-    "sends the catalogue default when the chat has chosen nothing: %s",
-    (modelId) => {
-      const payload = patchPayload({ modelId, payload: legacyBudgetPayload() });
-      // Whatever the catalogue says for this row is what must reach the wire;
-      // the value itself is a product decision and is not asserted here.
-      const catalogueDefault = curatedEffortSpec("anthropic", modelId)?.default;
-      expect(payload.thinking).toEqual(adaptiveThinking(modelId));
-      expect(payload.output_config).toEqual({ effort: catalogueDefault });
-    },
-  );
+  )("sends the catalogue default when the chat has chosen nothing: %s", (modelId) => {
+    const payload = patchPayload({ modelId, payload: legacyBudgetPayload() });
+    // Whatever the catalogue says for this row is what must reach the wire;
+    // the value itself is a product decision and is not asserted here.
+    const catalogueDefault = curatedEffortSpec("anthropic", modelId)?.default;
+    expect(payload.thinking).toEqual(adaptiveThinking(modelId));
+    expect(payload.output_config).toEqual({ effort: catalogueDefault });
+  });
 
   it("sends the native max tier", () => {
     const payload = patchPayload({

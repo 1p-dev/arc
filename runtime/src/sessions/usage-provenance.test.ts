@@ -41,7 +41,10 @@ function sameFamilyModel(): ModelRef {
 
 /** An Anthropic model from before the 4.7 tokenizer change. */
 function otherFamilyModel(): ModelRef {
-  return anthropicRow("an Anthropic row on the anthropic-pre-4.7 tokenizer", (family) => family === "anthropic-pre-4.7");
+  return anthropicRow(
+    "an Anthropic row on the anthropic-pre-4.7 tokenizer",
+    (family) => family === "anthropic-pre-4.7",
+  );
 }
 
 function snapshotMeasuredOnModel() {
