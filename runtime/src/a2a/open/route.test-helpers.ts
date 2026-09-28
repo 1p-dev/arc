@@ -112,8 +112,13 @@ export type LitOpenRoute = {
   delivered: DeliverSessionInputParams[];
   /** What the scripted transcript yields on the NEXT stream. Assign to change it. */
   script: A2aConversationOutput[];
-  /** Awaited before the script is yielded: an agent that is still thinking. */
-  thinking?: Promise<void>;
+  /**
+   * How long, in ms, the agent thinks before the script is yielded. The clock starts when
+   * the reply watcher begins waiting for the agent, not when a test sets this, so the time
+   * the request takes to get there is never taken out of the thinking: a promise started
+   * before the request lost that time, and on a slow runner lost the keep-alives with it.
+   */
+  thinkMs?: number;
   /** Every chat a cancel asked the native side to stop the turn in. */
   stopped: string[];
   /** Thrown by the transcript watcher, which is a fault in this process mid-stream. */
@@ -156,7 +161,9 @@ export function lightOpenRouteForTest(options?: { keepAliveMs?: number }): LitOp
         },
       }),
     watchReplies: async function* scripted() {
-      await lit.thinking;
+      if (lit.thinkMs) {
+        await new Promise<void>((resolve) => setTimeout(resolve, lit.thinkMs));
+      }
       if (lit.fault) {
         throw lit.fault;
       }

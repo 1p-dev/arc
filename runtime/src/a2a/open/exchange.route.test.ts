@@ -307,16 +307,20 @@ describe("the stream, over the route", () => {
   });
 
   it("says it is still there while the agent thinks, in a comment every SSE parser discards", async () => {
+    // The agent thinks for THINK_MS from the moment the reply stream waits for it, which is
+    // when the keep-alive timer starts; about nine 20 ms comments fit, and two are asked
+    // for, so a slow runner or a stalled loop still leaves room for them.
+    const THINK_MS = 200;
+    const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
     // THE CONTROL FIRST: the same held stream at the production interval
     // carries no comment, so the ones below come from the timer and not from
     // anything the stream writes anyway.
-    const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-    lit.thinking = pause(120);
+    lit.thinkMs = THINK_MS;
     expect((await rpc("SendStreamingMessage", message())).body).not.toContain(A2A_OPEN_SSE_KEEP_ALIVE);
 
     resetA2aOpenRouteForTests();
     lit = lightOpenRouteForTest({ keepAliveMs: 20 });
-    lit.thinking = pause(120);
+    lit.thinkMs = THINK_MS;
     // The LIVE capture, not a copy of it, so a write after the end would show.
     const { res, captured: answer } = captureResponse();
     await a2aOpenHttpHandler(
