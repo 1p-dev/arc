@@ -35,6 +35,16 @@ describe("Google Workspace exec runtime", () => {
     });
     expect(parseGoogleWorkspaceApiCommand("gws unknown resources list")).toBeUndefined();
     expect(parseGoogleWorkspaceApiCommand("gws drive files list | env")).toBeUndefined();
+    // The exec parse reads these shapes now; a direct command still has none of them.
+    for (const command of [
+      "gws drive files list > files.json",
+      "gws drive files list < params.json",
+      'gws drive files list --params "$(cat p.json)"',
+      "for i in 1; do gws drive files list; done",
+      "gws drive files list\nenv",
+    ]) {
+      expect(parseGoogleWorkspaceApiCommand(command), command).toBeUndefined();
+    }
   });
 
   it("derives stable opaque per-connection state inside the isolated home", () => {

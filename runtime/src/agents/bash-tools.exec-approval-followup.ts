@@ -133,11 +133,12 @@ type ExecApprovalFollowupParams = {
 const SHORTFALL_CLAUSES: Record<AllowAlwaysShortfall, string> = {
   policy: "this agent's command policy has no allowed list to add to",
   "ask-always": "this agent asks before every command, whatever its allowed list holds",
-  gate: "its shape (a heredoc, inline code or an obfuscated form) asks every time",
-  unreadable: "Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect",
+  gate: "its shape (a heredoc, a redirect that writes a file, inline code or an obfuscated form) asks every time",
+  unreadable:
+    "Easy cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...')",
   interpreter: "an interpreter runs whatever code it is given, so it gets no standing entry",
   "unnamed-part":
-    "part of it is not a program a rule can name (such as cd, export or a loop; pass workdir instead of cd)",
+    "part of it is not a program a rule can name (such as export, read or a program that is not installed)",
 };
 
 /** `["/usr/bin/ps", "/usr/bin/grep", "/usr/bin/head"]` -> `ps, grep and head`. */

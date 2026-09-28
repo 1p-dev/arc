@@ -150,23 +150,14 @@ describe("exec approvals shell analysis", () => {
 
     it("rejects unsupported shell constructs", () => {
       const cases: Array<{ command: string; reason: string; platform?: NodeJS.Platform }> = [
-        { command: 'echo "output: $(whoami)"', reason: "unsupported shell token: $()" },
-        { command: 'echo "output: `id`"', reason: "unsupported shell token: `" },
-        { command: "echo $(whoami)", reason: "unsupported shell token: $()" },
-        { command: "cat < input.txt", reason: "unsupported shell token: <" },
-        { command: "echo ok > output.txt", reason: "unsupported shell token: >" },
-        {
-          command: "/usr/bin/echo first line\n/usr/bin/echo second line",
-          reason: "unsupported shell token: \n",
-        },
-        {
-          command: 'echo "ok $\\\n(id -u)"',
-          reason: "unsupported shell token: newline",
-        },
-        {
-          command: 'echo "ok $\\\r\n(id -u)"',
-          reason: "unsupported shell token: newline",
-        },
+        { command: "(cd /tmp && ls)", reason: "unsupported shell token: (" },
+        { command: "ls &", reason: "unsupported shell token: &" },
+        { command: "ls |& cat", reason: "unsupported shell token: |&" },
+        { command: "cat <(echo ok)", reason: "unsupported shell token: process substitution" },
+        { command: "echo $'\\'' ; whoami ; echo '\\'", reason: "unsupported shell token: $'" },
+        { command: "f() { ls; }", reason: "unsupported shell token: (" },
+        { command: "for ((i = 0; i < 3; i++)); do ls; done", reason: "unsupported shell token: ((" },
+        { command: "select x in a b; do ls; done", reason: "unsupported shell keyword: select" },
         {
           command: "ping 127.0.0.1 -n 1 & whoami",
           reason: "unsupported windows shell token: &",
@@ -321,14 +312,17 @@ describe("exec approvals shell analysis", () => {
       }
     });
 
-    it("fails allowlist analysis for shell line continuations", () => {
+    // A continuation inside double quotes joins `$` and `(` into a command
+    // substitution, as the shell does; the command it forms must be judged.
+    it("reads a line continuation as the shell does, and judges the substitution it forms", () => {
       const result = evaluateShellAllowlist({
         command: 'echo "ok $\\\n(id -u)"',
         allowlist: [{ pattern: "/usr/bin/echo" }],
         safeBins: new Set(),
         cwd: "/tmp",
       });
-      expect(result.analysisOk).toBe(false);
+      expect(result.analysisOk).toBe(true);
+      expect(result.segments.map((segment) => segment.argv[0])).toEqual(["echo", "id"]);
       expect(result.allowlistSatisfied).toBe(false);
     });
 
@@ -395,8 +389,8 @@ describe.skipIf(process.platform === "win32")("redirections that write no file",
     expect(analysis.segments[0]?.redirects).toBeUndefined();
   });
 
-  it("still cannot read a redirection that writes a file, or one standing alone", () => {
-    for (const command of ["ls > out.txt", "ls 2>errors.log", "cat < in.txt", "ls | >/dev/null", "ls &"]) {
+  it("still cannot read a redirection standing alone, or a command sent to the background", () => {
+    for (const command of ["ls | >/dev/null", "> out.txt", "ls &", "ls >"]) {
       expect(analyzeShellCommand({ command }).ok, command).toBe(false);
     }
   });
@@ -448,11 +442,196 @@ describe.skipIf(process.platform === "win32")("heredocs and comments in a line",
   });
 
   it("does not stop reading at a comment: the next line is a command too", () => {
-    expect(analyzeShellCommand({ command: "ls # a note\nrsync -a a b" }).ok).toBe(false);
+    const analysis = analyzeShellCommand({ command: "ls # a note && rm x\nrsync -a a b" });
+    expect(analysis.ok).toBe(true);
+    expect(analysis.segments.map((segment) => segment.argv)).toEqual([["ls"], ["rsync", "-a", "a", "b"]]);
     expect(analyzeShellCommand({ command: "ls # a note" }).segments.map((segment) => segment.argv)).toEqual([["ls"]]);
   });
 
   it("cannot read a heredoc that never ends", () => {
     expect(analyzeShellCommand({ command: "cat <<EOF\nx\nrsync -a a b" }).ok).toBe(false);
+  });
+});
+
+// Operator, 2026-09-28: under Most things, lines built from everyday programs
+// kept asking with Once only, because the parse gave up on a file redirect, a
+// `$(...)`, a line continuation or a loop. It now reads each shape and judges
+// the programs in it; what it still cannot read stays unreadable.
+describe.skipIf(process.platform === "win32")("reading the shapes agents write", () => {
+  const programs = (command: string) =>
+    analyzeShellCommand({ command }).segments.map(
+      (segment) => segment.resolution?.effectiveArgv?.[0] ?? segment.argv[0],
+    );
+
+  it("lifts a redirect to or from a file out of the words, and says whether it writes", () => {
+    const cases: Array<[string, string[], Array<{ spelled: string; writes: boolean }>, string[] | undefined]> = [
+      ["python3 a.py > out.txt", ["python3", "a.py"], [{ spelled: ">out.txt", writes: true }], undefined],
+      ["python3 a.py >> log.txt 2>&1", ["python3", "a.py"], [{ spelled: ">>log.txt", writes: true }], ["2>&1"]],
+      ["sort < in.txt", ["sort"], [{ spelled: "<in.txt", writes: false }], undefined],
+      ["ls 2>errors.log", ["ls"], [{ spelled: "2>errors.log", writes: true }], undefined],
+      ["ls &>all.log", ["ls"], [{ spelled: "&>all.log", writes: true }], undefined],
+      ["ls >&all.log", ["ls"], [{ spelled: ">&all.log", writes: true }], undefined],
+      ["ls >| forced.txt", ["ls"], [{ spelled: ">|forced.txt", writes: true }], undefined],
+      ["cat <> both.txt", ["cat"], [{ spelled: "<>both.txt", writes: true }], undefined],
+      ['echo x > "my file.txt"', ["echo", "x"], [{ spelled: ">my file.txt", writes: true }], undefined],
+    ];
+    for (const [command, argv, fileRedirects, redirects] of cases) {
+      const analysis = analyzeShellCommand({ command });
+      expect(analysis.ok, command).toBe(true);
+      expect(analysis.segments[0]?.argv, command).toEqual(argv);
+      expect(analysis.segments[0]?.fileRedirects, command).toEqual(fileRedirects);
+      expect(analysis.segments[0]?.redirects, command).toEqual(redirects);
+    }
+  });
+
+  it("keeps /dev/null and descriptor copies harmless, reading input from /dev/null too", () => {
+    const analysis = analyzeShellCommand({ command: "sort </dev/null 2>&1 >/dev/null" });
+
+    expect(analysis.segments[0]?.redirects).toEqual(["</dev/null", "2>&1", ">/dev/null"]);
+    expect(analysis.segments[0]?.fileRedirects).toBeUndefined();
+  });
+
+  it("reads a heredoc followed by a redirect", () => {
+    const analysis = analyzeShellCommand({ command: "cat <<EOF > note.md\nhi\nEOF" });
+
+    expect(analysis.ok).toBe(true);
+    expect(analysis.segments[0]?.argv).toEqual(["cat"]);
+    expect(analysis.segments[0]?.heredoc).toBe(true);
+    expect(analysis.segments[0]?.fileRedirects).toEqual([{ spelled: ">note.md", writes: true }]);
+  });
+
+  it("reads the command in a $(...) or backquotes as its own segment, however nested", () => {
+    expect(programs('echo "today $(date +%F)"')).toEqual(["echo", "date"]);
+    expect(programs("echo `date`")).toEqual(["echo", "date"]);
+    expect(programs('echo "`date`"')).toEqual(["echo", "date"]);
+    expect(programs("echo $(echo $(date))")).toEqual(["echo", "echo", "date"]);
+    expect(programs('echo "$(ls | grep -c "a b"; date)"')).toEqual(["echo", "ls", "grep", "date"]);
+    expect(programs('echo "${name:-$(whoami)}"')).toEqual(["echo", "whoami"]);
+    expect(programs("out=$(git rev-parse HEAD)")).toEqual(["out=$(git rev-parse HEAD)", "git"]);
+    expect(programs("echo $(case a in a) date;; esac)")).toEqual(["echo", "date"]);
+
+    const inner = analyzeShellCommand({ command: 'echo "today $(date +%F)"' }).segments[1];
+    expect(inner?.nested).toBe("substitution");
+    expect(inner?.argv).toEqual(["date", "+%F"]);
+  });
+
+  it("reads arithmetic as no program, and a substitution inside it as one", () => {
+    expect(programs("echo $((1 + 2))")).toEqual(["echo"]);
+    expect(programs("echo $(( (2 + 3) * 4 ))")).toEqual(["echo"]);
+    expect(programs("echo $(( $(wc -l < list.txt) + 1 ))")).toEqual(["echo", "wc"]);
+    expect(programs("echo $(( `nproc` * 2 ))")).toEqual(["echo", "nproc"]);
+  });
+
+  it("fails closed on a substitution it cannot read", () => {
+    for (const command of [
+      "echo $(date",
+      'echo "$(date"',
+      "echo `date",
+      "echo 'unbalanced",
+      'echo "unbalanced',
+      'echo `grep -c \\"x\\" f`',
+      "$(which python3) a.py",
+      "`which python3` a.py",
+      "env $(cat tool) --help",
+      "echo $((1 + 2)",
+      "echo $((1) + (2))x",
+      'echo "${x:-"a"}"',
+      "cat <<EOF\n$(id)\nEOF",
+    ]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+    }
+  });
+
+  it("joins a line continuation before reading, outside single quotes", () => {
+    const analysis = analyzeShellCommand({ command: "ls \\\n  -la \\\n  /tmp" });
+    expect(analysis.ok).toBe(true);
+    expect(analysis.segments.map((segment) => segment.argv)).toEqual([["ls", "-la", "/tmp"]]);
+
+    expect(programs("gr\\\nep -c x f")).toEqual(["grep"]);
+    expect(analyzeShellCommand({ command: "echo 'a\\\nb'" }).segments[0]?.argv).toEqual(["echo", "a\\\nb"]);
+  });
+
+  it("reads a continuation in an unquoted heredoc as unreadable, since bash and dash end the body differently", () => {
+    expect(analyzeShellCommand({ command: "cat <<EOF\nEO\\\nF\nrm -rf x\nEOF" }).ok).toBe(false);
+    // A quoted heredoc takes its body literally in both.
+    expect(programs("cat <<'EOF'\nEO\\\nEOF\nls")).toEqual(["cat", "ls"]);
+  });
+
+  it("ends a heredoc only at its exact terminator, a carriage return included", () => {
+    expect(programs("cat <<EOF\r\nx\nEOF\nls\nEOF\r\ndate")).toEqual(["cat", "date"]);
+  });
+
+  it("judges the programs in a loop's list, condition and body, never the keywords", () => {
+    expect(programs('for f in *.pdf; do pdfinfo "$f"; done')).toEqual(["pdfinfo"]);
+    expect(programs('for f in $(ls *.pdf); do pdfinfo "$f" | head -3; done')).toEqual(["ls", "pdfinfo", "head"]);
+    expect(programs("for f do echo $f; done")).toEqual(["echo"]);
+    expect(programs("for f in a b\ndo\n  echo $f\ndone")).toEqual(["echo"]);
+    expect(programs("while read -r line; do echo $line; done < list.txt")).toEqual(["read", "echo"]);
+    expect(programs("until curl -sf localhost; do sleep 1; done")).toEqual(["curl", "sleep"]);
+    expect(programs("ls | while read f; do wc -l $f; done")).toEqual(["ls", "read", "wc"]);
+
+    const loop = analyzeShellCommand({ command: 'for f in *.pdf; do pdfinfo "$f"; done > info.txt' });
+    expect(loop.segments[0]?.nested).toBe("compound");
+    expect(loop.segments[0]?.fileRedirects).toEqual([{ spelled: ">info.txt", writes: true }]);
+  });
+
+  it("judges the programs in a conditional's condition and branches, never the keywords", () => {
+    expect(programs("if grep -q x f; then echo yes; fi")).toEqual(["grep", "echo"]);
+    expect(programs("if ! test -d b; then mkdir b; elif ls b; then date; else echo none; fi")).toEqual([
+      "test",
+      "mkdir",
+      "ls",
+      "date",
+      "echo",
+    ]);
+    expect(programs('case "$1" in a|b) echo ab;; (c) date ;; *) ls;; esac')).toEqual(["echo", "date", "ls"]);
+    expect(programs("case $(uname) in Linux) echo l;; esac")).toEqual(["uname", "echo"]);
+    expect(programs("echo done; echo fi")).toEqual(["echo", "echo"]);
+  });
+
+  it("fails closed on a loop or conditional it cannot read", () => {
+    for (const command of [
+      "for f in a; do echo $f",
+      "for f in a; echo $f; done",
+      "if true; then echo x",
+      "if true; fi",
+      "while true; do; done",
+      "case x in a) echo a;; ",
+      "case x in a) echo a;;& esac",
+      "for PATH in /tmp; do ls; done",
+      "for LD_PRELOAD in /tmp/x.so; do ls; done",
+      "done",
+      "then ls",
+    ]) {
+      expect(analyzeShellCommand({ command }).ok, command).toBe(false);
+    }
+  });
+
+  it("reads leading NAME=value words as no program, and a bare assignment as none at all", () => {
+    const prefixed = analyzeShellCommand({ command: "X=1 Y=2 python3 a.py" }).segments[0];
+    expect(prefixed?.resolution?.effectiveArgv).toEqual(["python3", "a.py"]);
+    expect(prefixed?.resolution?.envAssignments).toEqual(["X=1", "Y=2"]);
+
+    const bare = analyzeShellCommand({ command: "X=1" }).segments[0];
+    expect(bare?.resolution).toBeNull();
+    expect(bare?.argv).toEqual(["X=1"]);
+
+    expect(programs("X=$(date) python3 a.py")).toEqual(["python3", "date"]);
+    expect(programs('stamp=$(date +%s); echo "$stamp"')).toEqual(["stamp=$(date +%s)", "date", "echo"]);
+    // Quoted, it is a program named `X=1` to the shell, which no rule reads that way.
+    expect(analyzeShellCommand({ command: '"X=1" python3 a.py' }).ok).toBe(false);
+  });
+
+  it("reads a line break as the end of a command, like ;", () => {
+    const analysis = analyzeShellCommand({ command: "ls\nrm -rf x\n\ndate" });
+
+    expect(analysis.chains?.map((part) => part.map((segment) => segment.argv[0]))).toEqual([["ls"], ["rm"], ["date"]]);
+  });
+
+  it("stops at a nesting too deep to read, without throwing", () => {
+    const deep = `${"echo $(".repeat(40)}date${")".repeat(40)}`;
+    expect(analyzeShellCommand({ command: deep }).ok).toBe(false);
+    const braces = `echo ${"${x:-".repeat(5000)}${"}".repeat(5000)}`;
+    expect(analyzeShellCommand({ command: braces }).ok).toBe(false);
   });
 });

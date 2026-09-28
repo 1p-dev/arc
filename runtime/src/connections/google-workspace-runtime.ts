@@ -54,7 +54,9 @@ export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspace
     return undefined;
   }
   const segment = analysis.segments[0];
-  if (!segment || path.posix.basename(segment.argv[0] ?? "") !== "gws") {
+  // Direct means the one command and nothing around it: no loop or
+  // conditional, and no file redirected into or out of the connected run.
+  if (!segment || segment.nested || segment.fileRedirects || path.posix.basename(segment.argv[0] ?? "") !== "gws") {
     return undefined;
   }
   const capability = segment.argv[1]?.trim().toLowerCase();

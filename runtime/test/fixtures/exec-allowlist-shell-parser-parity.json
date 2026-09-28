@@ -19,14 +19,20 @@
       "executables": ["echo"]
     },
     {
-      "id": "reject-command-substitution-unquoted",
+      "id": "read-command-substitution-unquoted",
       "command": "echo $(whoami)",
-      "ok": false,
-      "executables": []
+      "ok": true,
+      "executables": ["echo", "whoami"]
     },
     {
-      "id": "reject-command-substitution-double-quoted",
+      "id": "read-command-substitution-double-quoted",
       "command": "echo \"output: $(whoami)\"",
+      "ok": true,
+      "executables": ["echo", "whoami"]
+    },
+    {
+      "id": "reject-unterminated-command-substitution",
+      "command": "echo $(whoami",
       "ok": false,
       "executables": []
     },
@@ -43,16 +49,16 @@
       "executables": ["echo"]
     },
     {
-      "id": "reject-backticks-unquoted",
+      "id": "read-backticks-unquoted",
       "command": "echo `id`",
-      "ok": false,
-      "executables": []
+      "ok": true,
+      "executables": ["echo", "id"]
     },
     {
-      "id": "reject-backticks-double-quoted",
+      "id": "read-backticks-double-quoted",
       "command": "echo \"output: `id`\"",
-      "ok": false,
-      "executables": []
+      "ok": true,
+      "executables": ["echo", "id"]
     },
     {
       "id": "reject-process-substitution-unquoted-input",

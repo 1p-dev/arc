@@ -633,10 +633,23 @@ describe("exec approvals", () => {
   it.skipIf(process.platform === "win32")(
     "does not offer Always allow for a command it cannot keep, and stores nothing when it is chosen anyway",
     async () => {
-      const { request } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+      const { request } = await raiseAllowlistApproval("(echo BOOT; echo done)", "allow-always");
 
       expect(request.alwaysAllowPersists).toBe(false);
       expect(await readAllowlistPatterns()).toEqual([]);
+    },
+  );
+
+  // The #792 line: its `$(...)` is read now, so Always keeps the program in it.
+  it.skipIf(process.platform === "win32")(
+    "offers Always allow for a line with a command substitution, and keeps the program inside it",
+    async () => {
+      const { request, followup } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+
+      expect(request.alwaysAllowPersists).toBe(true);
+      const kept = (await readAllowlistPatterns()).map((pattern) => path.basename(pattern)).toSorted();
+      expect(kept).toEqual(["echo", "true"]);
+      expect(followup.text).toContain("this agent now runs echo and true without asking");
     },
   );
 
@@ -678,13 +691,13 @@ describe("exec approvals", () => {
   it.skipIf(process.platform === "win32")(
     "tells the agent when an Always allow could not be kept, why, and that the same command will ask again",
     async () => {
-      const { pending, followup } = await raiseAllowlistApproval('echo "BOOT: $(true)"; echo done', "allow-always");
+      const { pending, followup } = await raiseAllowlistApproval("(echo BOOT; echo done)", "allow-always");
 
       expect(pending).toContain(
-        "Always allow cannot be kept for this command: Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect. The same command would ask again.",
+        "Always allow cannot be kept for this command: Easy cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). The same command would ask again.",
       );
       expect(followup.text).toContain(
-        "The operator chose Always allow, but it could not be kept for this command: Easy cannot break it into programs, because it uses shell syntax such as $(...) or a redirect. It ran once, and the same command will ask again.",
+        "The operator chose Always allow, but it could not be kept for this command: Easy cannot break it into programs, because it uses shell syntax it does not read (such as a subshell in parentheses, a background &, or $'...'). It ran once, and the same command will ask again.",
       );
     },
   );
@@ -1146,6 +1159,45 @@ describe("exec approvals", () => {
       "exec denied: the Vault reference in `printf '%s' vault:{item-1}` sits outside an easy-vault segment. " +
         "Run the easy-vault segment on its own: `easy-vault tool vault:{item-1}`.",
     );
+
+    expect(calls).toEqual([]);
+  });
+
+  // The parse reads these shapes now; a mediated command still may not use them.
+  it.each([
+    "easy-vault tool vault:{item-1} > out.txt",
+    "echo $(easy-vault tool vault:{item-1})",
+    "for i in 1; do easy-vault tool vault:{item-1}; done",
+    "if true; then easy-vault tool vault:{item-1}; fi",
+  ])("still refuses a Vault reference command shaped as %j", async (command) => {
+    const calls: string[] = [];
+    vi.mocked(callGatewayTool).mockImplementation(async (method) => {
+      calls.push(method);
+      return { ok: true };
+    });
+
+    await expect(
+      processGatewayAllowlist({
+        attended: true,
+        command,
+        workdir: process.cwd(),
+        env: { PATH: process.env.PATH ?? "" },
+        pty: false,
+        defaultTimeoutSec: 30,
+        security: "allowlist",
+        ask: "always",
+        safeBins: new Set(),
+        safeBinProfiles: {},
+        agentId: "main",
+        sessionKey: "agent:main:test-vault-reference-shape",
+        warnings: [],
+        approvalRunningNoticeMs: 0,
+        maxOutput: 1_000,
+        pendingMaxOutput: 1_000,
+        waitForApproval: true,
+        vaultReferenceUse: true,
+      }),
+    ).rejects.toThrow(/^exec denied: /u);
 
     expect(calls).toEqual([]);
   });

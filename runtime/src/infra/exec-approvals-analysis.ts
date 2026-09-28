@@ -1,5 +1,8 @@
 import { splitShellArgs } from "../utils/shell-argv.js";
+import { isEnvAssignment } from "./dispatch-wrapper-resolution.js";
 import { resolveCommandResolutionFromArgv, type CommandResolution } from "./exec-command-resolution.js";
+import { parseShellCommand, type ShellSimpleCommand } from "./exec-shell-parser.js";
+import { isExecAffectingEnvVarName } from "./host-env-security.js";
 export { DEFAULT_SAFE_BINS } from "./exec-safe-bin-policy.js";
 
 export {
@@ -21,6 +24,9 @@ export {
   type ExecArgvToken,
 } from "./exec-command-resolution.js";
 
+/** A redirection to or from a named file, lifted out of the words (`> out.txt`, `2>>err.log`, `< in.txt`). */
+export type ExecFileRedirect = { spelled: string; writes: boolean };
+
 export type ExecCommandSegment = {
   raw: string;
   argv: string[];
@@ -30,6 +36,12 @@ export type ExecCommandSegment = {
    * `>/dev/null`), in the order written. A rebuilt command puts them back.
    */
   redirects?: string[];
+  /** Redirections that open a named file, lifted out of the words. */
+  fileRedirects?: ExecFileRedirect[];
+  /** It reads a here-document or here-string (`<<EOF`, `<<<word`). */
+  heredoc?: boolean;
+  /** Inside a `$(...)` or backquotes, or inside a loop or conditional; absent at the top of the line. */
+  nested?: "substitution" | "compound";
 };
 
 /**
@@ -67,6 +79,19 @@ export function isLookupBuiltinSegment(segment: ExecCommandSegment): boolean {
 /** A builtin that runs no program: `cd` and its kin, or a lookup like `command -v`. */
 export function isShellOnlyBuiltinSegment(segment: ExecCommandSegment): boolean {
   return isDirectoryBuiltinSegment(segment) || isLookupBuiltinSegment(segment);
+}
+
+/**
+ * `X=1` or `A=1 B=2` with no program after: it sets shell variables and runs
+ * nothing (a `$(...)` in a value is a segment of its own).
+ */
+export function isAssignmentOnlySegment(segment: ExecCommandSegment): boolean {
+  return segment.resolution === null && segment.argv.length > 0 && segment.argv.every(isEnvAssignment);
+}
+
+/** Whether the segment writes a named file through a redirection (`> out.txt`, `2>>err.log`). */
+export function writesFileByRedirect(segment: ExecCommandSegment): boolean {
+  return segment.fileRedirects?.some((redirect) => redirect.writes) === true;
 }
 
 /**
@@ -196,6 +221,12 @@ function commentEnd(source: string, start: number): number {
   return lineBreak === -1 ? source.length : start + lineBreak;
 }
 
+/**
+ * The pipeline half of the old splitter, kept for the line-rebuild helpers
+ * below (`buildSafeBinsShellCommand` and its kin). The gate reads commands
+ * with `parseShellCommand` (`exec-shell-parser.ts`); nothing that decides
+ * whether a command runs may use this.
+ */
 function splitShellPipeline(command: string): {
   ok: boolean;
   reason?: string;
@@ -538,32 +569,11 @@ export function isWindowsPlatform(platform?: string | null): boolean {
   return normalized.startsWith("win");
 }
 
-function parseSegmentsFromParts(
-  parts: string[],
-  cwd?: string,
-  env?: NodeJS.ProcessEnv,
-  redirects?: string[][],
-): ExecCommandSegment[] | null {
-  const segments: ExecCommandSegment[] = [];
-  for (const [index, raw] of parts.entries()) {
-    const argv = splitShellArgs(raw);
-    if (!argv || argv.length === 0) {
-      return null;
-    }
-    const lifted = redirects?.[index] ?? [];
-    segments.push({
-      raw,
-      argv,
-      resolution: resolveCommandResolutionFromArgv(argv, cwd, env, { shellAssignments: true }),
-      ...(lifted.length > 0 ? { redirects: lifted } : {}),
-    });
-  }
-  return segments;
-}
-
 /**
  * Splits a command string by chain operators (&&, ||, ;) while preserving the operators.
- * Returns null when no chain is present or when the chain is malformed.
+ * Returns null when no chain is present or when the chain is malformed. Like
+ * `splitShellPipeline`, it serves the line-rebuild helpers; the gate reads
+ * commands with `parseShellCommand`.
  */
 export function splitCommandChainWithOperators(command: string): ShellChainPart[] | null {
   const parts: ShellChainPart[] = [];
@@ -936,38 +946,73 @@ export function analyzeShellCommand(params: {
   if (isWindowsPlatform(params.platform)) {
     return analyzeWindowsShellCommand(params);
   }
-  // First try splitting by chain operators (&&, ||, ;)
-  const chainParts = splitCommandChain(params.command);
-  if (chainParts) {
-    const chains: ExecCommandSegment[][] = [];
-    const allSegments: ExecCommandSegment[] = [];
-
-    for (const part of chainParts) {
-      const pipelineSplit = splitShellPipeline(part);
-      if (!pipelineSplit.ok) {
-        return { ok: false, reason: pipelineSplit.reason, segments: [] };
-      }
-      const segments = parseSegmentsFromParts(pipelineSplit.segments, params.cwd, params.env, pipelineSplit.redirects);
-      if (!segments) {
-        return { ok: false, reason: "unable to parse shell segment", segments: [] };
-      }
-      chains.push(segments);
-      allSegments.push(...segments);
+  const parsed = parseShellCommand(params.command);
+  if (!parsed.ok) {
+    return { ok: false, reason: parsed.reason, segments: [] };
+  }
+  // `for PATH in ...` changes where every later program is found, as
+  // `PATH=... prog` does, which the resolution refuses the same way.
+  const loopVariable = parsed.loopVariables.find(isExecAffectingEnvVarName);
+  if (loopVariable) {
+    return { ok: false, reason: `a loop sets ${loopVariable}`, segments: [] };
+  }
+  const segments: ExecCommandSegment[] = [];
+  const parts = new Map<number, ExecCommandSegment[]>();
+  for (const command of parsed.commands) {
+    const segment = segmentFromParsedCommand(command, params.cwd, params.env);
+    if (namesProgramBySubstitution(segment)) {
+      return { ok: false, reason: "a command substitution names the program", segments: [] };
     }
+    segments.push(segment);
+    parts.set(command.part, [...(parts.get(command.part) ?? []), segment]);
+  }
+  // A line of several parts (`;`, `&&`, `||`, line breaks) is judged part by
+  // part, so its segments are also grouped the same way.
+  return parts.size > 1 ? { ok: true, segments, chains: [...parts.values()] } : { ok: true, segments };
+}
 
-    return { ok: true, segments: allSegments, chains };
+function segmentFromParsedCommand(
+  command: ShellSimpleCommand,
+  cwd?: string,
+  env?: NodeJS.ProcessEnv,
+): ExecCommandSegment {
+  const harmless: string[] = [];
+  const files: ExecFileRedirect[] = [];
+  let heredoc = false;
+  for (const redirection of command.redirections) {
+    if (redirection.kind === "harmless") {
+      harmless.push(redirection.spelled);
+    } else if (redirection.kind === "file") {
+      files.push({ spelled: redirection.spelled, writes: redirection.writes });
+    } else {
+      heredoc = true;
+    }
   }
+  return {
+    raw: command.raw,
+    argv: command.words,
+    resolution: resolveCommandResolutionFromArgv(command.words, cwd, env, { shellAssignments: true }),
+    ...(harmless.length > 0 ? { redirects: harmless } : {}),
+    ...(files.length > 0 ? { fileRedirects: files } : {}),
+    ...(heredoc ? { heredoc: true } : {}),
+    ...(command.nested ? { nested: command.nested } : {}),
+  };
+}
 
-  // No chain operators, parse as simple pipeline
-  const split = splitShellPipeline(params.command);
-  if (!split.ok) {
-    return { ok: false, reason: split.reason, segments: [] };
+/**
+ * The program itself comes out of a `$(...)` or backquotes (`$(which python3)
+ * a.py`, `env $(cat tool)`): what runs is decided when the line runs, so no
+ * rule can judge it.
+ */
+function namesProgramBySubstitution(segment: ExecCommandSegment): boolean {
+  // No resolution: a bare `X=$(...)`, which names no program.
+  if (!segment.resolution) {
+    return false;
   }
-  const segments = parseSegmentsFromParts(split.segments, params.cwd, params.env, split.redirects);
-  if (!segments) {
-    return { ok: false, reason: "unable to parse shell segment", segments: [] };
-  }
-  return { ok: true, segments };
+  const assignments = segment.resolution.envAssignments?.length ?? 0;
+  return [segment.argv[assignments], segment.resolution.effectiveArgv?.[0]].some(
+    (token) => token !== undefined && /\$\(|`/u.test(token),
+  );
 }
 
 export function analyzeArgvCommand(params: {

@@ -49,6 +49,8 @@ export function describeAskGates(params: {
   analysisOk: boolean;
   allowlistSatisfied: boolean;
   heredoc?: boolean;
+  /** A redirect that writes a file, which asks where the strict gates stand. */
+  fileWrite?: boolean;
   inlineEval?: boolean;
   obfuscated?: boolean;
   /** A recursive forced delete, which every permission mode asks about. */
@@ -66,6 +68,9 @@ export function describeAskGates(params: {
   }
   if (params.heredoc) {
     gates.push("heredoc (a heredoc needs explicit approval in allowlist mode)");
+  }
+  if (params.fileWrite) {
+    gates.push("file redirect (a redirect that writes a file needs explicit approval in allowlist mode)");
   }
   if (params.inlineEval) {
     gates.push("inline-eval (tools.exec.strictInlineEval)");

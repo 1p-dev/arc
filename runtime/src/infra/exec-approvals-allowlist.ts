@@ -3,6 +3,7 @@ import { isEverydayInvocation, isEverydayProgram } from "../canon/exec-permissio
 import {
   allowAlwaysEntryPattern,
   analyzeShellCommand,
+  isAssignmentOnlySegment,
   isDirectoryBuiltinSegment,
   isLookupBuiltinSegment,
   isWindowsPlatform,
@@ -12,7 +13,7 @@ import {
   resolveCommandResolutionFromArgv,
   resolvePolicyTargetCandidatePath,
   resolvePolicyTargetResolution,
-  splitCommandChain,
+  writesFileByRedirect,
   type ExecCommandAnalysis,
   type ExecCommandSegment,
   type ExecutableResolution,
@@ -33,11 +34,8 @@ import {
 } from "./exec-wrapper-resolution.js";
 import { resolveExecWrapperTrustPlan } from "./exec-wrapper-trust-plan.js";
 import { expandHomePrefix } from "./home-dir.js";
+import { isExecAffectingEnvVarName } from "./host-env-security.js";
 import { POSIX_INLINE_COMMAND_FLAGS, resolveInlineCommandMatch } from "./shell-inline-command.js";
-
-function hasShellLineContinuation(command: string): boolean {
-  return /\\(?:\r\n|\n|\r)/.test(command);
-}
 
 export function normalizeSafeBins(entries?: readonly string[]): Set<string> {
   if (!Array.isArray(entries)) {
@@ -131,6 +129,12 @@ type ExecAllowlistContext = {
    * when a PATH lookup found them. Set under the Most things permission mode.
    */
   everydayPrograms?: boolean;
+  /**
+   * A redirection that writes a file (`> out.txt`, `2>>err.log`) is part of an
+   * allowed program's ordinary work, as `cp` and `sed -i` writing files are.
+   * Set where the strict gates are off (Most things); elsewhere the part asks.
+   */
+  fileWrites?: boolean;
 };
 
 function pickExecAllowlistContext(params: ExecAllowlistContext): ExecAllowlistContext {
@@ -145,6 +149,7 @@ function pickExecAllowlistContext(params: ExecAllowlistContext): ExecAllowlistCo
     skillBins: params.skillBins,
     autoAllowSkills: params.autoAllowSkills,
     everydayPrograms: params.everydayPrograms,
+    fileWrites: params.fileWrites,
   };
 }
 
@@ -268,6 +273,12 @@ function evaluateSegments(
       segmentSatisfiedBy.push("allowlist");
       return true;
     }
+    // `X=1` runs nothing; `PATH=/tmp/x` changes what every later part runs, so it asks.
+    if (isAssignmentOnlySegment(segment)) {
+      const harmless = segment.argv.every((word) => !isExecAffectingEnvVarName(word.slice(0, word.indexOf("="))));
+      segmentSatisfiedBy.push(harmless ? "allowlist" : null);
+      return harmless;
+    }
     if (directory.moved) {
       const raw = resolveExecutionTargetResolution(segment.resolution)?.rawExecutable?.trim() ?? segment.argv[0] ?? "";
       if (isPathScopedExecutableToken(raw) && !path.isAbsolute(raw)) {
@@ -332,8 +343,14 @@ function evaluateSegments(
       skillBinTrust,
     });
     const everyday = params.everydayPrograms === true && isEverydaySegment(segment);
-    const by: ExecSegmentSatisfiedBy =
-      match || everyday ? "allowlist" : safe ? "safeBins" : skillAllow ? "skills" : null;
+    // A safe bin reads its input and nothing else, so a file redirected into
+    // or out of it (`sort < secrets`) is past what makes it safe.
+    const safeWithoutFiles = safe && (segment.fileRedirects?.length ?? 0) === 0;
+    const program: ExecSegmentSatisfiedBy =
+      match || everyday ? "allowlist" : safeWithoutFiles ? "safeBins" : skillAllow ? "skills" : null;
+    // Where the strict gates stand, writing a file through a redirection asks
+    // however the program is allowed, as a heredoc does.
+    const by = program && writesFileByRedirect(segment) && params.fileWrites !== true ? null : program;
     segmentSatisfiedBy.push(by);
     return Boolean(by);
   });
@@ -661,31 +678,17 @@ export function evaluateShellAllowlist(
     segmentSatisfiedBy: [],
   });
 
-  // Keep allowlist analysis conservative: line-continuation semantics are shell-dependent
-  // and can rewrite token boundaries at runtime.
-  if (hasShellLineContinuation(params.command)) {
+  // One reading of the whole line; its parts (split at `;`, `&&`, `||` and
+  // line breaks) are judged in order, carrying a `cd` from one to the next,
+  // and the verdict stops at the first part nothing lets through.
+  const analysis = analyzeShellCommand({
+    command: params.command,
+    cwd: params.cwd,
+    env: params.env,
+    platform: params.platform,
+  });
+  if (!analysis.ok) {
     return analysisFailure();
-  }
-
-  const chainParts = isWindowsPlatform(params.platform) ? null : splitCommandChain(params.command);
-  if (!chainParts) {
-    const analysis = analyzeShellCommand({
-      command: params.command,
-      cwd: params.cwd,
-      env: params.env,
-      platform: params.platform,
-    });
-    if (!analysis.ok) {
-      return analysisFailure();
-    }
-    const evaluation = evaluateExecAllowlist({ analysis, ...allowlistContext });
-    return {
-      analysisOk: true,
-      allowlistSatisfied: evaluation.allowlistSatisfied,
-      allowlistMatches: evaluation.allowlistMatches,
-      segments: analysis.segments,
-      segmentSatisfiedBy: evaluation.segmentSatisfiedBy,
-    };
   }
 
   const allowlistMatches: ExecAllowlistEntry[] = [];
@@ -693,19 +696,13 @@ export function evaluateShellAllowlist(
   const segmentSatisfiedBy: ExecSegmentSatisfiedBy[] = [];
   const directory: DirectoryState = { moved: false };
 
-  for (const part of chainParts) {
-    const analysis = analyzeShellCommand({
-      command: part,
-      cwd: params.cwd,
-      env: params.env,
-      platform: params.platform,
+  for (const part of analysis.chains ?? [analysis.segments]) {
+    segments.push(...part);
+    const evaluation = evaluateExecAllowlist({
+      analysis: { ok: true, segments: part },
+      ...allowlistContext,
+      directory,
     });
-    if (!analysis.ok) {
-      return analysisFailure();
-    }
-
-    segments.push(...analysis.segments);
-    const evaluation = evaluateExecAllowlist({ analysis, ...allowlistContext, directory });
     allowlistMatches.push(...evaluation.allowlistMatches);
     segmentSatisfiedBy.push(...evaluation.segmentSatisfiedBy);
     if (!evaluation.allowlistSatisfied) {
@@ -743,24 +740,13 @@ export function analyzeCompleteShellCommand(params: {
   env?: NodeJS.ProcessEnv;
   platform?: string | null;
 }): ExecCommandSegment[] | null {
-  if (hasShellLineContinuation(params.command)) {
-    return null;
-  }
-  const parts = (isWindowsPlatform(params.platform) ? null : splitCommandChain(params.command)) ?? [params.command];
-  const segments: ExecCommandSegment[] = [];
-  for (const part of parts) {
-    const analysis = analyzeShellCommand({
-      command: part,
-      cwd: params.cwd,
-      env: params.env,
-      platform: params.platform,
-    });
-    if (!analysis.ok) {
-      return null;
-    }
-    segments.push(...analysis.segments);
-  }
-  return segments;
+  const analysis = analyzeShellCommand({
+    command: params.command,
+    cwd: params.cwd,
+    env: params.env,
+    platform: params.platform,
+  });
+  return analysis.ok ? analysis.segments : null;
 }
 
 /**
@@ -795,10 +781,10 @@ export function evaluateCompleteShellAllowlist(
  *
  * - `policy`: the agent's exec security is not `allowlist`, so there is no list to add to.
  * - `ask-always`: the agent asks before every command, whatever its list holds.
- * - `gate`: a heredoc, inline code or an obfuscated command always asks.
- * - `unreadable`: the allowlist cannot read the command's shell syntax (`$(...)`, a redirect), so it has no programs to name.
+ * - `gate`: a heredoc, a redirect that writes a file (where the strict gates stand), inline code or an obfuscated command always asks.
+ * - `unreadable`: the allowlist cannot read the command's shell syntax (a subshell, `&`, `$'...'`), so it has no programs to name.
  * - `interpreter`: a program that runs whatever code it is given gets no standing entry.
- * - `unnamed-part`: a part of it is no program a rule can name (`cd`, `export`, a loop, a program that is not installed).
+ * - `unnamed-part`: a part of it is no program a rule can name (`export`, `read`, a program that is not installed).
  */
 export type AllowAlwaysShortfall = "policy" | "ask-always" | "gate" | "unreadable" | "interpreter" | "unnamed-part";
 
@@ -827,7 +813,7 @@ export function planAllowAlways(
     security: ExecSecurity;
     ask: ExecAsk;
     /** A gate that asks whatever the list holds. Inline code also stores nothing. */
-    gate?: "heredoc" | "inline-eval" | "obfuscation" | "recursive-force-delete";
+    gate?: "heredoc" | "file-redirect" | "inline-eval" | "obfuscation" | "recursive-force-delete";
     /**
      * Under a permission mode, Always saves an interpreter like any program
      * (the operator's decision 5 of 2026-09-24, undoing f52ffdd6e): inline

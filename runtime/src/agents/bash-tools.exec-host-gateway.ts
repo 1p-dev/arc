@@ -24,6 +24,7 @@ import {
   resolveApprovalAuditCandidatePath,
   resolvePolicyTargetResolution,
   requiresExecApproval,
+  writesFileByRedirect,
 } from "../infra/exec-approvals.js";
 import { describeInterpreterInlineEval, detectInterpreterInlineEvalArgv } from "../infra/exec-inline-eval.js";
 import { detectCommandObfuscation } from "../infra/exec-obfuscation-detect.js";
@@ -193,6 +194,11 @@ function isAnalyzableEasyVaultReferenceCommand(
   segments: ReturnType<typeof analyzeShellCommand>["segments"],
 ): boolean {
   if (!params.vaultReferenceUse || segments.length === 0) {
+    return false;
+  }
+  // A mediated command keeps the shape it always had: no command inside a
+  // substitution, loop or conditional, and no file redirected.
+  if (segments.some((segment) => segment.nested !== undefined || (segment.fileRedirects?.length ?? 0) > 0)) {
     return false;
   }
   const commandReferenceCount = findVaultReferenceOccurrences(params.command).length;
@@ -653,7 +659,8 @@ function programsAskedAbout(evaluation: {
 }): string[] {
   const names: string[] = [];
   evaluation.segments.forEach((segment, index) => {
-    if (evaluation.segmentSatisfiedBy[index]) {
+    // An assignment on its own (`PATH=...`) asks, but it is no program to name.
+    if (evaluation.segmentSatisfiedBy[index] || segment.resolution === null) {
       return;
     }
     const target = resolvePolicyTargetResolution(segment.resolution);
@@ -705,6 +712,9 @@ export async function processGatewayAllowlist(
   // Conservative alone. Without a stored mode they keep asking as before.
   const strictGates = permission ? permission.policy.strictGates : true;
   const everydayPrograms = permission?.policy.everydayPrograms === true;
+  // A redirect that writes a file is one of the strict gates: it asks under
+  // Conservative (and before modes), and is the program's own work elsewhere.
+  const fileWrites = !strictGates;
   refuseBlockedPrograms({
     command: params.command,
     allowlist: approvals.allowlist,
@@ -721,6 +731,7 @@ export async function processGatewayAllowlist(
     platform,
     trustedSafeBinDirs: params.trustedSafeBinDirs,
     everydayPrograms,
+    fileWrites,
   });
   const allowlistMatches = allowlistEval.allowlistMatches;
   const analysisOk = allowlistEval.analysisOk;
@@ -815,7 +826,10 @@ export async function processGatewayAllowlist(
       recordAllowlistUse(approvals.file, params.agentId, match, resolvedPath);
     }
   };
-  const hasHeredocSegment = securitySegments.some((segment) => segment.argv.some((token) => token.startsWith("<<")));
+  const hasHeredocSegment = securitySegments.some((segment) => segment.heredoc === true);
+  // Named for a run with nobody to ask; the allowlist verdict already asks.
+  const fileWriteAsks =
+    !fileWrites && hostSecurity === "allowlist" && securitySegments.some((segment) => writesFileByRedirect(segment));
   const requiresHeredocApproval =
     strictGates &&
     hostSecurity === "allowlist" &&
@@ -858,6 +872,7 @@ export async function processGatewayAllowlist(
           analysisOk,
           allowlistSatisfied,
           heredoc: requiresHeredocApproval,
+          fileWrite: fileWriteAsks,
           inlineEval: requiresInlineEvalApproval,
           obfuscated: obfuscation.detected,
           recursiveForceDelete,
@@ -882,14 +897,16 @@ export async function processGatewayAllowlist(
       platform,
       trustedSafeBinDirs: params.trustedSafeBinDirs,
       everydayPrograms,
+      fileWrites,
     });
-    // Where the strict gates stand, a heredoc asks however the list is set, so
-    // Always could not stop this card coming back, even while a program in
-    // the line is what asks today.
+    // Where the strict gates stand, a heredoc or a redirect that writes a file
+    // asks however the list is set, so Always could not stop this card coming
+    // back, even while a program in the line is what asks today.
+    const lineSegments = complete?.segments ?? securitySegments;
     const heredocAlwaysAsks =
-      strictGates &&
-      hostSecurity === "allowlist" &&
-      (complete?.segments ?? securitySegments).some((segment) => segment.argv.some((token) => token.startsWith("<<")));
+      strictGates && hostSecurity === "allowlist" && lineSegments.some((segment) => segment.heredoc === true);
+    const fileWriteAlwaysAsks =
+      !fileWrites && hostSecurity === "allowlist" && lineSegments.some((segment) => writesFileByRedirect(segment));
     const allowAlwaysPlan = planAllowAlways({
       command: params.command,
       security: hostSecurity,
@@ -900,14 +917,17 @@ export async function processGatewayAllowlist(
           ? "inline-eval"
           : requiresHeredocApproval || heredocAlwaysAsks
             ? "heredoc"
-            : obfuscation.detected
-              ? "obfuscation"
-              : undefined,
+            : fileWriteAlwaysAsks
+              ? "file-redirect"
+              : obfuscation.detected
+                ? "obfuscation"
+                : undefined,
       // Under a mode Always saves the program for good, interpreters included,
       // stored by name when PATH finds it (the operator's rulings, 2026-09-24).
       interpretersAllowed: permission !== null,
       storeProgramNames: permission !== null,
       everydayPrograms,
+      fileWrites,
       allowlist: approvals.allowlist,
       safeBins: params.safeBins,
       safeBinProfiles: params.safeBinProfiles,

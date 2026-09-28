@@ -209,13 +209,13 @@ describe("describeVaultShapeRefusal", () => {
   });
 
   it("still prints the split when the shape itself will not parse", () => {
-    const refusal = refuse(`easy-vault env A=vault:{${SRV}} -- ./run.sh\necho done`);
+    const refusal = refuse(`easy-vault env A=vault:{${SRV}} -- ./run.sh & echo done`);
 
     expect(refusal.construct).toBe("parse-failure");
     expect(refusal.unmediated).toBeUndefined();
     expect(refusal.mediated).toBe(`easy-vault env A=vault:{${SRV}} -- ./run.sh`);
     expect(refusal.message).toBe(
-      "exec denied: this command's shell shape could not be parsed (unsupported shell token: \\n). " +
+      "exec denied: this command's shell shape could not be parsed (unsupported shell token: &). " +
         `Run the easy-vault segment on its own: \`easy-vault env A=vault:{${SRV}} -- ./run.sh\`.`,
     );
   });
