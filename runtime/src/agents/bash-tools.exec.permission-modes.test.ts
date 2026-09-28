@@ -806,6 +806,13 @@ describe.skipIf(!linux)("the exec gate under a permission mode", () => {
       "sh <<EOF\n${x:-rm} -rf zz\nEOF",
       "bash <<EOF\n${x:-rm} ${y:--rf} zz\nEOF",
       "cat <<EOF | sh\nrm -rf zz\nEOF",
+      // The shells and interpreters are one shared list with the file guard, so
+      // fish, pwsh and the other runners it knows feed the scan too (static
+      // review, 2026-09-28). No literal `rm`: only the runner check sees these.
+      "fish <<EOF\n$c -rf zz\nEOF",
+      "pwsh <<EOF\n& $c -rf zz\nEOF",
+      "lua <<EOF\nos.execute('$c -rf zz')\nEOF",
+      "tclsh <<EOF\nexec $c -rf zz\nEOF",
     ];
     it.each(EVERYTHING_ASK)("asks under Everything: %j", async (command) => {
       await writeApprovals({ defaults: { mode: "everything" } });

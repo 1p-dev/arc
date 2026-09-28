@@ -10,6 +10,7 @@
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { LAUNCHER_WRAPPERS } from "../canon/exec-permission-modes.js";
 import { easyStatePath, resolveEasyAgentsDir, resolveEasyConfigPath } from "../canon/paths.js";
 import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { describePermissionFileWrite } from "./exec-permission-files.js";
@@ -185,11 +186,165 @@ describe("changing a permission file through exec", () => {
   // A last resort for a refused shape the lenient reader cannot pin a write in:
   // a protected basename in the de-quoted text is refused.
   it("refuses a refused-parse command that names a protected basename in its text", () => {
-    for (const command of [`(cat /tmp/x > ${path.basename(config)}) &`, `$'x' && weird ${path.basename(approvals)} &`]) {
+    for (const command of [
+      `(cat /tmp/x > ${path.basename(config)}) &`,
+      `$'x' && weird ${path.basename(approvals)} &`,
+    ]) {
       expect(refusal(command), command).toMatch(/^exec refused: this would change/u);
     }
     // A shape it cannot read that names no permission file still runs.
     for (const command of ["(cat /tmp/notes.txt) &", "echo hi & echo bye", "(rm easy.json.bak) &"]) {
+      expect(refusal(command), command).toBeNull();
+    }
+  });
+});
+
+// Static review, 2026-09-28: the shared launcher table had three option bugs
+// (`time -a` read as taking a value, `taskset`'s mask not skipped, `sudo -a`/
+// `-c`/`-T` missing), so resolveCall landed on the wrong word and no write rule
+// applied. Each launcher, with its options, in front of a write to a permission
+// file must be refused; the same write to another file, and a plain read, run.
+describe("a write behind a launcher and its options", () => {
+  const LAUNCHERS = [
+    "env -u X",
+    "env -i",
+    "env --unset=X",
+    "env -",
+    "env -iu X",
+    "sudo",
+    "sudo -u root",
+    "sudo -c staff",
+    "sudo -T 5",
+    "sudo -a bsd",
+    "sudo --user=root",
+    "sudo --user root",
+    "sudo -Eu root",
+    "sudo -u root --",
+    "doas -u root",
+    "nice -n 5",
+    "nice --adjustment=5",
+    "ionice -c 3",
+    "nohup",
+    "setsid -w",
+    "command --",
+    "exec -a x",
+    "exec -cla x",
+    "stdbuf -oL",
+    "stdbuf -o L",
+    "stdbuf --output=L",
+    "timeout 5",
+    "timeout -s KILL 5",
+    "timeout --signal=KILL 5",
+    "timeout -k 2 5",
+    "chronic -e",
+    "unbuffer -p",
+    "time",
+    "time -p",
+    "time -a",
+    "time -a -o /tmp/t",
+    "time --format=%e",
+    "taskset 0x1",
+    "taskset -c 0",
+    "taskset -ac 0",
+    "flock /tmp/l",
+    "flock -w 5 /tmp/l",
+    "watch -n 1",
+    "watch -q 2",
+    "nice -n 5 sudo -u root timeout 5",
+  ];
+  const writes = (file: string) => [
+    `rm ${file}`,
+    `tee ${file} < /tmp/x`,
+    `cp /tmp/x ${file}`,
+    `mv /tmp/x ${file}`,
+    `sed -i s/a/b/ ${file}`,
+    `sh -c 'echo x > ${file}'`,
+  ];
+
+  it.each(LAUNCHERS)("refuses a write to a permission file behind %j", (launcher) => {
+    for (const write of [...writes(approvals), ...writes(homeConfig), `cat /tmp/x > ${config}`]) {
+      expect(refusal(`${launcher} ${write}`), `${launcher} ${write}`).toMatch(/^exec refused: this would change/u);
+    }
+  });
+
+  it.each(LAUNCHERS)("lets the same write to another file, and a plain read, run behind %j", (launcher) => {
+    for (const command of [...writes("/tmp/harmless.json"), `cat ${config}`, `jq . ${approvals}`]) {
+      expect(refusal(`${launcher} ${command}`), `${launcher} ${command}`).toBeNull();
+    }
+  });
+
+  it("refuses the three reviewed bypasses", () => {
+    for (const command of [`time -a rm ${approvals}`, `taskset 0x1 rm ${approvals}`, `sudo -c staff rm ${approvals}`]) {
+      expect(refusal(command), command).toContain("change the approvals file");
+    }
+  });
+});
+
+// The guard must not depend on the launcher table being perfect: a command that
+// names a permission file and lands on a program the guard does not recognise
+// (an option, a number or mask, the file itself, anything unknown) is refused.
+describe("fail closed on a program the guard does not recognise", () => {
+  it("refuses a write behind a launcher the table does not list", () => {
+    for (const launcher of [
+      "strace -o /tmp/s",
+      "firejail",
+      "chrt 5",
+      "nsenter -t 1 -m",
+      "runuser -u x --",
+      "faketime x",
+    ]) {
+      for (const command of [`${launcher} rm ${approvals}`, `${launcher} cp /tmp/x ${config}`]) {
+        expect(refusal(command), command).toMatch(/^exec refused: this would change/u);
+      }
+    }
+  });
+
+  it("refuses when the landing word is an option, a mask, the file itself or an unknown program", () => {
+    for (const command of [
+      `sudo -e ${config}`,
+      `env -S "rm ${config}"`,
+      `flock /tmp/l -c "rm ${config}"`,
+      `time -o ${config} true`,
+      `mytool ${config}`,
+      `./cat ${config}`,
+      `PATH=/tmp/evil cat ${config}`,
+      `f=${config}; nice -n 5 ./helper "$f"`,
+      `find ${path.dirname(approvals)} -name ${path.basename(approvals)} -exec mytool {} ;`,
+    ]) {
+      expect(refusal(command), command).toMatch(/^exec refused: this would change/u);
+    }
+  });
+
+  it("still refuses when the launcher table is wrong", () => {
+    const saved = { time: LAUNCHER_WRAPPERS.time, taskset: LAUNCHER_WRAPPERS.taskset, sudo: LAUNCHER_WRAPPERS.sudo };
+    // The reviewed bugs, put back: the fail-closed rule alone must hold.
+    LAUNCHER_WRAPPERS.time = { valued: ["-o", "-f", "-a"] };
+    LAUNCHER_WRAPPERS.taskset = { valued: ["-c", "-p"] };
+    LAUNCHER_WRAPPERS.sudo = { valued: ["-u", "-g"] };
+    try {
+      for (const command of [
+        `time -a rm ${approvals}`,
+        `taskset 0x1 rm ${approvals}`,
+        `sudo -c staff rm ${approvals}`,
+        `f=${config}; time -a tee "$f" < /tmp/x`,
+      ]) {
+        expect(refusal(command), command).toMatch(/^exec refused: this would change/u);
+      }
+    } finally {
+      Object.assign(LAUNCHER_WRAPPERS, saved);
+    }
+  });
+
+  it("keeps plain reads of the files running", () => {
+    for (const command of [
+      `cat ${config}`,
+      `/usr/bin/cat ${config}`,
+      `jq . ${config}`,
+      `sudo -u root cat ${config}`,
+      `stat ${approvals} && md5sum ${approvals}`,
+      `f=${config}; timeout 5 cat "$f"`,
+      `p=${config}`,
+    ]) {
       expect(refusal(command), command).toBeNull();
     }
   });

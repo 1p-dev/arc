@@ -1,6 +1,12 @@
 import os from "node:os";
 import path from "node:path";
-import { describePermissionChange, LAUNCHER_WRAPPERS } from "../canon/exec-permission-modes.js";
+import {
+  describePermissionChange,
+  INTERPRETER_PROGRAMS,
+  LAUNCHER_WRAPPERS,
+  launcherOptionWords,
+  SHELL_PROGRAMS,
+} from "../canon/exec-permission-modes.js";
 import {
   easyStatePath,
   isSamePath,
@@ -17,6 +23,7 @@ import {
   type ShellWord,
 } from "./exec-shell-reading.js";
 import { normalizeExecutableToken } from "./exec-wrapper-tokens.js";
+import { isExecAffectingEnvVarName } from "./host-env-security.js";
 
 export type { ShellSimpleCommand, ShellWord };
 
@@ -278,9 +285,12 @@ function operands(args: ShellWord[]): ShellWord[] {
 // ---------------------------------------------------------------------------
 // The program a simple command runs, past the wrappers that only start it.
 
-type Call = { program: string; programWord: ShellWord; args: ShellWord[] };
+/** A program a simple command runs; `wrapped` when a launcher, `xargs` or a package runner was stepped past to reach it. */
+type Call = { program: string; programWord: ShellWord; args: ShellWord[]; wrapped: boolean };
 
-const KEYWORDS = new Set(["!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until", "time"]);
+// `time` is not here: it takes options (`time -p`, `/usr/bin/time -o FILE`),
+// so it is read as a launcher from the shared list, never skipped as a word.
+const KEYWORDS = new Set(["!", "{", "}", "if", "then", "else", "elif", "fi", "do", "done", "while", "until"]);
 
 /** Wrappers that run the rest of their words as a command: the one shared list. */
 const WRAPPERS = LAUNCHER_WRAPPERS;
@@ -302,7 +312,7 @@ function skipOptions(words: ShellWord[], start: number, valued: readonly string[
     if (!text.startsWith("-") || text === "-") {
       return i;
     }
-    i += valued.includes(text) ? 2 : 1;
+    i += launcherOptionWords(text, valued);
   }
   return i;
 }
@@ -315,6 +325,7 @@ function skipOptions(words: ShellWord[], start: number, valued: readonly string[
 function resolveCall(words: ShellWord[]): Call | null {
   let i = 0;
   let stdinArgs = false;
+  let wrapped = false;
   for (let guard = 0; guard < 32 && i < words.length; guard += 1) {
     const current = words[i];
     if (isAssignment(current) || KEYWORDS.has(current.text)) {
@@ -328,36 +339,42 @@ function resolveCall(words: ShellWord[]): Call | null {
     if (program === "xargs") {
       i = skipOptions(words, i + 1, WRAPPERS.xargs?.valued ?? []);
       stdinArgs = true;
+      wrapped = true;
       continue;
     }
     const wrapper = WRAPPERS[program];
     if (wrapper) {
       i = skipOptions(words, i + 1, wrapper.valued);
       if (program === "env") {
-        while (i < words.length && isAssignment(words[i])) {
-          i += 1;
+        // `env -` is `env -i`; assignments follow the options.
+        while (i < words.length && (words[i]?.text === "-" || isAssignment(words[i]))) {
+          i = words[i]?.text === "-" ? skipOptions(words, i + 1, wrapper.valued) : i + 1;
         }
       }
       i += wrapper.count ?? 0;
+      wrapped = true;
       continue;
     }
     if (PACKAGE_RUNNERS.has(program)) {
       i = skipOptions(words, i + 1, ["-p", "--package", "-c", "--call"]);
+      wrapped = true;
       continue;
     }
     if (PACKAGE_MANAGERS.has(program)) {
       const sub = words[i + 1]?.text;
       if (sub === "exec" || sub === "dlx" || sub === "x") {
         i = skipOptions(words, i + 2, []);
+        wrapped = true;
         continue;
       }
       if (program !== "npm" && sub && !sub.startsWith("-") && EASY_PROGRAMS.has(sub)) {
         i += 1;
+        wrapped = true;
         continue;
       }
     }
     const args = words.slice(i + 1);
-    return { program, programWord: current, args: stdinArgs ? [...args, OPAQUE] : args };
+    return { program, programWord: current, args: stdinArgs ? [...args, OPAQUE] : args, wrapped };
   }
   return null;
 }
@@ -403,31 +420,12 @@ const COPIERS = new Set(["cp", "install", "rsync", "scp", "ditto"]);
 
 const COMPRESSORS = new Set(["gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz", "zstd", "unzstd", "lzma"]);
 
-const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "busybox"]);
+/** Shells and interpreters: the one shared list in the canon, which the recursive-delete gate reads too. */
+const SHELLS = SHELL_PROGRAMS;
 
 const EASY_PROGRAMS = new Set(["easy", "openclaw", "easy.mjs", "openclaw.mjs"]);
 
-const INTERPRETERS = new Set([
-  "python",
-  "python2",
-  "python3",
-  "pypy",
-  "pypy3",
-  "node",
-  "nodejs",
-  "bun",
-  "deno",
-  "perl",
-  "ruby",
-  "php",
-  "lua",
-  "luajit",
-  "rscript",
-  "osascript",
-  "tclsh",
-  "pwsh",
-  "powershell",
-]);
+const INTERPRETERS = INTERPRETER_PROGRAMS;
 
 const AWKS = new Set(["awk", "gawk", "mawk", "nawk"]);
 
@@ -668,6 +666,12 @@ function findWrite(args: ShellWord[], scan: Scan): string | null {
     if (hit) {
       return hit;
     }
+    // The program find runs on each match must be one the guard knows, when
+    // the line names a permission file (see `unrecognisedCommandOnFile`).
+    const innerCall = resolveCall(inner);
+    if (scan.named && (!innerCall || !recognisedCall(innerCall, inner))) {
+      return scan.named;
+    }
   }
   return null;
 }
@@ -813,12 +817,156 @@ function writesIn(command: string, scan: Scan): string | null {
         return hit;
       }
     }
-    const hit = callWrite(simple.words, simple, scan);
+    const hit = callWrite(simple.words, simple, scan) ?? unrecognisedCommandOnFile(simple, scan);
     if (hit) {
       return hit;
     }
   }
   return null;
+}
+
+// ---------------------------------------------------------------------------
+// Fail closed: a command on a permission file must run a program the guard knows.
+
+/** Programs `callWrite` judges by name, beyond the sets above: a null from it is a considered "writes none". */
+const JUDGED_BY_NAME = new Set([
+  "dd",
+  "curl",
+  "wget",
+  "sort",
+  "uniq",
+  "sed",
+  "gsed",
+  "yq",
+  "prettier",
+  "sqlite3",
+  "sqlite",
+  "eval",
+  "source",
+  ".",
+  "find",
+]);
+
+function judgedProgram(program: string): boolean {
+  return (
+    EASY_PROGRAMS.has(program) ||
+    FILE_CHANGERS.has(program) ||
+    COPIERS.has(program) ||
+    COMPRESSORS.has(program) ||
+    AWKS.has(program) ||
+    SHELLS.has(program) ||
+    INTERPRETERS.has(program) ||
+    /^python\d/u.test(program) ||
+    JUDGED_BY_NAME.has(program)
+  );
+}
+
+/**
+ * Programs that read the files they are given and write none: reading a
+ * permission file is not a change (`cat`, `jq`). A pager or a converter that
+ * can also write (`less -o`, `xxd -r`, `base64 -o`, `tar`) is left out, so it is
+ * judged as unknown.
+ */
+const READ_ONLY_PROGRAMS = new Set([
+  "cat",
+  "head",
+  "tail",
+  "jq",
+  "grep",
+  "egrep",
+  "fgrep",
+  "rg",
+  "wc",
+  "stat",
+  "ls",
+  "file",
+  "diff",
+  "cmp",
+  "md5sum",
+  "sha1sum",
+  "sha224sum",
+  "sha256sum",
+  "sha384sum",
+  "sha512sum",
+  "b2sum",
+  "cksum",
+  "od",
+  "hexdump",
+  "strings",
+  "echo",
+  "printf",
+  "test",
+  "[",
+  "[[",
+  "realpath",
+  "readlink",
+  "basename",
+  "dirname",
+  "du",
+  "nl",
+]);
+
+/** A program reached by an explicit path is trusted by name only in a system directory. */
+const SYSTEM_PROGRAM_PATH = /^\/(?:usr\/(?:local\/)?)?s?bin\/[^/]+$/u;
+
+/**
+ * Whether the guard can vouch for what a call does with a permission file: a
+ * program `callWrite` judges by name, or one that only reads, reached by its
+ * name (or a system path) with nothing on the command re-pointing which
+ * program that name finds (`PATH=`, `LD_PRELOAD=`).
+ */
+function recognisedCall(call: Call, words: ShellWord[]): boolean {
+  const { program, programWord } = call;
+  if (programWord.opaque || programWord.glob) {
+    return false;
+  }
+  if (programWord.text.includes("/") && !SYSTEM_PROGRAM_PATH.test(programWord.text)) {
+    return false;
+  }
+  const repointed = words.some(
+    (word) =>
+      isAssignment(word) && isExecAffectingEnvVarName(word.text.slice(0, word.text.indexOf("=")).replace(/\+$/u, "")),
+  );
+  return !repointed && (judgedProgram(program) || READ_ONLY_PROGRAMS.has(program));
+}
+
+/** The permission file a command names through its own words or redirect targets: resolved, or as text. */
+function commandNamesFile(simple: ShellSimpleCommand, scan: Scan): string | null {
+  const words = [...simple.words, ...simple.redirects.map((redirect) => redirect.target)];
+  for (const word of words) {
+    const hit = wordNames(word, scan);
+    if (hit) {
+      return hit;
+    }
+  }
+  const text = words.map((word) => word.text).join(" ");
+  return namedPermissionFile(text, scan.env) ?? protectedBasenameInText(text, scan.env);
+}
+
+/**
+ * Fail closed on the launcher table. A command that names a permission file
+ * (or that steps past a launcher and hands on a word whose value is unknown, on
+ * a line that names one) is refused unless the program it lands on is one the
+ * guard recognises. The table of launchers and their options cannot be
+ * perfect: a flag read as taking a value, or a positional it did not know
+ * about, lands `resolveCall` on the wrong word (`time -a rm FILE` once landed
+ * on FILE, `taskset 0x1 rm FILE` on `0x1`), and then no write rule applied.
+ * Such a landing (an option, a number or mask, the file itself, anything
+ * unknown) is not recognised, so the command is refused. Plain reads (`cat`,
+ * `jq`) of the file stay allowed.
+ */
+function unrecognisedCommandOnFile(simple: ShellSimpleCommand, scan: Scan): string | null {
+  const call = resolveCall(simple.words);
+  const handsOnUnknown = call?.wrapped === true && scan.named !== null && simple.words.some((word) => word.opaque);
+  const file = commandNamesFile(simple, scan) ?? (handsOnUnknown ? scan.named : null);
+  if (!file) {
+    return null;
+  }
+  if (!call) {
+    // Assignments alone run nothing; anything else that lands on no program does.
+    return simple.words.every((word) => isAssignment(word) || KEYWORDS.has(word.text)) ? null : file;
+  }
+  return recognisedCall(call, simple.words) ? null : file;
 }
 
 /**
@@ -835,10 +983,15 @@ function protectedBasenameInText(command: string, env: NodeJS.ProcessEnv): strin
     [path.basename(resolveEasyConfigPath(env)), CONFIG_LABEL],
     ["plugin-state.json", "the tool settings"],
     ["orchestration.db", "the agents' tool groups"],
-    ["agent.json", "an agent's record"],
   ];
-  const segments = new Set(command.replace(/['"\\]/gu, "").split(/[\s/;&|()<>{},=]+/u).filter(Boolean));
-  return bases.find(([base]) => segments.has(base))?.[1] ?? null;
+  const dequoted = command.replace(/['"\\]/gu, "");
+  const segments = new Set(dequoted.split(/[\s/;&|()<>{},=]+/u).filter(Boolean));
+  const base = bases.find(([name]) => segments.has(name))?.[1];
+  if (base) {
+    return base;
+  }
+  // `agent.json` alone is a common name; an agent's record is `agents/<id>/agent.json`.
+  return /(?:^|[\s/'"=])agents\/[^/\s]+\/agent\.json(?=$|[\s;&|)<>])/u.test(dequoted) ? "an agent's record" : null;
 }
 
 /**

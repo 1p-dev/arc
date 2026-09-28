@@ -5,6 +5,7 @@ import {
   mentionsRecursiveForceDelete,
   PERMISSION_APPROVAL_WINDOW_MS,
   programNameOf,
+  runsCode,
   segmentHasDynamicProgramWord,
   segmentMayRecursivelyForceDelete,
 } from "../canon/exec-permission-modes.js";
@@ -64,30 +65,6 @@ import {
 import { createApprovalSlug, runExecProcess } from "./bash-tools.exec-runtime.js";
 import type { ExecToolDetails } from "./bash-tools.exec-types.js";
 import { PlatformRefusalError } from "./tools/tool-refusal.js";
-
-/** Programs that run their standard input as code: a here-document body fed to one can hide a delete. */
-const RFD_STDIN_RUNNERS = new Set([
-  "sh",
-  "bash",
-  "dash",
-  "zsh",
-  "ksh",
-  "mksh",
-  "ash",
-  "busybox",
-  "python",
-  "python2",
-  "python3",
-  "pypy",
-  "pypy3",
-  "node",
-  "nodejs",
-  "bun",
-  "deno",
-  "perl",
-  "ruby",
-  "php",
-]);
 
 export type ProcessGatewayAllowlistParams = {
   command: string;
@@ -862,8 +839,7 @@ export async function processGatewayAllowlist(
   // the loose scan reads it once this shape is present.
   const rfdHeredocToRunner = (rfdSegments ?? []).some(
     (segment) =>
-      segment.heredoc === true &&
-      RFD_STDIN_RUNNERS.has(programNameOf((segment.resolution?.effectiveArgv ?? segment.argv)[0] ?? "")),
+      segment.heredoc === true && runsCode(programNameOf((segment.resolution?.effectiveArgv ?? segment.argv)[0] ?? "")),
   );
   const recursiveForceDelete =
     permission !== null &&

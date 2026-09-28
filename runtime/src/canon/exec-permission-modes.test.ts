@@ -15,15 +15,20 @@ import {
   changedChannelExecApprovalsPaths,
   describePermissionChange,
   describeProgram,
+  INTERPRETER_PROGRAMS,
   isDynamicProgramWord,
   isEverydayInvocation,
   isEverydayProgram,
   isPermissionMode,
   isRecursiveForceDelete,
+  LAUNCHER_WRAPPERS,
+  launcherOptionWords,
   looksLikeRecursiveDelete,
   mentionsRecursiveForceDelete,
   permissionFileNamedBy,
   recursiveForceDeleteTargets,
+  runsCode,
+  SHELL_PROGRAMS,
   segmentHasDynamicProgramWord,
   segmentMayRecursivelyForceDelete,
 } from "./exec-permission-modes.js";
@@ -260,12 +265,15 @@ describe("a dynamic program word and a hidden recursive hint under Everything (f
 
   // A dynamic program word with no recursive hint of any kind must not flag,
   // or a plain Everything command would ask.
-  it.each(["cmd=ls; $cmd -la", "p=python3; $p a.py", "$EDITOR notes.txt", "c=cat; f=notes.txt; $c $f", "${prog:-ls} -la"])(
-    "looksLikeRecursiveDelete does not flag %j",
-    (command) => {
-      expect(looksLikeRecursiveDelete(command)).toBe(false);
-    },
-  );
+  it.each([
+    "cmd=ls; $cmd -la",
+    "p=python3; $p a.py",
+    "$EDITOR notes.txt",
+    "c=cat; f=notes.txt; $c $f",
+    "${prog:-ls} -la",
+  ])("looksLikeRecursiveDelete does not flag %j", (command) => {
+    expect(looksLikeRecursiveDelete(command)).toBe(false);
+  });
 
   it("isDynamicProgramWord recognises an expansion or a brace list, not a literal", () => {
     for (const dynamic of ["$c", "${c}", "`echo rm`", "pa$u", "{rm,-rf,zz}", "{a..c}"]) {
@@ -341,6 +349,68 @@ describe("the independent review's round-4 findings", () => {
   it("mentionsRecursiveForceDelete reads through a ${x:-...} default", () => {
     expect(mentionsRecursiveForceDelete("sh <<EOF\n${x:-rm} -rf zz\nEOF")).toBe(true);
     expect(mentionsRecursiveForceDelete("${cmd:-rm} ${flags:--rf} zz")).toBe(true);
+  });
+});
+
+describe("the shared launcher table (static review, 2026-09-28)", () => {
+  it("lists only the options that take the next word as their value", () => {
+    // GNU time's -a/--append is a flag; taskset's -c/-p are flags and its
+    // mask or cpu list is a positional; sudo -a, -c and -T take a value.
+    expect(LAUNCHER_WRAPPERS.time?.valued).not.toContain("-a");
+    expect(LAUNCHER_WRAPPERS.taskset).toEqual({ valued: [], count: 1 });
+    for (const option of ["-a", "-c", "-T", "--user", "--login-class", "--command-timeout"]) {
+      expect(LAUNCHER_WRAPPERS.sudo?.valued, option).toContain(option);
+    }
+    expect(LAUNCHER_WRAPPERS.flock?.count).toBe(1);
+    expect(LAUNCHER_WRAPPERS.timeout?.count).toBe(1);
+  });
+
+  it("launcherOptionWords reads attached values, long prefixes and short clusters as getopt does", () => {
+    const sudo = LAUNCHER_WRAPPERS.sudo?.valued ?? [];
+    expect(launcherOptionWords("-u", sudo)).toBe(2);
+    expect(launcherOptionWords("-uroot", sudo)).toBe(1);
+    expect(launcherOptionWords("-Eu", sudo)).toBe(2);
+    expect(launcherOptionWords("-E", sudo)).toBe(1);
+    expect(launcherOptionWords("--user", sudo)).toBe(2);
+    expect(launcherOptionWords("--user=root", sudo)).toBe(1);
+    expect(launcherOptionWords("--us", sudo)).toBe(2);
+    expect(launcherOptionWords("--preserve-env=PATH", sudo)).toBe(1);
+    const xargs = LAUNCHER_WRAPPERS.xargs?.valued ?? [];
+    expect(launcherOptionWords("-n1", xargs)).toBe(1);
+    expect(launcherOptionWords("-0n", xargs)).toBe(2);
+  });
+
+  it("segmentHasDynamicProgramWord finds the program past each corrected launcher", () => {
+    for (const argv of [
+      ["time", "-a", "$c", "-rf", "zz"],
+      ["taskset", "0x1", "$c", "-rf", "zz"],
+      ["taskset", "-c", "0", "$c", "-rf", "zz"],
+      ["sudo", "-c", "staff", "$c", "-rf", "zz"],
+      ["sudo", "-Eu", "root", "$c", "-rf", "zz"],
+      ["env", "-", "-u", "X", "$c", "-rf", "zz"],
+    ]) {
+      expect(segmentHasDynamicProgramWord(argv), argv.join(" ")).toBe(true);
+    }
+  });
+
+  it("keeps one list of shells and interpreters for the guard and the delete gate", () => {
+    for (const program of [
+      "fish",
+      "busybox",
+      "lua",
+      "luajit",
+      "rscript",
+      "osascript",
+      "tclsh",
+      "pwsh",
+      "powershell",
+      "python3.12",
+    ]) {
+      expect(runsCode(program), program).toBe(true);
+    }
+    expect(SHELL_PROGRAMS.has("fish")).toBe(true);
+    expect(INTERPRETER_PROGRAMS.has("pwsh")).toBe(true);
+    expect(runsCode("cat")).toBe(false);
   });
 });
 

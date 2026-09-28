@@ -358,10 +358,10 @@ function stripParameterDefaults(text: string): string {
 }
 
 export function mentionsRecursiveForceDelete(command: string): boolean {
-  const tokens = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, "")) // secret-scan-ok: strips a shell line, no secret
+  const pieces = stripParameterDefaults(command.replace(/\\\r?\n/gu, "").replace(/['"`\\]/gu, ""))
     .split(/[\s;&|()]+/u)
     .filter(Boolean);
-  for (const [index, token] of tokens.entries()) {
+  for (const [index, token] of pieces.entries()) {
     if (programNameOf(token) !== "rm") {
       continue;
     }
@@ -370,8 +370,8 @@ export function mentionsRecursiveForceDelete(command: string): boolean {
     // A redirection and its target (`> -rf`, where `-rf` is a filename, not a
     // flag) are stepped over.
     const flags: string[] = [];
-    for (let at = index + 1; at < tokens.length; at += 1) {
-      const next = tokens[at] ?? "";
+    for (let at = index + 1; at < pieces.length; at += 1) {
+      const next = pieces[at] ?? "";
       if (next === "--") {
         break;
       }
@@ -426,15 +426,17 @@ export function looksLikeRecursiveDelete(command: string): boolean {
   // separate an assignment's name from its value, but they also sit inside URLs
   // and paths (`?q=-rf`, `a:b`), which must not read as flags. An assignment's
   // value is expanded separately, so `f=-rf` still exposes `-rf`.
-  const tokens = cleaned.split(/[\s;&|()<>,]+/u).flatMap((token) => { // secret-scan-ok: splits a shell line, no secret
+  const pieces = cleaned.split(/[\s;&|()<>,]+/u).flatMap((token) => {
     const assignment = /^[A-Za-z_][A-Za-z0-9_]*\+?=(.*)$/su.exec(token);
     return assignment ? [token, ...assignment[1].split(/\s+/u).filter(Boolean)] : [token];
   });
-  const hasRm = tokens.some((token) => programNameOf(token) === "rm");
+  const hasRm = pieces.some((token) => programNameOf(token) === "rm");
   const hasExpansion = /[$`{]/u.test(command);
   // A glob in a flag can expand to a forcing flag (`-[r]f` -> `-rf`), so glob
   // metacharacters are dropped from flag tokens before they are judged.
-  const flags = tokens.filter((token) => token.startsWith("-") && token !== "-").map((flag) => flag.replace(/[[\]*?]/gu, ""));
+  const flags = pieces
+    .filter((token) => token.startsWith("-") && token !== "-")
+    .map((flag) => flag.replace(/[[\]*?]/gu, ""));
   const recursiveForce = isRecursiveForceDelete(["rm", ...flags]);
   return (recursiveForce && (hasRm || hasExpansion)) || (hasRm && hasExpansion);
 }
@@ -452,36 +454,152 @@ export function isDynamicProgramWord(word: string): boolean {
 
 /**
  * Programs that run the rest of their words as a command, with the options that
- * take a value, so the program word is found past them. One shared list: the
- * file guard (`exec-permission-files.ts`) reads it for the same purpose.
- * `timeout` also takes a bare duration, `nice` a bare adjustment (`count`).
- * `command`/`builtin` with `-v`/`-V`, and `type`, are lookups that run nothing,
- * handled where the program word is resolved.
+ * take a value in the next word, so the program word is found past them. One
+ * shared list: the file guard (`exec-permission-files.ts`) reads it for the
+ * same purpose. `count` is the positional words before the command: `timeout`'s
+ * duration, `taskset`'s mask or cpu list, `flock`'s lock file. `command` /
+ * `builtin` with `-v`/`-V`, and `type`, are lookups that run nothing, handled
+ * where the program word is resolved.
+ *
+ * Checked against each program's `--help` or man page (2026-09-28): a flag
+ * that takes no value (`time -a`, `taskset -c`/`-p`, `setsid -w`) is not
+ * listed, since listing it would skip the command as its value. An optional
+ * value (`env --block-signal[=SIG]`, `xargs -e[END]`, `watch -d[=permanent]`)
+ * is only ever attached, so it is not listed either. The file guard does not
+ * depend on this table being perfect: a line that names a permission file and
+ * lands on a word it does not recognise is refused.
  */
 export const LAUNCHER_WRAPPERS: Record<string, { valued: readonly string[]; count?: number }> = {
   env: { valued: ["-u", "--unset", "-C", "--chdir", "-S", "--split-string"] },
-  sudo: { valued: ["-u", "-g", "-C", "-h", "-p", "-U", "-r", "-t", "-D", "-R"] },
+  sudo: {
+    valued: [
+      "-a",
+      "--auth-type",
+      "-C",
+      "--close-from",
+      "-c",
+      "--login-class",
+      "-D",
+      "--chdir",
+      "-g",
+      "--group",
+      "-h",
+      "--host",
+      "-p",
+      "--prompt",
+      "-R",
+      "--chroot",
+      "-r",
+      "--role",
+      "-T",
+      "--command-timeout",
+      "-t",
+      "--type",
+      "-U",
+      "--other-user",
+      "-u",
+      "--user",
+    ],
+  },
   doas: { valued: ["-u", "-C"] },
   nice: { valued: ["-n", "--adjustment"] },
-  ionice: { valued: ["-c", "-n", "--class", "--classdata"] },
+  ionice: { valued: ["-c", "--class", "-n", "--classdata", "-p", "--pid", "-P", "--pgid", "-u", "--uid"] },
   nohup: { valued: [] },
   setsid: { valued: [] },
   command: { valued: [] },
   builtin: { valued: [] },
   exec: { valued: ["-a"] },
-  stdbuf: { valued: ["-i", "-o", "-e"] },
+  stdbuf: { valued: ["-i", "--input", "-o", "--output", "-e", "--error"] },
   timeout: { valued: ["-s", "--signal", "-k", "--kill-after"], count: 1 },
   chronic: { valued: [] },
   unbuffer: { valued: [] },
-  time: { valued: ["-o", "--output", "-f", "--format", "-a"] },
-  taskset: { valued: ["-c", "--cpu-list", "-p", "--pid"] },
-  // flock takes a lock file (or fd) before the command it runs.
+  time: { valued: ["-o", "--output", "-f", "--format"] },
+  taskset: { valued: [], count: 1 },
   flock: { valued: ["-w", "--timeout", "-E", "--conflict-exit-code"], count: 1 },
-  watch: { valued: ["-n", "--interval"] },
+  watch: { valued: ["-n", "--interval", "-q", "--equexit"] },
   xargs: {
-    valued: ["-n", "-L", "-I", "-d", "-E", "-s", "-P", "-a", "--arg-file", "--delimiter", "--max-args", "--max-procs"],
+    valued: [
+      "-a",
+      "--arg-file",
+      "-d",
+      "--delimiter",
+      "-E",
+      "-I",
+      "-L",
+      "--max-lines",
+      "-n",
+      "--max-args",
+      "-P",
+      "--max-procs",
+      "-s",
+      "--max-chars",
+      "--process-slot-var",
+    ],
   },
 };
+
+/**
+ * How many words a launcher's option takes, as getopt reads it: 2 when its
+ * value is the next word, else 1. `--name=value` carries its value; a long
+ * option may be abbreviated to an unambiguous prefix (`--us` for `--user`); in
+ * a short cluster (`-Eu`, `-n5`) the first option that takes a value takes the
+ * rest of the word, or the next word when it ends the cluster.
+ */
+export function launcherOptionWords(option: string, valued: readonly string[]): 1 | 2 {
+  if (option.startsWith("--")) {
+    if (option.includes("=") || option.length < 3) {
+      return 1;
+    }
+    return valued.some((name) => name.startsWith("--") && name.startsWith(option)) ? 2 : 1;
+  }
+  for (let at = 1; at < option.length; at += 1) {
+    if (valued.includes(`-${option[at]}`)) {
+      return at === option.length - 1 ? 2 : 1;
+    }
+  }
+  return 1;
+}
+
+/** Shells: they run commands from their arguments (`-c`), a script file, or standard input. */
+export const SHELL_PROGRAMS: ReadonlySet<string> = new Set([
+  "sh",
+  "bash",
+  "zsh",
+  "dash",
+  "ksh",
+  "mksh",
+  "ash",
+  "fish",
+  "busybox",
+]);
+
+/** Interpreters: they run code from their arguments (`-c`, `-e`), a script file, or standard input. */
+export const INTERPRETER_PROGRAMS: ReadonlySet<string> = new Set([
+  "python",
+  "python2",
+  "python3",
+  "pypy",
+  "pypy3",
+  "node",
+  "nodejs",
+  "bun",
+  "deno",
+  "perl",
+  "ruby",
+  "php",
+  "lua",
+  "luajit",
+  "rscript",
+  "osascript",
+  "tclsh",
+  "pwsh",
+  "powershell",
+]);
+
+/** Whether a program runs the code it is given (a shell or an interpreter), by its name as `programNameOf` gives it. */
+export function runsCode(program: string): boolean {
+  return SHELL_PROGRAMS.has(program) || INTERPRETER_PROGRAMS.has(program) || /^python\d/u.test(program);
+}
 
 /** `command -v X`, `command -V X` or `type X`: a lookup that runs nothing. */
 function isLookupInvocation(name: string, next: string): boolean {
@@ -510,13 +628,15 @@ function effectiveProgramWord(argv: readonly string[]): string | undefined {
           i += 1;
           break;
         }
-        if (!option.startsWith("-") || option === "-") {
+        // A lone `-` ends the options, except for `env`, where it means `-i`.
+        if (!option.startsWith("-") || (option === "-" && name !== "env")) {
           break;
         }
-        i += wrapper.valued.includes(option) ? 2 : 1;
+        i += launcherOptionWords(option, wrapper.valued);
       }
       if (name === "env") {
-        while (i < argv.length && /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(argv[i] ?? "")) {
+        // `env -` is `env -i`; assignments follow the options.
+        while (i < argv.length && (argv[i] === "-" || /^[A-Za-z_][A-Za-z0-9_]*\+?=/u.test(argv[i] ?? ""))) {
           i += 1;
         }
       }
