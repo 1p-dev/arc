@@ -14,6 +14,7 @@ import {
 } from "../config/sessions/artifacts.js";
 import { resolveSessionFilePath, resolveSessionTranscriptsDirForAgent } from "../config/sessions/paths.js";
 import type { SessionEntry } from "../config/sessions/types.js";
+import { isTypedSystemEntry } from "../sessions/system-entry-reader.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 import { countToolResults, extractToolCallNames } from "../utils/transcript-tools.js";
 import { estimateUsageCost, resolveModelCostConfig } from "../utils/usage-format.js";
@@ -473,13 +474,15 @@ export async function discoverAllSessions(params?: {
     }
     const isPrimaryTranscript = isPrimarySessionTranscriptFileName(entry.name);
 
-    // Try to read first user message for label extraction
+    // Try to read first user message for label extraction. A typed system
+    // entry is stored as a user row but is not the operator's: the label is
+    // the first thing the operator actually said.
     let firstUserMessage: string | undefined;
     try {
       for await (const parsed of readJsonlRecords(filePath)) {
         try {
           const message = parsed.message as Record<string, unknown> | undefined;
-          if (message?.role === "user") {
+          if (message?.role === "user" && !isTypedSystemEntry(message)) {
             const content = message.content;
             if (typeof content === "string") {
               firstUserMessage = content.slice(0, 100);
@@ -593,14 +596,21 @@ export async function loadSessionCostSummary(params: {
         }
       }
 
+      // A typed system entry is neither side of the conversation, so it is
+      // never counted as a message (sessions/system-entry-reader.ts). It still
+      // anchors the latency of the reply after it: a timer callback or a job
+      // completion starts a turn as surely as the operator does.
+      const systemEntry = isTypedSystemEntry(entry.message);
       if (entry.role === "user") {
-        messageCounts.user += 1;
-        messageCounts.total += 1;
+        if (!systemEntry) {
+          messageCounts.user += 1;
+          messageCounts.total += 1;
+        }
         if (entry.timestamp) {
           lastUserTimestamp = entry.timestamp.getTime();
         }
       }
-      if (entry.role === "assistant") {
+      if (entry.role === "assistant" && !systemEntry) {
         messageCounts.assistant += 1;
         messageCounts.total += 1;
         const ts = entry.timestamp?.getTime();
@@ -645,11 +655,13 @@ export async function loadSessionCostSummary(params: {
           toolResults: 0,
           errors: 0,
         };
-        daily.total += entry.role === "user" || entry.role === "assistant" ? 1 : 0;
-        if (entry.role === "user") {
-          daily.user += 1;
-        } else if (entry.role === "assistant") {
-          daily.assistant += 1;
+        if (!systemEntry) {
+          daily.total += entry.role === "user" || entry.role === "assistant" ? 1 : 0;
+          if (entry.role === "user") {
+            daily.user += 1;
+          } else if (entry.role === "assistant") {
+            daily.assistant += 1;
+          }
         }
         daily.toolCalls += entry.toolNames.length;
         daily.toolResults += entry.toolResultCounts.total;

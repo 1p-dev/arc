@@ -32,6 +32,15 @@ vi.mock("../../runtime/src/sessions/transcript-read.js", async (importOriginal) 
 }));
 
 import { createSessionDigestTool } from "../../runtime/src/agents/tools/sessions/session-digest.js";
+import {
+  AGENT_FIRST,
+  AGENT_SECOND,
+  OMITTED_ENTRY_TEXTS,
+  OPERATOR_FIRST,
+  OPERATOR_SECOND,
+  TYPED_ENTRY_TEXT,
+  typedEntryChatMessages,
+} from "../../runtime/src/test-helpers/typed-entry-transcript.js";
 
 type Entry = { message?: { role: string; content: unknown } };
 
@@ -177,6 +186,36 @@ describe("session_digest content", () => {
     const tight = text(await tool.execute("10", { sessionKey: "agent:main:aa:x", maxChars: 120 }));
     expect(tight).toContain("Messages: 1 of 3 (conversation only) *(truncated)*");
     expect(tight).not.toContain("LLLL");
+  });
+
+  // Typed system entries are stored as user rows; the digest Engram reads put
+  // an Easy Rider line and a mode change under "### Operator".
+  it("never puts a typed system entry under Operator, and keeps only the durable ones", async () => {
+    const tool = createSessionDigestTool();
+    const messages = typedEntryChatMessages();
+    files.readTranscript.mockResolvedValue({ entries: messages.map((message) => ({ message })), total: messages.length });
+    const digest = text(await tool.execute("12", { sessionKey: "agent:main:aa:x" }));
+    expect(digest).toBe(
+      [
+        "# Session Digest",
+        "",
+        `Messages: 7 of ${messages.length} (conversation only)`,
+        "",
+        "---",
+        [
+          `### System:rider-mode-changed\n\n[system] ${TYPED_ENTRY_TEXT.rider}\n`,
+          `### System:mode-change\n\n[system] ${TYPED_ENTRY_TEXT.mode}\n`,
+          `### Operator\n\n${OPERATOR_FIRST}\n`,
+          `### Assistant\n\n${AGENT_FIRST}\n`,
+          `### System:job-completion\n\n[system] ${TYPED_ENTRY_TEXT.jobCompletion}\n`,
+          `### Operator\n\n${OPERATOR_SECOND}\n`,
+          `### Assistant\n\n${AGENT_SECOND}\n`,
+        ].join("\n---\n\n"),
+      ].join("\n"),
+    );
+    for (const omitted of OMITTED_ENTRY_TEXTS) {
+      expect(digest).not.toContain(omitted);
+    }
   });
 
   it("answers plainly when no conversation content survives", async () => {

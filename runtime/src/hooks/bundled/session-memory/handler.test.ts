@@ -3,6 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../../config/config.js";
+import {
+  AGENT_FIRST,
+  AGENT_SECOND,
+  OMITTED_ENTRY_TEXTS,
+  OPERATOR_FIRST,
+  OPERATOR_SECOND,
+  TYPED_ENTRY_TEXT,
+  typedEntryChatJsonl,
+} from "../../../test-helpers/typed-entry-transcript.js";
 import { writeWorkspaceFile } from "../../../test-helpers/workspace.js";
 import { createHookEvent } from "../../hooks.js";
 import {
@@ -316,6 +325,35 @@ describe("session-memory hook", () => {
     expect(memoryContent).not.toContain("Forwarded internal instruction");
     expect(memoryContent).toContain("assistant: Acknowledged");
     expect(memoryContent).toContain("user: External follow-up");
+  });
+
+  // Typed system entries are stored as user rows; written as "user:", the next
+  // session read an Easy Rider line and a mode change as the operator's words.
+  it("never files a typed system entry as the operator's, and keeps only the durable ones", async () => {
+    const memoryContent = await readSessionTranscript({ sessionContent: typedEntryChatJsonl() });
+
+    expect(memoryContent?.split("\n")).toEqual([
+      `System:rider-mode-changed: [system] ${TYPED_ENTRY_TEXT.rider}`,
+      `System:mode-change: [system] ${TYPED_ENTRY_TEXT.mode}`,
+      `user: ${OPERATOR_FIRST}`,
+      `assistant: ${AGENT_FIRST}`,
+      `System:job-completion: [system] ${TYPED_ENTRY_TEXT.jobCompletion}`,
+      `user: ${OPERATOR_SECOND}`,
+      `assistant: ${AGENT_SECOND}`,
+    ]);
+    for (const omitted of OMITTED_ENTRY_TEXTS) {
+      expect(memoryContent).not.toContain(omitted);
+    }
+  });
+
+  it("does not let a left-out system entry take a place in the message window", async () => {
+    const memoryContent = await readSessionTranscript({ sessionContent: typedEntryChatJsonl(), messageCount: 3 });
+
+    expect(memoryContent?.split("\n")).toEqual([
+      `System:job-completion: [system] ${TYPED_ENTRY_TEXT.jobCompletion}`,
+      `user: ${OPERATOR_SECOND}`,
+      `assistant: ${AGENT_SECOND}`,
+    ]);
   });
 
   it("filters out command messages starting with /", async () => {

@@ -5,6 +5,7 @@ import type { CronDelivery, CronJobCreatedBy, CronMessageChannel } from "../../c
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
 import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
+import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
 import { isRecord, truncateUtf16Safe } from "../../utils.js";
 import { resolveSessionAgentId } from "../agent-scope.js";
@@ -193,13 +194,25 @@ function truncateText(input: string, maxLen: number) {
   return `${truncated}...`;
 }
 
-function extractMessageText(message: ChatMessage): { role: string; text: string } | null {
+/**
+ * One line of a reminder's recent context: who said it, and what. A typed
+ * system entry is never the operator's (`User`): a durable fact is labelled
+ * with its own type and the rest is left out (sessions/system-entry-reader.ts).
+ */
+function extractMessageText(message: ChatMessage): { label: string; text: string } | null {
   const role = typeof message.role === "string" ? message.role : "";
   if (role !== "user" && role !== "assistant") {
     return null;
   }
+  const systemEntry = isTypedSystemEntry(message);
+  if (systemEntry && !isSystemEntryKeptInMemory(message)) {
+    return null;
+  }
   const text = extractTextFromChatContent(message.content);
-  return text ? { role, text } : null;
+  if (!text) {
+    return null;
+  }
+  return { label: systemEntry ? systemEntryLabel(message) : role === "user" ? "User" : "Assistant", text };
 }
 
 async function buildReminderContextLines(params: {
@@ -227,7 +240,7 @@ async function buildReminderContextLines(params: {
     const messages = Array.isArray(res?.messages) ? res.messages : [];
     const parsed = messages
       .map((msg) => extractMessageText(msg as ChatMessage))
-      .filter((msg): msg is { role: string; text: string } => Boolean(msg));
+      .filter((msg): msg is { label: string; text: string } => Boolean(msg));
     const recent = parsed.slice(-maxMessages);
     if (recent.length === 0) {
       return [];
@@ -235,9 +248,8 @@ async function buildReminderContextLines(params: {
     const lines: string[] = [];
     let total = 0;
     for (const entry of recent) {
-      const label = entry.role === "user" ? "User" : "Assistant";
       const text = truncateText(entry.text, REMINDER_CONTEXT_PER_MESSAGE_MAX);
-      const line = `- ${label}: ${text}`;
+      const line = `- ${entry.label}: ${text}`;
       total += line.length;
       if (total > REMINDER_CONTEXT_TOTAL_MAX) {
         break;

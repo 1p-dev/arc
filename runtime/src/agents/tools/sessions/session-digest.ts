@@ -3,7 +3,9 @@
  *
  * Strips thinking blocks, tool calls, tool results, and system prompts.
  * Returns only the meaningful conversation: operator messages and
- * assistant text responses, formatted as markdown.
+ * assistant text responses, formatted as markdown. A typed system entry is
+ * never the operator's: a durable fact appears under its own type
+ * (`### System:<type>`) and the rest is left out.
  *
  * Designed for passing session context to Engram or other post-processing
  * agents without the noise of a raw transcript.
@@ -16,6 +18,11 @@ import {
   parseAgentIdFromKey,
   resolveSessionFile,
 } from "../../../sessions/session-files.js";
+import {
+  isSystemEntryKeptInMemory,
+  isTypedSystemEntry,
+  systemEntryLabel,
+} from "../../../sessions/system-entry-reader.js";
 import { readTranscript, type TranscriptEntry } from "../../../sessions/transcript-read.js";
 import { SessionDigestInput } from "../registry/tool-schemas.js";
 
@@ -52,7 +59,8 @@ function extractTextContent(content: unknown): string {
 
 /**
  * Build a clean markdown digest from transcript entries.
- * Returns only operator (user) messages and assistant text responses.
+ * Returns operator (user) messages, assistant text responses, and the system
+ * entries that carry a durable fact, each under its own label.
  */
 function buildDigest(
   entries: TranscriptEntry[],
@@ -73,13 +81,19 @@ function buildDigest(
     if (msg.role === "system" || msg.role === "tool") {
       continue;
     }
+    // A typed system entry is stored as a user row but is never the
+    // operator's words (sessions/system-entry-reader.ts).
+    const systemEntry = isTypedSystemEntry(msg);
+    if (systemEntry && !isSystemEntryKeptInMemory(msg)) {
+      continue;
+    }
 
     const text = extractTextContent(msg.content);
     if (!text) {
       continue;
     }
 
-    const label = msg.role === "user" ? "Operator" : "Assistant";
+    const label = systemEntry ? systemEntryLabel(msg) : msg.role === "user" ? "Operator" : "Assistant";
     const block = `### ${label}\n\n${text}\n`;
 
     if (charCount + block.length > maxChars) {

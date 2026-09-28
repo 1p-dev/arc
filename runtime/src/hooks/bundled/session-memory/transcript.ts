@@ -1,6 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hasInterSessionUserProvenance } from "../../../sessions/input-provenance.js";
+import {
+  isSystemEntryKeptInMemory,
+  isTypedSystemEntry,
+  systemEntryLabel,
+} from "../../../sessions/system-entry-reader.js";
 
 export async function getRecentSessionContent(
   sessionFilePath: string,
@@ -21,12 +26,19 @@ export async function getRecentSessionContent(
             if (role === "user" && hasInterSessionUserProvenance(msg)) {
               continue;
             }
+            // A system entry is never the operator's words: a durable fact
+            // goes in under its own type and the rest stays out, so neither
+            // takes a place in the window the conversation needs.
+            const systemEntry = isTypedSystemEntry(msg);
+            if (systemEntry && !isSystemEntryKeptInMemory(msg)) {
+              continue;
+            }
             const text = Array.isArray(msg.content)
               ? // oxlint-disable-next-line typescript/no-explicit-any
                 msg.content.find((c: any) => c.type === "text")?.text
               : msg.content;
             if (text && !text.startsWith("/")) {
-              allMessages.push(`${role}: ${text}`);
+              allMessages.push(`${systemEntry ? systemEntryLabel(msg) : role}: ${text}`);
             }
           }
         }

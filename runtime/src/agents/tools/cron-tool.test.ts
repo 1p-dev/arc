@@ -12,6 +12,15 @@ vi.mock("../agent-scope.js", () => ({
   resolveSessionAgentId: () => "agent-123",
 }));
 
+import {
+  AGENT_FIRST,
+  AGENT_SECOND,
+  OMITTED_ENTRY_TEXTS,
+  OPERATOR_FIRST,
+  OPERATOR_SECOND,
+  TYPED_ENTRY_TEXT,
+  typedEntryChatMessages,
+} from "../../test-helpers/typed-entry-transcript.js";
 import { createCronTool as createRealCronTool } from "./cron-tool.js";
 
 function createCronTool(options?: Parameters<typeof createRealCronTool>[0]) {
@@ -431,6 +440,29 @@ describe("cron tool", () => {
     expect(text).toContain("User: Discussed Q2 budget");
     expect(text).toContain("Assistant: We agreed to review on Tuesday.");
     expect(text).toContain("User: Remind me about the thing at 2pm");
+  });
+
+  // chat.history returns typed system entries as the user rows they are
+  // stored as; the reminder's context used to quote them as "User".
+  it("never quotes a typed system entry as the operator in a reminder's context", async () => {
+    callGatewayMock.mockResolvedValueOnce({ messages: typedEntryChatMessages() }).mockResolvedValueOnce({ ok: true });
+
+    await executeAddWithContextMessages("call-typed", 10);
+
+    const text = readCronPayloadText(1);
+    const context = text.slice(text.indexOf("Recent context:\n") + "Recent context:\n".length);
+    expect(context.split("\n")).toEqual([
+      `- System:rider-mode-changed: [system] ${TYPED_ENTRY_TEXT.rider}`,
+      `- System:mode-change: [system] ${TYPED_ENTRY_TEXT.mode}`,
+      `- User: ${OPERATOR_FIRST}`,
+      `- Assistant: ${AGENT_FIRST}`,
+      `- System:job-completion: [system] ${TYPED_ENTRY_TEXT.jobCompletion}`,
+      `- User: ${OPERATOR_SECOND}`,
+      `- Assistant: ${AGENT_SECOND}`,
+    ]);
+    for (const omitted of OMITTED_ENTRY_TEXTS) {
+      expect(context).not.toContain(omitted);
+    }
   });
 
   it("caps contextMessages at 10", async () => {
