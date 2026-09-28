@@ -16,9 +16,10 @@ import {
 // prefix send `thinking.block_binding.prefix_mismatch_behavior: "drop_block"`
 // with its beta on adaptive thinking, so an account created on or after
 // 2026-08-31 drops a block whose prefix changed rather than refuse the request;
-// and a simple completion with no level (the provider-health probe) leaves
-// `thinking` out on a row that cannot switch thinking off, rather than send the
-// `disabled` it refuses. The row field `thinkingBinding` replaces the id list.
+// and a simple completion with no level (the provider-health probe) is shaped
+// from the row like a chat turn, so a row that cannot switch thinking off runs at
+// its lowest thinking level rather than being sent the `disabled` it refuses.
+// The row field `thinkingBinding` replaces the id list.
 
 const BINDING_BETA = "thinking-binding-controls-2026-08-01";
 const INTERLEAVED_BETA = "interleaved-thinking-2025-05-14";
@@ -258,7 +259,7 @@ async function probeBody(handle: ModelHandle): Promise<Record<string, unknown>> 
 }
 
 describe("a completion with no level on a row that cannot switch thinking off", () => {
-  it("leaves thinking out, never `disabled`, on every such Anthropic row", async () => {
+  it("runs adaptive thinking at the row's lowest level, never `disabled`, on every such Anthropic row", async () => {
     const rows = realCatalogue
       .all()
       .filter(
@@ -270,7 +271,10 @@ describe("a completion with no level on a row that cannot switch thinking off", 
     expect(rows.length).toBeGreaterThan(0);
     for (const handle of rows) {
       const body = await probeBody(handle);
-      expect("thinking" in body, handle.ref).toBe(false);
+      // The request shaper reads no level as off, which a row that cannot switch thinking off clamps to its lowest level.
+      const lowest = curatedEffortSpec(handle.provider, handle.id)?.levels[0];
+      expect((body.thinking as { type?: string } | undefined)?.type, handle.ref).toBe("adaptive");
+      expect(body.output_config, handle.ref).toEqual({ effort: lowest });
     }
   });
 });

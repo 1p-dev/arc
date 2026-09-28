@@ -1,3 +1,4 @@
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, AssistantMessageEventStream, Context, Model, ProviderStreamOptions } from "@earendil-works/pi-ai";
 import { applyAccountPlanCost } from "../agents/account-plan-cost.js";
 import { resolveEasyCodingAgentDir } from "../agents/agent-paths.js";
@@ -9,6 +10,7 @@ import {
   type ResolvedProviderAuth,
 } from "../agents/model-auth.js";
 import { getBuiltInApiProvider } from "../agents/pi-api-registry.js";
+import { createAnthropicEffortWrapper } from "../agents/pi-embedded-runner/anthropic-stream-wrappers.js";
 import { discoverAuthStorage, discoverModels, type DiscoveredModelRegistry } from "../agents/pi-model-discovery.js";
 import { registerProtocolProxyModelSource } from "../agents/protocol-proxy-model-source.js";
 import { TEST_HARNESS_PROVIDER_ID } from "../agents/test-harness/catalog.js";
@@ -182,15 +184,32 @@ export async function resolveProtocolProxyModel(params: {
   return resolved;
 }
 
+/**
+ * Runs a proxied request. A request to an adaptive Claude row is shaped from
+ * the row as a chat turn's is (agents/pi-embedded-runner/anthropic-request-shape.ts):
+ * the effort the caller asked for is sent as adaptive thinking rather than
+ * pi-ai's budget, which that generation refuses; with none asked for, thinking
+ * is left as the caller's request built it; and what the row says the model
+ * refuses is stripped. Every other model is sent as the caller built it.
+ */
 export function runProtocolProxyModel(params: {
   resolved: ProtocolProxyModel;
   context: Context;
   options?: Omit<ProviderStreamOptions, "apiKey">;
 }): AssistantMessageEventStream {
-  return params.resolved.stream(params.resolved.model, params.context, {
+  const options: ProviderStreamOptions & { thinkingEnabled?: boolean; effort?: string } = {
     ...params.options,
     apiKey: params.resolved.apiKey,
+  };
+  const effort = options.thinkingEnabled === true ? options.effort : undefined;
+  const shaped = createAnthropicEffortWrapper(params.resolved.stream as unknown as StreamFn, effort, {
+    keepThinkingWithoutLevel: true,
   });
+  return shaped(
+    params.resolved.model,
+    params.context,
+    options as Parameters<StreamFn>[2],
+  ) as unknown as AssistantMessageEventStream;
 }
 
 // Chunk 23 (ruling R10): the kimi harness config reads the lister through the

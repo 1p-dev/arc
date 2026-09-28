@@ -11,6 +11,7 @@ import type {
   Model,
 } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { closeUsageDb, setUsageDbPathForTests } from "./usage-db/database.js";
 
@@ -321,6 +322,62 @@ describe("translating Anthropic endpoint: streaming", () => {
     });
     const frames = sseFrames(res.bodyText());
     expect(frames.at(-1)).toMatchObject({ event: "error", data: { type: "error", error: { type: "api_error" } } });
+  });
+});
+
+describe("translating Anthropic endpoint: what the model's row refuses (fixture)", () => {
+  useFixtureCatalogue();
+
+  function shapedResolved(name: string) {
+    const row = fixtureModel(name);
+    return {
+      id: row.ref,
+      model: { ...claudeModel, provider: row.provider, id: row.id },
+      apiKey: "provider-secret", // secret-scan-ok: test fixture
+      stream: vi.fn(),
+    };
+  }
+
+  const tools = [
+    { name: "lookup", input_schema: { type: "object", properties: {} } },
+    { name: "other", input_schema: { type: "object", properties: {} } },
+  ];
+
+  it("names a refused temperature and forced tool choice, and narrows the tools to the one named", async () => {
+    const refusing = shapedResolved("shape-between");
+    inference.resolve.mockResolvedValue(refusing);
+    const { res } = await runMessages({
+      model: refusing.id,
+      max_tokens: 64,
+      temperature: 0.3,
+      tool_choice: { type: "tool", name: "lookup" },
+      tools,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.statusCode).toBe(200);
+    expect(res.getHeader("x-easy-proxy-unsupported")).toBe("temperature,tool-choice");
+    const sent = inference.run.mock.calls[0]?.[0] as {
+      context: { tools?: Array<{ name: string }> };
+      options: { toolChoice?: unknown };
+    };
+    expect(sent.context.tools?.map((tool) => tool.name)).toEqual(["lookup"]);
+    expect(sent.options.toolChoice).toBe("auto");
+  });
+
+  it("names nothing for a row that takes them, and sends every tool", async () => {
+    const taking = shapedResolved("shape-budget");
+    inference.resolve.mockResolvedValue(taking);
+    const { res } = await runMessages({
+      model: taking.id,
+      max_tokens: 64,
+      temperature: 0.3,
+      tool_choice: { type: "tool", name: "lookup" },
+      tools,
+      messages: [{ role: "user", content: "hi" }],
+    });
+    expect(res.getHeader("x-easy-proxy-unsupported")).toBeUndefined();
+    const sent = inference.run.mock.calls[0]?.[0] as { context: { tools?: unknown[] } };
+    expect(sent.context.tools).toHaveLength(2);
   });
 });
 

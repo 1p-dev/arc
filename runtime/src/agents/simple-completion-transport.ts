@@ -1,10 +1,13 @@
+import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
-import { curatedAnthropicAdaptiveThinking, curatedEffortSpec } from "../catalog/curated-models.js";
+import { curatedAnthropicAdaptiveThinking } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
 import { ensureCustomApiRegistered } from "./custom-api-registry.js";
 import { createConfiguredOllamaStreamFn, resolveOllamaBaseUrlForRun } from "./ollama-stream.js";
+import { streamSimple } from "./pi-api-registry.js";
+import { createAnthropicEffortWrapper } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
 
 function resolveAnthropicVertexSimpleApi(baseUrl?: string): Api {
   const suffix = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
@@ -24,27 +27,18 @@ function resolveOllamaSimpleApi(provider: string, baseUrl: string, thinking: Thi
 }
 
 /**
- * A curated adaptive Anthropic row that cannot switch thinking off, marked so
- * pi-ai leaves `thinking` out when a completion asks for no level. pi-ai's
- * Anthropic adapter answers "no level" with `thinking: {type: "disabled"}`
- * whenever the model reasons, unless the model's `thinkingLevelMap` says off is
- * null, and a model whose catalogue row lists no `off` refuses `disabled` with a
- * 400 (the provider-health probe on such a row, 2026-09-28). With thinking left
- * out, the model runs at its own default. Every other model is returned as it
- * came.
+ * The api a simple completion on an adaptive Claude row runs through: one per
+ * provider, base URL and level, so its request is shaped from the row
+ * (pi-embedded-runner/anthropic-request-shape.ts) exactly as a chat turn's is.
+ * pi-ai alone sends a thinking budget when a level is set and
+ * `thinking: {type: "disabled"}` when none is, and a model whose row cannot
+ * switch thinking off refuses `disabled` (the provider-health probe, 2026-09-28).
+ * No level is `off`, which the row turns into its off setting, or its lowest
+ * thinking level when it cannot switch thinking off.
  */
-function withoutRefusedThinkingOff<TApi extends Api>(model: Model<TApi>): Model<TApi> {
-  if (model.api !== "anthropic-messages" || !model.reasoning) {
-    return model;
-  }
-  if (!curatedAnthropicAdaptiveThinking(model.provider, model.id)) {
-    return model;
-  }
-  const spec = curatedEffortSpec(model.provider, model.id);
-  if (!spec || spec.levels.includes("off")) {
-    return model;
-  }
-  return { ...model, thinkingLevelMap: { ...model.thinkingLevelMap, off: null } };
+function resolveAnthropicShapedApi(provider: string, baseUrl: string | undefined, level: string): Api {
+  const url = baseUrl?.trim() ? encodeURIComponent(baseUrl.trim()) : "default";
+  return `openclaw-anthropic-shaped:${encodeURIComponent(provider)}:${url}:${level}`;
 }
 
 export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
@@ -57,8 +51,19 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
    */
   thinking?: ThinkLevel;
 }): Model<Api> {
-  const { cfg, thinking } = params;
-  const model = withoutRefusedThinkingOff(params.model);
+  const { model, cfg, thinking } = params;
+  if (model.api === "anthropic-messages" && curatedAnthropicAdaptiveThinking(model.provider, model.id)) {
+    const level = thinking ?? "off";
+    const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level);
+    const base: StreamFn =
+      model.provider === "anthropic-vertex" ? createAnthropicVertexStreamFnForModel(model) : streamSimple;
+    const shaped = createAnthropicEffortWrapper(base, level);
+    // The shaper reads the row's own api; the registration's name is only the route here.
+    ensureCustomApiRegistered(api, (routed, context, options) =>
+      shaped({ ...routed, api: "anthropic-messages" } as typeof routed, context, options),
+    );
+    return { ...model, api };
+  }
   if (model.api === "ollama") {
     const providerBaseUrl =
       typeof cfg?.models?.providers?.[model.provider]?.baseUrl === "string"

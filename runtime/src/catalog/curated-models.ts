@@ -1733,6 +1733,8 @@ export function isCuratedModel(provider: string, id: string): boolean {
 
 /** A provider's dated snapshot suffix: Anthropic `-20260205`, OpenAI `-2026-04-23`. */
 const DATED_SNAPSHOT_SUFFIX = /^-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
+/** The same suffix at the end of an id, to strip it. */
+const DATED_SNAPSHOT_SUFFIX_ANYWHERE = /-(?:\d{8}|\d{4}-\d{2}-\d{2})$/;
 
 /**
  * The current row that replaces `provider/id`, or undefined when the id is
@@ -1980,6 +1982,42 @@ export function curatedRequestShape(provider: string, id: string): CuratedReques
     forcedToolChoice: row.forcedToolChoice !== false,
     ...(row.thinkingBinding ? { thinkingBinding: row.thinkingBinding } : {}),
   };
+}
+
+/**
+ * A model id as its maker spells it: a gateway's `<maker>/` prefix goes, a `.`
+ * reads as `-` (`<maker>/<family>-5.5` and `<family>-5-5` name one model), and
+ * case goes. For matching one model across providers that spell it their own
+ * way; never for sending, since a provider may refuse any spelling but its own.
+ */
+export function makerModelId(id: string): string {
+  return id
+    .trim()
+    .toLowerCase()
+    .replace(/^[a-z0-9-]+\//, "")
+    .replace(/\./g, "-");
+}
+
+/**
+ * What the thinking blocks of a model on a provider the catalogue does not
+ * carry (a custom Anthropic Messages provider) are bound to, read from any
+ * curated anthropic-messages row that names the same model (makerModelId, with
+ * a dated snapshot suffix read as its base id). The first such row that
+ * declares a binding answers; undefined when none does.
+ */
+export function curatedThinkingBindingForModelId(modelId: string): ThinkingBinding | undefined {
+  const wanted = makerModelId(modelId).replace(DATED_SNAPSHOT_SUFFIX_ANYWHERE, "");
+  if (!wanted) {
+    return undefined;
+  }
+  for (const rows of view().rowGroups) {
+    for (const row of rows) {
+      if (row.api === "anthropic-messages" && row.thinkingBinding && makerModelId(row.id) === wanted) {
+        return row.thinkingBinding;
+      }
+    }
+  }
+  return undefined;
 }
 
 /**

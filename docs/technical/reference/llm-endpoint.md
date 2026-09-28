@@ -292,7 +292,7 @@ Every family the installation serves, behind the Anthropic wire. Model ids are q
 
 A stream that has said nothing for fifteen seconds gets a `ping` event, because the internal stream has none of its own and a client gives up on silence.
 
-Nothing is dropped silently. A request feature this surface cannot carry is named in an `x-easy-proxy-unsupported` response header, a comma-separated sorted list, and in a debug log line: `cache-control`, `container`, `context-management`, `mcp-servers`, `metadata`, `output-config`, `parallel-tool-use`, `service-tier`, `stop-sequences`, `thinking-blocks`, `top-k`, `top-p`. A request with nothing to drop carries no such header.
+Nothing is dropped silently. A request feature this surface cannot carry is named in an `x-easy-proxy-unsupported` response header, a comma-separated sorted list, and in a debug log line: `cache-control`, `container`, `context-management`, `mcp-servers`, `metadata`, `output-config`, `parallel-tool-use`, `service-tier`, `stop-sequences`, `thinking-blocks`, `top-k`, `top-p`. Two more follow the model's catalogue row: `temperature` when the model refuses a sampling parameter (the temperature is left out), and `tool-choice` when it refuses a forced tool choice (the request goes as `auto`, with the tools narrowed to the one named). A request with nothing to drop carries no such header.
 
 Anything whose loss would change what the model can do is refused with a 400 instead: a server-side tool (`web_search`, `code_execution` and the rest), `document`, `search_result` and `container_upload` content, server-tool result blocks, and remote image URLs. A model told it has a tool that will never execute waits for ever, which is worse than a clear refusal.
 

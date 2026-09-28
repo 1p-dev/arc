@@ -110,6 +110,10 @@ export const ANTHROPIC_DROPPED_FEATURES = {
   container: "container",
   parallelToolUse: "parallel-tool-use",
   reasoningBudget: "reasoning-budget",
+  // What the model's catalogue row says it refuses: a temperature left out, and
+  // a forced tool choice sent as `auto`.
+  temperature: "temperature",
+  toolChoice: "tool-choice",
 } as const;
 
 /**

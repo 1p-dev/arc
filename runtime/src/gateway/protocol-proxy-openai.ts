@@ -31,6 +31,7 @@ import {
   hasImages,
   isObject,
   isSystemRole,
+  narrowToolsForRefusedChoice,
   normalizeToolSchema,
   optionalFiniteNumber,
   optionalPositiveInteger,
@@ -608,7 +609,7 @@ export async function handleProtocolProxyChatRequest(
     streaming = parsed.stream;
     const eventStream = runProtocolProxyModel({
       resolved,
-      context: parsed.context,
+      context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
       options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal }),
     });
     if (!parsed.stream) {
@@ -831,7 +832,7 @@ export async function handleProtocolProxyResponsesRequest(
     streaming = parsed.stream;
     const eventStream = runProtocolProxyModel({
       resolved,
-      context: parsed.context,
+      context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
       options: streamOptionsForRequest({ parsed, resolved, signal: abort.signal }),
     });
     if (!parsed.stream) {

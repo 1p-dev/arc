@@ -12,7 +12,7 @@ import type {
   ToolCall,
   Usage,
 } from "@earendil-works/pi-ai";
-import { curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
+import { curatedRequestShape, curatedSupportsForcedToolChoice } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { readJsonBodyWithLimit } from "../infra/http-body.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -194,6 +194,49 @@ export function resolveToolChoiceForApi(
     return { type: "function", name: choice.name };
   }
   throw new ProtocolRequestError(400, "Named `tool_choice` is not supported by this model.");
+}
+
+/**
+ * Whether the caller forced a tool choice the model refuses: the proxy then
+ * sends `auto` (resolveToolChoiceForApi), and says so where its wire can.
+ */
+export function forcedToolChoiceRefused(
+  model: Pick<Model<Api>, "provider" | "id">,
+  choice: RawToolChoice | undefined,
+): boolean {
+  return (
+    choice !== undefined &&
+    choice !== "auto" &&
+    choice !== "none" &&
+    !curatedSupportsForcedToolChoice(model.provider, model.id)
+  );
+}
+
+/**
+ * The context a proxied request runs with when the caller named one tool and
+ * the model refuses a forced tool choice: the tools narrowed to that one, so the
+ * `auto` sent in its place can only call it or answer. Unchanged otherwise, and
+ * when the named tool is not among the caller's tools.
+ */
+export function narrowToolsForRefusedChoice(
+  model: Pick<Model<Api>, "provider" | "id">,
+  choice: RawToolChoice | undefined,
+  context: Context,
+): Context {
+  if (!choice || typeof choice !== "object" || !forcedToolChoiceRefused(model, choice)) {
+    return context;
+  }
+  const tools = context.tools?.filter((tool) => tool.name === choice.name);
+  return tools && tools.length > 0 ? { ...context, tools } : context;
+}
+
+/** Whether the model's row says it refuses the sampling parameter a proxied caller set. */
+export function samplingParamRefused(
+  model: Pick<Model<Api>, "provider" | "id">,
+  param: "temperature" | "top_p" | "top_k",
+  value: number | undefined,
+): boolean {
+  return value !== undefined && (curatedRequestShape(model.provider, model.id)?.refusedParams.includes(param) ?? false);
 }
 
 export function validateBase64(data: string, label: string): void {

@@ -22,6 +22,8 @@ import {
   assertRequestOpen,
   createAbortScope,
   DEFAULT_MAX_BODY_BYTES,
+  forcedToolChoiceRefused,
+  narrowToolsForRefusedChoice,
   providerFailureMessage,
   providerFailureStatus,
   ProtocolRequestError,
@@ -29,6 +31,7 @@ import {
   recordProxyCall,
   resolveRequestModel,
   resolveToolChoiceForApi,
+  samplingParamRefused,
   summariseRequestPrompt,
   type ProxyUsageKey,
 } from "./protocol-proxy-shared.js";
@@ -90,6 +93,25 @@ function sendAnthropicError(res: ServerResponse, status: number, message: string
  * Set before anything is written, so a streaming reply announces its losses in
  * its headers rather than not at all.
  */
+/**
+ * The request's dropped features, with what the model's catalogue row says it
+ * refuses: a temperature the proxy leaves out, and a forced tool choice it
+ * sends as `auto` (the request shaper and resolveToolChoiceForApi do both).
+ */
+function withRowRefusals(
+  model: ProtocolProxyModel["model"],
+  parsed: ReturnType<typeof parseAnthropicMessagesRequest>,
+): AnthropicDroppedFeature[] {
+  const refused: AnthropicDroppedFeature[] = [];
+  if (samplingParamRefused(model, "temperature", parsed.temperature)) {
+    refused.push(ANTHROPIC_DROPPED_FEATURES.temperature);
+  }
+  if (forcedToolChoiceRefused(model, parsed.toolChoice)) {
+    refused.push(ANTHROPIC_DROPPED_FEATURES.toolChoice);
+  }
+  return refused.length === 0 ? [...parsed.dropped] : [...new Set([...parsed.dropped, ...refused])].toSorted();
+}
+
 function announceDropped(res: ServerResponse, dropped: readonly AnthropicDroppedFeature[], model: string): void {
   if (dropped.length === 0 || res.headersSent) {
     return;
@@ -229,12 +251,13 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
     resolved = await resolveRequestModel(body, opts.cfg);
     assertRequestOpen(abort.signal);
     const parsed = parseAnthropicMessagesRequest(body, resolved.model);
-    announceDropped(res, parsed.dropped, resolved.id);
+    const dropped = withRowRefusals(resolved.model, parsed);
+    announceDropped(res, dropped, resolved.id);
     prompt = summariseRequestPrompt(parsed.context, opts.apiKey);
     streaming = parsed.stream;
     const eventStream = runProtocolProxyModel({
       resolved,
-      context: parsed.context,
+      context: narrowToolsForRefusedChoice(resolved.model, parsed.toolChoice, parsed.context),
       options: streamOptionsFor({ parsed, resolved, signal: abort.signal }),
     });
 
@@ -253,7 +276,7 @@ export async function handleProtocolProxyAnthropicMessagesRequest(
         prompt,
       });
       if (resolved.model.reasoning && isEmptyMaxTokensReply(message)) {
-        announceReasoningBudget(res, parsed.dropped, resolved.id);
+        announceReasoningBudget(res, dropped, resolved.id);
       }
       sendJson(res, 200, renderAnthropicMessage({ id: `msg_${randomUUID()}`, model: parsed.requestedModel, message }));
       return;
