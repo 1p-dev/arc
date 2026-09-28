@@ -2,6 +2,7 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model, SimpleStreamOptions } from "@earendil-works/pi-ai";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, realCatalogue } from "../../test/helpers/models.js";
+import { bindsThinkingToPrefixStopgap } from "./pi-embedded-runner/anthropic-stream-wrappers.js";
 import { __testing as extraParamsTesting } from "./pi-embedded-runner/extra-params.js";
 import {
   createOpenRouterSystemCacheWrapper,
@@ -1673,7 +1674,12 @@ describe("applyExtraParamsToAgent", () => {
       modelId: row.id,
       options: { apiKey: "sk-ant-api03-test", headers: { "X-Custom": "1" } }, // pragma: allowlist secret
     });
-    expect(headers).toEqual({ "X-Custom": "1" });
+    // The only beta is the thinking-binding stopgap's, on the models it covers (#888).
+    expect(headers).toEqual(
+      bindsThinkingToPrefixStopgap(row.provider, row.id)
+        ? { "X-Custom": "1", "anthropic-beta": "interleaved-thinking-2025-05-14,thinking-binding-controls-2026-08-01" }
+        : { "X-Custom": "1" },
+    );
   });
 
   it("does not add Anthropic 1M beta header when context1m is not enabled", () => {
@@ -1750,8 +1756,14 @@ describe("applyExtraParamsToAgent", () => {
     });
 
     expect(headers).toEqual({
-      "anthropic-beta":
-        "prompt-caching-2024-07-31,fine-grained-tool-streaming-2025-05-14,interleaved-thinking-2025-05-14,files-api-2025-04-14",
+      "anthropic-beta": [
+        "prompt-caching-2024-07-31",
+        // The thinking-binding stopgap's beta, on the models it covers (#888).
+        ...(bindsThinkingToPrefixStopgap(row.provider, row.id) ? ["thinking-binding-controls-2026-08-01"] : []),
+        "fine-grained-tool-streaming-2025-05-14",
+        "interleaved-thinking-2025-05-14",
+        "files-api-2025-04-14",
+      ].join(","),
     });
   });
 

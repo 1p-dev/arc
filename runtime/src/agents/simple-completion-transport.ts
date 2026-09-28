@@ -1,5 +1,6 @@
 import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
+import { curatedAnthropicAdaptiveThinking, curatedEffortSpec } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
 import { ensureCustomApiRegistered } from "./custom-api-registry.js";
@@ -22,6 +23,30 @@ function resolveOllamaSimpleApi(provider: string, baseUrl: string, thinking: Thi
   return `openclaw-ollama-simple:${encodeURIComponent(provider)}:${encodeURIComponent(baseUrl)}:${thinking ?? "default"}`;
 }
 
+/**
+ * A curated adaptive Anthropic row that cannot switch thinking off, marked so
+ * pi-ai leaves `thinking` out when a completion asks for no level. pi-ai's
+ * Anthropic adapter answers "no level" with `thinking: {type: "disabled"}`
+ * whenever the model reasons, unless the model's `thinkingLevelMap` says off is
+ * null, and a model whose catalogue row lists no `off` refuses `disabled` with a
+ * 400 (the provider-health probe on such a row, 2026-09-28). With thinking left
+ * out, the model runs at its own default. Every other model is returned as it
+ * came.
+ */
+function withoutRefusedThinkingOff<TApi extends Api>(model: Model<TApi>): Model<TApi> {
+  if (model.api !== "anthropic-messages" || !model.reasoning) {
+    return model;
+  }
+  if (!curatedAnthropicAdaptiveThinking(model.provider, model.id)) {
+    return model;
+  }
+  const spec = curatedEffortSpec(model.provider, model.id);
+  if (!spec || spec.levels.includes("off")) {
+    return model;
+  }
+  return { ...model, thinkingLevelMap: { ...model.thinkingLevelMap, off: null } };
+}
+
 export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
   model: Model<TApi>;
   cfg?: EasyConfig;
@@ -32,7 +57,8 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
    */
   thinking?: ThinkLevel;
 }): Model<Api> {
-  const { model, cfg, thinking } = params;
+  const { cfg, thinking } = params;
+  const model = withoutRefusedThinkingOff(params.model);
   if (model.api === "ollama") {
     const providerBaseUrl =
       typeof cfg?.models?.providers?.[model.provider]?.baseUrl === "string"

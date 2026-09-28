@@ -3,7 +3,22 @@ import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../../test/helpers/models.js";
 import { curatedEffortSpec, toModelDefinition } from "../../catalog/curated-models.js";
-import { createAnthropicEffortWrapper } from "./anthropic-stream-wrappers.js";
+import { bindsThinkingToPrefixStopgap, createAnthropicEffortWrapper } from "./anthropic-stream-wrappers.js";
+
+/**
+ * The adaptive thinking shape the wrapper writes for a model, with the
+ * thinking-binding stopgap's field on the models it covers (#888,
+ * thinking-binding-stopgap.test.ts).
+ */
+function adaptiveThinking(modelId: string, provider = "anthropic"): Record<string, unknown> {
+  return {
+    type: "adaptive",
+    display: "summarized",
+    ...(bindsThinkingToPrefixStopgap(provider, modelId)
+      ? { block_binding: { prefix_mismatch_behavior: "drop_block" } }
+      : {}),
+  };
+}
 
 /**
  * Run the wrapper against a payload the way pi-ai does: the underlying stream
@@ -47,7 +62,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "high",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-opus-5-5"));
     expect(payload.output_config).toEqual({ effort: "high" });
     expect(payload.temperature).toBeUndefined();
   });
@@ -67,7 +82,7 @@ describe("anthropic effort wrapper", () => {
       // Whatever the catalogue says for this row is what must reach the wire;
       // the value itself is a product decision and is not asserted here.
       const catalogueDefault = curatedEffortSpec("anthropic", modelId)?.default;
-      expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+      expect(payload.thinking).toEqual(adaptiveThinking(modelId));
       expect(payload.output_config).toEqual({ effort: catalogueDefault });
     },
   );
@@ -87,7 +102,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "adaptive",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-opus-5-5"));
     expect(payload.output_config).toBeUndefined();
   });
 
@@ -117,7 +132,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "off",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-fable-5-1"));
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
@@ -131,7 +146,7 @@ describe("anthropic effort wrapper", () => {
         thinkingLevel,
         payload: legacyBudgetPayload(),
       });
-      expect(payload.thinking, thinkingLevel).toEqual({ type: "adaptive", display: "summarized" });
+      expect(payload.thinking, thinkingLevel).toEqual(adaptiveThinking("claude-opus-5-5"));
       expect(payload.output_config, thinkingLevel).toEqual({ effort: "low" });
     }
   });
@@ -146,7 +161,7 @@ describe("anthropic effort wrapper", () => {
       thinkingLevel: "minimal",
       payload: legacyBudgetPayload(),
     });
-    expect(payload.thinking).toEqual({ type: "adaptive", display: "summarized" });
+    expect(payload.thinking).toEqual(adaptiveThinking("claude-fable-5-1"));
     expect(payload.output_config).toEqual({ effort: "low" });
   });
 
@@ -225,7 +240,7 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
         const payload = patchPayload({ modelId: handle.id, provider: handle.provider, payload: legacyBudgetPayload() });
         // The whole payload, not a part of it: the adaptive shape, the catalogue default, no sampling params.
         expect(payload, handle.ref).toEqual({
-          thinking: { type: "adaptive", display: "summarized" },
+          thinking: adaptiveThinking(handle.id, handle.provider),
           output_config: { effort: spec?.default },
         });
         // Ours, never pi's forceAdaptiveThinking: on that one pi also changes max_tokens and the betas.

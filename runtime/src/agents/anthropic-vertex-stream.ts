@@ -39,6 +39,32 @@ function resolveAnthropicVertexMaxTokens(params: {
 }
 
 /**
+ * The client pi-ai sends through, carrying the request's `anthropic-beta`
+ * header. pi-ai applies option headers only to a client it builds itself, never
+ * to an injected one, so a beta a wrapper adds (the thinking-binding beta, #888)
+ * would never reach Vertex. Only that one header is forwarded, per request; with
+ * none, the client is the shared one, unchanged.
+ */
+function clientWithRequestBetas(
+  client: AnthropicVertex,
+  headers: Record<string, string | null> | undefined,
+): AnthropicOptions["client"] {
+  const key = Object.keys(headers ?? {}).find((name) => name.toLowerCase() === "anthropic-beta");
+  const betas = key ? headers?.[key] : undefined;
+  if (!betas) {
+    return client as unknown as AnthropicOptions["client"];
+  }
+  type Create = (params: unknown, requestOptions?: { headers?: Record<string, string> }) => unknown;
+  const create = client.messages.create.bind(client.messages) as unknown as Create;
+  return {
+    messages: {
+      create: (params: unknown, requestOptions?: { headers?: Record<string, string> }) =>
+        create(params, { ...requestOptions, headers: { ...requestOptions?.headers, "anthropic-beta": betas } }),
+    },
+  } as unknown as AnthropicOptions["client"];
+}
+
+/**
  * Create a StreamFn that routes through pi-ai's `streamAnthropic` with an
  * injected `AnthropicVertex` client.  All streaming, message conversion, and
  * event handling is handled by pi-ai — we only supply the GCP-authenticated
@@ -61,7 +87,7 @@ export function createAnthropicVertexStreamFn(
       requestedMaxTokens: options?.maxTokens,
     });
     const opts: AnthropicOptions = {
-      client: client as unknown as AnthropicOptions["client"],
+      client: clientWithRequestBetas(client, options?.headers),
       temperature: options?.temperature,
       ...(maxTokens !== undefined ? { maxTokens } : {}),
       signal: options?.signal,
@@ -135,3 +161,5 @@ export function createAnthropicVertexStreamFnForModel(
     resolveAnthropicVertexSdkBaseUrl(model.baseUrl),
   );
 }
+
+export const __testing = { clientWithRequestBetas };
