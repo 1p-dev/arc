@@ -50,6 +50,53 @@ describe("core boot marks", () => {
     expect(String(log.mock.calls[1][0])).toMatch(/^\[core-boot\] \+\d+ms before-plugins \(\+\d+ms\) rss=/);
   });
 
+  it("prints the pre-main and core windows as one [core-boot] line each, once, without the switch", async () => {
+    // The ~13 s at the start of a tenant boot in which nothing logs, accounted
+    // for by the first line the boot writes after it, on every boot.
+    const { coreBootMark, coreBootWindow } = await loadTracer(undefined);
+    // A process of its own: no marks and no windows printed yet.
+    const store = globalThis as Record<PropertyKey, unknown>;
+    delete store[Symbol.for("easy.infra.core-boot-marks")];
+    delete store[Symbol.for("easy.infra.core-boot-marks.windows-printed")];
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    coreBootMark("window-test-subcli");
+    coreBootWindow("cli-entry");
+    coreBootMark("window-test-config");
+    coreBootWindow("before-plugins");
+    // An in-process restart runs the server's marks again: no second line.
+    coreBootWindow("before-plugins");
+
+    const printed = log.mock.calls.map((call) => String(call[0]));
+    expect(printed).toHaveLength(2);
+    expect(printed[0]).toMatch(/^\[core-boot\] pre-main 0 -> \+\d+ms \(\d+ms, nothing logs in it\): /);
+    expect(printed[0]).toMatch(/: window-test-subcli \+\d+, cli-entry \+\d+ \(\+\d+\); rss=\d+M heapUsed=\d+M$/);
+    expect(printed[1]).toMatch(/^\[core-boot\] core \+\d+ -> \+\d+ms \(\d+ms\): window-test-config \+\d+ \(\+\d+\), /);
+    expect(printed[1]).not.toContain("cli-entry");
+  });
+
+  it("formats a window from its marks: the start mark excluded, deltas from it, the end's memory", async () => {
+    const { formatCoreBootWindow } = await import("../infra/core-boot-marks.js");
+    const mark = (phase: string, ms: number, rssMb = 100, heapUsedMb = 50) => ({ phase, ms, rssMb, heapUsedMb });
+    const records = [
+      mark("entry", 338),
+      mark("cli-subcli(gateway)", 12_410),
+      mark("cli-entry", 13_085, 412, 198),
+      mark("config-loaded", 13_206),
+      mark("before-plugins", 21_705, 648, 301),
+    ];
+    expect(formatCoreBootWindow(records, "pre-main", null, "cli-entry", "nothing logs in it")).toBe(
+      "[core-boot] pre-main 0 -> +13085ms (13085ms, nothing logs in it): " +
+        "entry +338, cli-subcli(gateway) +12410 (+12072), cli-entry +13085 (+675); rss=412M heapUsed=198M",
+    );
+    expect(formatCoreBootWindow(records, "core", "cli-entry", "before-plugins")).toBe(
+      "[core-boot] core +13085 -> +21705ms (8620ms): " +
+        "config-loaded +13206 (+121), before-plugins +21705 (+8499); rss=648M heapUsed=301M",
+    );
+    // Not closed yet, or opened by a mark that never came: nothing to print.
+    expect(formatCoreBootWindow(records, "late", "before-plugins", "ready")).toBeNull();
+    expect(formatCoreBootWindow(records, "odd", "missing", "before-plugins")).toBeNull();
+  });
+
   it("treats only the truthy spellings as on", async () => {
     expect((await loadTracer("0")).isCoreBootTraceEnabled()).toBe(false);
     expect((await loadTracer("false")).isCoreBootTraceEnabled()).toBe(false);

@@ -18,6 +18,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import {
   BOOT_STEPS_WAIT_CAP_MS,
   bootEmitNow,
+  bootPhases,
   bootRecord,
   bootRun,
   bootStartOffsetMs,
@@ -25,6 +26,8 @@ import {
   bootTimeLate,
   bootTimeSync,
   bootTimingReportPath,
+  formatBootPhases,
+  formatBootStepsHeldBy,
   formatPluginWindowCpu,
   heapSnapshotPath,
   openBootStepNames,
@@ -343,7 +346,7 @@ describe("the summary tells overlapping spans from sequential ones", () => {
     expect(summaries).toHaveLength(1);
     const summary = summaries[0] ?? "";
     for (const view of [
-      "[boot] -- by wall time --",
+      "[boot] -- by wall time -- (a step's children are indented under it)",
       "[boot] -- by RSS delta (memory) --",
       "[boot] -- by CPU time --",
     ]) {
@@ -381,7 +384,9 @@ describe("the summary tells overlapping spans from sequential ones", () => {
  * nothing else carried them, so no boot said where the window between process
  * start and the first plugin went: ~11 s unattributed on ai.host.example.com at
  * 0.3.258. They are recorded on every boot and the summary prints them as ONE
- * line, which keeps the one-record summary of #824.
+ * line, which keeps the one-record summary of #824, under the `[core-boot]`
+ * prefix: 0.3.259 printed them as `[boot] core marks`, and a reader counting
+ * `[core-boot]` lines still found none.
  */
 describe("the summary carries the core boot marks", () => {
   useFreshProfilerState();
@@ -397,7 +402,7 @@ describe("the summary carries the core boot marks", () => {
     const summary = records.find((r) => r.startsWith("[boot] ===== boot timing summary (reason=marks-test)")) ?? "";
     const markLines = summary
       .split("\n")
-      .filter((line) => line.startsWith("[boot] core marks (ms since process start): "));
+      .filter((line) => line.startsWith("[core-boot] marks (ms since process start): "));
     expect(markLines).toHaveLength(1);
     expect(markLines[0]).toMatch(/marks-test-entry \+\d+/);
     expect(markLines[0]).toMatch(/marks-test-cli-entry \+\d+ \(\+\d+\)/);
@@ -406,6 +411,187 @@ describe("the summary carries the core boot marks", () => {
     expect(report.coreMarks?.map((mark) => mark.phase)).toEqual(
       expect.arrayContaining(["marks-test-entry", "marks-test-cli-entry"]),
     );
+  });
+});
+
+/**
+ * The span set changed three releases running (0.3.258, 0.3.265, 0.3.269), so
+ * a boot logging agent could not tell a regression from instrumentation churn,
+ * and read overlapping spans as if their walls added up. The summary now leads
+ * with seven fixed phases cut from the core marks, sequential by construction,
+ * and shows a step opened inside another as its child.
+ */
+describe("the boot's phases", () => {
+  const mark = (phase: string, ms: number) => ({ phase, ms, rssMb: 0, heapUsedMb: 0 });
+  const ALL = [
+    mark("entry", 338),
+    mark("cli-import", 343),
+    mark("cli-entry", 13_085),
+    mark("config-loaded", 13_206),
+    mark("before-plugins", 21_705),
+    mark("after-plugins", 22_548),
+    mark("before-sidecars", 25_741),
+    mark("catalogue-loaded", 26_774),
+    mark("ready", 38_802),
+  ];
+
+  it("cuts the boot into seven phases that run end to end and add up to ready", () => {
+    const phases = bootPhases(ALL);
+    expect(phases.map((p) => [p.name, p.ms])).toEqual([
+      ["node", 338],
+      ["modules", 12_747],
+      ["core", 8_620],
+      ["plugins", 843],
+      ["listen", 3_193],
+      ["warm-up", 1_033],
+      ["boot-steps", 12_028],
+    ]);
+    expect(phases.reduce((sum, p) => sum + (p.ms ?? 0), 0)).toBe(38_802);
+    expect(formatBootPhases(phases)).toBe(
+      "[boot] phases (critical path, ms, in order; they add up to ready): " +
+        "node=338 modules=12747 core=8620 plugins=843 listen=3193 warm-up=1033 boot-steps=12028 ready=38802",
+    );
+  });
+
+  it("prints every phase even when it took nothing, and never a negative one", () => {
+    // The catalogue loaded before the listeners were up, as on a fast host.
+    const early = ALL.map((m) => (m.phase === "catalogue-loaded" ? mark("catalogue-loaded", 24_000) : m));
+    const phases = bootPhases(early);
+    expect(phases.find((p) => p.name === "warm-up")?.ms).toBe(0);
+    expect(phases.find((p) => p.name === "boot-steps")?.ms).toBe(38_802 - 25_741);
+    expect(phases.reduce((sum, p) => sum + (p.ms ?? 0), 0)).toBe(38_802);
+  });
+
+  it("uses each mark's first occurrence, so an in-process restart's marks do not move the boot's", () => {
+    const phases = bootPhases([...ALL, mark("before-plugins", 900_000), mark("after-plugins", 900_500)]);
+    expect(phases.find((p) => p.name === "plugins")?.ms).toBe(843);
+  });
+
+  it("prints - for a phase not reached yet, and runs the next from the last mark there is", () => {
+    const beforeReady = ALL.filter((m) => m.phase !== "ready" && m.phase !== "cli-entry");
+    const phases = bootPhases(beforeReady);
+    expect(formatBootPhases(phases)).toBe(
+      "[boot] phases (critical path, ms, in order; they add up to ready): " +
+        "node=338 modules=- core=21367 plugins=843 listen=3193 warm-up=1033 boot-steps=- ready=-",
+    );
+  });
+
+  it("names the top-level steps that held boot-steps open, by their time inside it, children left out", () => {
+    const phases = bootPhases(ALL);
+    const span = (name: string, start: number, end: number, extra: Partial<BootSpan> = {}): BootSpan => ({
+      name,
+      startOffsetMs: start,
+      wallMs: end - start,
+      cpuMs: 0,
+      rssDeltaMb: 0,
+      heapDeltaMb: 0,
+      rssAfterMb: 0,
+      status: "ok",
+      ...extra,
+    });
+    const line = formatBootStepsHeldBy(phases, [
+      span("skills-sync", 22_012, 38_279),
+      span("skills:index-merge", 27_141, 38_270, { parent: "skills-sync" }),
+      span("core-agents:provision", 26_244, 38_331),
+      span("update-gate:check", 28_463, 29_545),
+      span("agent-profile-hydration", 22_640, 27_798),
+      span("fold-heal:source-availability", 32_922, 34_586, { late: true }),
+      span("before-the-phase", 22_000, 26_000),
+    ]);
+    expect(line).toBe(
+      "[boot] boot-steps held by (top-level steps, ms inside the phase): " +
+        "core-agents:provision 11557, skills-sync 11505, update-gate:check 1082",
+    );
+  });
+});
+
+describe("the summary shows a step opened inside another as its child", () => {
+  useFreshProfilerState();
+
+  it("records the parent, indents the child under it, and does not call that pair an overlap", async () => {
+    const parent = spanName("tree-parent");
+    const child = spanName("tree-child");
+    const grandchild = spanName("tree-grandchild");
+    await bootTime(parent, async () => {
+      await bootTime(child, async () => {
+        bootTimeSync(grandchild, () => undefined);
+      });
+    });
+
+    records.length = 0;
+    lines.length = 0;
+    bootEmitNow("tree-test");
+
+    const report = JSON.parse(readFileSync(bootTimingReportPath(), "utf-8")) as {
+      spans: BootSpan[];
+      phases: Array<{ name: string }>;
+    };
+    const byName = new Map(report.spans.map((span) => [span.name, span]));
+    expect(byName.get(parent)?.parent).toBeUndefined();
+    expect(byName.get(child)?.parent).toBe(parent);
+    expect(byName.get(grandchild)?.parent).toBe(child);
+    expect(report.phases.map((p) => p.name)).toEqual([
+      "node",
+      "modules",
+      "core",
+      "plugins",
+      "listen",
+      "warm-up",
+      "boot-steps",
+    ]);
+
+    const summary = records.find((r) => r.startsWith("[boot] ===== boot timing summary (reason=tree-test)")) ?? "";
+    const rows = summary.split("\n");
+    const byWall = rows.slice(rows.findIndex((row) => row.startsWith("[boot] -- by wall time --")));
+    const at = (name: string) => byWall.findIndex((row) => row.trimStart().startsWith(`${name} `));
+    expect(at(child)).toBe(at(parent) + 1);
+    expect(at(grandchild)).toBe(at(child) + 1);
+    expect(byWall[at(parent)]).toMatch(new RegExp(`^  ${parent} `));
+    expect(byWall[at(child)]).toMatch(new RegExp(`^    ${child} `));
+    expect(byWall[at(grandchild)]).toMatch(new RegExp(`^      ${grandchild} `));
+    // Nesting is not overlap: none of the three is marked.
+    for (const name of [parent, child, grandchild]) {
+      expect(byWall[at(name)].endsWith(" ~")).toBe(false);
+    }
+    // The phases line is always there, whatever marks this process has.
+    expect(
+      rows.some((row) => row.startsWith("[boot] phases (critical path, ms, in order; they add up to ready): node=")),
+    ).toBe(true);
+  });
+
+  it("keeps a step that a finished one left behind at the top level", async () => {
+    // Follow-on work (a timer set, a promise left running) starts in the
+    // finished step's context, but it is not part of that step.
+    const first = spanName("follow-on-first");
+    const later = spanName("follow-on-later");
+    let leftBehind: Promise<unknown> = Promise.resolve();
+    await bootTime(first, async () => {
+      leftBehind = new Promise((resolve) => setTimeout(resolve, 5)).then(() => bootTime(later, async () => undefined));
+    });
+    await leftBehind;
+
+    bootEmitNow("follow-on-test");
+    const report = JSON.parse(readFileSync(bootTimingReportPath(), "utf-8")) as { spans: BootSpan[] };
+    expect(report.spans.find((span) => span.name === later)?.parent).toBeUndefined();
+  });
+
+  it("still marks two siblings that overlap each other", async () => {
+    const parent = spanName("siblings-parent");
+    const one = spanName("sibling-one");
+    const two = spanName("sibling-two");
+    await bootTime(parent, async () => {
+      await Promise.all([
+        bootTime(one, () => new Promise((resolve) => setTimeout(resolve, 20))),
+        bootTime(two, () => new Promise((resolve) => setTimeout(resolve, 20))),
+      ]);
+    });
+
+    lines.length = 0;
+    bootEmitNow("siblings-test");
+    const rowsFor = (name: string) => lines.filter((line) => line.trimStart().startsWith(`${name} `));
+    expect(rowsFor(one).every((row) => row.endsWith(" ~"))).toBe(true);
+    expect(rowsFor(two).every((row) => row.endsWith(" ~"))).toBe(true);
+    expect(rowsFor(parent).some((row) => row.endsWith(" ~"))).toBe(false);
   });
 });
 

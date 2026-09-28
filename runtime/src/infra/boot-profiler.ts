@@ -22,10 +22,55 @@
  * Output (always on):
  *   - `[boot] start name=...` before each span and `[boot] done name=... wall=
  *     ... cpu=... rssΔ=... rss=...` after.
- *   - a sorted summary table once boot settles (debounced), and again when
- *     gateway-warmup reports ready.
+ *   - the boot timing summary once boot settles (debounced), and again when
+ *     gateway-warmup reports ready; its format is below.
  *   - the full dataset as JSON at a single fixed path (overwritten every boot,
- *     never timestamped -- no archive accumulates).
+ *     never timestamped -- no archive accumulates): the spans with their
+ *     parents, the core marks and the phases.
+ *
+ * The summary, one log record, for a reader comparing boots across releases:
+ *
+ *   [boot] ===== boot timing summary (reason=ready) ===== core-before-plugin=21711ms spans=55 peakRss=... cpuTotal=... lastEnd=+38453ms pluginWindowCpu=...
+ *   [boot] phases (critical path, ms, in order; they add up to ready): node=338 modules=12747 core=8620 plugins=843 listen=3193 warm-up=1033 boot-steps=12028 ready=38802
+ *   [boot] boot-steps held by (top-level steps, ms inside the phase): core-agents:provision 11557, skills-sync 11505, update-gate:check 1082
+ *   [core-boot] marks (ms since process start): entry +338, cli-import +343 (+5), ..., ready +38802 (+12028)
+ *   [boot] NOTE 30 of 55 spans overlapped in time (marked ~). ...
+ *   [boot] -- by wall time -- (a step's children are indented under it)
+ *     name                               start     wall     cpu     rssΔ      rss
+ *     skills-sync                       +22012  16267ms ...
+ *       skills:load-index               +22017   1145ms ...
+ *   [boot] -- by RSS delta (memory) --
+ *   [boot] -- by CPU time --
+ *
+ * PHASES are the stable, comparable part. Seven, always printed, in this
+ * order, each running from the end of the one before to its own closing mark
+ * (`BOOT_PHASES`), so they never overlap and their sum is the readiness
+ * marker's time since process start:
+ *   node        process start -> `entry`: node itself and the entry chunk
+ *   modules     `entry` -> `cli-entry`: the CLI and the gateway's module graph
+ *               load; nothing logs in it
+ *   core        `cli-entry` -> `before-plugins`: config, vault, secrets, auth,
+ *               migrations
+ *   plugins     `before-plugins` -> `after-plugins`: the boot sequence starts
+ *               its steps, the plugins load and register
+ *   listen      `after-plugins` -> `before-sidecars`: the listeners come up
+ *   warm-up     -> `catalogue-loaded`: the model catalogue loads (0 when it
+ *               had loaded before the listeners were up)
+ *   boot-steps  -> `ready`: readiness waits for the boot's steps to close (#878)
+ * A phase whose closing mark has not been recorded (a summary before ready, a
+ * process that is not the gateway) prints `-`, and the next phase runs from
+ * the last mark there is. The `held by` line names the top-level steps that
+ * kept `boot-steps` open, by how much of it they spanned.
+ *
+ * SPANS are the detail, and they overlap: the boot runs its steps side by
+ * side, so their walls do not add up to anything and the span set changes
+ * whenever a step is added, split or renamed. A span opened while another was
+ * open in the same async context is that span's child (`parent`), found at run
+ * time rather than from its name, and the by-wall view indents it under its
+ * parent: top-level spans by wall, children by start. `~` marks a span that
+ * overlapped one that is neither its ancestor nor its descendant; on such a
+ * row cpu and rssΔ are the process's, and wall is the only number that is
+ * the step's own.
  *
  * State lives on globalThis: the plugin modules that still call in are
  * evaluated several times per process (hook ctx vs runtime ctx vs each agent
@@ -40,11 +85,12 @@
  * documents -- can call it. All static imports (no static/dynamic mix).
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { coreBootMarks, formatCoreBootMarks } from "./core-boot-marks.js";
+import { coreBootMarks, formatCoreBootMarks, type CoreBootMarkRecord } from "./core-boot-marks.js";
 import { getGate, gateWidthFromEnv } from "./request-gate.js";
 
 const MB = 1024 * 1024;
@@ -105,6 +151,11 @@ export type BootSpan = {
   status: "ok" | "fail";
   error?: string;
   /**
+   * The span this one was opened inside: the innermost boot step open in the
+   * same async context when it started. Absent for a top-level step.
+   */
+  parent?: string;
+  /**
    * Set on a span recorded after the boot profiler wound down (`bootTimeLate`).
    * Such a span runs beside everything else the runtime does, so its cpuMs and
    * heap deltas are the process's over the wait, not the step's own; read the
@@ -163,6 +214,13 @@ type ProfilerState = {
    * context line still names it through `openSteps`.
    */
   openLateSteps?: Map<string, number>;
+  /**
+   * The boot step each async context is inside, so a span opened within
+   * another is recorded as its child. On the state, not in module scope, for
+   * the same reason as the rest of it: a second evaluation of this module must
+   * see the same steps. Optional, like `openSteps`.
+   */
+  context?: AsyncLocalStorage<string>;
 };
 
 function processCpuMicros(): number {
@@ -332,6 +390,24 @@ function markStepClosed(st: ProfilerState, name: string, late = false): void {
   if (late) {
     countDown(st.openLateSteps, name);
   }
+}
+
+function stepContext(st: ProfilerState): AsyncLocalStorage<string> {
+  return (st.context ??= new AsyncLocalStorage<string>());
+}
+
+/**
+ * The parent of a step starting now: the step this async context is inside,
+ * while that step is still open. A step that a finished one scheduled (a timer
+ * it set, a promise it left running) starts in its context too, but after it
+ * closed; that is follow-on work, not part of it, and stays top-level.
+ */
+function currentParent(st: ProfilerState, name: string): string | undefined {
+  const inside = stepContext(st).getStore();
+  if (inside === undefined || inside === name) {
+    return undefined;
+  }
+  return (st.openSteps?.get(inside) ?? 0) > 0 ? inside : undefined;
 }
 
 /**
@@ -556,6 +632,7 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
   if (firstTime) {
     st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
   }
+  const parent = currentParent(st, name);
   markStepOpen(st, name, late);
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
@@ -563,7 +640,7 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
   let status: "ok" | "fail" = "ok";
   let error: string | undefined;
   try {
-    return await fn();
+    return await stepContext(st).run(name, fn);
   } catch (err) {
     status = "fail";
     error = err instanceof Error ? err.message : String(err);
@@ -571,6 +648,9 @@ async function timeAsync<T>(name: string, fn: () => Promise<T>, late: boolean): 
   } finally {
     markStepClosed(st, name, late);
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
+    if (parent) {
+      span.parent = parent;
+    }
     if (late) {
       span.late = true;
     }
@@ -592,6 +672,7 @@ export function bootTimeSync<T>(name: string, fn: () => T): T {
   if (firstTime) {
     st.logger.info?.(`[boot] start name=${name} rss=${rssMb()}MB`);
   }
+  const parent = currentParent(st, name);
   markStepOpen(st, name);
   const startOffsetMs = nowMs();
   const cpu0 = process.cpuUsage();
@@ -599,7 +680,7 @@ export function bootTimeSync<T>(name: string, fn: () => T): T {
   let status: "ok" | "fail" = "ok";
   let error: string | undefined;
   try {
-    return fn();
+    return stepContext(st).run(name, fn);
   } catch (err) {
     status = "fail";
     error = err instanceof Error ? err.message : String(err);
@@ -607,6 +688,9 @@ export function bootTimeSync<T>(name: string, fn: () => T): T {
   } finally {
     markStepClosed(st, name);
     const span = buildSpan(name, startOffsetMs, cpu0, mem0, status, error);
+    if (parent) {
+      span.parent = parent;
+    }
     if (firstTime) {
       logDone(st, span);
     }
@@ -655,6 +739,10 @@ export function bootRecord(span: Partial<BootSpan> & { name: string; wallMs: num
     status: span.status ?? "ok",
     error: span.error,
   };
+  const parent = span.parent ?? currentParent(st, span.name);
+  if (parent) {
+    full.parent = parent;
+  }
   if (!st.seen.has(full.name)) {
     logDone(st, full);
   }
@@ -787,26 +875,128 @@ function padL(s: string, n: number): string {
  * the only number that belongs to the step.
  */
 function overlappingSpanNames(spans: readonly BootSpan[]): Set<string> {
+  // A child runs inside its parent by definition, and a parent's deltas are
+  // meant to include its children's: that pair is nesting, not the overlap
+  // this flags. Any other pair that shares wall time is.
+  const parentOf = new Map(spans.map((span) => [span.name, span.parent]));
+  const isAncestor = (candidate: string, span: BootSpan): boolean => {
+    const seen = new Set<string>();
+    for (let up = span.parent; up !== undefined && !seen.has(up); up = parentOf.get(up)) {
+      if (up === candidate) {
+        return true;
+      }
+      seen.add(up);
+    }
+    return false;
+  };
   const overlapping = new Set<string>();
   const ordered = [...spans].toSorted((a, b) => a.startOffsetMs - b.startOffsetMs);
-  // Sorted by start, so a span overlaps something iff it starts before the
-  // furthest end seen so far; that earlier span overlaps it in turn.
-  let furthestEnd = -1;
-  let furthestName: string | undefined;
-  for (const span of ordered) {
-    if (span.startOffsetMs < furthestEnd) {
-      overlapping.add(span.name);
-      if (furthestName) {
-        overlapping.add(furthestName);
+  for (const [i, earlier] of ordered.entries()) {
+    const end = earlier.startOffsetMs + earlier.wallMs;
+    // Sorted by start: once one starts at or after this one's end, all the rest do.
+    for (const later of ordered.slice(i + 1)) {
+      if (later.startOffsetMs >= end) {
+        break;
       }
-    }
-    const end = span.startOffsetMs + span.wallMs;
-    if (end > furthestEnd) {
-      furthestEnd = end;
-      furthestName = span.name;
+      if (isAncestor(earlier.name, later) || isAncestor(later.name, earlier)) {
+        continue;
+      }
+      overlapping.add(earlier.name);
+      overlapping.add(later.name);
     }
   }
   return overlapping;
+}
+
+/**
+ * The boot's fixed phases: each runs from the end of the one before to its
+ * closing mark. See the module comment for what each one holds. Changing this
+ * list changes what every boot's summary compares against, so a phase is added
+ * or renamed only with a reason written here.
+ */
+export const BOOT_PHASES = [
+  { name: "node", end: "entry" },
+  { name: "modules", end: "cli-entry" },
+  { name: "core", end: "before-plugins" },
+  { name: "plugins", end: "after-plugins" },
+  { name: "listen", end: "before-sidecars" },
+  { name: "warm-up", end: "catalogue-loaded" },
+  { name: "boot-steps", end: "ready" },
+] as const;
+
+export type BootPhase = {
+  name: (typeof BOOT_PHASES)[number]["name"];
+  /** The phase's wall time; null when its closing mark was not recorded. */
+  ms: number | null;
+  /** ms since process start at which it began: the end of the phase before. */
+  startMs: number;
+  /** ms since process start at which it ended; null as `ms`. */
+  endMs: number | null;
+};
+
+/**
+ * Cut the boot into its phases from the core marks (first occurrence of each).
+ * A mark recorded earlier than the phase before it ended (the catalogue loaded
+ * before the listeners were up) makes that phase 0 ms, never negative, so the
+ * phases stay in order and add up to the last mark there is.
+ */
+export function bootPhases(marks: readonly CoreBootMarkRecord[]): BootPhase[] {
+  const first = new Map<string, number>();
+  for (const mark of marks) {
+    if (!first.has(mark.phase)) {
+      first.set(mark.phase, mark.ms);
+    }
+  }
+  let boundary = 0;
+  return BOOT_PHASES.map(({ name, end }) => {
+    const at = first.get(end);
+    const startMs = boundary;
+    if (at === undefined) {
+      return { name, ms: null, startMs, endMs: null };
+    }
+    boundary = Math.max(boundary, at);
+    return { name, ms: boundary - startMs, startMs, endMs: boundary };
+  });
+}
+
+/** The phases line: `name=ms` in order, `-` for a phase not reached, and `ready`. */
+export function formatBootPhases(phases: readonly BootPhase[]): string {
+  const ready = phases.find((phase) => phase.name === "boot-steps")?.endMs ?? null;
+  const parts = phases.map((phase) => `${phase.name}=${phase.ms ?? "-"}`);
+  return (
+    "[boot] phases (critical path, ms, in order; they add up to ready): " + `${parts.join(" ")} ready=${ready ?? "-"}`
+  );
+}
+
+/**
+ * The top-level steps that kept `boot-steps` open, by how much of the phase
+ * each spanned, largest first. Readiness waits for every step to close, so
+ * these are what the phase's time is made of. Children are left out: their
+ * time is their parent's. Null when the phase has not ended or held nothing.
+ */
+export function formatBootStepsHeldBy(phases: readonly BootPhase[], spans: readonly BootSpan[]): string | null {
+  const phase = phases.find((p) => p.name === "boot-steps");
+  if (!phase || phase.endMs === null || !phase.ms) {
+    return null;
+  }
+  const { startMs, endMs } = phase;
+  const names = new Set(spans.map((span) => span.name));
+  const held = spans
+    .filter((span) => !span.late && !(span.parent && names.has(span.parent)))
+    .map((span) => ({
+      name: span.name,
+      insideMs: Math.min(span.startOffsetMs + span.wallMs, endMs) - Math.max(span.startOffsetMs, startMs),
+    }))
+    .filter((entry) => entry.insideMs > 0)
+    .toSorted((a, b) => b.insideMs - a.insideMs)
+    .slice(0, 3);
+  if (held.length === 0) {
+    return null;
+  }
+  return (
+    "[boot] boot-steps held by (top-level steps, ms inside the phase): " +
+    held.map((entry) => `${entry.name} ${entry.insideMs}`).join(", ")
+  );
 }
 
 function logSummary(st: ProfilerState, reason: string): void {
@@ -832,9 +1022,16 @@ function logSummary(st: ProfilerState, reason: string): void {
       (pluginWindowCpu ? ` ${pluginWindowCpu}` : ""),
   );
 
-  // The pre-plugin window, which no span covers: the `[core-boot]` marks,
-  // recorded on every boot and printed here as one line (infra/core-boot-marks.ts).
+  // The critical path: the fixed phases, cut from the core marks, which are
+  // recorded on every boot (infra/core-boot-marks.ts). Then every mark on one
+  // line, the pre-plugin window included, which no span covers.
   const marks = coreBootMarks();
+  const phases = bootPhases(marks);
+  lines.push(formatBootPhases(phases));
+  const heldBy = formatBootStepsHeldBy(phases, st.spans);
+  if (heldBy) {
+    lines.push(heldBy);
+  }
   if (marks.length > 0) {
     lines.push(formatCoreBootMarks(marks));
   }
@@ -850,11 +1047,11 @@ function logSummary(st: ProfilerState, reason: string): void {
 
   const header = `  ${pad("name", 34)} ${padL("start", 8)} ${padL("wall", 8)} ${padL("cpu", 7)} ${padL("rssΔ", 8)} ${padL("rss", 8)}`;
 
-  // Primary view: by wall time.
-  lines.push("[boot] -- by wall time --");
+  // Primary view: by wall time, as a tree.
+  lines.push("[boot] -- by wall time -- (a step's children are indented under it)");
   lines.push(header);
-  for (const s of [...st.spans].toSorted((a, b) => b.wallMs - a.wallMs)) {
-    lines.push(rowFor(s, overlapping));
+  for (const { span, depth } of spanTree(st.spans)) {
+    lines.push(rowFor(span, overlapping, depth));
   }
 
   // #89 view: by RSS delta.
@@ -880,12 +1077,55 @@ function logSummary(st: ProfilerState, reason: string): void {
   st.logger.info?.(lines.join("\n"));
 }
 
-function rowFor(s: BootSpan, overlapping: ReadonlySet<string>): string {
+/**
+ * The spans as a tree for the by-wall view: top-level spans by wall, largest
+ * first, each followed by its children by start, depth-first. A span whose
+ * parent was never recorded (still open, or opened before the profiler)
+ * stands at the top level.
+ */
+function spanTree(spans: readonly BootSpan[]): Array<{ span: BootSpan; depth: number }> {
+  const names = new Set(spans.map((span) => span.name));
+  const children = new Map<string, BootSpan[]>();
+  const roots: BootSpan[] = [];
+  for (const span of spans) {
+    if (span.parent && span.parent !== span.name && names.has(span.parent)) {
+      const siblings = children.get(span.parent) ?? [];
+      siblings.push(span);
+      children.set(span.parent, siblings);
+    } else {
+      roots.push(span);
+    }
+  }
+  const out: Array<{ span: BootSpan; depth: number }> = [];
+  const visited = new Set<string>();
+  const visit = (span: BootSpan, depth: number): void => {
+    if (visited.has(span.name)) {
+      return;
+    }
+    visited.add(span.name);
+    out.push({ span, depth });
+    for (const child of (children.get(span.name) ?? []).toSorted((a, b) => a.startOffsetMs - b.startOffsetMs)) {
+      visit(child, depth + 1);
+    }
+  };
+  for (const root of roots.toSorted((a, b) => b.wallMs - a.wallMs)) {
+    visit(root, 0);
+  }
+  // Anything a parent cycle kept out of the walk still gets its row.
+  for (const span of spans) {
+    if (!visited.has(span.name)) {
+      visit(span, 0);
+    }
+  }
+  return out;
+}
+
+function rowFor(s: BootSpan, overlapping: ReadonlySet<string>, depth = 0): string {
   const sign = s.rssDeltaMb >= 0 ? "+" : "";
   // `~` first, so a failing overlapped span still reads as FAIL at the end.
   const flag = `${overlapping.has(s.name) ? " ~" : ""}${s.status === "fail" ? " FAIL" : ""}`;
   return (
-    `  ${pad(s.name, 34)} ${padL(`+${s.startOffsetMs}`, 8)} ${padL(`${s.wallMs}ms`, 8)} ` +
+    `  ${pad(`${"  ".repeat(depth)}${s.name}`, 34)} ${padL(`+${s.startOffsetMs}`, 8)} ${padL(`${s.wallMs}ms`, 8)} ` +
     `${padL(`${s.cpuMs}ms`, 7)} ${padL(`${sign}${s.rssDeltaMb}MB`, 8)} ${padL(`${s.rssAfterMb}MB`, 8)}${flag}`
   );
 }
@@ -900,6 +1140,7 @@ function writeJsonReport(st: ProfilerState, reason: string): void {
     cpuTotalMs: st.spans.reduce((a, s) => a + s.cpuMs, 0),
     spanCount: st.spans.length,
     coreMarks: coreBootMarks(),
+    phases: bootPhases(coreBootMarks()),
     spans: st.spans,
     rssTimeline: st.samples,
   };

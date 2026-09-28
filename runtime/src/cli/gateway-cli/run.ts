@@ -15,7 +15,7 @@ import {
 import { enableConfigRecoveryForThisProcess } from "../../config/io-recovery.js";
 import { hasConfiguredSecretInput } from "../../config/types.secrets.js";
 import { resolveGatewayAuth } from "../../gateway/auth.js";
-import { coreBootMark } from "../../gateway/core-boot-trace.js";
+import { coreBootMark, coreBootWindow } from "../../gateway/core-boot-trace.js";
 import { startGatewayServer } from "../../gateway/server.js";
 import type { GatewayWsLogStyle } from "../../gateway/ws-logging.js";
 import { setGatewayWsLogStyle } from "../../gateway/ws-logging.js";
@@ -158,7 +158,7 @@ function resolveGatewayRunOptions(opts: GatewayRunOpts, command?: Command): Gate
 }
 
 async function runGatewayCommand(opts: GatewayRunOpts) {
-  coreBootMark("cli-entry"); // uptime here = node start + bundle load/eval (pre-main)
+  coreBootWindow("cli-entry"); // uptime here = node start + bundle load/eval (pre-main); prints the pre-main window
   // Destructive config recovery (backup-ring restore) is runtime-only: a
   // crash-looping runtime is worse than a one-write-back restore, but no other
   // process gets to rewrite the config it merely failed to read. Must be set

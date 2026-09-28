@@ -49,6 +49,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import * as nodePath from "node:path";
 import { bootEmitNow, bootRecord, waitForBootStepsToClose } from "../infra/boot-profiler.js";
+import { recordCoreBootMark } from "../infra/core-boot-marks.js";
 import type { EasyPluginApi } from "../plugins/types.js";
 import { resolveEasyDistDir } from "./dist-path.js";
 
@@ -450,6 +451,9 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
           ? "no runtime compile"
           : `jiti compiled ${jitiCache.compiledDuringWarmup.length} modules at runtime: ${jitiCache.compiledDuringWarmup.join(", ")}`;
       api.logger.info(`[warm-up] model catalog loaded in ${elapsed}ms (${compileSummary})`);
+      // The boot's last two marks: the summary's `warm-up` and `boot-steps`
+      // phases end at them (infra/boot-profiler.ts).
+      recordCoreBootMark("catalogue-loaded");
       recordWarmupSpan(elapsed, cpu0, rss0, "ok");
       // The in-process flag flips now, as it always has: it releases the
       // deferred sweeps that wait on it (`infra/boot-window.ts`), and holding
@@ -467,6 +471,7 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
         api,
       );
       api.logger.info(`[warm-up] readiness marker written to ${readinessPaths.markerPath}`);
+      recordCoreBootMark("ready");
       // Runtime is now ready -- force the boot-timing report to emit so the
       // summary + JSON land by the time the runtime accepts traffic.
       bootEmitNow("ready");
@@ -485,12 +490,14 @@ export function ensureGatewayWarmup(api: GatewayWarmupHost): Promise<void> {
           () => {
             const late = Date.now() - t0;
             api.logger.info(`[warm-up] model catalog loaded in ${late}ms, after the watchdog had fired`);
+            recordCoreBootMark("catalogue-loaded");
             g.__gatewayReady = true;
             persistGatewayWarmupState(
               { status: "ready", startedAt, finishedAt: new Date().toISOString(), elapsedMs: late },
               api,
             );
             api.logger.info(`[warm-up] readiness marker written to ${readinessPaths.markerPath}`);
+            recordCoreBootMark("ready");
           },
           (lateErr: unknown) => {
             const late = Date.now() - t0;

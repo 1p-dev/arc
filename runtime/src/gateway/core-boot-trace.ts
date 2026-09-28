@@ -13,7 +13,7 @@
 // startup so these still carry a wall-clock time. Wrapped so a trace can never
 // throw during boot.
 
-import { recordCoreBootMark } from "../infra/core-boot-marks.js";
+import { recordCoreBootMark, takeCoreBootWindowLine } from "../infra/core-boot-marks.js";
 
 let lastMarkMs: number | null = null;
 
@@ -59,6 +59,37 @@ export function coreBootMark(phase: string): void {
     console.log(
       `[core-boot] +${ms}ms ${phase}${since} rss=${mb(m.rss)}M heapUsed=${mb(m.heapUsed)}M external=${mb(m.external)}M`,
     );
+  } catch {
+    /* never throw from a trace */
+  }
+}
+
+/**
+ * The boot's pre-plugin windows, each printed as one `[core-boot]` line the
+ * moment it closes, on every boot, switch or no switch.
+ *
+ * `pre-main` closes at `cli-entry`: process start to the gateway command
+ * running, the stretch in which nothing logs (about 13 s on a fresh
+ * ai.host.example.com pod at 0.3.269, 11.8 s of it `cli-subcli(gateway)`, the gateway's
+ * module graph loading). `core` closes at `before-plugins`: config, vault,
+ * secrets, auth and migrations. Two lines per boot, not one per mark, and
+ * written as the window closes, so a boot that stalls before its summary
+ * still says where its start went. Once per process: an in-process restart's
+ * marks go to the summary only.
+ */
+const CORE_BOOT_WINDOWS: Record<string, { label: string; start: string | null; note?: string }> = {
+  "cli-entry": { label: "pre-main", start: null, note: "nothing logs in it" },
+  "before-plugins": { label: "core", start: "cli-entry" },
+};
+
+export function coreBootWindow(phase: "cli-entry" | "before-plugins"): void {
+  coreBootMark(phase);
+  try {
+    const window = CORE_BOOT_WINDOWS[phase];
+    const line = takeCoreBootWindowLine(window.label, window.start, phase, window.note);
+    if (line !== null) {
+      console.log(line);
+    }
   } catch {
     /* never throw from a trace */
   }
