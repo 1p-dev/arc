@@ -2,6 +2,13 @@ import { describe, expect, it } from "vitest";
 import { validateConfigObject } from "./config.js";
 
 describe("config schema regressions", () => {
+  // #888 step 2: the operator's per-provider thinking replay switch, on its own,
+  // without an endpoint definition for the provider.
+  it("accepts models.thinkingReplayByProvider and rejects a non-boolean value", () => {
+    expect(validateConfigObject({ models: { thinkingReplayByProvider: { anthropic: true } } }).ok).toBe(true);
+    expect(validateConfigObject({ models: { thinkingReplayByProvider: { anthropic: "yes" } } }).ok).toBe(false);
+  });
+
   it("accepts nested telegram groupPolicy overrides", () => {
     const res = validateConfigObject({
       channels: {

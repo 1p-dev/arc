@@ -116,4 +116,13 @@ export type ModelsConfig = {
   mode?: "merge" | "replace";
   providers?: Record<string, ModelProviderConfig>;
   bedrockDiscovery?: BedrockDiscoveryConfig;
+  /**
+   * Per provider id: send the model's thinking blocks back instead of
+   * stripping them, under explicit binding controls (#888, step 2). Overrides
+   * the provider's code default, which is false everywhere. A map of its own
+   * rather than a field on `providers.<id>`, because an entry there is an
+   * endpoint definition (baseUrl and models required) that would take over a
+   * built-in provider.
+   */
+  thinkingReplayByProvider?: Record<string, boolean>;
 };

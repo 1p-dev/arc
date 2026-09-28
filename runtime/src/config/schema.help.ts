@@ -709,6 +709,8 @@ export const FIELD_HELP: Record<string, string> = {
     "When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. Use this only when your provider or proxy explicitly requires Authorization forwarding.",
   "models.providers.*.models":
     "Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. Keep IDs exact to provider catalog values so selection and fallback resolve correctly.",
+  "models.thinkingReplayByProvider":
+    'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. When true, every request also states that a block whose earlier conversation changed is dropped ("drop_block", or "error" when EASY_THINKING_BINDING_MISMATCH=error). Applies only to the models that provider would otherwise strip. Absent or false keeps the built-in default, which strips.',
   "models.bedrockDiscovery":
     "Automatic AWS Bedrock model discovery settings used to synthesize provider model entries from account visibility. Keep discovery scoped and refresh intervals conservative to reduce API churn.",
   "models.bedrockDiscovery.enabled":

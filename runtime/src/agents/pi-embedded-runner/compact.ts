@@ -1270,6 +1270,7 @@ export async function compactEmbeddedPiSessionDirect(
         modelApi: model.api,
         provider,
         modelId,
+        config: params.config,
       });
       // Off the loop, for the reason `sessions/session-manager-open.ts` gives:
       // a compaction is a queued task on the session's lane exactly as a turn

@@ -429,6 +429,7 @@ export const FIELD_LABELS: Record<string, string> = {
   "models.providers.*.headers": "Model Provider Headers",
   "models.providers.*.authHeader": "Model Provider Authorization Header",
   "models.providers.*.models": "Model Provider Model List",
+  "models.thinkingReplayByProvider": "Thinking Replay by Provider",
   "models.bedrockDiscovery": "Bedrock Model Discovery",
   "models.bedrockDiscovery.enabled": "Bedrock Discovery Enabled",
   "models.bedrockDiscovery.region": "Bedrock Discovery Region",

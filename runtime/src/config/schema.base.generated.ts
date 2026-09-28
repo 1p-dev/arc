@@ -1459,6 +1459,15 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
             },
             additionalProperties: false,
           },
+          thinkingReplayByProvider: {
+            type: "object",
+            propertyNames: {
+              type: "string",
+            },
+            additionalProperties: {
+              type: "boolean",
+            },
+          },
         },
         additionalProperties: false,
       },
@@ -15303,6 +15312,11 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     "models.providers.*.models": {
       label: "Model Provider Model List",
       help: "Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. Keep IDs exact to provider catalog values so selection and fallback resolve correctly.",
+      tags: ["models"],
+    },
+    "models.thinkingReplayByProvider": {
+      label: "Thinking Replay by Provider",
+      help: 'Per provider id, whether to send the model\'s thinking blocks back on later calls instead of stripping them. When true, every request also states that a block whose earlier conversation changed is dropped ("drop_block", or "error" when EASY_THINKING_BINDING_MISMATCH=error). Applies only to the models that provider would otherwise strip. Absent or false keeps the built-in default, which strips.',
       tags: ["models"],
     },
     "models.bedrockDiscovery": {

@@ -537,6 +537,7 @@ export async function sanitizeSessionHistory(params: {
       modelApi: params.modelApi,
       provider: params.provider,
       modelId: params.modelId,
+      config: params.config,
     });
   // Strip aborted assistant messages so the model does not see partial
   // cancelled responses and try to resume them on the next user message.

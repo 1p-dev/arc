@@ -2463,6 +2463,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         modelApi: params.model?.api,
         provider: params.provider,
         modelId: params.modelId,
+        config: params.config,
       });
 
       // G1 patch (turn-timing): the transcript load grows with conversation

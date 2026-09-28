@@ -1,7 +1,26 @@
 import { describe, expect, it } from "vitest";
+import type { EasyConfig } from "../config/config.js";
 import { resolveTranscriptPolicy } from "./transcript-policy.js";
 
 describe("resolveTranscriptPolicy", () => {
+  // #888 step 2: the operator's per-provider switch reaches the policy the run
+  // strips thinking by, for that provider only.
+  it("stops stripping Claude thinking only for a provider the config switches on", () => {
+    const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as EasyConfig;
+    const policy = (provider: string, withConfig: boolean) =>
+      resolveTranscriptPolicy({
+        provider,
+        modelId: "claude-test",
+        modelApi: "anthropic-messages",
+        ...(withConfig ? { config } : {}),
+      });
+
+    expect(policy("anthropic", false).dropThinkingBlocks).toBe(true);
+    expect(policy("anthropic", true).dropThinkingBlocks).toBe(false);
+    expect(policy("anthropic-vertex", true).dropThinkingBlocks).toBe(true);
+    expect(policy("amazon-bedrock", true).dropThinkingBlocks).toBe(true);
+  });
+
   it("enables sanitizeToolCallIds for Anthropic provider", () => {
     const policy = resolveTranscriptPolicy({
       provider: "anthropic",

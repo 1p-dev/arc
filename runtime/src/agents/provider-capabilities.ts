@@ -23,9 +23,9 @@ export type ProviderCapabilities = {
    * (`createAnthropicThinkingBindingWrapper`). Anthropic requires the blocks
    * back within a tool loop and binds each to the exact prefix before it,
    * which is safe only while every history the runtime sends is append-only.
-   * OFF everywhere until the operator has measured the append-only trailing
-   * context (step 1) on a live instance; turning it on for a provider is this
-   * one field.
+   * False in code for every provider; the operator turns it on per provider
+   * with `models.thinkingReplayByProvider.<id>: true`, which is read wherever
+   * the lookup is handed the config.
    */
   anthropicThinkingReplay: boolean;
 };
@@ -79,8 +79,9 @@ const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities
   anthropic: {
     providerFamily: "anthropic",
     dropThinkingBlockModelHints: ["claude"],
-    // #888 step 2 stays off until step 1 is measured on mai. The Claude API
-    // offers the binding controls, so this is the first provider to turn on.
+    // #888 step 2 is off in code. The Claude API offers the binding controls,
+    // so this is the first provider to turn on, with
+    // `models.thinkingReplayByProvider.anthropic: true` once step 1 is measured.
     anthropicThinkingReplay: false,
   },
   "github-copilot": {
@@ -173,11 +174,31 @@ export function resolveProviderCapabilities(
           env: options?.env,
         })
       : undefined;
-  return {
+  const resolved = {
     ...DEFAULT_PROVIDER_CAPABILITIES,
     ...core,
     ...(bundled ?? pluginCapabilities),
   };
+  const configuredReplay = configuredThinkingReplay(options?.config, normalized);
+  return configuredReplay === undefined ? resolved : { ...resolved, anthropicThinkingReplay: configuredReplay };
+}
+
+/**
+ * The operator's `models.thinkingReplayByProvider` value for a provider, when
+ * the config sets one (#888, step 2). Keys are normalised like provider ids,
+ * so an alias turns on its canonical provider.
+ */
+function configuredThinkingReplay(config: EasyConfig | undefined, provider: string): boolean | undefined {
+  const byProvider = config?.models?.thinkingReplayByProvider;
+  if (!provider || !byProvider || typeof byProvider !== "object") {
+    return undefined;
+  }
+  for (const [key, value] of Object.entries(byProvider)) {
+    if (typeof value === "boolean" && normalizeProviderId(key) === provider) {
+      return value;
+    }
+  }
+  return undefined;
 }
 
 export function preservesAnthropicThinkingSignatures(

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EasyConfig } from "../config/config.js";
 import {
   __testing,
   isAnthropicProviderFamily,
@@ -206,6 +207,30 @@ describe("resolveProviderCapabilities", () => {
     expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test" })).toBe(true);
     // Only for the models the provider would otherwise strip.
     expect(replaysAnthropicThinkingForModel({ provider, modelId: "other-model" })).toBe(false);
+  });
+
+  // The operator's switch: `models.thinkingReplayByProvider.<id>` overrides
+  // the code default for that provider and no other.
+  it("flips the strip for the configured provider only", () => {
+    const config = { models: { thinkingReplayByProvider: { anthropic: true } } } as EasyConfig;
+
+    expect(shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test", config })).toBe(false);
+    expect(replaysAnthropicThinkingForModel({ provider: "anthropic", modelId: "claude-test", config })).toBe(true);
+    for (const provider of ["anthropic-vertex", "amazon-bedrock", "github-copilot"]) {
+      expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config }), provider).toBe(true);
+      expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test", config }), provider).toBe(false);
+    }
+    // Without the config the code default holds.
+    expect(shouldDropThinkingBlocksForModel({ provider: "anthropic", modelId: "claude-test" })).toBe(true);
+    expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
+  });
+
+  it("lets the config turn a provider's replay off as well as on", () => {
+    const config = { models: { thinkingReplayByProvider: { "workspace-claude-replay": false } } } as EasyConfig;
+    const provider = "workspace-claude-replay";
+
+    expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test", config })).toBe(true);
+    expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test", config })).toBe(false);
   });
 
   it("consults the plugin lookup only for providers unknown to the gateway", () => {

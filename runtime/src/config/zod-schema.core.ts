@@ -306,6 +306,7 @@ export const ModelsConfigSchema = z
     mode: z.union([z.literal("merge"), z.literal("replace")]).optional(),
     providers: z.record(z.string(), ModelProviderSchema).optional(),
     bedrockDiscovery: BedrockDiscoverySchema,
+    thinkingReplayByProvider: z.record(z.string(), z.boolean()).optional(),
   })
   .strict()
   .optional();

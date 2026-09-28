@@ -1,3 +1,4 @@
+import type { EasyConfig } from "../config/config.js";
 import { normalizeProviderId } from "./model-selection.js";
 import { isGoogleModelApi } from "./pi-embedded-helpers/google.js";
 import {
@@ -56,6 +57,8 @@ export function resolveTranscriptPolicy(params: {
   modelApi?: string | null;
   provider?: string | null;
   modelId?: string | null;
+  /** The live config, for the operator's per-provider thinking replay switch (#888). */
+  config?: EasyConfig;
 }): TranscriptPolicy {
   const provider = normalizeProviderId(params.provider ?? "");
   const modelId = params.modelId ?? "";
@@ -76,8 +79,10 @@ export function resolveTranscriptPolicy(params: {
 
   // Anthropic Claude endpoints can reject replayed `thinking` blocks unless the
   // original signatures are preserved byte-for-byte. Drop them at send-time to
-  // keep persisted sessions usable across follow-up turns.
-  const dropThinkingBlocks = shouldDropThinkingBlocksForModel({ provider, modelId });
+  // keep persisted sessions usable across follow-up turns, unless the provider
+  // replays them under explicit binding controls (#888, step 2: off unless the
+  // operator sets `models.thinkingReplayByProvider.<id>`).
+  const dropThinkingBlocks = shouldDropThinkingBlocksForModel({ provider, modelId, config: params.config });
 
   const needsNonImageSanitize =
     isGoogle || isAnthropic || isMistral || shouldSanitizeGeminiThoughtSignaturesForProvider;
