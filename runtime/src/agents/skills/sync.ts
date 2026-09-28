@@ -847,6 +847,27 @@ async function removeDroppedSkill(
   }
 }
 
+/** Generate the catalogue that points agents to the skills_search tool, when it differs. */
+async function writeSkillCatalogue(
+  skillsDir: string,
+  log: { info: (msg: string) => void; warn: (msg: string) => void },
+): Promise<void> {
+  const catalogueContent = generateCatalogue();
+  const catalogueDir = path.join(skillsDir, "skill-catalogue");
+  const catalogueFile = path.join(catalogueDir, "SKILL.md");
+  const existing = await readFileOrNull(catalogueFile);
+  if (existing && md5(existing) === md5(catalogueContent)) {
+    return;
+  }
+  try {
+    await fs.mkdir(catalogueDir, { recursive: true });
+    await fs.writeFile(catalogueFile, catalogueContent, "utf-8");
+    log.info("skills-sync: generated skill-catalogue (search-based)");
+  } catch (err) {
+    log.warn(`skills-sync: failed to write skill-catalogue: ${err}`);
+  }
+}
+
 async function syncSkillFiles(
   skills: Map<string, DiscoveredSkill>,
   log: { info: (msg: string) => void; warn: (msg: string) => void },
@@ -857,34 +878,36 @@ async function syncSkillFiles(
   // Child skills go to a separate directory that Easy does NOT scan.
   const childSkillsDir = easyConfigHomePath("skill-data");
 
-  // Ensure Fold ignores synced skill directories
-  await ensureFoldIgnore(skillsDir);
-  await ensureFoldIgnore(childSkillsDir);
-  // Ensure the role-specific destination dirs exist and are Fold-ignored.
-  for (const role of ROLE_SKILL_DIRS) {
-    const roleDir = roleSkillsDestDir(role);
-    try {
-      await fs.mkdir(roleDir, { recursive: true });
-      await ensureFoldIgnore(roleDir);
-    } catch {
-      // non-fatal -- subsequent writes will attempt mkdir again
-    }
-  }
-
   // Copy only what changed (see `installed-skills-manifest.ts`). A skill is
   // left alone when the bundle's digest of its folder is the one recorded when
   // it was installed and its folder is still there; anything else is copied:
   // new, changed in any file, missing from disk, or with no usable record
   // (the first boot after this landed, or an unreadable manifest).
   //
+  // The fixed work around the copies runs at once, not in a row. With nothing
+  // to copy (every restart) this step is that work alone, and on a boot the
+  // other steps are holding, each await in a row waits its own turn (twenty
+  // in a row were 4 to 5 s of skills:prune on ai.host.example.com).
+  //
   // One skill at a time: at one CPU the back half is CPU-bound, and copying
   // eight at once was measured to change nothing (the 0.3.266 work); doing
   // less is what shortens it.
-  const manifest = await readInstalledSkillsManifest();
-  const onDisk = await listInstalledSkillFolders([
-    skillsDir,
-    childSkillsDir,
-    ...ROLE_SKILL_DIRS.map(roleSkillsDestDir),
+  const roleDirs = ROLE_SKILL_DIRS.map(roleSkillsDestDir);
+  const [manifest, onDisk] = await Promise.all([
+    readInstalledSkillsManifest(),
+    listInstalledSkillFolders([skillsDir, childSkillsDir, ...roleDirs]),
+    // Fold ignores the synced skill directories.
+    ensureFoldIgnore(skillsDir),
+    ensureFoldIgnore(childSkillsDir),
+    // The role-specific destination dirs exist and are Fold-ignored.
+    ...roleDirs.map(async (roleDir) => {
+      try {
+        await fs.mkdir(roleDir, { recursive: true });
+        await ensureFoldIgnore(roleDir);
+      } catch {
+        // non-fatal -- subsequent writes will attempt mkdir again
+      }
+    }),
   ]);
   const installed = new Map<string, InstalledSkillRecord>();
   const bundledKeys = new Set<string>();
@@ -958,45 +981,22 @@ async function syncSkillFiles(
       ` (installed-skills manifest ${manifest.state}${manifest.dropped > 0 ? `, ${manifest.dropped} record(s) unreadable` : ""})`,
   );
 
-  // Generate catalogue that points agents to skills_search tool
-  const catalogueContent = generateCatalogue();
-  const catalogueDir = path.join(skillsDir, "skill-catalogue");
-  const catalogueFile = path.join(catalogueDir, "SKILL.md");
-
-  const existing = await readFileOrNull(catalogueFile);
-  if (!existing || md5(existing) !== md5(catalogueContent)) {
-    try {
-      await fs.mkdir(catalogueDir, { recursive: true });
-      await fs.writeFile(catalogueFile, catalogueContent, "utf-8");
-      log.info("skills-sync: generated skill-catalogue (search-based)");
-    } catch (err) {
-      log.warn(`skills-sync: failed to write skill-catalogue: ${err}`);
-    }
-  }
-
-  // Clean up old per-audience catalogues
-  for (const oldDir of ["skill-catalogue-coordinator", "skill-catalogue-worker"]) {
-    const oldPath = path.join(skillsDir, oldDir);
-    try {
-      await fs.rm(oldPath, { recursive: true, force: true });
-    } catch {
-      // ignore -- may not exist
-    }
-  }
-
-  // The forge skill used to ship companion files that are now retired:
-  // CATALOGUE.md (template matching now goes through context_search's
-  // forge_templates provider with verbose/relaxed) and ARCHITECTURE.md (dev
-  // docs, folded into engram -- tenants never needed them). syncCompanionFiles
-  // never deletes, so scrub the stale copies every deployed runtime still
-  // carries -- otherwise main can stumble on outdated files via read_file.
-  for (const retired of ["CATALOGUE.md", "ARCHITECTURE.md"]) {
-    try {
-      await fs.rm(path.join(roleSkillsDestDir("main"), "forge", retired), { force: true });
-    } catch {
-      // ignore -- may not exist
-    }
-  }
+  await Promise.all([
+    writeSkillCatalogue(skillsDir, log),
+    // Clean up old per-audience catalogues
+    ...["skill-catalogue-coordinator", "skill-catalogue-worker"].map((oldDir) =>
+      fs.rm(path.join(skillsDir, oldDir), { recursive: true, force: true }).catch(() => {}),
+    ),
+    // The forge skill used to ship companion files that are now retired:
+    // CATALOGUE.md (template matching now goes through context_search's
+    // forge_templates provider with verbose/relaxed) and ARCHITECTURE.md (dev
+    // docs, folded into engram -- tenants never needed them). syncCompanionFiles
+    // never deletes, so scrub the stale copies every deployed runtime still
+    // carries -- otherwise main can stumble on outdated files via read_file.
+    ...["CATALOGUE.md", "ARCHITECTURE.md"].map((retired) =>
+      fs.rm(path.join(roleSkillsDestDir("main"), "forge", retired), { force: true }).catch(() => {}),
+    ),
+  ]);
 }
 
 /** The logger for a pass whose outcome is only asked, never acted on. */

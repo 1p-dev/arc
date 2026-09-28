@@ -54,16 +54,39 @@ vi.mock("node:fs/promises", async (importOriginal) => {
       }
       return fn(...args);
     }) as F;
+  // Calls in flight at once, for the calls and paths a case names.
+  const concurrent = <F extends (...args: never[]) => Promise<unknown>>(call: "readdir" | "writeFile", fn: F): F =>
+    (async (...args: Parameters<F>) => {
+      const tracked = typeof args[0] === "string" && (fixedWork.track?.(call, args[0]) ?? false);
+      if (tracked) {
+        fixedWork.now += 1;
+        fixedWork.max = Math.max(fixedWork.max, fixedWork.now);
+      }
+      try {
+        return await fn(...args);
+      } finally {
+        if (tracked) {
+          fixedWork.now -= 1;
+        }
+      }
+    }) as F;
   const readFile = recordCall("readFile", actual.readFile);
-  const writeFile = recordCall("writeFile", actual.writeFile);
+  const writeFile = concurrent("writeFile", recordCall("writeFile", actual.writeFile));
+  const readdir = concurrent("readdir", actual.readdir);
   return {
     ...actual,
     access,
     readFile,
     writeFile,
-    default: { ...actual, access, readFile, writeFile },
+    readdir,
+    default: { ...actual, access, readFile, writeFile, readdir },
   };
 });
+const fixedWork = vi.hoisted(() => ({
+  track: null as null | ((call: "readdir" | "writeFile", file: string) => boolean),
+  now: 0,
+  max: 0,
+}));
 const fileCalls = vi.hoisted(() => ({
   recording: false,
   calls: [] as Array<{ call: "readFile" | "writeFile"; file: string }>,
@@ -456,6 +479,31 @@ describe("the file sync copies only the skills that changed", () => {
     );
     expect(readFileSync(manifestFile(), "utf8")).toBe(before);
     expect(statSync(manifestFile()).mtimeMs).toBe(beforeMtime);
+  });
+
+  it("with nothing to copy, does its fixed work at once rather than one step after another", async () => {
+    // Every restart is this path alone, and on a boot the other steps are
+    // holding, each await in a row waits its own turn. The listings of the six
+    // install dirs and the `.foldignore` checks go out together: at least the
+    // two that need no mkdir first are in flight beside all six listings,
+    // where the steps in a row finished every check before the first listing.
+    await buildBundle();
+    await ensureOrchestrationSkills(log, [bundle]);
+    const installDirs = new Set(
+      ["skills", "skill-data", "skills-main", "skills-worker", "skills-coordinator", "skills-sandbox"].map((dir) =>
+        easyConfigHomePath(dir),
+      ),
+    );
+    fixedWork.now = 0;
+    fixedWork.max = 0;
+    fixedWork.track = (call, file) =>
+      call === "readdir" ? installDirs.has(file) : file.endsWith(".foldignore") && installDirs.has(dirname(file));
+    try {
+      await ensureOrchestrationSkills(log, [bundle]);
+    } finally {
+      fixedWork.track = null;
+    }
+    expect(fixedWork.max).toBeGreaterThanOrEqual(8);
   });
 
   it("a change to a skill's other files alone re-syncs that skill, and only it", async () => {
