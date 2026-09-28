@@ -1,6 +1,6 @@
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import type { EasyConfig } from "../config/config.js";
 import { logDebug, logWarn } from "../logger.js";
@@ -167,14 +167,15 @@ export async function createBundleMcpToolRuntime(params: {
         continue;
       }
 
-      const transport = new StdioClientTransport({
+      const mcp = await import("./mcp-client.runtime.js");
+      const transport = new mcp.StdioClientTransport({
         command: preparedLaunch.command,
         args: preparedLaunch.args,
         env: preparedLaunch.env,
         cwd: preparedLaunch.cwd,
         stderr: "pipe",
       });
-      const client = new Client(
+      const client = new mcp.Client(
         {
           name: "openclaw-bundle-mcp",
           version: "0.0.0",

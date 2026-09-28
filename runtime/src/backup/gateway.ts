@@ -5,11 +5,11 @@
 //   registerBackupGatewayMethods(api, { platformVersion });
 
 import { serveFilePath } from "../agents/tools/serve-file.js";
+import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAudit, type AuditAction } from "./audit.js";
 import { writeAudit } from "./audit.js";
-import { startExport } from "./export.js";
-import { applyImport, createImportRecord, planImport, previewImport, type ImportResolution } from "./import.js";
+import type { ImportResolution } from "./import.js";
 import {
   SELECTION_KEY_BY_TYPE,
   type EntityType,
@@ -44,6 +44,9 @@ export interface BackupGatewayOptions {
 
 const BACKUP_TTL_HOURS = 24;
 
+// Export and import load on a handler's first call: see `gateway.runtime.ts`.
+const loadBackupRuntime = createLazyRuntimeModule(() => import("./gateway.runtime.js"));
+
 function configureBackupRuntime(context?: { cron?: ScheduledTaskAdapter }): void {
   if (context?.cron) {
     configureScheduledTaskAdapter(context.cron);
@@ -58,6 +61,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // -------------------------------------------------------------------------
 
   api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, context }) => {
+    const { startExport } = await loadBackupRuntime();
     configureBackupRuntime(context);
     const actor = connection?.principal?.id ?? "unknown";
     const selection = (params?.selection ?? {}) as Selection;
@@ -187,6 +191,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, context }) => {
+    const { startExport } = await loadBackupRuntime();
     configureBackupRuntime(context);
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
@@ -223,6 +228,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // -------------------------------------------------------------------------
 
   api.registerGatewayMethod("backup.import.create", async ({ respond, connection }) => {
+    const { createImportRecord } = await loadBackupRuntime();
     const actor = connection?.principal?.id ?? "unknown";
     const rec = createImportRecord(actor);
     respond(true, {
@@ -242,6 +248,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.preview", async ({ params, respond, context }) => {
+    const { previewImport } = await loadBackupRuntime();
     configureBackupRuntime(context);
     const id = textFromUnknown(params?.importId ?? "");
     try {
@@ -256,6 +263,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.apply", async ({ params, respond, context }) => {
+    const { applyImport } = await loadBackupRuntime();
     configureBackupRuntime(context);
     const id = textFromUnknown(params?.importId ?? "");
     const resolution = (params?.resolution ?? {
@@ -274,6 +282,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   api.registerGatewayMethod("backup.import.plan", async ({ params, respond, context }) => {
+    const { planImport } = await loadBackupRuntime();
     configureBackupRuntime(context);
     const id = textFromUnknown(params?.importId ?? "");
     const resolution = (params?.resolution ?? {

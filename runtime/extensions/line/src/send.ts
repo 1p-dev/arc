@@ -4,7 +4,10 @@ import { recordChannelActivity } from "easy/plugin-sdk/infra-runtime";
 import { logVerbose } from "easy/plugin-sdk/runtime-env";
 import { resolveLineAccount } from "./accounts.js";
 import { resolveLineChannelAccessToken } from "./channel-access-token.js";
+import { createQuickReplyItems } from "./quick-replies.js";
 import type { LineSendResult } from "./types.js";
+
+export { createQuickReplyItems };
 
 type Message = messagingApi.Message;
 type TextMessage = messagingApi.TextMessage;
@@ -14,7 +17,6 @@ type FlexMessage = messagingApi.FlexMessage;
 type FlexContainer = messagingApi.FlexContainer;
 type TemplateMessage = messagingApi.TemplateMessage;
 type QuickReply = messagingApi.QuickReply;
-type QuickReplyItem = messagingApi.QuickReplyItem;
 
 const userProfileCache = new Map<string, { displayName: string; pictureUrl?: string; fetchedAt: number }>();
 const PROFILE_CACHE_TTL_MS = 5 * 60 * 1000;
@@ -329,18 +331,6 @@ export async function pushTextMessageWithQuickReplies(
   return pushLineMessages(to, [message], opts, {
     verboseMessage: (chatId) => `line: pushed message with quick replies to ${chatId}`,
   });
-}
-
-export function createQuickReplyItems(labels: string[]): QuickReply {
-  const items: QuickReplyItem[] = labels.slice(0, 13).map((label) => ({
-    type: "action",
-    action: {
-      type: "message",
-      label: label.slice(0, 20),
-      text: label,
-    },
-  }));
-  return { items };
 }
 
 export function createTextMessageWithQuickReplies(

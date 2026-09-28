@@ -6,8 +6,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import JSZip from "jszip";
 import * as tar from "tar";
+import { createLazyRuntimeNamedExport } from "../shared/lazy-runtime.js";
 import { resolveArchiveOutputPath, stripArchivePath, validateArchiveEntryPath } from "./archive-path.js";
 import {
   createArchiveSymlinkTraversalError,
@@ -19,6 +19,11 @@ import {
 import { sameFileIdentity } from "./file-identity.js";
 import { openFileWithinRoot, openWritableFileWithinRoot, SafeOpenError } from "./fs-safe.js";
 import { isNotFoundPathError } from "./path-guards.js";
+
+// JSZip (with pako and its stream shims, about 65 modules) loads on the first zip
+// extraction. The light helpers here (`fileExists`, `resolveArchiveKind`) are imported
+// by install paths that sit on the gateway's eager import graph.
+const loadJSZip = createLazyRuntimeNamedExport(() => import("jszip"), "default");
 
 export type ArchiveKind = "tar" | "zip";
 
@@ -433,6 +438,7 @@ async function extractZip(params: {
   }
 
   const buffer = await fs.readFile(params.archivePath);
+  const JSZip = await loadJSZip();
   const zip = await JSZip.loadAsync(buffer);
   const entries = Object.values(zip.files) as ZipEntry[];
   const strip = Math.max(0, Math.floor(params.stripComponents ?? 0));

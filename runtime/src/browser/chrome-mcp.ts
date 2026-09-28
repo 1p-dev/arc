@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { Client } from "@modelcontextprotocol/sdk/client/index.js";
-import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import type { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { createManagedTempDir } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
@@ -401,12 +401,13 @@ export function buildChromeMcpArgs(userDataDir?: string): string[] {
 }
 
 async function createRealSession(profileName: string, userDataDir?: string): Promise<ChromeMcpSessionHandle> {
-  const transport = new StdioClientTransport({
+  const mcp = await import("../agents/mcp-client.runtime.js");
+  const transport = new mcp.StdioClientTransport({
     command: DEFAULT_CHROME_MCP_COMMAND,
     args: buildChromeMcpArgs(userDataDir),
     stderr: "pipe",
   });
-  const client = new Client(
+  const client = new mcp.Client(
     {
       name: "openclaw-browser",
       version: "0.0.0",
