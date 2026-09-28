@@ -84,9 +84,6 @@ vi.mock("../agents/skills/sync.js", () => ({
 vi.mock("../agents/sandbox/cli-install.js", () => ({
   ensureSandboxCliCurrent: stepMocks.step("sandbox-cli"),
 }));
-vi.mock("../agents/prompt-config/config.js", () => ({
-  enforceCustomModeOnDisk: stepMocks.step("prompt-mode", []),
-}));
 vi.mock("../agents/registry/provision.js", () => ({
   ensureCoreAgents: stepMocks.step("core-agents"),
 }));
@@ -321,7 +318,6 @@ describe("runEasyBootSequence", () => {
       "model-routing",
       "skills-sync",
       "sandbox-cli",
-      "prompt-mode",
       "profiles-load",
       "core-agents",
       "default-workspace",

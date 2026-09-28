@@ -31,12 +31,11 @@ import {
   getDefaultForceLoadedSkills,
   getDefaultHintedSkills,
   readPromptConfig,
-  stripDeprecatedForceLoadedFromConfig,
-  stripDeprecatedForceLoadedToolsFromConfig,
-  stripDeprecatedHintedFromConfig,
+  reconcilePromptConfigsAtBoot,
   writePromptConfig,
   writePromptConfigIfMissing,
   type PromptConfig,
+  type PromptConfigBootTarget,
 } from "../prompt-config/config.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
 import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
@@ -689,50 +688,74 @@ export async function ensureCoreAgents(log: ProvisionLogger, deps: ProvisionDeps
     }
   }
 
-  // Deprecated skills migration: strip names listed by prompt-config.ts
-  // from each agent's persisted `skills.forceLoaded` / `skills.hinted`. The
-  // force-loaded strip was added for the agent-core -> nano-* split (2026-04-16)
-  // and now covers any demoted skill (e.g. work-router). The hinted strip
-  // (2026-07-01) retires the legacy platform/meta worker hints now covered by the
-  // force-loaded router layer -- it runs for WORKER agents only, skipping the
-  // reserved roles that legitimately keep COMMON_HINTS. Retired renamed hints
-  // are stripped for every role. Both paths are idempotent,
-  // preserve every other entry (incl. per-pack hints), and only touch disk when a
-  // name actually matches -- boot-only, nothing added to the per-turn path.
+  // The boot's one pass over every agent's prompt-config.json
+  // (`reconcilePromptConfigsAtBoot`): basePrompt.mode coerced to custom, and
+  // the deprecated names stripped. The force-loaded strip was added for the
+  // agent-core -> nano-* split (2026-04-16) and now covers any demoted skill
+  // (e.g. work-router). The hinted strip (2026-07-01) retires the legacy
+  // platform/meta worker hints now covered by the force-loaded router layer --
+  // it runs for WORKER agents only, skipping the reserved roles that
+  // legitimately keep COMMON_HINTS. Retired renamed hints are stripped for
+  // every role. Idempotent, preserves every other entry (incl. per-pack hints),
+  // and only touches disk when something actually changes -- boot-only,
+  // nothing added to the per-turn path.
+  //
+  // One read per agent, several agents at a time. This was three reads per
+  // agent one after another here, after `prompt-mode:enforce` had read every
+  // file once more in a boot-task slot this step then waited for: 3.6 s and
+  // 12.1 s on ai.host.example.com at 0.3.269, the provisioning the last boot step to
+  // close before readiness.
   const RESERVED_HINT_AGENTS = new Set(["main", "coordinator", FLOWDOWN_COMPILER_AGENT_ID, "passthrough"]);
+  const promptTargets: PromptConfigBootTarget[] = [];
   for (const agent of config.agents.list) {
-    if (!agent.id) {
+    if (typeof agent?.id !== "string" || agent.id.length === 0) {
       continue;
     }
-    const ws = typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id);
-    try {
-      const { changed, removed } = await stripDeprecatedForceLoadedFromConfig(ws);
-      if (changed) {
-        log.info(
-          `agent-provision: stripped deprecated force-loaded skill(s) [${removed.join(", ")}] from '${agent.id}'`,
-        );
-      }
-      const toolResult = await stripDeprecatedForceLoadedToolsFromConfig(ws);
-      if (toolResult.changed) {
-        log.info(
-          `agent-provision: stripped deprecated force-loaded tool(s) [${toolResult.removed.join(", ")}] from '${agent.id}'`,
-        );
-      }
+    promptTargets.push({
+      id: agent.id,
+      workspace: typeof agent.workspace === "string" ? agent.workspace : agentWorkspaceDir(agent.id),
       // Reserve the ROUTER/ORCHESTRATOR roles from the worker hint-strip so they
       // keep COMMON_HINTS. Identify them the way the rest of this file does --
       // main by `default`, coordinator by the `messaging` tools profile -- not by
       // literal id, since a main/coordinator can carry a non-canonical id.
-      const reservedFromHintStrip =
-        RESERVED_HINT_AGENTS.has(agent.id) || !!agent.default || agent.tools?.profile === "messaging";
-      const hintResult = await stripDeprecatedHintedFromConfig(ws, !reservedFromHintStrip);
-      if (hintResult.changed) {
-        log.info(
-          `agent-provision: stripped deprecated hinted skill(s) [${hintResult.removed.join(", ")}] from '${agent.id}'`,
-        );
-      }
-    } catch (err) {
-      log.warn(`agent-provision: failed to migrate prompt-config for '${agent.id}': ${textFromUnknown(err)}`);
+      stripWorkerHints: !(
+        RESERVED_HINT_AGENTS.has(agent.id) ||
+        !!agent.default ||
+        agent.tools?.profile === "messaging"
+      ),
+    });
+  }
+  const promptOutcomes = await reconcilePromptConfigsAtBoot(promptTargets);
+  const modeCoerced: string[] = [];
+  for (const outcome of promptOutcomes) {
+    if (outcome.error) {
+      log.warn(`agent-provision: failed to migrate prompt-config for '${outcome.id}': ${outcome.error}`);
+      continue;
     }
+    if (outcome.modeCoerced) {
+      modeCoerced.push(outcome.id);
+    }
+    if (outcome.removedForceLoadedSkills.length > 0) {
+      log.info(
+        `agent-provision: stripped deprecated force-loaded skill(s) [${outcome.removedForceLoadedSkills.join(", ")}] from '${outcome.id}'`,
+      );
+    }
+    if (outcome.removedForceLoadedTools.length > 0) {
+      log.info(
+        `agent-provision: stripped deprecated force-loaded tool(s) [${outcome.removedForceLoadedTools.join(", ")}] from '${outcome.id}'`,
+      );
+    }
+    if (outcome.removedHintedSkills.length > 0) {
+      log.info(
+        `agent-provision: stripped deprecated hinted skill(s) [${outcome.removedHintedSkills.join(", ")}] from '${outcome.id}'`,
+      );
+    }
+  }
+  // The line the separate `prompt-mode:enforce` step used to write.
+  if (modeCoerced.length === 0) {
+    log.info(`[prompt-mode] all ${promptTargets.length} agent configs already use custom mode`);
+  } else {
+    log.info(`[prompt-mode] coerced ${modeCoerced.length} agent config(s) to custom: ${modeCoerced.join(", ")}`);
   }
 
   if (configChanged) {

@@ -145,8 +145,8 @@ export const FORCE_DISABLED_FILES: readonly string[] = ["SOUL.md", "IDENTITY.md"
  *      can never include a deprecated entry, even by accident.
  *   2. `getEffectiveSkillsConfig` filters the resolved list so a stale
  *      persisted config never renders into the system prompt.
- *   3. `stripDeprecatedForceLoadedFromConfig` is run on startup by
- *      agent-provision.ts -- it rewrites any prompt-config.json that
+ *   3. The boot's prompt-config pass (`reconcilePromptConfigsAtBoot`, run
+ *      by core agent provisioning) rewrites any prompt-config.json that
  *      still has these entries on disk, so the file matches the runtime.
  *
  * To retire another force-loaded skill: add its name here. For a RENAME,
@@ -1239,24 +1239,29 @@ function defaultSandboxConfig(): PromptConfig {
  */
 export async function buildSmartDefault(workspaceDir: string, role: AgentRoleHint): Promise<PromptConfig> {
   const base = getDefaultConfig(role);
-  // Check which toggleable files exist
-  for (const filename of USER_TOGGLEABLE_FILES) {
-    try {
-      await fs.access(path.join(workspaceDir, filename));
-      // File exists -- use the role default (true for full, false for passthrough)
-    } catch {
-      // File missing -- disable it so it doesn't show as a phantom toggle
+  const exists = (file: string) =>
+    fs.access(path.join(workspaceDir, file)).then(
+      () => true,
+      () => false,
+    );
+  // Every check at once: this runs for each core agent on every boot, where an
+  // await in a row waits its turn on a loop the rest of the boot is holding.
+  const [standard, custom] = await Promise.all([
+    Promise.all(USER_TOGGLEABLE_FILES.map((filename) => exists(filename))),
+    Promise.all(base.bootstrap.custom.map((entry) => exists(entry.path))),
+  ]);
+  // A missing toggleable file is disabled so it doesn't show as a phantom
+  // toggle; a present one keeps the role default.
+  USER_TOGGLEABLE_FILES.forEach((filename, i) => {
+    if (!standard[i]) {
       base.bootstrap.standard[filename] = false;
     }
-  }
-  // Check custom files too
-  for (const custom of base.bootstrap.custom) {
-    try {
-      await fs.access(path.join(workspaceDir, custom.path));
-    } catch {
-      custom.enabled = false;
+  });
+  base.bootstrap.custom.forEach((entry, i) => {
+    if (!custom[i]) {
+      entry.enabled = false;
     }
-  }
+  });
   return base;
 }
 
@@ -1267,52 +1272,95 @@ export async function buildSmartDefault(workspaceDir: string, role: AgentRoleHin
 /** How many agents' files the boot reads at once. */
 const PER_AGENT_BOOT_CONCURRENCY = 8;
 
+/** One agent for the boot's prompt-config pass. */
+export type PromptConfigBootTarget = {
+  id: string;
+  workspace: string;
+  /**
+   * Strip the worker-only hint tail (`DEPRECATED_HINTED_SKILLS`) too. False for
+   * the router and orchestrator roles, which keep COMMON_HINTS.
+   */
+  stripWorkerHints: boolean;
+};
+
+/** What the boot's pass did to one agent's prompt-config.json. */
+export type PromptConfigBootOutcome = {
+  id: string;
+  /** The file was rewritten, once, with every change below. */
+  changed: boolean;
+  /** basePrompt.mode was not custom (or none) and now is. */
+  modeCoerced: boolean;
+  removedForceLoadedSkills: string[];
+  removedForceLoadedTools: string[];
+  removedHintedSkills: string[];
+  /** Set when the file needed a rewrite and the write failed. */
+  error?: string;
+};
+
 /**
- * Boot-time enforcement: scan the given workspace directories and ensure each
- * prompt-config.json has basePrompt.mode = "custom" (or "none" for passthrough).
- * Persists changes to disk so subsequent reads do not need re-coercion.
+ * The boot's one pass over every agent's prompt-config.json: basePrompt.mode
+ * coerced to custom (or none for passthrough and Engram), and the deprecated
+ * force-loaded skills, force-loaded tools and retired hints stripped. One read
+ * per agent and at most one write, several agents at a time, the outcomes in
+ * input order. Never throws; a missing or unreadable file is left alone.
  *
- * Returns the list of agent ids whose config was rewritten.
+ * It was two boot steps and four reads per agent. `prompt-mode:enforce` read
+ * every file for the mode, in one of the two boot-task slots, and core agent
+ * provisioning waited behind it for that slot and then read every file three
+ * more times, one strip at a time and one agent after another: on ai.host.example.com
+ * at 0.3.269, 3.6 s of enforcement and then 12.1 s of provisioning, the last
+ * boot step to close before readiness. The rules are the ones the separate
+ * steps applied; `stripDeprecated*FromConfig` below apply them one at a time.
  */
-export async function enforceCustomModeOnDisk(
-  workspaceDirs: Array<{ id: string; workspace: string }>,
-): Promise<string[]> {
-  // Several agents at a time. One after another, 22 reads at boot were 22
-  // awaits in a row on a loop the rest of the boot was holding: 17 to 25 s of
-  // wall on ai.host.example.com, in one of the two boot-task slots, for a pass that
-  // rewrote nothing (#878's boot). The ids come back in the input order.
+export async function reconcilePromptConfigsAtBoot(
+  targets: readonly PromptConfigBootTarget[],
+): Promise<PromptConfigBootOutcome[]> {
   const outcomes = await runTasksWithConcurrency({
-    tasks: workspaceDirs.map(
-      ({ id, workspace }) =>
-        async () =>
-          (await enforceCustomModeInWorkspace(workspace)) ? id : null,
-    ),
+    tasks: targets.map((target) => () => reconcilePromptConfigInWorkspace(target)),
     limit: PER_AGENT_BOOT_CONCURRENCY,
   });
-  return outcomes.results.filter((id): id is string => typeof id === "string");
+  return outcomes.results;
 }
 
-/** One workspace's pass: true when its prompt-config.json was rewritten. Never throws. */
-async function enforceCustomModeInWorkspace(workspace: string): Promise<boolean> {
-  const filePath = path.join(workspace, CONFIG_FILENAME);
+async function reconcilePromptConfigInWorkspace(target: PromptConfigBootTarget): Promise<PromptConfigBootOutcome> {
+  const outcome: PromptConfigBootOutcome = {
+    id: target.id,
+    changed: false,
+    modeCoerced: false,
+    removedForceLoadedSkills: [],
+    removedForceLoadedTools: [],
+    removedHintedSkills: [],
+  };
+  let parsed;
   try {
-    const raw = await fs.readFile(filePath, "utf-8");
-    const parsed = JSON.parse(raw);
-    if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) {
-      return false;
-    }
-    const migrated = migrateConfig(parsed);
-    const { config: coerced, changed } = coerceToCustomMode(migrated);
-    if (!changed) {
-      return false;
-    }
-    await fs.writeFile(filePath, JSON.stringify(coerced, null, 2) + "\n", "utf-8");
-    configCache.delete(workspace);
-    return true;
+    parsed = JSON.parse(await fs.readFile(path.join(target.workspace, CONFIG_FILENAME), "utf-8"));
   } catch {
-    // Missing file or unreadable -- skip silently.
-    return false;
+    // Missing file or unreadable -- skip silently, as each step did.
+    return outcome;
   }
+  if (!parsed || (parsed.version !== 1 && parsed.version !== 2)) {
+    return outcome;
+  }
+  try {
+    const coerced = coerceToCustomMode(migrateConfig(parsed));
+    const skills = withoutDeprecatedForceLoadedSkills(coerced.config);
+    const tools = withoutDeprecatedForceLoadedTools(skills.config);
+    const hints = withoutRetiredHints(tools.config, target.stripWorkerHints);
+    outcome.modeCoerced = coerced.changed;
+    outcome.removedForceLoadedSkills = skills.removed;
+    outcome.removedForceLoadedTools = tools.removed;
+    outcome.removedHintedSkills = hints.removed;
+    if (!coerced.changed && skills.removed.length === 0 && tools.removed.length === 0 && hints.removed.length === 0) {
+      return outcome;
+    }
+    await writePromptConfig(target.workspace, hints.config);
+    outcome.changed = true;
+  } catch (err) {
+    // A malformed file (a list that is not a list) or a failed write: named
+    // by the caller, and the next boot tries again.
+    outcome.error = err instanceof Error ? err.message : String(err);
+  }
+  return outcome;
 }
 
 /** Read prompt-config.json from a workspace directory. Returns null if missing or invalid. */
@@ -1373,19 +1421,13 @@ export async function stripDeprecatedForceLoadedFromConfig(
   workspaceDir: string,
 ): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
-  if (!config?.skills?.forceLoaded?.length) {
+  if (!config) {
     return { changed: false, removed: [] };
   }
-  const before = config.skills.forceLoaded;
-  const removed = before.filter((n) => DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
+  const { config: next, removed } = withoutDeprecatedForceLoadedSkills(config);
   if (removed.length === 0) {
     return { changed: false, removed: [] };
   }
-  const after = before.filter((n) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
-  const next: PromptConfig = {
-    ...config,
-    skills: { ...config.skills, forceLoaded: after },
-  };
   await writePromptConfig(workspaceDir, next);
   return { changed: true, removed };
 }
@@ -1407,22 +1449,13 @@ export async function stripDeprecatedHintedFromConfig(
   includeWorkerOnly: boolean = true,
 ): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
-  if (!config?.skills?.hinted?.length) {
+  if (!config) {
     return { changed: false, removed: [] };
   }
-  const before = config.skills.hinted;
-  const retired = includeWorkerOnly
-    ? new Set([...RETIRED_HINTED_SKILLS, ...DEPRECATED_HINTED_SKILLS])
-    : new Set(RETIRED_HINTED_SKILLS);
-  const removed = before.filter((n) => retired.has(n));
+  const { config: next, removed } = withoutRetiredHints(config, includeWorkerOnly);
   if (removed.length === 0) {
     return { changed: false, removed: [] };
   }
-  const after = before.filter((n) => !retired.has(n));
-  const next: PromptConfig = {
-    ...config,
-    skills: { ...config.skills, hinted: after },
-  };
   await writePromptConfig(workspaceDir, next);
   return { changed: true, removed };
 }
@@ -1431,17 +1464,57 @@ export async function stripDeprecatedForceLoadedToolsFromConfig(
   workspaceDir: string,
 ): Promise<{ changed: boolean; removed: string[] }> {
   const config = await readPromptConfig(workspaceDir);
-  if (!config?.tools?.forceLoaded?.length) {
+  if (!config) {
     return { changed: false, removed: [] };
   }
-  const before = config.tools.forceLoaded;
-  const removed = before.filter((n) => DEPRECATED_FORCE_LOADED_TOOLS.includes(n));
+  const { config: next, removed } = withoutDeprecatedForceLoadedTools(config);
   if (removed.length === 0) {
     return { changed: false, removed: [] };
   }
-  config.tools.forceLoaded = stripDeprecatedForceLoadedToolNames(before);
-  await writePromptConfig(workspaceDir, config);
+  await writePromptConfig(workspaceDir, next);
   return { changed: true, removed };
+}
+
+// The three strips as pure steps: the single-file functions above and the
+// boot's one pass (`reconcilePromptConfigsAtBoot`) both apply these, so the
+// rules have one home. Each returns the config it was given when it removes
+// nothing.
+
+type StripStep = { config: PromptConfig; removed: string[] };
+
+function withoutDeprecatedForceLoadedSkills(config: PromptConfig): StripStep {
+  const skills = config.skills;
+  const removed = (skills?.forceLoaded ?? []).filter((n) => DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
+  if (!skills || removed.length === 0) {
+    return { config, removed: [] };
+  }
+  const forceLoaded = skills.forceLoaded.filter((n) => !DEPRECATED_FORCE_LOADED_SKILLS.includes(n));
+  return { config: { ...config, skills: { ...skills, forceLoaded } }, removed };
+}
+
+function withoutRetiredHints(config: PromptConfig, includeWorkerOnly: boolean): StripStep {
+  const skills = config.skills;
+  const retired = includeWorkerOnly
+    ? new Set([...RETIRED_HINTED_SKILLS, ...DEPRECATED_HINTED_SKILLS])
+    : new Set(RETIRED_HINTED_SKILLS);
+  const removed = (skills?.hinted ?? []).filter((n) => retired.has(n));
+  if (!skills || removed.length === 0) {
+    return { config, removed: [] };
+  }
+  const hinted = skills.hinted.filter((n) => !retired.has(n));
+  return { config: { ...config, skills: { ...skills, hinted } }, removed };
+}
+
+function withoutDeprecatedForceLoadedTools(config: PromptConfig): StripStep {
+  const tools = config.tools;
+  const removed = (tools?.forceLoaded ?? []).filter((n) => DEPRECATED_FORCE_LOADED_TOOLS.includes(n));
+  if (!tools || removed.length === 0) {
+    return { config, removed: [] };
+  }
+  return {
+    config: { ...config, tools: { ...tools, forceLoaded: stripDeprecatedForceLoadedToolNames(tools.forceLoaded) } },
+    removed,
+  };
 }
 
 /**

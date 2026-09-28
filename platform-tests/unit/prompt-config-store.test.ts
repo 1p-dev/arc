@@ -10,13 +10,13 @@ import {
   RETIRED_HINTED_SKILLS,
   clearPromptConfigCache,
   coerceToCustomMode,
-  enforceCustomModeOnDisk,
   getDefaultConfig,
   getEnabledCustomFiles,
   getPromptConfigCached,
   invalidatePromptConfigCache,
   isBootstrapFileEnabled,
   readPromptConfig,
+  reconcilePromptConfigsAtBoot,
   shouldSuppressBasePrompt,
   getCustomBasePrompt,
   stripDeprecatedForceLoadedFromConfig,
@@ -117,7 +117,7 @@ describe("readPromptConfig / writePromptConfig", () => {
   });
 });
 
-describe("coerceToCustomMode and enforceCustomModeOnDisk", () => {
+describe("coerceToCustomMode and the boot's prompt-config pass", () => {
   it("reports changed only when it actually moved the mode", () => {
     const custom = getDefaultConfig("worker");
     expect(coerceToCustomMode(custom).changed).toBe(false);
@@ -127,17 +127,22 @@ describe("coerceToCustomMode and enforceCustomModeOnDisk", () => {
     expect(coerceToCustomMode(coerced.config).changed).toBe(false);
   });
 
+  const coercedIds = async () =>
+    (await reconcilePromptConfigsAtBoot([{ id: "ada", workspace, stripWorkerHints: true }]))
+      .filter((outcome) => outcome.modeCoerced)
+      .map((outcome) => outcome.id);
+
   it("rewrites only the workspaces that needed it, and is a no-op on a second run", async () => {
     const custom = getDefaultConfig("worker");
     writeRaw({ ...custom, basePrompt: { ...custom.basePrompt, mode: "full" } });
-    expect(await enforceCustomModeOnDisk([{ id: "ada", workspace }])).toEqual(["ada"]);
+    expect(await coercedIds()).toEqual(["ada"]);
     const bytes = fileBytes();
-    expect(await enforceCustomModeOnDisk([{ id: "ada", workspace }])).toEqual([]);
+    expect(await coercedIds()).toEqual([]);
     expect(fileBytes()).toBe(bytes);
   });
 
   it("skips a workspace with no config rather than seeding one", async () => {
-    expect(await enforceCustomModeOnDisk([{ id: "ada", workspace }])).toEqual([]);
+    expect(await coercedIds()).toEqual([]);
     expect(fs.existsSync(path.join(workspace, "prompt-config.json"))).toBe(false);
   });
 });

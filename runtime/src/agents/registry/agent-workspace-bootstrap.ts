@@ -192,17 +192,23 @@ export async function bootstrapAgentWorkspace(params: {
   const { workspace, agentDir, name, domain, description, role = "worker" } = params;
   const filesWritten: string[] = [];
 
-  await ensureDir(workspace);
-  await ensureDir(agentDir);
+  // Independent files are written together, not one after another: core agent
+  // provisioning runs this for every core agent on every boot, where each await
+  // waits its turn on a loop the rest of the boot is holding (12.1 s of
+  // provisioning on ai.host.example.com at 0.3.269, for a converged install that wrote
+  // nothing). `filesWritten` keeps the order it always had.
+  await Promise.all([ensureDir(workspace), ensureDir(agentDir)]);
 
   const files = await buildFilesForRole(role, name, domain, description);
 
-  for (const [filename, content] of files) {
-    const wrote = await writeIfMissing(path.join(workspace, filename), content);
-    if (wrote) {
+  const wroteFiles = await Promise.all(
+    files.map(([filename, content]) => writeIfMissing(path.join(workspace, filename), content)),
+  );
+  files.forEach(([filename], i) => {
+    if (wroteFiles[i]) {
       filesWritten.push(filename);
     }
-  }
+  });
 
   // Passthrough has no prompt config. Engram has no generic workspace files,
   // but does keep a fail-closed config for native prompt suppression.
@@ -211,12 +217,15 @@ export async function bootstrapAgentWorkspace(params: {
   }
 
   if (role === "engram") {
-    const engramConfig = await buildSmartDefault(workspace, "engram");
-    const wrotePromptConfig = await writePromptConfigIfMissing(workspace, engramConfig);
+    const [wrotePromptConfig, wroteState] = await Promise.all([
+      buildSmartDefault(workspace, "engram").then((engramConfig) =>
+        writePromptConfigIfMissing(workspace, engramConfig),
+      ),
+      markSetupCompleted(workspace),
+    ]);
     if (wrotePromptConfig) {
       filesWritten.push("prompt-config.json");
     }
-    const wroteState = await markSetupCompleted(workspace);
     if (wroteState) {
       filesWritten.push(".openclaw/workspace-state.json");
     }
@@ -231,16 +240,17 @@ export async function bootstrapAgentWorkspace(params: {
   // scheduler) rather than a half-bootstrapped engram folder. See
   // create-agent skill Step 5.5 and runtime/assets/skills/memory-system/SKILL.md.
 
-  // Seed prompt-config.json with role defaults, checking which files exist (seed-once)
+  // Seed prompt-config.json with role defaults, checking which files exist
+  // (seed-once, and after the files above so it sees them), beside the
+  // born-configured marker -- see markSetupCompleted.
   const roleHint: AgentRoleHint = role === "coordinator" ? "coordinator" : "worker";
-  const smartConfig = await buildSmartDefault(workspace, roleHint);
-  const wrotePromptConfig = await writePromptConfigIfMissing(workspace, smartConfig);
+  const [wrotePromptConfig, wroteState] = await Promise.all([
+    buildSmartDefault(workspace, roleHint).then((smartConfig) => writePromptConfigIfMissing(workspace, smartConfig)),
+    markSetupCompleted(workspace),
+  ]);
   if (wrotePromptConfig) {
     filesWritten.push("prompt-config.json");
   }
-
-  // Born configured -- see markSetupCompleted.
-  const wroteState = await markSetupCompleted(workspace);
   if (wroteState) {
     filesWritten.push(".openclaw/workspace-state.json");
   }
@@ -259,12 +269,15 @@ export async function seedMainAgentWorkspace(workspace: string): Promise<string[
   const files = await buildMainAgentFiles();
   const written: string[] = [];
 
-  for (const [filename, content] of files) {
-    const wrote = await writeIfMissing(path.join(workspace, filename), content);
-    if (wrote) {
+  // Together, as in `bootstrapAgentWorkspace`; `written` keeps the file order.
+  const wrote = await Promise.all(
+    files.map(([filename, content]) => writeIfMissing(path.join(workspace, filename), content)),
+  );
+  files.forEach(([filename], i) => {
+    if (wrote[i]) {
       written.push(filename);
     }
-  }
+  });
 
   // Memory provisioning is no longer wired into the workspace bootstrap.
   // On fresh installs the core-agent provisioner (`ensureCoreAgents` in

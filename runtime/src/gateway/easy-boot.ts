@@ -32,7 +32,6 @@ import * as nodePath from "path";
 import { listAgentIds } from "../agents/agent-scope.js";
 import { startAuthHealthCheck } from "../agents/auth-profiles/auth-health.js";
 import { prepareAuthProfilesForBoot } from "../agents/auth-profiles/boot-prepare.js";
-import { enforceCustomModeOnDisk } from "../agents/prompt-config/config.js";
 import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../agents/registry/agent-workspace.js";
 import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";
@@ -244,24 +243,11 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
   // ── Boot-time enforcement: every active agent's prompt-config.json must
   // have basePrompt.mode = "custom" (or "none" for passthrough). The prompt
   // hook owns the system prompt; Easy's built-in base prompt is bypassed
-  // wholesale via custom mode.
-  {
-    const agents = (cfg?.agents?.list ?? []) as Array<{ id: string; workspace?: string }>;
-    const targets = agents
-      .filter((a) => typeof a.workspace === "string" && a.workspace.length > 0)
-      .map((a) => ({ id: a.id, workspace: a.workspace as string }));
-    bootRun("prompt-mode:enforce", () => enforceCustomModeOnDisk(targets))
-      .then((rewritten) => {
-        if (rewritten.length === 0) {
-          log.info(`[prompt-mode] all ${targets.length} agent configs already use custom mode`);
-        } else {
-          log.info(`[prompt-mode] coerced ${rewritten.length} agent config(s) to custom: ${rewritten.join(", ")}`);
-        }
-      })
-      .catch((err) =>
-        log.warn(`[prompt-mode] enforcement failed: ${err instanceof Error ? err.message : String(err)}`),
-      );
-  }
+  // wholesale via custom mode. Core agent provisioning below does it, in its
+  // one pass over every agent's prompt-config.json
+  // (`reconcilePromptConfigsAtBoot`), and logs the `[prompt-mode]` line. It
+  // was a boot step of its own, `prompt-mode:enforce`, which read every file
+  // once more in a boot-task slot that provisioning then queued behind.
 
   // Gate: RPCs that depend on agent profiles await this promise
   // (`agents.profiles` via `profilesReadyGate()` in src/infra/boot-state.ts).

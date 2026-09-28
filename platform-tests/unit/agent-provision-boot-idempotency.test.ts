@@ -13,6 +13,7 @@ import { loadToolConfigCache, TOOL_CONFIG_VERSION } from "../../runtime/src/agen
 import { easyWorkspaceDir } from "../../runtime/src/canon/paths.js";
 import { ensureCoreAgents } from "../../runtime/src/agents/registry/provision.js";
 import { getGroupTemplate } from "../../runtime/src/agents/tools/policy/agent-groups.js";
+import { DEPRECATED_FORCE_LOADED_SKILLS } from "../../runtime/src/agents/prompt-config/config.js";
 
 
 
@@ -286,6 +287,42 @@ describe("ensureCoreAgents over a state dir it has already provisioned", () => {
     // Either it never opened a transaction, or every transaction it opened
     // declined to write. Both are "no write"; neither is "wrote the same bytes".
     expect(outcomes.every((outcome) => outcome === SKIP_WRITE)).toBe(true);
+  });
+
+  it("its one prompt-config pass coerces the mode and strips a deprecated skill in one go, and says so", async () => {
+    // `prompt-mode:enforce` was a boot step of its own until provisioning's
+    // pass took it over: one read per agent instead of four, and no boot-task
+    // slot for provisioning to queue behind (3.6 s, then 12.1 s of
+    // provisioning, on ai.host.example.com at 0.3.269).
+    await ensureCoreAgents(makeLogger());
+    const config = JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    const coordinator = config.agents.list.find((a: { id: string }) => a.id === "coordinator");
+    const promptConfigPath = path.join(coordinator.workspace as string, "prompt-config.json");
+    const deprecated = DEPRECATED_FORCE_LOADED_SKILLS[0]!;
+    const stored = JSON.parse(fs.readFileSync(promptConfigPath, "utf-8"));
+    stored.basePrompt = { mode: "full" };
+    stored.skills.forceLoaded = [deprecated, ...stored.skills.forceLoaded];
+    fs.writeFileSync(promptConfigPath, JSON.stringify(stored, null, 2), "utf-8");
+
+    const log = makeLogger();
+    await ensureCoreAgents(log);
+
+    const after = JSON.parse(fs.readFileSync(promptConfigPath, "utf-8"));
+    expect(after.basePrompt.mode).toBe("custom");
+    expect(after.skills.forceLoaded).not.toContain(deprecated);
+    expect(log.lines).toContain("[prompt-mode] coerced 1 agent config(s) to custom: coordinator");
+    expect(log.lines).toContain(
+      `agent-provision: stripped deprecated force-loaded skill(s) [${deprecated}] from 'coordinator'`,
+    );
+
+    // Converged: the next boot changes nothing and says every config is custom.
+    const bytes = fs.readFileSync(promptConfigPath, "utf-8");
+    const again = makeLogger();
+    await ensureCoreAgents(again);
+    expect(fs.readFileSync(promptConfigPath, "utf-8")).toBe(bytes);
+    expect(
+      again.lines.some((line) => /^\[prompt-mode\] all \d+ agent configs already use custom mode$/.test(line)),
+    ).toBe(true);
   });
 
   it("a stored tool list in a different ORDER is not a change", async () => {
