@@ -42,7 +42,7 @@ These decide what is found, before anything is ranked:
 - catalogue sweeps you judge row by row, such as Forge template matching;
 - after `ranking failed`, when you still need the search.
 
-Only raw mode takes `types` (narrow the full-text layer to document types), `limit` and `timeout` (overall cap and deadline; a timeout overrides every provider deadline, and Fold and full-text deadlines start after backend admission), `detail`, and the Forge sweep's `verbose` and `relaxed`. A ranked call carrying any of them is refused with an error that names it. In raw mode a `providers` number is that source's result limit, and Forge templates are off unless asked for.
+Only raw mode takes `types` (narrow the full-text layer to document types), `timeout` (a deadline that overrides every provider deadline; Fold and full-text deadlines start after backend admission), `detail`, and the Forge sweep's `verbose` and `relaxed`. A ranked call carrying any of them runs without it, and one line before the result says so. `limit` works in both modes: raw's overall cap, and in a ranked call the most rows shown. In raw mode a `providers` number is that source's result limit, and Forge templates are off unless asked for.
 
 ## Interpret the result
 

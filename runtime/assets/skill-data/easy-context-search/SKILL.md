@@ -28,14 +28,14 @@ A ranked search reaches every source by default and ranks at most 80 candidates 
 ## A normal call
 
 ```
-context_search({ brief, query, keywords?, query2?, after?, before?, sources?, providers? })
+context_search({ brief, query, keywords?, query2?, after?, before?, sources?, providers?, limit? })
 ```
 
 The two halves do different jobs. `query`, `query2` and `keywords` decide what is **found**; `brief` decides what is **kept**. The ranker sees your brief and the candidates, nothing else: not the user's message, not the conversation.
 
 What the tool does with a call:
 
-- **`brief` plus `query` or `keywords`**: a ranked search. It takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources` and `providers`. Anything else is ignored, and the first result that carries it starts with one line naming it, as in ``Ranked mode ignores `limit` (raw only).`` (`limit`, `timeout`, `types`, `verbose`, `relaxed` and `detail` need `raw: true`).
+- **`brief` plus `query` or `keywords`**: a ranked search. It takes only `brief`, `query`, `query2`, `keywords`, `after`, `before`, `sources`, `providers` and `limit`, which caps the rows shown after ranking (never more than ten). Anything else runs without it, and the first result that carries it starts with one line naming it, as in `` `types` is raw-only; this ranked search ran without it. `` (`timeout`, `types`, `verbose`, `relaxed` and `detail` need `raw: true`).
 - **`raw: true`**: the unranked list, whatever else the call carries. A ranked call becomes raw by adding `raw: true`; the brief can stay.
 - **`query` or `keywords` with neither `brief` nor `raw: true`**: ``context_search: error | a search needs a `brief` (ranked, the default) or `raw: true` (unranked).``, followed by both call shapes.
 - **`brief` with neither `query` nor `keywords`**: an error, because `brief` only ranks what they find.
@@ -124,7 +124,7 @@ Lines that can follow the list:
 - `Searched: ...` names every source this search reached, with how many shown rows each gave, `0` included: do not search a source again for the same thing when it gave nothing. Full text is one entry and the built-in catalogues (skills, tools, flows, triggers, agents, templates) another.
 - `Not searched: ...` names every source that failed, timed out, was shed at capacity, was skipped (a date range skips the catalogues; semantic sources need `query`) or was past the source limit, sources skipped for one reason together with the reason once. A source listed there did not answer; it is not an empty result.
 
-A line can also come first, before the header: `Ranked mode ignores ...` for parameters ranked mode does not take (once per parameter in a chat), and `Not searchable from this chat: fold:<id> (<reason>). Searchable here: ...` for a pinned source this chat cannot reach. That source was not searched; the search ran on the rest of your `sources`, or on this chat's own sources when none were left. Pin one of the listed ids, or leave `sources` out.
+A line can also come first, before the header: `... is raw-only; this ranked search ran without it.` for parameters ranked mode does not take (once per parameter in a chat), and `Not searchable from this chat: fold:<id> (<reason>). Searchable here: ...` for a pinned source this chat cannot reach. That source was not searched; the search ran on the rest of your `sources`, or on this chat's own sources when none were left. Pin one of the listed ids, or leave `sources` out.
 
 When a row answers your question, open it. Search again only for a different subject, or when nothing relevant was shown.
 
@@ -163,9 +163,9 @@ Reading a raw result:
   ↳ also in this file: :869-1268 0.65, :340-540 0.63
 ```
 
-Raw-only parameters:
+Raw parameters, each raw-only but `limit`:
 
-- `limit`: overall result cap.
+- `limit`: overall result cap, a chat counting as one. A ranked call takes it too, as a cap on the rows shown.
 - `timeout`: milliseconds before a slow source is dropped. Overrides every per-source default (2000; Fold 3500; full-text 5000). Fold and full-text measure it from backend admission.
 - `types`: narrow the full-text layer to document types, such as `session` or `workspace_file`. The tool schema lists them.
 - `providers` with numbers: each source's result limit. Defaults: `fold` 5 per source, `fts5` 5, `skills` 3 (at most 5), `tools` 2, `flows` 2, `triggers` 2, `agents` 5, `forge_templates` 0. Forge templates are off in raw mode unless you ask for them, for example `providers: { forge_templates: 3 }`.

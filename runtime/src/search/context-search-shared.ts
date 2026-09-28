@@ -112,6 +112,17 @@ export const ALL_FTS5_TYPES = [
   "skill",
 ];
 
+/**
+ * The cap a caller's `limit` sets, one rule for both modes: a whole number
+ * (floored), never below 0, so anything under 1 shows nothing, and no cap
+ * when `limit` is not a finite number. Raw mode caps its top-level results
+ * with it, a chat counting as one; ranked mode caps the rows it shows, after
+ * ranking.
+ */
+export function resultCap(limit: unknown): number | undefined {
+  return typeof limit === "number" && Number.isFinite(limit) ? Math.max(0, Math.floor(limit)) : undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------

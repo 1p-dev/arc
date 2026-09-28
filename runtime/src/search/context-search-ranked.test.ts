@@ -139,6 +139,7 @@ vi.mock("./context-search-ranker.runtime.js", () => ({
 import { resetExplanationsForTests, takeExplanations } from "./context-search-explained.js";
 import {
   classifyContextSearchCall,
+  ignoredParametersNote,
   NO_RANKER_REASON,
   RANKED_CALL_SHAPE,
   RAW_BRIEF_NOTE,
@@ -148,6 +149,8 @@ import {
   type RankedSearchDeps,
   type RankerRun,
 } from "./context-search-ranked.js";
+import { LIMIT_ZERO_LINE, MAX_SHOWN } from "./context-search-rankers.js";
+import { resultCap } from "./context-search-shared.js";
 import { createContextSearchTool } from "./context-search.js";
 
 function foldSource(id: string, slug: string, extra: Record<string, unknown> = {}) {
@@ -523,17 +526,24 @@ describe("which kind of call it is", () => {
   });
 
   it("a ranked call ignores any other parameter and says so, rather than failing (operator ruling)", () => {
-    expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({
+    expect(classifyContextSearchCall({ brief: "b", keywords: "k", timeout: 5000 })).toEqual({
       mode: "ranked",
       brief: "b",
-      ignored: ["limit"],
+      ignored: ["timeout"],
     });
     expect(classifyContextSearchCall({ brief: "b", query: "q", verbose: false, types: ["job"] })).toMatchObject({
       ignored: ["verbose", "types"],
     });
     // A name raw mode does not take either is ignored without the advice.
+    expect(classifyContextSearchCall({ brief: "b", query: "q", detail: true, bogus: 1 })).toMatchObject({
+      ignored: ["detail", "bogus"],
+    });
+  });
+
+  it("takes `limit` as a ranked parameter, so it is never named as ignored (2026-09-29)", () => {
+    expect(classifyContextSearchCall({ brief: "b", keywords: "k", limit: 5 })).toEqual({ mode: "ranked", brief: "b" });
     expect(classifyContextSearchCall({ brief: "b", query: "q", limit: 2, bogus: 1 })).toMatchObject({
-      ignored: ["limit", "bogus"],
+      ignored: ["bogus"],
     });
   });
 
@@ -543,10 +553,35 @@ describe("which kind of call it is", () => {
       brief: BRIEF,
       query: "set up telegram voice notes",
       keywords: "telegram voice",
-      limit: 3,
+      timeout: 3000,
     });
-    expect(out.split("\n")[0]).toBe("Ranked mode ignores `limit` (raw only).");
+    expect(out.split("\n")[0]).toBe("`timeout` is raw-only; this ranked search ran without it.");
     expect(out.split("\n")[1]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
+  });
+
+  it("words the note as information, never as an error or a refusal", () => {
+    // The note used to read "Ranked mode ignores `limit` (raw only).", which
+    // an agent on mai took for a failed call; the search it heads ran normally.
+    expect(ignoredParametersNote([])).toBeUndefined();
+    expect(ignoredParametersNote(["types"])).toBe("`types` is raw-only; this ranked search ran without it.");
+    expect(ignoredParametersNote(["timeout", "types"])).toBe(
+      "`timeout` and `types` are raw-only; this ranked search ran without them.",
+    );
+    expect(ignoredParametersNote(["verbose", "detail", "relaxed"])).toBe(
+      "`verbose`, `detail` and `relaxed` are raw-only; this ranked search ran without them.",
+    );
+    expect(ignoredParametersNote(["bogus"])).toBe(
+      "`bogus` is not a search parameter; this ranked search ran without it.",
+    );
+    expect(ignoredParametersNote(["path", "lines"])).toBe(
+      "`path` and `lines` are not search parameters; this ranked search ran without them.",
+    );
+    expect(ignoredParametersNote(["types", "bogus"])).toBe(
+      "`types` is raw-only and `bogus` is not a search parameter; this ranked search ran without them.",
+    );
+    for (const note of [ignoredParametersNote(["timeout"]), ignoredParametersNote(["types", "bogus"])]) {
+      expect(note).not.toMatch(/ignores|error|refused|failed|invalid/i);
+    }
   });
 
   it("a brief alone has nothing to search with", () => {
@@ -596,6 +631,28 @@ describe("the tool definition", () => {
     expect(brief).toContain("most first");
     expect(brief).toContain("leave out");
     expect(brief).toContain("No contact details");
+  });
+
+  it("marks each raw-only parameter as one ranked mode ignores, and `limit` as taken by both (2026-09-29)", () => {
+    for (const name of ["timeout", "types", "verbose", "detail", "relaxed"]) {
+      expect(properties[name]?.description, name).toMatch(/ \(raw only; ranked ignores it\)\.$/);
+    }
+    expect(properties.limit.description).toBe(
+      "Result cap. Ranked: the rows shown, never more than 10. Raw: top-level results, a chat counting as one.",
+    );
+    // One number, two places: the list's own cap and the sentence the model reads.
+    expect(properties.limit.description).toContain(`never more than ${MAX_SHOWN}`);
+    expect(properties.limit.description).not.toContain("raw only");
+    // Each parameter now says it is raw-only; `raw` no longer repeats the list.
+    expect(properties.raw.description).not.toContain("limit");
+  });
+
+  it("says raw is a second step, never a hedge run beside a ranked search (2026-09-29)", () => {
+    // On mai an agent ran a ranked and a raw search in parallel for one
+    // question and read the two as one answer.
+    expect(tool.description).toContain(
+      "`raw: true` is a second step, only after a ranked search missed or for an exact lookup or catalogue sweep; never run it alongside a ranked search as a hedge.",
+    );
   });
 
   it("offers the read action with its three parameters, and a ranked search ignores them", () => {
@@ -1446,10 +1503,12 @@ describe("a ranked search", () => {
 
     it("names each ignored parameter once", async () => {
       session();
-      expect((await search({ ...call, limit: 3 })).split("\n")[0]).toBe("Ranked mode ignores `limit` (raw only).");
-      expect((await search({ ...call, limit: 3 })).split("\n")[0]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
-      expect((await search({ ...call, limit: 3, types: ["job"] })).split("\n")[0]).toBe(
-        "Ranked mode ignores `types` (raw only).",
+      expect((await search({ ...call, timeout: 3000 })).split("\n")[0]).toBe(
+        "`timeout` is raw-only; this ranked search ran without it.",
+      );
+      expect((await search({ ...call, timeout: 3000 })).split("\n")[0]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
+      expect((await search({ ...call, timeout: 3000, types: ["job"] })).split("\n")[0]).toBe(
+        "`types` is raw-only; this ranked search ran without it.",
       );
     });
   });
@@ -1578,9 +1637,9 @@ describe("a ranked search", () => {
         brief: BRIEF,
         query: "set up telegram voice notes",
         sources: ["fold:engram"],
-        limit: 3,
+        types: ["job"],
       });
-      expect(out.split("\n")[0]).toBe(`Ranked mode ignores \`limit\` (raw only). ${NOTE}`);
+      expect(out.split("\n")[0]).toBe(`\`types\` is raw-only; this ranked search ran without it. ${NOTE}`);
     });
   });
 
@@ -1596,5 +1655,101 @@ describe("a ranked search", () => {
     const out = await search({ brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" });
     expect(out).toContain("0.71  tool               telegram_send ");
     expect(out).not.toContain("needs tools_load");
+  });
+});
+
+describe("`limit` in a ranked search (2026-09-29)", () => {
+  const call = { brief: BRIEF, query: "set up telegram voice notes", keywords: "telegram voice" };
+  const rowIds = (out: string) =>
+    out
+      .split("\n")
+      .filter((line) => /^\d\.\d\d {2}/.test(line))
+      .map((line) => line.split(/\s{2,}/)[2]);
+
+  it("reads a limit the way raw mode does: a whole number, never below 0, and no cap unless it is a number", () => {
+    expect(resultCap(3)).toBe(3);
+    expect(resultCap(2.7)).toBe(2);
+    expect(resultCap(0)).toBe(0);
+    expect(resultCap(-2)).toBe(0);
+    expect(resultCap(Number.NaN)).toBeUndefined();
+    expect(resultCap(Number.POSITIVE_INFINITY)).toBeUndefined();
+    expect(resultCap("3")).toBeUndefined();
+    expect(resultCap(undefined)).toBeUndefined();
+  });
+
+  it("caps the rows shown after ranking, best first, and names nothing as ignored", async () => {
+    const { recorded } = fakeDeps();
+    const full = await search(call);
+    const capped = await search({ ...call, limit: 3 });
+    expect(capped.split("\n")[0]).toBe("Ranked by jev-1.13.0: 3 of 14 shown.");
+    expect(rowIds(capped)).toEqual(rowIds(full).slice(0, 3));
+    expect(rowIds(capped)).toEqual([
+      "voice-notes",
+      "telegram-connect",
+      "fold:agency-agent planning/models/remote.md:1-112",
+    ]);
+    expect(capped).not.toContain("raw-only");
+    // The ranker still read every candidate: the cap comes after ranking.
+    expect(recorded.keyed).toHaveLength(14);
+    // The drop log records three shown, and the rows the cap held back as not shown.
+    const logged = recorded.logs.at(-1)?.candidates ?? [];
+    expect(
+      logged
+        .filter((candidate) => candidate.shown)
+        .map((candidate) => candidate.id)
+        .toSorted(),
+    ).toEqual(rowIds(capped).toSorted());
+    expect(logged.filter((candidate) => !candidate.shown).map((candidate) => candidate.id)).toContain("job:job-17");
+  });
+
+  it("never widens the fan-out or the ten-row list: a limit over what clears is the same search", async () => {
+    fakeDeps();
+    // What the last search asked the skills catalogue and the full-text index for.
+    const asked = () => ({
+      skills: stubs.searchSkills.mock.calls.at(-1)?.[1],
+      index: (stubs.querySearchIndex.mock.calls.at(-1)?.[0] as { limit?: number } | undefined)?.limit,
+    });
+    const full = await search(call);
+    expect(asked()).toEqual({ skills: 10, index: 60 });
+    const wide = await search({ ...call, limit: 50 });
+    expect(wide).toBe(full);
+    expect(wide.split("\n")[0]).toBe("Ranked by jev-1.13.0: 9 of 14 shown.");
+    expect(asked()).toEqual({ skills: 10, index: 60 });
+    await search({ ...call, limit: 3 });
+    expect(asked()).toEqual({ skills: 10, index: 60 });
+    expect(await search({ ...call, limit: MAX_SHOWN })).toBe(full);
+  });
+
+  it("shows no row for a limit under 1, as raw mode does, and says the limit is why", async () => {
+    fakeDeps();
+    for (const limit of [0, -2, 0.5]) {
+      const out = await search({ ...call, limit });
+      const lines = out.split("\n");
+      expect(lines[0], String(limit)).toBe("Ranked by jev-1.13.0: 0 of 14 shown.");
+      expect(lines[1], String(limit)).toBe(LIMIT_ZERO_LINE);
+      expect(out).not.toContain("None of them scored high enough to show.");
+      expect(rowIds(out)).toEqual([]);
+    }
+    expect(rowIds(await search({ ...call, limit: 2.7 }))).toHaveLength(2);
+  });
+
+  it("caps the best rows below the threshold too, and still says they are below it", async () => {
+    fakeDeps({
+      runRanker: async (_choice, _brief, keyed) => ({
+        ok: true,
+        scores: new Map(keyed.map(({ key }, index) => [key, [0.45, 0.4, 0.3, 0.25][index] ?? 0.1])),
+        model: "jev-1.13.0",
+        latencyMs: 600,
+      }),
+    });
+    const out = await search({ brief: BRIEF, keywords: "telegram voice", providers: { fold: 0 }, limit: 2 });
+    expect(out).toContain("Ranked by jev-1.13.0: 2 of 11 shown.");
+    expect(out).toContain("None of them cleared the ranker's threshold of 0.5; these are the best below it.");
+    expect(
+      out
+        .split("\n")
+        .filter((line) => /^\d\.\d\d {2}/.test(line))
+        .map((line) => line.slice(0, 4)),
+    ).toEqual(["0.45", "0.40"]);
   });
 });

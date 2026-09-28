@@ -715,13 +715,18 @@ export function selectShown(
  * When nothing clears the lower threshold: the best `floorRows` at or above
  * `floor`, under the same variety cap, so a search the ranker scored low all
  * round still shows its best guesses rather than nothing (#855). Below the
- * floor, nothing.
+ * floor, nothing. `maxShown` is the caller's lower cap, when it set one.
  */
 export function selectBelowThreshold(
   ranked: readonly RankedCandidate[],
   thresholds: RankerThresholds,
+  maxShown: number = MAX_SHOWN,
 ): { shown: RankedCandidate[]; notShown: RankedCandidate[] } {
-  return selectShown(ranked, { upper: thresholds.upper, lower: thresholds.floor }, thresholds.floorRows);
+  return selectShown(
+    ranked,
+    { upper: thresholds.upper, lower: thresholds.floor },
+    Math.min(thresholds.floorRows, maxShown),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -729,6 +734,10 @@ export function selectBelowThreshold(
 // ---------------------------------------------------------------------------
 
 export const RAW_FALLBACK_LINE = "Unranked full list: the same call with raw: true.";
+
+/** In place of "None of them scored high enough to show." when `limit` asked
+ *  for no rows: the ranking ran, and the cap is what emptied the list. */
+export const LIMIT_ZERO_LINE = "`limit` is under 1, so no row is shown; raise it or leave it out.";
 
 /** Said once per result rather than once per row (see candidateLabel). */
 export const RANKED_LABELS_NOTE = "Labels are shortened; open an item for its full text.";
@@ -770,6 +779,8 @@ export function renderRankedResult(params: {
   notes: readonly string[];
   /** Set when the rows are the best below this threshold (#855). */
   belowThreshold?: number;
+  /** Set when the caller's `limit` was under 1, which shows no row. */
+  limitZero?: boolean;
   /** Whether this session is told how to read the list. */
   explain: boolean;
 }): string {
@@ -792,7 +803,7 @@ export function renderRankedResult(params: {
       lines.push(formatRankedRow(row, kindWidth));
     }
   } else {
-    lines.push("None of them scored high enough to show.");
+    lines.push(params.limitZero ? LIMIT_ZERO_LINE : "None of them scored high enough to show.");
   }
   for (const note of params.notes) {
     lines.push("");

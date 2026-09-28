@@ -19,6 +19,7 @@ import {
   formatRankedRow,
   joinRankerScores,
   KIND_GUIDE,
+  LIMIT_ZERO_LINE,
   parseRankingScores,
   RANKED_SOURCE_CAPS,
   RANKED_TOTAL_BUDGET,
@@ -571,6 +572,15 @@ describe("when nothing clears the lower threshold (#855)", () => {
     expect(selectBelowThreshold(ranked([0.19, 0.1]), RANKER_THRESHOLDS.judgement).shown).toEqual([]);
   });
 
+  it("a caller's lower cap (`limit`) holds the best-below rows to it, and never raises them", () => {
+    const five = ranked([0.45, 0.4, 0.3, 0.25, 0.22]);
+    expect(selectBelowThreshold(five, RANKER_THRESHOLDS.judgement, 2).shown.map((s) => s.probability)).toEqual([
+      0.45, 0.4,
+    ]);
+    expect(selectBelowThreshold(five, RANKER_THRESHOLDS.judgement, 10).shown).toHaveLength(3);
+    expect(selectBelowThreshold(five, RANKER_THRESHOLDS.judgement, 0).shown).toEqual([]);
+  });
+
   it("the list says they fell below the ranker's threshold", () => {
     expect(
       renderRankedResult({
@@ -719,6 +729,17 @@ describe("what the agent reads", () => {
     expect(renderRankedResult({ candidateCount: 12, model: "gpt-mini", rows: [], notes: [], explain: false })).toBe(
       ["Ranked by gpt-mini: 0 of 12 shown.", "None of them scored high enough to show."].join("\n"),
     );
+    // A `limit` under 1 emptied the list, not the ranker (2026-09-29).
+    expect(
+      renderRankedResult({
+        candidateCount: 12,
+        model: "gpt-mini",
+        rows: [],
+        notes: [],
+        limitZero: true,
+        explain: false,
+      }),
+    ).toBe(["Ranked by gpt-mini: 0 of 12 shown.", LIMIT_ZERO_LINE].join("\n"));
     expect(renderNothingFound([], false)).toBe("context_search: no candidates found, so nothing was ranked.");
   });
 

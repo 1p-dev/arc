@@ -33,8 +33,10 @@ describe("the context_search tool surface", () => {
     // the sources and what the ranker does, and leaves the rest to the result.
     // 501 later the same day (operator, after a turn that searched six times
     // for one question): load a skill or tool you can name rather than search
-    // for it, and open a row that answers rather than search again.
-    expect(Buffer.byteLength(tool.description, "utf8")).toBe(501);
+    // for it, and open a row that answers rather than search again. 659 from
+    // 2026-09-29 (a ranked and a raw search run side by side on mai): raw is
+    // a second step, never a hedge beside a ranked search.
+    expect(Buffer.byteLength(tool.description, "utf8")).toBe(659);
     // 4892 until 2026-09-16, when the skills cap (at most five, ordered by
     // relevance) went into the wording: 33 bytes more, on purpose. 5019 from
     // the same day: forge_templates is opt-in (default 0, floor 0.60), and the
@@ -49,7 +51,10 @@ describe("the context_search tool surface", () => {
     // and no contact details (18 bytes), and the read action takes `source`,
     // `path` and `lines` for a Fold-only row (179 bytes). 3338 from the #868
     // live check: the read action says it is for `via read` rows (3 bytes).
-    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3338);
+    // 3486 from 2026-09-29: ranked mode takes `limit` as a cap on its rows, so
+    // `limit` says what it caps in each mode, and each raw-only parameter says
+    // "(raw only; ranked ignores it)" itself rather than `raw` listing them.
+    expect(Buffer.byteLength(JSON.stringify(tool.parameters), "utf8")).toBe(3486);
   });
 
   it("pins the parameter names and their order", () => {
@@ -57,6 +62,8 @@ describe("the context_search tool surface", () => {
     // therefore the order the model reads the tool's options.
     // From 2026-09-24 the ranked parameters come first, `brief` leading, then
     // `raw` and the parameters only raw mode takes, then source management.
+    // `limit` keeps its place beside them since ranked mode took it too
+    // (2026-09-29): moving it would reorder the schema for no reader's gain.
     expect(Object.keys(tool.parameters.properties)).toEqual([
       "brief",
       "query",
@@ -107,13 +114,13 @@ describe("the context_search tool surface", () => {
       before: 43,
       sources: 106,
       providers: 90,
-      raw: 194,
-      limit: 43,
-      timeout: 32,
-      types: 124,
-      verbose: 72,
-      detail: 47,
-      relaxed: 63,
+      raw: 127,
+      limit: 103,
+      timeout: 62,
+      types: 154,
+      verbose: 105,
+      detail: 77,
+      relaxed: 95,
       action: 204,
       sourceIds: 91,
       source: 18,

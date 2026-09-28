@@ -34,6 +34,7 @@ import {
   buildRankedSearchLog,
   CHAT_RANKER_FLOOR,
   joinRankerScores,
+  MAX_SHOWN,
   RANKED_BUCKETS,
   RANKED_SOURCE_CAPS,
   RANKED_TOTAL_BUDGET,
@@ -51,13 +52,14 @@ import {
   type RankerAttempt,
   type RankerChoice,
 } from "./context-search-rankers.js";
-import { ALL_FTS5_TYPES, type ContextSearchParams } from "./context-search-shared.js";
+import { ALL_FTS5_TYPES, resultCap, type ContextSearchParams } from "./context-search-shared.js";
 
 // ---------------------------------------------------------------------------
 // The call's shape
 // ---------------------------------------------------------------------------
 
-/** Decision 8: the only parameters a ranked search takes. */
+/** Decision 8: the only parameters a ranked search takes. `limit` joined
+ *  them on 2026-09-29: it caps the rows shown, after ranking. */
 export const RANKED_SEARCH_PARAMETERS = [
   "brief",
   "query",
@@ -67,6 +69,7 @@ export const RANKED_SEARCH_PARAMETERS = [
   "before",
   "sources",
   "providers",
+  "limit",
 ] as const;
 
 const RANKED_ACCEPTED = new Set<string>([...RANKED_SEARCH_PARAMETERS, "raw"]);
@@ -104,21 +107,28 @@ function callError(message: string, ...shapes: string[]): { mode: "error"; messa
 
 /** The parameters only raw mode takes; a ranked call that carries them runs
  *  without them and says so. */
-const RAW_ONLY_PARAMETERS = new Set(["limit", "timeout", "types", "verbose", "detail", "relaxed"]);
+const RAW_ONLY_PARAMETERS = new Set(["timeout", "types", "verbose", "detail", "relaxed"]);
 
-/** The short line naming parameters ranked mode ignored, those not already
- *  explained this session: "Ranked mode ignores `limit` (raw only)." */
-function ignoredParametersNote(ignored: readonly string[]): string | undefined {
+/**
+ * The short line naming parameters ranked mode ran without, those not already
+ * explained this session: "`types` is raw-only; this ranked search ran
+ * without it." Information, not an error: "Ranked mode ignores `limit`" read
+ * as a failed call on mai (2026-09-29), and the search it heads ran normally.
+ */
+export function ignoredParametersNote(ignored: readonly string[]): string | undefined {
   if (ignored.length === 0) {
     return undefined;
   }
   const rawOnly = ignored.filter((name) => RAW_ONLY_PARAMETERS.has(name));
   const others = ignored.filter((name) => !RAW_ONLY_PARAMETERS.has(name));
+  const is = (names: readonly string[]) => (names.length === 1 ? "is" : "are");
   const parts = [
-    ...(rawOnly.length > 0 ? [`${quoteList(rawOnly)} (raw only)`] : []),
-    ...(others.length > 0 ? [quoteList(others)] : []),
+    ...(rawOnly.length > 0 ? [`${quoteList(rawOnly)} ${is(rawOnly)} raw-only`] : []),
+    ...(others.length > 0
+      ? [`${quoteList(others)} ${others.length === 1 ? "is not a search parameter" : "are not search parameters"}`]
+      : []),
   ];
-  return `Ranked mode ignores ${parts.join(" and ")}.`;
+  return `${parts.join(" and ")}; this ranked search ran without ${ignored.length === 1 ? "it" : "them"}.`;
 }
 
 /** `text` with the non-empty `notes` joined into one line in front of it. */
@@ -147,7 +157,8 @@ export function classifyContextSearchCall(params: Record<string, unknown>): Cont
   const brief = typeof params.brief === "string" ? params.brief.trim() : "";
   if (brief) {
     // Operator ruling: a parameter ranked mode does not take is ignored and
-    // named in one line, never a failed call.
+    // named in one line, never a failed call, and the line reads as
+    // information (`ignoredParametersNote`). `limit` is one it takes.
     const unknown = Object.keys(params).filter((name) => present(params[name]) && !RANKED_ACCEPTED.has(name));
     if (!retrieves) {
       return callError(
@@ -551,8 +562,11 @@ export async function handleRankedSearch(
           .filter(({ candidate }) => candidate.exact)
           .map((entry) => ({ ...entry, probability: 0, below: omittedBelow }));
   const selectable = [...ranked, ...unscoredExact];
-  const regular = selectShown(selectable, thresholds);
-  const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(selectable, thresholds) : undefined;
+  // The caller's `limit` caps the rows shown, after ranking, the way raw mode
+  // reads it (`resultCap`); it never widens the fan-out or the ten-row list.
+  const cap = Math.min(MAX_SHOWN, resultCap(params.limit) ?? MAX_SHOWN);
+  const regular = selectShown(selectable, thresholds, cap);
+  const belowThreshold = regular.shown.length === 0 ? selectBelowThreshold(selectable, thresholds, cap) : undefined;
   const { shown, notShown } = belowThreshold && belowThreshold.shown.length > 0 ? belowThreshold : regular;
   const attached = shown.some(({ candidate }) => candidate.kind === "tool") ? await deps.attachedToolNames() : null;
   const rows: RankedRow[] = shown.map(({ candidate, probability, below }) => ({
@@ -610,6 +624,7 @@ export async function handleRankedSearch(
       rows,
       notes,
       ...(shown === belowThreshold?.shown ? { belowThreshold: thresholds.lower } : {}),
+      ...(cap === 0 ? { limitZero: true } : {}),
       explain: told.header,
     }),
     lead(told),

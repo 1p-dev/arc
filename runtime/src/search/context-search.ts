@@ -59,6 +59,7 @@ import {
   DEFAULT_TOOLS_LIMIT,
   DEFAULT_TRIGGERS_LIMIT,
   MAX_SKILLS_LIMIT,
+  resultCap,
   UnifiedResult,
 } from "./context-search-shared.js";
 import {
@@ -135,7 +136,7 @@ export function createContextSearchTool(
     name: "context_search",
     label: "Context Search",
     description:
-      "Default discovery search across skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory. `query`, `query2` and `keywords` find; a ranker reads what they find against your `brief` and returns only what you likely need, best first. If you know a skill's or tool's name, load it with skills_load or tools_load; never search for it. When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown.",
+      "Default discovery search across skills, tools, flows, triggers, agents, Forge templates, chats, jobs, tasks, workspace files and Fold memory. `query`, `query2` and `keywords` find; a ranker reads what they find against your `brief` and returns only what you likely need, best first. If you know a skill's or tool's name, load it with skills_load or tools_load; never search for it. When a row answers the question, open it; search again only for a different subject or when nothing relevant was shown. `raw: true` is a second step, only after a ranked search missed or for an exact lookup or catalogue sweep; never run it alongside a ranked search as a hedge.",
     parameters: {
       type: "object",
       properties: {
@@ -191,33 +192,36 @@ export function createContextSearchTool(
         raw: {
           type: "boolean",
           description:
-            "true: the unranked list grouped by source, whatever else is sent. For exact lookups, catalogue sweeps, or after ranking failed. Only raw takes limit, timeout, types, verbose, detail and relaxed.",
+            "true: the unranked list grouped by source, whatever else is sent. For exact lookups, catalogue sweeps, or after ranking failed.",
         },
         limit: {
           type: "number",
-          description: "Top-level result cap; a chat counts as one.",
+          description:
+            "Result cap. Ranked: the rows shown, never more than 10. Raw: top-level results, a chat counting as one.",
         },
         timeout: {
           type: "number",
-          description: "Timeout for every source, in ms.",
+          description: "Timeout for every source, in ms (raw only; ranked ignores it).",
         },
         types: {
           type: "array",
           items: { type: "string" },
           description:
-            "Full-text document types, default all: job, task, session, session_message, compaction_report, workspace_file, agent, skill.",
+            "Full-text document types, default all: job, task, session, session_message, compaction_report, workspace_file, agent, skill (raw only; ranked ignores it).",
         },
         verbose: {
           type: "boolean",
-          description: "Each forge_templates hit as its full catalogue section (Forge matching).",
+          description:
+            "Each forge_templates hit as its full catalogue section, for Forge matching (raw only; ranked ignores it).",
         },
         detail: {
           type: "boolean",
-          description: "Diagnostic metadata such as transcript lineage.",
+          description: "Diagnostic metadata such as transcript lineage (raw only; ranked ignores it).",
         },
         relaxed: {
           type: "boolean",
-          description: "Looser forge_templates matching (Forge matching, with verbose).",
+          description:
+            "Looser forge_templates matching, for Forge matching with verbose (raw only; ranked ignores it).",
         },
         action: {
           type: "string",
@@ -471,7 +475,7 @@ export async function handleSearchWithHits(
   const explicitSum = explicitProviderCaps.reduce((a, b) => a + b, 0);
   const agentsHeadroom = params.providers?.agents === undefined ? limits.agents : 0;
   const perBucketLimit =
-    params.limit ??
+    resultCap(params.limit) ??
     Math.max(
       7 + foldSources.length * providerDefaults.fold,
       explicitProviderCaps.length > 0 ? explicitSum + agentsHeadroom : 0,
