@@ -76,14 +76,18 @@ export function coreBootMark(phase: string): void {
  * written as the window closes, so a boot that stalls before its summary
  * still says where its start went. Once per process: an in-process restart's
  * marks go to the summary only.
+ *
+ * Called on the line after the window's closing `coreBootMark`, not in its
+ * place: `coreBootMark("before-plugins")` is the boot's plugin anchor, and
+ * source pins (`vault/migration/registry.boot.test.ts`,
+ * `gateway/easy-rename-171-jump.test.ts`) find it by that text.
  */
 const CORE_BOOT_WINDOWS: Record<string, { label: string; start: string | null; note?: string }> = {
   "cli-entry": { label: "pre-main", start: null, note: "nothing logs in it" },
   "before-plugins": { label: "core", start: "cli-entry" },
 };
 
-export function coreBootWindow(phase: "cli-entry" | "before-plugins"): void {
-  coreBootMark(phase);
+export function printCoreBootWindow(phase: "cli-entry" | "before-plugins"): void {
   try {
     const window = CORE_BOOT_WINDOWS[phase];
     const line = takeCoreBootWindowLine(window.label, window.start, phase, window.note);

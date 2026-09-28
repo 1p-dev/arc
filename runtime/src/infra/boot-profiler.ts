@@ -963,9 +963,7 @@ export function bootPhases(marks: readonly CoreBootMarkRecord[]): BootPhase[] {
 export function formatBootPhases(phases: readonly BootPhase[]): string {
   const ready = phases.find((phase) => phase.name === "boot-steps")?.endMs ?? null;
   const parts = phases.map((phase) => `${phase.name}=${phase.ms ?? "-"}`);
-  return (
-    "[boot] phases (critical path, ms, in order; they add up to ready): " + `${parts.join(" ")} ready=${ready ?? "-"}`
-  );
+  return `[boot] phases (critical path, ms, in order; they add up to ready): ${parts.join(" ")} ready=${ready ?? "-"}`;
 }
 
 /**

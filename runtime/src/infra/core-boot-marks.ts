@@ -11,7 +11,7 @@
  * are cut from it.
  *
  * What prints, on every boot:
- *   - two window lines, each the moment its window closes (`coreBootWindow` in
+ *   - two window lines, each the moment its window closes (`printCoreBootWindow` in
  *     gateway/core-boot-trace.ts): `pre-main` at `cli-entry`, the ~13 s at the
  *     start of a tenant boot in which nothing logs, and `core` at
  *     `before-plugins`. They are the first lines a boot writes about its own

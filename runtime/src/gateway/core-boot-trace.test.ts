@@ -53,18 +53,21 @@ describe("core boot marks", () => {
   it("prints the pre-main and core windows as one [core-boot] line each, once, without the switch", async () => {
     // The ~13 s at the start of a tenant boot in which nothing logs, accounted
     // for by the first line the boot writes after it, on every boot.
-    const { coreBootMark, coreBootWindow } = await loadTracer(undefined);
+    const { coreBootMark, printCoreBootWindow } = await loadTracer(undefined);
     // A process of its own: no marks and no windows printed yet.
     const store = globalThis as Record<PropertyKey, unknown>;
     delete store[Symbol.for("easy.infra.core-boot-marks")];
     delete store[Symbol.for("easy.infra.core-boot-marks.windows-printed")];
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     coreBootMark("window-test-subcli");
-    coreBootWindow("cli-entry");
+    coreBootMark("cli-entry");
+    printCoreBootWindow("cli-entry");
     coreBootMark("window-test-config");
-    coreBootWindow("before-plugins");
+    coreBootMark("before-plugins");
+    printCoreBootWindow("before-plugins");
     // An in-process restart runs the server's marks again: no second line.
-    coreBootWindow("before-plugins");
+    coreBootMark("before-plugins");
+    printCoreBootWindow("before-plugins");
 
     const printed = log.mock.calls.map((call) => String(call[0]));
     expect(printed).toHaveLength(2);

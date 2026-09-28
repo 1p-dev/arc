@@ -144,7 +144,7 @@ import { stripEnvelopeFromMessage } from "./chat-sanitize.js";
 import { resolveCliGatewayCredentialPath, syncCliGatewayCredential } from "./cli-credential-file.js";
 import { startGatewayConfigReloader, type GatewayConfigReloader } from "./config-reload.js";
 import type { ControlUiRootState } from "./control-ui.js";
-import { coreBootMark, coreBootWindow } from "./core-boot-trace.js";
+import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
 import { runEasyBootSequence } from "./easy-boot.js";
@@ -1021,7 +1021,8 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // !minimalTestGateway block, so take the snapshot after it.
   let baseMethods: string[] = [];
   let baseGatewayMethods: string[] = [];
-  coreBootWindow("before-plugins"); // plugin bundles load + register() (our profiler anchor) happen next; prints the core window
+  coreBootMark("before-plugins"); // plugin bundles load + register() (our profiler anchor) happen next
+  printCoreBootWindow("before-plugins"); // the `[core-boot] core` window line, every boot
   if (!minimalTestGateway) {
     // The boot CPU window opens HERE, where core-before-plugin ends and the
     // boot spans begin -- not at the CLI entry, where it used to. At 0.3.205 on
