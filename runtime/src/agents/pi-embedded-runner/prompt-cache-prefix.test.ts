@@ -570,6 +570,16 @@ describe("two chats of one agent share a prefix and a prompt cache key (#849)", 
     expect(chatA.payload.prompt_cache_key).toBeUndefined();
   });
 
+  // #888 step 2 is off until step 1 is measured: the real stack sends no
+  // binding controls and strips nothing it did not strip before.
+  it("sends Anthropic no thinking binding controls while the replay switch is off", async () => {
+    const shape = SHAPES.find((candidate) => candidate.provider === "anthropic") as Shape;
+    const captured = await capture({ shape, sessionId: "chat-a", messages: firstTurn("Summarise the report.") });
+
+    expect(JSON.stringify(captured.payload.thinking ?? {})).not.toContain("block_binding");
+    expect(captured.headers["anthropic-beta"] ?? "").not.toContain("thinking-binding-controls");
+  });
+
   it("gives Anthropic no key or affinity hint at all", async () => {
     const anthropic = SHAPES[SHAPES.length - 1];
     const chatA = await capture({ shape: anthropic, sessionId: "chat-a", messages: firstTurn("Hello.") });

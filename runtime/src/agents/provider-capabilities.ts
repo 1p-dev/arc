@@ -14,6 +14,20 @@ export type ProviderCapabilities = {
   transcriptToolCallIdModelHints: string[];
   geminiThoughtSignatureModelHints: string[];
   dropThinkingBlockModelHints: string[];
+  /**
+   * Send the model's thinking blocks back instead of stripping them (#888,
+   * step 2). Applies to the models `dropThinkingBlockModelHints` names: with it
+   * on they are no longer stripped, and every request states
+   * `thinking.block_binding.prefix_mismatch_behavior` explicitly under the
+   * `thinking-binding-controls-2026-08-01` beta
+   * (`createAnthropicThinkingBindingWrapper`). Anthropic requires the blocks
+   * back within a tool loop and binds each to the exact prefix before it,
+   * which is safe only while every history the runtime sends is append-only.
+   * OFF everywhere until the operator has measured the append-only trailing
+   * context (step 1) on a live instance; turning it on for a provider is this
+   * one field.
+   */
+  anthropicThinkingReplay: boolean;
 };
 
 export type ProviderCapabilityLookupOptions = {
@@ -34,6 +48,7 @@ const DEFAULT_PROVIDER_CAPABILITIES: ProviderCapabilities = {
   transcriptToolCallIdModelHints: [],
   geminiThoughtSignatureModelHints: [],
   dropThinkingBlockModelHints: [],
+  anthropicThinkingReplay: false,
 };
 
 const CORE_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities>> = {
@@ -64,6 +79,9 @@ const BUNDLED_PROVIDER_CAPABILITIES: Record<string, Partial<ProviderCapabilities
   anthropic: {
     providerFamily: "anthropic",
     dropThinkingBlockModelHints: ["claude"],
+    // #888 step 2 stays off until step 1 is measured on mai. The Claude API
+    // offers the binding controls, so this is the first provider to turn on.
+    anthropicThinkingReplay: false,
   },
   "github-copilot": {
     dropThinkingBlockModelHints: ["claude"],
@@ -235,9 +253,29 @@ export function shouldDropThinkingBlocksForModel(params: {
   workspaceDir?: string;
   env?: NodeJS.ProcessEnv;
 }): boolean {
-  return modelIncludesAnyHint(
-    params.modelId,
-    resolveProviderCapabilities(params.provider, params).dropThinkingBlockModelHints,
+  const capabilities = resolveProviderCapabilities(params.provider, params);
+  return (
+    !capabilities.anthropicThinkingReplay &&
+    modelIncludesAnyHint(params.modelId, capabilities.dropThinkingBlockModelHints)
+  );
+}
+
+/**
+ * Does this provider send the model's thinking blocks back, under the explicit
+ * binding controls (#888, step 2)? True only for the models the provider would
+ * otherwise strip, when its `anthropicThinkingReplay` switch is on.
+ */
+export function replaysAnthropicThinkingForModel(params: {
+  provider?: string | null;
+  modelId?: string | null;
+  config?: EasyConfig;
+  workspaceDir?: string;
+  env?: NodeJS.ProcessEnv;
+}): boolean {
+  const capabilities = resolveProviderCapabilities(params.provider, params);
+  return (
+    capabilities.anthropicThinkingReplay &&
+    modelIncludesAnyHint(params.modelId, capabilities.dropThinkingBlockModelHints)
   );
 }
 

@@ -3,6 +3,7 @@ import {
   __testing,
   isAnthropicProviderFamily,
   isOpenAiProviderFamily,
+  replaysAnthropicThinkingForModel,
   requiresOpenAiCompatibleAnthropicToolPayload,
   resolveProviderCapabilities,
   resolveTranscriptToolCallIdMode,
@@ -26,6 +27,13 @@ const resolveProviderCapabilitiesWithPluginMock = vi.fn(
           openAiCompatTurnValidation: false,
           geminiThoughtSignatureSanitization: true,
           geminiThoughtSignatureModelHints: ["gemini"],
+        };
+      // A provider with #888 step 2 switched on, as a bundled row would be.
+      case "workspace-claude-replay":
+        return {
+          providerFamily: "anthropic",
+          dropThinkingBlockModelHints: ["claude"],
+          anthropicThinkingReplay: true,
         };
       default:
         return undefined;
@@ -56,6 +64,7 @@ describe("resolveProviderCapabilities", () => {
       transcriptToolCallIdModelHints: [],
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: ["claude"],
+      anthropicThinkingReplay: false,
     });
     expect(resolveProviderCapabilities("anthropic-vertex")).toEqual({
       anthropicToolSchemaMode: "native",
@@ -69,6 +78,7 @@ describe("resolveProviderCapabilities", () => {
       transcriptToolCallIdModelHints: [],
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: ["claude"],
+      anthropicThinkingReplay: false,
     });
     expect(resolveProviderCapabilities("amazon-bedrock")).toEqual({
       anthropicToolSchemaMode: "native",
@@ -82,6 +92,7 @@ describe("resolveProviderCapabilities", () => {
       transcriptToolCallIdModelHints: [],
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: ["claude"],
+      anthropicThinkingReplay: false,
     });
     // Bundled providers resolve statically -- no plugin-registry lookup.
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
@@ -101,6 +112,7 @@ describe("resolveProviderCapabilities", () => {
       transcriptToolCallIdModelHints: [],
       geminiThoughtSignatureModelHints: [],
       dropThinkingBlockModelHints: [],
+      anthropicThinkingReplay: false,
     });
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
   });
@@ -176,6 +188,24 @@ describe("resolveProviderCapabilities", () => {
       }),
     ).toBe(true);
     expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
+  });
+
+  // #888 step 2 is off until the operator has measured step 1: every bundled
+  // Claude provider still strips thinking, and none sends the binding controls.
+  it("keeps thinking replay off on every bundled provider", () => {
+    for (const provider of ["anthropic", "anthropic-vertex", "amazon-bedrock", "github-copilot"]) {
+      expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test" }), provider).toBe(false);
+      expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test" }), provider).toBe(true);
+    }
+    expect(resolveProviderCapabilitiesWithPluginMock).not.toHaveBeenCalled();
+  });
+
+  it("stops stripping and replays thinking for a provider whose switch is on", () => {
+    const provider = "workspace-claude-replay";
+    expect(shouldDropThinkingBlocksForModel({ provider, modelId: "claude-test" })).toBe(false);
+    expect(replaysAnthropicThinkingForModel({ provider, modelId: "claude-test" })).toBe(true);
+    // Only for the models the provider would otherwise strip.
+    expect(replaysAnthropicThinkingForModel({ provider, modelId: "other-model" })).toBe(false);
   });
 
   it("consults the plugin lookup only for providers unknown to the gateway", () => {
