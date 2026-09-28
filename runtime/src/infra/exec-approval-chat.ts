@@ -23,6 +23,9 @@
  * the question's place comes from the turn that raised it, and a press is
  * accepted only from the operator's identity on that channel (the host's
  * `isOperatorSender`), never because the press came from the same chat.
+ *
+ * An accepted Once or Always starts the channel's typing in that chat until
+ * the turn that reports the approved run is done (exec-approval-chat-typing.ts).
  */
 
 import type { EasyConfig } from "../config/types.easy.js";
@@ -32,6 +35,11 @@ import {
   isDeliverableMessageChannel,
   normalizeMessageChannel,
 } from "../utils/message-channel.js";
+import {
+  __testing as typingTesting,
+  startExecApprovalChatTyping,
+  stopAllExecApprovalChatTyping,
+} from "./exec-approval-chat-typing.js";
 import {
   resolveExecApprovalCommandDisplay,
   withoutExecApprovalCommandReference,
@@ -188,6 +196,17 @@ export type ExecApprovalChatHost = {
     senderId: string;
     isGroup: boolean;
   }) => boolean;
+  /**
+   * The channel's typing call for one chat, the one its inbound turns make
+   * (channels/typing-pulse.ts). Where it is absent, or gives nothing for a
+   * channel without one, an accepted press shows no typing.
+   */
+  typingPulse?: (target: {
+    channel: string;
+    accountId?: string;
+    to: string;
+    threadId?: string | number;
+  }) => (() => Promise<void>) | undefined;
   warn: (message: string) => void;
 };
 
@@ -213,6 +232,7 @@ export function configureExecApprovalChat(host: ExecApprovalChatHost | null): vo
       }
     }
     pending.clear();
+    stopAllExecApprovalChatTyping();
   }
 }
 
@@ -405,8 +425,45 @@ export async function answerExecApprovalChoice(params: {
     await host.resolve({ approvalId: choice.approvalId, decision: choice.decision, resolvedBy: channel });
   } catch (err) {
     host.warn(`exec approvals: a ${channel} button press on ${choice.approvalId} was not taken: ${String(err)}`);
+    return true;
+  }
+  if (choice.decision !== "deny") {
+    startTypingForApprovedRun(host, entry, params.conversationId);
   }
   return true;
+}
+
+/**
+ * Typing where the approved run's reply will land: the chat the question was
+ * sent to, as the channel named it (a Discord DM's channel id rather than the
+ * `user:` target), in the thread the turn came from.
+ */
+function startTypingForApprovedRun(
+  host: ExecApprovalChatHost,
+  entry: PendingChatApproval,
+  pressedIn: string | undefined,
+): void {
+  const r = entry.request.request;
+  const to = entry.deliveries[0]?.conversationId || pressedIn?.trim() || r.turnSourceTo?.trim();
+  if (!to) {
+    return;
+  }
+  const threadId = r.turnSourceThreadId ?? undefined;
+  const pulse = host.typingPulse?.({
+    channel: entry.channel,
+    ...(entry.accountId ? { accountId: entry.accountId } : {}),
+    to,
+    ...(threadId !== undefined && threadId !== "" ? { threadId } : {}),
+  });
+  if (pulse) {
+    startExecApprovalChatTyping({
+      approvalId: entry.request.id,
+      channel: entry.channel,
+      target: to,
+      pulse,
+      warn: host.warn,
+    });
+  }
 }
 
 // Stale presses already answered, so pressing again does not repeat the mark.
@@ -448,5 +505,6 @@ export const __testing = {
     configureExecApprovalChat(null);
     settledOutcomes.clear();
     answeredStalePresses.clear();
+    typingTesting.reset();
   },
 };

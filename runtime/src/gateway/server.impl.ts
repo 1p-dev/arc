@@ -23,6 +23,7 @@ import {
   resolveMessageActionDiscoveryForPlugin,
 } from "../channels/plugins/message-action-discovery.js";
 import { dispatchChannelMessageAction } from "../channels/plugins/message-action-dispatch.js";
+import { resolveChannelTypingPulse } from "../channels/typing-pulse.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import { createDefaultDeps } from "../cli/deps.js";
 import { migrateAgentsListToFiles } from "../config/agent-files-migrate.js";
@@ -2270,6 +2271,9 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
         extraHandlers: gatewayExtraHandlers,
       }),
     isOperatorSender: (params) => isExecApprovalChatOperatorSender(params),
+    // Typing after an accepted Once or Always, with the call the channel's
+    // inbound turns make (channels/typing-pulse.ts).
+    typingPulse: (target) => resolveChannelTypingPulse({ ...target, runtime: getChannelRuntime(), cfg: loadConfig() }),
     warn: (message) => log.warn(message),
   });
 

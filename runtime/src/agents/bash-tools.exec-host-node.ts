@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
+import { expectExecApprovalFollowupTurn } from "../infra/exec-approval-chat-typing.js";
 import {
   type ExecApprovalsFile,
   type ExecAsk,
@@ -347,6 +348,9 @@ export async function executeNodeHostCommand(
       turnSourceThreadId: params.turnSourceThreadId,
     });
 
+    // The run is reported by a follow-up turn, so a Once or Always pressed in
+    // the chat shows typing until that turn is done.
+    expectExecApprovalFollowupTurn({ approvalId, sessionKey: params.notifySessionKey, expiresAtMs });
     void (async () => {
       const decision = await execHostShared.resolveApprovalDecisionOrUndefined({
         approvalId,

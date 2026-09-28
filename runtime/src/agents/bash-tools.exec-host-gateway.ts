@@ -5,6 +5,7 @@ import {
   PERMISSION_APPROVAL_WINDOW_MS,
   programNameOf,
 } from "../canon/exec-permission-modes.js";
+import { expectExecApprovalFollowupTurn } from "../infra/exec-approval-chat-typing.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { execApprovalDeleteTargets } from "../infra/exec-approval-reply.js";
 import {
@@ -1071,6 +1072,9 @@ export async function processGatewayAllowlist(
       return { execCommandOverride: enforcedCommand };
     }
 
+    // The run is reported by a follow-up turn, so a Once or Always pressed in
+    // the chat shows typing until that turn is done.
+    expectExecApprovalFollowupTurn({ approvalId, sessionKey: params.notifySessionKey, expiresAtMs });
     void (async () => {
       const outcome = await resolveApprovalOutcome(
         () =>
