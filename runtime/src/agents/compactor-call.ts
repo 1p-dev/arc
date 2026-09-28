@@ -9,6 +9,7 @@ import type {
 import { clampEffortLevel, curatedTokenizerFamily, effortSpecForModel } from "../catalog/curated-models.js";
 import { retryAsync } from "../infra/retry.js";
 import { recordCalibrationObservation } from "../sessions/tokenizer-calibration.js";
+import { withSignInClaimHeaders } from "./anthropic-oauth.js";
 import { DEFAULT_CHECKPOINT_OUTPUT_ALLOWANCE_TOKENS, resolveCompactorInputBudget } from "./compaction-policy.js";
 import { completeSimple } from "./pi-api-registry.js";
 import { isLikelyContextOverflowError } from "./pi-embedded-helpers.js";
@@ -229,7 +230,8 @@ export async function runEasyCompactorCall(params: {
       async () => {
         const attempt = await invoke(params.model, context, {
           apiKey: params.apiKey,
-          headers: params.headers,
+          // The client version for this model, when the catalogue raises it.
+          headers: withSignInClaimHeaders(params.model, params.apiKey, params.headers),
           signal: params.signal,
           maxTokens: requestOutputLimitTokens, // secret-scan-ok -- provider output limit
           maxRetries: 0,

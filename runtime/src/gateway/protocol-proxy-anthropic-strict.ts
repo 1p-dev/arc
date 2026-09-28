@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Api, Model, Usage } from "@earendil-works/pi-ai";
 import { calculateCost } from "@earendil-works/pi-ai";
-import { ANTHROPIC_OAUTH_USER_AGENT } from "../agents/anthropic-oauth.js";
+import { anthropicOAuthUserAgent } from "../agents/anthropic-oauth.js";
 import { PROXY_UNSUPPORTED_HEADER } from "../canon/wire-headers.js";
 import type { EasyConfig } from "../config/config.js";
 import { isRequestBodyLimitError, readRequestBodyWithLimit } from "../infra/http-body.js";
@@ -210,7 +210,7 @@ export function upstreamHeadersFor(params: {
       .map((beta) => beta.trim())
       .filter(Boolean);
     headers["anthropic-beta"] = [...new Set([...ANTHROPIC_OAUTH_BETAS, ...declared])].join(",");
-    headers["user-agent"] = ANTHROPIC_OAUTH_USER_AGENT;
+    headers["user-agent"] = anthropicOAuthUserAgent(params.model.provider, params.model.id);
     headers["x-app"] = "cli";
     headers.authorization = `Bearer ${params.apiKey}`;
     delete headers["x-api-key"];

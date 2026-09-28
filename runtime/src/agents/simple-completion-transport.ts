@@ -3,6 +3,11 @@ import type { Api, Model } from "@earendil-works/pi-ai";
 import type { ThinkLevel } from "../auto-reply/thinking.js";
 import { curatedAnthropicAdaptiveThinking } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
+import {
+  ANTHROPIC_OAUTH_CLIENT_VERSION_FLOOR,
+  anthropicOAuthClientVersion,
+  withSignInClaimHeaders,
+} from "./anthropic-oauth.js";
 import { createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
 import { ensureCustomApiRegistered } from "./custom-api-registry.js";
 import { createConfiguredOllamaStreamFn, resolveOllamaBaseUrlForRun } from "./ollama-stream.js";
@@ -52,16 +57,22 @@ export function prepareModelForSimpleCompletion<TApi extends Api>(params: {
   thinking?: ThinkLevel;
 }): Model<Api> {
   const { model, cfg, thinking } = params;
-  if (model.api === "anthropic-messages" && curatedAnthropicAdaptiveThinking(model.provider, model.id)) {
+  if (
+    model.api === "anthropic-messages" &&
+    (curatedAnthropicAdaptiveThinking(model.provider, model.id) ||
+      anthropicOAuthClientVersion(model.provider, model.id) !== ANTHROPIC_OAUTH_CLIENT_VERSION_FLOOR)
+  ) {
     const level = thinking ?? "off";
     const api = resolveAnthropicShapedApi(model.provider, model.baseUrl, level);
     const base: StreamFn =
       model.provider === "anthropic-vertex" ? createAnthropicVertexStreamFnForModel(model) : streamSimple;
     const shaped = createAnthropicEffortWrapper(base, level);
-    // The shaper reads the row's own api; the registration's name is only the route here.
-    ensureCustomApiRegistered(api, (routed, context, options) =>
-      shaped({ ...routed, api: "anthropic-messages" } as typeof routed, context, options),
-    );
+    // The shaper reads the row's own api; the registration's name is only the route here. A sign-in
+    // credential takes the client version the catalogue asks for with this model.
+    ensureCustomApiRegistered(api, (routed, context, options) => {
+      const headers = withSignInClaimHeaders(routed, options?.apiKey, options?.headers);
+      return shaped({ ...routed, api: "anthropic-messages" } as typeof routed, context, { ...options, headers });
+    });
     return { ...model, api };
   }
   if (model.api === "ollama") {

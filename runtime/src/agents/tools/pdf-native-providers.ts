@@ -65,7 +65,7 @@ export async function anthropicAnalyzePdf(params: {
   const baseUrl = (params.baseUrl ?? "https://api.anthropic.com").replace(/\/+$/, "");
   const res = await fetch(`${baseUrl}/v1/messages`, {
     method: "POST",
-    headers: buildAnthropicMessagesHeaders({ apiKey, betas: [ANTHROPIC_PDF_BETA] }),
+    headers: buildAnthropicMessagesHeaders({ apiKey, betas: [ANTHROPIC_PDF_BETA], modelId: params.modelId }),
     body: JSON.stringify({
       model: params.modelId,
       max_tokens: params.maxTokens ?? 4096,
