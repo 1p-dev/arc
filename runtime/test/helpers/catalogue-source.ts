@@ -29,7 +29,10 @@ export function copyCatalogueSources(root: string): string {
  * Whether `id` extends another row's id on the same provider (`claude-sonnet-5-5`
  * beside `claude-sonnet-5`). A dated-snapshot lookup resolves such an id to the
  * other row by its prefix, so dropping it does not make the id unknown, and a
- * test that drops a row to watch it disappear must pick another one.
+ * test that drops a row to watch it disappear must pick another one. This is
+ * about ids that prefix-resolve, not about which provider to take:
+ * `realCatalogue.chatProviders()` is the shared answer to "the first chat
+ * provider".
  */
 export function extendsAnotherRow(id: string, rows: ReadonlyArray<{ id: string }>): boolean {
   const own = id.toLowerCase();

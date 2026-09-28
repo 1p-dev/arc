@@ -147,8 +147,8 @@
       // https://api.venice.ai/api/v1/models: $3.75 in, $18.75 out, $0.375 cache read, $4.6875 cache write.
       "cost": { "input": 3.75, "output": 18.75, "cacheRead": 0.375, "cacheWrite": 4.6875 },
       // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
-      // Sonnet 5's 6 plus one; speed 5 at low, Sonnet 5's 9.63 s on Anthropic over Anthropic's "30%+ faster", about
-      // 7.4 s, borrowed from another host.
+      // Sonnet 5's 6 plus one; speed 5 at low, at least Sonnet 5's 5 on this provider, as the maker reports 5.5
+      // faster.
       "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "venice-anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },

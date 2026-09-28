@@ -172,8 +172,8 @@
         "cacheWrite": 4,
       },
       // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
-      // Sonnet 5's 6 plus one; speed 5 at low, Sonnet 5's 9.63 s on Anthropic over Anthropic's "30%+ faster", about
-      // 7.4 s, borrowed from another host.
+      // Sonnet 5's 6 plus one; speed 5 at low, at least Sonnet 5's 5 on this provider, as the maker reports 5.5
+      // faster.
       "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {

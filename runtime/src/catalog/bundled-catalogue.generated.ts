@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "d9b0928395fff62572a2b05b51694526b174fb7292aca9be90db136be6aaa3ea",
-      "url": "anthropic.d9b0928395fff625.json"
+      "sha256": "b5ddac752bcd6289263c084f2bbc1a35fc30ca72fff958d911f758736fd11f89",
+      "url": "anthropic.b5ddac752bcd6289.json"
     },
     {
       "id": "openai",
@@ -1091,7 +1091,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "grades": {
         "power": 7,
-        "speed": 5,
+        "speed": 6,
         "speedBasis": "estimate",
         "cost": 7
       },

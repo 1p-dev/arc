@@ -177,9 +177,9 @@
       // 7: Sonnet 5's 6 (AA v4.3.2, 2026-09-24, index 31.7) plus the one point the runbook allows for strong
       // evidence: Anthropic's "clear upgrade over Claude Sonnet 5", with Terminal-Bench 4.0 at 70.6% against 10.3%
       // and GDPval-AA v2.1 at 1844 against Opus 5.5's 1846 (https://www.anthropic.com/claude-sonnet-5-5, 2026-09-28).
-      // Speed 5 at low: Sonnet 5's 9.63 s for 500 tokens at low on Anthropic (AA, 2026-09-24), over Anthropic's
-      // "generates outputs 30%+ faster than Sonnet 5", about 7.4 s.
-      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
+      // Speed 6 at low: at least Sonnet 5's 6 on this provider, as the maker reports 5.5 faster ("generates outputs
+      // 30%+ faster than Sonnet 5"); the API read is pending.
+      "grades": { "power": 7, "speed": 6, "speedBasis": "estimate" },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       "effort": {
