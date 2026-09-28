@@ -91,37 +91,42 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Closed: the Anthropic endpoint at Anthropic's price. Reasoning is optional on OpenRouter, but "none" is not
-    // among its efforts, so off is not offered.
+    // Closed: the Anthropic, Google, Amazon Bedrock and Azure endpoints, all at Anthropic's price
+    // (https://openrouter.ai/api/v1/models/anthropic/claude-sonnet-5.5/endpoints, read 2026-09-28). OpenRouter marks
+    // its reasoning mandatory, with efforts low to max and default high, so there is no off. Like on Anthropic's own
+    // API, it refuses a forced tool choice (anthropic.jsonc).
     {
-      "id": "anthropic/claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "anthropic/claude-sonnet-5.5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "api": "openai-completions",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1000000,
       "maxTokens": 128000,
+      // $2/$10; cache reads $0.20; five-minute cache writes $2.50: Sonnet 5's prices.
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 5 at low, 9.63 s for 500 tokens on Anthropic.
-      "grades": { "power": 6, "speed": 5 },
+      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
+      // Sonnet 5's 6 plus one; speed 5 at low, Sonnet 5's 9.63 s on Anthropic over Anthropic's "30%+ faster", about
+      // 7.4 s.
+      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "openrouter-anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       "effort": {
         "levels": ["low", "medium", "high"],
         "native": "high",
         "default": "high",
-        "note": "Effort is low, medium or high on OpenRouter.",
+        "note": "Always thinks; effort is low, medium or high on OpenRouter.",
       },
-      // Claude Sonnet 5's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-06-30",
-      "tagline": "Near-Opus Claude at Sonnet price, through OpenRouter",
-      "description": "Claude Sonnet 5 through OpenRouter: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
-      "docs": "https://openrouter.ai/anthropic/claude-sonnet-5",
-      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
-      // (platform.claude.com/docs/en/models/overview)
-      "knowledgeCutoff": "2026-01",
+      "forcedToolChoice": false,
+      // Claude Sonnet 5.5's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, through OpenRouter",
+      "description": "Claude Sonnet 5.5 through OpenRouter: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "docs": "https://openrouter.ai/anthropic/claude-sonnet-5.5",
+      // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // Closed: the OpenAI endpoint at OpenAI's price. "none" is among its efforts, so off is genuine.
     {
@@ -492,6 +497,9 @@
     },
   ],
   "superseded": {
+    // Claude Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same $2/$10, $0.20 cache reads and $2.50 cache writes on
+    // OpenRouter (https://openrouter.ai/api/v1/models, read 2026-09-28), and the newer model.
+    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
     // `auto` (OpenRouter's meta-router) was the old onboarding default. It is not curated, so an old
     // openrouter/auto pin moves to the recommended row and now runs that fixed model instead of OpenRouter's
     // router: pins move, not drop.

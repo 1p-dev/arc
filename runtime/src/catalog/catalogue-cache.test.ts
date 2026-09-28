@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { extendsAnotherRow } from "../../test/helpers/catalogue-source.js";
 import {
   CATALOGUE_ETAG_FILE,
   CATALOGUE_INDEX_FILE,
@@ -66,7 +67,12 @@ function sourcesAt(revision: number, options: { dropRow?: boolean } = {}): Sourc
       superseded: Record<string, string>;
     };
     const successors = new Set(Object.values(file.superseded));
-    const row = file.models.find((candidate) => candidate.recommended !== true && !successors.has(candidate.id));
+    const row = file.models.find(
+      (candidate) =>
+        candidate.recommended !== true &&
+        !successors.has(candidate.id) &&
+        !extendsAnotherRow(candidate.id, file.models),
+    );
     if (row) {
       sources.files.set(provider, { ...file, models: file.models.filter((candidate) => candidate !== row) });
       return { ...sources, dropped: [provider, row.id] };

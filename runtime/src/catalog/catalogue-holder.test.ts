@@ -4,7 +4,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkModelsCatalogue } from "../../scripts/check-models-catalogue.js";
-import { copyCatalogueSources } from "../../test/helpers/catalogue-source.js";
+import { copyCatalogueSources, extendsAnotherRow } from "../../test/helpers/catalogue-source.js";
 import {
   BUNDLED_CATALOGUE_INDEX_BYTES,
   BUNDLED_CATALOGUE_PROVIDER_BYTES,
@@ -49,7 +49,9 @@ function catalogueWithoutOneRow() {
       superseded: Record<string, string>;
     };
     const successors = new Set(Object.values(file.superseded));
-    const dropped = file.models.find((row) => row.recommended !== true && !successors.has(row.id));
+    const dropped = file.models.find(
+      (row) => row.recommended !== true && !successors.has(row.id) && !extendsAnotherRow(row.id, file.models),
+    );
     if (!dropped) {
       continue;
     }

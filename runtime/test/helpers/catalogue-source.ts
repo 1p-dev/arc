@@ -24,3 +24,14 @@ export function copyCatalogueSources(root: string): string {
   fs.copyFileSync(bundledCatalogueModulePath(catalogueSourceDir()), path.join(root, BUNDLED_CATALOGUE_MODULE_FILE));
   return models;
 }
+
+/**
+ * Whether `id` extends another row's id on the same provider (`claude-sonnet-5-5`
+ * beside `claude-sonnet-5`). A dated-snapshot lookup resolves such an id to the
+ * other row by its prefix, so dropping it does not make the id unknown, and a
+ * test that drops a row to watch it disappear must pick another one.
+ */
+export function extendsAnotherRow(id: string, rows: ReadonlyArray<{ id: string }>): boolean {
+  const own = id.toLowerCase();
+  return rows.some((row) => row.id.toLowerCase() !== own && own.startsWith(`${row.id.toLowerCase()}-`));
+}

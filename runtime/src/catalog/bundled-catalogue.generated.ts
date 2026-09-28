@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 173,
+  "revision": 174,
   "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Easy Provider** transcribes your voice notes, included with Easy and on from the start. It only transcribes voice.\\n- Connect the rest under Settings, Providers, More providers: GitHub Copilot, Anthropic on Vertex, OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "9ac4ae5598806d6518c231fad0550433f9e4ff746b67f4cd32051978a7719c0d",
-      "url": "anthropic.9ac4ae5598806d65.json"
+      "sha256": "d9b0928395fff62572a2b05b51694526b174fb7292aca9be90db136be6aaa3ea",
+      "url": "anthropic.d9b0928395fff625.json"
     },
     {
       "id": "openai",
@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "2e632223c793e594aabe47223f17f373c57d1c356ba7e4d1d394ab599e2c8ea7",
-      "url": "venice.2e632223c793e594.json"
+      "sha256": "78ae15a166f3d67db7dce8a06d3640cc11a8951f7e91cf8a683c7d25f558da06",
+      "url": "venice.78ae15a166f3d67d.json"
     },
     {
       "id": "xiaomi",
@@ -127,13 +127,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "564ea66bc3c1817b24f623ec3dc7ba85eb012bfbff355f664e33c8de106f0639",
-      "url": "openrouter.564ea66bc3c1817b.json"
+      "sha256": "00cc91fcfea38563cfe85e16fbcc028ac64a656972461598c383a1fc4f7af2ee",
+      "url": "openrouter.00cc91fcfea38563.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "f3856268ef88130700a10207e99419fcd3e683b1643a4967f100e3d840dec436",
-      "url": "anthropic-vertex.f3856268ef881307.json"
+      "sha256": "27cb3c447a993b72b0f31c745d920358edeb40e6335c6984bdf330f8f9e00907",
+      "url": "anthropic-vertex.27cb3c447a993b72.json"
     },
     {
       "id": "volcengine-plan",
@@ -142,8 +142,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "vercel-ai-gateway",
-      "sha256": "7a7f59b2f32a23cddcff859dcad470872f19f028f25e212784b46ed458b914f7",
-      "url": "vercel-ai-gateway.7a7f59b2f32a23cd.json"
+      "sha256": "20e90af5849d07375f33b19f56316902579ef4dc5698fabe7ced870f7897a0d5",
+      "url": "vercel-ai-gateway.20e90af5849d0737.json"
     },
     {
       "id": "minimax",
@@ -177,8 +177,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "github-copilot",
-      "sha256": "cfd0fe630ace1ae55d4aa046e8e9b5e2029918fc9c7bc02e6d5104b860c373f4",
-      "url": "github-copilot.cfd0fe630ace1ae5.json"
+      "sha256": "ef78bf9d70fa0e7855da317e61a0d13bc7c8979e6e6221cb303bcd350a5758d8",
+      "url": "github-copilot.ef78bf9d70fa0e78.json"
     },
     {
       "id": "elevenlabs",
@@ -255,6 +255,14 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "agent": "maker-reported"
       },
       "reference": "anthropic/claude-fable-5-1"
+    },
+    "claude-sonnet-5.5": {
+      "name": "Claude Sonnet 5.5",
+      "grades": {
+        "reasoning": 9
+      },
+      "evidence": "maker-reported",
+      "reference": "anthropic/claude-sonnet-5-5"
     },
     "claude-sonnet-5": {
       "name": "Claude Sonnet 5",
@@ -1060,6 +1068,69 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Mythos-class Claude, at 2.5x Opus 5.5's price",
       "description": "Claude Fable 5.1 (1 Sep 2026): Anthropic's most capable model, the Mythos-class tier above Opus. It extends Fable 5 at the same $10/$50 per 1M token pricing but cuts cache reads by 75% to $0.25, roughly 25% cheaper for typical workloads and up to about 45% cheaper for highly agentic, long-context loops. Stronger long-horizon agentic coding, multistep research and document, spreadsheet and slide work. 1M-token context, 128K output, adaptive thinking always on. 2.5x Opus 5.5's input/output price, and Anthropic reports Opus 5.5 matches it on most work, so route it at work that earns it.",
       "docs": "https://platform.claude.com/docs/en/models/fable-5-1/overview",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cacheRead": 0.2,
+        "cacheWrite": 4
+      },
+      "grades": {
+        "power": 7,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 7
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinks by default; Anthropic's own default effort is high."
+      },
+      "compat": {
+        "supportsDeferredToolUniverse": true,
+        "anthropicAdaptiveThinking": true
+      },
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding, documents and agent work",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
+      "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
       "knowledgeCutoff": "2026-06"
     },
     {
@@ -4661,6 +4732,53 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 3.75,
+        "output": 18.75,
+        "cacheRead": 0.375,
+        "cacheWrite": 4.6875
+      },
+      "grades": {
+        "power": 7,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 8
+      },
+      "tokenizerFamily": "venice-anthropic-4.7+",
+      "capabilities": {
+        "agentic": "native",
+        "coding": "native",
+        "reasoning": "native"
+      },
+      "effort": {
+        "levels": [
+          "low",
+          "medium",
+          "high"
+        ],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low, medium or high."
+      },
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, through Venice",
+      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3.75/$18.75 per 1M tokens, $0.375 cache reads, $4.69 cache writes.",
+      "docs": "https://venice.ai/models/claude-sonnet-5-5",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
       "family": "claude-sonnet-5",
@@ -7385,9 +7503,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
-      "id": "anthropic/claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "anthropic/claude-sonnet-5.5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "api": "openai-completions",
       "reasoning": true,
       "input": [
@@ -7403,8 +7521,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheWrite": 2.5
       },
       "grades": {
-        "power": 6,
+        "power": 7,
         "speed": 5,
+        "speedBasis": "estimate",
         "cost": 7
       },
       "tokenizerFamily": "openrouter-anthropic-4.7+",
@@ -7421,13 +7540,14 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         ],
         "native": "high",
         "default": "high",
-        "note": "Effort is low, medium or high on OpenRouter."
+        "note": "Always thinks; effort is low, medium or high on OpenRouter."
       },
-      "releasedAt": "2026-06-30",
-      "tagline": "Near-Opus Claude at Sonnet price, through OpenRouter",
-      "description": "Claude Sonnet 5 through OpenRouter: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
-      "docs": "https://openrouter.ai/anthropic/claude-sonnet-5",
-      "knowledgeCutoff": "2026-01"
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, through OpenRouter",
+      "description": "Claude Sonnet 5.5 through OpenRouter: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "docs": "https://openrouter.ai/anthropic/claude-sonnet-5.5",
+      "knowledgeCutoff": "2026-06"
     },
     {
       "id": "openai/gpt-6-sol",
@@ -8011,6 +8131,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   ],
   "superseded": {
+    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
     "auto": "anthropic/claude-opus-5.5"
   },
   "removed": [],
@@ -8165,9 +8286,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
-      "id": "claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -8184,9 +8305,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheWrite": 4
       },
       "grades": {
-        "power": 6,
+        "power": 7,
         "speed": 5,
-        "powerOff": 4,
+        "speedBasis": "estimate",
         "cost": 7
       },
       "tokenizerFamily": "anthropic-4.7+",
@@ -8197,8 +8318,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "off",
-          "minimal",
           "low",
           "medium",
           "high",
@@ -8209,7 +8328,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out."
+        "note": "Thinks by default; Anthropic's own default effort is high."
       },
       "compat": {
         "anthropicAdaptiveThinking": true
@@ -8220,11 +8339,13 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "ttl": "1h"
         }
       },
-      "releasedAt": "2026-06-30",
-      "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
-      "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
-      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5",
-      "knowledgeCutoff": "2026-01"
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding, documents and agent work",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
+      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5-5",
+      "knowledgeCutoff": "2026-06"
     },
     {
       "id": "claude-haiku-4-5",
@@ -8289,6 +8410,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   ],
   "superseded": {
+    "claude-sonnet-5": "claude-sonnet-5-5",
     "claude-opus-4": "claude-opus-5-5",
     "claude-opus-4-1": "claude-opus-5-5",
     "claude-opus-4-5": "claude-opus-5-5",
@@ -8296,18 +8418,18 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
-    "claude-sonnet-4": "claude-sonnet-5",
-    "claude-sonnet-4-5": "claude-sonnet-5",
-    "claude-sonnet-4-6": "claude-sonnet-5",
+    "claude-sonnet-4": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-6": "claude-sonnet-5-5",
     "claude-fable-5": "claude-fable-5-1",
-    "claude-sonnet-4-0": "claude-sonnet-5",
-    "claude-sonnet-4-1": "claude-sonnet-5",
+    "claude-sonnet-4-0": "claude-sonnet-5-5",
+    "claude-sonnet-4-1": "claude-sonnet-5-5",
     "claude-haiku-3-5": "claude-haiku-4-5",
     "claude-opus-4-5@20251101": "claude-opus-5-5",
     "claude-opus-4-1@20250805": "claude-opus-5-5",
     "claude-opus-4@20250514": "claude-opus-5-5",
-    "claude-sonnet-4-5@20250929": "claude-sonnet-5",
-    "claude-sonnet-4@20250514": "claude-sonnet-5",
+    "claude-sonnet-4-5@20250929": "claude-sonnet-5-5",
+    "claude-sonnet-4@20250514": "claude-sonnet-5-5",
     "claude-3-5-haiku@20241022": "claude-haiku-4-5"
   },
   "removed": [],
@@ -9024,9 +9146,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
-      "id": "anthropic/claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "anthropic/claude-sonnet-5.5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -9042,9 +9164,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheWrite": 2.5
       },
       "grades": {
-        "power": 6,
+        "power": 7,
         "speed": 5,
-        "powerOff": 4,
+        "speedBasis": "estimate",
         "cost": 7
       },
       "tokenizerFamily": "vercel-anthropic-4.7+",
@@ -9055,27 +9177,27 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "off",
-          "minimal",
           "low",
           "medium",
           "high",
           "xhigh",
+          "max",
           "adaptive"
         ],
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out. Effort goes up to xhigh on Vercel."
+        "note": "Thinks by default; Anthropic's own default effort is high."
       },
       "compat": {
         "anthropicAdaptiveThinking": true
       },
-      "releasedAt": "2026-06-30",
-      "tagline": "Near-Opus Claude at Sonnet price, through Vercel",
-      "description": "Claude Sonnet 5 through Vercel AI Gateway: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
-      "docs": "https://vercel.com/ai-gateway/models/claude-sonnet-5",
-      "knowledgeCutoff": "2026-01"
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, through Vercel",
+      "description": "Claude Sonnet 5.5 through Vercel AI Gateway: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "docs": "https://vercel.com/ai-gateway/models/claude-sonnet-5.5",
+      "knowledgeCutoff": "2026-06"
     },
     {
       "id": "openai/gpt-6-sol",
@@ -9415,9 +9537,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "anthropic/claude-opus-4.8": "anthropic/claude-opus-5.5",
     "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",
     "anthropic/claude-fable-5": "anthropic/claude-fable-5.1",
-    "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5",
-    "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5",
-    "anthropic/claude-sonnet-4.6": "anthropic/claude-sonnet-5",
+    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-4.6": "anthropic/claude-sonnet-5.5",
     "openai/gpt-5.4": "openai/gpt-6-sol",
     "openai/gpt-5.5": "openai/gpt-6-sol",
     "openai/gpt-5.6-sol": "openai/gpt-6-sol",
@@ -11172,9 +11295,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "models": [
     {
-      "id": "claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "claude-sonnet-5.5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "recommended": true,
       "api": "anthropic-messages",
       "reasoning": true,
@@ -11191,9 +11314,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "cacheWrite": 2.5
       },
       "grades": {
-        "power": 6,
+        "power": 7,
         "speed": 5,
-        "powerOff": 4,
+        "speedBasis": "estimate",
         "cost": 7
       },
       "tokenizerFamily": "anthropic-4.7+",
@@ -11204,8 +11327,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "effort": {
         "levels": [
-          "off",
-          "minimal",
           "low",
           "medium",
           "high",
@@ -11216,15 +11337,16 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out."
+        "note": "Thinks by default; Anthropic's own default effort is high."
       },
       "compat": {
         "anthropicAdaptiveThinking": true
       },
-      "releasedAt": "2026-06-30",
-      "tagline": "Near-Opus coding at Sonnet cost, on your Copilot plan",
-      "description": "Claude Sonnet 5 on GitHub Copilot: Anthropic's next-generation Sonnet, near Opus on coding and agentic work, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out.",
-      "knowledgeCutoff": "2026-01"
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, on your Copilot plan",
+      "description": "Claude Sonnet 5.5 on GitHub Copilot: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work, and over 30% faster than Sonnet 5, with adaptive thinking on by default. Draws your plan's AI credits at $2/$10 per 1M tokens in/out, the same as Sonnet 5.",
+      "knowledgeCutoff": "2026-06"
     },
     {
       "id": "claude-opus-5.5",
@@ -11622,9 +11744,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-opus-4.7": "claude-opus-5.5",
     "claude-opus-4.6": "claude-opus-5.5",
     "claude-opus-4.5": "claude-opus-5.5",
-    "claude-sonnet-4.6": "claude-sonnet-5",
-    "claude-sonnet-4.5": "claude-sonnet-5",
-    "claude-sonnet-4": "claude-sonnet-5",
+    "claude-sonnet-5": "claude-sonnet-5.5",
+    "claude-sonnet-4.6": "claude-sonnet-5.5",
+    "claude-sonnet-4.5": "claude-sonnet-5.5",
+    "claude-sonnet-4": "claude-sonnet-5.5",
     "claude-fable-5": "claude-fable-5.1",
     "gpt-5.6-sol": "gpt-6-sol",
     "gpt-5.6-terra": "gpt-6-sol",

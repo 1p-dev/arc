@@ -150,13 +150,16 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // https://cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5: Claude Sonnet 5
-    // (30 Jun 2026): 1,000,000 / 128,000 tokens; retirement not sooner than 24 Dec 2026. Global $2 / $10, one-hour
-    // cache write $4, cache hit $0.20.
+    // https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5-5 (read
+    // 2026-09-28): Claude Sonnet 5.5, model id claude-sonnet-5-5, GA, released 28 Sep 2026; 1,000,000 / 128,000
+    // tokens; text, image and PDF in; retirement not sooner than 28 Sep 2027. It adds `between_tools` as its lowest
+    // thinking setting and does not support {"type": "disabled"}. Global $2 / $10, one-hour cache write $4, cache hit
+    // $0.20 (https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing, read 2026-09-28): Sonnet
+    // 5's prices.
     {
-      "id": "claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -168,10 +171,10 @@
         "cacheRead": 0.2,
         "cacheWrite": 4,
       },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
-      // non-reasoning index; no allowance point: the timing is borrowed from another host.
-      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
+      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
+      // Sonnet 5's 6 plus one; speed 5 at low, Sonnet 5's 9.63 s on Anthropic over Anthropic's "30%+ faster", about
+      // 7.4 s, borrowed from another host.
+      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "native",
@@ -179,11 +182,11 @@
         "reasoning": "native",
       },
       "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out.",
+        "note": "Thinks by default; Anthropic's own default effort is high.",
       },
       "compat": {
         "anthropicAdaptiveThinking": true,
@@ -194,13 +197,15 @@
           "ttl": "1h",
         },
       },
-      "releasedAt": "2026-06-30",
-      "tagline": "Best speed-to-intelligence Claude: near-Opus coding at Sonnet cost",
-      "description": "Claude Sonnet 5 (30 Jun 2026): the next-generation Sonnet, reaching near-Opus quality on coding and agentic work at mid-tier price. Adaptive thinking on by default with low-to-max effort, high-resolution vision, a 1M-token context and 128K output. $2/$10 per 1M tokens. Uses a new tokenizer that produces ~30% more tokens than Sonnet 4.6.",
-      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5",
-      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
-      // (platform.claude.com/docs/en/models/overview)
-      "knowledgeCutoff": "2026-01",
+      "systemRoleMessages": true,
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding, documents and agent work",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
+      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5-5",
+      // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // https://cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/haiku-4-5: Claude Haiku 4.5
     // (15 Oct 2025): model id claude-haiku-4-5 on Google's page, claude-haiku-4-5@20251001 in Anthropic's table;
@@ -260,6 +265,9 @@
   // claude-sonnet-4-6) and every older Claude a Vertex pin may name, including Vertex's @-dated spellings from
   // Anthropic's table.
   "superseded": {
+    // Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same global $2 / $10, $0.20 cache hit and $4 one-hour cache write, and
+    // the newer model. Every Sonnet id that pointed at Sonnet 5 now points at Sonnet 5.5, one step.
+    "claude-sonnet-5": "claude-sonnet-5-5",
     "claude-opus-4": "claude-opus-5-5",
     "claude-opus-4-1": "claude-opus-5-5",
     "claude-opus-4-5": "claude-opus-5-5",
@@ -267,18 +275,18 @@
     "claude-opus-4-7": "claude-opus-5-5",
     "claude-opus-4-8": "claude-opus-5-5",
     "claude-opus-5": "claude-opus-5-5",
-    "claude-sonnet-4": "claude-sonnet-5",
-    "claude-sonnet-4-5": "claude-sonnet-5",
-    "claude-sonnet-4-6": "claude-sonnet-5",
+    "claude-sonnet-4": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-6": "claude-sonnet-5-5",
     "claude-fable-5": "claude-fable-5-1",
-    "claude-sonnet-4-0": "claude-sonnet-5",
-    "claude-sonnet-4-1": "claude-sonnet-5",
+    "claude-sonnet-4-0": "claude-sonnet-5-5",
+    "claude-sonnet-4-1": "claude-sonnet-5-5",
     "claude-haiku-3-5": "claude-haiku-4-5",
     "claude-opus-4-5@20251101": "claude-opus-5-5",
     "claude-opus-4-1@20250805": "claude-opus-5-5",
     "claude-opus-4@20250514": "claude-opus-5-5",
-    "claude-sonnet-4-5@20250929": "claude-sonnet-5",
-    "claude-sonnet-4@20250514": "claude-sonnet-5",
+    "claude-sonnet-4-5@20250929": "claude-sonnet-5-5",
+    "claude-sonnet-4@20250514": "claude-sonnet-5-5",
     "claude-3-5-haiku@20241022": "claude-haiku-4-5",
   },
   "removed": [],

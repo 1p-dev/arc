@@ -130,6 +130,45 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
+    // Anonymized: proxied to Anthropic. Venice's price is 1.875x Anthropic's own $2/$10, and above its own Sonnet 5's
+    // $3/$15 on the same list, so Sonnet 5 stays beside it as the cheaper tier and nothing is superseded to it
+    // (https://api.venice.ai/api/v1/models, read 2026-09-28). It refuses a forced tool choice on Anthropic's API
+    // (anthropic.jsonc), which Venice proxies to.
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
+      "api": "openai-completions",
+      "reasoning": true,
+      "input": ["text", "image"],
+      // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 128000.
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // https://api.venice.ai/api/v1/models: $3.75 in, $18.75 out, $0.375 cache read, $4.6875 cache write.
+      "cost": { "input": 3.75, "output": 18.75, "cacheRead": 0.375, "cacheWrite": 4.6875 },
+      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
+      // Sonnet 5's 6 plus one; speed 5 at low, Sonnet 5's 9.63 s on Anthropic over Anthropic's "30%+ faster", about
+      // 7.4 s, borrowed from another host.
+      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
+      "tokenizerFamily": "venice-anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      // https://api.venice.ai/api/v1/models: reasoningEffortOptions low to max; defaultReasoningEffort medium.
+      "effort": {
+        "levels": ["low", "medium", "high"],
+        "native": "medium",
+        "default": "high",
+        "note": "Always thinks; effort is reasoning_effort low, medium or high.",
+      },
+      "forcedToolChoice": false,
+      // Claude Sonnet 5.5's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, through Venice",
+      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3.75/$18.75 per 1M tokens, $0.375 cache reads, $4.69 cache writes.",
+      "docs": "https://venice.ai/models/claude-sonnet-5-5",
+      // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
+      "knowledgeCutoff": "2026-06",
+    },
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",

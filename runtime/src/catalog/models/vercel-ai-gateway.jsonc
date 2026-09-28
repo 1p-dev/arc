@@ -148,41 +148,44 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Claude. The one Claude that thinks by default, so off is an explicit {type:"disabled"} (anthropic.jsonc); Vercel
-    // lists "none" and a toggle for it. Vercel lists its effort up to xhigh and no max, so max is not offered here.
+    // Claude. Vercel lists its effort low to max, with no toggle and no "none" (https://ai-gateway.vercel.sh/v1/models,
+    // read 2026-09-28): thinking turns off only with `between_tools` (anthropic.jsonc), which the catalogue cannot say
+    // yet, so there is no off. Anthropic, Bedrock, Claude Platform on AWS and Vertex serve it at Anthropic's price
+    // (https://ai-gateway.vercel.sh/v1/models/anthropic/claude-sonnet-5.5/endpoints). It refuses a forced tool choice.
     {
-      "id": "anthropic/claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
+      "id": "anthropic/claude-sonnet-5.5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image"],
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      // $2/$10; cache reads $0.20; five-minute cache writes $2.50.
+      // $2/$10; cache reads $0.20; five-minute cache writes $2.50: Sonnet 5's prices.
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
-      // speed 5 at minimal, 9.63 s for 500 tokens on Anthropic (AA's low (adaptive) timing); powerOff 4, the
-      // non-reasoning index; no allowance point: the timing is borrowed from another host.
-      "grades": { "power": 6, "speed": 5, "powerOff": 4 },
+      // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
+      // Sonnet 5's 6 plus one; speed 5 at low, Sonnet 5's 9.63 s on Anthropic over Anthropic's "30%+ faster", about
+      // 7.4 s, borrowed from another host.
+      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
       "tokenizerFamily": "vercel-anthropic-4.7+",
       "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
       "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "adaptive"],
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
         "native": "adaptive",
         "default": "high",
         "adaptive": true,
-        "note": "Thinking is on by default; off is an explicit opt-out. Effort goes up to xhigh on Vercel.",
+        "note": "Thinks by default; Anthropic's own default effort is high.",
       },
       "compat": { "anthropicAdaptiveThinking": true },
-      // Claude Sonnet 5's public release, as anthropic.jsonc records it.
-      "releasedAt": "2026-06-30",
-      "tagline": "Near-Opus Claude at Sonnet price, through Vercel",
-      "description": "Claude Sonnet 5 through Vercel AI Gateway: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
-      "docs": "https://vercel.com/ai-gateway/models/claude-sonnet-5",
-      // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
-      // (platform.claude.com/docs/en/models/overview)
-      "knowledgeCutoff": "2026-01",
+      "forcedToolChoice": false,
+      // Claude Sonnet 5.5's public release, as anthropic.jsonc records it.
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding and agent work, through Vercel",
+      "description": "Claude Sonnet 5.5 through Vercel AI Gateway: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "docs": "https://vercel.com/ai-gateway/models/claude-sonnet-5.5",
+      // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
+      // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
+      "knowledgeCutoff": "2026-06",
     },
     // Closed: OpenAI, Azure and Bedrock serve it at OpenAI's price. Vercel lists efforts none through max.
     // Above 272K prompt tokens OpenAI bills double input (Vercel's `prompt_tiers`); the flat cost shape carries the
@@ -416,10 +419,12 @@
     "anthropic/claude-opus-5": "anthropic/claude-opus-5.5",
     // Claude Fable 5 ($10/$50, $1 cache reads) -> Fable 5.1 ($10/$50, $0.25 cache reads).
     "anthropic/claude-fable-5": "anthropic/claude-fable-5.1",
-    // Claude Sonnet 4, 4.5 and 4.6 ($3/$15) -> Sonnet 5 ($2/$10).
-    "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5",
-    "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5",
-    "anthropic/claude-sonnet-4.6": "anthropic/claude-sonnet-5",
+    // Claude Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same $2/$10, $0.20 cache reads and $2.50 cache writes, and the
+    // newer model. Claude Sonnet 4, 4.5 and 4.6 ($3/$15) went to Sonnet 5, so they go one step on, to Sonnet 5.5.
+    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-4": "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-4.5": "anthropic/claude-sonnet-5.5",
+    "anthropic/claude-sonnet-4.6": "anthropic/claude-sonnet-5.5",
     // GPT-5.4 ($2.50/$15), GPT-5.5 ($5/$30), GPT-5.6 Sol ($4/$20) and GPT-5.6 Terra ($2/$12) -> GPT-6 Sol ($2/$10).
     "openai/gpt-5.4": "openai/gpt-6-sol",
     "openai/gpt-5.5": "openai/gpt-6-sol",

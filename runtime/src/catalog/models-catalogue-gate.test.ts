@@ -428,7 +428,9 @@ describe("the gate on the naming fields", () => {
 
   it("accepts a dropped row whose id is now a current row's other id", () => {
     const dir = copySources();
-    // The first chat provider with a row that is neither its default nor anyone's successor.
+    // The first chat provider with a row that is neither its default, anyone's successor nor a family's reference.
+    const index = readJsonc(path.join(dir, "index.jsonc")) as { families?: Record<string, { reference?: string }> };
+    const references = new Set(Object.values(index.families ?? {}).map((family) => family.reference));
     const pick = chatProviders(dir)
       .map((provider) => {
         const doc = readJsonc(path.join(dir, `${provider}.jsonc`)) as Doc & { superseded: Record<string, string> };
@@ -436,7 +438,9 @@ describe("the gate on the naming fields", () => {
         return {
           provider,
           doc,
-          dropped: doc.models.find((row) => row.recommended !== true && !successors.has(row.id)),
+          dropped: doc.models.find(
+            (row) => row.recommended !== true && !successors.has(row.id) && !references.has(`${provider}/${row.id}`),
+          ),
         };
       })
       .find((candidate) => candidate.dropped !== undefined);

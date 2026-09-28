@@ -154,6 +154,57 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
+    // Sonnet 5.5 (released 2026-09-28): https://platform.claude.com/docs/en/models/sonnet-5-5/overview and
+    // .../sonnet-5-5/whats-new-sonnet-5-5, read 2026-09-28. The same prices as Sonnet 5; 1M context, 128K output
+    // (300K on batches with the output-300k-2026-03-24 beta); text and images in; the same tokenizer as Sonnet 5.
+    // Adaptive thinking is on by default, effort low to max with Anthropic's default at high (recalibrated from Sonnet
+    // 5). A forced tool choice and a non-default temperature, top_p or top_k are 400s. Thinking turns off only with
+    // `between_tools` at low, medium or high; `disabled` is a 400. The row has no "off" until the catalogue can say
+    // that, so no request sends `disabled`.
+    {
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "family": "claude-sonnet-5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $2/$10 in/out; cache reads $0.20 (0.1x); one-hour writes $4 (2x); five-minute writes $2.50.
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 4 },
+      // Grades: an estimate until an Artificial Analysis API read. AA has measured Sonnet 5.5 (its low, medium and
+      // high pages exist, 2026-09-28), but its figures are read only through its API, and no key is held yet. Power
+      // 7: Sonnet 5's 6 (AA v4.3.2, 2026-09-24, index 31.7) plus the one point the runbook allows for strong
+      // evidence: Anthropic's "clear upgrade over Claude Sonnet 5", with Terminal-Bench 4.0 at 70.6% against 10.3%
+      // and GDPval-AA v2.1 at 1844 against Opus 5.5's 1846 (https://www.anthropic.com/claude-sonnet-5-5, 2026-09-28).
+      // Speed 5 at low: Sonnet 5's 9.63 s for 500 tokens at low on Anthropic (AA, 2026-09-24), over Anthropic's
+      // "generates outputs 30%+ faster than Sonnet 5", about 7.4 s.
+      "grades": { "power": 7, "speed": 5, "speedBasis": "estimate" },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": { "agentic": "native", "coding": "native", "reasoning": "native" },
+      "effort": {
+        "levels": ["low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinks by default; Anthropic's own default effort is high.",
+      },
+      // Declared deferred tool universe: Sonnet 5.5 is in Anthropic's tool search model table
+      // (platform.claude.com/docs/en/agents-and-tools/tool-use/tool-search-tool, read 2026-09-28).
+      "compat": { "supportsDeferredToolUniverse": true, "anthropicAdaptiveThinking": true },
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      // "Claude Sonnet 5.5 supports ... mid-conversation system messages" (whats-new), which Sonnet 5 does not.
+      "systemRoleMessages": true,
+      // "tool_choice: type "tool" and "any" are not supported for this model" (whats-new): a 400. It takes tools
+      // normally, so this must never be graded tool-use: "unsupported".
+      "forcedToolChoice": false,
+      "releasedAt": "2026-09-28",
+      "tagline": "Fast Claude for everyday coding, documents and agent work",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
+      "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
+      // The model page, "Reliable knowledge cutoff": Jun 2026.
+      "knowledgeCutoff": "2026-06",
+    },
     {
       "id": "claude-sonnet-5",
       "name": "Claude Sonnet 5",
