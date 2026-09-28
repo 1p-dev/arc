@@ -104,30 +104,29 @@
   // that price where the maker's row is not in the catalogue. scripts/models-catalogue/import-epoch.mjs refreshes the
   // independent grades; dev-skills/models-runbook, "Global grades", has the method and the evidence rule.
   "families": {
-    // Maker-reported overall, reasoning, agent, from the maker's own published results (read 2026-09-25):
+    // Maker-reported reasoning, from the maker's own published results (read 2026-09-25, re-read 2026-09-28):
     //   HLE 64.4: HLE without tools, max effort (system card Table 8.1.A);
     //     https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
-    //   OSWorld 2.0 48.7: OSWorld 2.0 strict pass rate, max effort, five runs (system card Table 8.1.A);
-    //     https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
+    // Left out: the card's OSWorld 2.0 figure (strict 48.7). The card says "we updated to the September 10, 2026
+    // versions of the benchmark's task files, task assets, and companion web applications" (s.8.13.3), and the Claude
+    // Sonnet 5.5 system card names those files OSWorld 2.1 ("the September 10, 2026 versions (v2.1)", unchanged from
+    // this card, s.8.13.3). That is another version than the one Epoch's OSWorld 2.0 parameters assume. With one
+    // figure left, there is no overall or agent grade.
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
-      "grades": { "overall": 10, "reasoning": 9, "agent": 10 },
+      "grades": { "reasoning": 9 },
       "evidence": "maker-reported",
       "reference": "anthropic/claude-opus-5-5",
     },
-    // Maker-reported agent, from the maker's own published results (read 2026-09-25):
-    //   OSWorld 2.0 42.8: OSWorld 2.0 strict pass rate, max effort, re-run in the Opus 5.5 system card, which
-    //     supersedes its own card's 41.7;
-    //     https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
+    // No agent grade (re-read 2026-09-28). The maker-reported one rested on the Claude Opus 5.5 system card's re-run
+    // (OSWorld 2.0 strict 42.8), which "supersede[s] the OSWorld 2.0 figures in the Claude Fable 5.1 and Claude Mythos
+    // 5.1 System Card" but ran on the September 10, 2026 task files, which Anthropic now names OSWorld 2.1 (see
+    // claude-opus-5.5): another version than Epoch's parameters assume.
+    //   https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
     "claude-fable-5.1": {
       "name": "Claude Fable 5.1",
-      "grades": { "overall": 9, "reasoning": 8, "coding": 10, "agent": 9 },
-      "evidence": {
-        "overall": "independent",
-        "reasoning": "independent",
-        "coding": "independent",
-        "agent": "maker-reported",
-      },
+      "grades": { "overall": 9, "reasoning": 8, "coding": 10 },
+      "evidence": "independent",
       "reference": "anthropic/claude-fable-5-1",
     },
     // Maker-reported reasoning, from the maker's own published results (read 2026-09-28):

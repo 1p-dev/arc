@@ -233,9 +233,7 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     "claude-opus-5.5": {
       "name": "Claude Opus 5.5",
       "grades": {
-        "overall": 10,
-        "reasoning": 9,
-        "agent": 10
+        "reasoning": 9
       },
       "evidence": "maker-reported",
       "reference": "anthropic/claude-opus-5-5"
@@ -245,15 +243,9 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "grades": {
         "overall": 9,
         "reasoning": 8,
-        "coding": 10,
-        "agent": 9
+        "coding": 10
       },
-      "evidence": {
-        "overall": "independent",
-        "reasoning": "independent",
-        "coding": "independent",
-        "agent": "maker-reported"
-      },
+      "evidence": "independent",
       "reference": "anthropic/claude-fable-5-1"
     },
     "claude-sonnet-5.5": {
