@@ -157,7 +157,10 @@ describe("initializePluginEvents", () => {
     const { initializePluginEvents } = await freshInit();
     initializePluginEvents(api);
 
-    expect(watcher.startWorkspaceWatcher).toHaveBeenCalledWith(logger);
+    // With the boot's wait: only the first walk of the tree is deferred (#878).
+    expect(watcher.startWorkspaceWatcher).toHaveBeenCalledWith(logger, {
+      waitForBootWindow: expect.any(Function),
+    });
   });
 });
 

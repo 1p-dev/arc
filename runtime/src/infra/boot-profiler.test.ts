@@ -251,6 +251,40 @@ describe("the logger", () => {
 });
 
 /**
+ * A profiler state of the case's own, and a scratch report file, for a case
+ * that reads a printed summary.
+ *
+ * The summary table prints at most five times per state (MAX_TABLE_PRINTS),
+ * and the state lives on globalThis. Every earlier emit spends a print: the
+ * ones before in this file, a settle emit a span scheduled three seconds
+ * earlier, and in a runner that shares a worker between files, any other
+ * file's. When the prints were spent the emit wrote `[boot] report updated`
+ * instead and the case read an empty summary (runtime-unit, 2026-09-28).
+ */
+function useFreshProfilerState(): void {
+  let saved: unknown;
+  let dir: string;
+  beforeEach(() => {
+    const g = globalThis as Record<string, unknown>;
+    saved = g.__easyBootProfiler;
+    delete g.__easyBootProfiler;
+    dir = mkdtempSync(path.join(os.tmpdir(), "boot-profiler-summary-"));
+    setBootTimingReportPathForTests(path.join(dir, "boot-timing.json"));
+    setBootLogger(logger);
+  });
+  afterEach(() => {
+    const g = globalThis as Record<string, unknown>;
+    if (saved === undefined) {
+      delete g.__easyBootProfiler;
+    } else {
+      g.__easyBootProfiler = saved;
+    }
+    setBootTimingReportPathForTests(path.join(os.tmpdir(), "easy-boot-timing.json"));
+    rmSync(dir, { recursive: true, force: true });
+  });
+}
+
+/**
  * The 0.3.201 shakedown's N11 read the boot summary's `cpu` and `rssΔ` columns
  * as each step's own cost, and they are not: they are `process.cpuUsage()` and
  * RSS deltas taken over a span's wall window, which only attributes to the step
@@ -265,6 +299,8 @@ describe("the logger", () => {
  * is the only number that belongs to the step.
  */
 describe("the summary tells overlapping spans from sequential ones", () => {
+  useFreshProfilerState();
+
   it("marks every overlapping row and prints the caveat once", () => {
     const first = spanName("overlap-a");
     const second = spanName("overlap-b");
@@ -348,6 +384,8 @@ describe("the summary tells overlapping spans from sequential ones", () => {
  * line, which keeps the one-record summary of #824.
  */
 describe("the summary carries the core boot marks", () => {
+  useFreshProfilerState();
+
   it("prints every mark with its time and delta in the summary record, and writes them to the JSON", () => {
     recordCoreBootMark("marks-test-entry");
     recordCoreBootMark("marks-test-cli-entry");
@@ -375,6 +413,8 @@ describe("the summary says how busy the process was since the plugin loaded", ()
   // Span cpu cannot say it: spans overlap and each reads the whole process.
   // Since #878 time to ready is the back half's wall, and whether that wall is
   // work or waiting decides what can shorten it.
+  useFreshProfilerState();
+
   it("prints the process CPU against the wall since the anchor on the header line", () => {
     bootRecord({ name: spanName("with-cpu"), startOffsetMs: 12_000_000, wallMs: 10 });
 

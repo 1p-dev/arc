@@ -103,7 +103,11 @@ export function initializePluginEvents(api: Pick<EasyPluginApi, "logger">): void
     }
   });
 
-  state.watcherInstance = bootTimeSync("events:workspace-watcher", () => startWorkspaceWatcher(api.logger));
+  // The first walk of the workspace tree waits for the boot to be over; a
+  // workspace created meanwhile is watched straight away (`startWorkspaceWatcher`).
+  state.watcherInstance = bootTimeSync("events:workspace-watcher", () =>
+    startWorkspaceWatcher(api.logger, { waitForBootWindow: () => waitForPublishedBootWindowToClear() }),
+  );
 
   // Emit startup events so the search indexer picks up any changes
   // that happened while the runtime was down. Delayed to let the

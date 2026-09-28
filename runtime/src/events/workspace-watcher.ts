@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import chokidar, { type FSWatcher } from "chokidar";
 import { isWithin, relativeWithin } from "../canon/paths.js";
-import { type BootWindowWait, waitForPublishedBootWindowToClear } from "../infra/boot-window.js";
+import type { BootWindowWait } from "../infra/boot-window.js";
 import { subscribeDomainEvents } from "../infra/domain-events/bus.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
 import { updatePlanTimestampForWorkspace } from "../jobs/store/jobs.js";
@@ -123,9 +123,10 @@ export type WorkspaceWatcherStats = {
 };
 
 /**
- * Start watching the workspaces. The first watch waits for the boot: readiness
- * published, then a quiet loop, each capped (`deps.waitForBootWindow`, by
- * default `waitForPublishedBootWindowToClear`).
+ * Start watching the workspaces. At the gateway's boot the first watch waits
+ * for the boot to be over (`deps.waitForBootWindow`, which `events/init.ts`
+ * sets to `waitForPublishedBootWindowToClear`: readiness published, then a
+ * quiet loop, each capped). Without it the watch starts at once.
  *
  * A chokidar watch walks its whole tree before it watches anything: a readdir
  * of every directory, an lstat of every entry and an inotify watch per
@@ -145,12 +146,22 @@ export function startWorkspaceWatcher(
   logger?: PluginLogger,
   deps: { waitForBootWindow?: () => Promise<BootWindowWait> } = {},
 ): { stop: () => void; stats: () => WorkspaceWatcherStats } {
-  const waitForBootWindow = deps.waitForBootWindow ?? (() => waitForPublishedBootWindowToClear());
+  // No wait unless the caller asks for one: the gateway's boot does
+  // (`events/init.ts`), and a caller that is not a boot (a test, a CLI, a host
+  // that never publishes readiness) watches at once, as it always did.
+  const waitForBootWindow = deps.waitForBootWindow;
   let stopped = false;
-  // Until the first watch starts, a workspace update starts nothing: the list
-  // read after the wait covers it, and a watcher started meanwhile would walk
-  // its tree inside the boot and then again under the base watcher.
-  let firstWatchStarted = false;
+  // Until the deferred first watch starts, an update for a workspace that
+  // existed at boot starts nothing: the list read after the wait covers it,
+  // and a watcher started meanwhile would walk its tree inside the boot and
+  // then again under the base watcher. A workspace created after the boot
+  // began is not in that boot list and is watched straight away.
+  let firstWatchStarted = waitForBootWindow === undefined;
+  const bootWorkspaceIds: Promise<Set<string>> = waitForBootWindow
+    ? workspaceList()
+        .then((list) => new Set(list.map((ws) => ws.id)))
+        .catch(() => new Set<string>())
+    : Promise.resolve(new Set<string>());
   const watchers = new Map<string, FSWatcher>();
   const watcherEntries = new Map<string, WorkspaceEntry[]>();
   const debounceTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -499,20 +510,33 @@ export function startWorkspaceWatcher(
   }
 
   // -- Domain event listener ------------------------------------------------
+  function watchUpdatedWorkspace(workspaceId: string): void {
+    workspaceGet(workspaceId)
+      .then((ws) => {
+        if (!stopped && ws?.localPath && ws.kind !== "files") {
+          addWorkspace({
+            id: ws.id,
+            localPath: ws.localPath,
+            foldProjectId: ws.foldProjectId,
+            foldSubdir: ws.foldSubdir,
+          });
+        }
+      })
+      .catch(() => undefined);
+  }
+
   const unsubscribe = subscribeDomainEvents((event) => {
-    if (event.type === "workspace.updated" && event.workspaceId && firstWatchStarted) {
-      workspaceGet(event.workspaceId)
-        .then((ws) => {
-          if (ws?.localPath && ws.kind !== "files") {
-            addWorkspace({
-              id: ws.id,
-              localPath: ws.localPath,
-              foldProjectId: ws.foldProjectId,
-              foldSubdir: ws.foldSubdir,
-            });
+    if (event.type === "workspace.updated" && event.workspaceId) {
+      const workspaceId = event.workspaceId;
+      if (firstWatchStarted) {
+        watchUpdatedWorkspace(workspaceId);
+      } else {
+        void bootWorkspaceIds.then((atBoot) => {
+          if (!firstWatchStarted && !stopped && !atBoot.has(workspaceId)) {
+            watchUpdatedWorkspace(workspaceId);
           }
-        })
-        .catch(() => undefined);
+        });
+      }
     }
     // Registry changed (create / attach / heal / delete) — re-read the
     // memory-system roots so new bindings notify without waiting out the TTL.
@@ -522,11 +546,12 @@ export function startWorkspaceWatcher(
   });
 
   // -- Initial setup --------------------------------------------------------
-  // The list is read AFTER the wait, so a workspace created during the boot
-  // is in it: `setupWatchers` replaces whatever `addWorkspace` started
-  // meanwhile with watchers for the whole list.
+  // With a boot wait the list is read AFTER it, so a workspace created during
+  // the boot is in it: `setupWatchers` replaces whatever `addWorkspace`
+  // started meanwhile with watchers for the whole list.
   refreshMemorySystems(true);
-  waitForBootWindow()
+  const bootWait: Promise<BootWindowWait | null> = waitForBootWindow ? waitForBootWindow() : Promise.resolve(null);
+  bootWait
     .then(async (waited) => ({ waited, workspaces: stopped ? null : await workspaceList() }))
     .then(({ waited, workspaces }) => {
       if (stopped || workspaces === null) {
@@ -549,7 +574,7 @@ export function startWorkspaceWatcher(
       }
       setupWatchers(valid);
       firstWatchStarted = true;
-      const after = ` after the boot (waited ${waited.waitedMs}ms, ${waited.reason})`;
+      const after = waited ? ` after the boot (waited ${waited.waitedMs}ms, ${waited.reason})` : "";
       logger?.info?.(
         `[workspace-watcher] started: ${watchers.size} watchers covering ${valid.length} workspaces${after}`,
       );

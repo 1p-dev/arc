@@ -9,9 +9,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * workspace. Started at the plugin load, the walk ran through the whole boot:
  * on ai.host.example.com the boot CPU profiler's whole-window line put chokidar and
  * readdirp frames at the top of every boot from 0.3.258 to 0.3.266, competing
- * with the boot steps the readiness marker waits for (#878). These cases pin
- * that nothing is listed or walked until the wait resolves, that an update in
- * the meantime starts nothing, and that a stop in the meantime wins.
+ * with the boot steps the readiness marker waits for (#878). Only that
+ * first walk is deferred, and only at the boot: these cases pin that nothing
+ * is walked until the wait resolves, that an update for one of the boot's own
+ * workspaces starts nothing meanwhile while a new workspace is watched at
+ * once, that a caller with no boot wait watches at once, and that a stop in
+ * the meantime wins.
  */
 
 const fakes = vi.hoisted(() => ({
@@ -93,19 +96,21 @@ beforeEach(() => {
 });
 
 describe("the first workspace watch", () => {
-  it("lists nothing and walks nothing until the boot has passed, then watches the base once", async () => {
+  it("at boot, walks nothing until the boot has passed, then watches the base once", async () => {
     const logger = { info: vi.fn(), warn: vi.fn() };
     const boot = deferredWait();
     const watcher = startWorkspaceWatcher(logger as never, { waitForBootWindow: boot.wait });
     await settle();
 
-    expect(fakes.workspaceList).not.toHaveBeenCalled();
+    // The list is read once at once, to know which workspaces the boot has;
+    // nothing is walked.
+    expect(fakes.workspaceList).toHaveBeenCalledTimes(1);
     expect(fakes.watch).not.toHaveBeenCalled();
 
     boot.release();
     await settle();
 
-    expect(fakes.workspaceList).toHaveBeenCalledTimes(1);
+    expect(fakes.workspaceList).toHaveBeenCalledTimes(2);
     expect(fakes.watch).toHaveBeenCalledTimes(1);
     expect(fakes.watch.mock.calls[0]?.[0]).toBe(path.resolve(fakes.base));
     expect(watcher.stats()).toMatchObject({ watcherCount: 1, workspaceCount: 2 });
@@ -115,30 +120,53 @@ describe("the first workspace watch", () => {
     watcher.stop();
   });
 
-  it("starts nothing for a workspace update during the wait; the list read after it covers the workspace", async () => {
+  it("during the wait, ignores the boot's own workspaces but watches a new one straight away", async () => {
     const boot = deferredWait();
     const watcher = startWorkspaceWatcher(undefined, { waitForBootWindow: boot.wait });
     await settle();
 
+    // The minute-by-minute sync pass announces the boot's own workspaces: the
+    // deferred walk covers them.
     fakes.listener?.({ type: "workspace.updated", workspaceId: "alpha" });
     await settle();
     expect(fakes.workspaceGet).not.toHaveBeenCalled();
     expect(fakes.watch).not.toHaveBeenCalled();
 
+    // A workspace created after the boot began is watched at once.
+    const gamma = { id: "gamma", localPath: path.join(fakes.base, "gamma"), kind: "workspace" };
+    fakes.workspaceGet.mockResolvedValue(gamma);
+    fakes.listener?.({ type: "workspace.updated", workspaceId: "gamma" });
+    await settle();
+    expect(fakes.workspaceGet).toHaveBeenCalledWith("gamma");
+    expect(fakes.watch.mock.calls.map((call) => call[0])).toEqual([gamma.localPath]);
+
+    // The deferred walk then takes it under the base watcher with the rest.
+    fakes.workspaceList.mockResolvedValue([
+      { id: "alpha", localPath: path.join(fakes.base, "alpha"), kind: "workspace" },
+      { id: "beta", localPath: path.join(fakes.base, "beta"), kind: "workspace" },
+      gamma,
+    ]);
     boot.release();
+    await settle();
+    expect(watcher.stats()).toMatchObject({ watcherCount: 1, workspaceCount: 3 });
+    watcher.stop();
+  });
+
+  it("without a boot wait, watches at once and handles every update from the start", async () => {
+    const watcher = startWorkspaceWatcher();
     await settle();
     expect(fakes.watch).toHaveBeenCalledTimes(1);
     expect(watcher.stats().workspaceCount).toBe(2);
 
-    // After the first watch an update is handled as before (the control).
     fakes.workspaceGet.mockResolvedValue({ id: "alpha", localPath: path.join(fakes.base, "alpha"), kind: "workspace" });
     fakes.listener?.({ type: "workspace.updated", workspaceId: "alpha" });
     await settle();
     expect(fakes.workspaceGet).toHaveBeenCalledWith("alpha");
+    expect(watcher.stats().workspaceCount).toBe(2);
     watcher.stop();
   });
 
-  it("stopped during the wait, it never lists or watches", async () => {
+  it("stopped during the wait, it never walks", async () => {
     const boot = deferredWait();
     const watcher = startWorkspaceWatcher(undefined, { waitForBootWindow: boot.wait });
     await settle();
@@ -147,7 +175,7 @@ describe("the first workspace watch", () => {
     boot.release();
     await settle();
 
-    expect(fakes.workspaceList).not.toHaveBeenCalled();
+    expect(fakes.workspaceList).toHaveBeenCalledTimes(1);
     expect(fakes.watch).not.toHaveBeenCalled();
   });
 });
