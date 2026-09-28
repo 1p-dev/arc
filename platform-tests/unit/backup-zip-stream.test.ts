@@ -82,4 +82,41 @@ describe("ZipPartWriter", () => {
     const parts = await w.close();
     expect(parts.length).toBe(1);
   });
+
+  it("fails its next step, and throws nothing uncaught, when its directory is gone before a part opens", async () => {
+    // Found by the release battery for v0.3.271: an export still building after its
+    // test's teardown removed the directory. The part's output stream fails to open
+    // asynchronously; with no `error` listener that was an uncaught exception (in the
+    // gateway, the end of the process), and `close()` then waited for a `close` event
+    // that had already gone by, so the export sat in `building` for good.
+    const uncaught: unknown[] = [];
+    const record = (err: unknown): void => {
+      uncaught.push(err);
+    };
+    process.on("uncaughtException", record);
+    process.on("unhandledRejection", record);
+    try {
+      const outDir = nodePath.join(tmpDir, "vanishing");
+      nodeFs.mkdirSync(outDir);
+      const w = new ZipPartWriter({ outDir, exportId: "exp-gone" });
+      nodeFs.rmSync(outDir, { recursive: true });
+
+      const steps = (async () => {
+        await w.append("a.txt", "a");
+        await w.append("b.txt", "b");
+        return await w.close();
+      })();
+      await expect(steps).rejects.toMatchObject({ code: "ENOENT" });
+      // Once failed, it stays failed: nothing later may pretend the part was written.
+      await expect(w.append("c.txt", "c")).rejects.toMatchObject({ code: "ENOENT" });
+      await expect(w.close()).rejects.toMatchObject({ code: "ENOENT" });
+
+      // Let any late stream event land before counting.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(uncaught).toEqual([]);
+    } finally {
+      process.off("uncaughtException", record);
+      process.off("unhandledRejection", record);
+    }
+  });
 });

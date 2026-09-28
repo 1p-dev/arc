@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readProjectAvatarImage } from "../projects/avatars.js";
 import { writeAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
@@ -55,6 +56,8 @@ export interface StartExportOptions {
 
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 
+const log = createSubsystemLogger("backup");
+
 export function backupsDir(): string {
   const dir = join(dataDir(), "backups", "exports");
   mkdirSync(dir, { recursive: true });
@@ -81,16 +84,35 @@ export function startExport(options: StartExportOptions): string {
     flags: options.flags,
   });
 
-  void runExport(exportId, options, record).catch((err) => {
-    const msg = err instanceof Error ? err.message : String(err);
-    markExportFailed(exportId, msg);
-    writeAudit(options.actor, "export.failed", exportId, { error: msg });
-    if (options.onComplete) {
-      options.onComplete({ ...record, status: "failed", error: msg });
-    }
-  });
+  void runExport(exportId, options, record).catch((err) => failExport(exportId, options, record, err));
 
   return exportId;
+}
+
+/**
+ * The export's failure path. It runs detached from any request, so nothing may escape
+ * it: a throw here (the store closed under the export, a caller's `onComplete` that
+ * throws) would be an unhandled rejection in the gateway. Each step is attempted, and
+ * what cannot be recorded is logged.
+ */
+function failExport(exportId: string, options: StartExportOptions, record: ExportRecord, err: unknown): void {
+  const msg = err instanceof Error ? err.message : String(err);
+  log.warn(`export ${exportId} failed: ${msg}`);
+  try {
+    markExportFailed(exportId, msg);
+    writeAudit(options.actor, "export.failed", exportId, { error: msg });
+  } catch (recordErr) {
+    log.warn(
+      `export ${exportId}: could not record the failure: ${recordErr instanceof Error ? recordErr.message : String(recordErr)}`,
+    );
+  }
+  try {
+    options.onComplete?.({ ...record, status: "failed", error: msg });
+  } catch (completeErr) {
+    log.warn(
+      `export ${exportId}: onComplete threw: ${completeErr instanceof Error ? completeErr.message : String(completeErr)}`,
+    );
+  }
 }
 
 async function runExport(exportId: string, options: StartExportOptions, record: ExportRecord): Promise<void> {

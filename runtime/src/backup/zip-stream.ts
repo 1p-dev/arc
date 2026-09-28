@@ -61,6 +61,18 @@ export class ZipPartWriter {
 
   private readonly parts: WrittenPart[] = [];
 
+  // The first error the open part's output file or archiver raised. Both get a listener
+  // the moment they exist: a `WriteStream` whose directory is gone emits `error`
+  // asynchronously when its open fails, and an emitter with no `error` listener throws,
+  // which in the gateway is an uncaught exception that ends the process. Recorded here, it
+  // fails the export's next step instead, and `startExport` marks the export failed. Once
+  // set, every later step fails with it: a part that could not be written cannot be
+  // finalized, and nothing after it may pretend otherwise.
+  private failure: Error | null = null;
+  // Rejects with `failure` when it is recorded, so a step already waiting on the part
+  // (an entry being consumed, a finalize waiting for `close`) stops waiting.
+  private partFailed: Promise<never> | null = null;
+
   constructor(options: ZipPartWriterOptions) {
     this.outDir = options.outDir;
     this.exportId = options.exportId;
@@ -117,28 +129,30 @@ export class ZipPartWriter {
    */
   private appendEntry(source: Buffer | string | NodeJS.ReadableStream, name: string): Promise<void> {
     const archive = this.archive!;
-    return new Promise<void>((resolve, reject) => {
-      let settled = false;
-      const finish = (err?: Error): void => {
-        if (settled) {
-          return;
-        }
-        settled = true;
-        archive.removeListener("entry", onEntry);
-        archive.removeListener("error", onError);
-        if (err) {
-          reject(err);
-        } else {
-          resolve();
-        }
-      };
-      const onEntry = (): void => finish();
-      const onError = (err: Error): void => finish(err);
-      archive.on("entry", onEntry);
-      archive.on("error", onError);
-      // archiver's append() accepts Buffer | string | Readable.
-      archive.append(source as Buffer, { name });
-    });
+    return this.untilPartFails(
+      new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const finish = (err?: Error): void => {
+          if (settled) {
+            return;
+          }
+          settled = true;
+          archive.removeListener("entry", onEntry);
+          archive.removeListener("error", onError);
+          if (err) {
+            reject(err);
+          } else {
+            resolve();
+          }
+        };
+        const onEntry = (): void => finish();
+        const onError = (err: Error): void => finish(err);
+        archive.on("entry", onEntry);
+        archive.on("error", onError);
+        // archiver's append() accepts Buffer | string | Readable.
+        archive.append(source as Buffer, { name });
+      }),
+    );
   }
 
   /**
@@ -158,6 +172,7 @@ export class ZipPartWriter {
 
   /** Finalize any open part and return the full list of written parts. */
   async close(): Promise<WrittenPart[]> {
+    this.throwIfFailed();
     if (this.archive && this.currentHasEntries) {
       await this.finalizeCurrent();
     } else if (this.archive) {
@@ -171,6 +186,7 @@ export class ZipPartWriter {
       });
       this.archive = null;
       this.out = null;
+      this.partFailed = null;
     }
     return this.parts;
   }
@@ -179,18 +195,47 @@ export class ZipPartWriter {
   // Internals
   // -------------------------------------------------------------------------
 
+  private throwIfFailed(): void {
+    if (this.failure) {
+      throw this.failure;
+    }
+  }
+
+  /** `work`, unless the open part fails first: then its error. */
+  private untilPartFails<T>(work: Promise<T>): Promise<T> {
+    return this.partFailed ? Promise.race([work, this.partFailed]) : work;
+  }
+
   private async ensurePartOpen(): Promise<void> {
+    this.throwIfFailed();
     if (this.archive) {
       return;
     }
     this.currentPart += 1;
     this.currentFilename = partFilename(this.exportId, this.currentPart);
     this.currentPath = join(this.outDir, this.currentFilename);
-    this.out = createWriteStream(this.currentPath);
-    this.archive = archiver("zip", {
+    const out = createWriteStream(this.currentPath);
+    const archive = archiver("zip", {
       zlib: { level: this.compressionLevel },
     });
-    this.archive.pipe(this.out);
+    this.partFailed = new Promise<never>((_resolve, reject) => {
+      const fail = (err: Error): void => {
+        if (!this.failure) {
+          this.failure = err;
+          // Stop compressing into an output that can no longer take it.
+          archive.unpipe(out);
+          archive.abort();
+        }
+        reject(this.failure);
+      };
+      out.on("error", fail);
+      archive.on("error", fail);
+    });
+    // Observed through `untilPartFails` and `throwIfFailed`, never left unhandled.
+    this.partFailed.catch(() => undefined);
+    archive.pipe(out);
+    this.out = out;
+    this.archive = archive;
     this.currentHasEntries = false;
     this.currentAppendedBytes = 0;
   }
@@ -205,6 +250,7 @@ export class ZipPartWriter {
   }
 
   private async finalizeCurrent(): Promise<void> {
+    this.throwIfFailed();
     if (!this.archive || !this.out) {
       return;
     }
@@ -214,12 +260,14 @@ export class ZipPartWriter {
     const filename = this.currentFilename;
     const path = this.currentPath;
 
-    await new Promise<void>((resolve, reject) => {
-      out.on("close", () => resolve());
-      out.on("error", reject);
-      archive.on("error", reject);
-      archive.finalize().catch(reject);
-    });
+    await this.untilPartFails(
+      new Promise<void>((resolve, reject) => {
+        out.on("close", () => resolve());
+        out.on("error", reject);
+        archive.on("error", reject);
+        archive.finalize().catch(reject);
+      }),
+    );
 
     const stat = statSync(path);
     const sha256 = await sha256File(path);
@@ -234,6 +282,7 @@ export class ZipPartWriter {
 
     this.archive = null;
     this.out = null;
+    this.partFailed = null;
     this.currentHasEntries = false;
     this.currentAppendedBytes = 0;
   }

@@ -263,11 +263,21 @@ async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: s
   const input = createReadStream(params.sourcePath, { encoding: "utf-8" });
   const reader = createInterface({ input, crlfDelay: Infinity });
   const output = params.redactedCopyPath ? createWriteStream(params.redactedCopyPath, { encoding: "utf-8" }) : null;
+  // A listener from the start: the stream's open fails asynchronously when its directory
+  // is gone, and an `error` with no listener is an uncaught exception in the gateway.
+  // Recorded here, it fails this pack (and the export) at the next write or at the end.
+  const outputFailure: { error: Error | null } = { error: null };
+  output?.on("error", (err) => {
+    outputFailure.error ??= err;
+  });
   const attachments: ChatAttachmentManifestRef[] = [];
   const seen = new Set<string>();
   let entryLines = 0;
 
   const write = async (text: string): Promise<void> => {
+    if (outputFailure.error) {
+      throw outputFailure.error;
+    }
     if (output && !output.write(text)) {
       await once(output, "drain");
     }
@@ -292,10 +302,13 @@ async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: s
     }
   } finally {
     reader.close();
-    if (output) {
+    if (output && !output.destroyed) {
       output.end();
       await once(output, "close");
     }
+  }
+  if (outputFailure.error) {
+    throw outputFailure.error;
   }
   return { entryLines, attachments };
 }

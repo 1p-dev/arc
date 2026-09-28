@@ -75,9 +75,27 @@ export async function extractAllToDir(zipPath: string, destDir: string): Promise
           }
           mkdirSync(join(outPath, ".."), { recursive: true });
           const ws = createWriteStream(outPath);
+          // Both ends: `pipe` forwards no error, and a corrupt entry's read stream with
+          // no listener would be an uncaught exception rather than a failed import. A
+          // failed entry ends the extraction; the next entry is read only after a clean one.
+          let failed = false;
+          const fail = (entryErr: Error): void => {
+            if (failed) {
+              return;
+            }
+            failed = true;
+            ws.destroy();
+            zipfile.close();
+            reject(entryErr);
+          };
+          stream.on("error", fail);
+          ws.on("error", fail);
           stream.pipe(ws);
-          ws.on("close", () => zipfile.readEntry());
-          ws.on("error", reject);
+          ws.on("close", () => {
+            if (!failed) {
+              zipfile.readEntry();
+            }
+          });
         });
       });
       zipfile.on("end", () => resolveP());
