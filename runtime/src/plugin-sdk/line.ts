@@ -15,13 +15,17 @@ export {
 
 export { buildComputedAccountStatusSnapshot, buildTokenChannelStatusSummary } from "./status-helpers.js";
 
+// Values come from the extension's own light modules, not its `api.ts` barrel, which
+// re-exports the whole LINE runtime (the SDK client, the webhook monitor, rich menus):
+// this surface sits on the gateway's eager import graph through the plugin runtime
+// (`plugins/runtime/runtime-line.ts`) and `auto-reply/reply/line-directives.ts`.
 export {
   listLineAccountIds,
   normalizeAccountId,
   resolveDefaultLineAccountId,
   resolveLineAccount,
-} from "../../extensions/line/api.js";
-export { LineConfigSchema } from "../../extensions/line/api.js";
+} from "../../extensions/line/src/accounts.js";
+export { LineConfigSchema } from "../../extensions/line/src/config-schema.js";
 export type { LineChannelData, LineConfig, ResolvedLineAccount } from "../../extensions/line/api.js";
 export type { LineProbeResult } from "../../extensions/line/api.js";
 export {
@@ -37,5 +41,5 @@ export {
   createReceiptCard,
   type CardAction,
   type ListItem,
-} from "../../extensions/line/api.js";
-export { processLineMessage } from "../../extensions/line/api.js";
+} from "../../extensions/line/src/flex-templates.js";
+export { processLineMessage } from "../../extensions/line/src/markdown-to-line.js";

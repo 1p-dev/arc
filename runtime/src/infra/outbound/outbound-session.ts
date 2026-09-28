@@ -6,12 +6,11 @@ import {
   resolveSignalRecipient,
   resolveSignalSender,
 } from "../../../extensions/signal/api.js";
-import {
-  createSlackWebClient,
-  normalizeAllowListLower,
-  parseSlackTarget,
-  resolveSlackAccount,
-} from "../../../extensions/slack/api.js";
+// Narrow Slack modules, not `extensions/slack/api.ts`, whose actions and sender load the Slack
+// web client; `resolveSlackChannelType` loads the client when it first needs one.
+import { resolveSlackAccount } from "../../../extensions/slack/src/accounts.js";
+import { normalizeAllowListLower } from "../../../extensions/slack/src/monitor/allow-list.js";
+import { parseSlackTarget } from "../../../extensions/slack/src/targets.js";
 import {
   buildTelegramGroupPeerId,
   parseTelegramTarget,
@@ -192,6 +191,7 @@ async function resolveSlackChannelType(params: {
   }
 
   try {
+    const { createSlackWebClient } = await import("../../../extensions/slack/src/client.js");
     const client = createSlackWebClient(token);
     const info = await client.conversations.info({ channel: channelId });
     const channel = info.channel as { is_im?: boolean; is_mpim?: boolean } | undefined;
