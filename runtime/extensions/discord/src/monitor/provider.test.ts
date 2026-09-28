@@ -1,5 +1,8 @@
 import { EventEmitter } from "node:events";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AcpRuntimeError } from "../../../../src/acp/runtime/errors.js";
 import type { EasyConfig } from "../../../../src/config/config.js";
 import {
@@ -26,6 +29,8 @@ const {
   isVerboseMock,
   listNativeCommandSpecsForConfigMock,
   listSkillCommandsForAgentsMock,
+  listSkillCommandsForAgentsInSlicesMock,
+  waitForPublishedBootWindowToClearMock,
   monitorLifecycleMock,
   reconcileAcpThreadBindingsOnStartupMock,
   resolveDiscordAllowlistConfigMock,
@@ -655,5 +660,131 @@ describe("monitorDiscordProvider", () => {
 
     const messages = vi.mocked(runtime.log).mock.calls.map((call) => String(call[0]));
     expect(messages.some((msg) => msg.includes("discord startup ["))).toBe(false);
+  });
+});
+
+describe("Discord skill commands are decided off the start path (#882)", () => {
+  // The start path listed every agent's skills synchronously: 2.3 s holding
+  // the loop during ai.host.example.com's boot, for 197 commands against Discord's
+  // 100, and the skill commands were then thrown away. It now registers the
+  // set the last boot decided and never reads the skills.
+  let stateDir: string;
+  const saved: Record<string, string | undefined> = {};
+  const STATE_KEYS = ["EASY_STATE_DIR", "OPENCLAW_STATE_DIR"] as const;
+  const alpha = { name: "alpha", skillName: "alpha", description: "Alpha skill" };
+
+  function skillsOn() {
+    resolveNativeSkillsEnabledMock.mockReturnValue(true);
+    resolveDiscordAccountMock.mockReturnValue({
+      accountId: "default",
+      token: "cfg-token",
+      config: {
+        commands: { native: true, nativeSkills: true },
+        voice: { enabled: false },
+        agentComponents: { enabled: false },
+        execApprovals: { enabled: false },
+      },
+    });
+  }
+
+  function writePlan(skillCommands: unknown[] | null) {
+    const file = path.join(stateDir, "discord", "skill-commands.default.json");
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(
+      file,
+      JSON.stringify({ version: 1, skillCommands, skillCount: 1, baseCount: 1, decidedAt: "2026-09-28T00:00:00Z" }),
+    );
+  }
+
+  beforeEach(() => {
+    vi.resetModules();
+    resetDiscordProviderMonitorMocks();
+    vi.doMock("../accounts.js", () => ({
+      resolveDiscordAccount: (...args: Parameters<typeof resolveDiscordAccountMock>) =>
+        resolveDiscordAccountMock(...args),
+    }));
+    vi.doMock("../probe.js", () => ({
+      fetchDiscordApplicationId: async () => "app-1",
+    }));
+    vi.doMock("../token.js", () => ({
+      normalizeDiscordToken: (value?: string) => value,
+    }));
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "discord-provider-skills-"));
+    for (const key of STATE_KEYS) {
+      saved[key] = process.env[key];
+      process.env[key] = stateDir;
+    }
+    skillsOn();
+  });
+
+  afterEach(() => {
+    for (const key of STATE_KEYS) {
+      if (saved[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = saved[key];
+      }
+    }
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("registers the saved plan's skill commands and deploys at start, without listing any skill", async () => {
+    writePlan([alpha]);
+    const { monitorDiscordProvider } = await import("./provider.js");
+
+    await monitorDiscordProvider({ config: baseConfig(), runtime: baseRuntime() });
+
+    expect(listSkillCommandsForAgentsMock).not.toHaveBeenCalled();
+    expect(listSkillCommandsForAgentsInSlicesMock).not.toHaveBeenCalled();
+    expect(listNativeCommandSpecsForConfigMock).toHaveBeenCalledWith(expect.anything(), {
+      skillCommands: [alpha],
+      provider: "discord",
+    });
+    expect(clientHandleDeployRequestMock).toHaveBeenCalledTimes(1);
+    // The pass after the boot is waiting for it, not running.
+    expect(waitForPublishedBootWindowToClearMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("with no plan yet, defers the deploy to the pass after the boot rather than deleting skill commands", async () => {
+    const { monitorDiscordProvider } = await import("./provider.js");
+
+    await monitorDiscordProvider({ config: baseConfig(), runtime: baseRuntime() });
+
+    expect(listSkillCommandsForAgentsInSlicesMock).not.toHaveBeenCalled();
+    expect(clientHandleDeployRequestMock).not.toHaveBeenCalled();
+  });
+
+  it("after the boot, lists the skills, adds the ones that fit and deploys once", async () => {
+    let releaseBoot: (value?: unknown) => void = () => {};
+    waitForPublishedBootWindowToClearMock.mockImplementation(() => new Promise((resolve) => (releaseBoot = resolve)));
+    listSkillCommandsForAgentsInSlicesMock.mockResolvedValue([alpha]);
+    let started: () => void = () => {};
+    const lifecycleStarted = new Promise<void>((resolve) => (started = resolve));
+    let endLifecycle: () => void = () => {};
+    monitorLifecycleMock.mockImplementation(async (params: { threadBindings: { stop: () => void } }) => {
+      started();
+      await new Promise<void>((resolve) => (endLifecycle = resolve));
+      params.threadBindings.stop();
+    });
+    const { monitorDiscordProvider } = await import("./provider.js");
+
+    const running = monitorDiscordProvider({ config: baseConfig(), runtime: baseRuntime() });
+    await lifecycleStarted;
+    expect(clientHandleDeployRequestMock).not.toHaveBeenCalled();
+
+    releaseBoot();
+    await vi.waitFor(() => expect(clientHandleDeployRequestMock).toHaveBeenCalledTimes(1));
+    expect(listSkillCommandsForAgentsInSlicesMock).toHaveBeenCalledTimes(1);
+    expect(listNativeCommandSpecsForConfigMock).toHaveBeenLastCalledWith(expect.anything(), {
+      skillCommands: [alpha],
+      provider: "discord",
+    });
+    const planFile = JSON.parse(
+      fs.readFileSync(path.join(stateDir, "discord", "skill-commands.default.json"), "utf-8"),
+    ) as { skillCommands: unknown[] };
+    expect(planFile.skillCommands).toEqual([alpha]);
+
+    endLifecycle();
+    await running;
   });
 });

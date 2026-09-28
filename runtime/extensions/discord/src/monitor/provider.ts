@@ -11,11 +11,7 @@ import {
 import { GatewayCloseCodes, type GatewayPlugin } from "@buape/carbon/gateway";
 import { VoicePlugin } from "@buape/carbon/voice";
 import { Routes } from "discord-api-types/v10";
-import {
-  listNativeCommandSpecsForConfig,
-  listSkillCommandsForAgents,
-  type NativeCommandSpec,
-} from "easy/plugin-sdk/command-auth";
+import { listNativeCommandSpecsForConfig, type NativeCommandSpec } from "easy/plugin-sdk/command-auth";
 import {
   isNativeCommandsExplicitlyDisabled,
   resolveNativeCommandsEnabled,
@@ -81,6 +77,13 @@ import { resolveDiscordPresenceUpdate } from "./presence.js";
 import { resolveDiscordAllowlistConfig } from "./provider.allowlist.js";
 import { runDiscordGatewayLifecycle } from "./provider.lifecycle.js";
 import { resolveDiscordRestFetch } from "./rest-fetch.js";
+import {
+  DISCORD_MAX_COMMANDS,
+  type DiscordSkillCommandSpec,
+  readSkillCommandPlan,
+  refreshDiscordSkillCommands,
+  registeredSkillCommands,
+} from "./skill-command-plan.js";
 import { formatDiscordStartupStatusMessage } from "./startup-status.js";
 import type { DiscordMonitorStatusSink } from "./status.js";
 import { formatThreadBindingDurationLabel } from "./thread-bindings.messages.js";
@@ -578,23 +581,25 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     details: `applicationId=${applicationId}`,
   });
 
-  const maxDiscordCommands = 100;
-  let skillCommands = nativeEnabled && nativeSkillsEnabled ? listSkillCommandsForAgents({ cfg }) : [];
-  let commandSpecs = nativeEnabled ? listNativeCommandSpecsForConfig(cfg, { skillCommands, provider: "discord" }) : [];
-  if (nativeEnabled) {
-    commandSpecs = appendPluginCommandSpecs({ commandSpecs, runtime });
-  }
-  const initialCommandCount = commandSpecs.length;
-  if (nativeEnabled && nativeSkillsEnabled && commandSpecs.length > maxDiscordCommands) {
-    skillCommands = [];
-    commandSpecs = listNativeCommandSpecsForConfig(cfg, { skillCommands: [], provider: "discord" });
-    commandSpecs = appendPluginCommandSpecs({ commandSpecs, runtime });
+  // The skills are never read here (#882): the start path registers the set
+  // the last boot decided, and the skill commands are listed again after the
+  // boot, in slices (`skill-command-plan.ts`).
+  const skillCommandsEnabled = nativeEnabled && nativeSkillsEnabled;
+  const specsWithSkills = (skillCommands: DiscordSkillCommandSpec[]): NativeCommandSpec[] =>
+    nativeEnabled
+      ? appendPluginCommandSpecs({
+          commandSpecs: listNativeCommandSpecsForConfig(cfg, { skillCommands, provider: "discord" }),
+          runtime,
+        })
+      : [];
+  const baseCommandSpecs = specsWithSkills([]);
+  const startupSkillPlan = skillCommandsEnabled ? await readSkillCommandPlan(account.accountId) : null;
+  const startupSkillCommands = registeredSkillCommands(startupSkillPlan);
+  const commandSpecs = startupSkillCommands.length > 0 ? specsWithSkills(startupSkillCommands) : baseCommandSpecs;
+  if (nativeEnabled && baseCommandSpecs.length > DISCORD_MAX_COMMANDS) {
     runtime.log?.(
-      warn(`discord: ${initialCommandCount} commands exceeds limit; removing per-skill commands and keeping /skill.`),
+      warn(`discord: ${baseCommandSpecs.length} commands exceeds limit; some commands may fail to deploy.`),
     );
-  }
-  if (nativeEnabled && commandSpecs.length > maxDiscordCommands) {
-    runtime.log?.(warn(`discord: ${commandSpecs.length} commands exceeds limit; some commands may fail to deploy.`));
   }
   const voiceManagerRef: { current: DiscordVoiceManager | null } = { current: null };
   const threadBindings = threadBindingsEnabled
@@ -637,36 +642,42 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
     }
   }
   let lifecycleStarted = false;
+  // Read by the skill-command pass after the boot, which outlives nothing.
+  let providerStopped = false;
   let releaseEarlyGatewayErrorGuard = () => {};
   let deactivateMessageHandler: (() => void) | undefined;
   let autoPresenceController: ReturnType<typeof createDiscordAutoPresenceController> | null = null;
   let earlyGatewayEmitter: ReturnType<typeof getDiscordGatewayEmitter> | undefined;
   let onEarlyGatewayDebug: ((msg: unknown) => void) | undefined;
   try {
-    const commands: BaseCommand[] = commandSpecs.map((spec) =>
-      createDiscordNativeCommand({
-        command: spec,
-        cfg,
-        discordConfig: discordCfg,
-        accountId: account.accountId,
-        sessionPrefix,
-        ephemeralDefault,
-        threadBindings,
-      }),
-    );
-    if (nativeEnabled && voiceEnabled) {
-      commands.push(
-        createDiscordVoiceCommand({
+    const buildCommands = (specs: NativeCommandSpec[]): BaseCommand[] => {
+      const built: BaseCommand[] = specs.map((spec) =>
+        createDiscordNativeCommand({
+          command: spec,
           cfg,
           discordConfig: discordCfg,
           accountId: account.accountId,
-          groupPolicy,
-          useAccessGroups,
-          getManager: () => voiceManagerRef.current,
+          sessionPrefix,
           ephemeralDefault,
+          threadBindings,
         }),
       );
-    }
+      if (nativeEnabled && voiceEnabled) {
+        built.push(
+          createDiscordVoiceCommand({
+            cfg,
+            discordConfig: discordCfg,
+            accountId: account.accountId,
+            groupPolicy,
+            useAccessGroups,
+            getManager: () => voiceManagerRef.current,
+            ephemeralDefault,
+          }),
+        );
+      }
+      return built;
+    };
+    const commands = buildCommands(commandSpecs);
 
     // Initialize exec approvals handler if enabled
     const execApprovalsConfig = discordCfg.execApprovals ?? {};
@@ -817,10 +828,15 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
       gateway: lifecycleGateway,
       details: `native=${nativeEnabled ? "on" : "off"} reconcile=on commandCount=${commands.length}`,
     });
+    // With skill commands on and no plan yet (the first boot after #882),
+    // the set is not known until the skills have been listed, and deploying
+    // the base set now would delete skill commands Discord already has, only
+    // for the pass after the boot to create them again. That pass deploys.
+    const deferDeploy = skillCommandsEnabled && startupSkillPlan === null;
     await deployDiscordCommands({
       client,
       runtime,
-      enabled: nativeEnabled,
+      enabled: nativeEnabled && !deferDeploy,
       accountId: account.accountId,
       startupStartedAt,
     });
@@ -830,7 +846,22 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
       phase: "deploy-commands:done",
       startAt: startupStartedAt,
       gateway: lifecycleGateway,
+      details: deferDeploy ? "deferred until the skill commands are listed" : undefined,
     });
+    if (skillCommandsEnabled) {
+      void refreshDiscordSkillCommands({
+        accountId: account.accountId,
+        cfg,
+        runtime,
+        baseCount: baseCommandSpecs.length,
+        startupPlan: startupSkillPlan,
+        isStopped: () => providerStopped || opts.abortSignal?.aborted === true,
+        apply: async (skillCommands) => {
+          client.commands = buildCommands(skillCommands.length > 0 ? specsWithSkills(skillCommands) : baseCommandSpecs);
+          await deployDiscordCommands({ client, runtime, enabled: true, accountId: account.accountId });
+        },
+      });
+    }
 
     const logger = createSubsystemLogger("discord/monitor");
     const guildHistories = new Map<string, import("easy/plugin-sdk/reply-history").HistoryEntry[]>();
@@ -999,6 +1030,7 @@ export async function monitorDiscordProvider(opts: MonitorDiscordOpts = {}) {
       releaseEarlyGatewayErrorGuard,
     });
   } finally {
+    providerStopped = true;
     deactivateMessageHandler?.();
     autoPresenceController?.stop();
     opts.setStatus?.({ connected: false });

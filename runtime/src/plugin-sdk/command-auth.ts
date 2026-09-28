@@ -63,6 +63,7 @@ export { resolveCommandAuthorization, type CommandAuthorization } from "../auto-
 export {
   listReservedChatSlashCommandNames,
   listSkillCommandsForAgents,
+  listSkillCommandsForAgentsInSlices,
   listSkillCommandsForWorkspace,
   resolveSkillCommandInvocation,
 } from "../auto-reply/skill-commands.js";

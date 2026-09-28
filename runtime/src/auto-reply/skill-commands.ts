@@ -45,7 +45,10 @@ function dedupeBySkillName(commands: SkillCommandSpec[]): SkillCommandSpec[] {
   return out;
 }
 
-export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?: string[] }): SkillCommandSpec[] {
+type SkillCommandWorkspace = { workspaceDir: string; skillFilter?: string[] };
+
+/** One workspace per canonical directory, with the merged filter of every agent that uses it. */
+function resolveSkillCommandWorkspaces(params: { cfg: EasyConfig; agentIds?: string[] }): SkillCommandWorkspace[] {
   const mergeSkillFilters = (existing?: string[], incoming?: string[]): string[] | undefined => {
     // undefined = no allowlist (unrestricted); [] = explicit empty allowlist (no skills).
     // If any agent is unrestricted for this workspace, keep command discovery unrestricted.
@@ -63,11 +66,9 @@ export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?:
   };
 
   const agentIds = params.agentIds ?? listAgentIds(params.cfg);
-  const used = listReservedChatSlashCommandNames();
-  const entries: SkillCommandSpec[] = [];
   // Group by canonical workspace to avoid duplicate registration when multiple
   // agents share the same directory (#5717), while still honoring per-agent filters.
-  const workspaceFilters = new Map<string, { workspaceDir: string; skillFilter?: string[] }>();
+  const workspaceFilters = new Map<string, SkillCommandWorkspace>();
   for (const agentId of agentIds) {
     const workspaceDir = resolveAgentWorkspaceDir(params.cfg, agentId);
     if (!fs.existsSync(workspaceDir)) {
@@ -92,18 +93,63 @@ export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?:
       skillFilter,
     });
   }
+  return [...workspaceFilters.values()];
+}
 
-  for (const { workspaceDir, skillFilter } of workspaceFilters.values()) {
-    const commands = buildWorkspaceSkillCommandSpecs(workspaceDir, {
-      config: params.cfg,
-      skillFilter,
-      eligibility: { remote: getRemoteSkillEligibility() },
-      reservedNames: used,
-    });
-    for (const command of commands) {
-      used.add(command.name.toLowerCase());
-      entries.push(command);
+/** One workspace's commands, claiming their names in `used` so a later workspace cannot reuse them. */
+function collectWorkspaceSkillCommands(
+  cfg: EasyConfig,
+  workspace: SkillCommandWorkspace,
+  used: Set<string>,
+  entries: SkillCommandSpec[],
+): void {
+  const commands = buildWorkspaceSkillCommandSpecs(workspace.workspaceDir, {
+    config: cfg,
+    skillFilter: workspace.skillFilter,
+    eligibility: { remote: getRemoteSkillEligibility() },
+    reservedNames: used,
+  });
+  for (const command of commands) {
+    used.add(command.name.toLowerCase());
+    entries.push(command);
+  }
+}
+
+export function listSkillCommandsForAgents(params: { cfg: EasyConfig; agentIds?: string[] }): SkillCommandSpec[] {
+  const used = listReservedChatSlashCommandNames();
+  const entries: SkillCommandSpec[] = [];
+  for (const workspace of resolveSkillCommandWorkspaces(params)) {
+    collectWorkspaceSkillCommands(params.cfg, workspace, used, entries);
+  }
+  return dedupeBySkillName(entries);
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+/**
+ * `listSkillCommandsForAgents`, handing the event loop back between
+ * workspaces. The listing reads and parses every skill of every agent's
+ * workspace synchronously: 2.3 s in one block on ai.host.example.com, whose 22 agents
+ * made Discord list 197 commands (#882). In slices, a caller running after the
+ * boot holds the loop for one workspace at a time instead. Same answer, same
+ * order.
+ */
+export async function listSkillCommandsForAgentsInSlices(params: {
+  cfg: EasyConfig;
+  agentIds?: string[];
+  yieldBetween?: () => Promise<void>;
+}): Promise<SkillCommandSpec[]> {
+  const yieldBetween = params.yieldBetween ?? yieldToEventLoop;
+  const used = listReservedChatSlashCommandNames();
+  const entries: SkillCommandSpec[] = [];
+  const workspaces = resolveSkillCommandWorkspaces(params);
+  for (const [index, workspace] of workspaces.entries()) {
+    if (index > 0) {
+      await yieldBetween();
     }
+    collectWorkspaceSkillCommands(params.cfg, workspace, used, entries);
   }
   return dedupeBySkillName(entries);
 }

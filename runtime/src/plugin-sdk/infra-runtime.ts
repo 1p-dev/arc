@@ -1,6 +1,7 @@
 // Public runtime/transport helpers for plugins that need shared infra behavior.
 
 export * from "../infra/backoff.js";
+export { waitForPublishedBootWindowToClear, type BootWindowWait } from "../infra/boot-window.js";
 export * from "../infra/channel-activity.js";
 export * from "../infra/dedupe.js";
 export * from "../infra/diagnostic-events.js";

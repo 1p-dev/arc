@@ -66,12 +66,14 @@ vi.mock("../agents/skills.js", () => {
 });
 
 let listSkillCommandsForAgents: typeof import("./skill-commands.js").listSkillCommandsForAgents;
+let listSkillCommandsForAgentsInSlices: typeof import("./skill-commands.js").listSkillCommandsForAgentsInSlices;
 let resolveSkillCommandInvocation: typeof import("./skill-commands.js").resolveSkillCommandInvocation;
 let skillCommandsTesting: typeof import("./skill-commands.js").__testing;
 
 beforeAll(async () => {
   ({
     listSkillCommandsForAgents,
+    listSkillCommandsForAgentsInSlices,
     resolveSkillCommandInvocation,
     __testing: skillCommandsTesting,
   } = await import("./skill-commands.js"));
@@ -111,6 +113,41 @@ describe("resolveSkillCommandInvocation", () => {
       skillCommands: [{ name: "demo_skill", skillName: "demo-skill", description: "Demo" }],
     });
     expect(invocation).toBeNull();
+  });
+});
+
+describe("listSkillCommandsForAgentsInSlices", () => {
+  // The listing reads every skill of every agent's workspace synchronously:
+  // 2.3 s in one block on ai.host.example.com's 22 agents (#882). In slices it hands
+  // the loop back between workspaces and gives the same answer.
+  const tempDirs: string[] = [];
+  afterAll(async () => {
+    await Promise.all(tempDirs.splice(0).map((dir) => fs.rm(dir, { recursive: true, force: true })));
+  });
+
+  it("gives the same commands as the one-block listing, handing the loop back between workspaces", async () => {
+    const baseDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-skills-slices-"));
+    tempDirs.push(baseDir);
+    const list = [];
+    for (const id of ["main", "research", "ops"]) {
+      const workspace = path.join(baseDir, id);
+      await fs.mkdir(workspace, { recursive: true });
+      list.push({ id, workspace });
+    }
+    const cfg = { agents: { list } };
+    const yields: number[] = [];
+
+    const sliced = await listSkillCommandsForAgentsInSlices({
+      cfg,
+      yieldBetween: async () => {
+        yields.push(yields.length);
+      },
+    });
+
+    expect(sliced).toEqual(listSkillCommandsForAgents({ cfg }));
+    expect(sliced.map((entry) => entry.name)).toEqual(["demo_skill", "extra_skill"]);
+    // Three workspaces, so two hand-backs: one between each pair.
+    expect(yields).toHaveLength(2);
   });
 });
 

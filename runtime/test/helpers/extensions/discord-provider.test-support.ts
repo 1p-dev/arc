@@ -33,6 +33,8 @@ type ProviderMonitorTestMocks = {
   getPluginCommandSpecsMock: Mock<() => PluginCommandSpecMock[]>;
   listNativeCommandSpecsForConfigMock: Mock<() => NativeCommandSpecMock[]>;
   listSkillCommandsForAgentsMock: Mock<() => unknown[]>;
+  listSkillCommandsForAgentsInSlicesMock: Mock<() => Promise<unknown[]>>;
+  waitForPublishedBootWindowToClearMock: Mock<() => Promise<unknown>>;
   monitorLifecycleMock: Mock<(params: { threadBindings: { stop: () => void } }) => Promise<void>>;
   resolveDiscordAccountMock: Mock<() => unknown>;
   resolveDiscordAllowlistConfigMock: Mock<() => Promise<unknown>>;
@@ -104,6 +106,10 @@ const providerMonitorTestMocks: ProviderMonitorTestMocks = vi.hoisted(() => {
       { name: "cmd", description: "built-in", acceptsArgs: false },
     ]),
     listSkillCommandsForAgentsMock: vi.fn(() => []),
+    listSkillCommandsForAgentsInSlicesMock: vi.fn(async () => []),
+    // The skill-command pass waits for the boot; by default the boot never
+    // ends, so a case that does not release it never runs the pass.
+    waitForPublishedBootWindowToClearMock: vi.fn(() => new Promise<unknown>(() => {})),
     monitorLifecycleMock: vi.fn(async (params: { threadBindings: { stop: () => void } }) => {
       params.threadBindings.stop();
     }),
@@ -140,6 +146,8 @@ const {
   getPluginCommandSpecsMock,
   listNativeCommandSpecsForConfigMock,
   listSkillCommandsForAgentsMock,
+  listSkillCommandsForAgentsInSlicesMock,
+  waitForPublishedBootWindowToClearMock,
   monitorLifecycleMock,
   resolveDiscordAccountMock,
   resolveDiscordAllowlistConfigMock,
@@ -208,6 +216,8 @@ export function resetDiscordProviderMonitorMocks(params?: { nativeCommands?: Nat
     .mockClear()
     .mockReturnValue(params?.nativeCommands ?? [{ name: "cmd", description: "built-in", acceptsArgs: false }]);
   listSkillCommandsForAgentsMock.mockClear().mockReturnValue([]);
+  listSkillCommandsForAgentsInSlicesMock.mockClear().mockResolvedValue([]);
+  waitForPublishedBootWindowToClearMock.mockClear().mockImplementation(() => new Promise<unknown>(() => {}));
   monitorLifecycleMock.mockClear().mockImplementation(async (monitorParams) => {
     monitorParams.threadBindings.stop();
   });
@@ -263,11 +273,13 @@ vi.mock("@buape/carbon", async (importOriginal) => {
   }
   class Client {
     listeners: unknown[];
+    commands: unknown[];
     rest: { put: ReturnType<typeof vi.fn> };
     options: unknown;
-    constructor(options: unknown, handlers: { listeners?: unknown[] }) {
+    constructor(options: unknown, handlers: { listeners?: unknown[]; commands?: unknown[] }) {
       this.options = options;
       this.listeners = handlers.listeners ?? [];
+      this.commands = handlers.commands ?? [];
       this.rest = { put: vi.fn(async () => undefined) };
       clientConstructorOptionsMock(options);
     }
@@ -309,6 +321,7 @@ vi.mock("easy/plugin-sdk/command-auth", async () => {
     ...actual,
     listNativeCommandSpecsForConfig: listNativeCommandSpecsForConfigMock,
     listSkillCommandsForAgents: listSkillCommandsForAgentsMock,
+    listSkillCommandsForAgentsInSlices: listSkillCommandsForAgentsInSlicesMock,
   };
 });
 vi.mock("easy/plugin-sdk/reply-runtime", async () => {
@@ -360,6 +373,7 @@ vi.mock("easy/plugin-sdk/infra-runtime", async () => {
   return {
     ...actual,
     formatErrorMessage: (error: unknown) => String(error),
+    waitForPublishedBootWindowToClear: waitForPublishedBootWindowToClearMock,
   };
 });
 
