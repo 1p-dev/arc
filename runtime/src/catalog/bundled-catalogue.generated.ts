@@ -127,8 +127,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "00cc91fcfea38563cfe85e16fbcc028ac64a656972461598c383a1fc4f7af2ee",
-      "url": "openrouter.00cc91fcfea38563.json"
+      "sha256": "5f7b7558107379131e6ea8586b068b1c59b5c0f5dd4390cdf95e48551c9e242a",
+      "url": "openrouter.5f7b755810737913.json"
     },
     {
       "id": "anthropic-vertex",
@@ -8131,8 +8131,8 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     }
   ],
   "superseded": {
-    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
-    "auto": "anthropic/claude-opus-5.5"
+    "auto": "anthropic/claude-opus-5.5",
+    "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5"
   },
   "removed": [],
   "disabled": []
