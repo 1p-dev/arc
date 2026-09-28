@@ -6,8 +6,13 @@
  * index hits through the providers' own mapping.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { foldRootLocations, formatResults } from "./context-search-format.js";
-import { buildFts5RankFacts, buildFts5Snippet } from "./context-search-providers.js";
+import { CHAT_SNIPPET_LABEL, FOLD_SUMMARY_LABEL, foldRootLocations, formatResults } from "./context-search-format.js";
+import {
+  buildFts5Path,
+  buildFts5RankFacts,
+  buildFts5SessionLocator,
+  buildFts5Snippet,
+} from "./context-search-providers.js";
 import type { FoldRootLocation, UnifiedResult } from "./context-search-shared.js";
 
 afterEach(() => {
@@ -154,6 +159,66 @@ describe("raw full-text rows show the matched text (#827)", () => {
     const out = render([headerOnly, nothing]);
     expect(rowText(out, "ws:ws-1 notes/x.md")).toBe("  x.md");
     expect(rowText(out, "ws:ws-1 notes/y.md")).toBe("  y.md");
+  });
+});
+
+describe("raw full-text chat rows carry one line saying they are snippets (2026-09-29)", () => {
+  /** A full-text chat row as searchFts5 maps it, its chat locator included. */
+  function chat(docType: string, hit: Record<string, unknown>): UnifiedResult {
+    const session = buildFts5SessionLocator(hit, docType);
+    return { ...fts(docType, hit, buildFts5Path(hit, docType)), ...(session ? { session } : {}) };
+  }
+  const message = (sessionKey: string, entryId: string, body: string) =>
+    chat("session_message", {
+      session_key: sessionKey,
+      session_title: "Weekly review",
+      agent_id: "main",
+      message_role: "user",
+      entry_id: entryId,
+      body,
+    });
+  const job = fts("job", { source_id: "job-17", title: "Telegram onboarding" }, "job:job-17");
+
+  it("opens a set with chat hits once, before the groups, however many hits and chats it holds", () => {
+    const out = render([
+      message("agent:main:aa:chat-a", "a-1", "we shipped the voice inbox on Monday"),
+      message("agent:main:aa:chat-a", "a-2", "the voice inbox needs a retry on Tuesday"),
+      message("agent:main:aa:chat-b", "b-1", "voice notes were slow again on Wednesday"),
+      chat("compaction_report", {
+        session_key: "agent:main:aa:chat-c",
+        entry_id: "cmp-1",
+        body: "Earlier: the operator asked about voice notes.",
+      }),
+      job,
+    ]);
+    expect(out.split(CHAT_SNIPPET_LABEL)).toHaveLength(2);
+    expect(out.indexOf(CHAT_SNIPPET_LABEL)).toBeLessThan(out.indexOf("[fts5:job]"));
+    expect(out.indexOf(CHAT_SNIPPET_LABEL)).toBeLessThan(out.indexOf("[fts5:sessions]"));
+  });
+
+  it("says the rows are cut short, names the tool that opens the chat, and the claims to hold back", () => {
+    expect(CHAT_SNIPPET_LABEL).toBe(
+      "Chat hits are truncated snippets of the matching messages, not the chat: open it with oc_sessions_history before quoting it or saying that is all that happened.",
+    );
+  });
+
+  it("covers a chat hit the index gave no chat for, and follows the Fold line when both are there", () => {
+    const orphan = chat("session_message", { message_role: "user", body: "the voice inbox shipped" });
+    expect(orphan.session).toBeUndefined();
+    const fold: UnifiedResult = {
+      provider: "fold:team-notes",
+      path: "decisions/voice.md:1-20",
+      snippet: "Voice notes are transcribed with the connected speech model.",
+      score: 0.7,
+    };
+    const out = render([fold, orphan]);
+    expect(out).toContain("[fts5:session_message]");
+    expect(out.split(CHAT_SNIPPET_LABEL)).toHaveLength(2);
+    expect(out.indexOf(FOLD_SUMMARY_LABEL)).toBeLessThan(out.indexOf(CHAT_SNIPPET_LABEL));
+  });
+
+  it("is absent when no hit came from a chat", () => {
+    expect(render([job])).not.toContain(CHAT_SNIPPET_LABEL);
   });
 });
 

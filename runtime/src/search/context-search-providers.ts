@@ -42,6 +42,7 @@ import {
   FOLD_HARD_CEILING,
   FOLD_RAW_FETCH,
   FOLD_SNIPPET_LENGTH,
+  FULL_TEXT_CHAT_TYPES,
   MAX_SESSION_RESULTS_PER_CHAT,
   RankFacts,
   SessionSearchLocator,
@@ -709,7 +710,7 @@ export function buildFts5SessionLocator(
   hit: Record<string, unknown>,
   docType: string,
 ): SessionSearchLocator | undefined {
-  if (docType !== "session" && docType !== "session_message" && docType !== "compaction_report") {
+  if (!FULL_TEXT_CHAT_TYPES.has(docType)) {
     return undefined;
   }
   const sessionKey = nonEmptyHitString(hit.session_key);

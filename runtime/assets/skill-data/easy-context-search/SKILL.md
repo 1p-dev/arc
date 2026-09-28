@@ -155,6 +155,7 @@ Reading a raw result:
 - Fold keeps similarly scored hits together (score banding) rather than cutting a band in half, and groups the other matching spans of the same file under its best hit. That file counts as one result against the cap. Read a span directly with the file tool rather than searching the file again.
 - Errors and timeouts from any source are shown inline; the sources that answered in time still return their hits.
 - `Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.` Relative Fold paths resolve against the `Roots (Fold file paths above are relative):` block at the end. A root there is either a path on this machine, which the file tool opens, or, for files only Fold holds, the call that opens them: a GitHub or GitLab project shows as `owner/repo@branch: files open with context_search({ action: "read", source: "fold:<slug>", path, lines })`, and any other root with no copy here shows that note alone.
+- `Chat hits are truncated snippets of the matching messages, not the chat: open it with oc_sessions_history before quoting it or saying that is all that happened.` A chat shows a few of its matches at most, each cut short, so the list is never the whole of what was said.
 - Full-text job and task rows show the title and the text that matched (`<title>: <matched text>`), a task with its agent after it. A workspace file row shows the matched text alone, since its path already names the file. With no matched text of its own, a row shows its title alone.
 
 ```

@@ -112,6 +112,10 @@ export const ALL_FTS5_TYPES = [
   "skill",
 ];
 
+/** The full-text document types that come from a chat's transcript, each
+ *  carrying the chat it belongs to (`buildFts5SessionLocator`). */
+export const FULL_TEXT_CHAT_TYPES: ReadonlySet<string> = new Set(["session", "session_message", "compaction_report"]);
+
 /**
  * The cap a caller's `limit` sets, one rule for both modes: a whole number
  * (floored), never below 0, so anything under 1 shows nothing, and no cap

@@ -669,7 +669,9 @@ const CASES: Record<string, Record<string, unknown>> = {
   },
 };
 
-/** What the unranked tool printed for each case on the base commit (0fffbd31e). */
+/** What the unranked tool printed for each case on the base commit (0fffbd31e),
+ *  and since 2026-09-29 the one line a set with chat hits carries
+ *  (`CHAT_SNIPPET_LABEL`), the twin of the Fold line. */
 const EXPECTED: Record<string, string> = {
   everySource: [
     'context_search: "set up telegram voice notes" + kw:"telegram voice" | 0ms | 22 results | 2 session chats, 3 matching messages | 1 error(s)',
@@ -679,6 +681,8 @@ const EXPECTED: Record<string, string> = {
     "Skill matches are candidates. Load only those whose descriptions fit this task.",
     "",
     "Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.",
+    "",
+    "Chat hits are truncated snippets of the matching messages, not the chat: open it with oc_sessions_history before quoting it or saying that is all that happened.",
     "",
     "[fts5:job]",
     "- job:job-17",
@@ -787,6 +791,8 @@ const EXPECTED: Record<string, string> = {
     "Skill matches are candidates. Load only those whose descriptions fit this task.",
     "",
     "Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.",
+    "",
+    "Chat hits are truncated snippets of the matching messages, not the chat: open it with oc_sessions_history before quoting it or saying that is all that happened.",
     "",
     "[fts5:job]",
     "- job:job-17",
@@ -974,6 +980,8 @@ const EXPECTED: Record<string, string> = {
   ].join("\n"),
   sessionsWithDetail: [
     'context_search: kw:"telegram voice" | 0ms | 7 results | 2 session chats, 4 matching messages',
+    "",
+    "Chat hits are truncated snippets of the matching messages, not the chat: open it with oc_sessions_history before quoting it or saying that is all that happened.",
     "",
     "[fts5:job]",
     "- job:job-17",

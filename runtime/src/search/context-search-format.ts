@@ -15,6 +15,7 @@ import { MAX_SEARCH_SOURCES } from "./context-search-scope.js";
 import {
   FOLD_SECTIONS_SHOWN,
   type FoldRootLocation,
+  FULL_TEXT_CHAT_TYPES,
   MAX_SESSION_RESULTS_PER_CHAT,
   UnifiedResult,
   truncate,
@@ -31,6 +32,10 @@ export function foldProjectSlugFromProvider(provider: string): string | null {
 /** The one line a result set carries when any hit came from Fold. */
 export const FOLD_SUMMARY_LABEL =
   "Fold hits are index summaries of each span, not the text: read path:lines before quoting a number, date, URL, quote or name.";
+/** Its twin for full-text chat hits: the line a result set carries when any
+ *  hit came from a chat's transcript. */
+export const CHAT_SNIPPET_LABEL =
+  "Chat hits are truncated snippets of the matching messages, not the chat: open it with oc_sessions_history before quoting it or saying that is all that happened.";
 /**
  * One line under the `[toolsets]` heading. A toolset attaches every schema it
  * holds for the rest of the chat, so the heading says when a group is worth
@@ -41,6 +46,12 @@ export const TOOLSETS_GROUP_NOTE =
 
 function isFoldProvider(provider: string): boolean {
   return provider.split("+").some((part) => part === "fold" || part.startsWith("fold:"));
+}
+
+function isFullTextChatHit(result: UnifiedResult): boolean {
+  return (
+    result.provider.split("+").includes("fts5") && result.type !== undefined && FULL_TEXT_CHAT_TYPES.has(result.type)
+  );
 }
 
 export function formatResultProviderTag(
@@ -376,6 +387,15 @@ export function formatResults(opts: {
     // carries is the instruction to read before quoting one. Nothing is
     // expanded here: the agent has the read tool and the line range.
     lines.push(FOLD_SUMMARY_LABEL);
+    lines.push("");
+  }
+
+  if (opts.results.some(isFullTextChatHit)) {
+    // The same rule for a chat (2026-09-29): a row is a snippet of the matching
+    // messages, cut short, and a chat's list stops at a few. An agent on mai
+    // summed a week from such rows and called it complete. One line for the
+    // set, not one per hit; the chat reference is on every row.
+    lines.push(CHAT_SNIPPET_LABEL);
     lines.push("");
   }
 
