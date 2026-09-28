@@ -243,9 +243,15 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       "grades": {
         "overall": 9,
         "reasoning": 8,
-        "coding": 10
+        "coding": 10,
+        "agent": 9
       },
-      "evidence": "independent",
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported"
+      },
       "reference": "anthropic/claude-fable-5-1"
     },
     "claude-sonnet-5.5": {

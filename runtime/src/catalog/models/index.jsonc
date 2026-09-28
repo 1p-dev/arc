@@ -118,15 +118,23 @@
       "evidence": "maker-reported",
       "reference": "anthropic/claude-opus-5-5",
     },
-    // No agent grade (re-read 2026-09-28). The maker-reported one rested on the Claude Opus 5.5 system card's re-run
-    // (OSWorld 2.0 strict 42.8), which "supersede[s] the OSWorld 2.0 figures in the Claude Fable 5.1 and Claude Mythos
-    // 5.1 System Card" but ran on the September 10, 2026 task files, which Anthropic now names OSWorld 2.1 (see
-    // claude-opus-5.5): another version than Epoch's parameters assume.
-    //   https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf
+    // Maker-reported agent, from the maker's own published results (read 2026-09-25, re-read 2026-09-28):
+    //   OSWorld 2.0 41.7: OSWorld 2.0 strict pass rate on the authors' August 2026 task release, adaptive thinking at
+    //     max effort, five runs (system card Table 8.1.A and s.8.14.3);
+    //     https://www-cdn.anthropic.com/0339e6a7c5c7b87f5c07798616dc32c215d14235/Claude%20Fable%205.1%20&%20Claude%20Mythos%205.1%20System%20Card.pdf
+    // 41.7 on OSWorld 2.0 (August 2026 files) counts; the later figure is on v2.1 and is left out. The Claude Opus 5.5
+    // system card's re-run (strict 42.8) says it supersedes this one, but it ran on the September 10, 2026 task files,
+    // which Anthropic names OSWorld 2.1 (see claude-opus-5.5): another version, so it neither supersedes the 2.0
+    // figure nor counts itself.
     "claude-fable-5.1": {
       "name": "Claude Fable 5.1",
-      "grades": { "overall": 9, "reasoning": 8, "coding": 10 },
-      "evidence": "independent",
+      "grades": { "overall": 9, "reasoning": 8, "coding": 10, "agent": 9 },
+      "evidence": {
+        "overall": "independent",
+        "reasoning": "independent",
+        "coding": "independent",
+        "agent": "maker-reported",
+      },
       "reference": "anthropic/claude-fable-5-1",
     },
     // Maker-reported reasoning, from the maker's own published results (read 2026-09-28):
