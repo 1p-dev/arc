@@ -32,7 +32,9 @@ const mocks = vi.hoisted(() => ({
   callAgent: vi.fn(() => new Promise<never>(() => undefined)),
 }));
 
-vi.mock("../../runtime/src/flowdown/store/runs.js", () => ({
+vi.mock("../../runtime/src/flowdown/store/runs.js", async (importOriginal) => ({
+  NON_TERMINAL_RUN_STATUSES: (await importOriginal<typeof import("../../runtime/src/flowdown/store/runs.js")>())
+    .NON_TERMINAL_RUN_STATUSES,
   getRun: (runId: string) =>
     runId === "parent-run"
       ? {

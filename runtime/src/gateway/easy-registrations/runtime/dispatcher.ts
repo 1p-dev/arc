@@ -18,10 +18,13 @@ import { findChannelByAddress, touchContactLastSeen } from "../../../flowdown/ru
 import { getInternalBus, publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import { findWinningChildMatcher, matchEvent } from "../../../flowdown/runtime/matcher.js";
 import {
+  clearRetainedAskEventsOfEndedRuns,
   findDueTimeouts as findDueAskTimeouts,
   findOpenAskAwaitingInboundFrom,
   listOpenAsksForMediator,
+  markAskOutcomeDelivered,
   markTimedOut as markAskTimedOut,
+  retainAskEvent,
   touchIdleDeadline,
 } from "../../../flowdown/runtime/pending-asks.js";
 import { findDueWakes, listOpenWaits, markMatched, markTimedOut } from "../../../flowdown/runtime/run-waits.js";
@@ -178,24 +181,22 @@ export function stopDispatcher(): void {
 
 async function dispatch(event: FlowEvent): Promise<void> {
   const open = listOpenWaits({ limit: 5000 });
+  let delivered = false;
   for (const wait of open) {
     if (!matchEvent(wait.matcher, event)) {
       continue;
     }
 
-    const claimed = markMatched(wait.waitId, event.id);
-    if (!claimed || claimed.status !== "matched") {
+    if (!claimWait(wait, event)) {
       continue;
     } // someone beat us; skip
+    if (!delivered) {
+      delivered = true;
+      noteAskOutcomeDelivered(event);
+    }
 
     const winning = findWinningChildMatcher(wait.matcher, event);
-    const matchedAwait = winning
-      ? winning.kind === "correlation"
-        ? { kind: winning.kind as EventMatcher["kind"], id: winning.id }
-        : { kind: winning.kind as EventMatcher["kind"] }
-      : { kind: wait.matcher.kind };
-
-    await safeResume(wait, event, matchedAwait);
+    await safeResume(wait, event, matchedAwaitFor(wait, winning));
 
     // Most matchers consume the event entirely (single-shot, single-winner).
     // For correlation/webhook matches, an event has exactly one matching wait
@@ -205,6 +206,72 @@ async function dispatch(event: FlowEvent): Promise<void> {
     if (winning?.kind === "correlation" || winning?.kind === "webhook") {
       return;
     }
+  }
+  // No wait took it. When it is a settled ask's outcome, the ask's parent has
+  // not registered its wait yet (a fast ask settles before the ask call has
+  // even returned), so the outcome is kept on the ask for that wait to take
+  // (replayToWait). Nothing awaits before this point when no wait matched, so
+  // it runs inside the publish, before anything else can register.
+  if (!delivered) {
+    keepAskOutcome(event);
+  }
+}
+
+/**
+ * Deliver an ask outcome that settled before its wait existed to the wait that
+ * has just registered for it (`flow.runtime.awaitRegister`, which took the
+ * outcome from the ask). Only that wait: the outcome belongs to the run that
+ * made the ask. If the wait does not take it, the outcome is kept again.
+ */
+export function replayToWait(wait: FlowRunWait, event: FlowEvent): void {
+  if (!matchEvent(wait.matcher, event) || !claimWait(wait, event)) {
+    keepAskOutcome(event);
+    return;
+  }
+  noteAskOutcomeDelivered(event);
+  void safeResume(wait, event, matchedAwaitFor(wait, findWinningChildMatcher(wait.matcher, event)));
+}
+
+/**
+ * Claim an open wait for this event. `markMatched` hands back a wait that is
+ * no longer open unchanged, so a wait another event already claimed also reads
+ * "matched": only this event's id on it makes the claim ours.
+ */
+function claimWait(wait: FlowRunWait, event: FlowEvent): boolean {
+  const claimed = markMatched(wait.waitId, event.id);
+  return claimed?.status === "matched" && claimed.matchedEventId === event.id;
+}
+
+function matchedAwaitFor(wait: FlowRunWait, winning: EventMatcher | null): { kind: EventMatcher["kind"]; id?: string } {
+  if (!winning) {
+    return { kind: wait.matcher.kind };
+  }
+  return winning.kind === "correlation" ? { kind: winning.kind, id: winning.id } : { kind: winning.kind };
+}
+
+function keepAskOutcome(event: FlowEvent): void {
+  if (!event.correlationId) {
+    return;
+  }
+  try {
+    retainAskEvent(event);
+  } catch (err) {
+    _api?.logger?.warn?.(
+      `[runtime dispatch] could not keep ${event.type} ${event.correlationId}: ${(err as Error).message}`,
+    );
+  }
+}
+
+function noteAskOutcomeDelivered(event: FlowEvent): void {
+  if (!event.correlationId) {
+    return;
+  }
+  try {
+    markAskOutcomeDelivered(event.correlationId);
+  } catch (err) {
+    _api?.logger?.warn?.(
+      `[runtime dispatch] could not record delivery of ${event.type} ${event.correlationId}: ${(err as Error).message}`,
+    );
   }
 }
 
@@ -237,6 +304,10 @@ async function sweep(): Promise<void> {
       payload: { reason },
     });
   }
+
+  // 1b. Ask outcomes kept for a wait that can no longer come: the parent run
+  // has ended.
+  clearRetainedAskEventsOfEndedRuns();
 
   // 2. Webhook registrations whose expiresAt has passed. Revoking now
   // means the next inbound POST gets a clean 404 rather than firing a

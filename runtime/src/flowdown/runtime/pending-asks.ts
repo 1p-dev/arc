@@ -9,7 +9,11 @@ import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
 import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import { type AskKind, type PendingAsk, type PendingAskStatus } from "./types.js";
+import { NON_TERMINAL_RUN_STATUSES } from "../store/runs.js";
+import { type AskKind, type FlowEvent, type PendingAsk, type PendingAskStatus } from "./types.js";
+
+const TERMINAL_ASK_STATUSES: readonly PendingAskStatus[] = ["completed", "timed_out", "cancelled", "failed"];
+const TERMINAL_ASK_STATUS_SQL = TERMINAL_ASK_STATUSES.map((status) => `'${status}'`).join(",");
 
 // ---------------------------------------------------------------------------
 // The idle timer rule
@@ -190,7 +194,7 @@ export function listOpenAsksForMediator(mediatorSessionKey: string): PendingAsk[
       `SELECT * FROM pending_asks
          WHERE mediatorSessionKey = ?
            AND kind = 'human'
-           AND status NOT IN ('completed','timed_out','cancelled','failed')
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})
          ORDER BY createdAt ASC
          LIMIT 50`,
     )
@@ -248,7 +252,7 @@ export function findOpenAskAwaitingInboundFrom(params: {
     .prepare(
       `SELECT * FROM pending_asks
          WHERE kind = 'human'
-           AND status NOT IN ('completed','timed_out','cancelled','failed')
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})
          ORDER BY createdAt ASC
          LIMIT 200`,
     )
@@ -513,7 +517,7 @@ export function findDueTimeouts(): Array<{
                 ELSE NULL
               END AS dueKind
          FROM pending_asks
-         WHERE status NOT IN ('completed','timed_out','cancelled','failed')
+         WHERE status NOT IN (${TERMINAL_ASK_STATUS_SQL})
            AND (hardDeadline <= ? OR (${IDLE_TIMER_ON_SQL} AND idleDeadline <= ?))`,
     )
     .all(...sqlParams(now, now, now, now)) as Row[];
@@ -524,12 +528,98 @@ export function findDueTimeouts(): Array<{
 }
 
 // ---------------------------------------------------------------------------
+// An outcome that settles before its wait exists
+// ---------------------------------------------------------------------------
+//
+// An ask's outcome reaches its parent run as an event (ask.completed,
+// ask.failed, ask.timeout) that the dispatcher matches against the parent's
+// open waits. The parent can register that wait only after the ask call has
+// returned, so a fast ask can settle first, and a dispatcher that finds no wait
+// has nowhere to deliver it: the event was dropped and the parent waited until
+// its own timeout (#891). Now the event is kept on the ask's row
+// (`retainedEvent`) until the parent registers a wait on the ask, which takes it
+// and replays it. `outcomeDeliveredAt` records that a wait received the
+// outcome, so a duplicate event published later (a late agent reply after the
+// sweep timed the ask out, say) is never kept for a second delivery.
+
+/**
+ * Keep a settled ask's event because no wait received it. Only the first event
+ * is kept, and none once a wait has received the ask's outcome. Returns whether
+ * it was kept; an event for anything but a settled ask is not.
+ */
+export function retainAskEvent(event: FlowEvent): boolean {
+  if (!event.correlationId) {
+    return false;
+  }
+  const result = getDb()
+    .prepare(
+      `UPDATE pending_asks SET retainedEvent = ?
+         WHERE correlationId = ?
+           AND status IN (${TERMINAL_ASK_STATUS_SQL})
+           AND retainedEvent IS NULL
+           AND outcomeDeliveredAt IS NULL`,
+    )
+    .run(...sqlParams(JSON.stringify(event), event.correlationId));
+  return Number(result.changes) > 0;
+}
+
+/** A wait received this ask's outcome: nothing is kept for it now or later. */
+export function markAskOutcomeDelivered(correlationId: string): void {
+  getDb()
+    .prepare(
+      `UPDATE pending_asks SET outcomeDeliveredAt = ?, retainedEvent = NULL
+         WHERE correlationId = ?
+           AND status IN (${TERMINAL_ASK_STATUS_SQL})
+           AND outcomeDeliveredAt IS NULL`,
+    )
+    .run(...sqlParams(nowIso(), correlationId));
+}
+
+/**
+ * Take the kept event of an ask owned by `ownerRunId`, for replay to the wait
+ * it has just registered. Taking clears it, so a second wait on the same ask
+ * finds nothing. The read and the clear run back to back on the one
+ * synchronous connection, and the clear only counts if it cleared something.
+ */
+export function takeRetainedAskEvent(correlationId: string, ownerRunId: string): FlowEvent | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT retainedEvent FROM pending_asks WHERE correlationId = ? AND ownerRunId = ?")
+    .get(...sqlParams(correlationId, ownerRunId)) as Row | undefined;
+  if (row?.retainedEvent == null) {
+    return null;
+  }
+  const cleared = db
+    .prepare("UPDATE pending_asks SET retainedEvent = NULL WHERE correlationId = ? AND retainedEvent IS NOT NULL")
+    .run(...sqlParams(correlationId));
+  return Number(cleared.changes) > 0 ? (JSON.parse(textFromUnknown(row.retainedEvent)) as FlowEvent) : null;
+}
+
+/**
+ * Drop kept events whose parent run has ended, or is gone: no wait can take
+ * them now. Run by the dispatcher's sweep.
+ */
+export function clearRetainedAskEventsOfEndedRuns(): number {
+  const live = NON_TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join(",");
+  const result = getDb()
+    .prepare(
+      `UPDATE pending_asks SET retainedEvent = NULL
+         WHERE retainedEvent IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM flow_runs WHERE flow_runs.id = pending_asks.ownerRunId AND flow_runs.status IN (${live})
+           )`,
+    )
+    .run();
+  return Number(result.changes);
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
 /** A settled ask: nothing moves it again, and no event for it should follow. */
 export function isTerminalAskStatus(status: PendingAskStatus): boolean {
-  return status === "completed" || status === "timed_out" || status === "cancelled" || status === "failed";
+  return TERMINAL_ASK_STATUSES.includes(status);
 }
 
 function nowIso(): string {

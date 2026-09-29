@@ -34,10 +34,13 @@
 // All verbs sit under the namespace flow.runtime.* (matches v3
 // conventions). The CLI maps shorter command names to these.
 
+import { correlationIdsIn } from "../../../flowdown/runtime/matcher.js";
+import { takeRetainedAskEvent } from "../../../flowdown/runtime/pending-asks.js";
 import { createWait } from "../../../flowdown/runtime/run-waits.js";
-import type { EventMatcher } from "../../../flowdown/runtime/types.js";
+import type { EventMatcher, FlowEvent } from "../../../flowdown/runtime/types.js";
 import { appendRuntimeEvent, newId } from "../../../flowdown/store/runs.js";
 import type { EasyPluginApi } from "../../../plugins/types.js";
+import { replayToWait } from "./dispatcher.js";
 import { registerRuntimeMethod } from "./registerRuntimeMethod.js";
 import { getState, setState, deleteState } from "./runState.js";
 
@@ -90,11 +93,32 @@ export function registerCoreVerbs(api: EasyPluginApi): void {
       timeoutMs,
     });
 
-    appendRuntimeEvent(runId, "artifact_awaiting", {
-      waitId: wait.waitId,
-      matcher: match,
-      ...(timeoutMs ? { timeoutMs } : {}),
-    });
+    // An ask this wait listens for may have settled before the wait existed:
+    // the dispatcher then kept its outcome on the ask. Take it now, in the same
+    // synchronous step as the wait's creation, and replay it to this wait,
+    // once (#891). The run's process is still alive here, so the resume holds
+    // the wake and delivers it when the process exits.
+    const settled: FlowEvent[] = [];
+    for (const correlationId of correlationIdsIn(match)) {
+      const event = takeRetainedAskEvent(correlationId, runId);
+      if (event) {
+        settled.push(event);
+      }
+    }
+    try {
+      appendRuntimeEvent(runId, "artifact_awaiting", {
+        waitId: wait.waitId,
+        matcher: match,
+        ...(timeoutMs ? { timeoutMs } : {}),
+        ...(settled.length > 0 ? { settledBeforeWait: settled.map((event) => event.correlationId) } : {}),
+      });
+    } finally {
+      // Taken outcomes are replayed even if the trail write fails: nothing
+      // else holds them now.
+      for (const event of settled) {
+        replayToWait(wait, event);
+      }
+    }
 
     return { waitId: wait.waitId, ok: true };
   });

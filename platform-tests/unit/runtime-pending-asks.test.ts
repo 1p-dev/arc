@@ -13,7 +13,11 @@ import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
 import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { applyTransition, createRun } from "../../runtime/src/flowdown/store/runs.js";
+import type { FlowEvent } from "../../runtime/src/flowdown/runtime/types.js";
 import {
+  clearRetainedAskEventsOfEndedRuns,
   createAsk,
   extendHardDeadline,
   findDueTimeouts,
@@ -21,11 +25,14 @@ import {
   hasIdleTimer,
   listAsks,
   listOpenAsksForMediator,
+  markAskOutcomeDelivered,
   markCancelled,
   markCompleted,
   markFailed,
   markTimedOut,
+  retainAskEvent,
   setStatus,
+  takeRetainedAskEvent,
   touchIdleDeadline,
 } from "../../runtime/src/flowdown/runtime/pending-asks.js";
 
@@ -337,6 +344,72 @@ describe("runtime pendingAsks", () => {
       expect(touched.idleDeadline).toBe(ask.idleDeadline);
       expect(touched.lastActivityAt > ask.lastActivityAt).toBe(true);
       expect(findDueTimeouts()).toEqual([]);
+    });
+  });
+
+  // #891: an outcome that settles before the parent registers its wait is kept
+  // on the row for that wait, once.
+  describe("an outcome kept for a wait that does not exist yet", () => {
+    function outcome(correlationId: string, id = "evt_1", type = "ask.completed"): FlowEvent {
+      return { id, type, source: "internal:test", correlationId, payload: { ok: true }, when: new Date().toISOString() };
+    }
+
+    function liveRun(): string {
+      return createRun({
+        flowName: "parent",
+        flowPath: "/tmp/parent.flow.md",
+        inputs: {},
+        triggeredBy: { kind: "manual", ref: "test" },
+        agentId: "main",
+        sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+        workspaceId: "ws_test",
+        projectId: DEFAULT_PROJECT_ID,
+      }).id;
+    }
+
+    it("keeps only a settled ask's first event, and only for its owner, once", () => {
+      newAsk({ correlationId: "cor_k", ownerRunId: "run_owner" });
+      expect(retainAskEvent(outcome("cor_k"))).toBe(false); // still open
+      markCompleted("cor_k", { ok: true });
+      expect(retainAskEvent(outcome("cor_k", "evt_1"))).toBe(true);
+      expect(retainAskEvent(outcome("cor_k", "evt_2"))).toBe(false); // first wins
+
+      expect(takeRetainedAskEvent("cor_k", "run_stranger")).toBeNull();
+      expect(takeRetainedAskEvent("cor_k", "run_owner")).toMatchObject({ id: "evt_1", correlationId: "cor_k" });
+      expect(takeRetainedAskEvent("cor_k", "run_owner")).toBeNull();
+    });
+
+    it("keeps nothing once a wait has received the outcome", () => {
+      newAsk({ correlationId: "cor_d", ownerRunId: "run_owner" });
+      markTimedOut("cor_d", "hard_deadline");
+      expect(retainAskEvent(outcome("cor_d", "evt_1", "ask.timeout"))).toBe(true);
+      markAskOutcomeDelivered("cor_d");
+      expect(takeRetainedAskEvent("cor_d", "run_owner")).toBeNull();
+      expect(retainAskEvent(outcome("cor_d", "evt_2", "ask.timeout"))).toBe(false);
+    });
+
+    it("ignores events that are not an ask's", () => {
+      expect(retainAskEvent(outcome("wait_timer_1", "evt_t", "timer.fired"))).toBe(false);
+      expect(retainAskEvent({ ...outcome("x"), correlationId: undefined })).toBe(false);
+    });
+
+    it("drops kept outcomes whose parent run has ended or is gone, and keeps a live run's", async () => {
+      const live = liveRun();
+      const ended = liveRun();
+      for (const [correlationId, ownerRunId] of [["cor_live", live], ["cor_ended", ended], ["cor_gone", "run_missing"]]) {
+        newAsk({ correlationId, ownerRunId });
+        markCompleted(correlationId, { ok: true });
+        expect(retainAskEvent(outcome(correlationId))).toBe(true);
+      }
+      await applyTransition(ended, (current) => ({
+        runAfter: { ...current, status: "completed", completedAt: new Date().toISOString() },
+        events: [],
+      }));
+
+      expect(clearRetainedAskEventsOfEndedRuns()).toBe(2);
+      expect(takeRetainedAskEvent("cor_ended", ended)).toBeNull();
+      expect(takeRetainedAskEvent("cor_gone", "run_missing")).toBeNull();
+      expect(takeRetainedAskEvent("cor_live", live)).toMatchObject({ correlationId: "cor_live" });
     });
   });
 });
