@@ -5,8 +5,10 @@ import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-man
 import { Type } from "@sinclair/typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../../test/helpers/models.js";
+import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
 import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
 import { sanitizeToolUseResultPairing } from "../../session-transcript-repair.js";
+import { SYSTEM_MESSAGE_MODEL_EXPLANATION } from "../../system-message-context.js";
 import { sanitizeToolCallIdsForCloudCodeAssist } from "../../tool-call-id.js";
 import { resolveTranscriptPolicy, type TranscriptPolicy } from "../../transcript-policy.js";
 import {
@@ -215,6 +217,13 @@ async function runOnce(params: {
   prompt: string;
   script: AssistantMessage[];
   runId: string;
+  /**
+   * Clone the loop's messages before every call, as pi-coding-agent's session
+   * does: its `transformContext` runs the extensions' context hook on
+   * `structuredClone(messages)` (`ExtensionRunner.emitContext`), on every call,
+   * whether or not an extension listens.
+   */
+  cloneContext?: boolean;
 }): Promise<Payload[]> {
   const stack = providerStack(params.policy);
   const payloads: Payload[] = [];
@@ -228,7 +237,11 @@ async function runOnce(params: {
     }
     return completed(reply);
   };
-  const agent = new Agent({ initialState: { model, tools: [readTool], messages: params.history }, streamFn });
+  const agent = new Agent({
+    initialState: { model, tools: [readTool], messages: params.history },
+    streamFn,
+    ...(params.cloneContext ? { transformContext: async (messages: AgentMessage[]) => structuredClone(messages) } : {}),
+  });
   agent.subscribe((event) => {
     if (event.type !== "message_end") {
       return;
@@ -440,6 +453,55 @@ describe("the trailing context is append-only (#888)", () => {
       expect(texts.at(-2)).toContain("Is the rollout done?");
       expect(texts.at(-1)).toContain("1 done");
       expect(copiesIn(second[0], "[Active surfaces: web chat]")).toBe(2);
+    });
+  });
+
+  // The live shape on mai (2026-09-29): a chat whose history already holds a
+  // typed system entry, and pi cloning the loop's messages before every call.
+  // The clone dropped the symbol that marks a converted entry's text, so on the
+  // calls of the run that wrote a copy the copy was the first entry the
+  // per-call sanitiser could see, and it took the one-time "[System message]"
+  // explanation; replayed next run, the earlier entry kept it and the copy did
+  // not. The next run's cache matched only up to the operator's message before
+  // the copy, and a bound thinking block after it would not verify.
+  describe.each(POLICIES)("with an earlier typed entry and pi's per-call clone, $label", ({ policy: policyOf }) => {
+    it("replays the run that wrote a copy byte for byte, and explains system messages once", async () => {
+      const policy = policyOf();
+      const transcript = SessionManager.inMemory();
+      transcript.appendMessage({ role: "user", content: "An earlier question.", timestamp: 1 } as never);
+      transcript.appendMessage(
+        buildSystemEntryMessage({ type: "system-notice", text: "An earlier notice.", now: 2 }) as never,
+      );
+      transcript.appendMessage(answerTurn("An earlier answer.") as never);
+
+      const first = await runOnce({
+        policy,
+        history: await replay(transcript, policy),
+        transcript,
+        trailing: TRAILING,
+        prompt: "Read both files and summarise them.",
+        script: [toolCallTurn("call_a"), toolCallTurn("call_b"), answerTurn("Both files summarised.")],
+        runId: "run-cloned-one",
+        cloneContext: true,
+      });
+      const second = await runOnce({
+        policy,
+        history: await replay(transcript, policy),
+        transcript,
+        trailing: TRAILING,
+        prompt: "Now compare them.",
+        script: [answerTurn("They agree.")],
+        runId: "run-cloned-two",
+        cloneContext: true,
+      });
+
+      const lastOfFirst = serialisedMessages(first.at(-1) as Payload);
+      expect(serialisedMessages(second[0]).slice(0, lastOfFirst.length)).toEqual(lastOfFirst);
+      for (const payload of [...first, ...second]) {
+        const explained = textsOf(payload).filter((text) => text.includes(SYSTEM_MESSAGE_MODEL_EXPLANATION));
+        expect(explained).toHaveLength(1);
+        expect(explained[0]).toContain("An earlier notice.");
+      }
     });
   });
 

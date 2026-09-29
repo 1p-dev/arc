@@ -412,6 +412,26 @@ describe("system message model context", () => {
     expect(texts[3]).not.toContain(SYSTEM_MESSAGE_MODEL_EXPLANATION);
   });
 
+  // #888, measured on mai 2026-09-29: pi-coding-agent's session clones the
+  // loop's messages before every call (`structuredClone` in its extension
+  // runner). The history's entries must still read as entries after it, or an
+  // entry written during the run is the first one the per-call sanitiser sees,
+  // takes the explanation, and is sent differently when the next run replays it.
+  it("keeps the explanation on the history's first entry through the per-call clone", () => {
+    const history = prepareSystemMessagesForModel([
+      { role: "user", content: "Earlier question", timestamp: 1 } as AgentMessage,
+      systemMessage({ text: "Earlier notice" }),
+    ]);
+    const live = systemMessage({ text: "Written this run" });
+
+    const sent = finalizeSystemMessagesForModel([...structuredClone(history), live]);
+    const replayed = finalizeSystemMessagesForModel(structuredClone(prepareSystemMessagesForModel([...history, live])));
+
+    expect(sent.map(messageText)).toEqual(replayed.map(messageText));
+    expect(messageText(sent[1])).toContain(SYSTEM_MESSAGE_MODEL_EXPLANATION);
+    expect(messageText(sent[2])).toBe(`${SYSTEM_MESSAGE_MODEL_PREFIX}\n\nWritten this run`);
+  });
+
   it("does not reinterpret operator text that resembles the label", () => {
     const message = {
       role: "user",
