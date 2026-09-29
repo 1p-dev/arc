@@ -1662,6 +1662,32 @@ describe("job context for orchestration agents", () => {
     );
   });
 
+  // The 0.3.274 shakedown: after a cancel the line read "0 pending, 0 in
+  // progress, 0 done, 0 failed", because a cancelled task counted nowhere.
+  it("coordinator after a cancel: cancelled and dropped tasks and runs are counted, and only when there are any", async () => {
+    jobFixture();
+    state.tasks = { "job-1": [{ id: "t1", status: "cancelled" }, { id: "t2", status: "cancelled" }, { id: "t3", status: "dropped" }] };
+    state.runs = { "job-1": [{ id: "run-1", status: "cancelled", coordinatorSessionKey: COORD_SESSION }] };
+    const result = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
+
+    expect(result.appendTrailingModelContext).toBe(
+      tail(
+        [
+          '[Job "Rollout" status: 0 pending, 0 in progress, 0 done, 0 failed, 2 cancelled, 1 dropped | Job ID: job-1] [sandbox: gateway | network: denied]',
+          "[Runs: 0 planned, 0 pending, 0 active, 0 done, 1 cancelled]",
+          "[Plan last updated: 2026-08-30T00:00:00Z. Check plan.md in workspace.]",
+        ].join("\n"),
+      ),
+    );
+
+    state.jobs[0].runs = [];
+    state.runs = {};
+    const legacy = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD_SESSION));
+    expect(legacy.appendTrailingModelContext).toBe(
+      tail('[Job "Rollout" | Tasks: 0 pending, 0 in progress, 0 done, 2 cancelled, 1 dropped | Job ID: job-1]'),
+    );
+  });
+
   it("coordinator without runs: the coordinator context on the first turn, the task tally later", async () => {
     jobFixture();
     state.jobs[0].runs = [];

@@ -20,8 +20,29 @@ import { buildSandboxStatusLine } from "../../orchestration/sandbox-constraints.
  * ruling), body verbatim by line range; the closure's captures are the
  * parameters.
  */
-import type { Run } from "../../orchestration/types.js";
+import type { Run, Task } from "../../orchestration/types.js";
 import { isCoordinatorAgent } from "../tools/registry/tool-schemas.js";
+
+/**
+ * The counts a status line shows only when they are not zero: `, 1 cancelled`.
+ *
+ * A task or run that ended some other way than the line's fixed columns
+ * counted nowhere, so after the operator cancelled a job its coordinator read
+ * "0 pending, 0 in progress, 0 done, 0 failed" (the 0.3.274 shakedown). Shown
+ * only when non-zero, so every other job's line is the bytes it always was.
+ */
+function nonZeroCounts(items: ReadonlyArray<{ status: string }>, statuses: readonly string[]): string {
+  return statuses
+    .map((status) => ({ status, count: items.filter((item) => item.status === status).length }))
+    .filter(({ count }) => count > 0)
+    .map(({ status, count }) => `, ${count} ${status}`)
+    .join("");
+}
+
+/** Task statuses outside the line's fixed columns. */
+const OTHER_ENDED_TASK_STATUSES: readonly Task["status"][] = ["cancelled", "dropped"];
+/** Run statuses outside the runs line's fixed columns. */
+const OTHER_ENDED_RUN_STATUSES: readonly Run["status"][] = ["failed", "cancelled"];
 
 export async function buildJobContext(params: {
   agentId: string;
@@ -111,12 +132,12 @@ export async function buildJobContext(params: {
       const activeRunCount = runs.filter((run) => run.status === "active").length;
       const doneRunCount = runs.filter((run) => run.status === "done").length;
 
-      let statusLine = `[Job "${job.title}" status: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done, ${failedCount} failed | Job ID: ${job.id}]`;
+      let statusLine = `[Job "${job.title}" status: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done, ${failedCount} failed${nonZeroCounts(tasks, OTHER_ENDED_TASK_STATUSES)} | Job ID: ${job.id}]`;
       if (job.team.config.sandbox?.enabled) {
         statusLine += " " + buildSandboxStatusLine(job.team.config.sandbox);
       }
       if (job.planUpdatedAt || runs.length > 1) {
-        statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done]`;
+        statusLine += `\n[Runs: ${plannedRunCount} planned, ${pendingRunCount} pending, ${activeRunCount} active, ${doneRunCount} done${nonZeroCounts(runs, OTHER_ENDED_RUN_STATUSES)}]`;
         if (job.planUpdatedAt) {
           statusLine += `\n[Plan last updated: ${job.planUpdatedAt}. Check plan.md in workspace.]`;
         }
@@ -133,7 +154,7 @@ export async function buildJobContext(params: {
     const inProgressCount = tasks.filter((t) => ["planning", "approved", "claimed"].includes(t.status)).length;
     const doneCount = tasks.filter((t) => t.status === "done").length;
     return {
-      appendSystemContext: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done | Job ID: ${job.id}]`,
+      appendSystemContext: `[Job "${job.title}" | Tasks: ${pendingCount} pending, ${inProgressCount} in progress, ${doneCount} done${nonZeroCounts(tasks, OTHER_ENDED_TASK_STATUSES)} | Job ID: ${job.id}]`,
     };
   }
 
