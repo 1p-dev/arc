@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { hasOutboundReplyContent, resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import { resolveRunModelFallbacksOverride } from "../../agents/agent-scope.js";
 import { resolveBootstrapWarningSignaturesSeen } from "../../agents/bootstrap-budget.js";
-import { lookupContextTokens } from "../../agents/context.js";
+import { resolveContextTokensForModel } from "../../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../../agents/defaults.js";
 import {
   createModelFallbackCompactionController,
@@ -423,7 +423,12 @@ export function createFollowupRunner(params: {
       const modelUsed = runResult.meta?.agentMeta?.model ?? fallbackModel ?? defaultModel;
       const contextTokensUsed =
         agentCfgContextTokens ??
-        lookupContextTokens(modelUsed) ??
+        resolveContextTokensForModel({
+          cfg: queued.run.config,
+          // The provider that served modelUsed, from the same run record (#589).
+          provider: runResult.meta?.agentMeta?.provider ?? fallbackProvider,
+          model: modelUsed,
+        }) ??
         activeSessionEntry?.contextTokens ??
         DEFAULT_CONTEXT_TOKENS;
 

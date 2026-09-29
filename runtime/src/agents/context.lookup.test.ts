@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type DiscoveredModel = { id: string; contextWindow: number };
+type DiscoveredModel = { provider?: string; id: string; contextWindow: number };
 
 function mockContextDeps(params: { loadConfig: () => unknown; discoveredModels?: DiscoveredModel[] }) {
   const ensureEasyModelsJson = vi.fn(async () => {});
@@ -69,14 +69,14 @@ describe("lookupContextTokens", () => {
       models: {
         providers: {
           openrouter: {
-            models: [{ id: "openrouter/claude-sonnet", contextWindow: 321_000 }],
+            models: [{ id: "anthropic/claude-sonnet", contextWindow: 321_000 }],
           },
         },
       },
     }));
 
     const { lookupContextTokens } = await import("./context.js");
-    expect(lookupContextTokens("openrouter/claude-sonnet")).toBe(321_000);
+    expect(lookupContextTokens("openrouter", "anthropic/claude-sonnet")).toBe(321_000);
   });
 
   it("returns sync config overrides for read-only callers", async () => {
@@ -84,14 +84,14 @@ describe("lookupContextTokens", () => {
       models: {
         providers: {
           openrouter: {
-            models: [{ id: "openrouter/claude-sonnet", contextWindow: 321_000 }],
+            models: [{ id: "anthropic/claude-sonnet", contextWindow: 321_000 }],
           },
         },
       },
     }));
 
     const { lookupContextTokens } = await import("./context.js");
-    expect(lookupContextTokens("openrouter/claude-sonnet", { allowAsyncLoad: false })).toBe(321_000);
+    expect(lookupContextTokens("openrouter", "anthropic/claude-sonnet", { allowAsyncLoad: false })).toBe(321_000);
   });
 
   it("only warms eagerly for real openclaw startup commands that need model metadata", async () => {
@@ -144,7 +144,7 @@ describe("lookupContextTokens", () => {
         models: {
           providers: {
             openrouter: {
-              models: [{ id: "openrouter/claude-sonnet", contextWindow: 654_321 }],
+              models: [{ id: "anthropic/claude-sonnet", contextWindow: 654_321 }],
             },
           },
         },
@@ -154,46 +154,45 @@ describe("lookupContextTokens", () => {
 
     try {
       const { lookupContextTokens } = await import("./context.js");
-      expect(lookupContextTokens("openrouter/claude-sonnet")).toBeUndefined();
+      expect(lookupContextTokens("openrouter", "anthropic/claude-sonnet")).toBeUndefined();
       expect(loadConfigMock).toHaveBeenCalledTimes(1);
-      expect(lookupContextTokens("openrouter/claude-sonnet")).toBeUndefined();
+      expect(lookupContextTokens("openrouter", "anthropic/claude-sonnet")).toBeUndefined();
       expect(loadConfigMock).toHaveBeenCalledTimes(1);
       await vi.advanceTimersByTimeAsync(1_000);
-      expect(lookupContextTokens("openrouter/claude-sonnet")).toBe(654_321);
+      expect(lookupContextTokens("openrouter", "anthropic/claude-sonnet")).toBe(654_321);
       expect(loadConfigMock).toHaveBeenCalledTimes(2);
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it("returns the smaller window when the same bare model id is discovered under multiple providers", async () => {
+  it("keeps each provider's window for an id discovered under several, and gives the bare id neither (#589)", async () => {
     mockDiscoveryDeps([
-      { id: "gemini-3.1-pro-preview", contextWindow: 1_048_576 },
-      { id: "gemini-3.1-pro-preview", contextWindow: 128_000 },
+      { provider: "google-gemini-cli", id: "gemini-3.1-pro-preview", contextWindow: 1_048_576 },
+      { provider: "github-copilot", id: "gemini-3.1-pro-preview", contextWindow: 128_000 },
     ]);
 
     const { lookupContextTokens } = await import("./context.js");
-    lookupContextTokens("gemini-3.1-pro-preview");
+    lookupContextTokens(undefined, "gemini-3.1-pro-preview");
     await flushAsyncWarmup();
-    // Conservative minimum: bare-id cache feeds runtime flush/compaction paths.
-    expect(lookupContextTokens("gemini-3.1-pro-preview")).toBe(128_000);
+    expect(lookupContextTokens("google-gemini-cli", "gemini-3.1-pro-preview")).toBe(1_048_576);
+    expect(lookupContextTokens("github-copilot", "gemini-3.1-pro-preview")).toBe(128_000);
+    // Either window could be the wrong provider's, so the id alone answers nothing.
+    expect(lookupContextTokens(undefined, "gemini-3.1-pro-preview")).toBeUndefined();
   });
 
   it("resolveContextTokensForModel returns discovery value when provider-qualified entry exists in cache", async () => {
-    // Registry returns provider-qualified entries (real-world scenario from #35976).
-    // When no explicit config override exists, the bare cache lookup hits the
-    // provider-qualified raw discovery entry.
     mockDiscoveryDeps([
-      { id: "github-copilot/gemini-3.1-pro-preview", contextWindow: 128_000 },
-      { id: "google-gemini-cli/gemini-3.1-pro-preview", contextWindow: 1_048_576 },
+      { provider: "github-copilot", id: "gemini-3.1-pro-preview", contextWindow: 128_000 },
+      { provider: "google-gemini-cli", id: "gemini-3.1-pro-preview", contextWindow: 1_048_576 },
     ]);
 
     const { lookupContextTokens, resolveContextTokensForModel } = await import("./context.js");
-    lookupContextTokens("google-gemini-cli/gemini-3.1-pro-preview");
+    lookupContextTokens("google-gemini-cli", "gemini-3.1-pro-preview");
     await flushAsyncWarmup();
 
-    // With provider specified and no config override, bare lookup finds the
-    // provider-qualified discovery entry.
+    // With provider specified and no config override, the provider's own
+    // discovery entry answers.
     const result = resolveContextTokensForModel({
       provider: "google-gemini-cli",
       model: "gemini-3.1-pro-preview",
@@ -205,7 +204,7 @@ describe("lookupContextTokens", () => {
     // Config has an explicit contextWindow; resolveContextTokensForModel should
     // return it via direct config scan, preventing collisions with raw discovery
     // entries. Real callers (status.summary.ts etc.) always pass cfg.
-    mockDiscoveryDeps([{ id: "google-gemini-cli/gemini-3.1-pro-preview", contextWindow: 1_048_576 }]);
+    mockDiscoveryDeps([{ provider: "google-gemini-cli", id: "gemini-3.1-pro-preview", contextWindow: 1_048_576 }]);
 
     const cfg = createContextOverrideConfig("google-gemini-cli", "gemini-3.1-pro-preview", 200_000);
     const resolveContextTokensForModel = await importResolveContextTokensForModel();
@@ -219,7 +218,7 @@ describe("lookupContextTokens", () => {
   });
 
   it("resolveContextTokensForModel honors configured overrides when provider keys use mixed case", async () => {
-    mockDiscoveryDeps([{ id: "openrouter/anthropic/claude-sonnet-4-5", contextWindow: 1_048_576 }]);
+    mockDiscoveryDeps([{ provider: "openrouter", id: "anthropic/claude-sonnet-4-5", contextWindow: 1_048_576 }]);
 
     const cfg = createContextOverrideConfig(" OpenRouter ", "anthropic/claude-sonnet-4-5", 200_000);
     const resolveContextTokensForModel = await importResolveContextTokensForModel();
@@ -237,11 +236,11 @@ describe("lookupContextTokens", () => {
     // override, the config direct scan returns it before any cache lookup —
     // so the OpenRouter raw "google/gemini-2.5-pro" qualified entry is never hit.
     // Real callers (status.summary.ts) always pass cfg when provider is explicit.
-    mockDiscoveryDeps([{ id: "google/gemini-2.5-pro", contextWindow: 999_000 }]);
+    mockDiscoveryDeps([{ provider: "openrouter", id: "google/gemini-2.5-pro", contextWindow: 999_000 }]);
 
     const cfg = createContextOverrideConfig("google", "gemini-2.5-pro", 2_000_000);
     const { lookupContextTokens, resolveContextTokensForModel } = await import("./context.js");
-    lookupContextTokens("google/gemini-2.5-pro");
+    lookupContextTokens("openrouter", "google/gemini-2.5-pro");
     await flushAsyncWarmup();
 
     // Google with explicit cfg: config direct scan wins before any cache lookup.
@@ -252,7 +251,7 @@ describe("lookupContextTokens", () => {
     });
     expect(googleResult).toBe(2_000_000);
 
-    // OpenRouter provider with slash model id: bare lookup finds the raw entry.
+    // OpenRouter provider with slash model id: its own key, openrouter/google/gemini-2.5-pro.
     const openrouterResult = resolveContextTokensForModel({
       provider: "openrouter",
       model: "google/gemini-2.5-pro",
@@ -301,15 +300,15 @@ describe("lookupContextTokens", () => {
     // resolveProviderModelRef infers provider="google". Without the guard,
     // resolveConfiguredProviderContextWindow would return Google's configured
     // window and misreport context limits for the OpenRouter session.
-    mockDiscoveryDeps([{ id: "google/gemini-2.5-pro", contextWindow: 999_000 }]);
+    mockDiscoveryDeps([{ provider: "openrouter", id: "google/gemini-2.5-pro", contextWindow: 999_000 }]);
 
     const cfg = createContextOverrideConfig("google", "gemini-2.5-pro", 2_000_000);
     const { lookupContextTokens, resolveContextTokensForModel } = await import("./context.js");
-    lookupContextTokens("google/gemini-2.5-pro");
+    lookupContextTokens("openrouter", "google/gemini-2.5-pro");
     await flushAsyncWarmup();
 
     // model-only call (no explicit provider) must NOT apply config direct scan.
-    // Falls through to bare cache lookup: "google/gemini-2.5-pro" → 999k ✓.
+    // Falls through to the bare id, which only OpenRouter serves: 999k.
     const modelOnlyResult = resolveContextTokensForModel({
       cfg: cfg as never,
       model: "google/gemini-2.5-pro",
@@ -326,23 +325,17 @@ describe("lookupContextTokens", () => {
     expect(explicitResult).toBe(2_000_000);
   });
 
-  it("resolveContextTokensForModel: qualified key beats bare min when provider is explicit (original #35976 fix)", async () => {
-    // Regression: when both "gemini-3.1-pro-preview" (bare, min=128k) AND
-    // "google-gemini-cli/gemini-3.1-pro-preview" (qualified, 1M) are in cache,
-    // an explicit-provider call must return the provider-specific qualified value,
-    // not the collided bare minimum.
+  it("resolveContextTokensForModel: the provider's own window beats another provider's for the same id (original #35976 fix)", async () => {
     mockDiscoveryDeps([
-      { id: "github-copilot/gemini-3.1-pro-preview", contextWindow: 128_000 },
-      { id: "gemini-3.1-pro-preview", contextWindow: 128_000 },
-      { id: "google-gemini-cli/gemini-3.1-pro-preview", contextWindow: 1_048_576 },
+      { provider: "github-copilot", id: "gemini-3.1-pro-preview", contextWindow: 128_000 },
+      { provider: "google-gemini-cli", id: "gemini-3.1-pro-preview", contextWindow: 1_048_576 },
     ]);
 
     const { lookupContextTokens, resolveContextTokensForModel } = await import("./context.js");
-    lookupContextTokens("google-gemini-cli/gemini-3.1-pro-preview");
+    lookupContextTokens("google-gemini-cli", "gemini-3.1-pro-preview");
     await flushAsyncWarmup();
 
-    // Qualified "google-gemini-cli/gemini-3.1-pro-preview" → 1M wins over
-    // bare "gemini-3.1-pro-preview" → 128k (cross-provider minimum).
+    // google-gemini-cli's 1M, not github-copilot's 128k.
     const result = resolveContextTokensForModel({
       provider: "google-gemini-cli",
       model: "gemini-3.1-pro-preview",

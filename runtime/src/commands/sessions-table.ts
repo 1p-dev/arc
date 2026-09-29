@@ -31,6 +31,8 @@ export type SessionDisplayRow = {
 };
 
 export type SessionDisplayDefaults = {
+  /** The provider of the router's default model; absent with no provider connected. */
+  provider?: string;
   /** The router's default model; absent with no provider connected. */
   model?: string;
 };
@@ -83,7 +85,17 @@ export function toSessionDisplayRows(store: Record<string, SessionEntry>): Sessi
 
 export function resolveSessionDisplayDefaults(cfg: EasyConfig): SessionDisplayDefaults {
   const resolved = resolveConfiguredModelRef({ cfg });
-  return resolved ? { model: resolved.model } : {};
+  return resolved ? { provider: resolved.provider, model: resolved.model } : {};
+}
+
+/** The provider and model a session row runs, for its window as well as its Model cell; no model when nothing names one. */
+export function resolveSessionDisplayModelRef(
+  cfg: EasyConfig,
+  row: Pick<SessionDisplayRow, "key" | "model" | "modelProvider" | "modelOverride" | "providerOverride">,
+  defaults: SessionDisplayDefaults,
+): { provider?: string; model?: string } {
+  const resolved = resolveSessionModelRef(cfg, row, parseAgentSessionKey(row.key)?.agentId);
+  return resolved.model ? resolved : { provider: defaults.provider, model: defaults.model };
 }
 
 export function resolveSessionDisplayModel(
@@ -91,9 +103,8 @@ export function resolveSessionDisplayModel(
   row: Pick<SessionDisplayRow, "key" | "model" | "modelProvider" | "modelOverride" | "providerOverride">,
   defaults: SessionDisplayDefaults,
 ): string {
-  const resolved = resolveSessionModelRef(cfg, row, parseAgentSessionKey(row.key)?.agentId);
   // "-" in the table when nothing names a model (no provider connected).
-  return resolved.model ?? defaults.model ?? "-";
+  return resolveSessionDisplayModelRef(cfg, row, defaults).model ?? "-";
 }
 
 function truncateSessionKey(key: string): string {

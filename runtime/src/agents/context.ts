@@ -10,10 +10,10 @@ import type { EasyConfig } from "../config/config.js";
 import { computeBackoff, type BackoffPolicy } from "../infra/backoff.js";
 import { consumeRootOptionToken, FLAG_TERMINATOR } from "../infra/cli-root-options.js";
 import { resolveEasyCodingAgentDir } from "./agent-paths.js";
-import { lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
+import { contextWindowCacheKey, lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import { normalizeProviderId } from "./model-selection.js";
 
-type ModelEntry = { id: string; contextWindow?: number };
+type ModelEntry = { id: string; provider?: string; contextWindow?: number };
 type ModelRegistryLike = {
   getAvailable?: () => ModelEntry[];
   getAll: () => ModelEntry[];
@@ -29,6 +29,7 @@ const CONFIG_LOAD_RETRY_POLICY: BackoffPolicy = {
   jitter: 0,
 };
 
+/** Each discovered model's window, under its provider (#589); a row with no provider under its id alone. */
 export function applyDiscoveredContextWindows(params: { cache: Map<string, number>; models: ModelEntry[] }) {
   for (const model of params.models) {
     if (!model?.id) {
@@ -38,15 +39,15 @@ export function applyDiscoveredContextWindows(params: { cache: Map<string, numbe
     if (!contextWindow || contextWindow <= 0) {
       continue;
     }
-    const existing = params.cache.get(model.id);
-    // When the same bare model id appears under multiple providers with different
-    // limits, keep the smaller window. This cache feeds both display paths and
-    // runtime paths (flush thresholds, session context-token persistence), so
-    // overestimating the limit could delay compaction and cause context overflow.
-    // Callers that know the active provider should use resolveContextTokensForModel,
-    // which tries the provider-qualified key first and falls back here.
+    const provider = model.provider?.trim();
+    const key = provider ? contextWindowCacheKey(provider, model.id) : model.id;
+    const existing = params.cache.get(key);
+    // The same key twice (a provider listing one id twice): keep the smaller
+    // window. This cache feeds runtime paths (flush thresholds, the persisted
+    // session window) as well as display, and an overestimate delays compaction
+    // into an overflow.
     if (existing === undefined || contextWindow < existing) {
-      params.cache.set(model.id, contextWindow);
+      params.cache.set(key, contextWindow);
     }
   }
 }
@@ -59,8 +60,8 @@ export function applyConfiguredContextWindows(params: {
   if (!providers || typeof providers !== "object") {
     return;
   }
-  for (const provider of Object.values(providers)) {
-    if (!Array.isArray(provider?.models)) {
+  for (const [providerId, provider] of Object.entries(providers)) {
+    if (!Array.isArray(provider?.models) || !providerId.trim()) {
       continue;
     }
     for (const model of provider.models) {
@@ -69,7 +70,9 @@ export function applyConfiguredContextWindows(params: {
       if (!modelId || !contextWindow || contextWindow <= 0) {
         continue;
       }
-      params.cache.set(modelId, contextWindow);
+      // Under its provider, so it overrides that provider's discovered window
+      // and nobody else's (#589: a bare key let the last provider written win).
+      params.cache.set(contextWindowCacheKey(providerId, modelId), contextWindow);
     }
   }
 }
@@ -233,7 +236,16 @@ export function resetContextWindowCacheForTest(): void {
   MODEL_CONTEXT_TOKEN_CACHE.clear();
 }
 
-export function lookupContextTokens(modelId?: string, options?: { allowAsyncLoad?: boolean }): number | undefined {
+/**
+ * The cached window for a provider's model, loading the cache on demand. With
+ * no provider, a window only when every provider that knows the id agrees on
+ * it (`lookupCachedContextTokens`).
+ */
+export function lookupContextTokens(
+  provider: string | undefined,
+  modelId: string | undefined,
+  options?: { allowAsyncLoad?: boolean },
+): number | undefined {
   if (!modelId) {
     return undefined;
   }
@@ -245,7 +257,7 @@ export function lookupContextTokens(modelId?: string, options?: { allowAsyncLoad
     // Best-effort: kick off loading on demand, but don't block lookups.
     void ensureContextWindowCacheLoaded();
   }
-  return lookupCachedContextTokens(modelId);
+  return lookupCachedContextTokens(provider, modelId);
 }
 
 if (shouldEagerWarmContextWindowCache()) {
@@ -281,10 +293,9 @@ function resolveProviderModelRef(params: {
 }
 
 // Look up an explicit contextWindow override for a specific provider+model
-// directly from config, without going through the shared discovery cache.
-// This avoids the cache keyspace collision where "provider/model" synthetic
-// keys overlap with raw slash-containing model IDs (e.g. OpenRouter's
-// "<upstream>/<model>" stored as a raw catalog entry).
+// directly from config, without going through the shared discovery cache:
+// the cache holds one key per canonical provider, so it cannot keep an exact
+// config key apart from an alias of it (below).
 function resolveConfiguredProviderContextWindow(
   cfg: EasyConfig | undefined,
   provider: string,
@@ -404,11 +415,11 @@ function resolveContextTokensForModelInner(params: {
 
   // The curated catalogue is the single source of model data, and its
   // `contextWindow` is per PROVIDER SURFACE: the same id can be 1,050,000 on
-  // openai and 372,000 on openai-codex. Everything below this point is keyed by
-  // model id alone and cannot tell those apart, so a curated row must answer
-  // first -- otherwise a codex-served session is handed openai's window (#573).
-  // Uncurated models fall through, which is where the caches belong: a
-  // provider the operator added themselves has no curated row by definition.
+  // openai and 372,000 on openai-codex. A curated row answers before the
+  // caches (#573): it is the catalogue's own figure for that surface, where a
+  // discovered window is only what the provider reported. Uncurated models
+  // fall through, which is where the caches belong: a provider the operator
+  // added themselves has no curated row by definition.
   if (params.provider && ref) {
     const curated = curatedContextWindow(ref.provider, ref.model);
     if (curated !== undefined) {
@@ -416,20 +427,11 @@ function resolveContextTokensForModelInner(params: {
     }
   }
 
-  // When provider is explicitly given and the model ID is bare (no slash),
-  // try the provider-qualified cache key BEFORE the bare key.  Discovery
-  // entries are stored under qualified IDs ("<provider>/<model>" → that
-  // surface's window), while the bare key may hold a cross-
-  // provider minimum (128k).  Returning the qualified entry gives the correct
-  // provider-specific window for /status and session context-token persistence.
-  //
-  // Guard: only when params.provider is explicit (not inferred from a slash in
-  // the model string). For model-only callers (e.g. status.ts log-usage
-  // fallback with model="<upstream>/<model>"), the inferred provider would
-  // construct "<upstream>/<model>" as the qualified key which accidentally
-  // matches OpenRouter's raw discovery entry — the bare lookup is correct there.
-  if (params.provider && ref && !ref.model.includes("/")) {
-    const qualifiedResult = lookupContextTokens(`${normalizeProviderId(ref.provider)}/${ref.model}`, {
+  // The provider's own cached window: discovery and config are keyed by
+  // provider plus id (#589), so this holds for an id with a slash in it too
+  // (OpenRouter's "<upstream>/<model>" sits under "openrouter/<upstream>/<model>").
+  if (params.provider && ref) {
+    const qualifiedResult = lookupContextTokens(ref.provider, ref.model, {
       allowAsyncLoad: params.allowAsyncLoad,
     });
     if (qualifiedResult !== undefined) {
@@ -437,20 +439,19 @@ function resolveContextTokensForModelInner(params: {
     }
   }
 
-  // Bare key fallback.  For model-only calls with slash-containing IDs
-  // (e.g. "<upstream>/<model>") this IS the raw discovery cache key.
-  const bareResult = lookupContextTokens(params.model, {
+  // The id alone, answered only when every provider that knows it gives the
+  // same window. For a model-only call with a slash-containing id (a transcript's
+  // "<upstream>/<model>") this is the provider that serves that id.
+  const bareResult = lookupContextTokens(undefined, params.model, {
     allowAsyncLoad: params.allowAsyncLoad,
   });
   if (bareResult !== undefined) {
     return bareResult;
   }
 
-  // When provider is implicit, try qualified as a last resort so inferred
-  // provider/model pairs (e.g. model="<provider>/<model>")
-  // still find discovery entries stored under that qualified ID.
-  if (!params.provider && ref && !ref.model.includes("/")) {
-    const qualifiedResult = lookupContextTokens(`${normalizeProviderId(ref.provider)}/${ref.model}`, {
+  // A model-only "<provider>/<model>" read as a qualified ref, last.
+  if (!params.provider && ref) {
+    const qualifiedResult = lookupContextTokens(ref.provider, ref.model, {
       allowAsyncLoad: params.allowAsyncLoad,
     });
     if (qualifiedResult !== undefined) {

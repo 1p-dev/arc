@@ -46,7 +46,7 @@ import { resolveProviderScopedAuthProfile } from "../agents/auth-profiles/provid
 import { resolveBootstrapWarningSignaturesSeen } from "../agents/bootstrap-budget.js";
 import { runCliAgent } from "../agents/cli-runner.js";
 import { getCliSessionId, setCliSessionId } from "../agents/cli-session.js";
-import { lookupCachedContextTokens } from "../agents/context-cache.js";
+import { resolveContextTokensForModel } from "../agents/context.js";
 import { buildAgentRequestTimeContext, buildAgentTurnPromptWithTimeContext } from "../agents/current-time.js";
 import {
   resolveAgentElevatedDefault,
@@ -1125,17 +1125,32 @@ async function agentCommandInternalAdmitted(
     }
 
     if (resolvedModelDirective && sessionEntry && sessionKey) {
-      const activeModel = resolveSessionActiveModelCandidate(sessionEntry);
+      // Both windows by provider plus id, as the chat directive's fit check
+      // reads them (#589): the same id can have a different window on each
+      // provider, and a bare read could judge a thread to fit a model it does not.
+      const currentModel =
+        resolveSessionActiveModelCandidate(sessionEntry) ??
+        (sessionEntry.modelOverride
+          ? { provider: sessionEntry.providerOverride, model: sessionEntry.modelOverride }
+          : undefined);
       const fitCheck = assertSessionFitsCandidateModel({
         entry: sessionEntry,
         candidateProvider: resolvedModelDirective.ref.provider,
         candidateModel: resolvedModelDirective.ref.model,
-        candidateContextWindow: lookupCachedContextTokens(resolvedModelDirective.ref.model),
-        currentContextWindow: activeModel
-          ? lookupCachedContextTokens(activeModel.model)
-          : sessionEntry.modelOverride
-            ? lookupCachedContextTokens(sessionEntry.modelOverride)
-            : undefined,
+        candidateContextWindow: resolveContextTokensForModel({
+          cfg,
+          provider: resolvedModelDirective.ref.provider,
+          model: resolvedModelDirective.ref.model,
+          allowAsyncLoad: false,
+        }),
+        currentContextWindow: currentModel
+          ? resolveContextTokensForModel({
+              cfg,
+              provider: currentModel.provider,
+              model: currentModel.model,
+              allowAsyncLoad: false,
+            })
+          : undefined,
       });
       if (!fitCheck.ok) {
         const appended = await appendModelFitRefusalSystemEntry({

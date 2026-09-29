@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
-import { MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
+import { contextWindowCacheKey, lookupCachedContextTokens, MODEL_CONTEXT_TOKEN_CACHE } from "./context-cache.js";
 import {
   applyConfiguredContextWindows,
   applyDiscoveredContextWindows,
   resolveContextTokensForModel,
 } from "./context.js";
+import { modelKey } from "./model-key.js";
 import { createSessionManagerRuntimeRegistry } from "./pi-extensions/session-manager-runtime-registry.js";
 
 afterEach(() => {
@@ -13,44 +14,55 @@ afterEach(() => {
 });
 
 describe("applyDiscoveredContextWindows", () => {
-  it("keeps the smallest context window when the same bare model id appears under multiple providers", () => {
+  it("stores each provider's window under provider plus id, so one id keeps a window per provider (#589)", () => {
     const cache = new Map<string, number>();
     applyDiscoveredContextWindows({
       cache,
       models: [
-        { id: "gemini-3.1-pro-preview", contextWindow: 128_000 },
-        { id: "gemini-3.1-pro-preview", contextWindow: 1_048_576 },
-      ],
-    });
-
-    // Keep the conservative (minimum) value: this cache feeds runtime paths such
-    // as flush thresholds and session persistence, not just /status display.
-    // Callers with a known provider should use resolveContextTokensForModel which
-    // tries the provider-qualified key first.
-    expect(cache.get("gemini-3.1-pro-preview")).toBe(128_000);
-  });
-
-  it("stores provider-qualified entries independently", () => {
-    const cache = new Map<string, number>();
-    applyDiscoveredContextWindows({
-      cache,
-      models: [
-        { id: "github-copilot/gemini-3.1-pro-preview", contextWindow: 128_000 },
-        { id: "google-gemini-cli/gemini-3.1-pro-preview", contextWindow: 1_048_576 },
+        { provider: "github-copilot", id: "gemini-3.1-pro-preview", contextWindow: 128_000 },
+        { provider: "google-gemini-cli", id: "gemini-3.1-pro-preview", contextWindow: 1_048_576 },
       ],
     });
 
     expect(cache.get("github-copilot/gemini-3.1-pro-preview")).toBe(128_000);
     expect(cache.get("google-gemini-cli/gemini-3.1-pro-preview")).toBe(1_048_576);
+    expect(cache.has("gemini-3.1-pro-preview")).toBe(false);
+  });
+
+  it("keeps an OpenRouter id with a slash under OpenRouter, apart from the upstream provider's own key", () => {
+    const cache = new Map<string, number>();
+    applyDiscoveredContextWindows({
+      cache,
+      models: [
+        { provider: "openrouter", id: "google/gemini-2.5-pro", contextWindow: 999_000 },
+        { provider: "google", id: "gemini-2.5-pro", contextWindow: 2_000_000 },
+      ],
+    });
+
+    expect(cache.get("openrouter/google/gemini-2.5-pro")).toBe(999_000);
+    expect(cache.get("google/gemini-2.5-pro")).toBe(2_000_000);
+  });
+
+  it("keeps the smaller window when one provider lists the same id twice", () => {
+    const cache = new Map<string, number>();
+    applyDiscoveredContextWindows({
+      cache,
+      models: [
+        { provider: "provider-a", id: "twice-listed", contextWindow: 1_048_576 },
+        { provider: "provider-a", id: "twice-listed", contextWindow: 128_000 },
+      ],
+    });
+
+    expect(cache.get("provider-a/twice-listed")).toBe(128_000);
   });
 });
 
 describe("applyConfiguredContextWindows", () => {
-  it("writes bare model id to cache; does not touch raw provider-qualified discovery entries", () => {
-    // Discovery stored a provider-qualified entry; config override goes into the
-    // bare key only. resolveContextTokensForModel now scans config directly, so
-    // there is no need (and no benefit) to also write a synthetic qualified key.
-    const cache = new Map<string, number>([["openrouter/anthropic/claude-opus-4-6", 1_000_000]]);
+  it("overrides that provider's discovered window and no other provider's", () => {
+    const cache = new Map<string, number>([
+      ["openrouter/anthropic/claude-opus-4-6", 1_000_000],
+      ["anthropic/claude-opus-4-6", 1_000_000],
+    ]);
     applyConfiguredContextWindows({
       cache,
       modelsConfig: {
@@ -62,34 +74,26 @@ describe("applyConfiguredContextWindows", () => {
       },
     });
 
-    expect(cache.get("anthropic/claude-opus-4-6")).toBe(200_000);
-    // Discovery entry is untouched — no synthetic write that could corrupt
-    // an unrelated provider's raw slash-containing model ID.
-    expect(cache.get("openrouter/anthropic/claude-opus-4-6")).toBe(1_000_000);
+    expect(cache.get("openrouter/anthropic/claude-opus-4-6")).toBe(200_000);
+    expect(cache.get("anthropic/claude-opus-4-6")).toBe(1_000_000);
   });
 
-  it("does not write synthetic provider-qualified keys; only bare model ids go into cache", () => {
-    // applyConfiguredContextWindows must NOT write "google-gemini-cli/gemini-3.1-pro-preview"
-    // into the cache — that keyspace is reserved for raw discovery model IDs and
-    // a synthetic write would overwrite unrelated entries (e.g. OpenRouter's
-    // "google/gemini-2.5-pro" being clobbered by a Google provider config).
-    const cache = new Map<string, number>();
-    cache.set("google-gemini-cli/gemini-3.1-pro-preview", 1_048_576); // discovery entry
+  it("writes under the canonical provider id and never under the bare model id", () => {
+    const cache = new Map<string, number>([["github-copilot/gemini-3.1-pro-preview", 128_000]]);
     applyConfiguredContextWindows({
       cache,
       modelsConfig: {
         providers: {
-          "google-gemini-cli": {
+          " Google-Gemini-CLI ": {
             models: [{ id: "gemini-3.1-pro-preview", contextWindow: 200_000 }],
           },
         },
       },
     });
 
-    // Bare key is written.
-    expect(cache.get("gemini-3.1-pro-preview")).toBe(200_000);
-    // Discovery entry is NOT overwritten.
-    expect(cache.get("google-gemini-cli/gemini-3.1-pro-preview")).toBe(1_048_576);
+    expect(cache.get("google-gemini-cli/gemini-3.1-pro-preview")).toBe(200_000);
+    expect(cache.get("github-copilot/gemini-3.1-pro-preview")).toBe(128_000);
+    expect(cache.has("gemini-3.1-pro-preview")).toBe(false);
   });
 
   it("adds config-only model context windows and ignores invalid entries", () => {
@@ -109,8 +113,97 @@ describe("applyConfiguredContextWindows", () => {
       },
     });
 
-    expect(cache.get("custom/model")).toBe(150_000);
-    expect(cache.has("bad/model")).toBe(false);
+    expect(cache.get("openrouter/custom/model")).toBe(150_000);
+    expect(cache.has("openrouter/bad/model")).toBe(false);
+    expect(cache.size).toBe(1);
+  });
+});
+
+// #589: the cache used to be keyed by the bare id, so whichever provider was
+// written last answered for every provider serving that id. Ids the curated
+// catalogue does not list, so the cache is what answers.
+describe("the same model id on two providers (#589)", () => {
+  const SMALL = { provider: "provider-small", window: 128_000 };
+  const LARGE = { provider: "provider-large", window: 1_050_000 };
+  const ID = "easy-test-shared-model";
+
+  const resolveFor = (provider: string | undefined) =>
+    resolveContextTokensForModel({ provider, model: ID, allowAsyncLoad: false });
+
+  for (const order of [
+    [SMALL, LARGE],
+    [LARGE, SMALL],
+  ]) {
+    it(`gives each provider its own window when ${order[0]?.provider} is cached first`, () => {
+      for (const entry of order) {
+        applyDiscoveredContextWindows({
+          cache: MODEL_CONTEXT_TOKEN_CACHE,
+          models: [{ provider: entry.provider, id: ID, contextWindow: entry.window }],
+        });
+      }
+
+      expect(resolveFor(SMALL.provider)).toBe(SMALL.window);
+      expect(resolveFor(LARGE.provider)).toBe(LARGE.window);
+      expect(lookupCachedContextTokens(SMALL.provider, ID)).toBe(SMALL.window);
+      expect(lookupCachedContextTokens(LARGE.provider, ID)).toBe(LARGE.window);
+      // The id alone could be either window, so it is neither.
+      expect(lookupCachedContextTokens(undefined, ID)).toBeUndefined();
+      expect(resolveFor(undefined)).toBeUndefined();
+    });
+
+    it(`keeps a config override to its own provider when ${order[0]?.provider} is written first`, () => {
+      const writes = {
+        [SMALL.provider]: () =>
+          applyConfiguredContextWindows({
+            cache: MODEL_CONTEXT_TOKEN_CACHE,
+            modelsConfig: { providers: { [SMALL.provider]: { models: [{ id: ID, contextWindow: SMALL.window }] } } },
+          }),
+        [LARGE.provider]: () =>
+          applyDiscoveredContextWindows({
+            cache: MODEL_CONTEXT_TOKEN_CACHE,
+            models: [{ provider: LARGE.provider, id: ID, contextWindow: LARGE.window }],
+          }),
+      };
+      for (const entry of order) {
+        writes[entry.provider]?.();
+      }
+
+      expect(resolveFor(SMALL.provider)).toBe(SMALL.window);
+      expect(resolveFor(LARGE.provider)).toBe(LARGE.window);
+    });
+  }
+
+  it("answers the id alone when one provider knows it, or when every provider gives it the same window", () => {
+    applyDiscoveredContextWindows({
+      cache: MODEL_CONTEXT_TOKEN_CACHE,
+      models: [{ provider: SMALL.provider, id: ID, contextWindow: SMALL.window }],
+    });
+    expect(lookupCachedContextTokens(undefined, ID)).toBe(SMALL.window);
+    // A provider with no window of its own for the id is answered by the one provider that has one.
+    expect(resolveFor("provider-unlisted")).toBe(SMALL.window);
+
+    applyDiscoveredContextWindows({
+      cache: MODEL_CONTEXT_TOKEN_CACHE,
+      models: [{ provider: "provider-same", id: ID, contextWindow: SMALL.window }],
+    });
+    expect(lookupCachedContextTokens(undefined, ID)).toBe(SMALL.window);
+
+    applyDiscoveredContextWindows({
+      cache: MODEL_CONTEXT_TOKEN_CACHE,
+      models: [{ provider: LARGE.provider, id: ID, contextWindow: LARGE.window }],
+    });
+    expect(lookupCachedContextTokens(undefined, ID)).toBeUndefined();
+    expect(resolveFor("provider-unlisted")).toBeUndefined();
+
+    MODEL_CONTEXT_TOKEN_CACHE.delete(`${LARGE.provider}/${ID}`);
+    expect(lookupCachedContextTokens(undefined, ID)).toBe(SMALL.window);
+  });
+
+  it("spells the key with the model identity helper, over the canonical provider id", () => {
+    expect(contextWindowCacheKey(" OpenRouter ", "google/gemini-2.5-pro")).toBe(
+      modelKey("openrouter", "google/gemini-2.5-pro"),
+    );
+    expect(contextWindowCacheKey("z.ai", "some-model")).toBe(modelKey("zai", "some-model"));
   });
 });
 
