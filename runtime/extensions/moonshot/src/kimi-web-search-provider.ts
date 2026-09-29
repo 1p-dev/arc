@@ -20,8 +20,26 @@
  * api.moonshot.ai, a China platform key on api.moonshot.cn; any other pairing
  * is a 401 (https://platform.kimi.ai/docs/api/errors). A Kimi Code
  * subscription key is not a platform key.
+ *
+ * The key, first found wins (#850):
+ * 1. The connected Kimi API account, read through the chat provider's own
+ *    credential path (its auth profile, a vault reference resolved), sent to
+ *    that connection's base URL, the host chat sends the same key to: a China
+ *    account searches on api.moonshot.cn, and a key for a private proxy never
+ *    leaves the proxy.
+ * 2. A dedicated search key (`tools.web.search.kimi.apiKey`, or the plugin's
+ *    `webSearch.apiKey`), sent to `tools.web.search.kimi.baseUrl` or the
+ *    international platform.
+ * 3. `MOONSHOT_API_KEY`, the same way, unless an account is connected but
+ *    unusable: that is reported, never covered by the environment's key.
  */
 import { Type } from "@sinclair/typebox";
+import {
+  ensureAuthProfileStore,
+  listProfilesForProvider,
+  resolveApiKeyForProvider,
+  type EasyConfig,
+} from "easy/plugin-sdk/provider-auth";
 import {
   buildSearchCacheKey,
   buildUnsupportedSearchFilterResponse,
@@ -49,8 +67,9 @@ import {
   wrapWebContent,
   writeCachedSearchPayload,
 } from "easy/plugin-sdk/provider-web-search";
+import { MOONSHOT_PROVIDER_ID, resolveConfiguredMoonshotProvider } from "../configured-provider.js";
+import { MOONSHOT_BASE_URL } from "../provider-catalog.js";
 
-const DEFAULT_KIMI_BASE_URL = "https://api.moonshot.ai/v1";
 /** Moonshot's ceiling for `timeout_seconds`. */
 const KIMI_MAX_TIMEOUT_SECONDS = 60;
 const KIMI_KEY_PAGES =
@@ -98,11 +117,68 @@ function resolveKimiConfig(searchConfig?: SearchConfigRecord): KimiConfig {
   return kimi && typeof kimi === "object" && !Array.isArray(kimi) ? (kimi as KimiConfig) : {};
 }
 
-function resolveKimiApiKey(kimi?: KimiConfig): string | undefined {
-  return (
-    readConfiguredSecretString(kimi?.apiKey, "tools.web.search.kimi.apiKey") ??
-    readProviderEnvValue(["MOONSHOT_API_KEY"])
-  );
+type KimiCredential = { apiKey: string; baseUrl: string };
+
+type KimiCredentialResolution = {
+  credential?: KimiCredential;
+  /** Why a connected Kimi API account could not be used, when one is connected and could not. */
+  accountProblem?: string;
+};
+
+/**
+ * The connected Kimi API account's key and its connection's base URL. Empty
+ * when no account is connected, or when the chat path picks no account (every
+ * one switched off); `accountProblem` when one is connected and its key cannot
+ * be read, or its platform cannot be told.
+ */
+async function resolveConnectedMoonshotAccount(config?: EasyConfig): Promise<KimiCredentialResolution> {
+  try {
+    const store = ensureAuthProfileStore();
+    const connected = listProfilesForProvider(store, MOONSHOT_PROVIDER_ID).some(
+      (profileId) => store.profiles[profileId]?.type === "api_key",
+    );
+    if (!connected) {
+      return {};
+    }
+    const connection = resolveConfiguredMoonshotProvider(config?.models?.providers);
+    if (connection.ambiguous) {
+      return {
+        accountProblem:
+          "two Kimi API connections name different base URLs, so the platform its key belongs to is unknown",
+      };
+    }
+    const auth = await resolveApiKeyForProvider({
+      provider: MOONSHOT_PROVIDER_ID,
+      cfg: config,
+      store,
+      apiKeyOnly: true,
+      allowProviderPlugins: false,
+    });
+    // Only an account counts here: an environment key the chat path fell back to is step 3's.
+    const apiKey = auth.profileId ? auth.apiKey?.trim() : undefined; // secret-scan-ok
+    return apiKey ? { credential: { apiKey, baseUrl: connection.provider?.baseUrl?.trim() || MOONSHOT_BASE_URL } } : {};
+  } catch (error) {
+    const reason = (error instanceof Error ? error.message : String(error)).trim().replace(/\.+$/, "");
+    return { accountProblem: reason || "its key could not be read" };
+  }
+}
+
+/** The key and base URL a search uses, in the order the header gives. */
+async function resolveKimiCredential(kimi: KimiConfig, config?: EasyConfig): Promise<KimiCredentialResolution> {
+  const account = await resolveConnectedMoonshotAccount(config);
+  if (account.credential) {
+    return account;
+  }
+  const baseUrl = resolveKimiBaseUrl(kimi);
+  const configured = readConfiguredSecretString(kimi.apiKey, "tools.web.search.kimi.apiKey");
+  if (configured) {
+    return { credential: { apiKey: configured, baseUrl } };
+  }
+  if (account.accountProblem) {
+    return account;
+  }
+  const fromEnv = readProviderEnvValue(["MOONSHOT_API_KEY"]);
+  return fromEnv ? { credential: { apiKey: fromEnv, baseUrl } } : {};
 }
 
 /** Pro unless the config asks for Basic. */
@@ -111,9 +187,10 @@ function resolveKimiMode(kimi?: KimiConfig): KimiSearchMode {
   return mode === "basic" ? "basic" : "pro";
 }
 
+/** The base URL a dedicated search key or `MOONSHOT_API_KEY` goes to. */
 function resolveKimiBaseUrl(kimi?: KimiConfig): string {
   const baseUrl = typeof kimi?.baseUrl === "string" ? kimi.baseUrl.trim() : "";
-  return baseUrl || DEFAULT_KIMI_BASE_URL;
+  return baseUrl || MOONSHOT_BASE_URL;
 }
 
 function resolveKimiEndpoint(baseUrl: string, mode: KimiSearchMode): string {
@@ -230,7 +307,10 @@ function createKimiSchema() {
   });
 }
 
-function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchProviderToolDefinition {
+function createKimiToolDefinition(
+  searchConfig?: SearchConfigRecord,
+  config?: EasyConfig,
+): WebSearchProviderToolDefinition {
   return {
     description:
       "Search the web using the Kimi search API. Returns titles, URLs, sites, dates and snippets, and in Pro mode (the default) the page passages most relevant to the query.",
@@ -243,14 +323,22 @@ function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchP
       }
 
       const kimiConfig = resolveKimiConfig(searchConfig);
-      const apiKey = resolveKimiApiKey(kimiConfig);
-      if (!apiKey) {
+      const { credential, accountProblem } = await resolveKimiCredential(kimiConfig, config);
+      if (!credential && accountProblem) {
         return {
-          error: "missing_kimi_api_key",
-          message: `web_search (kimi) needs a Kimi Open Platform API key (pay as you go), from ${KIMI_KEY_PAGES}. Set MOONSHOT_API_KEY in the Gateway environment, or configure tools.web.search.kimi.apiKey. A Kimi Code subscription key does not work, and a Kimi API connection for chat does not lend its key to search.`,
+          error: "kimi_account_key_unavailable",
+          message: `web_search (kimi) could not use the connected Kimi API account: ${accountProblem}. Reconnect the account under Settings → Providers, or configure tools.web.search.kimi.apiKey.`,
           docs: "https://docs.openclaw.ai/tools/web",
         };
       }
+      if (!credential) {
+        return {
+          error: "missing_kimi_api_key",
+          message: `web_search (kimi) needs a Kimi Open Platform API key (pay as you go), from ${KIMI_KEY_PAGES}. Connect a Kimi API account under Settings → Providers, configure tools.web.search.kimi.apiKey, or set MOONSHOT_API_KEY in the Gateway environment. A Kimi Code subscription key does not work.`,
+          docs: "https://docs.openclaw.ai/tools/web",
+        };
+      }
+      const { apiKey, baseUrl } = credential;
 
       const query = readStringParam(params, "query", { required: true });
       const count = resolveSearchCount(
@@ -258,7 +346,6 @@ function createKimiToolDefinition(searchConfig?: SearchConfigRecord): WebSearchP
         DEFAULT_SEARCH_COUNT,
       );
       const mode = resolveKimiMode(kimiConfig);
-      const baseUrl = resolveKimiBaseUrl(kimiConfig);
       const cacheKey = buildSearchCacheKey(["kimi", mode, query, count, baseUrl]);
       const cached = readCachedSearchPayload(cacheKey);
       if (cached) {
@@ -331,12 +418,13 @@ export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
           "kimi",
           resolveProviderWebSearchPluginConfig(ctx.config, "moonshot"),
         ) as SearchConfigRecord | undefined,
+        ctx.config,
       ),
   };
 }
 
 export const __testing = {
-  resolveKimiApiKey,
+  resolveKimiCredential,
   resolveKimiMode,
   resolveKimiBaseUrl,
   resolveKimiEndpoint,

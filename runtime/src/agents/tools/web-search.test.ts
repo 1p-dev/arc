@@ -5,7 +5,7 @@ import { __testing as perplexityTesting } from "../../../extensions/perplexity/w
 import { __testing as xaiTesting } from "../../../extensions/xai/src/grok-web-search-provider.js";
 import { realCatalogue } from "../../../test/helpers/models.js";
 import { buildUnsupportedSearchFilterResponse, mergeScopedSearchConfig } from "../../plugin-sdk/provider-web-search.js";
-import { withEnv } from "../../test-utils/env.js";
+import { withEnv, withEnvAsync } from "../../test-utils/env.js";
 const {
   inferPerplexityBaseUrlFromApiKey,
   resolvePerplexityBaseUrl,
@@ -26,7 +26,7 @@ const webSearchDefault = (provider: string) =>
     `a ${provider} row that is the web-search default`,
     (row) => row.provider === provider && (row.defaultFor ?? []).includes("web-search"),
   );
-const { resolveKimiApiKey, resolveKimiMode, resolveKimiBaseUrl, extractKimiCitations } = moonshotTesting;
+const { resolveKimiCredential, resolveKimiMode, resolveKimiBaseUrl, extractKimiCitations } = moonshotTesting;
 
 const moonshotApiKeyEnv = ["MOONSHOT_API", "KEY"].join("_");
 const openRouterApiKeyEnv = ["OPENROUTER_API", "KEY"].join("_");
@@ -249,13 +249,17 @@ describe("web_search scoped config merge", () => {
 });
 
 describe("web_search kimi config resolution", () => {
-  it("uses config apiKey when provided", () => {
-    expect(resolveKimiApiKey({ apiKey: "kimi-test-key" })).toBe("kimi-test-key");
+  it("uses config apiKey when no Kimi API account is connected", async () => {
+    expect(await resolveKimiCredential({ apiKey: "kimi-test-key" })).toEqual({
+      credential: { apiKey: "kimi-test-key", baseUrl: "https://api.moonshot.ai/v1" },
+    });
   });
 
-  it("falls back to env apiKey", () => {
-    withEnv({ [moonshotApiKeyEnv]: "kimi-env-key" }, () => {
-      expect(resolveKimiApiKey({})).toBe("kimi-env-key");
+  it("falls back to env apiKey", async () => {
+    await withEnvAsync({ [moonshotApiKeyEnv]: "kimi-env-key" }, async () => {
+      expect(await resolveKimiCredential({})).toEqual({
+        credential: { apiKey: "kimi-env-key", baseUrl: "https://api.moonshot.ai/v1" },
+      });
     });
   });
 

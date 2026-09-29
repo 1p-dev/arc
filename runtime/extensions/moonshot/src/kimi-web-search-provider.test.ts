@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import * as providerAuth from "easy/plugin-sdk/provider-auth";
+import type { AuthProfileStore, EasyConfig } from "easy/plugin-sdk/provider-auth";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { withFetchPreconnect } from "../../../test/helpers/extensions/fetch-mock.js";
 import { __testing, createKimiWebSearchProvider } from "./kimi-web-search-provider.js";
 
@@ -91,6 +93,9 @@ const DOC_SHAPED_PRO_EDGE_CASES = {
 const DOC_LIMIT_ERROR = { error: { message: "limit must be between 1 and 20", type: "invalid_request" } };
 
 const TEST_KEY = "kimi-test-key"; // pragma: allowlist secret
+const CN_ACCOUNT_KEY = "kimi-cn-account-key"; // pragma: allowlist secret
+const INTL_ACCOUNT_KEY = "kimi-intl-account-key"; // pragma: allowlist secret
+const ENV_KEY = "kimi-env-key"; // pragma: allowlist secret
 
 type FetchCall = { url: string; init: RequestInit };
 
@@ -118,6 +123,32 @@ function kimiTool(kimi: Record<string, unknown> = {}) {
   return tool;
 }
 
+/** The auth store the search reads the connected account from; empty unless a test connects one. */
+function useAuthStore(profiles: AuthProfileStore["profiles"] = {}): void {
+  vi.spyOn(providerAuth, "ensureAuthProfileStore").mockReturnValue({ version: 1, profiles });
+}
+
+/** A connected Kimi API account, stored as the providers card stores it: an API-key profile. */
+function connectMoonshotAccount(key: string): void {
+  useAuthStore({ "moonshot:default": { type: "api_key", provider: "moonshot", key } });
+}
+
+/** The account's connection, as the providers store overlays it onto `models.providers`. */
+function moonshotConnection(baseUrl: string): EasyConfig {
+  return { models: { providers: { moonshot: { baseUrl, api: "openai-completions", models: [] } } } };
+}
+
+function toolFor(params: { config?: EasyConfig; kimi?: Record<string, unknown> }) {
+  const tool = createKimiWebSearchProvider().createTool({
+    config: params.config,
+    searchConfig: { provider: "kimi", ...(params.kimi ? { kimi: params.kimi } : {}) },
+  });
+  if (!tool) {
+    throw new Error("the Kimi provider made no tool");
+  }
+  return tool;
+}
+
 function sentBody(call: FetchCall | undefined): Record<string, unknown> {
   const body = call?.init.body;
   return JSON.parse(typeof body === "string" ? body : "{}") as Record<string, unknown>;
@@ -130,9 +161,14 @@ function sentHeaders(call: FetchCall | undefined): Record<string, string> {
 describe("kimi web search provider", () => {
   const priorFetch = global.fetch;
 
+  beforeEach(() => {
+    useAuthStore();
+  });
+
   afterEach(() => {
     global.fetch = priorFetch;
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("searches with Pro by default: one POST, the documented body, bearer auth, and no model", async () => {
@@ -212,17 +248,129 @@ describe("kimi web search provider", () => {
     expect(message).toContain("https://platform.kimi.ai/console/api-keys");
   });
 
-  it("without a key, names the key it needs and where to get one, and makes no call", async () => {
+  it("without an account or a key, names what it needs and where to get it, and makes no call", async () => {
     vi.stubEnv("MOONSHOT_API_KEY", "");
     const calls = installFetch(200, DOC_PRO_RESPONSE);
-    const tool = createKimiWebSearchProvider().createTool({ searchConfig: { provider: "kimi" } });
-    const payload = await tool?.execute({ query: "kimi no key" });
+    const payload = await toolFor({ config: moonshotConnection("https://api.moonshot.cn/v1") }).execute({
+      query: "kimi no key",
+    });
 
     expect(calls).toHaveLength(0);
     expect(payload).toMatchObject({ error: "missing_kimi_api_key" });
     expect(payload?.message).toContain("Kimi Open Platform API key");
+    expect(payload?.message).toContain("Connect a Kimi API account under Settings → Providers");
+    expect(payload?.message).toContain("tools.web.search.kimi.apiKey");
+    expect(payload?.message).toContain("MOONSHOT_API_KEY");
     expect(payload?.message).toContain("https://platform.kimi.ai/console/api-keys");
     expect(payload?.message).toContain("Kimi Code");
+  });
+
+  describe("the connected Kimi API account (#850)", () => {
+    it("searches a China account on the China platform, with the account's key", async () => {
+      connectMoonshotAccount(CN_ACCOUNT_KEY);
+      vi.stubEnv("MOONSHOT_API_KEY", ENV_KEY);
+      const calls = installFetch(200, DOC_PRO_RESPONSE);
+      // A dedicated search key for the other platform is there too: the account comes first.
+      const payload = await toolFor({
+        config: moonshotConnection("https://api.moonshot.cn/v1"),
+        kimi: { apiKey: TEST_KEY },
+      }).execute({ query: "kimi china account" });
+
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.url).toBe("https://api.moonshot.cn/v1/tools/search_pro");
+      expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${CN_ACCOUNT_KEY}`);
+      expect(payload).toMatchObject({ provider: "kimi", count: 1 });
+    });
+
+    it("searches an international account on the international platform, with the account's key", async () => {
+      connectMoonshotAccount(INTL_ACCOUNT_KEY);
+      const calls = installFetch(200, DOC_BASIC_RESPONSE);
+      await toolFor({
+        config: moonshotConnection("https://api.moonshot.ai/v1"),
+        // The dedicated key's China base URL is for that key: it does not move the account.
+        kimi: { apiKey: TEST_KEY, baseUrl: "https://api.moonshot.cn/v1", mode: "basic" },
+      }).execute({ query: "kimi international account" });
+
+      expect(calls[0]?.url).toBe("https://api.moonshot.ai/v1/tools/search");
+      expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${INTL_ACCOUNT_KEY}`);
+    });
+
+    it("takes the international platform for an account whose connection names no base URL", async () => {
+      connectMoonshotAccount(INTL_ACCOUNT_KEY);
+      const calls = installFetch(200, DOC_PRO_RESPONSE);
+      await toolFor({}).execute({ query: "kimi account without a connection row" });
+
+      expect(calls[0]?.url).toBe("https://api.moonshot.ai/v1/tools/search_pro");
+      expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${INTL_ACCOUNT_KEY}`);
+    });
+
+    it("keeps a private proxy's key on that proxy: it is never sent to Kimi", async () => {
+      connectMoonshotAccount(INTL_ACCOUNT_KEY);
+      // Resolved without a call: the fetch guard would look the made-up host up.
+      const resolved = await __testing.resolveKimiCredential(
+        { apiKey: TEST_KEY },
+        moonshotConnection("https://kimi-proxy.example.com/v1/"),
+      );
+
+      expect(resolved).toEqual({
+        credential: { apiKey: INTL_ACCOUNT_KEY, baseUrl: "https://kimi-proxy.example.com/v1/" }, // secret-scan-ok
+      });
+      expect(__testing.resolveKimiEndpoint(resolved.credential?.baseUrl ?? "", "pro")).toBe(
+        "https://kimi-proxy.example.com/v1/tools/search_pro",
+      );
+    });
+
+    it("reads the account through the chat provider's credential path", async () => {
+      connectMoonshotAccount(CN_ACCOUNT_KEY);
+      const resolve = vi.spyOn(providerAuth, "resolveApiKeyForProvider");
+      installFetch(200, DOC_PRO_RESPONSE);
+      await toolFor({ config: moonshotConnection("https://api.moonshot.cn/v1") }).execute({ query: "kimi one path" });
+
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(resolve.mock.calls[0]?.[0]).toMatchObject({ provider: "moonshot", apiKeyOnly: true });
+    });
+
+    it("reports an account whose key cannot be read, and does not fall back to MOONSHOT_API_KEY", async () => {
+      connectMoonshotAccount(CN_ACCOUNT_KEY);
+      vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockRejectedValue(
+        new Error(
+          'Vault-backed credentials for provider "moonshot" are unavailable; legacy environment and inline fallbacks are disabled after cutover.',
+        ),
+      );
+      vi.stubEnv("MOONSHOT_API_KEY", ENV_KEY);
+      const calls = installFetch(200, DOC_PRO_RESPONSE);
+      const payload = await toolFor({ config: moonshotConnection("https://api.moonshot.cn/v1") }).execute({
+        query: "kimi unreadable account",
+      });
+
+      expect(calls).toHaveLength(0);
+      expect(payload).toMatchObject({ error: "kimi_account_key_unavailable" });
+      expect(payload?.message).toContain("Vault-backed credentials for provider");
+      expect(payload?.message).toContain("Settings → Providers");
+      expect(payload?.message).not.toContain("..");
+    });
+
+    it("falls back to a dedicated search key when the account's key cannot be read", async () => {
+      connectMoonshotAccount(CN_ACCOUNT_KEY);
+      vi.spyOn(providerAuth, "resolveApiKeyForProvider").mockRejectedValue(new Error("vault unavailable"));
+      const calls = installFetch(200, DOC_PRO_RESPONSE);
+      await toolFor({
+        config: moonshotConnection("https://api.moonshot.cn/v1"),
+        kimi: { apiKey: TEST_KEY, baseUrl: "https://api.moonshot.cn/v1" },
+      }).execute({ query: "kimi dedicated key fallback" });
+
+      expect(calls[0]?.url).toBe("https://api.moonshot.cn/v1/tools/search_pro");
+      expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${TEST_KEY}`);
+    });
+
+    it("with no account, uses MOONSHOT_API_KEY on the configured search base URL", async () => {
+      vi.stubEnv("MOONSHOT_API_KEY", ENV_KEY);
+      const calls = installFetch(200, DOC_PRO_RESPONSE);
+      await toolFor({ kimi: { baseUrl: "https://api.moonshot.cn/v1" } }).execute({ query: "kimi env key" });
+
+      expect(calls[0]?.url).toBe("https://api.moonshot.cn/v1/tools/search_pro");
+      expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${ENV_KEY}`);
+    });
   });
 
   it("maps results: Pro passages best first, empty fields dropped, the host when no site name", () => {
