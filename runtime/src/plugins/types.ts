@@ -919,9 +919,10 @@ export type WebSearchProviderPlugin = {
   /**
    * Whether a connected provider account (Settings → Providers) gives this
    * provider a key to search with, the account its `createTool` searches with
-   * (Kimi: the connected Kimi API account). It makes the provider keyed, and
-   * auto-detect counts it only after every explicit search key. Read live;
-   * the account's key is read when a search runs, not here.
+   * (Kimi: the connected Kimi API account). It makes the provider keyed, so a
+   * configured `tools.web.search.provider` runs on it, but auto-detect never
+   * picks a provider on it: no silent switch to a paid search provider. Read
+   * live; the account's key is read when a search runs, not here.
    */
   hasConnectedAccount?: (config?: EasyConfig) => boolean;
   applySelectionConfig?: (config: EasyConfig) => EasyConfig;

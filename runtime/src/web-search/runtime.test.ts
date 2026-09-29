@@ -221,36 +221,56 @@ function searchConfig(search: Record<string, unknown>): EasyConfig {
   return { tools: { web: { search } } } as EasyConfig;
 }
 
+/** Registers `providers` as the active plugin registry, as the gateway loads them. */
+function activate(providers: PluginWebSearchProviderEntry[]): void {
+  const registry = createEmptyPluginRegistry();
+  for (const provider of providers) {
+    registry.webSearchProviders.push({
+      pluginId: provider.pluginId,
+      pluginName: provider.id,
+      provider,
+      source: "test",
+    });
+  }
+  setActivePluginRegistry(registry);
+}
+
+// Operator ruling: a connected account makes its provider keyed (Settings shows
+// it ready) but never picks it, so connecting an account for chat cannot switch
+// search to a paid provider.
 describe("web search: a connected provider account as a search key (#850)", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     setActivePluginRegistry(createEmptyPluginRegistry());
   });
 
-  it("with a Kimi API account connected and no search config, Kimi is keyed and auto-detected over the keyless fallback", async () => {
+  it("with only a Kimi API account and no search config, Kimi is keyed but auto-detect still picks the keyless provider", async () => {
     const providers = bundledLikeProviders(() => true);
 
     expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(true);
-    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("kimi");
+    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("duckduckgo");
 
-    // The tool the agent gets searches with Kimi.
-    const registry = createEmptyPluginRegistry();
-    for (const provider of providers) {
-      registry.webSearchProviders.push({
-        pluginId: provider.pluginId,
-        pluginName: provider.id,
-        provider,
-        source: "test",
-      });
-    }
-    setActivePluginRegistry(registry);
-    await expect(runWebSearch({ config: {}, args: { query: "account" } })).resolves.toEqual({
-      provider: "kimi",
-      result: { query: "account", provider: "kimi" },
+    activate(providers);
+    await expect(runWebSearch({ config: {}, args: { query: "account only" } })).resolves.toEqual({
+      provider: "duckduckgo",
+      result: { query: "account only", provider: "duckduckgo" },
     });
   });
 
-  it("an explicit search key on another provider wins over the account, even one later in auto-detect order", () => {
+  it("with the account and provider kimi configured, the search runs on Kimi with no search key", async () => {
+    const providers = bundledLikeProviders(() => true);
+    const chosen = searchConfig({ provider: "kimi" });
+
+    expect(resolveWebSearchProviderId({ config: chosen, search: chosen.tools?.web?.search, providers })).toBe("kimi");
+
+    activate(providers);
+    await expect(runWebSearch({ config: chosen, args: { query: "configured kimi" } })).resolves.toEqual({
+      provider: "kimi",
+      result: { query: "configured kimi", provider: "kimi" },
+    });
+  });
+
+  it("an explicit search key is still auto-detected, in auto-detect order", () => {
     const providers = bundledLikeProviders(() => true);
     const keyed = searchConfig({ perplexity: { apiKey: "pplx-config-key" } }); // pragma: allowlist secret // secret-scan-ok
 
@@ -260,15 +280,6 @@ describe("web search: a connected provider account as a search key (#850)", () =
 
     vi.stubEnv("PERPLEXITY_TEST_SEARCH_KEY", "pplx-env-key"); // pragma: allowlist secret
     expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("perplexity");
-  });
-
-  it("an explicitly configured provider wins over the account", () => {
-    const providers = bundledLikeProviders(() => true);
-    const chosen = searchConfig({ provider: "duckduckgo" });
-
-    expect(resolveWebSearchProviderId({ config: chosen, search: chosen.tools?.web?.search, providers })).toBe(
-      "duckduckgo",
-    );
   });
 
   it("with no account and no key, Kimi has no key and the keyless provider is picked", () => {
@@ -284,6 +295,5 @@ describe("web search: a connected provider account as a search key (#850)", () =
     });
 
     expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(false);
-    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("duckduckgo");
   });
 });

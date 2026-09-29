@@ -65,38 +65,6 @@ export function sortWebSearchProvidersForAutoDetect(
   });
 }
 
-/**
- * Whether a connected provider account gives `provider` a key to search with
- * (`WebSearchProviderPlugin.hasConnectedAccount`). A check that throws counts
- * as no account.
- */
-export function hasConnectedWebSearchAccount(
-  provider: Pick<PluginWebSearchProviderEntry, "hasConnectedAccount" | "requiresCredential">,
-  config?: PluginLoadOptions["config"],
-): boolean {
-  if (provider.requiresCredential === false || !provider.hasConnectedAccount) {
-    return false;
-  }
-  try {
-    return provider.hasConnectedAccount(config) === true;
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Auto-detect's second step: the first provider, in auto-detect order, that a
- * connected provider account gives a key. Both auto-detect paths ask it only
- * after no provider had an explicit search key, so a key configured for search
- * (or its environment variable) always wins over a chat account.
- */
-export function findWebSearchProviderWithConnectedAccount<T extends PluginWebSearchProviderEntry>(
-  providers: readonly T[],
-  config?: PluginLoadOptions["config"],
-): T | undefined {
-  return providers.find((provider) => hasConnectedWebSearchAccount(provider, config));
-}
-
 export function resolveBundledWebSearchResolutionConfig(params: {
   config?: PluginLoadOptions["config"];
   workspaceDir?: string;

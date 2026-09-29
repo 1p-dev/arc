@@ -571,7 +571,8 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
       const credential = hasWebSearchProviderCredential(plugin, cfg);
       // A provider connected for chat still needs a search key of its own, unless
       // its search runs on the connected account (Kimi: the Kimi API account),
-      // which the credential check counts.
+      // which the credential check counts. Such an account makes the provider
+      // ready here; it never makes it the active one (see resolveWebSearchProviderId).
       const usable = credential
         ? { usable: true }
         : {

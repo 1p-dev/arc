@@ -9,11 +9,7 @@ import type { PluginWebSearchProviderEntry, WebSearchProviderToolDefinition } fr
 import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-providers.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
 import { resolveRuntimeWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
-import {
-  findWebSearchProviderWithConnectedAccount,
-  hasConnectedWebSearchAccount,
-  sortWebSearchProvidersForAutoDetect,
-} from "../plugins/web-search-providers.shared.js";
+import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
 import type { RuntimeWebSearchMetadata } from "../secrets/runtime-web-tools.types.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 
@@ -91,6 +87,19 @@ function hasEntryCredential(
 }
 
 /**
+ * Whether a connected provider account gives `provider` a key to search with
+ * (`WebSearchProviderPlugin.hasConnectedAccount`). A check that throws counts
+ * as no account.
+ */
+function hasConnectedAccount(provider: PluginWebSearchProviderEntry, config: EasyConfig | undefined): boolean {
+  try {
+    return provider.hasConnectedAccount?.(config) === true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Whether `provider` has a key it could search with: none needed, a key or a
  * vault reference in config, its environment variable, or a connected provider
  * account it searches with (Kimi: the connected Kimi API account). A reference
@@ -109,7 +118,7 @@ export function hasWebSearchProviderCredential(provider: PluginWebSearchProvider
   if (normalizeSecretInputString(raw) || coerceSecretRef(raw)) {
     return true;
   }
-  return Boolean(readProviderEnvValue(provider.envVars)) || hasConnectedWebSearchAccount(provider, config);
+  return Boolean(readProviderEnvValue(provider.envVars)) || hasConnectedAccount(provider, config);
 }
 
 export function listWebSearchProviders(params?: { config?: EasyConfig }): PluginWebSearchProviderEntry[] {
@@ -127,14 +136,15 @@ export function listConfiguredWebSearchProviders(params?: { config?: EasyConfig 
 }
 
 /**
- * The search provider in effect. `tools.web.search.provider` wins when it names
- * a provider. Otherwise auto-detect takes, first match wins:
- * 1. the first provider in auto-detect order with an explicit search key (in
+ * The search provider in effect, first match wins:
+ * 1. `tools.web.search.provider`, when it names a provider;
+ * 2. the first provider in auto-detect order with an explicit search key (in
  *    config, a vault reference, or its environment variable);
- * 2. the first provider in auto-detect order that a connected provider account
- *    gives a key (Kimi, with a Kimi API account connected), so an account never
- *    outranks a key configured for search;
  * 3. the first provider that needs no key (DuckDuckGo).
+ * A connected provider account never picks a provider here, although it makes
+ * one keyed (`hasWebSearchProviderCredential`, so Kimi on a Kimi API account):
+ * connecting an account for chat must not silently switch search to a paid
+ * provider. It serves the provider once `tools.web.search.provider` names it.
  * The runtime snapshot's auto-detect (`resolveRuntimeWebTools`) keeps the same order.
  */
 export function resolveWebSearchProviderId(params: {
@@ -173,11 +183,6 @@ export function resolveWebSearchProviderId(params: {
       }
       logVerbose(`web_search: no provider configured, auto-detected "${provider.id}" from available API keys`);
       return provider.id;
-    }
-    const viaAccount = findWebSearchProviderWithConnectedAccount(providers, params.config);
-    if (viaAccount) {
-      logVerbose(`web_search: no provider configured, auto-detected "${viaAccount.id}" from a connected account`);
-      return viaAccount.id;
     }
     if (keylessFallbackProviderId) {
       logVerbose(

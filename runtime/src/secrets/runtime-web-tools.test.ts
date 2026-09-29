@@ -334,29 +334,33 @@ describe("runtime web tools resolution", () => {
     );
   });
 
+  // Operator ruling (#850): a connected account never picks a provider, so
+  // connecting one for chat cannot switch search to a paid provider.
   describe("a connected provider account (#850)", () => {
     const searchOn = asConfig({ tools: { web: { search: { enabled: true } } } });
 
-    it("auto-detects the provider an account is connected for when no search key is configured", async () => {
+    it("does not auto-detect a provider on an account alone: the keyless provider stays", async () => {
       connectedAccounts.add("kimi");
-      const { metadata, resolvedConfig } = await runRuntimeWebTools({ config: searchOn });
+      const { metadata } = await runRuntimeWebTools({ config: searchOn });
 
-      expect(metadata.search.selectedProvider).toBe("kimi");
+      expect(metadata.search.selectedProvider).toBe("duckduckgo");
       expect(metadata.search.providerSource).toBe("auto-detect");
-      expect(metadata.search.diagnostics).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            code: "WEB_SEARCH_AUTODETECT_SELECTED",
-            message: expect.stringContaining('provider "kimi" from a connected account'),
-          }),
-        ]),
-      );
-      // The provider reads the account's key when it searches: nothing is resolved into the config.
-      expect(readProviderKey(resolvedConfig, "kimi")).toBeUndefined();
-      expect(resolvedConfig.tools?.web?.search?.apiKey).toBeUndefined();
     });
 
-    it("keeps an explicit search key first, even on a provider later in auto-detect order", async () => {
+    it("selects a configured provider with only an account, resolving no key into the config", async () => {
+      connectedAccounts.add("kimi");
+      const { metadata, resolvedConfig, context } = await runRuntimeWebTools({
+        config: asConfig({ tools: { web: { search: { enabled: true, provider: "kimi" } } } }),
+      });
+
+      expect(metadata.search.selectedProvider).toBe("kimi");
+      expect(metadata.search.providerSource).toBe("configured");
+      // The provider reads the account's key when it searches.
+      expect(readProviderKey(resolvedConfig, "kimi")).toBeUndefined();
+      expect(context.warnings).toEqual([]);
+    });
+
+    it("still auto-detects an explicit search key, in auto-detect order", async () => {
       connectedAccounts.add("kimi");
       const { metadata } = await runRuntimeWebTools({
         config: searchOn,
@@ -365,37 +369,6 @@ describe("runtime web tools resolution", () => {
 
       expect(metadata.search.selectedProvider).toBe("perplexity");
       expect(metadata.search.selectedProviderKeySource).toBe("env");
-    });
-
-    it("keeps a configured provider, whatever account is connected", async () => {
-      connectedAccounts.add("kimi");
-      const { metadata } = await runRuntimeWebTools({
-        config: asConfig({ tools: { web: { search: { enabled: true, provider: "brave" } } } }),
-      });
-
-      expect(metadata.search.selectedProvider).toBe("brave");
-      expect(metadata.search.providerSource).toBe("configured");
-    });
-
-    it("keeps a configured search key whose reference did not resolve ahead of the account, as before", async () => {
-      connectedAccounts.add("kimi");
-      const { metadata } = await runRuntimeWebTools({
-        config: asConfig({
-          tools: { web: { search: { enabled: true } } },
-          plugins: {
-            entries: {
-              google: {
-                enabled: true,
-                config: {
-                  webSearch: { apiKey: { source: "vault", provider: "easy", id: "missing-google-search-key" } },
-                },
-              },
-            },
-          },
-        }),
-      });
-
-      expect(metadata.search.selectedProvider).toBe("duckduckgo");
     });
 
     it("falls back to the keyless provider with no account and no key", async () => {

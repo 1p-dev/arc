@@ -755,8 +755,8 @@ describe("web_search kimi provider", () => {
     expect(result?.details).toMatchObject({ error: "missing_kimi_api_key" });
   });
 
-  // #850: the path an instance takes with only a Kimi API account connected, no search config and no search key.
-  it("with no search configured, picks Kimi on a connected Kimi API account and searches with its key on its platform", async () => {
+  // #850: an instance with a Kimi API account connected (China platform) and no search key anywhere.
+  it("runs a configured Kimi search on the connected account's key and platform, and never picks Kimi on the account alone", async () => {
     for (const envVar of [
       "BRAVE_API_KEY",
       "GEMINI_API_KEY",
@@ -782,16 +782,21 @@ describe("web_search kimi provider", () => {
       ),
     );
     global.fetch = withFetchPreconnect(mockFetch);
+    const moonshotConnection = {
+      providers: {
+        moonshot: { baseUrl: "https://api.moonshot.cn/v1", api: "openai-completions" as const, models: [] },
+      },
+    };
+
+    // No search provider configured: the account does not switch search to Kimi.
+    const unconfigured = createWebSearchTool({ config: { models: moonshotConnection }, sandboxed: true });
+    expect(unconfigured?.description).toContain("DuckDuckGo");
 
     const tool = createWebSearchTool({
-      config: {
-        models: {
-          providers: { moonshot: { baseUrl: "https://api.moonshot.cn/v1", api: "openai-completions", models: [] } },
-        },
-      },
+      config: { models: moonshotConnection, tools: { web: { search: { provider: "kimi" } } } },
       sandboxed: true,
     });
-    const result = await tool?.execute?.("call-1", { query: "kimi account auto-detect" });
+    const result = await tool?.execute?.("call-1", { query: "kimi configured on the account" });
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     expect(mockFetch.mock.calls[0]?.[0]).toBe("https://api.moonshot.cn/v1/tools/search_pro");

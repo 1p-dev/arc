@@ -34,8 +34,8 @@
  *    unusable: that is reported, never covered by the environment's key.
  *
  * A connected account also counts as Kimi's search key for `models.purposes`
- * and for auto-detect (`hasConnectedAccount`), which picks Kimi on it only when
- * no search provider is chosen and no provider has a search key.
+ * (`hasConnectedAccount`), so Settings shows Kimi as ready. Auto-detect never
+ * picks Kimi on the account alone: `tools.web.search.provider: "kimi"` does.
  */
 import { Type } from "@sinclair/typebox";
 import {
@@ -132,8 +132,8 @@ type KimiCredentialResolution = {
 /**
  * Whether a Kimi API account is connected: an API-key auth profile for Moonshot,
  * what the providers card stores. The search reads its key first, and the web
- * search credential check and auto-detect count it as Kimi's key
- * (`hasConnectedAccount`), so the two cannot disagree.
+ * search credential check counts it as Kimi's key (`hasConnectedAccount`), so
+ * the two cannot disagree.
  */
 function isKimiApiAccountConnected(store = ensureAuthProfileStore()): boolean {
   return listProfilesForProvider(store, MOONSHOT_PROVIDER_ID).some(
