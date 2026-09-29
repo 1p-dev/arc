@@ -11,6 +11,11 @@ export interface GatewayConfig {
   language: string;       // default: "English"
   sidecarUrl: string;     // Legacy field name for the runtime-owned Easy auth API origin
   sidecarToken: string;   // Legacy field name for the opaque Easy auth session token
+  // When this browser received that token and when it lapses unless renewed,
+  // both on this browser's clock (settings.ts sessionFrom). Absent when the
+  // runtime did not say, and then nothing renews the session but a page load.
+  sidecarIssuedAtMs?: number;
+  sidecarExpiresAtMs?: number;
 }
 
 export interface EasyAuthLoginResponse {
@@ -19,6 +24,7 @@ export interface EasyAuthLoginResponse {
                           // the browser; optional only for backward compatibility
   bootstrapToken?: string;// per-device bootstrap token (null if issuance unavailable)
   gatewayUrl: string;     // openclaw runtime url
+  expiresInMs?: number;   // how long the session token lives from now
   user: {
     id: string;
     username: string;

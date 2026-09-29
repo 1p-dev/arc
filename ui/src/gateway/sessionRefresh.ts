@@ -1,5 +1,5 @@
 import { createEasyAuthApi, EasyAuthHttpError } from "./easyAuthApi";
-import { getEasyAuthUrl, isConfigured, loadConfig, resolveGatewayUrl, saveConfig } from "./settings";
+import { getEasyAuthUrl, isConfigured, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "./settings";
 import type { EasyAuthLoginResponse, GatewayConfig } from "./types";
 
 /**
@@ -20,7 +20,10 @@ import type { EasyAuthLoginResponse, GatewayConfig } from "./types";
  *    the token and not yet saved its answer, so the tab waits briefly for it.
  * 3. Only that believed 401 signs out. A network failure, a 5xx or a lock that
  *    never came keeps the stored session: the device token still carries the
- *    connection, and the next page load tries the refresh again.
+ *    connection, and the next attempt tries again.
+ *
+ * A page load refreshes the session, and so does an open tab that is in use
+ * (startSessionRenewal below), both through refreshSession.
  */
 
 export type SessionRefreshOutcome =
@@ -40,7 +43,7 @@ const LOCK_WAIT_MS = 15_000;
 const SIBLING_WAIT_MS = 3_000;
 const SIBLING_POLL_MS = 100;
 
-/** Refresh the session whose token this tab read from storage at load. */
+/** Refresh the session whose token this tab read from storage. */
 export function refreshSession(presented: string): Promise<SessionRefreshOutcome> {
   return withRefreshLock(
     (held) => refreshOnce(presented, held),
@@ -72,7 +75,7 @@ async function refreshOnce(presented: string, held: boolean): Promise<SessionRef
     bootstrapToken: response.bootstrapToken ?? "", // secret-scan-ok: runtime-issued, not a literal
     // resolveGatewayUrl handles an empty or missing gatewayUrl with the /ws fallback.
     url: resolveGatewayUrl(response.gatewayUrl),
-    sidecarToken: response.token, // secret-scan-ok: runtime-issued, not a literal
+    ...sessionFrom(response),
   };
   saveConfig(config);
   return { kind: "refreshed", config };
@@ -136,4 +139,85 @@ async function withRefreshLock(
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** Renew once this share of the session's lifetime has passed. */
+const RENEW_AT_SHARE = 0.8;
+const RENEW_CHECK_MS = 60_000;
+/** The first retry after a renewal fails in passing; each further one doubles, up to the cap. */
+const RENEW_RETRY_MS = 60_000;
+const RENEW_RETRY_MAX_MS = 15 * 60_000;
+
+/**
+ * Keep the session alive while this tab is in use: a sliding session.
+ *
+ * A page load was the only thing that renewed it, so a tab open for more than
+ * a day went on working on its device token while the session behind it
+ * lapsed, and the next tab opened was refused. Now a tab renews the session
+ * once 80% of its lifetime has passed, checking every minute and whenever the
+ * tab comes back into view, since a sleeping laptop runs no timers. It goes
+ * through refreshSession, so of several open tabs one renews and the rest take
+ * its token up, and a failure follows the same rules: only a 401 signs out,
+ * and anything else is retried with backoff.
+ *
+ * A renewal has to be earned by use. A tab renews only if somebody has used it
+ * (a click, a key, bringing it back into view) since the session was last
+ * issued, so a session nobody touches lapses as it always did, never more than
+ * one renewal after the last use.
+ *
+ * Returns a function that stops the renewal.
+ */
+export function startSessionRenewal(onSignedOut: () => void): () => void {
+  let lastUsedAt = 0;
+  let failures = 0;
+  let retryAt = 0;
+  let renewing = false;
+
+  async function check(): Promise<void> {
+    const config = loadConfig();
+    const issued = config.sidecarIssuedAtMs;
+    const expires = config.sidecarExpiresAtMs;
+    if (renewing || !config.sidecarToken || typeof issued !== "number" || typeof expires !== "number") return;
+    const now = Date.now();
+    if (now < issued + (expires - issued) * RENEW_AT_SHARE || now < retryAt) return;
+    if (lastUsedAt <= issued) return;
+
+    renewing = true;
+    try {
+      const outcome = await refreshSession(config.sidecarToken);
+      if (outcome.kind === "kept") {
+        failures += 1;
+        retryAt = Date.now() + Math.min(RENEW_RETRY_MS * 2 ** (failures - 1), RENEW_RETRY_MAX_MS);
+        return;
+      }
+      failures = 0;
+      retryAt = 0;
+      if (outcome.kind === "signed-out") onSignedOut();
+    } finally {
+      renewing = false;
+    }
+  }
+
+  const used = () => {
+    lastUsedAt = Date.now();
+  };
+  const cameBack = () => {
+    if (document.visibilityState !== "visible") return;
+    used();
+    void check();
+  };
+  const activity = { capture: true, passive: true } as const;
+  window.addEventListener("pointerdown", used, activity);
+  window.addEventListener("keydown", used, activity);
+  window.addEventListener("focus", cameBack);
+  document.addEventListener("visibilitychange", cameBack);
+  const timer = setInterval(() => void check(), RENEW_CHECK_MS);
+
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener("pointerdown", used, activity);
+    window.removeEventListener("keydown", used, activity);
+    window.removeEventListener("focus", cameBack);
+    document.removeEventListener("visibilitychange", cameBack);
+  };
 }

@@ -138,6 +138,8 @@ export type EasyAuthServiceOptions = {
 
 export interface EasyAuthService {
   readonly gatewayUrl: string;
+  /** How long a session token lives from issue; login and refresh report it. */
+  readonly sessionLifetimeMs: number;
 
   validateCredentials(username: string, password: string): Promise<EasyAuthUser | null>;
   login(username: string, password: string, deviceId?: string | null): Promise<EasyAuthSession | null>;
@@ -401,6 +403,10 @@ export class InMemoryEasyAuthService implements EasyAuthService {
     this.deviceBootstrapBaseDir = params.deviceBootstrapBaseDir;
     this.bootstrapIssuer = params.bootstrapIssuer;
     this.dummyPassword = params.dummyPassword; // secret-scan-ok: generated comparison record
+  }
+
+  get sessionLifetimeMs(): number {
+    return this.tokenLifetimeMs;
   }
 
   static async create(options: EasyAuthServiceOptions = {}): Promise<InMemoryEasyAuthService> {

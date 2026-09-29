@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
 import { loadConfig, isConfigured, isDirectMode } from "./settings";
-import { refreshSession } from "./sessionRefresh";
+import { refreshSession, startSessionRenewal } from "./sessionRefresh";
 import {
   markModelCatalogChanged,
   routingEventInvalidatesModelCatalog,
@@ -52,6 +52,13 @@ async function tryInitialConnect(): Promise<void> {
 // React initialisation instead of waiting for the first useEffect to fire.
 // Exported so a test can await one tab's load-time sign-in.
 export const initialConnectPromise = tryInitialConnect();
+
+// Once that has settled, keep the session alive while this tab is in use. A
+// renewal the server refuses signs this tab out at once rather than at its next
+// render. Exported as its stop function, so a test can end one tab's renewal.
+export const sessionRenewal: Promise<() => void> = initialConnectPromise
+  .catch(() => undefined)
+  .then(() => startSessionRenewal(() => gatewayClient.disconnect()));
 
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.

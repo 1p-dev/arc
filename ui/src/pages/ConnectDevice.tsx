@@ -6,7 +6,7 @@ import { LoginLogo, useTenantLogo } from "@/components/setup/LoginLogo";
 import { GateScreen } from "@/components/setup/GateScreen";
 import { Button } from "@/components/ui/button";
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
-import { getEasyAuthUrl, loadConfig, resolveGatewayUrl, saveConfig } from "@/gateway/settings";
+import { getEasyAuthUrl, loadConfig, resolveGatewayUrl, saveConfig, sessionFrom } from "@/gateway/settings";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import {
   buildDeviceRedirect,
@@ -160,7 +160,7 @@ export default function ConnectDevice() {
         url: resolveGatewayUrl(login.gatewayUrl),
         token: "",
         bootstrapToken: login.bootstrapToken ?? "",
-        sidecarToken: login.token,
+        ...sessionFrom(login),
       });
       setSignIn(null);
       setBusy(null);

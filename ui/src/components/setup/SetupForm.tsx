@@ -3,7 +3,7 @@ import { Loader2, Eye, EyeOff, ChevronDown, ChevronUp, AlertTriangle } from "luc
 import { EASY_SURFACE } from "@/components/EasyLogo";
 import { EasyLoginMark, LoginLogo, useTenantLogo } from "./LoginLogo";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
-import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getEasyAuthUrl, isDirectMode } from "@/gateway/settings";
+import { saveConfig, defaultConfig, normaliseUrl, resolveGatewayUrl, loadConfig, getEasyAuthUrl, isDirectMode, sessionFrom } from "@/gateway/settings";
 import { createEasyAuthApi } from "@/gateway/easyAuthApi";
 import { loadOrCreateDeviceIdentity } from "@/gateway/device-identity";
 import type { GatewayConfig } from "@/gateway/types";
@@ -197,7 +197,7 @@ export function SetupForm({ initialError }: SetupFormProps) {
           // pairing happens via the bootstrap token -> per-device token.
           token: "",
           bootstrapToken: loginResponse.bootstrapToken ?? "",
-          sidecarToken: loginResponse.token,
+          ...sessionFrom(loginResponse),
         };
 
         setForm(config);

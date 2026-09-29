@@ -18,9 +18,13 @@ import type { GatewayConfig } from "@/gateway/types";
 vi.mock("@/gateway/client", () => ({
   GatewayClient: class {
     readonly connects: GatewayConfig[] = [];
+    disconnects = 0;
     snapshot = null;
     connect(config: GatewayConfig) {
       this.connects.push(config);
+    }
+    disconnect() {
+      this.disconnects += 1;
     }
     onStatus() {
       return () => {};
@@ -47,6 +51,12 @@ const CONFIG_KEY = "oc:gateway";
 const GATEWAY_URL = "wss://easy.example.test/ws";
 const LOCK = "easy:auth-session-refresh";
 
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+/** 80% of a day, in minutes: when a day-long session is renewed. */
+const RENEWAL_MINUTE = 1152;
+
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function signIn(sidecarToken: string): void {
@@ -63,54 +73,82 @@ function signIn(sidecarToken: string): void {
 
 interface Tab {
   connects: GatewayConfig[];
+  disconnects: () => number;
   loaded: Promise<void>;
+  /** Settles once the tab's session renewal is running. */
+  renewing: Promise<unknown>;
 }
+
+const openTabs: Array<Promise<() => void>> = [];
 
 /** Load the app in a new tab: a fresh store module, whose load refreshes the session. */
 async function openTab(): Promise<Tab> {
   vi.resetModules();
   const store = await import("@/gateway/store");
-  const client = store.gatewayClient as unknown as { connects: GatewayConfig[] };
-  return { connects: client.connects, loaded: store.initialConnectPromise };
+  const client = store.gatewayClient as unknown as { connects: GatewayConfig[]; disconnects: number };
+  openTabs.push(store.sessionRenewal);
+  return {
+    connects: client.connects,
+    disconnects: () => client.disconnects,
+    loaded: store.initialConnectPromise,
+    renewing: store.sessionRenewal,
+  };
+}
+
+/** Somebody clicks in the tabs (they share this window, as tabs share a user). */
+function use(): void {
+  window.dispatchEvent(new Event("pointerdown"));
 }
 
 type Failure = "network" | number;
 
 /**
- * The runtime's refresh route, as far as a browser can see it. The answer is
- * decided when a request arrives: the first to present a live token spends it
- * and gets a new one, and any later request presenting it gets 401. Answers are
- * held until `release()`, so tabs can be loaded "at once".
+ * The runtime's refresh route, as far as a browser can see it. A session lives
+ * a day from issue. The answer is decided when a request arrives: the first to
+ * present a live token spends it and gets a new one, and any later request
+ * presenting it, or one presenting a lapsed token, gets 401. Answers wait while
+ * the server is held (it starts held; `release()` and `hold()`), so tabs can be
+ * loaded "at once".
  */
 function authServer(live: string[]) {
-  const tokens = new Set(live);
+  const expiresAt = new Map(live.map((token) => [token, Date.now() + DAY]));
   let minted = 0;
   let open!: () => void;
-  const released = new Promise<void>((resolve) => (open = resolve));
+  let gate = new Promise<void>((resolve) => (open = resolve));
   const server = {
     presented: [] as string[],
+    /** When each request arrived, in minutes since the server started. */
+    minutes: [] as number[],
     failure: null as Failure | null,
     delayMs: { ok: 0, unauthorised: 20 },
     release: () => open(),
+    hold: () => {
+      gate = new Promise<void>((resolve) => (open = resolve));
+    },
   };
+  const startedAt = Date.now();
   vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
     expect(String(input)).toMatch(/\/api\/auth\/refresh$/);
     const bearer = new Headers(init?.headers).get("Authorization")?.replace(/^Bearer /, "") ?? "";
     server.presented.push(bearer);
+    server.minutes.push((Date.now() - startedAt) / MINUTE);
     const failure = server.failure;
     let status = 200;
     let body: unknown = null;
     if (failure === null) {
-      if (tokens.delete(bearer)) {
+      const live = (expiresAt.get(bearer) ?? 0) > Date.now();
+      expiresAt.delete(bearer);
+      if (live) {
         minted += 1;
-        tokens.add(`session-${minted}`);
-        body = { token: `session-${minted}`, bootstrapToken: `bootstrap-${minted}`, gatewayUrl: GATEWAY_URL }; // secret-scan-ok: fake tokens
+        expiresAt.set(`session-${minted}`, Date.now() + DAY);
+        body = { token: `session-${minted}`, bootstrapToken: `bootstrap-${minted}`, gatewayUrl: GATEWAY_URL, expiresInMs: DAY }; // secret-scan-ok: fake tokens
       } else {
         status = 401;
       }
     }
-    await released;
-    await sleep(status === 200 ? server.delayMs.ok : server.delayMs.unauthorised);
+    await gate;
+    const delay = status === 200 ? server.delayMs.ok : server.delayMs.unauthorised;
+    if (delay > 0) await sleep(delay);
     if (failure === "network") throw new TypeError("Failed to fetch");
     if (failure !== null) status = failure;
     return {
@@ -169,11 +207,13 @@ beforeEach(() => {
   signIn("session-0");
 });
 
-afterEach(() => {
+afterEach(async () => {
+  for (const stop of openTabs.splice(0)) (await stop)();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   Reflect.deleteProperty(navigator, "locks");
+  Reflect.deleteProperty(document, "visibilityState");
   localStorage.clear();
 });
 
@@ -293,5 +333,137 @@ describe("refreshSession", () => {
     await expect(outcome).resolves.toEqual({ kind: "signed-out" });
     expect(server.presented).toEqual(["session-0"]);
     expect(isConfigured()).toBe(false);
+  });
+});
+
+// A sliding session: an open tab that is in use renews the session before it
+// lapses, so the day-long lifetime runs from the last use, not from the last
+// page load. Clocks are fake here; a real day is not.
+describe("a tab left open", () => {
+  /** Open `count` tabs at once, as a browser restoring its tabs would. */
+  async function openTogether(count: number): Promise<{ tabs: Tab[]; server: ReturnType<typeof authServer> }> {
+    vi.useFakeTimers();
+    installLocks();
+    const server = authServer(["session-0"]);
+    server.delayMs = { ok: 0, unauthorised: 0 };
+    const tabs: Tab[] = [];
+    for (let i = 0; i < count; i += 1) tabs.push(await openTab());
+    server.release();
+    await Promise.all(tabs.map((tab) => tab.loaded));
+    await Promise.all(tabs.map((tab) => tab.renewing));
+    return { tabs, server };
+  }
+
+  it("stays signed in past a day while it is used, and a tab opened afterwards is signed in", async () => {
+    const {
+      tabs: [tab],
+      server,
+    } = await openTogether(1);
+
+    for (let hour = 0; hour < 30; hour += 1) {
+      await vi.advanceTimersByTimeAsync(HOUR);
+      use();
+    }
+
+    // The load refreshed session-0; the renewal at 80% of the day spent session-1.
+    expect(server.presented).toEqual(["session-0", "session-1"]);
+    expect(server.minutes[1]).toBe(RENEWAL_MINUTE);
+    expect(tab.disconnects()).toBe(0);
+
+    const later = await openTab();
+    await later.loaded;
+    expect(server.presented).toEqual(["session-0", "session-1", "session-2"]);
+    expect(later.connects).toEqual([expect.objectContaining({ sidecarToken: "session-3" })]);
+    expect(isConfigured()).toBe(true);
+  });
+
+  it("is renewed by one of two open tabs, the other taking its token up", async () => {
+    const { tabs, server } = await openTogether(2);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    use();
+
+    // Both tabs reach the renewal point on the same tick. Hold the answer, so
+    // the second is still waiting for the lock when the first gets its token.
+    server.hold();
+    await vi.advanceTimersByTimeAsync(0.8 * DAY - HOUR + 1_000);
+    expect(server.presented).toEqual(["session-0", "session-1"]);
+    server.release();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(server.presented).toEqual(["session-0", "session-1"]);
+    expect(loadConfig().sidecarToken).toBe("session-2");
+    expect(tabs.map((tab) => tab.disconnects())).toEqual([0, 0]);
+
+    // And neither renews again until 80% of the new session has passed.
+    use();
+    await vi.advanceTimersByTimeAsync(0.8 * DAY - 2 * MINUTE);
+    expect(server.presented).toEqual(["session-0", "session-1"]);
+  });
+
+  it("lets the session lapse when nobody uses it", async () => {
+    const { server } = await openTogether(1);
+
+    await vi.advanceTimersByTimeAsync(30 * HOUR);
+    expect(server.presented).toEqual(["session-0"]);
+
+    // It lapsed a day after the load, as it always did.
+    const later = await openTab();
+    await later.loaded;
+    expect(server.presented).toEqual(["session-0", "session-1"]);
+    expect(later.connects).toEqual([]);
+    expect(isConfigured()).toBe(false);
+  });
+
+  it("renews as soon as a laptop that slept past the renewal point shows the tab again", async () => {
+    const { server } = await openTogether(1);
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
+
+    // Asleep: the clock moved and no timer ran.
+    vi.setSystemTime(Date.now() + 20 * HOUR);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(server.presented).toEqual(["session-0", "session-1"]);
+    expect(loadConfig().sidecarToken).toBe("session-2");
+  });
+
+  it("keeps the session through a renewal that fails in passing, retrying with backoff", async () => {
+    const {
+      tabs: [tab],
+      server,
+    } = await openTogether(1);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    use();
+
+    server.failure = 503;
+    await vi.advanceTimersByTimeAsync(0.8 * DAY - HOUR + 20 * MINUTE);
+    const due = RENEWAL_MINUTE;
+    expect(server.minutes.slice(1)).toEqual([due, due + 1, due + 3, due + 7, due + 15]);
+    expect(loadConfig().sidecarToken).toBe("session-1");
+    expect(isConfigured()).toBe(true);
+    expect(tab.disconnects()).toBe(0);
+
+    // The retries are capped at fifteen minutes apart, and the next one lands.
+    server.failure = null;
+    await vi.advanceTimersByTimeAsync(15 * MINUTE);
+    expect(server.minutes.at(-1)).toBe(due + 30);
+    expect(loadConfig().sidecarToken).toBe("session-2");
+  });
+
+  it("signs the tab out when the server refuses the renewal", async () => {
+    const {
+      tabs: [tab],
+      server,
+    } = await openTogether(1);
+    await vi.advanceTimersByTimeAsync(HOUR);
+    use();
+
+    // Revoked from another device: the server no longer holds session-1.
+    server.failure = 401;
+    await vi.advanceTimersByTimeAsync(0.8 * DAY);
+
+    expect(server.presented).toEqual(["session-0", "session-1"]);
+    expect(isConfigured()).toBe(false);
+    expect(tab.disconnects()).toBe(1);
   });
 });

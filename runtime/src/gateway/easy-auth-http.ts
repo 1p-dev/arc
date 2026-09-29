@@ -687,6 +687,9 @@ async function handleAuthRoute(params: {
       // one that ignored it and returned an operator bootstrap.
       bootstrapRole,
       gatewayUrl: service.gatewayUrl,
+      // How long the session token lives from now, so a browser can renew it
+      // before it lapses without keeping its own copy of the lifetime.
+      expiresInMs: service.sessionLifetimeMs,
       user: basicUser(session.user),
     });
     return;
@@ -717,6 +720,7 @@ async function handleAuthRoute(params: {
       bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
       bootstrapRole,
       gatewayUrl: service.gatewayUrl,
+      expiresInMs: service.sessionLifetimeMs,
       user: basicUser(session.user),
     });
     return;

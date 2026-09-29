@@ -9,7 +9,12 @@ import { getEasyBuildInfo } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { createEasyAuthHttpHandler, type EasyAuthHttpHandler } from "./easy-auth-http.js";
-import { EASY_AUTH_BOOTSTRAP_SCOPES, createEasyAuthService, type EasyAuthService } from "./easy-auth-service.js";
+import {
+  EASY_AUTH_BOOTSTRAP_SCOPES,
+  EASY_AUTH_TOKEN_LIFETIME_MS,
+  createEasyAuthService,
+  type EasyAuthService,
+} from "./easy-auth-service.js";
 
 type TestResponse = {
   claimed: boolean;
@@ -112,8 +117,11 @@ describe("easy auth HTTP handler", () => {
       body: { username: "admin", password: "admin-password", deviceId: "browser" },
     });
     expect(login.status).toBe(200);
-    const loginBody = parseJson(login) as { token: string; bootstrapToken: string | null };
+    const loginBody = parseJson(login) as { token: string; bootstrapToken: string | null; expiresInMs: number };
     expect(loginBody.bootstrapToken).toBeNull();
+    // The browser renews its session from this, so it must be the service's own lifetime.
+    expect(loginBody.expiresInMs).toBe(service.sessionLifetimeMs);
+    expect(service.sessionLifetimeMs).toBe(EASY_AUTH_TOKEN_LIFETIME_MS);
 
     const me = await dispatch(handler, {
       path: "/api/auth/me",
@@ -127,9 +135,10 @@ describe("easy auth HTTP handler", () => {
       headers: { authorization: `Bearer ${loginBody.token}` },
     });
     expect(refresh.status).toBe(200);
-    const refreshBody = parseJson(refresh) as { token: string; bootstrapToken: string | null };
+    const refreshBody = parseJson(refresh) as { token: string; bootstrapToken: string | null; expiresInMs: number };
     expect(refreshBody.token).not.toBe(loginBody.token);
     expect(refreshBody.bootstrapToken).toBeNull();
+    expect(refreshBody.expiresInMs).toBe(EASY_AUTH_TOKEN_LIFETIME_MS);
     expect(
       (
         await dispatch(handler, {

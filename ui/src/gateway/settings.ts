@@ -1,4 +1,4 @@
-import type { GatewayConfig } from "./types";
+import type { EasyAuthLoginResponse, GatewayConfig } from "./types";
 
 const CONFIG_KEY = "oc:gateway";
 
@@ -81,4 +81,23 @@ export function isConfigured(config?: GatewayConfig): boolean {
     c.url.trim() !== "" &&
     (c.sidecarToken.trim() !== "" || c.bootstrapToken.trim() !== "" || c.token.trim() !== "")
   );
+}
+
+/**
+ * The session fields to store from a login or refresh answer: the token, and
+ * when it was issued and lapses. Both are measured on this browser's clock from
+ * the lifetime the runtime reports, so renewal (sessionRefresh.ts) keeps no
+ * copy of that lifetime and no clock skew between the two reaches it.
+ */
+export function sessionFrom(
+  response: EasyAuthLoginResponse,
+  now = Date.now(),
+): Pick<GatewayConfig, "sidecarToken" | "sidecarIssuedAtMs" | "sidecarExpiresAtMs"> {
+  const lifetime = response.expiresInMs;
+  const known = typeof lifetime === "number" && lifetime > 0;
+  return {
+    sidecarToken: response.token, // secret-scan-ok: runtime-issued, not a literal
+    sidecarIssuedAtMs: known ? now : undefined,
+    sidecarExpiresAtMs: known ? now + lifetime : undefined,
+  };
 }

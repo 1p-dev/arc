@@ -35,6 +35,7 @@ vi.mock("@/gateway/settings", () => ({
   resolveGatewayUrl: (u: string) => u,
   getEasyAuthUrl: () => "https://auth.example.test",
   isDirectMode: () => false,
+  sessionFrom: (response: { token: string }) => ({ sidecarToken: response.token }), // secret-scan-ok: test mock
 }));
 
 vi.mock("@/gateway/easyAuthApi", async (importOriginal) => {
