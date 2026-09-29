@@ -529,6 +529,30 @@ export function buildTeamChatGuidanceSystemEntry(params: {
   });
 }
 
+/**
+ * Is this the transcript copy of the agent's own teammate send: the row the
+ * tool-result guard writes after a `teammate` (or peer) send's result, from the
+ * result's `teamChatMessages`, so the UI can draw the card?
+ *
+ * It is display state, never model context. What it says is the send's own
+ * `message` argument, already in the model's tool call, and the tool result
+ * already says where it went. It is also written outside pi's loop, so the run
+ * that sent it never carries it: replayed, it was an edit in front of the
+ * assistant turn that followed the send (between two results of one tool
+ * batch, even), which the cache could not match and a bound thinking block
+ * would not verify under (#888). The history the model reads therefore leaves
+ * every copy out (`pi-embedded-runner/google.ts` `sanitizeSessionHistory`), the
+ * same way live and replayed, and the transcript keeps it for the UI and every
+ * reader.
+ */
+export function isTeamChatOutgoingMirror(message: unknown): boolean {
+  if (!message || typeof message !== "object" || Array.isArray(message)) {
+    return false;
+  }
+  const record = message as Record<string, unknown>;
+  return record.role === "user" && normalizeTeamChatRecord(record.teamChat)?.direction === "outgoing";
+}
+
 export function isTeamChatGuidanceSystemEntry(message: unknown): boolean {
   if (!message || typeof message !== "object" || Array.isArray(message)) {
     return false;

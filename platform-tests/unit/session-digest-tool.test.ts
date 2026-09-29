@@ -38,6 +38,8 @@ import {
   OMITTED_ENTRY_TEXTS,
   OPERATOR_FIRST,
   OPERATOR_SECOND,
+  OTHER_SPEAKERS,
+  otherSpeakerChatMessages,
   TYPED_ENTRY_TEXT,
   typedEntryChatMessages,
 } from "../../runtime/src/test-helpers/typed-entry-transcript.js";
@@ -216,6 +218,31 @@ describe("session_digest content", () => {
     for (const omitted of OMITTED_ENTRY_TEXTS) {
       expect(digest).not.toContain(omitted);
     }
+  });
+
+  // The 0.3.274 shakedown: main's own teammate sends and a teammate's reply
+  // were filed under "### Operator". Only the operator's own words are.
+  it("puts only the operator's words under Operator and names every other speaker", async () => {
+    const tool = createSessionDigestTool();
+    const messages = otherSpeakerChatMessages();
+    files.readTranscript.mockResolvedValue({ entries: messages.map((message) => ({ message })), total: messages.length });
+    const digest = text(await tool.execute("13", { sessionKey: "agent:main:aa:x" }));
+    expect(digest).toBe(
+      [
+        "# Session Digest",
+        "",
+        `Messages: ${messages.length} of ${messages.length} (conversation only)`,
+        "",
+        "---",
+        [
+          `### Operator\n\n${OPERATOR_FIRST}\n`,
+          `### Assistant\n\n${AGENT_FIRST}\n`,
+          ...OTHER_SPEAKERS.map((speaker) => `### ${speaker.label}\n\n${speaker.text}\n`),
+          `### Operator\n\n${OPERATOR_SECOND}\n`,
+          `### Assistant\n\n${AGENT_SECOND}\n`,
+        ].join("\n---\n\n"),
+      ].join("\n"),
+    );
   });
 
   it("answers plainly when no conversation content survives", async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildMcpHarnessRemoteAuthor } from "../../sessions/remote-author.js";
+import { OTHER_SPEAKERS } from "../../test-helpers/typed-entry-transcript.js";
 import { formatHistoryMessageHeader, historyMessageLabel } from "./sessions-history-format.js";
 
 /**
@@ -72,6 +73,16 @@ describe("historyMessageLabel", () => {
       provenance: { kind: "external_user", sourceChannel: "openai-http", app: { name: "Raycast" } },
     };
     expect(historyMessageLabel(named)).toBe('an app via the API ("Raycast", as it says), not typed by the operator');
+  });
+
+  it("names a teammate, the agent's own send and another agent, never as the operator (0.3.274 shakedown)", () => {
+    for (const speaker of OTHER_SPEAKERS) {
+      expect(historyMessageLabel(speaker.message), speaker.text).toBe(speaker.label);
+    }
+    const reply = OTHER_SPEAKERS[0].message;
+    expect(formatHistoryMessageHeader({ ...reply, __openclaw: { seq: 7 } })).toBe(
+      '[Team chat: message from agent "general", not the operator | seq=7]',
+    );
   });
 
   it("keeps User, Agent and System for everything else", () => {

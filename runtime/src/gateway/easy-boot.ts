@@ -36,12 +36,14 @@ import { resolveDefaultAgentId, resolveDefaultAgentWorkspaceDirSync } from "../a
 import type { AgentProfile } from "../agents/registry/builtin-profiles.js";
 import { loadPreloadSkillsFromConfig, profilesForRegisteredAgents } from "../agents/registry/profiles.js";
 import { ensureCoreAgents } from "../agents/registry/provision.js";
+import { migrateSupersededRoutingChains } from "../agents/routing/superseded.js";
 import { ensureSandboxCliCurrent } from "../agents/sandbox/cli-install.js";
 import { ensureOrchestrationSkills } from "../agents/skills/sync.js";
 import { resolveEasyBundledContentDir } from "../canon/bundled-content-dir.js";
 import { resolveEasyConfigPath, resolveEasyStateDir, easyWorkspaceStatePath } from "../canon/paths.js";
 import { confirmCatalogueCacheOnce } from "../catalog/catalogue-cache.js";
 import { startGatewayModelCatalogueRefresh } from "../catalog/catalogue-gateway.js";
+import { checkAndFixModelRouting } from "../catalog/model-routing-check.js";
 import { sessionIndexReconcileProjectMirror } from "../chat-catalog/session-index.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import type { EasyConfig } from "../config/types.easy.js";
@@ -107,6 +109,49 @@ const bootOnce = resolveGlobalSingleton<{
 }>(Symbol.for("easy.gateway.boot-once"), () => ({
   disposeProjectWorkspaceReconciler: null,
 }));
+
+/**
+ * Move the routing off superseded and withdrawn models before anything can
+ * resolve a route. `server.impl.ts` awaits this before the boot sequence, the
+ * plugins and the listener.
+ *
+ * Both halves used to run later: the config's pins in a background task of the
+ * boot sequence, and the routing store's chains when the router first primed
+ * its catalogue, after the listener was up. On instance.example.com (0.3.255 to
+ * 0.3.274) routes resolved in between still named claude-opus-5,
+ * claude-sonnet-5 and gpt-5.6-sol/terra, which were flagged unavailable, and
+ * the router failed open onto them (`route.quarantine_fail_open`) for about ten
+ * seconds, until "rewrote 4 stale pin(s)" and "moved 11 routing chain(s)".
+ *
+ * In order: the catalogue in hand is confirmed first (it names the
+ * successors); then every model pin in openclaw.json (agents, channels,
+ * heartbeat and the rest), where a stale one moves to its successor or the
+ * provider's flagship and a withdrawn one (`catalog/removed-models.ts`) is
+ * dropped; then the routing store's chains (default, rules, lists). Each half
+ * is fail-open: an error is logged and boot goes on, and the router's first
+ * prime and the catalogue refresh run the chain migration again. Both are
+ * no-ops on a converged tenant, and the pin check then never takes the config
+ * lock (#879).
+ */
+export async function bringModelRoutingCurrent({ log }: { log: PluginLogger }): Promise<void> {
+  setBootLogger(log);
+  bootTimeSync("model-catalogue:confirm", () => confirmCatalogueCacheOnce(log));
+  try {
+    const result = await bootTime("model-routing-check", () =>
+      checkAndFixModelRouting({ stateDir: resolveEasyStateDir(), logger: log, apply: true }),
+    );
+    if (result.scanned && result.edits.length === 0) {
+      log.info(`[model-routing] all references fresh`);
+    }
+  } catch (err) {
+    log.warn(`[model-routing] check failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  try {
+    await bootTime("model-routing:superseded-chains", () => migrateSupersededRoutingChains());
+  } catch (err) {
+    log.warn(`[model-routing] superseded-model migration failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
 
 export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: PluginLogger }): void {
   setBootLogger(log);
@@ -200,32 +245,8 @@ export function runEasyBootSequence({ cfg, log }: { cfg: EasyConfig; log: Plugin
     }
   })();
 
-  // ── Model-routing freshness check (boot-time, once per process) ──────
-  // Scans openclaw.json for any model pin (agents.defaults, agents.list[],
-  // channels.modelByChannel, heartbeat.model, etc.) that
-  // references a curated provider but a model id no longer in that
-  // provider's CURATED_* list. Stale scalar slots are replaced with the
-  // provider's flagship; stale fallback array entries are dropped. Models on
-  // the explicit remove list (src/catalog/removed-models.ts -- ids a
-  // provider has withdrawn, e.g. gpt-5.3-codex) are always dropped, never
-  // replaced. Logs warnings for each rewrite.
-  void (async () => {
-    try {
-      const { checkAndFixModelRouting } = await import("../catalog/model-routing-check.js");
-      const result = await bootTime("model-routing-check", () =>
-        checkAndFixModelRouting({
-          stateDir: resolveEasyStateDir(),
-          logger: log,
-          apply: true,
-        }),
-      );
-      if (result.scanned && result.edits.length === 0) {
-        log.info(`[model-routing] all references fresh`);
-      }
-    } catch (err) {
-      log.warn(`[model-routing] check failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  })();
+  // The model-routing freshness check (config pins, then the routing store's
+  // chains) runs before this sequence: `bringModelRoutingCurrent` above.
 
   // Ensure orchestration skills are deployed and enabled. The synced skill
   // files on disk and the in-memory search index are process-global, so the

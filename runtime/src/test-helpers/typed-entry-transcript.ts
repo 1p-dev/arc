@@ -99,3 +99,131 @@ export function typedEntryChatJsonl(sessionId = "typed-entry-chat"): string {
   }));
   return `${[header, ...records].map((record) => JSON.stringify(record)).join("\n")}\n`;
 }
+
+/**
+ * Words that are not the operator's, though each is a `role: "user"` row: a
+ * teammate's reply, the agent's own teammate send, another agent's brief with
+ * no team-chat record, a person on a connected instance, a coding harness over
+ * MCP, and an app on the API. Each with the name every reader gives it
+ * (`sessions/message-speaker.ts`).
+ */
+export const OTHER_SPEAKERS = [
+  {
+    text: "bat, hat, mat",
+    label: 'Team chat: message from agent "general", not the operator',
+    message: {
+      role: "user",
+      content: "bat, hat, mat",
+      teamChat: {
+        threadId: "thread-rhymes",
+        fromAgentId: "general",
+        fromSessionKey: "agent:general:subagent:rhymes",
+        toAgentId: "main",
+        toSessionKey: "agent:main:main",
+        deliveryMode: "wake",
+        direction: "incoming",
+      },
+      provenance: { kind: "inter_session", sourceSessionKey: "agent:general:subagent:rhymes", sourceTool: "teammate" },
+    },
+  },
+  {
+    text: "Three rhymes with cat, please.",
+    label: 'Agent, sent to agent "general"',
+    message: {
+      role: "user",
+      content: "Three rhymes with cat, please.",
+      teamChat: {
+        threadId: "thread-rhymes",
+        fromAgentId: "main",
+        fromSessionKey: "agent:main:main",
+        toAgentId: "general",
+        toSessionKey: "agent:general:subagent:rhymes",
+        deliveryMode: "wake",
+        direction: "outgoing",
+      },
+      provenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", sourceTool: "teammate" },
+    },
+  },
+  {
+    text: "Write gamma.txt and report back.",
+    label: "another agent, not the operator",
+    message: {
+      role: "user",
+      content: "Write gamma.txt and report back.",
+      provenance: { kind: "inter_session", sourceSessionKey: "agent:coordinator:job", sourceTool: "task_spawn_worker" },
+    },
+  },
+  {
+    text: "Hello from the other side.",
+    label: 'remote person "Dana"',
+    message: {
+      role: "user",
+      content: "Hello from the other side.",
+      provenance: {
+        kind: "remote_peer",
+        sourceChannel: "a2a",
+        remoteAuthor: { kind: "human", displayName: "Dana", peerId: "peer-1" },
+      },
+    },
+  },
+  {
+    text: "The build is green.",
+    label: 'agent "Claude Code (laptop)" via MCP, not the operator',
+    message: {
+      role: "user",
+      content: "The build is green.",
+      provenance: {
+        kind: "remote_peer",
+        sourceChannel: "mcp",
+        remoteAuthor: { kind: "agent", displayName: "Claude Code (laptop)", peerId: "mcp:ak_laptop" },
+      },
+    },
+  },
+  {
+    text: "Deploy finished.",
+    label: "an app via the API, not typed by the operator",
+    message: {
+      role: "user",
+      content: "Deploy finished.",
+      provenance: { kind: "external_user", sourceChannel: "openai-http" },
+    },
+  },
+] as const;
+
+/**
+ * The operator's first message and the agent's answer, a row from every other
+ * speaker, then the operator's second message and the answer, so a reader that
+ * takes a user row for the operator's words is caught on each.
+ */
+export function otherSpeakerChatMessages(): Array<Record<string, unknown>> {
+  const messages: Array<Record<string, unknown>> = [
+    { role: "user", content: OPERATOR_FIRST, timestamp: BASE_TS },
+    { role: "assistant", content: [{ type: "text", text: AGENT_FIRST }], timestamp: BASE_TS + 1_000 },
+  ];
+  OTHER_SPEAKERS.forEach((speaker, index) => {
+    messages.push({ ...speaker.message, timestamp: BASE_TS + 2_000 + index * 1_000 });
+  });
+  messages.push(
+    { role: "user", content: OPERATOR_SECOND, timestamp: BASE_TS + 20_000 },
+    { role: "assistant", content: [{ type: "text", text: AGENT_SECOND }], timestamp: BASE_TS + 21_000 },
+  );
+  return messages;
+}
+
+/** The same chat as a transcript file. */
+export function otherSpeakerChatJsonl(sessionId = "other-speaker-chat"): string {
+  const header = {
+    type: "session",
+    version: 3,
+    id: sessionId,
+    timestamp: new Date(BASE_TS).toISOString(),
+    cwd: "/app",
+  };
+  const records = otherSpeakerChatMessages().map((message, index) => ({
+    type: "message",
+    id: `m${index + 1}`,
+    timestamp: new Date(message.timestamp as number).toISOString(),
+    message,
+  }));
+  return `${[header, ...records].map((record) => JSON.stringify(record)).join("\n")}\n`;
+}

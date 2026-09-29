@@ -1,10 +1,5 @@
 import { redactSensitiveText } from "../../logging/redact.js";
-import { localSourceModelMarker, normalizeInputProvenance } from "../../sessions/input-provenance.js";
-import {
-  buildRemoteAuthorModelMarker,
-  OWNER_PRIVATE_AUTHOR_MODEL_MARKER,
-  UNNAMED_REMOTE_AUTHOR_MODEL_MARKER,
-} from "../../sessions/remote-author.js";
+import { userSpeakerLabel } from "../../sessions/message-speaker.js";
 import { isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { truncateUtf16Safe } from "../../utils.js";
 
@@ -123,41 +118,14 @@ export function historyMessageText(value: unknown, includeTools: boolean): strin
 }
 
 /**
- * Who said a user-role message, in the words the model's own tag uses
- * (`sessions/remote-author.ts`), without its brackets.
- *
- * A user row is not always the operator. A coding harness's message and a
- * connected instance's both arrive as `remote_peer` with their author, the
- * owner's private message in a chat another instance opened carries its own
- * block, an app's message on the API names its surface, and a flow's names the
- * flow. Labelled `User`, a harness reading a chat through `chat_read` or its
- * inbox, or an agent reading one through `sessions_history`, was told the
- * operator said what somebody else did.
- *
- * Built without a contact, so it claims nothing only a live turn can resolve:
- * no ✓, no handle, and a harness reads as `not the operator` even when its key
- * carries the owner switch, which only the key as of a turn can say. That is
- * the tag the model itself gets when the chat names no contact.
+ * Who said a message. A user row is named by `sessions/message-speaker.ts`,
+ * which every reader of a chat shares: `User` for the operator only, and the
+ * model's own tag, without brackets or a contact, for a teammate, the agent's
+ * own send, another agent, a connected instance, a coding harness, an app on
+ * the API or a flow. Labelled `User`, a harness reading a chat through
+ * `chat_read` or its inbox, or an agent reading one through
+ * `sessions_history`, was told the operator said what somebody else did.
  */
-function userSpeakerLabel(message: Record<string, unknown>): string {
-  // An app on the API (#772) or a flow (#770): a local source, named by its own tag.
-  const localSource = localSourceModelMarker(message.provenance);
-  if (localSource) {
-    return localSource.slice(1, -1);
-  }
-  const provenance = normalizeInputProvenance(message.provenance);
-  if (provenance?.kind === "remote_peer") {
-    const marker = provenance.remoteAuthor
-      ? buildRemoteAuthorModelMarker(provenance.remoteAuthor)
-      : UNNAMED_REMOTE_AUTHOR_MODEL_MARKER;
-    return marker.slice(1, -1);
-  }
-  if (provenance?.localAuthor?.kind === "owner") {
-    return OWNER_PRIVATE_AUTHOR_MODEL_MARKER.slice(1, -1);
-  }
-  return "User";
-}
-
 export function historyMessageLabel(value: unknown): string {
   const message = historyRecord(value);
   if (!message) {

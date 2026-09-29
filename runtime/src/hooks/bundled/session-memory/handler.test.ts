@@ -9,6 +9,8 @@ import {
   OMITTED_ENTRY_TEXTS,
   OPERATOR_FIRST,
   OPERATOR_SECOND,
+  OTHER_SPEAKERS,
+  otherSpeakerChatJsonl,
   TYPED_ENTRY_TEXT,
   typedEntryChatJsonl,
 } from "../../../test-helpers/typed-entry-transcript.js";
@@ -344,6 +346,23 @@ describe("session-memory hook", () => {
     for (const omitted of OMITTED_ENTRY_TEXTS) {
       expect(memoryContent).not.toContain(omitted);
     }
+  });
+
+  // A person on a connected instance, a harness over MCP and an app on the API
+  // are user rows too; written as "user:", the next session read their words as
+  // the operator's. Another local agent's rows stay out, as they always have.
+  it("names a connected instance, a harness and an app as themselves, and only the operator as user", async () => {
+    const memoryContent = await readSessionTranscript({ sessionContent: otherSpeakerChatJsonl() });
+
+    const outside = OTHER_SPEAKERS.filter((speaker) => speaker.message.provenance.kind !== "inter_session");
+    expect(outside.length).toBeGreaterThan(0);
+    expect(memoryContent?.split("\n")).toEqual([
+      `user: ${OPERATOR_FIRST}`,
+      `assistant: ${AGENT_FIRST}`,
+      ...outside.map((speaker) => `${speaker.label}: ${speaker.text}`),
+      `user: ${OPERATOR_SECOND}`,
+      `assistant: ${AGENT_SECOND}`,
+    ]);
   });
 
   it("does not let a left-out system entry take a place in the message window", async () => {
