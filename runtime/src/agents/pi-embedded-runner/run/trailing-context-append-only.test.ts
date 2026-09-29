@@ -6,6 +6,7 @@ import { Type } from "@sinclair/typebox";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { realCatalogue } from "../../../../test/helpers/models.js";
 import { buildSystemEntryMessage } from "../../../sessions/system-entry.js";
+import { buildTeamChatGuidanceSystemEntry, type TeamChatRecord } from "../../../sessions/team-chat.js";
 import { validateAnthropicTurns, validateGeminiTurns } from "../../pi-embedded-helpers.js";
 import { sanitizeToolUseResultPairing } from "../../session-transcript-repair.js";
 import { SYSTEM_MESSAGE_MODEL_EXPLANATION } from "../../system-message-context.js";
@@ -214,7 +215,9 @@ async function runOnce(params: {
   history: AgentMessage[];
   transcript: SessionManager;
   trailing: string;
-  prompt: string;
+  prompt: string | AgentMessage;
+  /** Queued before the prompt, as `run/attempt.ts` queues a teammate delivery's guidance. */
+  steer?: AgentMessage[];
   script: AssistantMessage[];
   runId: string;
   /**
@@ -251,8 +254,15 @@ async function runOnce(params: {
       params.transcript.appendMessage(event.message as never);
     }
   });
+  for (const message of params.steer ?? []) {
+    agent.steer(message);
+  }
   attachTrailingModelContext(agent, { runId: params.runId, trailingModelContext: params.trailing });
-  await agent.prompt(params.prompt);
+  if (typeof params.prompt === "string") {
+    await agent.prompt(params.prompt);
+  } else {
+    await agent.prompt(params.prompt);
+  }
   return payloads;
 }
 
@@ -309,6 +319,18 @@ function textsOf(payload: Payload): string[] {
 
 function copiesIn(payload: Payload, text: string): number {
   return textsOf(payload).filter((body) => body.includes(text)).length;
+}
+
+/** The index of the message carrying the payload's final message breakpoint. */
+function finalBreakpointIndex(payload: Payload): number {
+  const messages = (Array.isArray(payload.messages) ? payload.messages : []) as PayloadMessage[];
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const content = messages[index]?.content;
+    if (Array.isArray(content) && content.some((block) => (block as Record<string, unknown>)?.cache_control)) {
+      return index;
+    }
+  }
+  return -1;
 }
 
 describe("the trailing context is append-only (#888)", () => {
@@ -503,6 +525,106 @@ describe("the trailing context is append-only (#888)", () => {
         expect(explained[0]).toContain("An earlier notice.");
       }
     });
+  });
+
+  // The 0.3.274 shakedown on Sonnet 5.5 (2026-09-29): a run woken by a
+  // teammate's reply ends on that reply's hidden guidance, and the Anthropic
+  // adapter sends the guidance as a `role: "system"` message. The final message
+  // breakpoint sat on it, and the next run never read what that run wrote: 490
+  // tokens written, and the next run read 49,896 rather than 50,386. The
+  // breakpoint belongs on the teammate's message, the user turn the guidance
+  // follows: a user turn is sent the same way by every later request, while a
+  // promoted message's role is decided by what follows it on each request.
+  const TEAMMATE: TeamChatRecord = {
+    threadId: "thread-rhymes",
+    fromAgentId: "general",
+    fromSessionKey: "agent:general:subagent:rhymes",
+    toAgentId: "main",
+    deliveryMode: "wake",
+    direction: "incoming",
+  };
+  const teammateReply = (): AgentMessage =>
+    ({
+      role: "user",
+      content: "bat, hat, mat",
+      timestamp: Date.now(),
+      teamChat: TEAMMATE,
+      provenance: { kind: "inter_session", sourceTool: "teammate" },
+    }) as unknown as AgentMessage;
+
+  /** An operator run that asked a teammate, the run the reply woke, and the operator's next run. */
+  async function wokenThenNext(policy: TranscriptPolicy, wokenReply: AssistantMessage) {
+    const transcript = SessionManager.inMemory();
+    await runOnce({
+      policy,
+      history: [],
+      transcript,
+      trailing: TRAILING,
+      prompt: "Ask Sam for three rhymes with cat.",
+      script: [answerTurn("Asked Sam.")],
+      runId: "run-asked",
+    });
+    const guidance = buildTeamChatGuidanceSystemEntry({ teamChat: TEAMMATE, idempotencyKey: "run-woken:guidance" });
+    expect(guidance).toBeDefined();
+    const woken = await runOnce({
+      policy,
+      history: await replay(transcript, policy),
+      transcript,
+      trailing: TRAILING,
+      prompt: teammateReply(),
+      steer: [guidance as AgentMessage],
+      script: [wokenReply],
+      runId: "run-woken",
+    });
+    const next = await runOnce({
+      policy,
+      history: await replay(transcript, policy),
+      transcript,
+      trailing: TRAILING,
+      prompt: "What did Sam say?",
+      script: [answerTurn("bat, hat, mat.")],
+      runId: "run-next",
+    });
+    return { woken: woken.at(-1) as Payload, next: next[0] };
+  }
+
+  function expectWokenCacheReadByNextRun(woken: Payload, next: Payload): void {
+    const messages = (woken.messages ?? []) as PayloadMessage[];
+    const marked = finalBreakpointIndex(woken);
+    expect(marked, "the woken run's request carries no message breakpoint").toBeGreaterThan(-1);
+    // On the teammate's words, never on the guidance promoted after them.
+    expect(messages[marked]?.role).toBe("user");
+    expect(textsOf(woken)[marked]).toContain("bat, hat, mat");
+    expect(messages.at(-1)?.role).toBe("system");
+    // Everything the woken run cached is the next run's request, byte for byte.
+    const cached = serialisedMessages(woken).slice(0, marked + 1);
+    expect(serialisedMessages(next).slice(0, cached.length)).toEqual(cached);
+  }
+
+  describe.each(POLICIES)("a run woken by a teammate's reply, $label", ({ policy: policyOf }) => {
+    it("puts the final breakpoint where the next run reads it", async () => {
+      const { woken, next } = await wokenThenNext(policyOf(), answerTurn("Sam answered."));
+      expectWokenCacheReadByNextRun(woken, next);
+      // The guidance itself is unchanged: promoted, and followed by the reply.
+      const nextMessages = (next.messages ?? []) as PayloadMessage[];
+      const guidanceIndex = textsOf(next).findIndex((text) => text.startsWith('Use teammate(action="send"'));
+      expect(guidanceIndex).toBeGreaterThan(-1);
+      expect(nextMessages[guidanceIndex]?.role).toBe("system");
+    });
+  });
+
+  it("keeps the breakpoint readable when the woken run's reply leaves nothing on the wire", async () => {
+    // A reply of thinking alone, under the built-in strip, replays as nothing,
+    // so on the next request the guidance is followed by the operator's
+    // message and keeps its user role. A breakpoint on the promoted guidance
+    // could never be read back; one on the teammate's message is.
+    const policy = POLICIES[0].policy();
+    expect(policy.dropThinkingBlocks).toBe(true);
+    const { woken, next } = await wokenThenNext(
+      policy,
+      assistant([{ type: "thinking", thinking: "", thinkingSignature: "signature-silent" }], "stop"),
+    );
+    expectWokenCacheReadByNextRun(woken, next);
   });
 
   it("writes the context afresh after a compaction took the old copy away", async () => {

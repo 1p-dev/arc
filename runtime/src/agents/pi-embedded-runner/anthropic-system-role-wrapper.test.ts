@@ -314,6 +314,36 @@ describe("promoteTaggedAnthropicSystemRoleMessages", () => {
     });
   });
 
+  it("moves the message breakpoint off a promoted entry onto the user turn it follows, TTL kept", () => {
+    const control = { type: "ephemeral", ttl: "1h" };
+    const payload = {
+      messages: [
+        { role: "user", content: "bat, hat, mat" },
+        { role: "user", content: [{ type: "text", text: `${TAG}Use teammate to reply.`, cache_control: control }] },
+      ],
+    };
+    promoteTaggedAnthropicSystemRoleMessages(payload, TAG);
+    expect(payload.messages).toEqual([
+      { role: "user", content: [{ type: "text", text: "bat, hat, mat", cache_control: control }] },
+      { role: "system", content: [{ type: "text", text: "Use teammate to reply." }] },
+    ]);
+  });
+
+  it("leaves the breakpoint on an entry that stays a user message", () => {
+    const control = { type: "ephemeral", ttl: "1h" };
+    const payload = {
+      messages: [
+        { role: "assistant", content: [{ type: "text", text: "Done." }] },
+        { role: "user", content: [{ type: "text", text: `${TAG}[System message] note`, cache_control: control }] },
+      ],
+    };
+    promoteTaggedAnthropicSystemRoleMessages(payload, TAG);
+    expect(payload.messages[1]).toEqual({
+      role: "user",
+      content: [{ type: "text", text: "[System message] note", cache_control: control }],
+    });
+  });
+
   it("tolerates payloads without a messages array", () => {
     const payload: Record<string, unknown> = { system: "x" };
     expect(() => promoteTaggedAnthropicSystemRoleMessages(payload, TAG)).not.toThrow();
