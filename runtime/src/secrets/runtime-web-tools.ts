@@ -5,7 +5,10 @@ import { resolveBundledWebSearchPluginId } from "../plugins/bundled-web-search-p
 import type { PluginWebSearchProviderEntry, WebSearchCredentialResolutionSource } from "../plugins/types.js";
 import { resolveBundledPluginWebSearchProviders } from "../plugins/web-search-providers.js";
 import { resolvePluginWebSearchProviders } from "../plugins/web-search-providers.runtime.js";
-import { sortWebSearchProvidersForAutoDetect } from "../plugins/web-search-providers.shared.js";
+import {
+  findWebSearchProviderWithConnectedAccount,
+  sortWebSearchProvidersForAutoDetect,
+} from "../plugins/web-search-providers.shared.js";
 import { normalizeSecretInput } from "../utils/normalize-secret-input.js";
 import { secretRefKey } from "./ref-contract.js";
 import { describeSafeSecretResolutionError, resolveSecretRefValues } from "./resolve.js";
@@ -453,6 +456,21 @@ export async function resolveRuntimeWebTools(params: {
       }
     }
 
+    // Auto-detect's order is resolveWebSearchProviderId's (web-search/runtime.ts):
+    // an explicit search key, then a connected provider account, then no key at
+    // all. A search key whose reference did not resolve still counts as
+    // configured, so no account is picked and that case behaves as before. An
+    // account's key is read by its provider when a search runs, so nothing is
+    // resolved here.
+    let selectedByAccount = false;
+    if (!selectedProvider && !configuredProvider && unresolvedWithoutFallback.length === 0) {
+      const viaAccount = findWebSearchProviderWithConnectedAccount(candidates, params.sourceConfig);
+      if (viaAccount) {
+        selectedProvider = viaAccount.id;
+        selectedByAccount = true;
+      }
+    }
+
     if (!selectedProvider && keylessFallbackProvider) {
       selectedProvider = keylessFallbackProvider.id;
       selectedResolution = {
@@ -500,7 +518,9 @@ export async function resolveRuntimeWebTools(params: {
         const selectedDetails =
           selectedProviderEntry?.requiresCredential === false
             ? `tools.web.search auto-detected keyless provider "${selectedProvider}" as the default fallback.`
-            : `tools.web.search auto-detected provider "${selectedProvider}" from available credentials.`;
+            : selectedByAccount
+              ? `tools.web.search auto-detected provider "${selectedProvider}" from a connected account.`
+              : `tools.web.search auto-detected provider "${selectedProvider}" from available credentials.`;
         const diagnostic: RuntimeWebDiagnostic = {
           code: "WEB_SEARCH_AUTODETECT_SELECTED",
           message: selectedDetails,

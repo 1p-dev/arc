@@ -23,6 +23,7 @@ describe("bundled web search metadata", () => {
       inactiveSecretPaths?: string[];
       getConfiguredCredentialValue?: unknown;
       setConfiguredCredentialValue?: unknown;
+      hasConnectedAccount?: unknown;
       applySelectionConfig?: unknown;
       resolveRuntimeMetadata?: unknown;
     };
@@ -43,6 +44,7 @@ describe("bundled web search metadata", () => {
       hasConfiguredCredentialAccessors:
         typeof params.provider.getConfiguredCredentialValue === "function" &&
         typeof params.provider.setConfiguredCredentialValue === "function",
+      hasConnectedAccountCheck: typeof params.provider.hasConnectedAccount === "function",
       hasApplySelectionConfig: typeof params.provider.applySelectionConfig === "function",
       hasResolveRuntimeMetadata: typeof params.provider.resolveRuntimeMetadata === "function",
     };

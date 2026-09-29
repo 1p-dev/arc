@@ -371,6 +371,30 @@ describe("kimi web search provider", () => {
       expect(calls[0]?.url).toBe("https://api.moonshot.cn/v1/tools/search_pro");
       expect(sentHeaders(calls[0]).authorization).toBe(`Bearer ${ENV_KEY}`);
     });
+
+    // The credential check and auto-detect read this hook (src/web-search/runtime.ts).
+    it("tells the credential check that a connected Kimi API account is Kimi's search key", () => {
+      const provider = createKimiWebSearchProvider();
+      expect(provider.hasConnectedAccount?.()).toBe(false);
+
+      // A Kimi Code subscription is another provider, and a Moonshot token is not an API key.
+      useAuthStore({
+        "kimi:default": { type: "api_key", provider: "kimi", key: TEST_KEY },
+        "moonshot:token": { type: "token", provider: "moonshot", token: TEST_KEY },
+      });
+      expect(provider.hasConnectedAccount?.()).toBe(false);
+
+      connectMoonshotAccount(CN_ACCOUNT_KEY);
+      expect(provider.hasConnectedAccount?.()).toBe(true);
+    });
+
+    it("counts the account without reading its key: the search reads it, and says so when it cannot", () => {
+      connectMoonshotAccount(CN_ACCOUNT_KEY);
+      const resolve = vi.spyOn(providerAuth, "resolveApiKeyForProvider");
+
+      expect(createKimiWebSearchProvider().hasConnectedAccount?.()).toBe(true);
+      expect(resolve).not.toHaveBeenCalled();
+    });
   });
 
   it("maps results: Pro passages best first, empty fields dropped, the host when no site name", () => {

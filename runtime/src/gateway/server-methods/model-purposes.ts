@@ -569,8 +569,9 @@ export function modelPurposesPayload(deps: ModelPurposesDeps = productionDeps())
     providers: deps.webSearchProviders(cfg).map((plugin) => {
       const runsModel = curatedDefaultFor(plugin.pluginId, "web-search") !== undefined;
       const credential = hasWebSearchProviderCredential(plugin, cfg);
-      // A provider connected for chat still needs its own search key, whether or
-      // not its search runs a model (Kimi's search API runs none).
+      // A provider connected for chat still needs a search key of its own, unless
+      // its search runs on the connected account (Kimi: the Kimi API account),
+      // which the credential check counts.
       const usable = credential
         ? { usable: true }
         : {

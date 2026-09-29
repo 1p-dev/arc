@@ -916,6 +916,14 @@ export type WebSearchProviderPlugin = {
   setCredentialValue: (searchConfigTarget: Record<string, unknown>, value: unknown) => void;
   getConfiguredCredentialValue?: (config?: EasyConfig) => unknown;
   setConfiguredCredentialValue?: (configTarget: EasyConfig, value: unknown) => void;
+  /**
+   * Whether a connected provider account (Settings → Providers) gives this
+   * provider a key to search with, the account its `createTool` searches with
+   * (Kimi: the connected Kimi API account). It makes the provider keyed, and
+   * auto-detect counts it only after every explicit search key. Read live;
+   * the account's key is read when a search runs, not here.
+   */
+  hasConnectedAccount?: (config?: EasyConfig) => boolean;
   applySelectionConfig?: (config: EasyConfig) => EasyConfig;
   resolveRuntimeMetadata?: (
     ctx: WebSearchRuntimeMetadataContext,

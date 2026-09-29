@@ -49,7 +49,7 @@ function mediaProvider(id: string, can: Array<"image" | "audio">): MediaUndersta
 function searchPlugin(
   id: string,
   pluginId: string,
-  opts: { keyless?: boolean; key?: string } = {},
+  opts: { keyless?: boolean; key?: string; account?: boolean } = {},
 ): PluginWebSearchProviderEntry {
   return {
     id,
@@ -58,6 +58,8 @@ function searchPlugin(
     envVars: [],
     requiresCredential: opts.keyless ? false : undefined,
     getCredentialValue: () => opts.key,
+    // What Kimi's provider answers when a Kimi API account is connected.
+    ...(opts.account === undefined ? {} : { hasConnectedAccount: () => opts.account }),
   } as unknown as PluginWebSearchProviderEntry;
 }
 
@@ -461,6 +463,30 @@ describe("models.purposes", () => {
       const nothing = reasons([], {});
       expect(nothing.brave).toMatchObject({ usable: false, reason: "not-connected" });
       expect(nothing.kimi).toMatchObject({ usable: false, reason: "not-connected" });
+    });
+
+    // #850: Kimi searches on the connected Kimi API account, so the account is its search key.
+    it("counts a connected account its search runs on as the search key", () => {
+      const kimi = (account: boolean) =>
+        provider(
+          modelPurposesPayload(
+            deps({
+              connected: ["moonshot"],
+              webSearchProviders: () => [searchPlugin("kimi", "moonshot", { account })],
+            }),
+          ),
+          "web-search",
+          "kimi",
+        );
+
+      expect(kimi(true)).toEqual({
+        provider: "kimi",
+        label: "Search kimi",
+        rows: [],
+        usable: true,
+        accountKind: "api",
+      });
+      expect(kimi(false)).toMatchObject({ usable: false, reason: "no-key" });
     });
 
     it("reads the configured provider and model, and reports the provider in effect", () => {

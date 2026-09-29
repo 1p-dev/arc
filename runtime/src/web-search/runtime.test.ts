@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { createEmptyPluginRegistry } from "../plugins/registry.js";
 import { setActivePluginRegistry } from "../plugins/runtime.js";
-import { runWebSearch } from "./runtime.js";
+import type { PluginWebSearchProviderEntry } from "../plugins/types.js";
+import { hasWebSearchProviderCredential, resolveWebSearchProviderId, runWebSearch } from "./runtime.js";
 
 type TestPluginWebSearchConfig = {
   webSearch?: {
@@ -158,5 +159,131 @@ describe("web search runtime", () => {
       provider: "duckduckgo",
       result: { query: "fallback", provider: "duckduckgo" },
     });
+  });
+});
+
+/**
+ * A search provider as the bundled ones register: a search key in
+ * `tools.web.search.<id>.apiKey` or an environment variable, or, for Kimi, a
+ * connected provider account (`hasConnectedAccount`).
+ */
+function searchProvider(params: {
+  id: string;
+  pluginId?: string;
+  order: number;
+  keyless?: boolean;
+  account?: () => boolean;
+}): PluginWebSearchProviderEntry {
+  return {
+    id: params.id,
+    pluginId: params.pluginId ?? params.id,
+    label: params.id,
+    hint: `${params.id} test provider`,
+    ...(params.keyless ? { requiresCredential: false } : {}),
+    envVars: params.keyless ? [] : [`${params.id.toUpperCase()}_TEST_SEARCH_KEY`],
+    placeholder: "...",
+    signupUrl: `https://example.com/${params.id}`,
+    autoDetectOrder: params.order,
+    credentialPath: params.keyless ? "" : `tools.web.search.${params.id}.apiKey`,
+    getCredentialValue: (search) => {
+      const scoped = search?.[params.id];
+      return scoped && typeof scoped === "object" ? (scoped as { apiKey?: unknown }).apiKey : undefined;
+    },
+    setCredentialValue: () => {},
+    ...(params.account ? { hasConnectedAccount: params.account } : {}),
+    createTool: () => ({
+      description: params.id,
+      parameters: {},
+      execute: async (args) => ({ ...args, provider: params.id }),
+    }),
+  };
+}
+
+// The bundled auto-detect order: Brave 10, Kimi 40, Perplexity 50, DuckDuckGo 100.
+function bundledLikeProviders(kimiAccount: () => boolean): PluginWebSearchProviderEntry[] {
+  return [
+    searchProvider({ id: "brave", order: 10 }),
+    searchProvider({ id: "kimi", pluginId: "moonshot", order: 40, account: kimiAccount }),
+    searchProvider({ id: "perplexity", order: 50 }),
+    searchProvider({ id: "duckduckgo", order: 100, keyless: true }),
+  ];
+}
+
+function kimiOf(providers: PluginWebSearchProviderEntry[]): PluginWebSearchProviderEntry {
+  const kimi = providers.find((provider) => provider.id === "kimi");
+  if (!kimi) {
+    throw new Error("no kimi provider");
+  }
+  return kimi;
+}
+
+function searchConfig(search: Record<string, unknown>): EasyConfig {
+  return { tools: { web: { search } } } as EasyConfig;
+}
+
+describe("web search: a connected provider account as a search key (#850)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    setActivePluginRegistry(createEmptyPluginRegistry());
+  });
+
+  it("with a Kimi API account connected and no search config, Kimi is keyed and auto-detected over the keyless fallback", async () => {
+    const providers = bundledLikeProviders(() => true);
+
+    expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(true);
+    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("kimi");
+
+    // The tool the agent gets searches with Kimi.
+    const registry = createEmptyPluginRegistry();
+    for (const provider of providers) {
+      registry.webSearchProviders.push({
+        pluginId: provider.pluginId,
+        pluginName: provider.id,
+        provider,
+        source: "test",
+      });
+    }
+    setActivePluginRegistry(registry);
+    await expect(runWebSearch({ config: {}, args: { query: "account" } })).resolves.toEqual({
+      provider: "kimi",
+      result: { query: "account", provider: "kimi" },
+    });
+  });
+
+  it("an explicit search key on another provider wins over the account, even one later in auto-detect order", () => {
+    const providers = bundledLikeProviders(() => true);
+    const keyed = searchConfig({ perplexity: { apiKey: "pplx-config-key" } }); // pragma: allowlist secret // secret-scan-ok
+
+    expect(resolveWebSearchProviderId({ config: keyed, search: keyed.tools?.web?.search, providers })).toBe(
+      "perplexity",
+    );
+
+    vi.stubEnv("PERPLEXITY_TEST_SEARCH_KEY", "pplx-env-key"); // pragma: allowlist secret
+    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("perplexity");
+  });
+
+  it("an explicitly configured provider wins over the account", () => {
+    const providers = bundledLikeProviders(() => true);
+    const chosen = searchConfig({ provider: "duckduckgo" });
+
+    expect(resolveWebSearchProviderId({ config: chosen, search: chosen.tools?.web?.search, providers })).toBe(
+      "duckduckgo",
+    );
+  });
+
+  it("with no account and no key, Kimi has no key and the keyless provider is picked", () => {
+    const providers = bundledLikeProviders(() => false);
+
+    expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(false);
+    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("duckduckgo");
+  });
+
+  it("an account check that throws counts as no account", () => {
+    const providers = bundledLikeProviders(() => {
+      throw new Error("auth store unreadable");
+    });
+
+    expect(hasWebSearchProviderCredential(kimiOf(providers), {})).toBe(false);
+    expect(resolveWebSearchProviderId({ config: {}, providers })).toBe("duckduckgo");
   });
 });

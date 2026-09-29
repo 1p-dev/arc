@@ -28,6 +28,9 @@ vi.mock("../plugins/web-search-providers.runtime.js", () => ({
   resolvePluginWebSearchProviders: resolvePluginWebSearchProvidersMock,
 }));
 
+/** Providers a test connects a provider account for (`hasConnectedAccount`), as Kimi's is by a Kimi API account. */
+const connectedAccounts = new Set<ProviderUnderTest>();
+
 function asConfig(value: unknown): EasyConfig {
   return value as EasyConfig;
 }
@@ -98,6 +101,7 @@ function createTestProvider(params: {
     setConfiguredCredentialValue: (configTarget, value) => {
       setConfiguredProviderKey(configTarget, params.pluginId, value);
     },
+    hasConnectedAccount: () => connectedAccounts.has(params.provider),
     resolveRuntimeMetadata:
       params.provider === "perplexity"
         ? () => ({
@@ -194,6 +198,7 @@ describe("runtime web tools resolution", () => {
     ({ resolveRuntimeWebTools } = await import("./runtime-web-tools.js"));
     vi.mocked(bundledWebSearchProviders.resolveBundledPluginWebSearchProviders).mockClear();
     vi.mocked(runtimeWebSearchProviders.resolvePluginWebSearchProviders).mockClear();
+    connectedAccounts.clear();
   });
 
   afterEach(() => {
@@ -327,6 +332,77 @@ describe("runtime web tools resolution", () => {
         }),
       ]),
     );
+  });
+
+  describe("a connected provider account (#850)", () => {
+    const searchOn = asConfig({ tools: { web: { search: { enabled: true } } } });
+
+    it("auto-detects the provider an account is connected for when no search key is configured", async () => {
+      connectedAccounts.add("kimi");
+      const { metadata, resolvedConfig } = await runRuntimeWebTools({ config: searchOn });
+
+      expect(metadata.search.selectedProvider).toBe("kimi");
+      expect(metadata.search.providerSource).toBe("auto-detect");
+      expect(metadata.search.diagnostics).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            code: "WEB_SEARCH_AUTODETECT_SELECTED",
+            message: expect.stringContaining('provider "kimi" from a connected account'),
+          }),
+        ]),
+      );
+      // The provider reads the account's key when it searches: nothing is resolved into the config.
+      expect(readProviderKey(resolvedConfig, "kimi")).toBeUndefined();
+      expect(resolvedConfig.tools?.web?.search?.apiKey).toBeUndefined();
+    });
+
+    it("keeps an explicit search key first, even on a provider later in auto-detect order", async () => {
+      connectedAccounts.add("kimi");
+      const { metadata } = await runRuntimeWebTools({
+        config: searchOn,
+        env: { PERPLEXITY_API_KEY: "pplx-env-key" }, // pragma: allowlist secret // secret-scan-ok
+      });
+
+      expect(metadata.search.selectedProvider).toBe("perplexity");
+      expect(metadata.search.selectedProviderKeySource).toBe("env");
+    });
+
+    it("keeps a configured provider, whatever account is connected", async () => {
+      connectedAccounts.add("kimi");
+      const { metadata } = await runRuntimeWebTools({
+        config: asConfig({ tools: { web: { search: { enabled: true, provider: "brave" } } } }),
+      });
+
+      expect(metadata.search.selectedProvider).toBe("brave");
+      expect(metadata.search.providerSource).toBe("configured");
+    });
+
+    it("keeps a configured search key whose reference did not resolve ahead of the account, as before", async () => {
+      connectedAccounts.add("kimi");
+      const { metadata } = await runRuntimeWebTools({
+        config: asConfig({
+          tools: { web: { search: { enabled: true } } },
+          plugins: {
+            entries: {
+              google: {
+                enabled: true,
+                config: {
+                  webSearch: { apiKey: { source: "vault", provider: "easy", id: "missing-google-search-key" } },
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      expect(metadata.search.selectedProvider).toBe("duckduckgo");
+    });
+
+    it("falls back to the keyless provider with no account and no key", async () => {
+      const { metadata } = await runRuntimeWebTools({ config: searchOn });
+
+      expect(metadata.search.selectedProvider).toBe("duckduckgo");
+    });
   });
 
   it.each([

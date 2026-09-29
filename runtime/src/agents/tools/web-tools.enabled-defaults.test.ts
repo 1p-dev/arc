@@ -1,5 +1,6 @@
 import { EnvHttpProxyAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as providerAuth from "../../plugin-sdk/provider-auth.js";
 import { createEmptyPluginRegistry } from "../../plugins/registry.js";
 import { setActivePluginRegistry } from "../../plugins/runtime.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
@@ -742,6 +743,7 @@ describe("web_search kimi provider", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
     global.fetch = priorFetch;
   });
 
@@ -751,6 +753,50 @@ describe("web_search kimi provider", () => {
     const tool = createKimiSearchTool();
     const result = await tool?.execute?.("call-1", { query: "test" });
     expect(result?.details).toMatchObject({ error: "missing_kimi_api_key" });
+  });
+
+  // #850: the path an instance takes with only a Kimi API account connected, no search config and no search key.
+  it("with no search configured, picks Kimi on a connected Kimi API account and searches with its key on its platform", async () => {
+    for (const envVar of [
+      "BRAVE_API_KEY",
+      "GEMINI_API_KEY",
+      "MOONSHOT_API_KEY",
+      "PERPLEXITY_API_KEY",
+      "OPENROUTER_API_KEY",
+      "FIRECRAWL_API_KEY",
+      "EXA_API_KEY",
+      "TAVILY_API_KEY",
+    ]) {
+      vi.stubEnv(envVar, "");
+    }
+    vi.spyOn(providerAuth, "ensureAuthProfileStore").mockReturnValue({
+      version: 1,
+      profiles: { "moonshot:default": { type: "api_key", provider: "moonshot", key: "kimi-cn-account-key" } }, // pragma: allowlist secret
+    });
+    const mockFetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Promise.resolve(
+        new Response(JSON.stringify({ search_results: [] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    global.fetch = withFetchPreconnect(mockFetch);
+
+    const tool = createWebSearchTool({
+      config: {
+        models: {
+          providers: { moonshot: { baseUrl: "https://api.moonshot.cn/v1", api: "openai-completions", models: [] } },
+        },
+      },
+      sandboxed: true,
+    });
+    const result = await tool?.execute?.("call-1", { query: "kimi account auto-detect" });
+
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+    expect(mockFetch.mock.calls[0]?.[0]).toBe("https://api.moonshot.cn/v1/tools/search_pro");
+    expect(new Headers(mockFetch.mock.calls[0]?.[1]?.headers).get("authorization")).toBe("Bearer kimi-cn-account-key");
+    expect(result?.details).toMatchObject({ provider: "kimi" });
   });
 
   it("makes one search call to the Pro endpoint and returns its results with citations", async () => {

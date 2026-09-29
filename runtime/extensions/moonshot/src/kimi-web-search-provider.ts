@@ -32,6 +32,10 @@
  *    international platform.
  * 3. `MOONSHOT_API_KEY`, the same way, unless an account is connected but
  *    unusable: that is reported, never covered by the environment's key.
+ *
+ * A connected account also counts as Kimi's search key for `models.purposes`
+ * and for auto-detect (`hasConnectedAccount`), which picks Kimi on it only when
+ * no search provider is chosen and no provider has a search key.
  */
 import { Type } from "@sinclair/typebox";
 import {
@@ -126,6 +130,18 @@ type KimiCredentialResolution = {
 };
 
 /**
+ * Whether a Kimi API account is connected: an API-key auth profile for Moonshot,
+ * what the providers card stores. The search reads its key first, and the web
+ * search credential check and auto-detect count it as Kimi's key
+ * (`hasConnectedAccount`), so the two cannot disagree.
+ */
+function isKimiApiAccountConnected(store = ensureAuthProfileStore()): boolean {
+  return listProfilesForProvider(store, MOONSHOT_PROVIDER_ID).some(
+    (profileId) => store.profiles[profileId]?.type === "api_key",
+  );
+}
+
+/**
  * The connected Kimi API account's key and its connection's base URL. Empty
  * when no account is connected, or when the chat path picks no account (every
  * one switched off); `accountProblem` when one is connected and its key cannot
@@ -134,10 +150,7 @@ type KimiCredentialResolution = {
 async function resolveConnectedMoonshotAccount(config?: EasyConfig): Promise<KimiCredentialResolution> {
   try {
     const store = ensureAuthProfileStore();
-    const connected = listProfilesForProvider(store, MOONSHOT_PROVIDER_ID).some(
-      (profileId) => store.profiles[profileId]?.type === "api_key",
-    );
-    if (!connected) {
+    if (!isKimiApiAccountConnected(store)) {
       return {};
     }
     const connection = resolveConfiguredMoonshotProvider(config?.models?.providers);
@@ -222,7 +235,7 @@ function mapKimiResults(data: KimiSearchResponse): KimiResultEntry[] {
         index,
       }))
       .filter((chunk) => chunk.text)
-      .sort((a, b) => b.score - a.score || a.index - b.index)
+      .toSorted((a, b) => b.score - a.score || a.index - b.index)
       .map((chunk) => chunk.text);
     return {
       title: trimmed(entry.title),
@@ -315,8 +328,7 @@ function createKimiToolDefinition(
     description:
       "Search the web using the Kimi search API. Returns titles, URLs, sites, dates and snippets, and in Pro mode (the default) the page passages most relevant to the query.",
     parameters: createKimiSchema(),
-    execute: async (args) => {
-      const params = args as Record<string, unknown>;
+    execute: async (params) => {
       const unsupportedResponse = buildUnsupportedSearchFilterResponse(params, "kimi");
       if (unsupportedResponse) {
         return unsupportedResponse;
@@ -411,6 +423,7 @@ export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
     setConfiguredCredentialValue: (configTarget, value) => {
       setProviderWebSearchPluginConfigValue(configTarget, "moonshot", "apiKey", value);
     },
+    hasConnectedAccount: () => isKimiApiAccountConnected(),
     createTool: (ctx) =>
       createKimiToolDefinition(
         mergeScopedSearchConfig(
