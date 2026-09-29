@@ -25,6 +25,8 @@ import { startArtifactRun } from "../../../flowdown/runtime/artifact-runner.js";
 import { publishEvent } from "../../../flowdown/runtime/event-bus.js";
 import {
   createAsk,
+  getAskByCorrelationId,
+  isTerminalAskStatus,
   listAsks as listPendingAsks,
   markTimedOut,
   markCompleted,
@@ -50,7 +52,13 @@ import { parseSkillNames } from "./skills-injection.js";
 
 const DEFAULT_AGENT_HARD_MS = 5 * 60_000;
 const DEFAULT_FLOW_HARD_MS = 24 * 3600_000;
-const ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS = 5_000;
+// How often an acceptance fixture checks whether its parent has suspended on
+// the ask. This is a poll cadence, not a lifetime: the ask's own hard deadline
+// bounds delivery (deliverAcceptanceAskFlowFixture). It starts quick, because
+// a parent usually registers its wait within a second or two, and backs off so
+// that a parent that takes minutes costs a few reads a second.
+const ACCEPTANCE_FIXTURE_POLL_MIN_MS = 25;
+const ACCEPTANCE_FIXTURE_POLL_MAX_MS = 250;
 const ASK_LISTING_LIMIT = 100;
 
 export function registerAskVerbs(api: EasyPluginApi): void {
@@ -105,7 +113,7 @@ async function askAgent(api: EasyPluginApi, params: Record<string, unknown>): Pr
     // reader treats a cut goal as the whole ask.
     goal: truncateForModel(prompt, 500, { what: "goal" }),
     schema,
-    idleTimeoutMs: 0, // n/a for agent
+    // No idle timer: only the hard timeout ends an agent ask.
     hardTimeoutMs,
     metadata,
   });
@@ -323,7 +331,7 @@ export async function askFlow(api: EasyPluginApi, params: Record<string, unknown
     },
     goal: `Run flow ${flowName}`,
     schema,
-    idleTimeoutMs: 0,
+    // No idle timer: only the hard timeout ends a flow ask.
     hardTimeoutMs,
     metadata,
   });
@@ -622,6 +630,21 @@ function acceptanceEnvironmentFromRun(run: RunBrief): Record<string, string> | n
   return Object.keys(inherited).length > 0 ? inherited : null;
 }
 
+/**
+ * Settle an acceptance ask_flow from its fixture once the parent is suspended
+ * on the ask's correlation. Publishing earlier would reach no wait, because the
+ * dispatcher only matches waits that exist, and the completion would be lost.
+ *
+ * The ask's own lifetime bounds the wait for that suspension. The parent has
+ * to receive the askFlow reply and then register its wait, and that round trip
+ * has no fixed length: one took 9 s on a customer instance, which the fixed
+ * 5 s this used to allow had already spent (#891). So delivery gives up only
+ * when the ask is settled some other way (its hard deadline swept, cancelled,
+ * or delivered by a duplicate call on the same correlation), when its hard
+ * deadline has passed (the sweep times it out as `hard_deadline`, the one
+ * owner of ask timeouts), or when the parent run ends first, which fails the
+ * ask.
+ */
 async function deliverAcceptanceAskFlowFixture(params: {
   ownerRunId: string;
   correlationId: string;
@@ -634,8 +657,12 @@ async function deliverAcceptanceAskFlowFixture(params: {
     import("../../../flowdown/store/runs.js"),
     import("../../../flowdown/runtime/run-waits.js"),
   ]);
-  const started = Date.now();
-  while (Date.now() - started < ACCEPTANCE_FIXTURE_DELIVERY_TIMEOUT_MS) {
+  let pollMs = ACCEPTANCE_FIXTURE_POLL_MIN_MS;
+  while (true) {
+    const ask = getAskByCorrelationId(params.correlationId);
+    if (!ask || isTerminalAskStatus(ask.status) || Date.now() >= Date.parse(ask.hardDeadline)) {
+      return;
+    }
     const run = getRun(params.ownerRunId);
     if (!run) {
       throw new Error(`acceptance owner run not found: ${params.ownerRunId}`);
@@ -658,9 +685,9 @@ async function deliverAcceptanceAskFlowFixture(params: {
       });
       return;
     }
-    await new Promise((resolve) => setTimeout(resolve, 25));
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
+    pollMs = Math.min(pollMs * 2, ACCEPTANCE_FIXTURE_POLL_MAX_MS);
   }
-  throw new Error(`acceptance owner run did not register and suspend on sub-flow fixture ${params.correlationId}`);
 }
 
 function matcherContainsCorrelation(matcher: unknown, correlationId: string): boolean {

@@ -5,12 +5,16 @@ const mocks = vi.hoisted(() => ({
   getLatestSuccessfulFlowBuild: vi.fn(),
   getRun: vi.fn(),
   markCompleted: vi.fn(),
+  markFailed: vi.fn(),
   publishEvent: vi.fn(),
   startArtifactRun: vi.fn(),
   validateJsonSchema: vi.fn(),
   state: {
     parentStatus: "running",
     waitReady: false,
+    // The ask row fixture delivery re-reads on every poll.
+    askStatus: "open",
+    askHardDeadlineMs: 0,
   },
 }));
 
@@ -27,11 +31,18 @@ vi.mock("../../runtime/src/gateway/easy-registrations/flowRuntimeGateway.js", ()
   validateJsonSchema: mocks.validateJsonSchema,
 }));
 
-vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", () => ({
+vi.mock("../../runtime/src/flowdown/runtime/pending-asks.js", async (importOriginal) => ({
   createAsk: mocks.createAsk,
+  getAskByCorrelationId: (correlationId: string) => ({
+    correlationId,
+    status: mocks.state.askStatus,
+    hardDeadline: new Date(mocks.state.askHardDeadlineMs).toISOString(),
+  }),
+  isTerminalAskStatus: (await importOriginal<typeof import("../../runtime/src/flowdown/runtime/pending-asks.js")>())
+    .isTerminalAskStatus,
   listAsks: vi.fn(() => []),
   markCompleted: mocks.markCompleted,
-  markFailed: vi.fn(),
+  markFailed: mocks.markFailed,
   markTimedOut: vi.fn(),
 }));
 
@@ -100,6 +111,8 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.state.parentStatus = "running";
   mocks.state.waitReady = false;
+  mocks.state.askStatus = "open";
+  mocks.state.askHardDeadlineMs = Date.now() + 120_000;
   mocks.validateJsonSchema.mockReturnValue({ valid: true, errors: [] });
   mocks.createAsk.mockImplementation((params: Record<string, unknown>) => params);
   mocks.getLatestSuccessfulFlowBuild.mockReturnValue({
@@ -253,5 +266,115 @@ describe("Flowdown ask_flow acceptance isolation", () => {
         }),
       }),
     }));
+  });
+});
+
+// Fixture delivery waits for the parent to suspend on the ask. The parent has
+// to receive the askFlow reply and register its wait first, and that took 9 s
+// on a customer instance, past the fixed 5 s delivery used to allow (#891).
+describe("ask_flow acceptance fixture delivery lasts as long as the ask", () => {
+  const fixtureTape = [{ for: "ask_flow:flowName=quote-child:step=request-quote", payload: { ok: true } }];
+
+  async function askForFixture(): Promise<void> {
+    await askFlow(api, {
+      runId: "parent-run",
+      flowName: "quote-child",
+      input: {},
+      schema: resultSchema,
+      callerStep: "request-quote",
+      hardTimeoutMs: 120_000,
+      idempotencyKey: "fixture-correlation",
+    });
+  }
+
+  function parentSuspendsOnTheAsk(): void {
+    mocks.state.waitReady = true;
+    mocks.state.parentStatus = "suspended";
+  }
+
+  it("delivers to a parent that takes longer than the old 5 s, and than a 10 s sweep, to suspend", async () => {
+    vi.useFakeTimers();
+    try {
+      setParentAcceptanceRun(fixtureTape);
+      mocks.state.askHardDeadlineMs = Date.now() + 120_000;
+      await askForFixture();
+
+      await vi.advanceTimersByTimeAsync(12_000);
+      expect(mocks.markFailed).not.toHaveBeenCalled();
+      expect(mocks.markCompleted).not.toHaveBeenCalled();
+      expect(mocks.publishEvent).not.toHaveBeenCalled();
+
+      parentSuspendsOnTheAsk();
+      await vi.advanceTimersByTimeAsync(300);
+      expect(mocks.markCompleted).toHaveBeenCalledTimes(1);
+      expect(mocks.markCompleted).toHaveBeenCalledWith("fixture-correlation", { ok: true });
+      expect(mocks.publishEvent).toHaveBeenCalledTimes(1);
+      expect(mocks.publishEvent).toHaveBeenCalledWith(expect.objectContaining({
+        type: "ask.completed",
+        correlationId: "fixture-correlation",
+      }));
+      expect(mocks.markFailed).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops without an event once the ask's hard deadline has passed, leaving that timeout to the sweep", async () => {
+    vi.useFakeTimers();
+    try {
+      setParentAcceptanceRun(fixtureTape);
+      mocks.state.askHardDeadlineMs = Date.now() + 2_000;
+      await askForFixture();
+
+      await vi.advanceTimersByTimeAsync(3_000);
+      parentSuspendsOnTheAsk();
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(mocks.markCompleted).not.toHaveBeenCalled();
+      expect(mocks.markFailed).not.toHaveBeenCalled();
+      expect(mocks.publishEvent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops without an event when the ask was settled some other way", async () => {
+    vi.useFakeTimers();
+    try {
+      setParentAcceptanceRun(fixtureTape);
+      await askForFixture();
+      await vi.advanceTimersByTimeAsync(100);
+
+      mocks.state.askStatus = "cancelled";
+      parentSuspendsOnTheAsk();
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(mocks.markCompleted).not.toHaveBeenCalled();
+      expect(mocks.markFailed).not.toHaveBeenCalled();
+      expect(mocks.publishEvent).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fails the ask when the parent run ends before it suspends on the ask", async () => {
+    vi.useFakeTimers();
+    try {
+      setParentAcceptanceRun(fixtureTape);
+      await askForFixture();
+      mocks.state.parentStatus = "failed";
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(mocks.markCompleted).not.toHaveBeenCalled();
+      expect(mocks.markFailed).toHaveBeenCalledWith("fixture-correlation", "acceptance_fixture_delivery_failed", {
+        error: expect.stringMatching(/ended before awaiting sub-flow fixture/),
+      });
+      expect(mocks.publishEvent).toHaveBeenCalledWith(expect.objectContaining({
+        type: "ask.failed",
+        correlationId: "fixture-correlation",
+      }));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
