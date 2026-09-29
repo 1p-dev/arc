@@ -6,6 +6,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { registerUnhandledRejectionHandler } from "../../infra/unhandled-rejections.js";
 import { inheritPluginToolMeta } from "../../plugins/tool-provenance.js";
 import { stripMessageDisplayMetadata } from "../../sessions/message-display.js";
+import { isTeamChatOutgoingMirror } from "../../sessions/team-chat.js";
 import { prepareRemoteLiveVoiceMessagesForModel } from "../../voice/remote-live-voice.js";
 import { resolveImageSanitizationLimits } from "../image-sanitization.js";
 import type { ResolvedProviderAuth } from "../model-auth.js";
@@ -544,7 +545,13 @@ export async function sanitizeSessionHistory(params: {
   // The abort notice ("[Response interrupted by user]") is a separate
   // transcript entry injected by the chat.abort handler -- it survives
   // this filter and tells the LLM what happened.
-  const withoutAborted = params.messages.filter((m) => !(m as unknown as Record<string, unknown>).openclawAbort);
+  // The agent's own teammate sends are copied into the transcript for the UI's
+  // cards, outside pi's loop, so the run that sent one never carried the copy.
+  // The model reads the send in its own tool call; the copy stays out of every
+  // request, so a replay is the request that was sent (#888).
+  const withoutAborted = params.messages.filter(
+    (m) => !(m as unknown as Record<string, unknown>).openclawAbort && !isTeamChatOutgoingMirror(m),
+  );
   // Every typed system entry is agent context. Convert legacy assistant-role
   // notices and user-role entries into the same labelled user-context shape;
   // UI visibility remains a separate concern.

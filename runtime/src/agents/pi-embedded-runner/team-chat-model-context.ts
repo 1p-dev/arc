@@ -76,7 +76,10 @@ import {
  * outgoing row is a user-role row carrying a record, because the card is drawn
  * from it, and unmarked it read to the model as its operator speaking
  * (`buildTeamChatOutgoingModelMarker` says what that cost live). Same rule as
- * above: the row's own record decides, and nothing else.
+ * above: the row's own record decides, and nothing else. Since 2026-09-29 the
+ * history leaves the transcript's copies of the agent's sends out altogether
+ * (`isTeamChatOutgoingMirror`, the 0.3.274 shakedown), so this is the marking
+ * for an outgoing row that reaches a request any other way.
  */
 
 const TEAM_CHAT_MARKER_LINE =
