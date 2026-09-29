@@ -1,42 +1,11 @@
 import { defineSingleProviderPluginEntry } from "easy/plugin-sdk/provider-entry";
-import { normalizeProviderId, type ModelProviderConfig } from "easy/plugin-sdk/provider-models";
 import { createMoonshotThinkingWrapper, resolveMoonshotThinkingType } from "easy/plugin-sdk/provider-stream";
 import { fetchMoonshotUsage } from "easy/plugin-sdk/provider-usage";
+import { MOONSHOT_PROVIDER_ID as PROVIDER_ID, resolveConfiguredMoonshotProvider } from "./configured-provider.js";
 import { moonshotMediaUnderstandingProvider } from "./media-understanding-provider.js";
 import { applyMoonshotConfig, applyMoonshotConfigCn } from "./onboard.js";
-import { buildMoonshotProvider, MOONSHOT_BASE_URL, moonshotDefaultModelRef } from "./provider-catalog.js";
+import { buildMoonshotProvider, moonshotDefaultModelRef } from "./provider-catalog.js";
 import { createKimiWebSearchProvider } from "./src/kimi-web-search-provider.js";
-
-const PROVIDER_ID = "moonshot";
-
-function normalizedBaseUrl(baseUrl: string | undefined): string {
-  const candidate = baseUrl?.trim() || MOONSHOT_BASE_URL;
-  try {
-    const url = new URL(candidate);
-    url.hash = "";
-    url.pathname = url.pathname.replace(/\/+$/, "") || "/";
-    return url.toString();
-  } catch {
-    return candidate;
-  }
-}
-
-function resolveConfiguredMoonshotProvider(configProviders: Record<string, ModelProviderConfig> | undefined): {
-  ambiguous: boolean;
-  provider?: ModelProviderConfig;
-} {
-  if (!configProviders) {
-    return { ambiguous: false };
-  }
-  const matches = Object.entries(configProviders).filter(([id]) => normalizeProviderId(id) === PROVIDER_ID);
-  if (new Set(matches.map(([, provider]) => normalizedBaseUrl(provider.baseUrl))).size > 1) {
-    return { ambiguous: true };
-  }
-  return {
-    ambiguous: false,
-    provider: matches.find(([id]) => id === PROVIDER_ID)?.[1] ?? matches[0]?.[1],
-  };
-}
 
 export default defineSingleProviderPluginEntry({
   id: PROVIDER_ID,

@@ -9,7 +9,7 @@ import {
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
 import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../agents/avatar-cache.js";
-import { lookupContextTokens, resolveContextTokensForModel } from "../agents/context.js";
+import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import type { ModelCatalogEntry } from "../agents/model-catalog.js";
 import {
@@ -698,7 +698,9 @@ export function getSessionDefaults(cfg: EasyConfig): GatewaySessionsDefaults {
   const resolved = resolveConfiguredModelRef({ cfg });
   const contextTokens =
     cfg.agents?.defaults?.contextTokens ??
-    (resolved ? lookupContextTokens(resolved.model) : undefined) ??
+    (resolved
+      ? resolveContextTokensForModel({ cfg, provider: resolved.provider, model: resolved.model })
+      : undefined) ??
     DEFAULT_CONTEXT_TOKENS;
   return {
     modelProvider: resolved?.provider ?? null,

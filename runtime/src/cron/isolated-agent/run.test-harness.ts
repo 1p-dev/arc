@@ -128,7 +128,7 @@ vi.mock("../../agents/context.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../agents/context.js")>();
   return {
     ...actual,
-    lookupContextTokens: vi.fn().mockReturnValue(128000),
+    resolveContextTokensForModel: vi.fn().mockReturnValue(128000),
   };
 });
 

@@ -1,4 +1,4 @@
-import { lookupContextTokens } from "../agents/context.js";
+import { resolveContextTokensForModel } from "../agents/context.js";
 import { DEFAULT_CONTEXT_TOKENS } from "../agents/defaults.js";
 import { loadConfig } from "../config/config.js";
 import { forEachSessionEntry, resolveFreshSessionTotalTokens } from "../config/sessions.js";
@@ -14,7 +14,7 @@ import {
   formatSessionKeyCell,
   formatSessionModelCell,
   resolveSessionDisplayDefaults,
-  resolveSessionDisplayModel,
+  resolveSessionDisplayModelRef,
   SESSION_AGE_PAD,
   SESSION_KEY_PAD,
   SESSION_MODEL_PAD,
@@ -94,8 +94,11 @@ export async function sessionsCommand(
   const aggregateAgents = opts.allAgents === true;
   const cfg = loadConfig();
   const displayDefaults = resolveSessionDisplayDefaults(cfg);
+  // Every window here by provider plus id (#589): a bare id can have a different window on each provider.
   const configContextTokens =
-    cfg.agents?.defaults?.contextTokens ?? lookupContextTokens(displayDefaults.model) ?? DEFAULT_CONTEXT_TOKENS;
+    cfg.agents?.defaults?.contextTokens ??
+    resolveContextTokensForModel({ cfg, provider: displayDefaults.provider, model: displayDefaults.model }) ??
+    DEFAULT_CONTEXT_TOKENS;
   const targets = resolveSessionStoreTargetsOrExit({
     cfg,
     opts: {
@@ -162,13 +165,14 @@ export async function sessionsCommand(
       count: rows.length,
       activeMinutes: activeMinutes ?? null,
       sessions: rows.map((r) => {
-        const model = resolveSessionDisplayModel(cfg, r, displayDefaults);
+        const ref = resolveSessionDisplayModelRef(cfg, r, displayDefaults);
         return {
           ...r,
           totalTokens: resolveFreshSessionTotalTokens(r) ?? null,
           totalTokensFresh: typeof r.totalTokens === "number" ? r.totalTokensFresh !== false : false,
-          contextTokens: r.contextTokens ?? lookupContextTokens(model) ?? configContextTokens ?? null,
-          model,
+          contextTokens:
+            r.contextTokens ?? resolveContextTokensForModel({ cfg, ...ref }) ?? configContextTokens ?? null,
+          model: ref.model ?? "-",
         };
       }),
     });
@@ -204,8 +208,9 @@ export async function sessionsCommand(
   runtime.log(rich ? theme.heading(header) : header);
 
   for (const row of rows) {
-    const model = resolveSessionDisplayModel(cfg, row, displayDefaults);
-    const contextTokens = row.contextTokens ?? lookupContextTokens(model) ?? configContextTokens;
+    const ref = resolveSessionDisplayModelRef(cfg, row, displayDefaults);
+    const model = ref.model ?? "-";
+    const contextTokens = row.contextTokens ?? resolveContextTokensForModel({ cfg, ...ref }) ?? configContextTokens; // secret-scan-ok -- token count
     const total = resolveFreshSessionTotalTokens(row);
 
     const line = [

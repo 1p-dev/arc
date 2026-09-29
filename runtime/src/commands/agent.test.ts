@@ -582,6 +582,53 @@ describe("agentCommand", () => {
     });
   });
 
+  // #589: the /model fit check read the bare-id cache, so another provider's
+  // window for the same id, written after this one, let a thread through that
+  // does not fit the model it was switching to. Both orders of the writes.
+  for (const order of ["openai first", "the other provider first"] as const) {
+    it(`reads the candidate's window for its own provider when another serves the same id (${order})`, async () => {
+      await withTempHome(async (home) => {
+        const store = path.join(home, "sessions.json");
+        const sessionKey = "agent:main:model-refusal-same-id";
+        const sessionId = "session-model-refusal-same-id";
+        const sessionFile = path.join(home, `${sessionId}.jsonl`);
+        await ensureSessionTranscriptHeader({ sessionFile, sessionId });
+        writeSessionStoreSeed(store, {
+          [sessionKey]: {
+            sessionId,
+            sessionFile,
+            updatedAt: Date.now(),
+            inputTokens: 180_000,
+            usageModelProvider: "openai",
+            usageModel: "gpt-small",
+            providerOverride: "anthropic",
+            modelOverride: "claude-test-opus-d",
+          },
+        });
+        mockConfig(home, store);
+        const writes = [
+          () => MODEL_CONTEXT_TOKEN_CACHE.set("openai/gpt-small", 128_000),
+          () => MODEL_CONTEXT_TOKEN_CACHE.set("other-provider/gpt-small", 1_000_000),
+        ];
+        for (const write of order === "openai first" ? writes : writes.toReversed()) {
+          write();
+        }
+
+        await agentCommand({ message: "/model openai/gpt-small", sessionKey, runId: "same-id-refusal" }, runtime);
+
+        const saved = readSessionStore<{ sessionFile?: string }>(store)[sessionKey];
+        expect(readSessionMessages(sessionId, store, saved?.sessionFile)).toContainEqual(
+          expect.objectContaining({
+            openclawSystem: expect.objectContaining({
+              type: "model-refused",
+              data: expect.objectContaining({ candidate: "openai/gpt-small", candidateContextWindow: 128_000 }),
+            }),
+          }),
+        );
+      });
+    });
+  }
+
   it("records a mixed inline /model refusal before dispatching on the selected model", async () => {
     await withTempHome(async (home) => {
       const store = path.join(home, "sessions.json");
