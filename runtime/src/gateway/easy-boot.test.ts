@@ -20,7 +20,7 @@
  * fold heal at 10s) run under fake timers; `waitForFold` answers false so the
  * 45s no-chunks heal stays untouched, exactly as a fold-less boot behaves.
  */
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -164,6 +164,17 @@ vi.mock("../catalog/cleanup-legacy-model-keys.js", () => ({
 vi.mock("../catalog/model-routing-check.js", () => ({
   checkAndFixModelRouting: stepMocks.step("model-routing", { scanned: false, edits: [] }),
 }));
+// The chain migration finishes on a later turn, as the real store write does,
+// so a caller that did not wait for it would return before "done".
+vi.mock("../agents/routing/superseded.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../agents/routing/superseded.js")>()),
+  migrateSupersededRoutingChains: vi.fn(async () => {
+    stepMocks.order.push("superseded-chains");
+    await new Promise((resolve) => setImmediate(resolve));
+    stepMocks.order.push("superseded-chains:done");
+    return 11;
+  }),
+}));
 vi.mock("../knowledge/fold-manager.js", () => ({
   ensureFoldAttachedForAgentWorkspaces: stepMocks.step("fold-attach", { attached: 0, failed: 0 }),
 }));
@@ -213,7 +224,7 @@ import { ensureGatewayWarmup } from "../platform/gateway-warmup.js";
 import { seedUpdateDbIfMissing } from "../update-gate/db.js";
 import { checkUpdateGate } from "../update-gate/gate.js";
 import { resolveEasyShippedUpdatesDir } from "../update-gate/shipped-updates-dir.js";
-import { runEasyBootSequence } from "./easy-boot.js";
+import { bringModelRoutingCurrent, runEasyBootSequence } from "./easy-boot.js";
 
 const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 let root: string;
@@ -315,7 +326,6 @@ describe("runEasyBootSequence", () => {
       "component-versions",
       "dev-fake",
       "legacy-model-keys",
-      "model-routing",
       "skills-sync",
       "sandbox-cli",
       "profiles-load",
@@ -338,6 +348,9 @@ describe("runEasyBootSequence", () => {
     }
     // The fold container never answered, so the sweep stayed untouched.
     expect(once("fold-heal-sweep")).toBe(0);
+    // The routing freshness check runs before this sequence, not in it.
+    expect(once("model-routing")).toBe(0);
+    expect(once("superseded-chains")).toBe(0);
 
     // The synchronous spine, in the plugin's boot order.
     const at = (name: string) => stepMocks.order.indexOf(name);
@@ -426,6 +439,47 @@ describe("runEasyBootSequence", () => {
  * span in the timing JSON: on ai.host.example.com the availability sweep marked six
  * rows in the database and left no trace of having run.
  */
+// The 0.3.274 shakedown, instance.example.com upgraded from 0.3.255: for about ten
+// seconds of boot the router failed open onto claude-opus-5, claude-sonnet-5
+// and gpt-5.6-sol/terra (`route.quarantine_fail_open`), until the config's
+// stale pins and the routing store's chains were moved to their successors.
+describe("bringModelRoutingCurrent", () => {
+  it("moves the config's pins and then the routing store's chains, and both are done when it returns", async () => {
+    await bringModelRoutingCurrent({ log });
+
+    expect(stepMocks.order).toEqual(["model-routing", "superseded-chains", "superseded-chains:done"]);
+  });
+
+  it("goes on to the chains when the pin check fails, and never throws", async () => {
+    const { checkAndFixModelRouting } = await import("../catalog/model-routing-check.js");
+    vi.mocked(checkAndFixModelRouting).mockRejectedValueOnce(new Error("config unreadable"));
+
+    await expect(bringModelRoutingCurrent({ log })).resolves.toBeUndefined();
+
+    expect(stepMocks.order).toEqual(["superseded-chains", "superseded-chains:done"]);
+    expect(log.warn).toHaveBeenCalledWith("[model-routing] check failed: config unreadable");
+  });
+
+  it("is awaited before the boot sequence, the plugins, the listener and the router's first prime (source pin)", () => {
+    // Ordering is the point, and a booted server cannot show it: by the time a
+    // test can look, every step has run.
+    const source = readFileSync(new URL("./server.impl.ts", import.meta.url), "utf-8");
+    const routing = source.indexOf("await bringModelRoutingCurrent({ log });");
+    const later = [
+      "runEasyBootSequence({ cfg: cfgAtStart, log });",
+      "loadGatewayPlugins({",
+      "await createGatewayRuntimeState({",
+      "await startGatewaySidecars({",
+    ];
+    expect(routing, "the awaited routing step is missing").toBeGreaterThan(-1);
+    for (const step of later) {
+      const at = source.indexOf(step);
+      expect(at, `${step} is missing`).toBeGreaterThan(-1);
+      expect(routing, `the routing step must come before ${step}`).toBeLessThan(at);
+    }
+  });
+});
+
 describe("the delayed fold-heal block", () => {
   /** Let `waitForFold` through once, the way a boot where fold answers does. */
   function foldAnswers(): void {

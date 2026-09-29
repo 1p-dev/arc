@@ -147,7 +147,7 @@ import type { ControlUiRootState } from "./control-ui.js";
 import { coreBootMark, printCoreBootWindow } from "./core-boot-trace.js";
 import { installCredentialDegradationNotices } from "./credential-degradation-notices.js";
 import { createDiskSafeguardCoordinator, type DiskSafeguardCoordinator } from "./disk-safeguard.js";
-import { runEasyBootSequence } from "./easy-boot.js";
+import { bringModelRoutingCurrent, runEasyBootSequence } from "./easy-boot.js";
 import { installEasyRegistrations } from "./easy-registrations/install.js";
 import { GATEWAY_EVENT_UPDATE_AVAILABLE, type GatewayUpdateAvailableEventPayload } from "./events.js";
 import { ExecApprovalManager } from "./exec-approval-manager.js";
@@ -1032,6 +1032,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     // named was in this phase anyway. It also arms its profile only after a
     // boot that blocked badly with nothing named. See infra/boot-cpu-profiler.
     startBootCpuProfiler(log);
+    // Superseded and withdrawn models out of the config's pins and the routing
+    // store's chains before anything can resolve a route: the boot sequence,
+    // the plugins and the listener all come after (the 0.3.274 shakedown, ten
+    // seconds of route.quarantine_fail_open on an upgraded tenant).
+    await bringModelRoutingCurrent({ log });
     // The Easy boot sequence -- the one-shot process side effects that used to
     // run from the plugin's register() (chunk 23). Before loadGatewayPlugins so
     // every step keeps its old position ahead of the registration work;
