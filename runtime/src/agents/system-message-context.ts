@@ -29,7 +29,22 @@ export const TEAM_CHAT_GUIDANCE_WIRE_STAMP = "openclawTeamChatGuidance";
  */
 export const AGENT_TURN_CONTEXT_WIRE_STAMP = "openclawAgentTurnContext";
 
-const SYSTEM_MESSAGE_TEXT_BLOCK = Symbol("openclaw-system-message-text-block");
+/**
+ * Marks the text block a converted typed entry carries, so the per-call
+ * sanitiser can place the one-time explanation on the first entry of the
+ * request and re-label every entry the same way on every request. A string key,
+ * never a Symbol: pi-coding-agent's session clones the loop's messages before
+ * every call (`transformContext` -> `ExtensionRunner.emitContext`, which runs
+ * `structuredClone`), and a clone keeps string keys and drops symbols. With a
+ * symbol the history's entries arrived unmarked, a typed entry written during
+ * the run (the trailing context's copy) was the first marked block and took
+ * the explanation, and the next run, replaying it from the transcript, sent it
+ * without: an edit before every assistant turn after it, which lost the prompt
+ * cache and would invalidate bound thinking blocks (#888, measured on mai
+ * 2026-09-29). The finalised request carries no marker, and pi-ai sends only a
+ * text block's type and text.
+ */
+const SYSTEM_MESSAGE_TEXT_BLOCK = "openclawSystemMessageText";
 type TextBlock = {
   type: "text";
   text: string;
