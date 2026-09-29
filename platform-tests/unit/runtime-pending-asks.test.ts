@@ -8,23 +8,31 @@
  * runtime, no LLM, no SSH.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, getOrchestrationDb as getDb } from "../../runtime/src/easy-db/orchestration-store.js";
+import { DEFAULT_PROJECT_ID } from "easy/plugin-sdk/projects";
+import { applyTransition, createRun } from "../../runtime/src/flowdown/store/runs.js";
+import type { FlowEvent } from "../../runtime/src/flowdown/runtime/types.js";
 import {
+  clearRetainedAskEventsOfEndedRuns,
   createAsk,
   extendHardDeadline,
   findDueTimeouts,
   getAskByCorrelationId,
+  hasIdleTimer,
   listAsks,
   listOpenAsksForMediator,
+  markAskOutcomeDelivered,
   markCancelled,
   markCompleted,
   markFailed,
   markTimedOut,
+  retainAskEvent,
   setStatus,
+  takeRetainedAskEvent,
   touchIdleDeadline,
 } from "../../runtime/src/flowdown/runtime/pending-asks.js";
 
@@ -37,12 +45,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   closeDb();
   setDbPathForTests(null);
   try { nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true }); } catch { /* best effort */ }
 });
 
 function newAsk(overrides: Partial<Parameters<typeof createAsk>[0]> = {}) {
+  // `in`, not `??`: a test that passes `idleTimeoutMs: undefined` means "no
+  // idle timer", not "the default".
   return createAsk({
     correlationId: overrides.correlationId,
     kind: overrides.kind ?? "human",
@@ -52,7 +63,7 @@ function newAsk(overrides: Partial<Parameters<typeof createAsk>[0]> = {}) {
     target: overrides.target ?? { kind: "session", sessionKey: "agent:main:telegram:1234" },
     goal: overrides.goal ?? "Approve refund",
     schema: overrides.schema ?? { type: "object" },
-    idleTimeoutMs: overrides.idleTimeoutMs ?? 5 * 60_000,
+    idleTimeoutMs: "idleTimeoutMs" in overrides ? overrides.idleTimeoutMs : 5 * 60_000,
     hardTimeoutMs: overrides.hardTimeoutMs ?? 24 * 3600_000,
     metadata: overrides.metadata ?? null,
   });
@@ -265,16 +276,140 @@ describe("runtime pendingAsks", () => {
     });
 
     it("returns rows whose idleDeadline has elapsed (when hard hasn't)", () => {
-      newAsk({ correlationId: "cor_idle", idleTimeoutMs: -1000, hardTimeoutMs: 60_000 });
+      vi.useFakeTimers();
+      newAsk({ correlationId: "cor_idle", idleTimeoutMs: 1_000, hardTimeoutMs: 60_000 });
+      expect(findDueTimeouts()).toEqual([]);
+      vi.advanceTimersByTime(1_001);
       const due = findDueTimeouts();
       expect(due).toHaveLength(1);
       expect(due[0].reason).toBe("idle");
     });
 
     it("never returns terminal rows", () => {
-      newAsk({ correlationId: "cor_done", idleTimeoutMs: -1000 });
+      newAsk({ correlationId: "cor_done", hardTimeoutMs: -1000 });
       markCompleted("cor_done", { outcome: "approved" });
       expect(findDueTimeouts()).toEqual([]);
+    });
+
+    // #891: agent and flow asks carry idle 0, and the sweep read that as an
+    // idle deadline at the creation time, so every one was reaped as "idle" at
+    // the first 10 s tick whatever its hard timeout said.
+    it("never returns an ask without an idle timer until its hard deadline", () => {
+      vi.useFakeTimers();
+      newAsk({ correlationId: "cor_agent", kind: "agent", idleTimeoutMs: 0, hardTimeoutMs: 60_000 });
+      newAsk({ correlationId: "cor_flow", kind: "flow", idleTimeoutMs: undefined, hardTimeoutMs: 60_000 });
+      for (let tick = 0; tick < 5; tick++) {
+        vi.advanceTimersByTime(10_000);
+        expect(findDueTimeouts()).toEqual([]);
+      }
+      vi.advanceTimersByTime(10_000);
+      const due = findDueTimeouts();
+      const byId = due.map((d) => [d.ask.correlationId, d.reason]).toSorted((a, b) => a[0].localeCompare(b[0]));
+      expect(byId).toEqual([
+        ["cor_agent", "hard_deadline"],
+        ["cor_flow", "hard_deadline"],
+      ]);
+    });
+
+    it("ignores the idle deadline of a row stored before the rule, idle 0 with the deadline at its creation", () => {
+      newAsk({ correlationId: "cor_old", kind: "flow", idleTimeoutMs: 0, hardTimeoutMs: 60_000 });
+      const createdAt = getAskByCorrelationId("cor_old")!.createdAt;
+      getDb().prepare("UPDATE pending_asks SET idleDeadline = ? WHERE correlationId = ?").run(createdAt, "cor_old");
+      expect(findDueTimeouts()).toEqual([]);
+    });
+  });
+
+  describe("an ask without an idle timer", () => {
+    it("is one whose idle timeout is absent, zero or negative", () => {
+      expect(hasIdleTimer(1)).toBe(true);
+      expect(hasIdleTimer(5 * 60_000)).toBe(true);
+      for (const off of [0, -1000, undefined, null, Number.NaN, Number.POSITIVE_INFINITY]) {
+        expect(hasIdleTimer(off)).toBe(false);
+      }
+    });
+
+    it("is stored with idle 0 and its idle deadline at the hard deadline", () => {
+      for (const [correlationId, idleTimeoutMs] of [["cor_zero", 0], ["cor_absent", undefined], ["cor_negative", -5]] as const) {
+        const ask = newAsk({ correlationId, kind: "flow", idleTimeoutMs, hardTimeoutMs: 60_000 });
+        expect(ask.idleTimeoutMs).toBe(0);
+        expect(ask.idleDeadline).toBe(ask.hardDeadline);
+      }
+    });
+
+    it("keeps its idle deadline on a touch, which still records the activity", () => {
+      vi.useFakeTimers();
+      const ask = newAsk({ correlationId: "cor_touch_off", idleTimeoutMs: 0, hardTimeoutMs: 60_000 });
+      vi.advanceTimersByTime(5_000);
+      const touched = touchIdleDeadline("cor_touch_off")!;
+      expect(touched.idleDeadline).toBe(ask.idleDeadline);
+      expect(touched.lastActivityAt > ask.lastActivityAt).toBe(true);
+      expect(findDueTimeouts()).toEqual([]);
+    });
+  });
+
+  // #891: an outcome that settles before the parent registers its wait is kept
+  // on the row for that wait, once.
+  describe("an outcome kept for a wait that does not exist yet", () => {
+    function outcome(correlationId: string, id = "evt_1", type = "ask.completed"): FlowEvent {
+      return { id, type, source: "internal:test", correlationId, payload: { ok: true }, when: new Date().toISOString() };
+    }
+
+    function liveRun(): string {
+      return createRun({
+        flowName: "parent",
+        flowPath: "/tmp/parent.flow.md",
+        inputs: {},
+        triggeredBy: { kind: "manual", ref: "test" },
+        agentId: "main",
+        sessionId: `sess_${Math.random().toString(36).slice(2, 10)}`,
+        workspaceId: "ws_test",
+        projectId: DEFAULT_PROJECT_ID,
+      }).id;
+    }
+
+    it("keeps only a settled ask's first event, and only for its owner, once", () => {
+      newAsk({ correlationId: "cor_k", ownerRunId: "run_owner" });
+      expect(retainAskEvent(outcome("cor_k"))).toBe(false); // still open
+      markCompleted("cor_k", { ok: true });
+      expect(retainAskEvent(outcome("cor_k", "evt_1"))).toBe(true);
+      expect(retainAskEvent(outcome("cor_k", "evt_2"))).toBe(false); // first wins
+
+      expect(takeRetainedAskEvent("cor_k", "run_stranger")).toBeNull();
+      expect(takeRetainedAskEvent("cor_k", "run_owner")).toMatchObject({ id: "evt_1", correlationId: "cor_k" });
+      expect(takeRetainedAskEvent("cor_k", "run_owner")).toBeNull();
+    });
+
+    it("keeps nothing once a wait has received the outcome", () => {
+      newAsk({ correlationId: "cor_d", ownerRunId: "run_owner" });
+      markTimedOut("cor_d", "hard_deadline");
+      expect(retainAskEvent(outcome("cor_d", "evt_1", "ask.timeout"))).toBe(true);
+      markAskOutcomeDelivered("cor_d");
+      expect(takeRetainedAskEvent("cor_d", "run_owner")).toBeNull();
+      expect(retainAskEvent(outcome("cor_d", "evt_2", "ask.timeout"))).toBe(false);
+    });
+
+    it("ignores events that are not an ask's", () => {
+      expect(retainAskEvent(outcome("wait_timer_1", "evt_t", "timer.fired"))).toBe(false);
+      expect(retainAskEvent({ ...outcome("x"), correlationId: undefined })).toBe(false);
+    });
+
+    it("drops kept outcomes whose parent run has ended or is gone, and keeps a live run's", async () => {
+      const live = liveRun();
+      const ended = liveRun();
+      for (const [correlationId, ownerRunId] of [["cor_live", live], ["cor_ended", ended], ["cor_gone", "run_missing"]]) {
+        newAsk({ correlationId, ownerRunId });
+        markCompleted(correlationId, { ok: true });
+        expect(retainAskEvent(outcome(correlationId))).toBe(true);
+      }
+      await applyTransition(ended, (current) => ({
+        runAfter: { ...current, status: "completed", completedAt: new Date().toISOString() },
+        events: [],
+      }));
+
+      expect(clearRetainedAskEventsOfEndedRuns()).toBe(2);
+      expect(takeRetainedAskEvent("cor_ended", ended)).toBeNull();
+      expect(takeRetainedAskEvent("cor_gone", "run_missing")).toBeNull();
+      expect(takeRetainedAskEvent("cor_live", live)).toMatchObject({ correlationId: "cor_live" });
     });
   });
 });

@@ -5,6 +5,7 @@ import * as nodePath from "node:path";
 
 const mocks = vi.hoisted(() => ({
   startArtifactRun: vi.fn(),
+  stopArtifactRun: vi.fn(),
   getRun: vi.fn(),
   listEvents: vi.fn(),
   listAsks: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock("../../runtime/src/flowdown/runtime/artifact-runner.js", () => ({
   FLOWDOWN_VAULT_BINDINGS_ENV: "FLOWDOWN_VAULT_BINDINGS_JSON",
   cleanupFlowdownAcceptanceAppData: mocks.cleanupFlowdownAcceptanceAppData,
   startArtifactRun: mocks.startArtifactRun,
-  stopArtifactRun: vi.fn(),
+  stopArtifactRun: mocks.stopArtifactRun,
   vendorRuntimeIntoFlow: mocks.vendorRuntimeIntoFlow,
   instantiateAgentFlowArtifact: vi.fn(),
   parseFlowVaultBindingDefinitions: (value: unknown) => {
@@ -90,6 +91,7 @@ beforeEach(() => {
   let nextId = 0;
   mocks.newId.mockReset().mockImplementation(() => `test-id-${++nextId}`);
   mocks.startArtifactRun.mockReset().mockResolvedValue({ id: "validation-run" });
+  mocks.stopArtifactRun.mockReset().mockResolvedValue(undefined);
   mocks.getRun.mockReset().mockReturnValue({
     id: "validation-run",
     status: "completed",
@@ -537,6 +539,68 @@ describe("Flowdown acceptance project context", () => {
     }
   });
 
+  // #891: a run left behind by a smoke that gave up kept anything working for
+  // it going, such as an ask_flow fixture delivery polling until the ask's 24 h
+  // default. The smoke now stops it.
+  it("stops the run of a smoke that gave up, and leaves passed or ended runs alone", async () => {
+    mocks.getRun.mockReturnValue({ id: "validation-run", status: "suspended", terminalReason: null });
+    await expect(runAcceptanceSmoke({
+      workspaceId: "workspace",
+      flowName: "ask-flow",
+      flowPath: "C:/flows/ask-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      smokeInput: {},
+      smokeTape: [],
+    })).resolves.toMatchObject({ status: "passed", runtimeStatus: "suspended" });
+    expect(mocks.stopArtifactRun).not.toHaveBeenCalled();
+
+    await expect(runAcceptanceSmoke({
+      workspaceId: "workspace",
+      flowName: "ask-flow",
+      flowPath: "C:/flows/ask-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      smokeInput: {},
+      smokeTape: [],
+      requireAgentFixtures: true,
+    })).rejects.toThrow(/suspended/i);
+    expect(mocks.stopArtifactRun).toHaveBeenCalledTimes(1);
+    expect(mocks.stopArtifactRun).toHaveBeenCalledWith("validation-run", "acceptance_smoke_ended");
+
+    mocks.stopArtifactRun.mockClear();
+    mocks.getRun.mockReturnValue({ id: "validation-run", status: "running", terminalReason: null });
+    mocks.stopArtifactRun.mockRejectedValueOnce(new Error("process already gone"));
+    vi.useFakeTimers();
+    try {
+      const timedOut = runAcceptanceSmoke({
+        workspaceId: "workspace",
+        flowName: "ask-flow",
+        flowPath: "C:/flows/ask-flow/FLOW.md",
+        artifact: { command: process.execPath },
+        smokeInput: {},
+        smokeTimeoutMs: 1_000,
+      });
+      // A stop that fails does not hide why the smoke failed.
+      const rejected = expect(timedOut).rejects.toThrow(/timed out/i);
+      await vi.advanceTimersByTimeAsync(1_100);
+      await rejected;
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mocks.stopArtifactRun).toHaveBeenCalledWith("validation-run", "acceptance_smoke_ended");
+
+    mocks.stopArtifactRun.mockClear();
+    mocks.getRun.mockReturnValue({ id: "validation-run", status: "completed", terminalReason: null });
+    await expect(runAcceptanceSmoke({
+      workspaceId: "workspace",
+      flowName: "no-op-flow",
+      flowPath: "C:/flows/no-op-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      smokeInput: {},
+      requireAgentFixtures: true,
+    })).rejects.toThrow(/without saving a terminal result/i);
+    expect(mocks.stopArtifactRun).not.toHaveBeenCalled();
+  });
+
   it("rejects a modern completed case with no terminal semantic result", async () => {
     await expect(runAcceptanceSmoke({
       workspaceId: "workspace",
@@ -674,7 +738,10 @@ describe("Flowdown acceptance project context", () => {
       smokeTimeoutMs: 1_000,
     })).rejects.toThrow(/suspended/i);
 
-    expect(mocks.getRun).toHaveBeenCalledTimes(2);
+    // Two polls, then the failed smoke's one read to see whether its run still
+    // needs stopping.
+    expect(mocks.getRun).toHaveBeenCalledTimes(3);
+    expect(mocks.stopArtifactRun).toHaveBeenCalledWith("validation-run", "acceptance_smoke_ended");
   });
 
   it("does not accept an unrelated suspension when an ask_flow fixture was never reached", async () => {

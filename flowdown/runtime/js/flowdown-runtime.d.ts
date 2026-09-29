@@ -115,6 +115,7 @@ export interface AskHumanOptions {
    *  transcript (no channel). The reply arrives via flow_step/flow_response
    *  completing the ask. Default (unset) resolves a channel and sends. */
   deliver?: "inject";
+  /** Silence allowed before the ask times out as idle; default 5 minutes. 0 turns the idle timer off. */
   idleTimeoutMs?: number;
   hardTimeoutMs?: number;
   urgency?: "fyi" | "normal" | "critical";

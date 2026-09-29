@@ -1508,6 +1508,14 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // `expiresAt` are pruned by the operator channel's sweep.
   migrateAddColumn(db, "operator_request_deliveries", "sessionKey", "TEXT");
   migrateAddColumn(db, "operator_request_deliveries", "expiresAt", "TEXT");
+  // A settled ask's outcome event, kept until its parent registers a wait on
+  // it, and when a wait received the outcome (pending-asks.ts, #891). The sweep
+  // clears kept events whose parent run has ended, by owner.
+  migrateAddColumn(db, "pending_asks", "retainedEvent", "TEXT");
+  migrateAddColumn(db, "pending_asks", "outcomeDeliveredAt", "TEXT");
+  db.exec(
+    "CREATE INDEX IF NOT EXISTS idx_pending_asks_retained ON pending_asks(ownerRunId) WHERE retainedEvent IS NOT NULL",
+  );
   // Every prompt build asks which open questions were delivered into its chat.
   db.exec(
     "CREATE INDEX IF NOT EXISTS idx_operator_request_deliveries_session ON operator_request_deliveries(sessionKey)",

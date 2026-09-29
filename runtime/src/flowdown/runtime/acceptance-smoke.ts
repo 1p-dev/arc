@@ -52,6 +52,7 @@ import {
   type FlowVaultBindingDefinition,
   parseFlowVaultBindingDefinitions,
   startArtifactRun,
+  stopArtifactRun,
 } from "./artifact-runner.js";
 import { completeAskWithReply } from "./ask-reply.js";
 import { TERMINAL_STATUSES, isPlainObject, throwAcceptanceAgentFixtureFailure } from "./build-shared.js";
@@ -187,6 +188,39 @@ export async function runAcceptanceSmokeAttempt(
     triggeredBy: { kind: "validation", ref: "flow.build.acceptance_smoke" },
     invocationReason: params.invocationReason ?? "trigger",
   });
+  try {
+    return await verifyAcceptanceSmokeRun(params, run, { timeoutMs, v4Mode, modernMode });
+  } catch (error) {
+    await stopAbandonedAcceptanceRun(run.id);
+    throw error;
+  }
+}
+
+/**
+ * A smoke that gave up (it timed out, or a check failed) leaves its run behind,
+ * often suspended on a wait nothing will ever satisfy, and anything still
+ * working for that run with it: an ask_flow fixture delivery polls until the
+ * parent suspends or ends, which could be the ask's 24 h default (#891). Stop
+ * the run, so it ends and its work stops with it. Best effort: the smoke's own
+ * error is the one to report.
+ */
+async function stopAbandonedAcceptanceRun(runId: string): Promise<void> {
+  try {
+    const run = getRun(runId);
+    if (run && !TERMINAL_STATUSES.has(run.status)) {
+      await stopArtifactRun(runId, "acceptance_smoke_ended");
+    }
+  } catch {
+    // the smoke's own failure is what the caller reports
+  }
+}
+
+async function verifyAcceptanceSmokeRun(
+  params: RunAcceptanceSmokeParams & { acceptanceAttemptId: string },
+  run: FlowRun,
+  mode: { timeoutMs: number; v4Mode: boolean; modernMode: boolean },
+): Promise<AcceptanceSmokeRunResult> {
+  const { timeoutMs, v4Mode, modernMode } = mode;
   let final = await waitForTerminalRun(run.id, timeoutMs, { acceptSuspended: v4Mode });
   throwAcceptanceAgentFixtureFailure(run.id);
 

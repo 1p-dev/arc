@@ -9,7 +9,33 @@ import { randomUUID } from "node:crypto";
 import type { SQLInputValue } from "node:sqlite";
 import { getOrchestrationDb as getDb, sqlParams } from "../../easy-db/orchestration-store.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import { type AskKind, type PendingAsk, type PendingAskStatus } from "./types.js";
+import { NON_TERMINAL_RUN_STATUSES } from "../store/runs.js";
+import { type AskKind, type FlowEvent, type PendingAsk, type PendingAskStatus } from "./types.js";
+
+const TERMINAL_ASK_STATUSES: readonly PendingAskStatus[] = ["completed", "timed_out", "cancelled", "failed"];
+const TERMINAL_ASK_STATUS_SQL = TERMINAL_ASK_STATUSES.map((status) => `'${status}'`).join(",");
+
+// ---------------------------------------------------------------------------
+// The idle timer rule
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether an ask has an idle timer at all. Only a positive idle timeout does:
+ * zero, a negative value or none means the ask has no idle deadline, and only
+ * its hard deadline can reap it. Agent and flow asks work that way (nothing
+ * about a child flow or an agent reply is "conversation activity" that could
+ * reset an idle timer), and a human ask does when its caller passes 0.
+ *
+ * `IDLE_TIMER_ON_SQL` is the same rule for queries over the table. Both read
+ * the stored `idleTimeoutMs`, never `idleDeadline`, so rows written before this
+ * rule existed (idle 0 with the idle deadline at the creation time) follow it
+ * too.
+ */
+export function hasIdleTimer(idleTimeoutMs: number | null | undefined): idleTimeoutMs is number {
+  return typeof idleTimeoutMs === "number" && Number.isFinite(idleTimeoutMs) && idleTimeoutMs > 0;
+}
+
+const IDLE_TIMER_ON_SQL = "idleTimeoutMs > 0";
 
 // ---------------------------------------------------------------------------
 // Row <-> object marshalling
@@ -56,7 +82,8 @@ export interface CreateAskParams {
   target: Record<string, unknown>;
   goal?: string | null;
   schema: Record<string, unknown>;
-  idleTimeoutMs: number;
+  /** Absent, zero or negative: no idle timer (`hasIdleTimer`). */
+  idleTimeoutMs?: number;
   hardTimeoutMs: number;
   metadata?: Record<string, unknown> | null;
 }
@@ -64,8 +91,12 @@ export interface CreateAskParams {
 export function createAsk(params: CreateAskParams): PendingAsk {
   const correlationId = params.correlationId ?? `cor_${ulid()}`;
   const now = nowIso();
-  const idleDeadline = isoFromOffset(params.idleTimeoutMs);
+  const idleTimeoutMs = hasIdleTimer(params.idleTimeoutMs) ? params.idleTimeoutMs : 0;
   const hardDeadline = isoFromOffset(params.hardTimeoutMs);
+  // The column is NOT NULL. Without an idle timer it holds the hard deadline,
+  // the latest the ask can live, so a reader that shows it never shows an ask
+  // as idle-due from the moment it was made.
+  const idleDeadline = idleTimeoutMs > 0 ? isoFromOffset(idleTimeoutMs) : hardDeadline;
 
   // Idempotent: if a row already exists for this correlationId and is still
   // open, return it as-is rather than creating a duplicate.
@@ -95,7 +126,7 @@ export function createAsk(params: CreateAskParams): PendingAsk {
         JSON.stringify(params.target),
         params.goal ?? null,
         JSON.stringify(params.schema),
-        params.idleTimeoutMs,
+        idleTimeoutMs,
         params.hardTimeoutMs,
         idleDeadline,
         hardDeadline,
@@ -163,7 +194,7 @@ export function listOpenAsksForMediator(mediatorSessionKey: string): PendingAsk[
       `SELECT * FROM pending_asks
          WHERE mediatorSessionKey = ?
            AND kind = 'human'
-           AND status NOT IN ('completed','timed_out','cancelled','failed')
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})
          ORDER BY createdAt ASC
          LIMIT 50`,
     )
@@ -221,7 +252,7 @@ export function findOpenAskAwaitingInboundFrom(params: {
     .prepare(
       `SELECT * FROM pending_asks
          WHERE kind = 'human'
-           AND status NOT IN ('completed','timed_out','cancelled','failed')
+           AND status NOT IN (${TERMINAL_ASK_STATUS_SQL})
          ORDER BY createdAt ASC
          LIMIT 200`,
     )
@@ -294,12 +325,19 @@ function subjectThreadCode(text?: unknown): string | null {
 
 export function touchIdleDeadline(correlationId: string): PendingAsk | null {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask || isTerminal(ask.status)) {
+  if (!ask || isTerminalAskStatus(ask.status)) {
     return ask;
+  }
+  const now = nowIso();
+  if (!hasIdleTimer(ask.idleTimeoutMs)) {
+    // No idle timer to reset: the touch is still activity.
+    getDb()
+      .prepare("UPDATE pending_asks SET lastActivityAt = ? WHERE correlationId = ?")
+      .run(...sqlParams(now, correlationId));
+    return getAskByCorrelationId(correlationId);
   }
   const idleDeadline = isoFromOffset(ask.idleTimeoutMs);
   const cappedDeadline = idleDeadline < ask.hardDeadline ? idleDeadline : ask.hardDeadline;
-  const now = nowIso();
   getDb()
     .prepare("UPDATE pending_asks SET idleDeadline = ?, lastActivityAt = ? WHERE correlationId = ?")
     .run(...sqlParams(cappedDeadline, now, correlationId));
@@ -324,7 +362,7 @@ export function extendHardDeadline(
   if (!ask) {
     return { ok: false, reason: "ask_not_found" };
   }
-  if (isTerminal(ask.status)) {
+  if (isTerminalAskStatus(ask.status)) {
     return { ok: false, reason: "ask_already_terminal" };
   }
   if (ask.extendedByMs + addMs > MAX_EXTEND_TOTAL_MS) {
@@ -350,7 +388,7 @@ export function extendHardDeadline(
 
 export function setStatus(correlationId: string, status: PendingAskStatus): void {
   const ask = getAskByCorrelationId(correlationId);
-  if (!ask || isTerminal(ask.status)) {
+  if (!ask || isTerminalAskStatus(ask.status)) {
     return;
   }
   getDb()
@@ -367,7 +405,7 @@ export function markCompleted(correlationId: string, resultPayload: Record<strin
   if (!ask) {
     return null;
   }
-  if (isTerminal(ask.status)) {
+  if (isTerminalAskStatus(ask.status)) {
     return ask;
   }
   const now = nowIso();
@@ -389,7 +427,7 @@ export function markTimedOut(correlationId: string, reason: "idle" | "hard_deadl
   if (!ask) {
     return null;
   }
-  if (isTerminal(ask.status)) {
+  if (isTerminalAskStatus(ask.status)) {
     return ask;
   }
   const now = nowIso();
@@ -411,7 +449,7 @@ export function markFailed(correlationId: string, reason: string, detail?: Recor
   if (!ask) {
     return null;
   }
-  if (isTerminal(ask.status)) {
+  if (isTerminalAskStatus(ask.status)) {
     return ask;
   }
   const now = nowIso();
@@ -434,7 +472,7 @@ export function markCancelled(correlationId: string, reason: string): PendingAsk
   if (!ask) {
     return null;
   }
-  if (isTerminal(ask.status)) {
+  if (isTerminalAskStatus(ask.status)) {
     return ask;
   }
   const now = nowIso();
@@ -459,6 +497,11 @@ export function markCancelled(correlationId: string, reason: string): PendingAsk
  * Return all non-terminal asks where either deadline has elapsed.
  * Sweep callers fire the timeout event + mark the row, in a transaction
  * with the dispatcher's wake-the-run logic.
+ *
+ * The idle deadline counts only for an ask with an idle timer
+ * (`hasIdleTimer`). Without that guard every agent and flow ask, which is
+ * created with idle 0, fell due as "idle" at the first sweep after it was
+ * made, whatever its hard timeout said (#891).
  */
 export function findDueTimeouts(): Array<{
   ask: PendingAsk;
@@ -470,12 +513,12 @@ export function findDueTimeouts(): Array<{
       `SELECT *,
               CASE
                 WHEN hardDeadline <= ? THEN 'hard'
-                WHEN idleDeadline <= ? THEN 'idle'
+                WHEN ${IDLE_TIMER_ON_SQL} AND idleDeadline <= ? THEN 'idle'
                 ELSE NULL
               END AS dueKind
          FROM pending_asks
-         WHERE status NOT IN ('completed','timed_out','cancelled','failed')
-           AND (hardDeadline <= ? OR idleDeadline <= ?)`,
+         WHERE status NOT IN (${TERMINAL_ASK_STATUS_SQL})
+           AND (hardDeadline <= ? OR (${IDLE_TIMER_ON_SQL} AND idleDeadline <= ?))`,
     )
     .all(...sqlParams(now, now, now, now)) as Row[];
   return rows.map((row) => ({
@@ -485,11 +528,98 @@ export function findDueTimeouts(): Array<{
 }
 
 // ---------------------------------------------------------------------------
+// An outcome that settles before its wait exists
+// ---------------------------------------------------------------------------
+//
+// An ask's outcome reaches its parent run as an event (ask.completed,
+// ask.failed, ask.timeout) that the dispatcher matches against the parent's
+// open waits. The parent can register that wait only after the ask call has
+// returned, so a fast ask can settle first, and a dispatcher that finds no wait
+// has nowhere to deliver it: the event was dropped and the parent waited until
+// its own timeout (#891). Now the event is kept on the ask's row
+// (`retainedEvent`) until the parent registers a wait on the ask, which takes it
+// and replays it. `outcomeDeliveredAt` records that a wait received the
+// outcome, so a duplicate event published later (a late agent reply after the
+// sweep timed the ask out, say) is never kept for a second delivery.
+
+/**
+ * Keep a settled ask's event because no wait received it. Only the first event
+ * is kept, and none once a wait has received the ask's outcome. Returns whether
+ * it was kept; an event for anything but a settled ask is not.
+ */
+export function retainAskEvent(event: FlowEvent): boolean {
+  if (!event.correlationId) {
+    return false;
+  }
+  const result = getDb()
+    .prepare(
+      `UPDATE pending_asks SET retainedEvent = ?
+         WHERE correlationId = ?
+           AND status IN (${TERMINAL_ASK_STATUS_SQL})
+           AND retainedEvent IS NULL
+           AND outcomeDeliveredAt IS NULL`,
+    )
+    .run(...sqlParams(JSON.stringify(event), event.correlationId));
+  return Number(result.changes) > 0;
+}
+
+/** A wait received this ask's outcome: nothing is kept for it now or later. */
+export function markAskOutcomeDelivered(correlationId: string): void {
+  getDb()
+    .prepare(
+      `UPDATE pending_asks SET outcomeDeliveredAt = ?, retainedEvent = NULL
+         WHERE correlationId = ?
+           AND status IN (${TERMINAL_ASK_STATUS_SQL})
+           AND outcomeDeliveredAt IS NULL`,
+    )
+    .run(...sqlParams(nowIso(), correlationId));
+}
+
+/**
+ * Take the kept event of an ask owned by `ownerRunId`, for replay to the wait
+ * it has just registered. Taking clears it, so a second wait on the same ask
+ * finds nothing. The read and the clear run back to back on the one
+ * synchronous connection, and the clear only counts if it cleared something.
+ */
+export function takeRetainedAskEvent(correlationId: string, ownerRunId: string): FlowEvent | null {
+  const db = getDb();
+  const row = db
+    .prepare("SELECT retainedEvent FROM pending_asks WHERE correlationId = ? AND ownerRunId = ?")
+    .get(...sqlParams(correlationId, ownerRunId)) as Row | undefined;
+  if (row?.retainedEvent == null) {
+    return null;
+  }
+  const cleared = db
+    .prepare("UPDATE pending_asks SET retainedEvent = NULL WHERE correlationId = ? AND retainedEvent IS NOT NULL")
+    .run(...sqlParams(correlationId));
+  return Number(cleared.changes) > 0 ? (JSON.parse(textFromUnknown(row.retainedEvent)) as FlowEvent) : null;
+}
+
+/**
+ * Drop kept events whose parent run has ended, or is gone: no wait can take
+ * them now. Run by the dispatcher's sweep.
+ */
+export function clearRetainedAskEventsOfEndedRuns(): number {
+  const live = NON_TERMINAL_RUN_STATUSES.map((status) => `'${status}'`).join(",");
+  const result = getDb()
+    .prepare(
+      `UPDATE pending_asks SET retainedEvent = NULL
+         WHERE retainedEvent IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM flow_runs WHERE flow_runs.id = pending_asks.ownerRunId AND flow_runs.status IN (${live})
+           )`,
+    )
+    .run();
+  return Number(result.changes);
+}
+
+// ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
 
-function isTerminal(status: PendingAskStatus): boolean {
-  return status === "completed" || status === "timed_out" || status === "cancelled" || status === "failed";
+/** A settled ask: nothing moves it again, and no event for it should follow. */
+export function isTerminalAskStatus(status: PendingAskStatus): boolean {
+  return TERMINAL_ASK_STATUSES.includes(status);
 }
 
 function nowIso(): string {

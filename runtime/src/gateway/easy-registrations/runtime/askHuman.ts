@@ -65,6 +65,8 @@ async function askHuman(
   const schema = requireObject(params.schema, "schema");
   const target = requireTarget(params.target);
   const ownerStep = typeof params.ownerStep === "string" ? params.ownerStep : null;
+  // Absent: the human default. 0 turns the idle timer off, so only the hard
+  // timeout ends the ask (pending-asks `hasIdleTimer`).
   const idleTimeoutMs = numberOrDefault(params.idleTimeoutMs, DEFAULT_IDLE_MS);
   const hardTimeoutMs = numberOrDefault(params.hardTimeoutMs, DEFAULT_HARD_MS);
   const metadata = isPlainObject(params.metadata) ? params.metadata : null;

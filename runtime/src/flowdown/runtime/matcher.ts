@@ -85,3 +85,14 @@ export function findWinningChildMatcher(matcher: EventMatcher, event: FlowEvent)
   }
   return null;
 }
+
+/** Every correlation id a matcher waits on, including inside any_of. */
+export function correlationIdsIn(matcher: EventMatcher): string[] {
+  if (matcher.kind === "correlation") {
+    return [matcher.id];
+  }
+  if (matcher.kind === "any_of") {
+    return matcher.matchers.flatMap((child) => correlationIdsIn(child));
+  }
+  return [];
+}
