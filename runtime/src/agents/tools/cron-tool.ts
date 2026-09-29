@@ -4,6 +4,7 @@ import { normalizeCronJobCreate, normalizeCronJobPatch } from "../../cron/normal
 import type { CronDelivery, CronJobCreatedBy, CronMessageChannel } from "../../cron/types.js";
 import { compareAndUpdateWatchState, resolveCronWatchStatePath } from "../../cron/watch-state.js";
 import { normalizeHttpWebhookUrl } from "../../cron/webhook-url.js";
+import { userSpeakerLabel } from "../../sessions/message-speaker.js";
 import { extractCronJobIdFromSessionKey, parseAgentSessionKey } from "../../sessions/session-key-utils.js";
 import { isSystemEntryKeptInMemory, isTypedSystemEntry, systemEntryLabel } from "../../sessions/system-entry-reader.js";
 import { extractTextFromChatContent } from "../../shared/chat-content.js";
@@ -195,9 +196,11 @@ function truncateText(input: string, maxLen: number) {
 }
 
 /**
- * One line of a reminder's recent context: who said it, and what. A typed
- * system entry is never the operator's (`User`): a durable fact is labelled
- * with its own type and the rest is left out (sessions/system-entry-reader.ts).
+ * One line of a reminder's recent context: who said it, and what. `User` is
+ * the operator only: a teammate, another agent, a connected instance, a harness
+ * or an app is named as `sessions/message-speaker.ts` names it. A typed system
+ * entry is never a speaker: a durable fact is labelled with its own type and
+ * the rest is left out (sessions/system-entry-reader.ts).
  */
 function extractMessageText(message: ChatMessage): { label: string; text: string } | null {
   const role = typeof message.role === "string" ? message.role : "";
@@ -212,7 +215,8 @@ function extractMessageText(message: ChatMessage): { label: string; text: string
   if (!text) {
     return null;
   }
-  return { label: systemEntry ? systemEntryLabel(message) : role === "user" ? "User" : "Assistant", text };
+  const label = systemEntry ? systemEntryLabel(message) : role === "user" ? userSpeakerLabel(message) : "Assistant";
+  return { label, text };
 }
 
 async function buildReminderContextLines(params: {

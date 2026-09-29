@@ -19,6 +19,8 @@ import {
   OPERATOR_FIRST,
   OPERATOR_SECOND,
   TYPED_ENTRY_TEXT,
+  OTHER_SPEAKERS,
+  otherSpeakerChatMessages,
   typedEntryChatMessages,
 } from "../../test-helpers/typed-entry-transcript.js";
 import { createCronTool as createRealCronTool } from "./cron-tool.js";
@@ -463,6 +465,22 @@ describe("cron tool", () => {
     for (const omitted of OMITTED_ENTRY_TEXTS) {
       expect(context).not.toContain(omitted);
     }
+  });
+
+  it("names every other speaker in a reminder's context, and only the operator as User", async () => {
+    callGatewayMock.mockResolvedValueOnce({ messages: otherSpeakerChatMessages() }).mockResolvedValueOnce({ ok: true });
+
+    await executeAddWithContextMessages("call-speakers", 10);
+
+    const text = readCronPayloadText(1);
+    const context = text.slice(text.indexOf("Recent context:\n") + "Recent context:\n".length);
+    expect(context.split("\n")).toEqual([
+      `- User: ${OPERATOR_FIRST}`,
+      `- Assistant: ${AGENT_FIRST}`,
+      ...OTHER_SPEAKERS.map((speaker) => `- ${speaker.label}: ${speaker.text}`),
+      `- User: ${OPERATOR_SECOND}`,
+      `- Assistant: ${AGENT_SECOND}`,
+    ]);
   });
 
   it("caps contextMessages at 10", async () => {

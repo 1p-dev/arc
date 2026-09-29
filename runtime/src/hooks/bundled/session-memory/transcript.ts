@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { hasInterSessionUserProvenance } from "../../../sessions/input-provenance.js";
+import { isOperatorMessage, userSpeakerLabel } from "../../../sessions/message-speaker.js";
 import {
   isSystemEntryKeptInMemory,
   isTypedSystemEntry,
@@ -28,7 +29,9 @@ export async function getRecentSessionContent(
             }
             // A system entry is never the operator's words: a durable fact
             // goes in under its own type and the rest stays out, so neither
-            // takes a place in the window the conversation needs.
+            // takes a place in the window the conversation needs. A person or
+            // agent on a connected instance, a harness, an app or a flow is
+            // named as itself (sessions/message-speaker.ts), never "user".
             const systemEntry = isTypedSystemEntry(msg);
             if (systemEntry && !isSystemEntryKeptInMemory(msg)) {
               continue;
@@ -38,7 +41,12 @@ export async function getRecentSessionContent(
                 msg.content.find((c: any) => c.type === "text")?.text
               : msg.content;
             if (text && !text.startsWith("/")) {
-              allMessages.push(`${systemEntry ? systemEntryLabel(msg) : role}: ${text}`);
+              const label = systemEntry
+                ? systemEntryLabel(msg)
+                : role === "user" && !isOperatorMessage(msg)
+                  ? userSpeakerLabel(msg)
+                  : role;
+              allMessages.push(`${label}: ${text}`);
             }
           }
         }

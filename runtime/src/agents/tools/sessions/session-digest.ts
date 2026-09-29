@@ -3,15 +3,19 @@
  *
  * Strips thinking blocks, tool calls, tool results, and system prompts.
  * Returns only the meaningful conversation: operator messages and
- * assistant text responses, formatted as markdown. A typed system entry is
- * never the operator's: a durable fact appears under its own type
- * (`### System:<type>`) and the rest is left out.
+ * assistant text responses, formatted as markdown. Only the operator's own
+ * words are "### Operator": a teammate, the agent's own teammate send, another
+ * agent, a connected instance, a harness or an app is named as
+ * `sessions/message-speaker.ts` names it, and a typed system entry is never a
+ * speaker: a durable fact appears under its own type (`### System:<type>`) and
+ * the rest is left out.
  *
  * Designed for passing session context to Engram or other post-processing
  * agents without the noise of a raw transcript.
  */
 
 import * as fs from "fs/promises";
+import { isOperatorMessage, userSpeakerLabel } from "../../../sessions/message-speaker.js";
 import {
   findDeletedTranscriptById,
   loadSessionMeta,
@@ -93,7 +97,13 @@ function buildDigest(
       continue;
     }
 
-    const label = systemEntry ? systemEntryLabel(msg) : msg.role === "user" ? "Operator" : "Assistant";
+    const label = systemEntry
+      ? systemEntryLabel(msg)
+      : msg.role !== "user"
+        ? "Assistant"
+        : isOperatorMessage(msg)
+          ? "Operator"
+          : userSpeakerLabel(msg);
     const block = `### ${label}\n\n${text}\n`;
 
     if (charCount + block.length > maxChars) {
