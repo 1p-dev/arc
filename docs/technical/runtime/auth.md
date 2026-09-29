@@ -36,6 +36,8 @@ Redemption is bound to the exact profile the token was issued for. The connect f
 
 The session token these two calls return is per user and per device, not per role. It binds the user record and the optional `deviceId`, and nothing about the profile an earlier call asked for, so a session may mint either role on refresh. That is deliberate, and it is what lets one sign-in cover both a companion's node pairing and the chat windows it later opens as an operator.
 
+The web UI refreshes its session on every page load, and every tab of one browser shares that token in `localStorage`. Because a refresh spends the token it presents, two tabs loading at once used to present the same token, and the loser's 401 cleared the shared token and signed every tab out (#892). Tabs now take turns under a Web Lock, `easy:auth-session-refresh`, and a tab that waited takes up the token its sibling saved instead of presenting a spent one. A 401 ends the session only once the tab has re-read storage and found no newer token. A network failure, a 5xx or a lock that never came leaves the session as it was, since the device token still carries the connection (`ui/src/gateway/sessionRefresh.ts`).
+
 One limit is worth knowing before building on the node profile. A node pairs with no scopes, and the pairing record stores an empty scope list as absent rather than empty, so the approved scope baseline reads as missing and every later check against it fails closed. A node device therefore receives no device token in its `hello` response and cannot authenticate with the token its pairing did mint, so it needs a fresh single-use bootstrap on every connect.
 
 ## Browser sign-in for a companion

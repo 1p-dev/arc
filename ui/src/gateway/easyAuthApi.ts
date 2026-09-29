@@ -51,7 +51,10 @@ export interface EasyAuthApi {
   createDeviceCode(request: DeviceCodeRequest): Promise<{ code: string }>;
   logout(): Promise<void>;
   me(): Promise<{ id: string; username: string; role: string } | null>;
-  refresh(): Promise<EasyAuthLoginResponse | null>;
+  // Throws rather than answering null, so a caller can tell a session the
+  // server has ended (EasyAuthHttpError 401) from a request that failed in
+  // passing (a network error or a 5xx), which must not sign anybody out.
+  refresh(): Promise<EasyAuthLoginResponse>;
   gatewayStatus(): Promise<{ gatewayReachable: boolean; gatewayUrl?: string }>;
   // Operator-only: kill another device's Easy auth session (Devices page revoke).
   revokeDevice(deviceId: string): Promise<void>;
@@ -144,14 +147,8 @@ export function createEasyAuthApi(baseUrl: string, getToken: () => string): Easy
       }
     },
 
-    async refresh(): Promise<EasyAuthLoginResponse | null> {
-      try {
-        return await request<EasyAuthLoginResponse>("/api/auth/refresh", {
-          method: "POST",
-        });
-      } catch {
-        return null;
-      }
+    async refresh(): Promise<EasyAuthLoginResponse> {
+      return request<EasyAuthLoginResponse>("/api/auth/refresh", { method: "POST" });
     },
 
     async gatewayStatus(): Promise<{ gatewayReachable: boolean; gatewayUrl?: string }> {

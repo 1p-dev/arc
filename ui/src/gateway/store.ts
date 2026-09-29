@@ -2,8 +2,8 @@ import { createContext, useEffect, useState, type ReactNode } from "react";
 import { createElement } from "react";
 import { toast } from "../components/ui/sonner";
 import { GatewayClient } from "./client";
-import { loadConfig, saveConfig, isConfigured, getEasyAuthUrl, resolveGatewayUrl, isDirectMode } from "./settings";
-import { createEasyAuthApi } from "./easyAuthApi";
+import { loadConfig, isConfigured, isDirectMode } from "./settings";
+import { refreshSession } from "./sessionRefresh";
 import {
   markModelCatalogChanged,
   routingEventInvalidatesModelCatalog,
@@ -35,31 +35,12 @@ async function tryInitialConnect(): Promise<void> {
   const savedConfig = loadConfig();
   if (!isConfigured(savedConfig)) return;
 
-  // If we have an Easy auth token, try to refresh it first (skip in direct mode)
+  // If we have an Easy auth token, refresh it first (skip in direct mode).
+  // Every tab shares that token, so the refresh runs once across them and
+  // only a session the server has ended signs out (sessionRefresh.ts, #892).
   if (savedConfig.sidecarToken && !isDirectMode()) {
-    const apiUrl = getEasyAuthUrl();
-    const easyAuthApi = createEasyAuthApi(apiUrl, () => savedConfig.sidecarToken);
-    const response = await easyAuthApi.refresh();
-
-    if (response) {
-      // Update config with fresh Easy auth tokens
-      // Use resolveGatewayUrl to handle empty/missing gatewayUrl with /ws fallback
-      const newConfig = {
-        ...savedConfig,
-        // Shared master runtime token is no longer handed to the browser.
-        token: "",
-        bootstrapToken: response.bootstrapToken ?? "",
-        url: resolveGatewayUrl(response.gatewayUrl),
-        sidecarToken: response.token,
-      };
-      saveConfig(newConfig);
-      gatewayClient.connect(newConfig);
-      return;
-    }
-
-    // Refresh failed -- clear stale runtime credentials so user
-    // returns to login instead of connecting to an outdated URL
-    saveConfig({ ...savedConfig, url: "", token: "", sidecarToken: "" });
+    const outcome = await refreshSession(savedConfig.sidecarToken);
+    if (outcome.kind !== "signed-out") gatewayClient.connect(outcome.config);
     return;
   }
 
@@ -69,7 +50,8 @@ async function tryInitialConnect(): Promise<void> {
 
 // Start connecting at module load so the Easy auth token refresh overlaps with
 // React initialisation instead of waiting for the first useEffect to fire.
-const initialConnectPromise = tryInitialConnect();
+// Exported so a test can await one tab's load-time sign-in.
+export const initialConnectPromise = tryInitialConnect();
 
 // Subscribe to session lifecycle events on every (re)connect so the UI
 // receives `sessions.changed` broadcasts for activity detection.
