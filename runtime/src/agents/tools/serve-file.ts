@@ -17,6 +17,11 @@ import * as crypto from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
+import {
+  resolveByteRange,
+  satisfiedContentRange,
+  unsatisfiedContentRange,
+} from "../../gateway/easy-http/byte-range.js";
 import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
 import { isPathInside } from "../../infra/path-guards.js";
@@ -34,6 +39,9 @@ const log = createSubsystemLogger("serve-file");
  */
 const MAX_SERVE_TTL_MINUTES = 60;
 
+/** A serve token: 16 random bytes in hex, the whole of a link's protection. */
+const SERVE_TOKEN_RE = /^[0-9a-f]{32}$/;
+
 // ── Types ────────────────────────────────────────────────────────────────
 
 interface ServedFile {
@@ -50,6 +58,16 @@ interface ServedFile {
    * usually a workspace file (#856).
    */
   ownsFile: boolean;
+  /** Strong validator the caller vouches for (a backup part's SHA-256); otherwise derived from the file's identity. */
+  etag?: string;
+  /** How the browser should treat it: shown in place, or saved (backup parts). */
+  disposition: "inline" | "attachment";
+  /** Called once when every byte of the file has been sent, over one response or several ranges. */
+  onServedInFull?: () => void;
+  /** Byte ranges sent in full so far, `[start, endExclusive)`, merged. */
+  servedRanges: Array<[number, number]>;
+  /** True once `onServedInFull` has fired. */
+  servedInFull: boolean;
   /**
    * The agent that asked for this serve. The tool's `list` and `remove` see
    * only the calling agent's own entries. A serve the runtime made for itself
@@ -125,13 +143,29 @@ export function serveFilePath(
     ownsFile?: boolean;
     /** Who asked, for the serve log line: an agent id, or the runtime caller. */
     servedFor?: string;
+    /**
+     * Serve under this token rather than a fresh one: a runtime caller that
+     * persisted its link (a backup part) re-serves after a restart and the
+     * link, and a download resuming on it, keep working. Ignored unless it has
+     * the token shape and is free.
+     */
+    token?: string;
+    /** Strong validator for `ETag`, e.g. the file's SHA-256. */
+    etag?: string;
+    /** `attachment` makes a browser save it; defaults to `inline`. */
+    disposition?: "inline" | "attachment";
+    /** Called once when every byte has been sent (a rolling backup deletes the part). */
+    onServedInFull?: () => void;
     /** The agent the serve belongs to; omitted for a serve the runtime owns. */
     ownerAgentId?: string;
   },
 ): ServedFile {
   ensureCleanupTimer();
   const store = getStore();
-  const token = crypto.randomBytes(16).toString("hex");
+  const token =
+    opts?.token && SERVE_TOKEN_RE.test(opts.token) && !store.has(opts.token)
+      ? opts.token
+      : crypto.randomBytes(16).toString("hex");
   const filename = opts?.filename || path.basename(filePath);
   const contentType = opts?.contentType || guessMime(filename);
   const maxMs = (opts?.maxTtlMinutes ?? MAX_SERVE_TTL_MINUTES) * 60_000;
@@ -145,6 +179,11 @@ export function serveFilePath(
     createdAt: Date.now(),
     expiresAt: Date.now() + ttl,
     ownsFile: opts?.ownsFile === true,
+    ...(opts?.etag ? { etag: opts.etag } : {}),
+    disposition: opts?.disposition ?? "inline",
+    ...(opts?.onServedInFull ? { onServedInFull: opts.onServedInFull } : {}),
+    servedRanges: [],
+    servedInFull: false,
     ...(opts?.ownerAgentId ? { ownerAgentId: opts.ownerAgentId } : {}),
   };
   store.set(token, entry);
@@ -397,6 +436,12 @@ export async function serveFileHttpHandler(req: any, res: any) {
     return;
   }
 
+  if (method !== "GET" && method !== "HEAD") {
+    res.writeHead(405, { "Content-Type": "text/plain", Allow: "GET, HEAD" });
+    res.end("Method not allowed");
+    return;
+  }
+
   // Stream the file to the client instead of reading it whole. This served a
   // 500 MB asset by holding all 500 MB in the runtime, synchronously, blocking
   // the event loop for the duration. Streaming imposes no size limit -- it just
@@ -410,20 +455,115 @@ export async function serveFileHttpHandler(req: any, res: any) {
     return;
   }
 
-  res.writeHead(200, {
+  // One `bytes` range, a strong ETag and `If-Range`, so a broken download of a
+  // backup part resumes where it stopped instead of starting a 512 MB part
+  // again. `If-Range` that no longer matches means the file changed: the whole
+  // file, never a range of a different one.
+  const etag = servedFileEtag(entry, stat);
+  const lastModified = new Date(stat.mtimeMs).toUTCString();
+  const headers = (req.headers ?? {}) as Record<string, unknown>;
+  const rangeHeader = typeof headers.range === "string" ? headers.range : undefined;
+  const ifRange = typeof headers["if-range"] === "string" ? headers["if-range"] : undefined;
+  const range =
+    rangeHeader !== undefined && (ifRange === undefined || ifRangeMatches(ifRange, etag, lastModified))
+      ? resolveByteRange(rangeHeader, stat.size)
+      : ({ kind: "absent" } as const);
+  const baseHeaders = {
     "Content-Type": entry.contentType,
-    "Content-Disposition": `inline; filename="${entry.filename}"`,
+    "Content-Disposition": `${entry.disposition}; filename="${entry.filename}"`,
     "Cache-Control": "no-cache, no-store",
-    "Content-Length": stat.size,
+    "Accept-Ranges": "bytes",
+    ETag: etag,
+    "Last-Modified": lastModified,
+  };
+  if (range.kind === "unsatisfiable") {
+    res.writeHead(416, { ...baseHeaders, "Content-Range": unsatisfiedContentRange(stat.size) });
+    res.end();
+    return;
+  }
+  const start = range.kind === "range" ? range.start : 0;
+  const end = range.kind === "range" ? range.end : stat.size - 1;
+  const length = stat.size === 0 ? 0 : end - start + 1;
+  res.writeHead(range.kind === "range" ? 206 : 200, {
+    ...baseHeaders,
+    "Content-Length": length,
+    ...(range.kind === "range" ? { "Content-Range": satisfiedContentRange(start, end, stat.size) } : {}),
   });
+  if (method === "HEAD") {
+    res.end();
+    return;
+  }
+  if (length === 0) {
+    res.end();
+    noteServedRange(entry, 0, 0, 0);
+    return;
+  }
 
-  const stream = fsSync.createReadStream(entry.filePath);
+  const stream = fsSync.createReadStream(entry.filePath, { start, end });
+  let failed = false;
   // A read error after headers are sent can only be signalled by destroying the
   // response; the client sees a truncated body, which is the honest outcome.
   stream.on("error", () => {
+    failed = true;
     res.destroy();
   });
+  res.on?.("finish", () => {
+    if (!failed) {
+      noteServedRange(entry, start, end + 1, stat.size);
+    }
+  });
   stream.pipe(res);
+}
+
+/** The strong validator: the caller's (a SHA-256) or the file's identity, which any rewrite changes. */
+function servedFileEtag(entry: ServedFile, stat: fsSync.Stats): string {
+  if (entry.etag) {
+    return `"${entry.etag}"`;
+  }
+  return `"${stat.size.toString(16)}-${Math.floor(stat.mtimeMs).toString(16)}-${stat.ino.toString(16)}"`;
+}
+
+/** RFC 9110 13.1.5: an entity tag matches only strongly; a date only when it is the file's own. */
+function ifRangeMatches(ifRange: string, etag: string, lastModified: string): boolean {
+  const value = ifRange.trim();
+  if (value.startsWith("W/")) {
+    return false;
+  }
+  if (value.startsWith('"')) {
+    return value === etag;
+  }
+  return value === lastModified;
+}
+
+/**
+ * Record a range sent in full, and fire `onServedInFull` once the ranges cover
+ * the file. A resumed download arrives as two or more ranges, so coverage is
+ * the union, not the last response.
+ */
+function noteServedRange(entry: ServedFile, start: number, endExclusive: number, size: number): void {
+  if (entry.servedInFull) {
+    return;
+  }
+  const ranges = [...entry.servedRanges, [start, endExclusive] as [number, number]].toSorted((a, b) => a[0] - b[0]);
+  const merged: Array<[number, number]> = [];
+  for (const [from, to] of ranges) {
+    const last = merged.at(-1);
+    if (last && from <= last[1]) {
+      last[1] = Math.max(last[1], to);
+    } else {
+      merged.push([from, to]);
+    }
+  }
+  entry.servedRanges = merged;
+  const covered = size === 0 || (merged.length === 1 && merged[0][0] === 0 && merged[0][1] >= size);
+  if (covered) {
+    entry.servedInFull = true;
+    try {
+      entry.onServedInFull?.();
+    } catch (error) {
+      log.warn(`serve_file: served-in-full callback failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }
 
 // ── Tool definition ──────────────────────────────────────────────────────
