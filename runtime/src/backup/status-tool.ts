@@ -34,7 +34,6 @@ import {
   listImports,
   type ExportRecord,
   type ImportRecord,
-  type ImportStatus,
 } from "./registry.js";
 
 export const BACKUP_STATUS_TOOL_NAME = "backup_status";
@@ -108,16 +107,19 @@ function iso(epochMs: number | null | undefined): string {
 }
 
 /** The import's phase when its record carries only the status. */
-function phaseForStatus(status: ImportStatus): ImportPhase {
+function phaseForStatus(status: ImportRecord["status"]): ImportPhase {
   switch (status) {
     case "uploading":
       return "receiving";
     case "staged":
       return "checking";
+    case "previewing":
     case "previewed":
       return "previewing";
     case "applying":
       return "applying";
+    case "awaiting_restart":
+      return "restarting";
     // The status carries the outcome of a finished, failed or cancelled import.
     default:
       return "done";
