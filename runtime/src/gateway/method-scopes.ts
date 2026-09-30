@@ -1004,25 +1004,31 @@ export function resolveLeastPrivilegeOperatorScopesForMethod(method: string): Op
   return [];
 }
 
+/**
+ * Whether granted operator scopes cover a required one: the admin scope covers
+ * every scope, and the write scope covers the read scope. The HTTP routes that
+ * take a paired device's token ask the same question the gateway methods do.
+ */
+export function operatorScopesSatisfy(scopes: readonly string[], required: OperatorScope): boolean {
+  if (scopes.includes(ADMIN_SCOPE)) {
+    return true;
+  }
+  if (required === READ_SCOPE) {
+    return scopes.includes(READ_SCOPE) || scopes.includes(WRITE_SCOPE);
+  }
+  return scopes.includes(required);
+}
+
 export function authorizeOperatorScopesForMethod(
   method: string,
   scopes: readonly string[],
 ): { allowed: true } | { allowed: false; missingScope: OperatorScope } {
-  if (scopes.includes(ADMIN_SCOPE)) {
-    return { allowed: true };
-  }
   // Plugin-registered methods are not in METHOD_SCOPE_GROUPS, so they resolve
   // to undefined.  Default to WRITE_SCOPE rather than ADMIN_SCOPE so that any
   // authenticated operator connection (device-paired UI, CLI) can call them.
   // Explicitly classified admin methods are unaffected -- they are in the map.
   const requiredScope = resolveRequiredOperatorScopeForMethod(method) ?? WRITE_SCOPE;
-  if (requiredScope === READ_SCOPE) {
-    if (scopes.includes(READ_SCOPE) || scopes.includes(WRITE_SCOPE)) {
-      return { allowed: true };
-    }
-    return { allowed: false, missingScope: READ_SCOPE };
-  }
-  if (scopes.includes(requiredScope)) {
+  if (operatorScopesSatisfy(scopes, requiredScope)) {
     return { allowed: true };
   }
   return { allowed: false, missingScope: requiredScope };
