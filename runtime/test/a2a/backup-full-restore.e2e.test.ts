@@ -271,9 +271,11 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       await betaClient.request("backup.import.preview", { importId });
       const status = await waitForImport(betaClient, importId, ["previewed"]);
       expect(status.preview?.fullRestore).toBe(true);
-      // A newly booted tenant is fresh: the census's boot defaults and nothing else.
-      expect(status.preview?.fresh).toMatchObject({ fresh: true });
-      expect(status.preview?.blockers).toEqual([]);
+      // A newly booted tenant is fresh: the census's boot defaults and nothing
+      // else. The message carries what the check found, which a bare object
+      // match leaves out of the report.
+      expect(status.preview?.fresh, JSON.stringify(status.preview?.fresh)).toMatchObject({ fresh: true });
+      expect(status.preview?.blockers, JSON.stringify(status.preview?.blockers)).toEqual([]);
     }),
   );
 
