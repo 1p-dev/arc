@@ -11,8 +11,10 @@ import {
 import { createProject } from "../projects/store.js";
 import { captureEnv } from "../test-utils/env.js";
 import { listAudit } from "./audit.js";
+import { estimateExport, ESTIMATED_COMPRESSION_RATIO } from "./estimate.js";
 import { startExport } from "./export.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
+import { registerBackupGatewayMethods } from "./gateway.js";
 import { extractAllToDir } from "./import-archive.js";
 import { isMasterManifestV7, SELECTION_KEY_BY_TYPE, SUPPORTED_BACKUP_SCHEMA_VERSIONS } from "./manifest.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
@@ -214,5 +216,67 @@ describe("the instance scope", () => {
     fs.mkdirSync(path.join(state, "telegram"), { recursive: true });
     fs.writeFileSync(path.join(state, "telegram", "notes.txt"), "sk-systemstoreA1b2C3d4E5f6G7h8\n"); // secret-scan-ok: a test canary, not a credential
     await expect(runInstanceExport({ skipOnError: true })).rejects.toThrow("instance/files/state/telegram/notes.txt");
+  });
+});
+
+describe("sizing a full backup before it starts", () => {
+  const plan = async () => ({ mode: "wholeSet" as const, fits: true, freeBytes: 10 * 1024 * 1024 * 1024 });
+
+  it("counts every type and sizes the stores the census gives the instance entity, secrets only when ticked", async () => {
+    seedUnlinkedWorkspace();
+    seedSharedSkill();
+    fs.writeFileSync(path.join(state, ".env"), `EXTRA=${"x".repeat(4000)}\n`);
+    fs.mkdirSync(path.join(state, "branding"), { recursive: true });
+    fs.writeFileSync(path.join(state, "branding", "logo.svg"), "<svg/>".repeat(100));
+    const flags = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
+    const off = await estimateExport({ scope: { kind: "instance" }, flags }, { plan, partBytes: 1024 * 1024 });
+    const on = await estimateExport(
+      { scope: { kind: "instance" }, flags: { ...flags, includeSecrets: true } },
+      { plan, partBytes: 1024 * 1024 },
+    );
+    expect(off.response.counts).toMatchObject({ instance: 1, workspace: 1, skill: 1 });
+    expect(off.response.bytes).toBeGreaterThan(600);
+    expect(on.response.bytes - off.response.bytes).toBeGreaterThanOrEqual(4000);
+    expect(off.response.archiveBytes).toBe(Math.ceil(off.response.bytes * ESTIMATED_COMPRESSION_RATIO));
+    expect(off.response).toMatchObject({ mode: "wholeSet", fits: true, partCount: 1 });
+    expect(off.summary).toMatchObject({
+      hasInstanceEntity: true,
+      includesSecrets: false,
+      restoredBytes: off.response.bytes,
+    });
+    expect(on.summary.includesSecrets).toBe(true);
+  });
+
+  it("answers over the gateway, and lists every item of a type in the instance scope", async () => {
+    const workspaceId = seedUnlinkedWorkspace();
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const call = async (method: string, params: Record<string, unknown>) =>
+      await new Promise<{ ok: boolean; payload?: unknown; error?: { code: string } }>((resolve) => {
+        void handlers.get(method)!({
+          params,
+          respond: (ok: boolean, payload?: unknown, error?: { code: string }) => resolve({ ok, payload, error }),
+        });
+      });
+
+    const estimate = await call("backup.export.estimate", {
+      scope: { kind: "instance" },
+      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+    });
+    expect(estimate.ok).toBe(true);
+    expect(estimate.payload).toMatchObject({ counts: { instance: 1, workspace: 1 } });
+    expect(Object.keys(estimate.payload as object).toSorted()).toEqual(
+      ["archiveBytes", "bytes", "counts", "fits", "freeBytes", "mode", "partCount"].toSorted(),
+    );
+    expect((await call("backup.export.estimate", {})).error?.code).toBe("scope_required");
+
+    const candidates = await call("backup.export.candidates", { type: "workspace", scope: { kind: "instance" } });
+    expect(candidates.ok).toBe(true);
+    expect((candidates.payload as { items: Array<{ id: string }> }).items.map((item) => item.id)).toContain(
+      workspaceId,
+    );
   });
 });

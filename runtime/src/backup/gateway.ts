@@ -27,13 +27,7 @@ import { discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import type { ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
-import {
-  captureExportProjectGraph,
-  eligibleIdsByEntityType,
-  exportSelectionFor,
-  scopeEligibleIds,
-  validateExportScope,
-} from "./scope.js";
+import { captureExportProjectGraph, exportSelectionFor, scopeEligibleIds, validateExportScope } from "./scope.js";
 
 interface GatewayApi {
   registerGatewayMethod: (
@@ -187,9 +181,11 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       if (!selectionKey) {
         throw new Error(`unknown backup entity type: ${type}`);
       }
-      validateExportScope(scope, { [selectionKey]: "all" } as Selection);
+      const typeSelection = { [selectionKey]: "all" } as Selection;
+      validateExportScope(scope, typeSelection);
       const graph = captureExportProjectGraph(scope);
-      const eligible = scope.kind === "global" ? undefined : eligibleIdsByEntityType(graph)[type];
+      // Global types and the whole-instance scope list every item; a project scope its members.
+      const eligible = scopeEligibleIds(scope, typeSelection, graph)?.[type];
       const items = await listEntityCandidates(type, {
         projectIds: graph.projects.map((project) => project.sourceId),
       });
