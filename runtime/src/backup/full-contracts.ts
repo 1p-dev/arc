@@ -10,7 +10,13 @@
 
 import { createHash } from "node:crypto";
 import type { TransferOffer, TransferPurpose } from "../instance-transfer/index.js";
-import type { VaultAccessMode, VaultAction, VaultItemMetadata, VaultPrincipalType } from "../vault/types.js";
+import type {
+  VaultAccessMode,
+  VaultAction,
+  VaultActorRef,
+  VaultItemMetadata,
+  VaultPrincipalType,
+} from "../vault/types.js";
 import type { CollisionResolution } from "./apply-types.js";
 import type { AuditAction } from "./audit.js";
 import type { ImportResolution } from "./import-types.js";
@@ -342,6 +348,10 @@ export interface VaultItemExport {
   expiresAt?: number;
   /** Grants on the item. */
   grants: VaultGrantExport[];
+  /** Whether the item is usable; a disabled item stays disabled on the target. */
+  status: "active" | "disabled";
+  /** Who created it; the agent prompt flow matches an agent's existing item by creator, so a restore without it makes duplicates. */
+  creator: VaultActorRef;
 }
 
 /** A vault item named without material, so the Finish setting up checklist can list what to re-enter when secrets were not ticked. */
