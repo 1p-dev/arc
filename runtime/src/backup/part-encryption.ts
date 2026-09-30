@@ -858,7 +858,8 @@ export class AgePartReader {
         throw new AgeError("payload", "the last chunk is malformed");
       }
       const reader = new AgePartReader(handle, key, payloadOffset, ciphertextBytes);
-      await reader.#chunk(reader.#chunkCount - 1);
+      // Authenticates the last chunk now, so a truncated part fails to open; nothing is copied out.
+      await reader.#chunk(reader.#chunkCount - 1, 0, 0);
       return reader;
     } catch (error) {
       key?.fill(0);
@@ -888,21 +889,26 @@ export class AgePartReader {
     let position = start;
     while (position < end) {
       const index = Math.floor(position / AGE_CHUNK_BYTES);
-      const plaintext = await this.#chunk(index);
       const from = position - index * AGE_CHUNK_BYTES;
-      const to = Math.min(plaintext.length, end - index * AGE_CHUNK_BYTES);
-      // A copy: the cached chunk is zeroed when it is replaced or the reader closes.
-      yield Buffer.from(plaintext.subarray(from, to));
-      position = index * AGE_CHUNK_BYTES + to;
+      const slice = await this.#chunk(index, from, end - index * AGE_CHUNK_BYTES);
+      yield slice;
+      position = index * AGE_CHUNK_BYTES + from + slice.length;
     }
   }
 
-  async #chunk(index: number): Promise<Buffer> {
+  /**
+   * A copy of plaintext bytes `[from, min(to, chunk length))` of one chunk.
+   * Copied before this returns, in the same step that found or decrypted the
+   * chunk: the cached chunk is zeroed when another read replaces it or the
+   * reader closes, which a concurrent read may do before the caller resumes.
+   */
+  async #chunk(index: number, from = 0, to = AGE_CHUNK_BYTES): Promise<Buffer> {
     if (this.#closed) {
       throw new Error("reader closed");
     }
+    const copy = (plaintext: Buffer) => Buffer.from(plaintext.subarray(from, Math.min(plaintext.length, to)));
     if (this.#cached?.index === index) {
-      return this.#cached.plaintext;
+      return copy(this.#cached.plaintext);
     }
     const last = index === this.#chunkCount - 1;
     const sealed = Buffer.alloc(last ? this.#lastSealedBytes : SEALED_CHUNK_BYTES);
@@ -912,13 +918,16 @@ export class AgePartReader {
       sealed.length,
       this.#payloadOffset + index * SEALED_CHUNK_BYTES,
     );
+    if (this.#closed) {
+      throw new Error("reader closed");
+    }
     const plaintext = bytesRead === sealed.length ? aeadOpen(this.#key, streamNonce(index, last), sealed) : null;
     if (!plaintext) {
       throw new AgeError("payload", "a chunk failed to authenticate");
     }
     this.#cached?.plaintext.fill(0);
     this.#cached = { index, plaintext };
-    return plaintext;
+    return copy(plaintext);
   }
 
   /** Closes the file and zeroes the key and the cached chunk. */

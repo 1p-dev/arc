@@ -19,7 +19,7 @@ import { fileURLToPath } from "node:url";
 import { inspect } from "node:util";
 import { inflateSync } from "node:zlib";
 import archiver from "archiver";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type yauzl from "yauzl";
 import { AGE_FILE_MAGIC, MAX_BACKUP_PASSPHRASE_LENGTH, MIN_BACKUP_PASSPHRASE_LENGTH } from "./full-contracts.js";
 import {
@@ -450,6 +450,35 @@ describe("part encryption refusals", () => {
     await expect(
       readAllRandomAccess(writeTemp("extended.age", extended), passphraseUnlocker(pass)),
     ).rejects.toMatchObject({ code: "payload" });
+  });
+
+  it("hands each of two concurrent reads its own bytes, while the other replaces the cached chunk", async () => {
+    const file = writeTemp("concurrent.age", ciphertext);
+    const reader = await AgePartReader.open(file, passphraseUnlocker(pass));
+    const probe = await fs.promises.open(file, "r");
+    const fileHandle = Object.getPrototypeOf(probe) as { read: (...args: unknown[]) => Promise<unknown> };
+    await probe.close();
+    const read = fileHandle.read;
+    // Each file read is held back, then both are let go in one step, so the two
+    // reads decrypt their chunks back to back.
+    const held: Array<() => void> = [];
+    const spy = vi.spyOn(fileHandle, "read").mockImplementation(function (this: unknown, ...args: unknown[]) {
+      return read.apply(this, args).then((value) => new Promise((resolve) => held.push(() => resolve(value))));
+    });
+    try {
+      const first = reader.read(0, 100);
+      const second = reader.read(AGE_CHUNK_BYTES, AGE_CHUNK_BYTES + 100);
+      await vi.waitFor(() => expect(held).toHaveLength(2));
+      for (const release of held.splice(0)) {
+        release();
+      }
+      const [a, b] = await Promise.all([first, second]);
+      expect(a.equals(plaintext.subarray(0, 100))).toBe(true);
+      expect(b.equals(plaintext.subarray(AGE_CHUNK_BYTES, AGE_CHUNK_BYTES + 100))).toBe(true);
+    } finally {
+      spy.mockRestore();
+      await reader.close();
+    }
   });
 
   it("tells a non-age file apart", async () => {
