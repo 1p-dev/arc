@@ -89,6 +89,20 @@ describe("agent protected path policy", () => {
     ["explicit config", () => path.join(externalDir, "gateway.json")],
     ["explicit vault key", () => path.join(externalDir, "vault-key.json")],
     ["canonical auth store", () => path.join(homeDir, ".openclaw", "agents", "default", "agent", "auth-profiles.json")],
+    [
+      "canonical auth store under ~/.easy",
+      () => path.join(homeDir, ".easy", "agents", "default", "agent", "auth-profiles.json"),
+    ],
+    ["paired devices", () => path.join(stateDir, "devices", "paired.json")],
+    ["pending device pairings", () => path.join(stateDir, "devices", "pending.json")],
+    ["device sign-in sessions", () => path.join(stateDir, "devices", "auth-sessions.json")],
+    ["companion renewal keys", () => path.join(stateDir, "devices", "companion-keys.json")],
+    ["device bootstrap tokens", () => path.join(stateDir, "devices", "bootstrap.json")],
+    ["paired nodes", () => path.join(stateDir, "nodes", "paired.json")],
+    ["hosting registry", () => path.join(stateDir, "site-mounts.json")],
+    ["state environment file", () => path.join(stateDir, ".env")],
+    ["config home environment file", () => path.join(homeDir, ".easy", ".env")],
+    ["workspace sync credentials", () => path.join(stateDir, "rclone", "rclone.conf")],
   ])("blocks missing and existing %s paths", async (_label, resolveTarget) => {
     const policy = createPolicy();
     const target = resolveTarget();
@@ -97,6 +111,19 @@ describe("agent protected path policy", () => {
       policy.writeFile({ path: target, operation: "write", data: "blocked", mkdir: true }),
     ).rejects.toBeInstanceOf(AgentProtectedPathError);
     await expect(fs.stat(target)).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("refuses to read or change an existing paired-devices file", async () => {
+    const paired = path.join(stateDir, "devices", "paired.json");
+    await fs.mkdir(path.dirname(paired), { recursive: true });
+    await fs.writeFile(paired, "{}");
+    const policy = createPolicy();
+
+    await expect(policy.readFile({ path: paired, operation: "read" })).rejects.toBeInstanceOf(AgentProtectedPathError);
+    await expect(policy.writeFile({ path: paired, operation: "edit", data: "{}\n" })).rejects.toBeInstanceOf(
+      AgentProtectedPathError,
+    );
+    await expect(fs.readFile(paired, "utf-8")).resolves.toBe("{}");
   });
 
   it("keeps credentials and agent runtime stores protected without blocking workspaces", async () => {

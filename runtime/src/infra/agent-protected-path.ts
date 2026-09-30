@@ -4,6 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describePermissionChange } from "../canon/exec-permission-modes.js";
+import { configHomeFileCandidates } from "../canon/paths.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import {
   resolveCanonicalConfigPath,
@@ -236,7 +237,21 @@ function buildDefaultProtectedPathSpecs(params: {
     stateDir,
     legacyHomeDir: params.homedir(),
   });
-  const canonicalAuthDir = path.join(params.homedir(), ".openclaw", "agents", "default", "agent");
+  // The single-store provider auth store is under the config home, not the
+  // state dir, and the config home is spelt `~/.easy` or `~/.openclaw`: every
+  // spelling is covered, whichever one this installation uses.
+  const canonicalAuthDirs = new Set([
+    path.join(params.homedir(), ".openclaw", "agents", "default", "agent"),
+    ...configHomeFileCandidates(path.join("agents", "default", "agent"), params.env, params.homedir),
+  ]);
+  // The environment files the runtime loads at boot (`infra/dotenv.ts`,
+  // `cli/dotenv.ts`); they hold credentials such as the Fold endpoint key.
+  const envFiles = new Set([
+    path.join(stateDir, ".env"),
+    ...configHomeFileCandidates(".env", params.env, params.homedir),
+  ]);
+  const rcloneHome = params.env.WORKSPACE_SYNC_RCLONE_HOME?.trim() || path.join(stateDir, "rclone");
+  const rcloneConfig = params.env.RCLONE_CONFIG?.trim();
   const explicitVaultKey = params.env.EASY_VAULT_KEY_FILE?.trim();
   const vaultKeyPath = explicitVaultKey
     ? resolveInputPath(explicitVaultKey, process.cwd(), params.homedir)
@@ -248,6 +263,19 @@ function buildDefaultProtectedPathSpecs(params: {
     }),
     treePathSpec(path.join(stateDir, "vault-keys"), "vault key material"),
     treePathSpec(path.join(stateDir, "identity"), "gateway identity store"),
+    // Who may connect and with which scopes: paired devices and their tokens,
+    // bootstrap tokens, sign-in sessions, companion renewal keys, device
+    // codes, and the companion node pairings.
+    treePathSpec(path.join(stateDir, "devices"), "device pairing store"),
+    treePathSpec(path.join(stateDir, "nodes"), "node pairing store"),
+    // The hosting registry: which workspace directory each hosted address
+    // serves, and which processes start at boot.
+    exactPathSpec(path.join(stateDir, "site-mounts.json"), "hosting registry"),
+    ...[...envFiles].map((envFile) => exactPathSpec(envFile, "runtime environment file")),
+    treePathSpec(rcloneHome, "workspace sync credentials"),
+    ...(rcloneConfig
+      ? [exactPathSpec(resolveInputPath(rcloneConfig, process.cwd(), params.homedir), "workspace sync credentials")]
+      : []),
     treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
     treePathSpec(path.join(stateDir, "matrix", "crypto"), "Matrix crypto store"),
     treePathSpec(DEFAULT_BROKER_RUNTIME_DIR, "vault broker control and data paths"),
@@ -271,7 +299,7 @@ function buildDefaultProtectedPathSpecs(params: {
     ...credentialLayout.allCredentialDirs.map((credentialDir) =>
       treePathSpec(credentialDir, "gateway credential store"),
     ),
-    treePathSpec(canonicalAuthDir, "provider auth store"),
+    ...[...canonicalAuthDirs].map((authDir) => treePathSpec(authDir, "provider auth store")),
     exactPathSpec(vaultKeyPath, "vault key material"),
   ];
 }
