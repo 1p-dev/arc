@@ -516,7 +516,8 @@ export interface PendingRestoreJournal {
 export type HeldItem =
   | { kind: "channelAccount"; channel: string; accountId: string }
   | { kind: "scheduledTask"; id: string }
-  | { kind: "flowTrigger"; flowId: string }
+  /** The flow and exactly the trigger subscriptions the hold disabled, since triggers are held per subscription. */
+  | { kind: "flowTrigger"; flowId: string; subscriptionIds: string[] }
   | { kind: "webhook"; id: string }
   | { kind: "phoneLine"; id: string };
 
