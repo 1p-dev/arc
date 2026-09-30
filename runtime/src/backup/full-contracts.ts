@@ -585,7 +585,7 @@ export interface ReauthProof {
   password: string;
 }
 
-/** Why the password re-check refused, each worded by the UI and the backup skills. `reauth_locked` follows 5 wrong attempts per user, for 15 minutes; `reauth_unavailable` means the connection has no signed-in user (token-only or command-line clients). */
+/** Why the password re-check refused, each worded by the UI and the backup skills. `reauth_locked` follows 5 wrong attempts per user, for 15 minutes; `reauth_unavailable` means the connection has no signed-in administrator: no signed-in user (token-only or command-line clients), or a signed-in user whose role is not admin. */
 export type ReauthRefusalCode = "reauth_required" | "reauth_failed" | "reauth_locked" | "reauth_unavailable";
 
 /** Why a backup passphrase was refused when starting a secrets-ticked or protected backup. */
