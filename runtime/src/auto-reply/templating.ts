@@ -54,9 +54,10 @@ export type MsgContext = {
   MessageSidFirst?: string;
   MessageSidLast?: string;
   /**
-   * Set only when this inbound is a button press rather than something the
-   * sender wrote: the id of the message whose button was pressed. The body is
-   * then the button's value, which is never an answer typed by a person.
+   * Set only when this inbound is a press on a message's controls (a button,
+   * a menu choice, a form opened from it) rather than something the sender
+   * wrote: the id of that message. The body is then the control's value, which
+   * is never an answer typed by a person.
    */
   PressedMessageId?: string;
   ReplyToId?: string;

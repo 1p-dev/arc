@@ -283,6 +283,57 @@ describe("registerSlackInteractionEvents", () => {
     expect(app.client.chat.update).toHaveBeenCalledTimes(1);
   });
 
+  // A press on some other message's button once answered the operator's one
+  // open question with the button's value (Telegram, 2026-09-30): that
+  // happens only where a press becomes an inbound message. On Slack an
+  // unhandled press is a system event, so its value can never be read as the
+  // operator's reply to a question.
+  it("keeps an unhandled reply-button press a system event, never an inbound message", async () => {
+    const { ctx, getHandler } = createContext();
+    registerSlackInteractionEvents({ ctx: ctx as never });
+
+    const ack = vi.fn().mockResolvedValue(undefined);
+    await getHandler()!({
+      ack,
+      respond: vi.fn().mockResolvedValue(undefined),
+      body: {
+        user: { id: "U123" },
+        channel: { id: "C1" },
+        container: { channel_id: "C1", message_ts: "300.400" },
+        message: {
+          ts: "300.400",
+          text: "Mark it read?",
+          blocks: [
+            {
+              type: "actions",
+              block_id: "easy_reply_buttons_1",
+              elements: [{ type: "button", action_id: "easy:reply_button" }],
+            },
+          ],
+        },
+      },
+      action: {
+        type: "button",
+        action_id: "easy:reply_button",
+        block_id: "easy_reply_buttons_1",
+        value: "triage_yes",
+        text: { type: "plain_text", text: "Mark read" },
+      },
+    });
+
+    expect(dispatchPluginInteractiveHandlerMock).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: "slack", data: "triage_yes" }),
+    );
+    expect(enqueueSystemEventMock).toHaveBeenCalledTimes(1);
+    const [eventText] = enqueueSystemEventMock.mock.calls[0] as [string];
+    expect(eventText.startsWith("Slack interaction: ")).toBe(true);
+    expect(JSON.parse(eventText.replace("Slack interaction: ", ""))).toMatchObject({
+      actionId: "easy:reply_button",
+      value: "triage_yes",
+      messageTs: "300.400",
+    });
+  });
+
   it("registers a matcher that accepts plugin action ids beyond the OpenClaw prefix", () => {
     const { ctx, getActionMatcher } = createContext();
     registerSlackInteractionEvents({ ctx: ctx as never });

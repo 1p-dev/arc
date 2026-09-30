@@ -192,8 +192,9 @@ describe("the hooks the operator channel installs (C1, C2)", () => {
     expect(hooks.message_received.opts).toEqual({ priority: 100 });
   });
 
-  it("takes the question buttons' presses on Telegram, and only those", () => {
+  it("takes the question and approval buttons' presses on Telegram, and only those", () => {
     expect(hasPluginInteractiveHandler("telegram", "opr:op_abc_123:0")).toBe(true);
+    expect(hasPluginInteractiveHandler("telegram", "exa:allow-once:3f9c2a1e")).toBe(true);
     expect(hasPluginInteractiveHandler("telegram", "triage_yes")).toBe(false);
     expect(hasPluginInteractiveHandler("discord", "opr:op_abc_123:0")).toBe(false);
   });
@@ -434,13 +435,45 @@ describe("inbound_claim: the operator-reply observer (C1)", () => {
 describe("inbound_claim: an exec approval button", () => {
   const approvalId = "3f9c2a1e-0b7d-4c55-9a1f-2d6e8b4c7a10";
   let resolve: ReturnType<typeof vi.fn>;
+  let deliver: ReturnType<typeof vi.fn>;
+
+  /** A press on Telegram, as its callback handler dispatches it, with the press's own answer recorded. */
+  async function telegramApprovalPress(value: string, senderId = "5550001") {
+    const acknowledge = vi.fn(async (_params?: { text?: string }) => {});
+    const result = await dispatchPluginInteractiveHandler({
+      channel: "telegram",
+      data: value,
+      callbackId: freshMessageId(),
+      ctx: {
+        accountId: "default",
+        callbackId: "cbq",
+        conversationId: "5550001",
+        senderId,
+        isGroup: false,
+        isForum: false,
+        auth: { isAuthorizedSender: true },
+        callbackMessage: { messageId: 701, chatId: "5550001" },
+      },
+      respond: {
+        reply: vi.fn(async () => {}),
+        editMessage: vi.fn(async () => {}),
+        editButtons: vi.fn(async () => {}),
+        clearButtons: vi.fn(async () => {}),
+        deleteMessage: vi.fn(async () => {}),
+        acknowledge,
+      },
+    });
+    const notices = acknowledge.mock.calls.map(([params]) => params?.text).filter(Boolean);
+    return { result, notices };
+  }
 
   beforeEach(async () => {
     resolve = vi.fn(async () => undefined);
+    deliver = vi.fn(async () => [{ conversationId: "5550001", messageId: "701" }]);
     configureExecApprovalChat({
       getConfig: () => ({}) as never,
       channelHasButtons: () => true,
-      deliver: async () => [{ conversationId: "5550001", messageId: "701" }],
+      deliver: deliver as never,
       editMessage: async () => true,
       resolve,
       isOperatorSender: ({ senderId }) => senderId === "5550001",
@@ -486,6 +519,25 @@ describe("inbound_claim: an exec approval button", () => {
     });
     expect(result.handled).toBe(true);
     expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("on Telegram, answers a live one through the press, with no notice", async () => {
+    const { result, notices } = await telegramApprovalPress(`exa:allow-once:${approvalId}`);
+
+    expect(result).toMatchObject({ matched: true, handled: true });
+    expect(resolve).toHaveBeenCalledWith({ approvalId, decision: "allow-once", resolvedBy: "telegram" });
+    expect(notices).toEqual([]);
+  });
+
+  it("on Telegram, tells a press on one no longer waiting over the chat, not in it", async () => {
+    deliver.mockClear();
+
+    const { notices } = await telegramApprovalPress("exa:deny:0b7d3f9c-2a1e-4c55-9a1f-2d6e8b4c7a10");
+    await new Promise((done) => setImmediate(done));
+
+    expect(notices).toEqual(["⌛"]);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(deliver).not.toHaveBeenCalled();
   });
 });
 

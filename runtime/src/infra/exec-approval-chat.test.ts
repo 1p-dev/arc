@@ -268,6 +268,32 @@ describe("a press on a question that is no longer waiting", () => {
     });
   });
 
+  it("is answered by the press itself where the channel can, with nothing sent to the chat", async () => {
+    const host = makeHost();
+    const notices: string[] = [];
+    const stale = {
+      content: "exa:allow-once:032778e1-a9b3-4b37-a3be-2575553f4dc7",
+      channel: "telegram",
+      accountId: "default",
+      conversationId: OWNER,
+      isGroup: false,
+      answerPress: async (notice: string) => {
+        notices.push(notice);
+      },
+    };
+
+    expect(await answerExecApprovalChoice({ ...stale, senderId: STRANGER })).toBe(true);
+    expect(await answerExecApprovalChoice({ ...stale, senderId: OWNER })).toBe(true);
+    await flush();
+
+    // Only the operator is told, and each press gets its own notice.
+    expect(notices).toEqual([EXEC_APPROVAL_CHAT_MARKS.expired]);
+    expect(await answerExecApprovalChoice({ ...stale, senderId: OWNER })).toBe(true);
+    expect(notices).toEqual([EXEC_APPROVAL_CHAT_MARKS.expired, EXEC_APPROVAL_CHAT_MARKS.expired]);
+    expect(host.resolve).not.toHaveBeenCalled();
+    expect(host.deliver).not.toHaveBeenCalled();
+  });
+
   it("is answered the same way for a question already settled here", async () => {
     const host = makeHost();
     presentExecApprovalInChat(request());

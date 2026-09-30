@@ -3,8 +3,8 @@
  *   - sync config reader from the resolved state dir's operator.json
  *   - outbound sender via Easy's session-aware channel runtime
  *   - the per-channel return adapters
- *   - the Telegram handler for choice buttons, which can answer a press on a
- *     closed question with a notice
+ *   - the Telegram handlers for question and exec-approval buttons, which
+ *     answer a press on a closed one with a notice
  *   - inbound_claim hook -- matching replies update the request registry but
  *     remain normal conversation unless an active flow owns the chat; a button
  *     press is never taken for a reply
@@ -28,7 +28,7 @@
  */
 
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
-import { answerExecApprovalChoice } from "../../infra/exec-approval-chat.js";
+import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreInteractiveHandler } from "../../plugins/interactive.js";
 import type { EasyPluginApi, PluginInteractiveTelegramHandlerContext } from "../../plugins/types.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
@@ -151,6 +151,28 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
           text: operatorRequestClosedMark(outcome.request, TELEGRAM_NOTICE_ANSWER_LIMIT),
         });
       }
+      return { handled: true };
+    },
+  });
+
+  // The same for an exec approval's Once, Always and No put into the
+  // operator's Telegram chat (infra/exec-approval-chat.ts): a press on one no
+  // longer waiting gets its `⌛` as the press's own notice.
+  registerCoreInteractiveHandler(api.id, {
+    channel: "telegram",
+    namespace: EXEC_APPROVAL_CHOICE_PREFIX,
+    handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
+      await answerExecApprovalChoice({
+        content: ctx.callback.data,
+        channel: "telegram",
+        accountId: ctx.accountId,
+        senderId: ctx.senderId,
+        conversationId: ctx.conversationId,
+        isGroup: ctx.isGroup,
+        ...(ctx.respond.acknowledge
+          ? { answerPress: async (notice: string) => await ctx.respond.acknowledge?.({ text: notice }) }
+          : {}),
+      });
       return { handled: true };
     },
   });

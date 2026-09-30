@@ -390,6 +390,13 @@ export async function answerExecApprovalChoice(params: {
   /** The chat the press came from, where a stale press is answered. */
   conversationId?: string;
   isGroup: boolean;
+  /**
+   * Answers the press itself with a short notice, where the channel lets a
+   * press be answered (Telegram's callback answer). Given, a press on an
+   * approval that is no longer waiting is told so there, over the chat,
+   * instead of with a message in it.
+   */
+  answerPress?: (notice: string) => Promise<void>;
 }): Promise<boolean> {
   const choice = parseExecApprovalChoiceValue(params.content);
   if (!choice) {
@@ -414,7 +421,18 @@ export async function answerExecApprovalChoice(params: {
     // A question this process is not waiting on: answered or expired already,
     // or asked before a restart, whose approval ended with that process. The
     // operator is answered in the chat, with no words, rather than left
-    // pressing a button that does nothing (mai, 2026-09-27).
+    // pressing a button that does nothing (mai, 2026-09-27). Where the press
+    // itself can carry the answer, it does, and the chat stays as it was.
+    if (params.answerPress) {
+      await params
+        .answerPress(EXEC_APPROVAL_CHAT_MARKS.expired)
+        .catch((err) =>
+          host.warn(
+            `exec approvals: could not answer a stale ${channel} press on ${choice.approvalId}: ${String(err)}`,
+          ),
+        );
+      return true;
+    }
     answerStalePress(host, { approvalId: choice.approvalId, channel, accountId, to: params.conversationId });
     return true;
   }

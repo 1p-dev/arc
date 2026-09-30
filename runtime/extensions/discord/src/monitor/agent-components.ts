@@ -381,6 +381,12 @@ async function dispatchDiscordComponentEvent(params: {
     CommandAuthorized: commandAuthorized,
     CommandSource: "text" as const,
     MessageSid: interaction.rawData.id,
+    // A component event, never words the sender wrote: its text is a
+    // button's value, a menu choice or a form summary, and nothing downstream
+    // may take it for a reply (an operator question answered by some other
+    // message's button). The message whose component it was; the interaction
+    // stands in where Discord names none.
+    PressedMessageId: params.replyToId ?? interaction.message?.id ?? interaction.rawData.id,
     Timestamp: timestamp,
     OriginatingChannel: "discord" as const,
     OriginatingTo: `channel:${interactionCtx.channelId}`,

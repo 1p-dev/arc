@@ -355,6 +355,24 @@ describe("discord component interactions", () => {
     expect(dispatchReplyMock).toHaveBeenCalledTimes(1);
   });
 
+  // A press on some other message's button once answered the operator's one
+  // open question with the button's value (Telegram, 2026-09-30). Every
+  // component event says it is one, so nothing takes it for a typed reply.
+  it("marks a button press that falls through as a press on its message", async () => {
+    registerDiscordComponentEntries({
+      entries: [createButtonEntry({ callbackData: "triage_yes" })],
+      modals: [],
+    });
+
+    const button = createDiscordComponentButton(createComponentContext());
+    const { interaction } = createComponentButtonInteraction();
+
+    await button.run(interaction, { cid: "btn_1" } as ComponentData);
+
+    expect(lastDispatchCtx?.BodyForAgent).toBe("triage_yes");
+    expect(lastDispatchCtx?.PressedMessageId).toBe("msg-1");
+  });
+
   it("preserves selected values for select fallback when no plugin handler matches", async () => {
     registerDiscordComponentEntries({
       entries: [
@@ -381,6 +399,7 @@ describe("discord component interactions", () => {
 
     expect(reply).toHaveBeenCalledWith({ content: "✓", ephemeral: true });
     expect(lastDispatchCtx?.BodyForAgent).toBe('Selected Alpha from "Pick".');
+    expect(lastDispatchCtx?.PressedMessageId).toBe("msg-1");
     expect(dispatchReplyMock).toHaveBeenCalledTimes(1);
   });
 
@@ -448,6 +467,7 @@ describe("discord component interactions", () => {
     expect(acknowledge).toHaveBeenCalledTimes(1);
     expect(lastDispatchCtx?.BodyForAgent).toContain('Form "Details" submitted.');
     expect(lastDispatchCtx?.BodyForAgent).toContain("- Name: Casey");
+    expect(lastDispatchCtx?.PressedMessageId).toBe("msg-2");
     expect(dispatchReplyMock).toHaveBeenCalledTimes(1);
     expect(resolveDiscordModalEntry({ id: "mdl_1" })).toBeNull();
   });
