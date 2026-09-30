@@ -195,7 +195,7 @@ export async function goLive(
     throw new RestoreRequestError("no_hold", "this import holds nothing");
   }
   if (hold.releasedAt) {
-    return { enabled: [], restarting: false };
+    return { enabled: [], failed: [], restarting: false };
   }
   const roots = use.roots();
   const checklistAdditions: FinishChecklistItem[] = [];
@@ -335,5 +335,5 @@ export async function goLive(
     updateImportStatus(importId, "applied", { error: null });
   }
   writeAudit(actor, "import.golive", importId, { enabled: enabled.length, failed: failures.length, restarting });
-  return { enabled, restarting };
+  return { enabled, failed: failures, restarting };
 }

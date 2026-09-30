@@ -66,6 +66,7 @@ function preview(overrides: Partial<ImportPreviewSummary> = {}): ImportPreviewSu
       { kind: "a2aPairings", count: 1, examples: [], arrival: "notRestored" },
     ],
     leftBehind: ["state:mystery-store"],
+    leftBehindCount: 1,
     ...overrides,
   };
 }
@@ -120,7 +121,7 @@ describe("the preview of a full restore", () => {
 
   it("says nothing about encryption for encrypted parts, and lists nothing when nothing is brought", async () => {
     renderAt(() =>
-      status({ preview: preview({ brings: [], leftBehind: [], summary: { ...preview().summary, encrypted: true } }) }),
+      status({ preview: preview({ brings: [], leftBehind: [], leftBehindCount: 0, summary: { ...preview().summary, encrypted: true } }) }),
     );
     expect(await screen.findByRole("heading", { name: "Ready to restore" })).toBeInTheDocument();
     expect(screen.queryByText(UNENCRYPTED_BACKUP_WORDS)).not.toBeInTheDocument();

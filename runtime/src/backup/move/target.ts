@@ -541,6 +541,7 @@ export class MovePuller {
       // Read from the instance part by the real preview, once the parts are here.
       brings: [],
       leftBehind: [],
+      leftBehindCount: 0,
     };
   }
 

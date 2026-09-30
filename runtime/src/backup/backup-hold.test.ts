@@ -426,7 +426,7 @@ describe("Go live", () => {
     expect(state.checklist[0].done).toBe(true);
 
     // A second press changes nothing.
-    expect(await goLive(id, "operator", goLiveDeps)).toEqual({ enabled: [], restarting: false });
+    expect(await goLive(id, "operator", goLiveDeps)).toEqual({ enabled: [], failed: [], restarting: false });
     expect(calls.webhooks).toEqual(["w1"]);
   });
 
@@ -518,7 +518,11 @@ describe("Go live", () => {
     mkdirSync(join(tmp, "extensions/acme"), { recursive: true });
     writeFileSync(join(tmp, "extensions/acme/index.js"), "mine\n");
     const answer = await goLive(id, "operator", deps().deps);
-    expect(answer).toEqual({ enabled: [], restarting: false });
+    expect(answer).toEqual({
+      enabled: [],
+      failed: [expect.stringContaining("already exists here")],
+      restarting: false,
+    });
     expect(readFileSync(join(tmp, "extensions/acme/index.js"), "utf-8")).toBe("mine\n");
     expect(getImport(id)?.error).toContain("already exists here");
     expect(isRestoreHoldActive({ state: tmp })).toBe(true);
@@ -538,7 +542,7 @@ describe("Go live", () => {
       checklist: [],
     });
     const answer = await goLive(id, "operator", deps({ enableHooks: async () => [] }).deps);
-    expect(answer).toEqual({ enabled: [], restarting: false });
+    expect(answer).toEqual({ enabled: [], failed: [], restarting: false });
     const state = readRestoreState(getImport(id)!);
     expect(state.hold?.releasedAt).not.toBeNull();
     expect(state.checklist.map((item) => item.kind)).toEqual(["webhookUrl"]);

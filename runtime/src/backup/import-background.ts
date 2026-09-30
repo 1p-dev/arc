@@ -327,6 +327,7 @@ export async function buildPreviewSummary(
     projects: diff.projects,
     brings,
     leftBehind,
+    leftBehindCount: leftBehind.length,
   };
 }
 

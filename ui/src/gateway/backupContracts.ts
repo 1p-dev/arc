@@ -283,7 +283,9 @@ export type HeldItem =
   | { kind: "phoneLine"; id: string }
   | { kind: "hooks"; flags: Array<"enabled" | "internal.enabled"> }
   | { kind: "hostedApp"; id: string }
-  | { kind: "installedCode"; store: "plugins" | "hooks"; name: string };
+  | { kind: "installedCode"; store: "plugins" | "hooks"; name: string; workspaceId?: string }
+  | { kind: "secretProvider"; name: string }
+  | { kind: "a2aGrant"; grantId: string };
 
 export interface RestoreHold {
   importId: string;
@@ -543,6 +545,7 @@ export interface ImportPreviewSummary {
   projects: ManifestProject[];
   brings: RestoreAccessStore[];
   leftBehind: string[];
+  leftBehindCount: number;
 }
 
 export type RestoreAccessStoreKind =
@@ -552,7 +555,8 @@ export type RestoreAccessStoreKind =
   | "mcpServers"
   | "execPermissionMode"
   | "apiKeys"
-  | "a2aPairings";
+  | "a2aPairings"
+  | "secretProviders";
 
 export interface RestoreAccessStore {
   kind: RestoreAccessStoreKind;
@@ -659,6 +663,7 @@ export interface ImportGoLiveRequest {
 
 export interface ImportGoLiveResponse {
   enabled: HeldItem[];
+  failed: string[];
   restarting: boolean;
 }
 

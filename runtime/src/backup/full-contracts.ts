@@ -535,8 +535,12 @@ export type HeldItem =
   | { kind: "hooks"; flags: Array<"enabled" | "internal.enabled"> }
   /** A permanent hosted app that does not autostart until Go live. */
   | { kind: "hostedApp"; id: string }
-  /** An installed plugin (`cfg/extensions/<name>`) or hook (`cfg/hooks/<name>`), kept aside and put in place at Go live. */
-  | { kind: "installedCode"; store: "plugins" | "hooks"; name: string };
+  /** An installed plugin (`cfg/extensions/<name>`), a plugin in a Workspace's own plugin folder (`<workspace>/.openclaw/extensions/<name>`, its Workspace named by `workspaceId`), or a hook (`cfg/hooks/<name>`), kept aside and put in place at Go live. */
+  | { kind: "installedCode"; store: "plugins" | "hooks"; name: string; workspaceId?: string }
+  /** A secret provider that runs a program (`secrets.providers.<name>`, source `exec`): not run until Go live, which restarts Easy so its references resolve. */
+  | { kind: "secretProvider"; name: string }
+  /** An A2A grant that was active at the source: it arrives pending, and Go live makes it active again. */
+  | { kind: "a2aGrant"; grantId: string };
 
 /** The hold record, kept with the import until Go live; lists exactly what was enabled at the source. */
 export interface RestoreHold {
@@ -936,6 +940,8 @@ export interface ImportPreviewSummary {
   brings: RestoreAccessStore[];
   /** Stores the source held that the census does not name: the backup left them behind; listed so the operator knows. */
   leftBehind: string[];
+  /** How many stores the source left behind in all; more than `leftBehind.length` when the list was cut short. */
+  leftBehindCount: number;
 }
 
 /** A kind of store a full restore brings that runs code or grants access. */
@@ -946,7 +952,8 @@ export type RestoreAccessStoreKind =
   | "mcpServers"
   | "execPermissionMode"
   | "apiKeys"
-  | "a2aPairings";
+  | "a2aPairings"
+  | "secretProviders";
 
 /** One such store, for the preview to list. */
 export interface RestoreAccessStore {
@@ -1118,6 +1125,8 @@ export interface ImportGoLiveRequest {
 export interface ImportGoLiveResponse {
   /** Exactly what was enabled. */
   enabled: HeldItem[];
+  /** Held items Go live could not switch on, each with why; the hold is released all the same. */
+  failed: string[];
   /** True when Go live restarts Easy, so held plugins, hooks and hosted apps load and every channel starts. */
   restarting: boolean;
 }

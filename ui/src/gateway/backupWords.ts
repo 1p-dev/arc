@@ -103,6 +103,11 @@ export const RESTORE_ACCESS_STORE_WORDS: Record<
     many: "A2A pairings",
     notRestored: "They stay behind, because this instance has another address. Pair again afterwards.",
   },
+  secretProviders: {
+    one: "secret provider that runs a program",
+    many: "secret providers that run a program",
+    notRestored: "Not restored. Set them up again afterwards.",
+  },
 };
 
 /** How a store arrives, in plain words. Exhaustive over the contract's arrivals. */
@@ -133,6 +138,8 @@ export const HELD_ITEM_WORDS: Record<HeldItem["kind"], { one: string; many: stri
   hooks: { one: "hook setting", many: "hook settings" },
   hostedApp: { one: "hosted app", many: "hosted apps" },
   installedCode: { one: "installed plugin or hook", many: "installed plugins and hooks" },
+  secretProvider: { one: "secret provider that runs a program", many: "secret providers that run a program" },
+  a2aGrant: { one: "A2A pairing", many: "A2A pairings" },
 };
 
 /** The name of one held item, as the Done screen lists it. */
@@ -151,13 +158,20 @@ export function describeHeldItem(item: HeldItem): string {
       return item.flags.map((flag) => (flag === "enabled" ? "incoming hooks" : "event hooks")).join(" and ");
     case "installedCode":
       return `${item.name} (${item.store === "plugins" ? "plugin" : "hook"})`;
+    case "secretProvider":
+      return item.name;
+    case "a2aGrant":
+      return item.grantId;
   }
 }
 
-/** True when Go live will restart Easy: held plugins and hooks, or event hooks, load only at start. */
+/** True when Go live will restart Easy: held plugins and hooks, event hooks and program-running secret providers take effect only at start. */
 export function goLiveRestarts(items: readonly HeldItem[]): boolean {
   return items.some(
-    (item) => item.kind === "installedCode" || (item.kind === "hooks" && item.flags.includes("internal.enabled")),
+    (item) =>
+      item.kind === "installedCode" ||
+      item.kind === "secretProvider" ||
+      (item.kind === "hooks" && item.flags.includes("internal.enabled")),
   );
 }
 

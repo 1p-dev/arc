@@ -70,6 +70,7 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `execPermissionMode` | The permission mode for running commands | Live; check it is the mode the operator wants here |
 | `apiKeys` | API keys, including coding-harness keys (only with secrets) | Revoked: a key from a backup never opens this instance. Issue new ones afterwards |
 | `a2aPairings` | Connections to agents on other instances | Live only when this instance has the old one's address; otherwise they stay behind, to pair again |
+| `secretProviders` | Secret providers that run a program on this instance to fetch a secret (only with secrets) | Not run until Go live, which restarts Easy so the settings that use them come on |
 
 - **Left behind at the old instance**: stores the old instance had that Easy does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
 
@@ -115,7 +116,7 @@ When the items are applied and the instance's own files are staged, Easy restart
 
 Messaging channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, hosted apps and installed plugins and hooks arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel (not even a bot whose token is only in the environment), fires no schedule, takes no webhook or hook call and starts no hosted app: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. The Done screen lists them by kind and says "Stop the old instance first, then press Go live" (the `backup-move` skill says why). **Go live** switches on exactly what was on at the source, nothing more, then starts every channel and hosted app. It is the operator's button.
 
-What the hold records, by `kind`: `channelAccount`, `scheduledTask`, `flowTrigger`, `webhook`, `phoneLine`, `hooks` (the incoming-hooks and event-hooks switches), `hostedApp`, and `installedCode` (a plugin or hook kept aside until Go live).
+What the hold records, by `kind`: `channelAccount`, `scheduledTask`, `flowTrigger`, `webhook`, `phoneLine`, `hooks` (the incoming-hooks and event-hooks switches), `hostedApp`, `installedCode` (a plugin or hook kept aside until Go live, including a plugin from a Workspace's own plugin folder), `secretProvider` (a secret provider that runs a program) and `a2aGrant` (a connection to an agent on another instance, pending until Go live).
 
 When the restore brought plugins, hooks or event hooks, Go live answers `restarting` and the page says "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Easy starting.
 

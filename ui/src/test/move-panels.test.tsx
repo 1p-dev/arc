@@ -362,6 +362,7 @@ describe("Pull from another Easy", () => {
       projects: [],
       brings: [],
       leftBehind: [],
+      leftBehindCount: 0,
     });
     render(
       <PullHarness

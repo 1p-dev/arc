@@ -83,6 +83,7 @@ function previewed(blockers: PreviewBlocker[], fullRestore = true, extra: Partia
       projects: [],
       brings: [],
       leftBehind: [],
+      leftBehindCount: 0,
     },
     ...extra,
   });
