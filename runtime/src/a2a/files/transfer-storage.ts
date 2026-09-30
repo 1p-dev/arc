@@ -17,8 +17,9 @@
  * (the component's review, N3). The component turns every refusal into
  * `content_missing`, which ends that entry for good at the receiver, and a throw
  * into a retryable 503. So "no such file", "not a regular file", "outside its
- * workspace" and "the sharer may no longer read it" refuse; a descriptor limit,
- * an I/O error and anything else the filesystem may get over are thrown.
+ * workspace", "the sharer may no longer read it" and "a gateway store the agent
+ * file policy protects" refuse; a descriptor limit, an I/O error and anything
+ * else the filesystem may get over are thrown.
  *
  * THE DESTINATION IS A HANDLE, NEVER A PATH. The component stores it verbatim
  * in `easy.db` and compares it by string equality on a repeated `accept`
@@ -46,7 +47,12 @@
 
 import { createHash } from "node:crypto";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
-import { openFileWithinRoot, SafeOpenError } from "../../infra/fs-safe.js";
+import {
+  AgentProtectedPathError,
+  dropKeptAgentProtectedPathPolicy,
+  keptAgentProtectedPathPolicy,
+} from "../../infra/agent-protected-path.js";
+import { openFileWithinRoot, SafeOpenError, type SafeOpenResult } from "../../infra/fs-safe.js";
 import type { StatfsFn } from "../../infra/resource-disk.js";
 import { reserveStorage } from "../../infra/storage-admission.js";
 import type {
@@ -124,15 +130,29 @@ export async function openA2aTransferSource(sourceRef: string): Promise<Transfer
     // The access layer's throw IS its answer: the sharer may not read this now.
     return refuse("unauthorized");
   }
+  let opened: SafeOpenResult;
   try {
-    const opened = await openFileWithinRoot({ rootDir, relativePath: ref.path });
-    return { handle: opened.handle };
+    opened = await openFileWithinRoot({ rootDir, relativePath: ref.path });
   } catch (error) {
     if (error instanceof SafeOpenError) {
       return refuse("content_missing");
     }
     throw error;
   }
+  // The gateway's own stores (config, credentials, pairing, sessions, vault)
+  // never leave this instance, even from a workspace that contains them: the
+  // agent file policy is asked of the file actually opened, on every open.
+  try {
+    await keptAgentProtectedPathPolicy().assertPath({ path: opened.realPath, operation: "read" });
+  } catch (error) {
+    await opened.handle.close().catch(() => {});
+    if (error instanceof AgentProtectedPathError) {
+      return refuse("unauthorized");
+    }
+    dropKeptAgentProtectedPathPolicy();
+    throw error;
+  }
+  return { handle: opened.handle };
 }
 
 /** The handle `accept` is given. The same chat and set always spell the same string. */

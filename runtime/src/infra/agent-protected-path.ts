@@ -754,3 +754,38 @@ export function createAgentProtectedPathPolicy(
 ): AgentProtectedPathPolicy {
   return new AgentProtectedPathPolicy(options);
 }
+
+/** How long the kept default policy answers before it is built again. */
+const KEPT_POLICY_MAX_AGE_MS = 60_000;
+/** On globalThis, so the plugin loader's second copy of this module keeps the same one. */
+const KEPT_POLICY_SLOT = Symbol.for("easy.agent-protected-path.kept-policy");
+
+type KeptPolicy = { policy: AgentProtectedPathPolicy; builtAtMs: number };
+
+/**
+ * The default policy, kept for a minute, for a caller that checks on every
+ * request (a hosted asset, a file a peer downloads). Building one resolves
+ * every protected store on disk (about 17 ms, against under 1 ms for a check
+ * on a built one). Stores registered after it was built are still seen: the
+ * policy reads the registrations on every check.
+ */
+export function keptAgentProtectedPathPolicy(): AgentProtectedPathPolicy {
+  const slots = globalThis as unknown as Record<symbol, KeptPolicy | undefined>;
+  const now = Date.now();
+  const kept = slots[KEPT_POLICY_SLOT];
+  if (kept && now - kept.builtAtMs >= 0 && now - kept.builtAtMs < KEPT_POLICY_MAX_AGE_MS) {
+    return kept.policy;
+  }
+  const policy = createAgentProtectedPathPolicy();
+  slots[KEPT_POLICY_SLOT] = { policy, builtAtMs: now };
+  return policy;
+}
+
+/**
+ * Build the kept policy afresh on its next use: after a check that could not
+ * resolve the stores (so a fault is not kept for a minute), and in tests that
+ * change where the stores are.
+ */
+export function dropKeptAgentProtectedPathPolicy(): void {
+  delete (globalThis as unknown as Record<symbol, KeptPolicy | undefined>)[KEPT_POLICY_SLOT];
+}

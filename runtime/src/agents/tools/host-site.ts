@@ -39,8 +39,8 @@ import {
 } from "../../gateway/loopback/subagent-backend.js";
 import {
   AgentProtectedPathError,
-  createAgentProtectedPathPolicy,
-  type AgentProtectedPathPolicy,
+  dropKeptAgentProtectedPathPolicy,
+  keptAgentProtectedPathPolicy,
 } from "../../infra/agent-protected-path.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
@@ -116,8 +116,6 @@ interface GlobalState {
   __hostSiteWriteChain?: Promise<void>;
   /** Last registry fault logged, so a persistent one cannot flood the log. */
   __hostSiteLastFault?: { signature: string; atMs: number; suppressed: number };
-  /** The agent file policy hosted requests are checked against; see servePolicy. */
-  __hostSiteServePolicy?: { policy: AgentProtectedPathPolicy; builtAtMs: number };
 }
 
 function g(): GlobalState {
@@ -379,7 +377,7 @@ export function __resetHostSiteStateForTests(): void {
   gs.__hostSiteMounts = undefined;
   gs.__hostSiteMountsInflight = undefined;
   gs.__hostSiteLastFault = undefined;
-  gs.__hostSiteServePolicy = undefined;
+  dropKeptAgentProtectedPathPolicy();
   gs.__hostSiteStateDir = undefined;
   gs.__hostSiteApi = undefined;
 }
@@ -484,37 +482,16 @@ async function resolveMountRoot(workspaceRoot: string, dirPath: unknown): Promis
   }
 }
 
-/** How long one built policy answers for hosted requests before it is built again. */
-const SERVE_POLICY_MAX_AGE_MS = 60_000;
-
-/**
- * The agent file policy for hosted requests. Building one resolves every
- * protected store on disk (about 17 ms, against under 1 ms for a check on a
- * built one), and a page load asks once per asset, so one is kept for a minute.
- * Stores registered after it was built are still seen: the policy reads the
- * registrations on every check.
- */
-function servePolicy(): AgentProtectedPathPolicy {
-  const gs = g();
-  const now = Date.now();
-  const kept = gs.__hostSiteServePolicy;
-  if (kept && now - kept.builtAtMs >= 0 && now - kept.builtAtMs < SERVE_POLICY_MAX_AGE_MS) {
-    return kept.policy;
-  }
-  const policy = createAgentProtectedPathPolicy();
-  gs.__hostSiteServePolicy = { policy, builtAtMs: now };
-  return policy;
-}
-
 /**
  * Why the agent file policy keeps a path off the web, or undefined when it may
  * be served. The gateway's own stores (config, credentials, pairing, sessions,
  * vault, environment files) stay private even when a workspace contains them,
- * as they do for serve_file. Hardlinked files are served as before.
+ * as they do for serve_file. Hardlinked files are served as before. A page
+ * load asks once per asset, so the check uses the kept policy.
  */
 async function protectedFromServing(realPath: string): Promise<string | undefined> {
   try {
-    await servePolicy().assertPath({ path: realPath, operation: "serve" }, { allowHardlinks: true });
+    await keptAgentProtectedPathPolicy().assertPath({ path: realPath, operation: "serve" }, { allowHardlinks: true });
     return undefined;
   } catch (error) {
     if (error instanceof AgentProtectedPathError) {
@@ -522,7 +499,7 @@ async function protectedFromServing(realPath: string): Promise<string | undefine
     }
     // A policy that could not resolve the stores is not kept: the caller
     // refuses this request, and the next one builds the policy again.
-    g().__hostSiteServePolicy = undefined;
+    dropKeptAgentProtectedPathPolicy();
     throw error;
   }
 }

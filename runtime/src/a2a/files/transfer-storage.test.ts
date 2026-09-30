@@ -19,6 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { resolveEasyWorkspacesDir } from "../../canon/paths.js";
+import { registerAgentProtectedPath } from "../../infra/agent-protected-path.js";
 import { resetStorageAdmissionForTests, storageOutstandingBytes } from "../../infra/storage-admission.js";
 import { workspaceCreate } from "../../workspaces/manager.js";
 import { createA2aTestEnvironment, type A2aTestEnvironment } from "../a2a.test-helpers.js";
@@ -137,6 +138,25 @@ describe("a file this instance offers", () => {
     // The positive control is the first case: the SAME file opens for its owner.
     const ref = shared("kb/private.txt", "not yours", OTHER_AGENT);
     expect(await openA2aTransferSource(ref)).toEqual({ ok: false, reason: "unauthorized" });
+  });
+
+  it("refuses a gateway store the workspace contains, and still offers the file beside it", async () => {
+    // A workspace that holds the gateway's own stores (an operator-added home
+    // folder, say): the store is protected by the agent file policy wherever it is.
+    const store = path.join(hostRoot(), "home", "gateway-state", "devices");
+    const protectedRef = shared("home/gateway-state/devices/paired.json", "device tokens");
+    const besideRef = shared("home/notes.txt", "plain notes");
+    const unregister = registerAgentProtectedPath({ path: store, kind: "tree", label: "device pairing store" });
+    try {
+      expect(await openA2aTransferSource(protectedRef)).toEqual({ ok: false, reason: "unauthorized" });
+      const beside = await openA2aTransferSource(besideRef);
+      if (!("handle" in beside)) {
+        throw new Error(`expected the file beside the store to open, got ${JSON.stringify(beside)}`);
+      }
+      await beside.handle.close();
+    } finally {
+      unregister();
+    }
   });
 
   it("refuses a missing file, a directory, a symlink out of the workspace and a reference it did not write", async () => {
