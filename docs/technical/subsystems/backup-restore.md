@@ -2,7 +2,7 @@
 
 This page explains how [Back up and move your data](https://docs.host.example.com/guides/backups/) works, and how the Backups page fits into [your installation](https://docs.host.example.com/parts/your-installation/).
 
-Backups are page-first by design: there is no agent tool for export or import, and the shipped `ui-backups` skill marks its coverage as informational, so the assistant explains what travels while the operator drives the work at Admin > Backups (`/admin/backups`).
+Backups are page-first by design: the operator drives every export, move, import and Go live at Admin > Backups (`/admin/backups`), behind their password. Agents explain, diagnose and link, through the `backup-router` skill and the read-only `backup_status` tool (Agent skills and the status tool, below).
 
 Two separate systems carry the name, and neither reads the other's archives. The Backups page (`runtime/src/backup/`) exports selected product objects as multi-part zip archives, to move a project between installations. The `easy backup` CLI writes one `tar.gz` snapshot of an installation's own state, and is covered at the end.
 
@@ -170,6 +170,21 @@ Export parts live under `backups/exports/<exportId>` in the runtime's orchestrat
 ## The RPC surface
 
 The page's methods are registered by `registerBackupGatewayMethods` in `runtime/src/backup/gateway.ts`: `backup.export.start`, `backup.export.estimate`, `backup.export.status`, `backup.export.delete`, `backup.export.rerun`, `backup.import.create`, `backup.import.unlock`, `backup.import.status`, `backup.import.preview`, `backup.import.plan`, `backup.import.apply`, `backup.import.golive`, `backup.import.cancel`; the paged lists in `runtime/src/backup/gateway-paging.ts`: `backup.export.candidates`, `backup.export.counts`, `backup.export.list` (with the kind and the "..." section filtered on the server), `backup.audit.list` and `backup.import.items`, each `{ cursor, limit }` in and `{ items, nextCursor, total }` out; and the move's seven, registered by `registerBackupMoveGatewayMethods` (`runtime/src/backup/move/gateway.ts`): `backup.move.availability`, `backup.move.issue`, `backup.move.revoke`, `backup.move.status`, `backup.pull.start`, `backup.pull.confirm`, `backup.pull.status`. `backup.export.start` takes `exclude` for server-side select all. Every method that writes (export start, delete and rerun; import create, unlock, preview, apply, Go live and cancel; the move's issue, revoke, start and confirm) needs `operator.admin`, because a backup can carry every secret and a restore replaces the stores. The shapes of the new and changed ones are in `runtime/src/backup/full-contracts.ts`. Parameters and responses are on the reference page.
+
+## Agent skills and the status tool
+
+One searchable router and three children carry what an agent needs, and none of them lets an agent move data or secrets:
+
+| Skill | Where | Holds |
+|---|---|---|
+| `backup-router` | `runtime/assets/skills/` (searchable) | The four ways in and out (move by code, download, restore from files, import chosen items) and when each fits; fresh, secrets and the passphrase, the password check, hosted against self-hosted, storage; what agents may and may not do |
+| `backup-move` | `runtime/assets/skill-data/` | Move to and Pull from another Easy: the code, every move and pull state, every `MoveRefusal` and `MoveCodeError` with its fix, stopping the old instance before Go live |
+| `backup-restore` | `runtime/assets/skill-data/` | The Restore tab's states, every `PreviewBlockerCode`, import status and phase, the restart, the hold and Go live, every `FinishChecklistKind`, reindexing |
+| `ui-backups` | `runtime/assets/skill-data/` | The page layer: the two tabs, the "..." sections, Import chosen items |
+
+`runtime/src/backup/backup-skills.test.ts` reads those unions from `full-contracts.ts` with the TypeScript parser and fails when a member has no guidance in its skill, so a new code cannot ship unexplained.
+
+`backup_status` (`runtime/src/backup/status-tool.ts`) is owner-only and granted to main through `TOOLS_MANAGEMENT`. It returns `BackupStatusToolOutput`: recent backups with any move by code, recent imports with phase, blockers, pull refusal, hold count and the Finish setting up checklist, and the audit tail, each with a deep link (`/admin/backups/restore?import=<id>` for an import). Its output is copied field by field from the records, and the free-form parts (audit details, blocker detail, checklist text, failure messages) drop secret-named keys and scrub move codes and tokened download paths, so it never returns a passphrase, move code, download token or secret.
 
 ## Related
 
