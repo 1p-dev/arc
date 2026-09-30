@@ -52,15 +52,8 @@
     "vault.db-wal",
     "workspace-coordinator"
   ],
-  "stateAgentsDir": [
-    ".auth-single-store-migrated-v1"
-  ],
-  "stateAgentEntries": [
-    "agent",
-    "agent.json",
-    "auth-profiles.json.lock.sqlite",
-    "profile.json"
-  ],
+  "stateAgentsDir": [".auth-single-store-migrated-v1"],
+  "stateAgentEntries": ["agent", "agent.json", "auth-profiles.json.lock.sqlite", "profile.json"],
   "home": [
     ".easy-volume-ownership-v4",
     "agents",
@@ -75,8 +68,5 @@
     "vault-keys",
     "workspaces"
   ],
-  "homeAgentEntries": [
-    "agent",
-    "auth-profiles.json"
-  ]
+  "homeAgentEntries": ["agent", "auth-profiles.json"]
 }

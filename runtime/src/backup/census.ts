@@ -362,6 +362,7 @@ export const CENSUS: readonly CensusEntry[] = [
   ),
   table(
     "easy.db",
+    // search-scope-allow: the census names the table's owner for a backup; it reads no row and decides no search.
     "project_fold_sources",
     { owner: "projectGraph" },
     "Project Fold sources travel in the project graph.",
