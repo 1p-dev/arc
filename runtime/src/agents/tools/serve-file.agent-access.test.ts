@@ -11,6 +11,10 @@
  * inside one. The runtime's own serves (write_and_serve's copy, the WhatsApp
  * QR, backup export parts) go through `serveFilePath`, which the tool never
  * reaches with an agent's path.
+ *
+ * `list` and `remove` act on the calling agent's own serves only. The store is
+ * process-wide and a served link needs no session, so the runtime's own serves
+ * (a login QR, a backup part) and other agents' serves stay out of both.
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -173,5 +177,87 @@ describe("the runtime's own serves", () => {
     const entry = getServedFile(String((JSON.parse(result.content[0].text) as { token: string }).token));
 
     expect(entry && Math.round((entry.expiresAt - entry.createdAt) / 60_000)).toBe(60);
+  });
+});
+
+describe("list and remove for an agent", () => {
+  async function act(agentId: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const result = await createServeFileTool({ agentId, sessionKey: `agent:${agentId}:main` }).execute("call", params);
+    return JSON.parse(result.content[0].text) as Record<string, unknown>;
+  }
+
+  async function writeAndServe(agentId: string, filename: string): Promise<string> {
+    const written = await act(agentId, {
+      action: "write_and_serve",
+      base64: Buffer.from(filename).toString("base64"),
+      filename,
+    });
+    return String(written.token);
+  }
+
+  function runtimeServes() {
+    const qr = serveFilePath(write(path.join(base, "qr", "whatsapp-qr-1.png"), "png"), {
+      contentType: "image/png",
+      filename: "whatsapp-qr.png",
+      ttlMinutes: 3,
+      ownsFile: true,
+      servedFor: "whatsapp login QR",
+    });
+    const part = serveFilePath(write(path.join(base, "exports", "part-1.zip"), "zip"), {
+      filename: "part-1.zip",
+      contentType: "application/zip",
+      ttlMinutes: 24 * 60,
+      maxTtlMinutes: 24 * 60,
+      ownsFile: true,
+      servedFor: "backup export",
+    });
+    return { qr: qr.token, part: part.token };
+  }
+
+  it("lists only the calling agent's own serves, never another agent's or the runtime's", async () => {
+    const { qr, part } = runtimeServes();
+    const mine = await writeAndServe("writer", "mine.txt");
+    const theirs = await writeAndServe("reader", "theirs.txt");
+    const ownFile = write(path.join(roots.own, "shared.pdf"), "figures");
+    const served = await act("writer", { action: "serve", path: ownFile });
+
+    const listed = (await act("writer", { action: "list" })).files as Array<{ token: string }>;
+    const tokens = listed.map((file) => file.token).toSorted(); // secret-scan-ok: served-file ids, not credentials
+
+    expect(tokens).toEqual([mine, String(served.token)].toSorted());
+    expect(tokens).not.toContain(qr);
+    expect(tokens).not.toContain(part);
+    expect(tokens).not.toContain(theirs);
+    expect(((await act("reader", { action: "list" })).files as Array<{ token: string }>).map((f) => f.token)).toEqual([
+      theirs,
+    ]);
+  });
+
+  it("removes only the calling agent's own serves", async () => {
+    const { qr, part } = runtimeServes();
+    const mine = await writeAndServe("writer", "mine.txt");
+    const theirs = await writeAndServe("reader", "theirs.txt");
+
+    expect(await act("writer", { action: "remove", token: qr })).toEqual({ removed: false });
+    expect(await act("writer", { action: "remove", token: part })).toEqual({ removed: false });
+    expect(await act("writer", { action: "remove", token: theirs })).toEqual({ removed: false });
+    expect(getServedFile(qr)).toBeDefined();
+    expect(getServedFile(part)).toBeDefined();
+    expect(getServedFile(theirs)).toBeDefined();
+
+    expect(await act("writer", { action: "remove", token: mine })).toEqual({ removed: true });
+    expect(getServedFile(mine)).toBeUndefined();
+  });
+
+  it("gives a caller with no agent id nothing to list or remove", async () => {
+    const mine = await writeAndServe("writer", "mine.txt");
+    const anonymous = createServeFileTool({});
+
+    const listed = JSON.parse((await anonymous.execute("call", { action: "list" })).content[0].text);
+    const removed = JSON.parse((await anonymous.execute("call", { action: "remove", token: mine })).content[0].text);
+
+    expect(listed).toEqual({ files: [] });
+    expect(removed).toEqual({ removed: false });
+    expect(getServedFile(mine)).toBeDefined();
   });
 });

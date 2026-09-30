@@ -47,7 +47,8 @@ function resetServeFileState(): void {
 }
 
 async function run(params: Record<string, unknown>): Promise<Record<string, unknown>> {
-  const result = await createServeFileTool().execute("call", params);
+  // One agent throughout: `list` and `remove` act only on the caller's own serves.
+  const result = await createServeFileTool({ agentId: "writer" }).execute("call", params);
   return JSON.parse(result.content[0].text) as Record<string, unknown>;
 }
 

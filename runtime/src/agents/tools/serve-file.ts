@@ -50,6 +50,14 @@ interface ServedFile {
    * usually a workspace file (#856).
    */
   ownsFile: boolean;
+  /**
+   * The agent that asked for this serve. The tool's `list` and `remove` see
+   * only the calling agent's own entries. A serve the runtime made for itself
+   * (a WhatsApp login QR, a backup export part) has no owner, so no agent can
+   * list or remove it: its link is handed to whoever asked for it and to
+   * nobody else.
+   */
+  ownerAgentId?: string;
 }
 
 // ── In-memory store (singleton via globalThis) ───────────────────────────
@@ -117,6 +125,8 @@ export function serveFilePath(
     ownsFile?: boolean;
     /** Who asked, for the serve log line: an agent id, or the runtime caller. */
     servedFor?: string;
+    /** The agent the serve belongs to; omitted for a serve the runtime owns. */
+    ownerAgentId?: string;
   },
 ): ServedFile {
   ensureCleanupTimer();
@@ -135,6 +145,7 @@ export function serveFilePath(
     createdAt: Date.now(),
     expiresAt: Date.now() + ttl,
     ownsFile: opts?.ownsFile === true,
+    ...(opts?.ownerAgentId ? { ownerAgentId: opts.ownerAgentId } : {}),
   };
   store.set(token, entry);
   log.info(
@@ -216,12 +227,13 @@ export async function serveAgentFile(
     maxTtlMinutes: MAX_SERVE_TTL_MINUTES,
     ownsFile: false,
     servedFor: `agent ${context.agentId ?? "unknown"}`,
+    ownerAgentId: context.agentId,
   });
 }
 
 export function serveBase64(
   base64: string,
-  opts: { contentType: string; filename: string; ttlMinutes?: number; servedFor?: string },
+  opts: { contentType: string; filename: string; ttlMinutes?: number; servedFor?: string; ownerAgentId?: string },
 ): ServedFile {
   const dir = getServeDir();
   const ext = opts.filename.includes(".") ? "" : mimeToExt(opts.contentType);
@@ -261,6 +273,14 @@ export function listServedFiles(): ServedFile[] {
   return result;
 }
 
+/** The live serves an agent made itself: never another agent's, never the runtime's. */
+export function listAgentServedFiles(agentId: string | undefined): ServedFile[] {
+  if (!agentId) {
+    return [];
+  }
+  return listServedFiles().filter((entry) => entry.ownerAgentId === agentId);
+}
+
 export function removeServedFile(token: string): boolean {
   const store = getStore();
   const entry = store.get(token);
@@ -270,6 +290,18 @@ export function removeServedFile(token: string): boolean {
   store.delete(token);
   releaseServedFile(entry);
   return true;
+}
+
+/**
+ * End a serve for an agent, only when that agent made it. Another agent's
+ * token and a runtime serve's token answer the same as an unknown one.
+ */
+export function removeAgentServedFile(agentId: string | undefined, token: string): boolean {
+  const entry = getStore().get(token);
+  if (!agentId || entry?.ownerAgentId !== agentId) {
+    return false;
+  }
+  return removeServedFile(token);
 }
 
 // ── HTTP handler (registered as plugin route) ────────────────────────────
@@ -354,7 +386,7 @@ const ServeFileInput = {
       type: "string",
       enum: ["serve", "write_and_serve", "list", "remove"],
       description:
-        "serve: make an existing file accessible via URL. write_and_serve: decode base64 content and serve it. list: show all currently served files. remove: stop serving a file.",
+        "serve: make an existing file accessible via URL. write_and_serve: decode base64 content and serve it. list: show the files you are serving. remove: stop serving one of your files.",
     },
     path: {
       type: "string",
@@ -444,6 +476,7 @@ export function createServeFileTool(context: WorkspaceCallerContext = {}) {
               filename,
               ttlMinutes: params.ttlMinutes as number | undefined,
               servedFor: `agent ${context.agentId ?? "unknown"}`,
+              ownerAgentId: context.agentId,
             });
             return ok({
               url: `/__files__/${entry.token}/${encodeURIComponent(entry.filename)}`,
@@ -455,7 +488,7 @@ export function createServeFileTool(context: WorkspaceCallerContext = {}) {
           }
 
           case "list": {
-            const files = listServedFiles();
+            const files = listAgentServedFiles(context.agentId);
             return ok({
               files: files.map((f) => ({
                 token: f.token,
@@ -472,7 +505,7 @@ export function createServeFileTool(context: WorkspaceCallerContext = {}) {
             if (!token) {
               return fail("missing_params", "token is required for remove action");
             }
-            const removed = removeServedFile(token);
+            const removed = removeAgentServedFile(context.agentId, token);
             return ok({ removed });
           }
 
