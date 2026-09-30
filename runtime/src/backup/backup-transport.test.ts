@@ -551,6 +551,11 @@ describe("staging a part", () => {
       partNumber: 1,
       filename: formatPartFileName("ageexp", 1, true),
     });
+    const sealedManifest = staging.incomingPartPath(rec.id, "age3");
+    fs.writeFileSync(sealedManifest, "age-encryption.org/v1\n-> scrypt salt 18\nmanifest\n");
+    expect(
+      await staging.stageReceivedPart(rec.id, sealedManifest, "export-ageexp.master-manifest.json (1).age"),
+    ).toMatchObject({ ok: true, kind: "manifest", filename: "export-ageexp.master-manifest.json.age" });
     const unnamed = staging.incomingPartPath(rec.id, "age2");
     fs.writeFileSync(unnamed, "age-encryption.org/v1\n-> scrypt salt 18\nbody\n");
     expect(await staging.stageReceivedPart(rec.id, unnamed, "renamed.bin")).toMatchObject({

@@ -266,15 +266,28 @@ export type StageResult =
 type Identified =
   | { kind: "part"; exportId: string; partNumber: number; encrypted: boolean; manifest: MasterManifest | null }
   | { kind: "manifest"; exportId: string; manifest: MasterManifest & { parts: ManifestPart[] } }
+  | { kind: "sealedManifest"; exportId: string }
   | { kind: "unknown" };
+
+/** An encrypted prepared-set manifest's name, a browser's duplicate marker allowed before either extension. */
+const SEALED_MANIFEST_NAME_RE =
+  /^export-([0-9a-z]{1,64})\.master-manifest(?:\s*\(\d+\)|-\d+)?\.json(?:\s*\(\d+\)|-\d+)?\.age$/i;
 
 /** What a received file is, from its own contents first and its name only when it cannot say. */
 async function identify(path: string, nameHint: string, importId: string): Promise<Identified> {
   const byName = parsePartFileName(nameHint);
   if (await isAgeFile(path)) {
-    return byName?.encrypted
-      ? { kind: "part", exportId: byName.exportId, partNumber: byName.partNumber, encrypted: true, manifest: null }
-      : { kind: "unknown" };
+    if (byName?.encrypted) {
+      return {
+        kind: "part",
+        exportId: byName.exportId,
+        partNumber: byName.partNumber,
+        encrypted: true,
+        manifest: null,
+      };
+    }
+    const sealed = SEALED_MANIFEST_NAME_RE.exec(nameHint.trim());
+    return sealed ? { kind: "sealedManifest", exportId: sealed[1] } : { kind: "unknown" };
   }
   let zip: Awaited<ReturnType<typeof openStagedPartZip>> | null = null;
   try {
@@ -407,6 +420,14 @@ export async function stageReceivedPart(
       };
     }
     index.exportId = found.exportId;
+
+    if (found.kind === "sealedManifest") {
+      // Kept beside the parts; it cannot be read before unlock, so it checks nothing yet.
+      const filename = formatPreparedSetManifestFileName(found.exportId, true);
+      moveInto(receivedPath, join(stagingDir, filename));
+      const complete = await settle(importId, rec, index, stagingDir);
+      return { ok: true, kind: "manifest", filename, complete };
+    }
 
     if (found.kind === "manifest") {
       const expected = expectedFromManifest(found.manifest);

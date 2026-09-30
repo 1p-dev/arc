@@ -226,9 +226,7 @@ function updateSetRow(
     return;
   }
   getDb()
-    .prepare(
-      `UPDATE backup_prepared_sets SET ${entries.map(([key]) => `${key} = ?`).join(", ")} WHERE exportId = ?`,
-    )
+    .prepare(`UPDATE backup_prepared_sets SET ${entries.map(([key]) => `${key} = ?`).join(", ")} WHERE exportId = ?`)
     .run(...sqlParams(...entries.map(([, value]) => value), exportId));
 }
 
@@ -246,10 +244,7 @@ export type PreparedSetEvent =
 type Listener = (event: PreparedSetEvent) => void;
 
 function listeners(): Set<Listener> {
-  return resolveGlobalSingleton(
-    Symbol.for("easy.backup.prepared-set.listeners"),
-    () => new Set<Listener>(),
-  );
+  return resolveGlobalSingleton(Symbol.for("easy.backup.prepared-set.listeners"), () => new Set<Listener>());
 }
 
 /** Hear every prepared-set event in this process. Returns the unsubscribe. Events do not survive a restart: read `preparedSetStatus` for what exists now. */
@@ -265,9 +260,7 @@ function emit(event: PreparedSetEvent): void {
     try {
       listener(event);
     } catch (error) {
-      log.warn(
-        `prepared set listener failed: ${error instanceof Error ? error.message : String(error)}`,
-      );
+      log.warn(`prepared set listener failed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 }
@@ -298,12 +291,9 @@ interface PreparedSetSettings {
 }
 
 function settings(): PreparedSetSettings {
-  return resolveGlobalSingleton<PreparedSetSettings>(
-    Symbol.for("easy.backup.prepared-set.settings"),
-    () => ({
-      deliveryGraceMs: DEFAULT_DELIVERY_GRACE_MS,
-    }),
-  );
+  return resolveGlobalSingleton<PreparedSetSettings>(Symbol.for("easy.backup.prepared-set.settings"), () => ({
+    deliveryGraceMs: DEFAULT_DELIVERY_GRACE_MS,
+  }));
 }
 
 /** Tests: how long a rolling window keeps a delivered part. */
@@ -352,18 +342,10 @@ export function beginPreparedSet(params: {
 }
 
 /** Entities packed so far; written at most once a second, and always at the end. */
-export function notePackProgress(
-  exportId: string,
-  entitiesDone: number,
-  entitiesTotal: number,
-): void {
+export function notePackProgress(exportId: string, entitiesDone: number, entitiesTotal: number): void {
   const run = runs().get(exportId);
   const now = Date.now();
-  if (
-    run &&
-    entitiesDone < entitiesTotal &&
-    now - run.progressWrittenAt < PROGRESS_WRITE_INTERVAL_MS
-  ) {
+  if (run && entitiesDone < entitiesTotal && now - run.progressWrittenAt < PROGRESS_WRITE_INTERVAL_MS) {
     return;
   }
   if (run) {
@@ -408,7 +390,7 @@ export async function waitForWindowSlot(exportId: string): Promise<void> {
 }
 
 function linkTtlMinutes(expiresAt: number): number {
-  return Math.max(1, Math.floor((expiresAt - Date.now()) / 60_000));
+  return Math.max(1, Math.round((expiresAt - Date.now()) / 60_000));
 }
 
 function servePart(params: {
@@ -523,11 +505,7 @@ export async function finishPreparedSet(params: {
   const text = JSON.stringify(body, null, 2);
   if (params.encryption) {
     const encoder = await params.encryption.createEncryptStream();
-    await pipeline(
-      Readable.from([Buffer.from(text, "utf-8")]),
-      encoder,
-      createWriteStream(manifestPath),
-    );
+    await pipeline(Readable.from([Buffer.from(text, "utf-8")]), encoder, createWriteStream(manifestPath));
   } else {
     writeFileSync(manifestPath, text, "utf-8");
   }
@@ -635,11 +613,7 @@ export function discardPreparedSet(exportId: string): void {
  * window the part is deleted after a short grace and the writer may open the
  * next one; in a whole set the part stays until the set expires.
  */
-export function confirmPartDelivered(
-  exportId: string,
-  partNumber: number,
-  via: "download" | "move" = "move",
-): void {
+export function confirmPartDelivered(exportId: string, partNumber: number, via: "download" | "move" = "move"): void {
   const part = getExportPart(exportId, partNumber);
   const set = getSetRow(exportId);
   if (!part || part.state === "preparing" || part.state === "deleted") {
@@ -801,8 +775,7 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
       downloadUrl: token ? downloadUrl(token, part.filename) : null,
     };
   });
-  const manifestToken =
-    set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
+  const manifestToken = set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
   const expiresAt = linksExpireAt(record, set);
   const ready = listAudit(1, 0, { action: "export.ready", targetId: exportId })[0];
   const skipped = Array.isArray(ready?.details?.skipped)
@@ -815,10 +788,7 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
     phase: phaseOf(record, set),
     progress: { entitiesDone: set?.entitiesDone ?? 0, entitiesTotal: set?.entitiesTotal ?? 0 },
     parts,
-    manifestUrl:
-      manifestToken && set?.manifestFilename
-        ? downloadUrl(manifestToken, set.manifestFilename)
-        : null,
+    manifestUrl: manifestToken && set?.manifestFilename ? downloadUrl(manifestToken, set.manifestFilename) : null,
     expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
     skipped,
     error: record.error,
@@ -854,10 +824,7 @@ export interface OpenedPreparedFile {
  * part is not (or no longer) on disk: still preparing, delivered in a rolling
  * window, expired or deleted.
  */
-export async function openPreparedPart(
-  exportId: string,
-  partNumber: number,
-): Promise<OpenedPreparedFile | null> {
+export async function openPreparedPart(exportId: string, partNumber: number): Promise<OpenedPreparedFile | null> {
   const record = getExport(exportId);
   const part = getExportPart(exportId, partNumber);
   if (!record || !part || record.status === "failed" || record.status === "expired") {
@@ -866,18 +833,11 @@ export async function openPreparedPart(
   if (part.state === "preparing" || part.state === "deleted") {
     return null;
   }
-  return await openIfPresent(
-    join(preparedSetDir(exportId), part.filename),
-    part.filename,
-    part.bytes,
-    part.sha256,
-  );
+  return await openIfPresent(join(preparedSetDir(exportId), part.filename), part.filename, part.bytes, part.sha256);
 }
 
 /** Open the prepared-set manifest read-only, once the set is complete. */
-export async function openPreparedSetManifest(
-  exportId: string,
-): Promise<OpenedPreparedFile | null> {
+export async function openPreparedSetManifest(exportId: string): Promise<OpenedPreparedFile | null> {
   const record = getExport(exportId);
   const set = getSetRow(exportId);
   if (!record || !set?.manifestFilename || set.manifestBytes === null || !set.manifestSha256) {
@@ -920,14 +880,10 @@ export function readPreparedSetManifest(exportId: string): PreparedSetManifest |
     return null;
   }
   try {
-    const parsed = JSON.parse(
-      readFileSync(join(preparedSetDir(exportId), set.manifestFilename), "utf-8"),
-    ) as {
+    const parsed = JSON.parse(readFileSync(join(preparedSetDir(exportId), set.manifestFilename), "utf-8")) as {
       schemaVersion?: unknown;
     };
-    return parsed.schemaVersion === BACKUP_SCHEMA_VERSION_V7
-      ? (parsed as PreparedSetManifest)
-      : null;
+    return parsed.schemaVersion === BACKUP_SCHEMA_VERSION_V7 ? (parsed as PreparedSetManifest) : null;
   } catch {
     return null;
   }

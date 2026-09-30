@@ -19,10 +19,7 @@ import {
 } from "./manifest.js";
 import { discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
-import {
-  configureScheduledTaskAdapter,
-  type ScheduledTaskAdapter,
-} from "./scheduled-task-adapter.js";
+import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   captureExportProjectGraph,
   eligibleIdsByEntityType,
@@ -64,47 +61,44 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // Export
   // -------------------------------------------------------------------------
 
-  api.registerGatewayMethod(
-    "backup.export.start",
-    async ({ params, respond, connection, context }) => {
-      const { startExport } = await loadBackupRuntime();
-      configureBackupRuntime(context);
-      const actor = connection?.principal?.id ?? "unknown";
-      const selection = (params?.selection ?? {}) as Selection;
-      const scope = params?.scope as ExportScope | undefined;
-      if (!scope) {
-        respond(false, undefined, { code: "scope_required", message: "export scope is required" });
-        return;
+  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, context }) => {
+    const { startExport } = await loadBackupRuntime();
+    configureBackupRuntime(context);
+    const actor = connection?.principal?.id ?? "unknown";
+    const selection = (params?.selection ?? {}) as Selection;
+    const scope = params?.scope as ExportScope | undefined;
+    if (!scope) {
+      respond(false, undefined, { code: "scope_required", message: "export scope is required" });
+      return;
+    }
+    const flags = (params?.flags as ExportFlags | undefined) ?? {
+      includeDependencies: true,
+      includeWorkspaceFiles: false,
+      includeSecrets: false,
+    };
+    try {
+      validateExportScope(scope, selection);
+      const graph = captureExportProjectGraph(scope);
+      if (scope.kind !== "global") {
+        validateSelectionAgainstProjectGraph(selection, graph);
       }
-      const flags = (params?.flags as ExportFlags | undefined) ?? {
-        includeDependencies: true,
-        includeWorkspaceFiles: false,
-        includeSecrets: false,
-      };
-      try {
-        validateExportScope(scope, selection);
-        const graph = captureExportProjectGraph(scope);
-        if (scope.kind !== "global") {
-          validateSelectionAgainstProjectGraph(selection, graph);
-        }
-      } catch (err) {
-        respond(false, undefined, {
-          code: "invalid_scope",
-          message: err instanceof Error ? err.message : String(err),
-        });
-        return;
-      }
-      const exportId = startExport({
-        selection,
-        scope,
-        flags,
-        actor,
-        platformVersion,
-        ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
+    } catch (err) {
+      respond(false, undefined, {
+        code: "invalid_scope",
+        message: err instanceof Error ? err.message : String(err),
       });
-      respond(true, { exportId });
-    },
-  );
+      return;
+    }
+    const exportId = startExport({
+      selection,
+      scope,
+      flags,
+      actor,
+      platformVersion,
+      ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
+    });
+    respond(true, { exportId });
+  });
 
   // The prepared set as the contract's `ExportStatusResponse` (mode, phase,
   // progress, every part with its state and live link, the manifest's link),
@@ -183,29 +177,26 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     respond(true, { ok: true });
   });
 
-  api.registerGatewayMethod(
-    "backup.export.rerun",
-    async ({ params, respond, connection, context }) => {
-      const { startExport } = await loadBackupRuntime();
-      configureBackupRuntime(context);
-      const id = textFromUnknown(params?.exportId ?? "");
-      const rec = getExport(id);
-      if (!rec) {
-        respond(false, undefined, { code: "not_found", message: "export not found" });
-        return;
-      }
-      const actor = connection?.principal?.id ?? "unknown";
-      const newId = startExport({
-        selection: rec.selection,
-        scope: rec.scope,
-        flags: rec.flags,
-        actor,
-        platformVersion,
-        ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
-      });
-      respond(true, { exportId: newId });
-    },
-  );
+  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, context }) => {
+    const { startExport } = await loadBackupRuntime();
+    configureBackupRuntime(context);
+    const id = textFromUnknown(params?.exportId ?? "");
+    const rec = getExport(id);
+    if (!rec) {
+      respond(false, undefined, { code: "not_found", message: "export not found" });
+      return;
+    }
+    const actor = connection?.principal?.id ?? "unknown";
+    const newId = startExport({
+      selection: rec.selection,
+      scope: rec.scope,
+      flags: rec.flags,
+      actor,
+      platformVersion,
+      ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
+    });
+    respond(true, { exportId: newId });
+  });
 
   // -------------------------------------------------------------------------
   // Import
@@ -217,12 +208,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   api.registerGatewayMethod("backup.import.create", async ({ params, respond, connection }) => {
     const { checkImportFits, createImportRecord, stagingFreeBytes } = await loadBackupRuntime();
     const request = (params ?? {}) as ImportCreateRequest;
-    const expectedBytes =
-      typeof request.expectedBytes === "number" ? request.expectedBytes : undefined;
-    if (
-      expectedBytes !== undefined &&
-      (!Number.isSafeInteger(expectedBytes) || expectedBytes < 0)
-    ) {
+    const expectedBytes = typeof request.expectedBytes === "number" ? request.expectedBytes : undefined;
+    if (expectedBytes !== undefined && (!Number.isSafeInteger(expectedBytes) || expectedBytes < 0)) {
       respond(false, undefined, {
         code: "invalid_request",
         message: "expectedBytes must be a byte count",
