@@ -20,11 +20,10 @@ import type yauzl from "yauzl";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
-import { parsePartFileName } from "./full-contracts.js";
+import { MAX_BACKUP_PASSPHRASE_LENGTH, parsePartFileName, type UnlockRefusalCode } from "./full-contracts.js";
 import {
   BackupPassphrase,
   checkPassphraseAgainstHeader,
-  MAX_PASSPHRASE_BYTES,
   openAgePart,
   passphraseUnlocker,
   readAgeHeader,
@@ -67,19 +66,8 @@ function limiter(): AuthRateLimiter {
 
 const IMPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
 
-/** Why an unlock was refused. `no_part`: nothing to check the passphrase against yet (no header given and no encrypted part staged). */
-export type UnlockRefusal =
-  | "invalid_request"
-  | "passphrase_required"
-  | "wrong_passphrase"
-  | "too_many_attempts"
-  | "not_encrypted"
-  | "no_part"
-  | "integrity"
-  | "unsupported";
-
 /** Plain wording of each refusal, for the RPC error message. */
-export const UNLOCK_REFUSAL_MESSAGES: Record<UnlockRefusal, string> = {
+export const UNLOCK_REFUSAL_MESSAGES: Record<UnlockRefusalCode, string> = {
   invalid_request: "The unlock request is not valid.",
   passphrase_required: "Enter the backup's passphrase.",
   wrong_passphrase: "That passphrase does not open this backup.",
@@ -124,7 +112,7 @@ export async function unlockImport(params: {
   stagingDir: string;
   /** Who unlocked, for the audit. */
   actor: string;
-}): Promise<{ ok: true } | { ok: false; refusal: UnlockRefusal }> {
+}): Promise<{ ok: true } | { ok: false; refusal: UnlockRefusalCode }> {
   const { importId, actor } = params;
   if (!IMPORT_ID_RE.test(importId)) {
     return { ok: false, refusal: "invalid_request" };
@@ -132,7 +120,7 @@ export async function unlockImport(params: {
   if (
     typeof params.passphrase !== "string" ||
     params.passphrase.length === 0 ||
-    Buffer.byteLength(params.passphrase, "utf8") > MAX_PASSPHRASE_BYTES
+    params.passphrase.length > MAX_BACKUP_PASSPHRASE_LENGTH
   ) {
     return { ok: false, refusal: "passphrase_required" };
   }

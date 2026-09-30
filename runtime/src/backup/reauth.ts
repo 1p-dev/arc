@@ -18,7 +18,7 @@ import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rat
 import { peekProcessEasyAuthService } from "../gateway/easy-auth-process.js";
 import type { EasyAuthService } from "../gateway/easy-auth-service.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { ReauthProof } from "./full-contracts.js";
+import type { ReauthProof, ReauthRefusalCode } from "./full-contracts.js";
 
 /** Wrong passwords allowed per user before the re-check refuses for a while. */
 const MAX_WRONG_PASSWORDS = 5;
@@ -26,11 +26,8 @@ const WRONG_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
 /** Longest password the check accepts, in characters, well above any real one. */
 const MAX_PASSWORD_CHARS = 1024;
 
-/** Why a re-check failed. */
-export type ReauthRefusal = "reauth_required" | "reauth_failed" | "reauth_locked" | "reauth_unavailable";
-
 /** Plain wording of each refusal, for the RPC error message. */
-export const REAUTH_REFUSAL_MESSAGES: Record<ReauthRefusal, string> = {
+export const REAUTH_REFUSAL_MESSAGES: Record<ReauthRefusalCode, string> = {
   reauth_required: "Enter your password to continue.",
   reauth_failed: "That password is not right.",
   reauth_locked: "Too many wrong passwords. Wait 15 minutes and try again.",
@@ -74,7 +71,7 @@ export async function verifyReauthProof(params: {
   client: ReauthClient | null | undefined;
   /** The auth service; the process's own by default. */
   service?: EasyAuthService;
-}): Promise<{ ok: true; userId: string } | { ok: false; refusal: ReauthRefusal }> {
+}): Promise<{ ok: true; userId: string } | { ok: false; refusal: ReauthRefusalCode }> {
   const password = readProof(params.proof); // secret-scan-ok: reads the request field, holds no credential
   if (!password) {
     return { ok: false, refusal: "reauth_required" };

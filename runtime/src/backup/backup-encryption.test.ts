@@ -21,7 +21,7 @@ import { inflateSync } from "node:zlib";
 import archiver from "archiver";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type yauzl from "yauzl";
-import { AGE_FILE_MAGIC } from "./full-contracts.js";
+import { AGE_FILE_MAGIC, MAX_BACKUP_PASSPHRASE_LENGTH, MIN_BACKUP_PASSPHRASE_LENGTH } from "./full-contracts.js";
 import {
   AGE_CHUNK_BYTES,
   AgeError,
@@ -452,9 +452,18 @@ describe("the passphrase", () => {
   it("is checked before any key is derived", () => {
     expect(checkBackupPassphrase(undefined)).toEqual({ ok: false, problem: "passphrase_required" });
     expect(checkBackupPassphrase("")).toEqual({ ok: false, problem: "passphrase_required" });
-    expect(checkBackupPassphrase("short")).toEqual({ ok: false, problem: "weak_passphrase" });
-    expect(checkBackupPassphrase("x".repeat(1025))).toEqual({ ok: false, problem: "passphrase_too_long" });
-    expect(checkBackupPassphrase("a long enough passphrase")).toEqual({ ok: true });
+    // The contract's bounds, exactly at each edge.
+    expect(checkBackupPassphrase("x".repeat(MIN_BACKUP_PASSPHRASE_LENGTH - 1))).toEqual({
+      ok: false,
+      problem: "weak_passphrase",
+    });
+    expect(checkBackupPassphrase("x".repeat(MIN_BACKUP_PASSPHRASE_LENGTH))).toEqual({ ok: true });
+    expect(checkBackupPassphrase("x".repeat(MAX_BACKUP_PASSPHRASE_LENGTH))).toEqual({ ok: true });
+    expect(checkBackupPassphrase("x".repeat(MAX_BACKUP_PASSPHRASE_LENGTH + 1))).toEqual({
+      ok: false,
+      problem: "passphrase_too_long",
+    });
+    expect(() => BackupPassphrase.from("x".repeat(MAX_BACKUP_PASSPHRASE_LENGTH + 1))).toThrow("invalid_passphrase");
   });
 });
 

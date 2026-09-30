@@ -33,7 +33,12 @@ import { Readable, Transform, type TransformCallback } from "node:stream";
 import { inspect } from "node:util";
 import yauzl from "yauzl";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { AGE_FILE_MAGIC } from "./full-contracts.js";
+import {
+  AGE_FILE_MAGIC,
+  MAX_BACKUP_PASSPHRASE_LENGTH,
+  MIN_BACKUP_PASSPHRASE_LENGTH,
+  type PassphraseRefusalCode,
+} from "./full-contracts.js";
 
 // ---------------------------------------------------------------------------
 // Constants of the format
@@ -59,11 +64,6 @@ const ZERO_NONCE = Buffer.alloc(12);
 export const BACKUP_SCRYPT_LOG_N = 18;
 /** Highest work factor a part may ask for. 2^18 with r = 8 already needs 256 MiB, and every part we write uses 18. */
 export const MAX_SCRYPT_LOG_N = 18;
-
-/** Longest passphrase accepted, in UTF-8 bytes. */
-export const MAX_PASSPHRASE_BYTES = 1024;
-/** Shortest passphrase accepted, in characters (graphemes); the Backup tab's strength meter asks for more. */
-export const MIN_PASSPHRASE_CHARS = 8;
 
 // ---------------------------------------------------------------------------
 // Errors
@@ -94,18 +94,20 @@ export class AgeError extends Error {
 // The passphrase
 // ---------------------------------------------------------------------------
 
-/** Why a passphrase was refused before any key was derived. */
-export type PassphraseProblem = "passphrase_required" | "weak_passphrase" | "passphrase_too_long";
-
-/** Checks a passphrase from a request: present, at least `MIN_PASSPHRASE_CHARS` characters, at most `MAX_PASSPHRASE_BYTES` bytes. */
-export function checkBackupPassphrase(value: unknown): { ok: true } | { ok: false; problem: PassphraseProblem } {
+/**
+ * Checks a passphrase from a request against the contract's bounds
+ * (`MIN_BACKUP_PASSPHRASE_LENGTH`, `MAX_BACKUP_PASSPHRASE_LENGTH`), both in
+ * JavaScript string length, as the Backup tab counts them. The strength meter
+ * asks for more than the floor.
+ */
+export function checkBackupPassphrase(value: unknown): { ok: true } | { ok: false; problem: PassphraseRefusalCode } {
   if (typeof value !== "string" || value.length === 0) {
     return { ok: false, problem: "passphrase_required" };
   }
-  if (Buffer.byteLength(value, "utf8") > MAX_PASSPHRASE_BYTES) {
+  if (value.length > MAX_BACKUP_PASSPHRASE_LENGTH) {
     return { ok: false, problem: "passphrase_too_long" };
   }
-  if ([...new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(value)].length < MIN_PASSPHRASE_CHARS) {
+  if (value.length < MIN_BACKUP_PASSPHRASE_LENGTH) {
     return { ok: false, problem: "weak_passphrase" };
   }
   return { ok: true };
@@ -126,7 +128,7 @@ export class BackupPassphrase {
 
   /** Wraps a passphrase from a request; throws `invalid_passphrase` when it is empty or too long. The strength floor is the caller's (`checkBackupPassphrase`). */
   static from(value: string): BackupPassphrase {
-    if (typeof value !== "string" || value.length === 0 || Buffer.byteLength(value, "utf8") > MAX_PASSPHRASE_BYTES) {
+    if (typeof value !== "string" || value.length === 0 || value.length > MAX_BACKUP_PASSPHRASE_LENGTH) {
       throw new Error("invalid_passphrase");
     }
     return new BackupPassphrase(Buffer.from(value, "utf8"));
