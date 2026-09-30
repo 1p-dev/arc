@@ -67,6 +67,7 @@ export class FolderFileCounts {
       if (named.length >= count) {
         break;
       }
+      // path-comparison-allow: "/"-separated archive entry names counted by this class, not filesystem paths; nothing is resolved against a tree
       if (!named.some((entry) => folder.startsWith(`${entry.folder}/`))) {
         named.push({ folder, files });
       }
