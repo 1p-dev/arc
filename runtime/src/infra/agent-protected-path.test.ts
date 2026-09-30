@@ -7,6 +7,7 @@ import {
   createAgentProtectedPathPolicy,
   registerAgentProtectedPath,
 } from "./agent-protected-path.js";
+import { resolveManagedEasyTmpDir } from "./managed-temp.js";
 
 describe("agent protected path policy", () => {
   let root = "";
@@ -103,6 +104,18 @@ describe("agent protected path policy", () => {
     ["state environment file", () => path.join(stateDir, ".env")],
     ["config home environment file", () => path.join(homeDir, ".easy", ".env")],
     ["workspace sync credentials", () => path.join(stateDir, "rclone", "rclone.conf")],
+    ["backup parts", () => path.join(stateDir, "jobs", "backups", "exports", "e1", "export-e1-part-001.zip")],
+    ["restore uploads", () => path.join(stateDir, "jobs", "backups", "imports", "i1", ".incoming", "u1.part")],
+    ["backup working copies", () => path.join(stateDir, "jobs", "backups", "tmp", "instance-1", "rows-easy.db")],
+    ["restore staging in the state dir", () => path.join(stateDir, ".restore", "i1", "state", "easy.db")],
+    ["restore journal", () => path.join(stateDir, ".restore", "pending.json")],
+    ["restore staging in ~/.easy", () => path.join(homeDir, ".easy", ".restore", "i1", "home", "x.json")],
+    ["restore staging in ~/.openclaw", () => path.join(homeDir, ".openclaw", ".restore", "i1", "home", "x.json")],
+    // The real managed temp root: a name of this test's own, so nothing another run left can answer for it.
+    [
+      "upload sessions",
+      () => path.join(resolveManagedEasyTmpDir(), "workspace-uploads", `${path.basename(root)}.json`),
+    ],
   ])("blocks missing and existing %s paths", async (_label, resolveTarget) => {
     const policy = createPolicy();
     const target = resolveTarget();

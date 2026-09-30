@@ -22,6 +22,7 @@ import {
   resolveOpenedFileRealPathForHandle,
   type SafeOpenResult,
 } from "./fs-safe.js";
+import { resolveManagedEasyTmpDir } from "./managed-temp.js";
 import { isNotFoundPathError, isPathInside } from "./path-guards.js";
 
 export type AgentFileOperation =
@@ -229,6 +230,15 @@ async function canonicalizeAbsolutePath(absolutePath: string): Promise<{
   };
 }
 
+/** The upload sessions' folder (`gateway/easy-http/handler.ts`), or null when there is no managed temp root. */
+function resolveUploadSessionsDir(): string | null {
+  try {
+    return path.join(resolveManagedEasyTmpDir(), "workspace-uploads");
+  } catch {
+    return null;
+  }
+}
+
 function buildDefaultProtectedPathSpecs(params: {
   env: NodeJS.ProcessEnv;
   homedir: () => string;
@@ -261,6 +271,13 @@ function buildDefaultProtectedPathSpecs(params: {
   ]);
   const rcloneHome = params.env.WORKSPACE_SYNC_RCLONE_HOME?.trim() || path.join(stateDir, "rclone");
   const rcloneConfig = params.env.RCLONE_CONFIG?.trim();
+  // A full restore stages its files and journal in `.restore/` beside each root
+  // it writes (`backup/restore-roots.ts`): the state dir and the config home.
+  const restoreDirs = new Set([
+    path.join(stateDir, ".restore"),
+    ...configHomeFileCandidates(".restore", params.env, params.homedir),
+  ]);
+  const uploadSessionsDir = resolveUploadSessionsDir();
   const explicitVaultKey = params.env.EASY_VAULT_KEY_FILE?.trim();
   const vaultKeyPath = explicitVaultKey
     ? resolveInputPath(explicitVaultKey, process.cwd(), params.homedir)
@@ -286,6 +303,16 @@ function buildDefaultProtectedPathSpecs(params: {
       ? [exactPathSpec(resolveInputPath(rcloneConfig, process.cwd(), params.homedir), "workspace sync credentials")]
       : []),
     treePathSpec(path.join(stateDir, "config-backups"), "gateway config backups"),
+    // A backup's parts and manifest before download or move, a restore's
+    // uploaded parts and the files read from them, and the working copies an
+    // instance export makes of every database, beside the orchestration store.
+    treePathSpec(
+      path.join(path.dirname(resolveOrchestrationDbPath({ stateDir })), "backups"),
+      "backup parts and working files",
+    ),
+    ...[...restoreDirs].map((restoreDir) => treePathSpec(restoreDir, "restore staging")),
+    // Uploads in progress: each session's record says where its bytes go.
+    ...(uploadSessionsDir ? [treePathSpec(uploadSessionsDir, "uploads in progress")] : []),
     treePathSpec(path.join(stateDir, "matrix", "crypto"), "Matrix crypto store"),
     treePathSpec(DEFAULT_BROKER_RUNTIME_DIR, "vault broker control and data paths"),
     ...sqlitePathSpecs(path.join(stateDir, "vault.db"), "vault database"),
