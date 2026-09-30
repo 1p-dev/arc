@@ -122,6 +122,7 @@ import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
+import { createBackupStatusTool } from "../../backup/status-tool.js";
 import { resolveEasyBundledContentDir } from "../../canon/bundled-content-dir.js";
 import { createContextConnectionsTool } from "../../context-connections/tool.js";
 import { createEngramStatusTool } from "../../engram/status-tool.js";
@@ -667,6 +668,9 @@ export function installCoreAgentTools(): void {
   api.registerTool(() => createMemorySystemSettingsGetTool());
   api.registerTool(() => createMemorySystemSettingsSetTool());
   api.registerTool(() => createEngramStatusTool());
+  // Read-only backup, restore and move status with deep links (planning/backup-restore,
+  // decision 9). Owner-only, main only (TOOLS_MANAGEMENT); nothing that moves data or secrets.
+  api.registerTool(() => createBackupStatusTool());
   api.registerTool(() => createMemorySystemSleepTriggerTool());
   api.registerTool(() => createMemorySystemDeleteTool());
   api.registerTool(() => createMemorySystemUpdateAccessTool());

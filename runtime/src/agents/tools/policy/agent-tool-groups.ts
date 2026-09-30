@@ -166,6 +166,11 @@ export const TOOLS_MANAGEMENT = [
   // the tool has no action that reads or enters a pairing code, so an agent in
   // this group can prepare and end a connection and still cannot complete one.
   "a2a_connections",
+  // Backups, restores and moves between instances, read-only with deep links
+  // (planning/backup-restore/full-export-import.md, decision 9). Owner-only in
+  // the tool itself. Starting a backup, issuing a move code, entering a
+  // passphrase, restoring and Go live stay in the operator's UI.
+  "backup_status",
   ...TOOLS_PROJECT_ADMIN,
 ];
 
