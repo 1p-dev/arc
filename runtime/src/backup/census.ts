@@ -33,6 +33,7 @@
 
 import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
 import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../easy-db/orchestration-store-path.js";
+import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
 import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
 import { censusKey } from "./full-contracts.js";
@@ -107,6 +108,12 @@ export const ROW_DUMP_DATABASE_PATHS: Readonly<Record<RowDumpDatabase, string>> 
 
 /** Contacts the contact-list packer does not carry: those whose list no longer exists. */
 const CONTACTS_IN_NO_LIST = "listId NOT IN (SELECT id FROM contact_lists)";
+
+/** API keys a backup carries: the customer's, never the runtime's own service key, which the target's boot provisions for itself. */
+export const API_KEYS_CARRIED = `name <> '${HISTORY_READ_SERVICE_KEY_NAME.replaceAll("'", "''")}'`;
+
+/** A2A peers a backup carries: the paired instances, never this instance's own identity row. */
+export const A2A_PEERS_CARRIED = "is_self = 0";
 
 export const CENSUS: readonly CensusEntry[] = [
   // -------------------------------------------------------------------------
@@ -288,6 +295,12 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("keepTarget", "state", "vault-keys", "The vault key ring; it never travels."),
   pathOwner("keepTarget", "state", "a2a", "This instance's A2A identity keys."),
   pathOwner(
+    "keepTarget",
+    "state",
+    "runtime-principals",
+    "Sandbox principals of this machine: their SSH keys and UID registry, instance-bound.",
+  ),
+  pathOwner(
     "leave",
     "state",
     "tools",
@@ -386,7 +399,12 @@ export const CENSUS: readonly CensusEntry[] = [
     "Each chat's projects travel with the chat.",
   ),
   table("easy.db", "ui_preferences", { owner: "instance" }, "The operator's UI preferences."),
-  table("easy.db", "api_keys", { owner: "instance", secret: true }, "API keys (their digests authorise callers)."),
+  table(
+    "easy.db",
+    "api_keys",
+    { owner: "instance", secret: true, filter: API_KEYS_CARRIED },
+    "API keys (their digests authorise callers); never the runtime's own service key. They arrive revoked, to be reissued.",
+  ),
   table("easy.db", "api_key_usage", { owner: "instance", secret: true }, "API key usage, kept with its keys."),
   table("easy.db", "engram_coordinator_settings", { owner: "instance" }, "Memory coordinator settings."),
   table("easy.db", "engram_memory_settings", { owner: "instance" }, "Per-space memory settings."),
@@ -398,8 +416,8 @@ export const CENSUS: readonly CensusEntry[] = [
   table(
     "easy.db",
     "a2a_peers",
-    { owner: "instance" },
-    "A2A pairings; domain-bound, restored only for the same domain.",
+    { owner: "instance", filter: A2A_PEERS_CARRIED },
+    "A2A pairings; domain-bound, restored only for the same domain; never this instance's own identity row.",
   ),
   table("easy.db", "a2a_grants", { owner: "instance" }, "A2A grants; domain-bound."),
   table("easy.db", "a2a_content_grants", { owner: "instance" }, "A2A content grants; domain-bound."),

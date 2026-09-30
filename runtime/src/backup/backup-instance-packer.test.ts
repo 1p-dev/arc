@@ -9,6 +9,7 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../easy-db/orchestration-store.js";
+import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { captureEnv } from "../test-utils/env.js";
 import {
   censusKey,
@@ -19,6 +20,7 @@ import {
   type InstanceBundle,
 } from "./full-contracts.js";
 import { StagedArchive } from "./import-archive.js";
+import { dumpTableRows } from "./instance-databases.js";
 import { isSecretPath } from "./pack-files.js";
 import { packInstance } from "./pack-instance.js";
 import { SECRET_SENTINEL } from "./redact.js";
@@ -221,6 +223,14 @@ function seedInstance(): void {
   getEasyDb()
     .prepare("INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run("key-1", "ci", "ek_live", CANARIES.apiKeyRow, "[]", 1);
+  getEasyDb()
+    .prepare("INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("key-service", HISTORY_READ_SERVICE_KEY_NAME, "ek_svc", "service-hash", '["history.read"]', 1);
+  const insertPeer = getEasyDb().prepare(
+    "INSERT INTO a2a_peers (peer_id, key_id, public_key, label, is_self, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, 1)",
+  );
+  insertPeer.run("peer-self", "key-self", "pk-self", "This instance", 1);
+  insertPeer.run("peer-other", "key-other", "pk-other", "A partner", 0);
   getEasyDb()
     .prepare("INSERT INTO ui_preferences (key, value_json, updated_at) VALUES (?, ?, ?)")
     .run("theme", '"dark"', "2026-09-30");
@@ -449,11 +459,19 @@ describe("the instance packer without secrets", () => {
     expect(warnings.every((warning) => warning.kind === "tokenShape")).toBe(true);
   });
 
-  it("carries and lists a store the census does not name", async () => {
+  it("leaves behind and lists a store the census does not name", async () => {
     writeJson(path.join(state, "a-new-store", "data.json"), { hello: "world" });
-    const { bundle } = await pack(false);
+    const { bundle, entries } = await pack(false);
     expect(bundle.unclassified).toContain("state:a-new-store");
-    expect(bundle.files.some((file) => file.path === "a-new-store/data.json")).toBe(true);
+    expect(bundle.files.some((file) => file.path.startsWith("a-new-store"))).toBe(false);
+    expect([...entries.keys()].some((name) => name.includes("a-new-store"))).toBe(false);
+  });
+
+  it("leaves the sandbox principals' keys on this machine", async () => {
+    write(path.join(state, "runtime-principals", "keys", "principal-1"), "a private key\n");
+    const { bundle } = await pack(false);
+    expect(bundle.files.some((file) => file.path.startsWith("runtime-principals"))).toBe(false);
+    expect(bundle.unclassified).not.toContain("state:runtime-principals");
   });
 });
 
@@ -490,6 +508,13 @@ describe("the instance packer with secrets", () => {
       "instance/secrets/files/state/credentials/whatsapp/default/creds.json",
     ]);
     expect(entriesHolding(entries, CANARIES.apiKeyRow)).toEqual(["instance/secrets/rows/easy.db/api_keys.jsonl"]);
+    // The runtime's own service key and this instance's own A2A identity never travel.
+    const apiKeyRows = entries.get("instance/secrets/rows/easy.db/api_keys.jsonl")!.toString("utf8");
+    expect(apiKeyRows).toContain('"key-1"');
+    expect(apiKeyRows).not.toContain(HISTORY_READ_SERVICE_KEY_NAME);
+    const peers = entries.get("instance/rows/easy.db/a2a_peers.jsonl")!.toString("utf8");
+    expect(peers).toContain('"peer-other"');
+    expect(peers).not.toContain('"peer-self"');
     const dotEnv = bundle.files.find((file) => file.path === ".env");
     expect(dotEnv).toMatchObject({ secret: true, archivePath: "instance/secrets/files/state/.env" });
   });
@@ -631,5 +656,42 @@ describe("the token scan", () => {
     const binary = path.join(root, "blob.bin");
     write(binary, Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(canary("binary"))]));
     await expect(assertFileHasNoTokenShape(binary, "blob.bin")).resolves.toBeUndefined();
+  });
+});
+
+describe("row dumps without secrets", () => {
+  it("leaves out rows whose identifying value is redacted, so a restore cannot collapse them onto one key", async () => {
+    const db = new DatabaseSync(path.join(root, "unique.db"));
+    try {
+      db.exec(`
+        CREATE TABLE invites (id TEXT PRIMARY KEY, token_digest TEXT NOT NULL UNIQUE, label TEXT);
+        CREATE TABLE notes (id TEXT PRIMARY KEY, api_token TEXT);
+        INSERT INTO invites VALUES ('i1', 'digest-one', 'first'), ('i2', 'digest-two', 'second');
+        INSERT INTO notes VALUES ('n1', 'tok-1'), ('n2', 'tok-2');
+      `);
+      const dump = async (table: string, redact: boolean) => {
+        const destinationPath = path.join(root, `${table}-${String(redact)}.jsonl`);
+        const result = await dumpTableRows({ db, table, filter: null, destinationPath, redact });
+        const rows = fs
+          .readFileSync(destinationPath, "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+        return { result, rows };
+      };
+      const invites = await dump("invites", true);
+      expect(invites.rows).toEqual([]);
+      expect(invites.result).toMatchObject({ rowCount: 0, skippedRows: 2 });
+      // A secret column that identifies nothing is redacted and the row kept.
+      const notes = await dump("notes", true);
+      expect(notes.rows.map((row) => [row.id, row.api_token])).toEqual([
+        ["n1", SECRET_SENTINEL],
+        ["n2", SECRET_SENTINEL],
+      ]);
+      // With secrets, every row travels as it is.
+      expect((await dump("invites", false)).rows.map((row) => row.token_digest)).toEqual(["digest-one", "digest-two"]);
+    } finally {
+      db.close();
+    }
   });
 });

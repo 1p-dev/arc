@@ -204,6 +204,34 @@ export async function finishDatabaseCopy(path: string): Promise<void> {
   await compactSqliteFile(path);
 }
 
+/**
+ * Columns whose value alone identifies a row: a one-column primary key or
+ * UNIQUE index. A redacted value there would give every row the same key, and
+ * the restore's INSERT OR REPLACE would keep only the last of them.
+ */
+function uniqueColumns(db: DatabaseSync, table: string): Set<string> {
+  const unique = new Set<string>();
+  const info = db.prepare(`PRAGMA table_info(${quoteIdentifier(table)})`).all() as Array<{ name: string; pk: number }>;
+  const keyColumns = info.filter((column) => column.pk > 0);
+  if (keyColumns.length === 1) {
+    unique.add(keyColumns[0].name);
+  }
+  const indexes = db.prepare(`PRAGMA index_list(${quoteIdentifier(table)})`).all() as Array<{
+    name: string;
+    unique: number;
+  }>;
+  for (const index of indexes) {
+    if (index.unique !== 1) {
+      continue;
+    }
+    const indexed = db.prepare(`PRAGMA index_info(${quoteIdentifier(index.name)})`).all() as Array<{ name: string }>;
+    if (indexed.length === 1 && indexed[0].name) {
+      unique.add(indexed[0].name);
+    }
+  }
+  return unique;
+}
+
 /** A JSON value for one cell: blobs as `{ "$base64": ... }`, everything else as it is. */
 function encodeCell(value: unknown): unknown {
   if (value instanceof Uint8Array) {
@@ -223,12 +251,16 @@ export interface RowDumpResult {
   bytes: number;
   /** Values masked for holding a credential's shape (redacted dumps only). */
   maskedValues: number;
+  /** Rows left out because redaction emptied the value that identifies them (redacted dumps only). */
+  skippedRows: number;
 }
 
 /**
  * Writes one table of a database copy as JSON lines (one object per row, keyed
  * by column name; a blob as `{ "$base64": ... }`), optionally filtered by the
- * census's `WHERE` expression, redacted unless secrets are included.
+ * census's `WHERE` expression, redacted unless secrets are included. A row
+ * whose identifying value (see `uniqueColumns`) is redacted or masked is left out: it
+ * could not be restored as itself, and would overwrite its neighbours.
  */
 export async function dumpTableRows(params: {
   db: DatabaseSync;
@@ -245,9 +277,11 @@ export async function dumpTableRows(params: {
   const page = db.prepare(
     `SELECT rowid AS "__backup_rowid", ${selectList} FROM ${quotedTable} WHERE ${where}rowid > ? ORDER BY rowid LIMIT ?`,
   );
+  const identifying = redact ? uniqueColumns(db, table) : new Set<string>();
   const out = createWriteStream(destinationPath, { mode: 0o600 });
   const hash = createHash("sha256");
   let rowCount = 0;
+  let skippedRows = 0;
   let bytes = 0;
   let after = Number.MIN_SAFE_INTEGER;
   const tally: MaskTally = { masked: 0 };
@@ -260,9 +294,17 @@ export async function dumpTableRows(params: {
       for (const row of rows) {
         after = Number(row.__backup_rowid);
         const record: Record<string, unknown> = {};
+        let identityRedacted = false;
         for (const column of columns) {
           const value = redact ? redactCell(column, row[column], tally) : row[column];
+          if (identifying.has(column) && value !== row[column]) {
+            identityRedacted = true;
+          }
           record[column] = encodeCell(value);
+        }
+        if (identityRedacted) {
+          skippedRows += 1;
+          continue;
         }
         const line = `${JSON.stringify(record)}\n`;
         hash.update(line);
@@ -278,7 +320,7 @@ export async function dumpTableRows(params: {
     out.end();
     await once(out, "close");
   }
-  return { columns, rowCount, sha256: hash.digest("hex"), bytes, maskedValues: tally.masked };
+  return { columns, rowCount, sha256: hash.digest("hex"), bytes, maskedValues: tally.masked, skippedRows };
 }
 
 /** Opens a database copy read-only for row dumps. */

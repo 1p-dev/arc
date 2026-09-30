@@ -12,8 +12,9 @@
 //   `agents.list` (the agent packer's).
 // - Files: every file under a census path the `instance` owner holds, walked
 //   from the three roots, the most specific census entry deciding each one.
-//   A top-level entry the census does not name is carried too and listed in
-//   `unclassified`, so a new store travels on its first day and shows up here.
+//   An entry the census does not name is left behind and listed in
+//   `unclassified` (the preview shows the list): nobody has decided whether it
+//   is secret or instance-bound, so it never travels by default.
 // - Databases: consistent `backup()` snapshots (`easy-db/sqlite-snapshot.ts`).
 // - Rows: the census's tables of `easy.db` and `orchestration.db` as JSON lines,
 //   read from a snapshot, never from the live store.
@@ -34,6 +35,7 @@ import { createReadStream, realpathSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import JSON5 from "json5";
+import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import type { OAuthCredential } from "../agents/auth-profiles/types.js";
 import { withoutInstanceBoundConfig } from "../canon/instance-bound-config.js";
 import { resolveEasyConfigHome, resolveEasyConfigPath, resolveEasyStateDir } from "../canon/paths.js";
@@ -167,9 +169,8 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
   for (const [key, value] of Object.entries(portable)) {
     const entry = censusConfigEntry(key);
     if (!entry) {
-      // A key the census does not know yet: carried, and listed.
+      // A key the census does not know yet: left behind, and listed.
       unclassifiedKeys.push(key);
-      config[key] = value;
       continue;
     }
     if (entry.owner === "instance") {
@@ -268,12 +269,12 @@ async function carryFile(params: {
   absPath: string;
   root: InstanceRoot;
   relPath: string;
-  entry: CensusEntry | null;
+  entry: CensusEntry;
 }): Promise<void> {
   const { state, absPath, root, relPath, entry } = params;
   const { ctx, bundle } = state;
-  const secret = entry?.secret ?? false; // secret-scan-ok: a flag or field name, not a credential
-  const key = entry ? censusKey(entry.store) : `unclassified:${root}:${relPath.split("/")[0]}`;
+  const secret = entry.secret; // secret-scan-ok: a flag or field name, not a credential
+  const key = censusKey(entry.store);
   if (secret && !ctx.includeSecrets) {
     state.omittedStores.add(key);
     return;
@@ -328,21 +329,21 @@ function redactJsonFile(data: Buffer, key: string): Buffer {
   return Buffer.from(`${JSON.stringify(redacted, null, 2)}\n`, "utf-8");
 }
 
-/** Carries a file or a whole folder that one census entry (or none) owns. */
+/** Carries a file or a whole folder that one census entry owns. */
 async function carryTree(params: {
   state: PackState;
   absPath: string;
   isDirectory: boolean;
   root: InstanceRoot;
   relPath: string;
-  entry: CensusEntry | null;
+  entry: CensusEntry;
 }): Promise<void> {
   const { state, absPath, isDirectory, root, relPath, entry } = params;
   if (!isDirectory) {
     await carryFile({ state, absPath, root, relPath, entry });
     return;
   }
-  if (entry?.secret && !state.ctx.includeSecrets) {
+  if (entry.secret && !state.ctx.includeSecrets) {
     state.omittedStores.add(censusKey(entry.store));
     return;
   }
@@ -380,9 +381,8 @@ async function walkRoot(state: PackState, physical: PhysicalRoot, relDir: string
       continue;
     }
     if (!entry) {
-      const root = physical.roots[0];
-      state.bundle.unclassified.push(`${root}:${relPath}`);
-      await carryTree({ state, absPath, isDirectory: info.isDirectory(), root, relPath, entry: null });
+      // Nobody has said whether it is secret or this machine's own: left behind, listed.
+      state.bundle.unclassified.push(`${physical.roots[0]}:${relPath}`);
       continue;
     }
     if (entry.owner !== "instance" || isSnapshotEntry(entry) || censusKey(entry.store) === VAULT_STORE_KEY) {
@@ -558,6 +558,7 @@ export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
     vault: null,
     omitted: { vaultItems: [], secretStores: [] },
     unclassified: [],
+    sourceA2aOrigin: resolveA2aExpectedOrigin(),
   };
   const state: PackState = { ctx, bundle, omittedStores: new Set() };
 
