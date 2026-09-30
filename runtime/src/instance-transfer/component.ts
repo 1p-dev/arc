@@ -14,7 +14,7 @@ import { offerFiles } from "./offer.js";
 import { Partials } from "./partials.js";
 import type { InstanceTransferOptions, InstanceTransferPorts } from "./ports.js";
 import { Receiver } from "./receiver.js";
-import { createRoute } from "./route.js";
+import { createRoute, stopServing } from "./route.js";
 import { TransferStore, projectStatus, projectSummary, initialRow } from "./store.js";
 import { parseOffer } from "./validation.js";
 
@@ -247,6 +247,7 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
       if (!changed) {
         return;
       }
+      stopServing(store.db, setId, "cancelled");
       const job = running.get(setId);
       job?.controller.abort();
       await job?.done;
@@ -266,6 +267,9 @@ export function createInstanceTransfer(ports: InstanceTransferPorts, options: In
             current.state = "revoked";
           }
         });
+        if (changed) {
+          stopServing(store.db, row.setId, "revoked");
+        }
         if (changed && row.state !== "arrived") {
           observe(ports, store, row.setId, "failed");
         }

@@ -75,6 +75,39 @@ describe("transfer authority and integrity", () => {
     await a.component.revoke({ peerId: b.id });
     expect(a.component.status(value.setId)?.state).toBe("revoked");
   });
+  it("cuts a file response still streaming when its set is revoked or cancelled", async () => {
+    for (const stop of ["revoke", "cancel"] as const) {
+      const { a, b } = await setup();
+      // Far more than the socket buffers hold, so the response is still streaming when the set stops.
+      const bytes = Buffer.alloc(64 * 1024 * 1024, 5);
+      const value = await offer(a, b, { big: bytes });
+      const url = value.manifestUrl.replace("manifest", "f/0");
+      const response = await signed(b, a, url);
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      const first = await reader.read();
+      let received = first.value?.length ?? 0;
+      if (stop === "revoke") {
+        await a.component.revoke({ peerId: b.id });
+      } else {
+        await a.component.cancel(value.setId);
+      }
+      const drained = (async () => {
+        for (;;) {
+          const next = await reader.read();
+          if (next.done) {
+            return received;
+          }
+          received += next.value.length;
+        }
+      })();
+      await expect(drained).rejects.toThrow();
+      expect(received).toBeLessThan(bytes.length);
+      const again = await signed(b, a, url, "GET", undefined, { range: `bytes=${received}-` });
+      expect(again.status).toBe(403);
+      expect(await again.json()).toEqual({ error: stop === "revoke" ? "revoked" : "cancelled" });
+    }
+  });
   it("supports HEAD and suffix ranges and never widens a mismatching If-Range", async () => {
     const { a, b } = await setup();
     const value = await offer(a, b, { file: "0123456789" });
