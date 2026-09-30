@@ -442,7 +442,12 @@ describe("pulling", () => {
 
     const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const started = await next.move.puller.start({ code, reauth }, null);
-    expect(started).toEqual({ importId: "imp1", summary: SUMMARY, encrypted: false });
+    expect(started).toEqual({
+      importId: "imp1",
+      summary: SUMMARY,
+      encrypted: false,
+      sourceHost: new URL(old.origin).host,
+    });
     expect(getMove(EXPORT_ID)).toMatchObject({
       claimedByPeerId: next.peerId,
       claimedByLabel: new URL(next.origin).host,

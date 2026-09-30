@@ -726,6 +726,8 @@ export interface PullStartResponse {
   importId: string;
   summary: ManifestSummaryV7;
   encrypted: boolean;
+  /** Host of the old instance from the code's origin, which the code proves; shown instead of the summary's self-reported label. */
+  sourceHost: string;
 }
 
 export type PullState =

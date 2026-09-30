@@ -1394,6 +1394,8 @@ export interface PullStartResponse {
   summary: ManifestSummaryV7;
   /** True when the passphrase is needed (`backup.import.unlock`). */
   encrypted: boolean;
+  /** Host of the old instance, with its port when not the default (`new URL(origin).host` of the code's origin): the address this instance pulls from, which the code proves. The Pull panel shows this, not the summary's self-reported `sourceInstanceLabel`. */
+  sourceHost: string;
 }
 
 /** State of a pull on the new instance, before the import's own phases take over. */

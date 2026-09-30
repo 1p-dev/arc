@@ -319,7 +319,12 @@ export class MovePuller {
     // Nothing moves yet: the operator sees the summary and the checks first (`confirm`).
     putPull({ ...provisional, importId, state: "awaitingConfirmation" });
     updatePull(importId, { listing: answer.listing }, now);
-    return { importId, summary: answer.listing.summary, encrypted: answer.listing.encrypted };
+    return {
+      importId,
+      summary: answer.listing.summary,
+      encrypted: answer.listing.encrypted,
+      sourceHost: new URL(fields.origin).host,
+    };
   }
 
   /**
