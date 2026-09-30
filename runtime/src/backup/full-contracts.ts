@@ -20,10 +20,11 @@ import type {
   ExportScope,
   ManifestEntity,
   ManifestPart,
+  ManifestProject,
   MasterManifestV6,
   Selection,
 } from "./manifest.js";
-import type { ProjectMappingProposal } from "./planner.js";
+import type { ImportWarning, ProjectMappingProposal } from "./planner.js";
 import type { ExportStatus, ImportStatus } from "./registry.js";
 
 // ---------------------------------------------------------------------------
@@ -597,6 +598,8 @@ export interface ExportStartRequest {
   passphrase?: string;
   /** Required when `flags.includeSecrets` or the scope is `instance`. */
   reauth?: ReauthProof;
+  /** Ids to leave out of a selection key whose value is `"all"`, resolved within the scope on the server (server-side select all). */
+  exclude?: Partial<Record<keyof SelectionV7, string[]>>;
 }
 
 /** `backup.export.start` response. */
@@ -698,10 +701,25 @@ export interface ExportCountsResponse {
 /** Which exports `backup.export.list` returns. */
 export type ExportListKind = "full" | "selective" | "all";
 
+/** The "..." section a selective export belongs to, so each section lists its own exports from a paged, server-filtered list. */
+export type ExportSection =
+  | "projectBundle"
+  | "agents"
+  | "sharedSkills"
+  | "flowsJobs"
+  | "workspaces"
+  | "memorySpaces"
+  | "scheduledTasks"
+  | "contacts"
+  | "chats"
+  | "other";
+
 /** `backup.export.list` request, now cursor-paged and filtered on the server. */
 export interface ExportListRequest extends PageRequest {
   /** Kind filter; defaults to all. */
   kind?: ExportListKind;
+  /** Section filter, for the "..." sections. */
+  section?: ExportSection;
 }
 
 /** One row of the export list. */
@@ -722,6 +740,14 @@ export interface ExportListItem {
   partCount: number | null;
   /** Total bytes, null while unknown. */
   totalBytes: number | null;
+  /** The section a selective export belongs to; null for a full backup. */
+  section: ExportSection | null;
+  /** What was selected, for the row's summary. */
+  selection: SelectionV7;
+  /** ISO expiry of the prepared parts, null when none or already gone. */
+  expiresAt: string | null;
+  /** Plain failure message for a failed export; never carries a secret, path or token. */
+  error: string | null;
 }
 
 /** `backup.export.list` response. */
@@ -836,6 +862,8 @@ export interface ImportPreviewSummary {
   projectMappings: ProjectMappingProposal[];
   /** True for an old archive whose project-linked items need one target project. */
   requiresTargetProject: boolean;
+  /** Source projects in the archive's graph, for the mapping rows and the "Create a new project" name. */
+  projects: ManifestProject[];
 }
 
 /** One part of an import as received. */
@@ -900,6 +928,8 @@ export interface ImportItem {
   missing: string[];
   /** Whether it was selected or dependency-added at export. */
   addedBy: "selection" | "dependency" | null;
+  /** Why a dependency was added, as the merge review shows today; null for a selected item. */
+  dependencyReason: string | null;
 }
 
 /** `backup.import.items` request, new: the preview's items, paged and filtered. */
@@ -935,8 +965,17 @@ export interface ImportPlanRequest {
 export interface ImportPlanResponse {
   /** Digest of the server-held plan. */
   planDigest: string;
-  /** Operations by kind. */
-  counts: { create: number; overwrite: number; keep: number; skip: number };
+  /** Operations by kind, plus the membership and Fold source writes the plan makes. */
+  counts: {
+    create: number;
+    overwrite: number;
+    keep: number;
+    skip: number;
+    memberships: number;
+    foldSourceConnections: number;
+  };
+  /** Planner warnings, as the merge review lists them today; a blocking one disables Apply. */
+  warnings: ImportWarning[];
 }
 
 /** `backup.import.apply` request, changed: the plan digest, the password check, and background apply. */
