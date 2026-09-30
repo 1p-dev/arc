@@ -61,7 +61,7 @@ It restarts itself about a minute in. Provisioning and skills-sync write the con
 
 ## Two boot modes
 
-`boot: "minimal"` is the default and is what almost everything should use: about 13 s warm, forty side systems skipped.
+`boot: "minimal"` is the default and is what almost everything should use: about 13 s warm, forty side systems skipped. One of the skipped systems is `installEasyRegistrations` (`gateway/server.impl.ts`, inside the `!minimalTestGateway` block), which registers the Easy runtime methods, every `backup.*` among them: a minimal child answers those with "unknown method", so a journey that calls them boots `full`.
 
 `boot: "full"` is the real boot, for the one thing minimal cannot show. A minimal child carries `VITEST=1`, because `canon/test-gateway-mode.ts` grants the minimal boot only to a process that looks like a test run, and `config/sessions/sessions-db.ts:114-122` reads that same marker and puts the session store in `":memory:"`. So a minimal instance has no `sessions.db` at all and its sessions die with the process, while its transcripts, being files, survive. Full boot removes the markers instead of setting a flag, which turns the minimal boot off and gives the child a real `<stateDir>/sessions.db` in one move.
 
