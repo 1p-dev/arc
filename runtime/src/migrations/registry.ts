@@ -6,6 +6,7 @@ import { migration as brandingOperatorFieldsCleanup } from "./2026-09-24-brandin
 import { migration as execPermissionModes } from "./2026-09-24-exec-permission-modes.js";
 import { migration as operatorNotesFromMainUserMd } from "./2026-09-24-operator-notes-from-main-user-md.js";
 import { migration as xaiSetupDefaultApi } from "./2026-09-25-xai-setup-default-api.js";
+import { migration as agentSkillReferences } from "./2026-09-30-agent-skill-references.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -27,4 +28,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   brandingOperatorFieldsCleanup,
   execPermissionModes,
   xaiSetupDefaultApi,
+  agentSkillReferences,
 ];
