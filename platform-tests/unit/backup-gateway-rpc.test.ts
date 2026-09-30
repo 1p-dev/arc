@@ -95,7 +95,7 @@ interface Answer {
   error?: { code: string; message: string };
 }
 
-/** The exact method names the Backups UI calls. */
+/** The exact method names the Backups UI calls, the move's included. */
 const ADVERTISED_BACKUP_METHODS = [
   "backup.audit.list",
   "backup.export.candidates",
@@ -114,6 +114,14 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.import.plan",
   "backup.import.preview",
   "backup.import.status",
+  "backup.import.unlock",
+  "backup.move.availability",
+  "backup.move.issue",
+  "backup.move.revoke",
+  "backup.move.status",
+  "backup.pull.confirm",
+  "backup.pull.start",
+  "backup.pull.status",
 ];
 
 let tmpDir: string;
