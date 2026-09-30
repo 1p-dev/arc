@@ -4,7 +4,7 @@
 // available on this instance, the archive's own integrity, the targets a plan
 // names, the resolution's project ids, and the avatar assets it claims.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { listManualFoldSources } from "../context-sources/store.js";
 import { getOrchestrationDb as getDb } from "../easy-db/orchestration-store.js";
@@ -12,7 +12,7 @@ import { getMemorySystem } from "../knowledge/memory-systems.js";
 import { assertProjectId, getProjectLink } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { getApplier, hasApplier } from "./apply.js";
-import { safeStagingPath } from "./import-archive.js";
+import { MAX_IN_MEMORY_ENTRY_BYTES, safeStagingPath } from "./import-archive.js";
 import {
   validateFoldSourceConnections,
   validateProjectDefaultWorkspaces,
@@ -58,6 +58,10 @@ export function validateStagedExport(master: MasterManifest, stagingDir: string,
       throw new Error(`missing entity file in archive: ${entity.type}:${entity.id} (${entity.path})`);
     }
     if (entity.sha256) {
+      // Read whole to hash it, as its applier will read it: never past the in-memory bound.
+      if (statSync(abs).size > MAX_IN_MEMORY_ENTRY_BYTES) {
+        throw new Error(`entity file too large to read: ${entity.type}:${entity.id} (${entity.path})`);
+      }
       const actual = sha256Buffer(readFileSync(abs));
       if (actual !== entity.sha256) {
         throw new Error(`checksum mismatch for ${entity.type}:${entity.id} (${entity.path})`);

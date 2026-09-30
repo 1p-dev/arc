@@ -12,16 +12,19 @@
 // through yauzl, `age` parts through the opener lane 4 registers at unlock
 // (`setEncryptedPartOpener`), which decrypts chunk by chunk in place.
 // `safeStagingPath` lives here because it is what makes a read of an untrusted
-// archive safe.
+// archive safe, and so do the bounds on what a restore reads: how many parts
+// and entries it indexes, how large a manifest it parses, and the space every
+// extraction holds (storage admission) while it writes.
 
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { open as openFile } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
+import { reserveStorage } from "../infra/storage-admission.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { AGE_FILE_MAGIC, PART_HEADER_ENTRY, type PartHeader } from "./full-contracts.js";
+import { AGE_FILE_MAGIC, BACKUP_SCHEMA_VERSION_V7, PART_HEADER_ENTRY, type PartHeader } from "./full-contracts.js";
 import { isMasterManifest, type MasterManifest } from "./manifest.js";
 
 /** Resolve a manifest-supplied relative path and confirm it stays in `root`.
@@ -35,21 +38,62 @@ export function safeStagingPath(root: string, relPath: string): string {
   return abs;
 }
 
+// ---------------------------------------------------------------------------
+// Bounds
+// ---------------------------------------------------------------------------
+
+/** The most parts a backup may declare or name: 512 GB at the default part size. */
+export const MAX_BACKUP_PARTS = 1000;
+
+/** The most entries a restore indexes across its parts; each is held in memory while the parts are read in place. */
+export const MAX_ARCHIVE_ENTRIES = 1_000_000;
+
+/** The master manifest lists every entity; generous, and still a bound on what is parsed in memory. */
+export const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
+
+/** The largest single entry read into memory (a bundle, a row dump). */
+export const MAX_IN_MEMORY_ENTRY_BYTES = 256 * 1024 * 1024;
+
+interface ArchiveLimits {
+  maxEntries: number;
+}
+
+function archiveLimits(): ArchiveLimits {
+  return resolveGlobalSingleton<ArchiveLimits>(Symbol.for("easy.backup.import-archive.limits"), () => ({
+    maxEntries: MAX_ARCHIVE_ENTRIES,
+  }));
+}
+
+/** Tests: lower the entry bound (null restores it). */
+export function setArchiveEntryLimitForTests(maxEntries: number | null): void {
+  archiveLimits().maxEntries = maxEntries ?? MAX_ARCHIVE_ENTRIES;
+}
+
+/** Parse a staged manifest file, refusing one larger than a restore reads. */
+function readManifestFile(path: string): unknown {
+  if (statSync(path).size > MAX_MANIFEST_BYTES) {
+    throw new Error("the backup's manifest is larger than a restore reads");
+  }
+  return JSON.parse(readFileSync(path, "utf-8"));
+}
+
 /**
  * The staged master manifest: the prepared-set manifest when it was dropped
  * too (it carries every part's checksum), else `manifest.json` as the staging
- * extracted it from the last part.
+ * extracted it from the last part. An encrypted backup's manifest is only ever
+ * the one its last part carried, which unlock authenticated: a plaintext
+ * sidecar beside `age` files is never read.
  */
 export function readMasterManifest(stagingDir: string): MasterManifest | null {
-  const sidecars = readdirSync(stagingDir).filter((f) => f.endsWith(".master-manifest.json"));
+  const names = readdirSync(stagingDir);
+  const encrypted = names.some((name) => name.endsWith(".age"));
+  const sidecars = encrypted ? [] : names.filter((f) => f.endsWith(".master-manifest.json"));
   if (sidecars.length > 0) {
-    const raw = readFileSync(join(stagingDir, sidecars[0]), "utf-8");
-    return JSON.parse(raw) as MasterManifest;
+    return readManifestFile(join(stagingDir, sidecars[0])) as MasterManifest;
   }
   const candidate = join(stagingDir, "manifest.json");
   if (existsSync(candidate)) {
-    const raw = readFileSync(candidate, "utf-8");
-    const parsed = JSON.parse(raw) as MasterManifest;
+    const parsed = readManifestFile(candidate) as MasterManifest;
     if (isMasterManifest(parsed)) {
       return parsed;
     }
@@ -125,8 +169,11 @@ export async function openStagedPartZip(path: string, importId: string): Promise
   });
 }
 
-/** Every file entry of an open zip by name, read from its central directory. */
+/** Every file entry of an open zip by name, read from its central directory. Refuses a part listing more entries than a restore reads. */
 export async function indexZipEntries(zipfile: yauzl.ZipFile): Promise<Map<string, yauzl.Entry>> {
+  if (zipfile.entryCount > archiveLimits().maxEntries) {
+    throw new Error(`a backup part lists ${zipfile.entryCount} entries, more than a restore reads`);
+  }
   return await new Promise<Map<string, yauzl.Entry>>((resolveIndex, reject) => {
     const entries = new Map<string, yauzl.Entry>();
     const onEntry = (entry: yauzl.Entry): void => {
@@ -244,8 +291,22 @@ export async function readPartIdentity(
   return { header, manifest };
 }
 
-/** The master manifest lists every entity; generous, and still a bound on what is read into memory. */
-export const MAX_MANIFEST_BYTES = 256 * 1024 * 1024;
+/** The schema version a part's `manifest.json` names: 0 when there is none, and past every version when it cannot be read. */
+async function schemaVersionOf(
+  found: { part: { zipfile: yauzl.ZipFile }; entry: yauzl.Entry } | undefined,
+): Promise<number> {
+  if (!found) {
+    return 0;
+  }
+  try {
+    const parsed = JSON.parse(
+      (await readZipEntry(found.part.zipfile, found.entry, MAX_MANIFEST_BYTES)).toString("utf-8"),
+    ) as { schemaVersion?: unknown };
+    return typeof parsed.schemaVersion === "number" ? parsed.schemaVersion : Number.POSITIVE_INFINITY;
+  } catch {
+    return Number.POSITIVE_INFINITY;
+  }
+}
 
 // ---------------------------------------------------------------------------
 // The staged archive, read in place
@@ -288,7 +349,10 @@ export class StagedArchive {
   /**
    * Open these parts. Every part's `part.json`, when it has one, must name this
    * export and its own number: a part renamed onto another's number, or one
-   * from another backup, is refused here.
+   * from another backup, is refused here. A part without one is read only from
+   * a plain backup from before schema 7: every encrypted part, and every part
+   * of a schema 7 backup, must carry it. The parts together may list at most
+   * `MAX_ARCHIVE_ENTRIES` entries.
    */
   static async open(
     importId: string,
@@ -297,14 +361,25 @@ export class StagedArchive {
   ): Promise<StagedArchive> {
     const opened = new Map<number, OpenPart>();
     const index = new Map<string, { part: OpenPart; entry: yauzl.Entry }>();
+    const headerless: number[] = [];
+    let listed = 0;
     try {
       for (const { partNumber, path } of parts.toSorted((a, b) => a.partNumber - b.partNumber)) {
         const zipfile = await openStagedPartZip(path, importId);
         const part: OpenPart = { partNumber, path, zipfile, open: true };
         opened.set(partNumber, part);
         const entries = await indexZipEntries(zipfile);
+        listed += entries.size;
+        if (listed > archiveLimits().maxEntries) {
+          throw new Error("this backup lists more entries than a restore reads");
+        }
         const headerEntry = entries.get(PART_HEADER_ENTRY);
-        if (headerEntry) {
+        if (!headerEntry) {
+          if (path.endsWith(".age")) {
+            throw new Error(`part ${partNumber} has no part.json; every encrypted part carries one`);
+          }
+          headerless.push(partNumber);
+        } else {
           const header = parsePartHeader(await readZipEntry(zipfile, headerEntry, 64 * 1024));
           if (
             !header ||
@@ -322,6 +397,9 @@ export class StagedArchive {
           // copy in the later one, as extracting every part in order did.
           index.set(name, { part, entry });
         }
+      }
+      if (headerless.length > 0 && (await schemaVersionOf(index.get("manifest.json"))) >= BACKUP_SCHEMA_VERSION_V7) {
+        throw new Error(`part ${headerless[0]} has no part.json; every part of this backup carries one`);
       }
     } catch (err) {
       for (const part of opened.values()) {
@@ -393,27 +471,50 @@ export class StagedArchive {
   }
 
   /** An entry's bytes in memory (for small files: manifests, bundles). */
-  async readBuffer(name: string, maxBytes = MAX_MANIFEST_BYTES): Promise<Buffer> {
+  async readBuffer(name: string, maxBytes = MAX_IN_MEMORY_ENTRY_BYTES): Promise<Buffer> {
     const { part, entry } = this.locate(name);
     return await readZipEntry(part.zipfile, entry, maxBytes);
   }
 
   /** Write one entry under `destRoot` at its own relative path; the zip-slip guard applies. */
   async extractTo(name: string, destRoot: string): Promise<string> {
-    const outPath = safeStagingPath(destRoot, name);
-    const stream = await this.openStream(name);
-    mkdirSync(dirname(outPath), { recursive: true });
-    await pipeline(stream, createWriteStream(outPath));
+    const [outPath] = await this.extractAll([name], destRoot);
     return outPath;
   }
 
   /** Write every entry under `prefix` beneath `destRoot`. Returns how many. */
   async extractPrefix(prefix: string, destRoot: string): Promise<number> {
     const names = this.entries(prefix);
-    for (const name of names) {
-      await this.extractTo(name, destRoot);
-    }
+    await this.extractAll(names, destRoot);
     return names.length;
+  }
+
+  /**
+   * Write entries beneath `destRoot`, holding the space their declared sizes
+   * need while they are written, under the runtime's storage policy. The
+   * declared size is what the reader holds each entry's bytes to, so the sum
+   * bounds what lands; a backup that would not fit is refused before a byte is
+   * written.
+   */
+  private async extractAll(names: string[], destRoot: string): Promise<string[]> {
+    const outPaths = names.map((name) => safeStagingPath(destRoot, name));
+    const declared = names.reduce((sum, name) => sum + this.locate(name).entry.uncompressedSize, 0);
+    const admitted = await reserveStorage({
+      demands: [{ path: destRoot, peakBytes: declared, label: "the restore's staging area" }],
+    });
+    if (!admitted.ok) {
+      throw new Error(`there is not room to read this backup: ${admitted.detail}`);
+    }
+    try {
+      for (const [index, name] of names.entries()) {
+        const stream = await this.openStream(name);
+        mkdirSync(dirname(outPaths[index]), { recursive: true });
+        await pipeline(stream, createWriteStream(outPaths[index]));
+      }
+    } finally {
+      admitted.reservation.release();
+    }
+    return outPaths;
   }
 
   /** Close one part: its entries can no longer be read, and its file may be deleted. */

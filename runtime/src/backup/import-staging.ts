@@ -8,11 +8,14 @@
 // until unlock, so it is identified by its name (parsed tolerantly), and its
 // header is checked when the archive is opened after unlock.
 //
-// The first part fixes the import's export id; a part from any other backup is
-// refused. The master manifest lives in the last part, which the Restore tab
-// uploads first, so the part count and summary are known before gigabytes
-// move. When the prepared-set manifest is dropped too, every part's SHA-256 is
-// checked against it.
+// The first part fixes the import's export id and whether it is encrypted (a
+// pull knows both from the listing, before any part); a part from any other
+// backup, or of the other kind, is refused, and an encrypted import takes no
+// plaintext manifest beside its parts. The master manifest lives in the last
+// part, which the Restore tab uploads first, so the part count and summary are
+// known before gigabytes move. When the prepared-set manifest is dropped too,
+// every part's SHA-256 is checked against it. A backup declares at most
+// `MAX_BACKUP_PARTS` parts.
 //
 // Parts are renamed into the staging directory, never copied: an upload writes
 // its chunks straight into `.incoming/` beside them, on the same filesystem.
@@ -20,7 +23,17 @@
 // `.staging.json` beside the parts.
 
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { writeFile, rename as renameAsync } from "node:fs/promises";
 import { join } from "node:path";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
@@ -29,6 +42,7 @@ import { reserveStorage, type StorageAdmissionResult } from "../infra/storage-ad
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
 import {
+  BACKUP_SCHEMA_VERSION_V7,
   formatPartFileName,
   formatPreparedSetManifestFileName,
   parsePartFileName,
@@ -39,37 +53,75 @@ import {
   isAgeFile,
   openStagedPartZip,
   readPartIdentity,
+  MAX_BACKUP_PARTS,
   MAX_MANIFEST_BYTES,
 } from "./import-archive.js";
 import type { ManifestPart, MasterManifest } from "./manifest.js";
 import { sha256File } from "./prepared-set.js";
 import { createImport, getImport, updateImportStatus, type ImportRecord } from "./registry.js";
 
+/** An import id: it names a staging directory, so it is never anything but letters and digits. */
+export const IMPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
+
+/** An upload id as it names a file in `.incoming/`: never a path. */
+const INCOMING_UPLOAD_ID_RE = /^[0-9a-z][0-9a-z._-]{0,127}$/i;
+
+/** An import's staging directory, without creating it. Throws for an id that is not an import id. */
+function stagingPath(importId: string): string {
+  if (!IMPORT_ID_RE.test(importId)) {
+    throw new Error("invalid import id");
+  }
+  return join(dataDir(), "backups", "imports", importId);
+}
+
 export function importStagingDir(importId: string): string {
-  const dir = join(dataDir(), "backups", "imports", importId);
+  const dir = stagingPath(importId);
   mkdirSync(dir, { recursive: true });
   return dir;
 }
 
-/** Where an upload's chunks are written, inside the staging directory so the finished part is renamed into place. */
-export function incomingPartPath(importId: string, uploadId: string): string {
-  const dir = join(importStagingDir(importId), ".incoming");
-  mkdirSync(dir, { recursive: true });
-  return join(dir, `${uploadId}.part`);
+/**
+ * Where an upload's chunks are written, inside the staging directory so the
+ * finished part is renamed into place, without creating anything. Always
+ * computed from the two ids, never read back from anywhere.
+ */
+export function incomingPartPathFor(importId: string, uploadId: string): string {
+  if (!INCOMING_UPLOAD_ID_RE.test(uploadId)) {
+    throw new Error("invalid upload id");
+  }
+  return join(stagingPath(importId), ".incoming", `${uploadId}.part`);
 }
 
-/** Create a new import record; caller uploads parts via HTTP after this. */
-export function createImportRecord(actor: string): ImportRecord {
+/** Where an upload's chunks are written, its directory created. */
+export function incomingPartPath(importId: string, uploadId: string): string {
+  const path = incomingPartPathFor(importId, uploadId);
+  mkdirSync(join(importStagingDir(importId), ".incoming"), { recursive: true });
+  return path;
+}
+
+/**
+ * Create a new import record; caller uploads parts via HTTP after this. A pull
+ * passes what its listing says (`source`): the export id and whether the parts
+ * are encrypted are then fixed before the first part arrives.
+ */
+export function createImportRecord(actor: string, source?: { exportId: string; encrypted: boolean }): ImportRecord {
   const id = randomUUID().replace(/-/g, "").slice(0, 22);
-  importStagingDir(id); // ensure dir exists
+  const dir = importStagingDir(id);
+  if (source) {
+    const index = readIndex(dir);
+    index.exportId = source.exportId;
+    index.encrypted = source.encrypted;
+    writeIndexSync(dir, index);
+  }
   const rec = createImport(id, actor);
   writeAudit(actor, "import.upload", id, {});
   return rec;
 }
 
-/** Delete an import's staging directory: its parts, uploads in progress and extracted files. */
+/** Delete an import's staging directory (its parts, uploads in progress and extracted files) and give back its uploads' space. */
 export function discardImportStaging(importId: string): void {
-  rmSync(join(dataDir(), "backups", "imports", importId), { recursive: true, force: true });
+  releaseImportUploadSpace(importId);
+  rmSync(stagingPath(importId), { recursive: true, force: true });
 }
 
 // ---------------------------------------------------------------------------
@@ -91,6 +143,69 @@ function importsRootDir(): string {
   const dir = join(dataDir(), "backups", "imports");
   mkdirSync(dir, { recursive: true });
   return dir;
+}
+
+// ---------------------------------------------------------------------------
+// Space held by uploads in progress
+// ---------------------------------------------------------------------------
+
+/** An upload's reserved space goes back after this long with no chunk; its next chunk is admitted again. */
+export const UPLOAD_SPACE_IDLE_MS = 10 * 60 * 1000;
+
+interface UploadSpaceHold {
+  importId: string;
+  release: () => void;
+  timer: ReturnType<typeof setTimeout>;
+}
+
+function uploadHolds(): Map<string, UploadSpaceHold> {
+  return resolveGlobalMap<string, UploadSpaceHold>(Symbol.for("easy.backup.import-staging.upload-holds"));
+}
+
+function idleTimer(uploadId: string): ReturnType<typeof setTimeout> {
+  const timer = setTimeout(() => releaseUploadSpace(uploadId), UPLOAD_SPACE_IDLE_MS);
+  timer.unref?.();
+  return timer;
+}
+
+/**
+ * Hold an upload's admitted space (`admitStagingBytes`) until the part is in,
+ * the upload or its import is cancelled, or no chunk comes for
+ * `UPLOAD_SPACE_IDLE_MS`. Replaces any hold the upload had.
+ */
+export function holdUploadSpace(importId: string, uploadId: string, reservation: { release: () => void }): void {
+  releaseUploadSpace(uploadId);
+  uploadHolds().set(uploadId, { importId, release: reservation.release, timer: idleTimer(uploadId) });
+}
+
+/** A chunk arrived: the hold's idle clock starts again. False when the upload holds nothing (it went idle, or a restart). */
+export function touchUploadSpace(uploadId: string): boolean {
+  const hold = uploadHolds().get(uploadId);
+  if (!hold) {
+    return false;
+  }
+  clearTimeout(hold.timer);
+  hold.timer = idleTimer(uploadId);
+  return true;
+}
+
+/** Give back an upload's held space. Idempotent. */
+export function releaseUploadSpace(uploadId: string): void {
+  const hold = uploadHolds().get(uploadId);
+  if (!hold) {
+    return;
+  }
+  clearTimeout(hold.timer);
+  uploadHolds().delete(uploadId);
+  hold.release();
+}
+
+function releaseImportUploadSpace(importId: string): void {
+  for (const [uploadId, hold] of uploadHolds()) {
+    if (hold.importId === importId) {
+      releaseUploadSpace(uploadId);
+    }
+  }
 }
 
 /** Free bytes where imports are staged, null when it cannot be measured. */
@@ -139,6 +254,8 @@ interface IncomingUpload {
 interface StagingIndex {
   v: 1;
   exportId: string | null;
+  /** Whether this import's parts are encrypted: fixed by its first file, or by a pull's listing. Null until then. */
+  encrypted?: boolean | null;
   partCount: number | null;
   parts: Record<string, StagedPartRecord>;
   /** Each part's size and SHA-256 from the prepared-set manifest, once dropped. */
@@ -158,6 +275,19 @@ function readIndex(stagingDir: string): StagingIndex {
     // absent or unreadable: start again from what is on disk
   }
   return { v: 1, exportId: null, partCount: null, parts: {}, expected: null, incoming: {} };
+}
+
+function writeIndexSync(stagingDir: string, index: StagingIndex): void {
+  writeFileSync(join(stagingDir, STAGING_INDEX_FILE), JSON.stringify(index), "utf-8");
+}
+
+/** Whether the import's parts are encrypted, as its index has it; null while nothing has fixed it. */
+function importEncrypted(index: StagingIndex): boolean | null {
+  if (typeof index.encrypted === "boolean") {
+    return index.encrypted;
+  }
+  const first = Object.values(index.parts)[0];
+  return first ? first.encrypted : null;
 }
 
 async function writeIndex(stagingDir: string, index: StagingIndex): Promise<void> {
@@ -187,7 +317,7 @@ async function withImportLock<T>(importId: string, work: () => Promise<T>): Prom
   }
 }
 
-/** Parts in the staging root, by their canonical names. */
+/** Parts in the staging root, by their canonical names, of the import's own kind (encrypted or not) once that is fixed. */
 function stagedPartFiles(stagingDir: string): Array<{ partNumber: number; filename: string; encrypted: boolean }> {
   let names: string[];
   try {
@@ -195,10 +325,16 @@ function stagedPartFiles(stagingDir: string): Array<{ partNumber: number; filena
   } catch {
     return [];
   }
+  const encrypted = importEncrypted(readIndex(stagingDir));
   const out: Array<{ partNumber: number; filename: string; encrypted: boolean }> = [];
   for (const name of names) {
     const parsed = parsePartFileName(name);
-    if (parsed && name === formatPartFileName(parsed.exportId, parsed.partNumber, parsed.encrypted)) {
+    if (
+      parsed &&
+      parsed.partNumber <= MAX_BACKUP_PARTS &&
+      (encrypted === null || parsed.encrypted === encrypted) &&
+      name === formatPartFileName(parsed.exportId, parsed.partNumber, parsed.encrypted)
+    ) {
       out.push({ partNumber: parsed.partNumber, filename: name, encrypted: parsed.encrypted });
     }
   }
@@ -238,15 +374,20 @@ export async function noteIncomingUpload(
   });
 }
 
-/** Forget an upload (finished, cancelled or stale) and delete its partial file. */
+/** Forget an upload (finished, cancelled or stale), delete its partial file and give back its space. */
 export async function forgetIncomingUpload(importId: string, uploadId: string): Promise<void> {
+  releaseUploadSpace(uploadId);
+  // Both ids name paths: anything else is nothing this import holds.
+  if (!IMPORT_ID_RE.test(importId) || !INCOMING_UPLOAD_ID_RE.test(uploadId)) {
+    return;
+  }
   await withImportLock(importId, async () => {
     // Never recreate a staging directory a cancel already deleted.
-    const stagingDir = join(dataDir(), "backups", "imports", importId);
+    const stagingDir = stagingPath(importId);
     if (!existsSync(stagingDir)) {
       return;
     }
-    rmSync(join(stagingDir, ".incoming", `${uploadId}.part`), { force: true });
+    rmSync(incomingPartPathFor(importId, uploadId), { force: true });
     const index = readIndex(stagingDir);
     if (index.incoming[uploadId]) {
       delete index.incoming[uploadId];
@@ -301,10 +442,24 @@ async function identify(path: string, nameHint: string, importId: string): Promi
   }
   if (zip) {
     try {
-      const entries = await indexZipEntries(zip);
-      const { header, manifest } = await readPartIdentity(zip, entries);
+      let identity: Awaited<ReturnType<typeof readPartIdentity>>;
+      try {
+        identity = await readPartIdentity(zip, await indexZipEntries(zip));
+      } catch {
+        // A zip listing more entries than a restore reads, or one whose directory cannot be read.
+        return { kind: "unknown" };
+      }
+      const { header, manifest } = identity;
       if (header) {
         return { kind: "part", exportId: header.exportId, partNumber: header.partNumber, encrypted: false, manifest };
+      }
+      // Every part of a schema 7 backup carries `part.json`.
+      if (
+        manifest &&
+        typeof manifest.schemaVersion === "number" &&
+        manifest.schemaVersion >= BACKUP_SCHEMA_VERSION_V7
+      ) {
+        return { kind: "unknown" };
       }
       // An archive from before `part.json`: its name, or its manifest when it is the last part.
       if (byName && !byName.encrypted) {
@@ -365,6 +520,21 @@ function moveInto(from: string, to: string): void {
   }
 }
 
+/** A part number a backup can have. */
+function isPartNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= MAX_BACKUP_PARTS;
+}
+
+/** Why a file's numbers are not a backup's: a part number or part count out of range, or more parts listed than a backup has. */
+function outOfRange(found: Exclude<Identified, { kind: "unknown" | "sealedManifest" }>): boolean {
+  if (found.kind === "manifest") {
+    const partCount = found.manifest.partCount ?? found.manifest.parts.length;
+    return found.manifest.parts.length > MAX_BACKUP_PARTS || !isPartNumber(partCount);
+  }
+  const partCount = found.manifest?.partCount;
+  return !isPartNumber(found.partNumber) || (partCount !== undefined && !isPartNumber(partCount));
+}
+
 function expectedFromManifest(manifest: { parts: ManifestPart[] }): StagingIndex["expected"] {
   const expected: NonNullable<StagingIndex["expected"]> = {};
   for (const part of manifest.parts) {
@@ -413,6 +583,14 @@ export async function stageReceivedPart(
         message: "this file is not a part of an Easy backup",
       };
     }
+    if (found.kind !== "sealedManifest" && outOfRange(found)) {
+      rmSync(receivedPath, { force: true });
+      return {
+        ok: false,
+        code: "not_a_backup_part",
+        message: "this file names more parts than an Easy backup has",
+      };
+    }
     const expectedExportId = index.exportId ?? rec.exportId;
     if (expectedExportId && found.exportId !== expectedExportId) {
       rmSync(receivedPath, { force: true });
@@ -423,7 +601,22 @@ export async function stageReceivedPart(
         detail: { expectedExportId, foundExportId: found.exportId },
       };
     }
+    // An encrypted backup's parts and manifest are all `age` files, a plain one's none: the first file fixes which.
+    const foundEncrypted = found.kind === "sealedManifest" || (found.kind === "part" && found.encrypted);
+    const expectedEncrypted = importEncrypted(index);
+    if (expectedEncrypted !== null && foundEncrypted !== expectedEncrypted) {
+      rmSync(receivedPath, { force: true });
+      return {
+        ok: false,
+        code: "foreign_part",
+        message: expectedEncrypted
+          ? "this file is not encrypted, and the backup's other files are"
+          : "this file is encrypted, and the backup's other files are not",
+        detail: { expectedEncrypted, foundEncrypted },
+      };
+    }
     index.exportId = found.exportId;
+    index.encrypted = foundEncrypted;
 
     if (found.kind === "sealedManifest") {
       // Kept beside the parts; it cannot be read before unlock, so it checks nothing yet.
@@ -478,8 +671,6 @@ export async function stageReceivedPart(
         detail: { partNumber: found.partNumber },
       };
     }
-    // One file per part number: a re-drop under the other spelling replaces it.
-    rmSync(join(stagingDir, formatPartFileName(found.exportId, found.partNumber, !found.encrypted)), { force: true });
     moveInto(receivedPath, dest);
     index.parts[String(found.partNumber)] = {
       partNumber: found.partNumber,
@@ -590,7 +781,10 @@ export async function markPartsConsumed(importId: string, partNumbers: number[])
  * missing once the part count is known.
  */
 export function listImportParts(importId: string): ImportPartStatus[] {
-  const stagingDir = join(dataDir(), "backups", "imports", importId);
+  if (!IMPORT_ID_RE.test(importId)) {
+    return [];
+  }
+  const stagingDir = stagingPath(importId);
   if (!existsSync(stagingDir)) {
     return [];
   }
@@ -611,7 +805,7 @@ export function listImportParts(importId: string): ImportPartStatus[] {
     }
     let bytesDone = 0;
     try {
-      bytesDone = statSync(join(stagingDir, ".incoming", `${upload.uploadId}.part`)).size;
+      bytesDone = statSync(incomingPartPathFor(importId, upload.uploadId)).size;
     } catch {
       bytesDone = 0;
     }
@@ -623,7 +817,7 @@ export function listImportParts(importId: string): ImportPartStatus[] {
     });
   }
   if (index.partCount != null) {
-    for (let partNumber = 1; partNumber <= index.partCount; partNumber++) {
+    for (let partNumber = 1; partNumber <= Math.min(index.partCount, MAX_BACKUP_PARTS); partNumber++) {
       if (!byNumber.has(partNumber)) {
         const want = index.expected?.[String(partNumber)];
         byNumber.set(partNumber, { partNumber, bytesDone: 0, bytes: want?.bytes ?? null, state: "waiting" });

@@ -68,8 +68,8 @@ export type BackupMovePreparedSet = {
 export type StageReceivedResult = { ok: true; filename: string } | { ok: false; code: string; message: string };
 
 export type BackupMovePullStaging = {
-  /** A new import whose parts arrive by pull. */
-  createPullImport(actor: string): Promise<{ importId: string }>;
+  /** A new import whose parts arrive by pull; the listing's export id and encryption are fixed on it before any part. */
+  createPullImport(actor: string, source: { exportId: string; encrypted: boolean }): Promise<{ importId: string }>;
   /** Hold staging space for a part before any byte of it moves. */
   admitStagingBytes(importId: string, bytes: number): Promise<StorageAdmissionResult>;
   /** Identify a verified part, check its export id, rename it into staging and count it in. */
@@ -145,9 +145,9 @@ function productionDeps(): BackupMoveDeps {
       },
     },
     staging: {
-      async createPullImport(actor) {
+      async createPullImport(actor, source) {
         const { createImportRecord } = await import("../import-staging.js");
-        return { importId: createImportRecord(actor).id };
+        return { importId: createImportRecord(actor, source).id };
       },
       async admitStagingBytes(importId, bytes) {
         const { admitStagingBytes } = await import("../import-staging.js");

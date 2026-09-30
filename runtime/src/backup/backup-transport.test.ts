@@ -11,6 +11,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { PassThrough } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApplyContext } from "./apply-types.js";
 import type { ManifestEntity } from "./manifest.js";
@@ -55,7 +57,16 @@ const { createServeFileTool, getServedFile, serveFileHttpHandler, serveFilePath 
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../easy-db/orchestration-store.js");
 const { resetStorageAdmissionForTests } = await import("../infra/storage-admission.js");
 const { formatPartFileName, PART_HEADER_ENTRY } = await import("./full-contracts.js");
-const { openStagedPartZip, setEncryptedPartOpener, PartLockedError } = await import("./import-archive.js");
+const {
+  MAX_IN_MEMORY_ENTRY_BYTES,
+  MAX_MANIFEST_BYTES,
+  StagedArchive,
+  openStagedPartZip,
+  readMasterManifest,
+  setArchiveEntryLimitForTests,
+  setEncryptedPartOpener,
+  PartLockedError,
+} = await import("./import-archive.js");
 const { registerBackupGatewayMethods } = await import("./gateway.js");
 const { applyImport, previewImport } = await import("./import-run.js");
 const staging = await import("./import-staging.js");
@@ -85,6 +96,8 @@ afterEach(() => {
   setOrchestrationDbPathForTests(null);
   prepared.setPreparedSetDeliveryGraceForTests(null);
   setEncryptedPartOpener(null);
+  setArchiveEntryLimitForTests(null);
+  vi.useRealTimers();
   resetStorageAdmissionForTests();
   resetServeFileState();
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -790,5 +803,224 @@ describe("a rolling window's downloaded part", () => {
     expect(onDisk(2)).toBe(true);
     await sleep(graceMs * 2);
     expect(onDisk(2)).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// An import's kind, and parts without part.json
+// ---------------------------------------------------------------------------
+
+/** A zip of exactly these entries, no part.json unless given: a backup from before schema 7, or a forged part. */
+async function zipOf(target: string, entries: Record<string, string>): Promise<string> {
+  const archive = archiver("zip", { store: true });
+  const done = pipeline(archive, fs.createWriteStream(target));
+  for (const [name, body] of Object.entries(entries)) {
+    archive.append(Buffer.from(body), { name });
+  }
+  await archive.finalize();
+  await done;
+  return target;
+}
+
+function writeAgePart(importId: string, name: string): string {
+  const file = staging.incomingPartPath(importId, name);
+  fs.writeFileSync(file, "age-encryption.org/v1\n-> scrypt salt 18\nbody\n");
+  return file;
+}
+
+describe("an import's kind", () => {
+  it("is fixed by its first file: an encrypted import refuses plain parts and a plain manifest, a plain one encrypted parts", async () => {
+    const [plain1] = await writeTwoPartArchive("kindexp", path.join(tmp, "kind"));
+    const encrypted = staging.createImportRecord("operator");
+    expect(
+      await staging.stageReceivedPart(
+        encrypted.id,
+        writeAgePart(encrypted.id, "a1"),
+        formatPartFileName("kindexp", 2, true),
+      ),
+    ).toMatchObject({ ok: true, partNumber: 2 });
+    expect(await staging.stageReceivedPart(encrypted.id, received(encrypted.id, plain1, "p"), "p.zip")).toMatchObject({
+      ok: false,
+      code: "foreign_part",
+      detail: { expectedEncrypted: true, foundEncrypted: false },
+    });
+    const sidecar = path.join(tmp, "export-kindexp.master-manifest.json");
+    fs.writeFileSync(
+      sidecar,
+      JSON.stringify({
+        ...masterManifest("kindexp", 2, []),
+        parts: [{ partNumber: 1, filename: "x", sha256: "0", bytes: 1 }],
+      }),
+    );
+    expect(
+      await staging.stageReceivedPart(
+        encrypted.id,
+        received(encrypted.id, sidecar, "m"),
+        "export-kindexp.master-manifest.json",
+      ),
+    ).toMatchObject({ ok: false, code: "foreign_part" });
+    const stagingDir = staging.importStagingDir(encrypted.id);
+    expect(fs.readdirSync(stagingDir).filter((name) => name.startsWith("export-"))).toEqual([
+      formatPartFileName("kindexp", 2, true),
+    ]);
+
+    const plain = staging.createImportRecord("operator");
+    expect(await staging.stageReceivedPart(plain.id, received(plain.id, plain1, "p"), "p.zip")).toMatchObject({
+      ok: true,
+    });
+    expect(
+      await staging.stageReceivedPart(plain.id, writeAgePart(plain.id, "a2"), formatPartFileName("kindexp", 2, true)),
+    ).toMatchObject({ ok: false, code: "foreign_part", detail: { expectedEncrypted: false, foundEncrypted: true } });
+  });
+
+  it("is fixed by a pull's listing before any part arrives", async () => {
+    const [plain1] = await writeTwoPartArchive("pullexp", path.join(tmp, "pull"));
+    const rec = staging.createImportRecord("operator", { exportId: "pullexp", encrypted: true });
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, plain1, "p"), "p.zip")).toMatchObject({
+      ok: false,
+      code: "foreign_part",
+      detail: { expectedEncrypted: true, foundEncrypted: false },
+    });
+    expect(
+      await staging.stageReceivedPart(rec.id, writeAgePart(rec.id, "a3"), formatPartFileName("otherexp", 1, true)),
+    ).toMatchObject({ ok: false, code: "foreign_part", detail: { expectedExportId: "pullexp" } });
+  });
+
+  it("decides which manifest a restore reads: never a plaintext sidecar beside encrypted parts", () => {
+    const dir = path.join(tmp, "manifests");
+    fs.mkdirSync(dir);
+    const inPart = { ...masterManifest("sealexp", 1, []), createdBy: { user: "from the authenticated part" } };
+    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(inPart));
+    fs.writeFileSync(
+      path.join(dir, "export-sealexp.master-manifest.json"),
+      JSON.stringify({ ...inPart, createdBy: { user: "from a plaintext sidecar" } }),
+    );
+    // A plain import reads the sidecar (it carries every part's checksum).
+    expect(readMasterManifest(dir)?.createdBy).toEqual({ user: "from a plaintext sidecar" });
+    fs.writeFileSync(path.join(dir, formatPartFileName("sealexp", 1, true)), "age-encryption.org/v1\n");
+    expect(readMasterManifest(dir)?.createdBy).toEqual({ user: "from the authenticated part" });
+  });
+});
+
+describe("part.json", () => {
+  it("is required of every part of a schema 7 backup, at staging and when the parts are opened", async () => {
+    const schema7 = { ...masterManifest("s7exp", 2, []), schemaVersion: 7 };
+    const forged = await zipOf(path.join(tmp, "forged.zip"), {
+      "skills/a/SKILL.md": "# a\n",
+      "manifest.json": JSON.stringify(schema7),
+    });
+    const rec = staging.createImportRecord("operator");
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, forged, "f"), "backup.zip")).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+
+    // A headerless part 1 staged by its name, beside a last part whose part.json and manifest say schema 7.
+    const stagingDir = staging.importStagingDir(rec.id);
+    await zipOf(path.join(stagingDir, formatPartFileName("s7exp", 1, false)), { "skills/a/SKILL.md": "# a\n" });
+    const header = { v: 1, exportId: "s7exp", partNumber: 2, createdAt: new Date().toISOString(), encrypted: false };
+    await zipOf(path.join(stagingDir, formatPartFileName("s7exp", 2, false)), {
+      [PART_HEADER_ENTRY]: JSON.stringify(header),
+      "manifest.json": JSON.stringify(schema7),
+    });
+    await expect(StagedArchive.open(rec.id, staging.listStagedPartPaths(rec.id), "s7exp")).rejects.toThrow(
+      /part 1 has no part\.json/,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Bounds on what a restore reads
+// ---------------------------------------------------------------------------
+
+describe("what a restore reads is bounded", () => {
+  it("refuses a part whose manifest declares more parts than a backup has", async () => {
+    const outDir = path.join(tmp, "many");
+    fs.mkdirSync(outDir);
+    const writer = new ZipPartWriter({ outDir, exportId: "manyexp", compressionLevel: 0 });
+    await writer.append("manifest.json", JSON.stringify(masterManifest("manyexp", 1_000_000_000, [])));
+    const [part] = await writer.close();
+    const rec = staging.createImportRecord("operator");
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, part.path, "m"), "m.zip")).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+    expect(registry.getImport(rec.id)?.partCount).toBeNull();
+    expect(staging.listImportParts(rec.id)).toEqual([]);
+
+    const legacy = await zipOf(path.join(tmp, "far.zip"), { "skills/a/SKILL.md": "# a\n" });
+    expect(
+      await staging.stageReceivedPart(rec.id, received(rec.id, legacy, "l"), "export-manyexp-part-5000.zip"),
+    ).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+  });
+
+  it("refuses parts that list more entries than a restore indexes", async () => {
+    const [part1, part2] = await writeTwoPartArchive("entryexp", path.join(tmp, "entries"));
+    const rec = staging.createImportRecord("operator");
+    await staging.stageReceivedPart(rec.id, received(rec.id, part1, "a"), "a.zip");
+    await staging.stageReceivedPart(rec.id, received(rec.id, part2, "b"), "b.zip");
+    // Part 1 lists three entries (part.json, SKILL.md, big.bin), part 2 four.
+    setArchiveEntryLimitForTests(4);
+    await expect(StagedArchive.open(rec.id, staging.listStagedPartPaths(rec.id), "entryexp")).rejects.toThrow(
+      /more entries than a restore reads/,
+    );
+    setArchiveEntryLimitForTests(2);
+    const other = staging.createImportRecord("operator");
+    expect(await staging.stageReceivedPart(other.id, received(other.id, part1, "c"), "c.zip")).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+  });
+
+  it("refuses to parse a manifest larger than a restore reads", () => {
+    const dir = path.join(tmp, "big-manifest");
+    fs.mkdirSync(dir);
+    const file = path.join(dir, "manifest.json");
+    fs.writeFileSync(file, "");
+    fs.truncateSync(file, MAX_MANIFEST_BYTES + 1);
+    expect(() => readMasterManifest(dir)).toThrow(/larger than a restore reads/);
+  });
+
+  it("refuses to read an entity file larger than a restore holds in memory", async () => {
+    const { validateStagedExport } = await import("./import-validate.js");
+    const dir = path.join(tmp, "big-entity");
+    fs.mkdirSync(path.join(dir, "skills", "a"), { recursive: true });
+    const file = path.join(dir, "skills", "a", "SKILL.md");
+    fs.writeFileSync(file, "");
+    fs.truncateSync(file, MAX_IN_MEMORY_ENTRY_BYTES + 1);
+    const master = masterManifest("bigexp", 1, [skillEntity("a", 1, "# a\n")]);
+    expect(() => validateStagedExport(master as never, dir, 1)).toThrow(/too large to read/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Space held by uploads
+// ---------------------------------------------------------------------------
+
+describe("an upload's held space", () => {
+  it("goes back when its import is discarded", () => {
+    const rec = staging.createImportRecord("operator");
+    const release = vi.fn();
+    staging.holdUploadSpace(rec.id, "upload-1", { release });
+    staging.discardImportStaging(rec.id);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(staging.touchUploadSpace("upload-1")).toBe(false);
+  });
+
+  it("goes back after a spell with no chunk, and each chunk starts the spell again", () => {
+    vi.useFakeTimers();
+    const rec = staging.createImportRecord("operator");
+    const release = vi.fn();
+    staging.holdUploadSpace(rec.id, "upload-2", { release });
+    vi.advanceTimersByTime(staging.UPLOAD_SPACE_IDLE_MS - 1000);
+    expect(staging.touchUploadSpace("upload-2")).toBe(true);
+    vi.advanceTimersByTime(staging.UPLOAD_SPACE_IDLE_MS - 1000);
+    expect(release).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(2000);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(staging.touchUploadSpace("upload-2")).toBe(false);
   });
 });

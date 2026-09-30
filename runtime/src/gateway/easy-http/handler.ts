@@ -28,7 +28,7 @@ import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../work
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
 import { isPowerPointPath, renderPowerPointPreviewPdf } from "../../workspaces/pptx-preview.js";
-import { operatorScopesSatisfy, WRITE_SCOPE, type OperatorScope } from "../method-scopes.js";
+import { ADMIN_SCOPE, operatorScopesSatisfy, WRITE_SCOPE, type OperatorScope } from "../method-scopes.js";
 import { resolveByteRange, satisfiedContentRange, unsatisfiedContentRange } from "./byte-range.js";
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const getStateDir = (): string => resolveEasyStateDir();
@@ -89,14 +89,6 @@ function hasControlCharacter(text: string): boolean {
     }
   }
   return false;
-}
-
-/** Space each backup part holds while it uploads; released when it is staged, cancelled or goes stale. In process: a restart re-admits on the next chunk. */
-const backupUploadReservations = new Map<string, { release: () => void }>();
-
-function releaseBackupUploadReservation(uploadId: string): void {
-  backupUploadReservations.get(uploadId)?.release();
-  backupUploadReservations.delete(uploadId);
 }
 
 const WORKSPACE_MIME: Record<string, string> = {
@@ -496,7 +488,8 @@ async function cleanupStaleUploadSessions(): Promise<void> {
           return;
         }
         const updatedAt = new Date(meta.updatedAt).getTime();
-        if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS) {
+        const closed = meta.kind === "backup-import" && (!meta.importId || !(await backupImportOpen(meta.importId)));
+        if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS || closed) {
           await removeUploadSession(uploadId, meta);
         }
       });
@@ -505,19 +498,48 @@ async function cleanupStaleUploadSessions(): Promise<void> {
 }
 
 async function readUploadMeta(uploadId: string): Promise<UploadSessionMeta | null> {
+  let parsed: unknown;
   try {
-    const raw = await readFile(uploadMetaPath(uploadId), "utf8");
-    return JSON.parse(raw) as UploadSessionMeta;
+    parsed = JSON.parse(await readFile(uploadMetaPath(uploadId), "utf8"));
   } catch {
     return null;
   }
+  return await checkedUploadMeta(uploadId, parsed);
+}
+
+/**
+ * A session record as stored, checked before anything acts on it. Nothing
+ * read from disk names a path: the record must be this upload's, a backup
+ * part's import id must be an import id, and a backup part's bytes are always
+ * at its import's `.incoming/<uploadId>.part`, recomputed here and never taken
+ * from the record. Null for a record that fails any of it.
+ */
+async function checkedUploadMeta(uploadId: string, parsed: unknown): Promise<UploadSessionMeta | null> {
+  if (!parsed || typeof parsed !== "object") {
+    return null;
+  }
+  const meta = parsed as UploadSessionMeta;
+  if (meta.uploadId !== uploadId) {
+    return null;
+  }
+  if (meta.kind === "backup-import") {
+    if (typeof meta.importId !== "string" || !BACKUP_IMPORT_ID_RE.test(meta.importId)) {
+      return null;
+    }
+    const { incomingPartPathFor } = await import("../../backup/import-staging.js");
+    return { ...meta, dataPath: incomingPartPathFor(meta.importId, uploadId) };
+  }
+  const { importId: _importId, dataPath: _dataPath, ...workspace } = meta;
+  return { ...workspace, kind: "workspace" };
 }
 
 async function writeUploadMeta(meta: UploadSessionMeta): Promise<void> {
   await mkdir(UPLOAD_TMP_DIR, { recursive: true });
   const target = uploadMetaPath(meta.uploadId);
   const temporary = `${target}.tmp-${process.pid}-${randomUUID()}`;
-  await writeFile(temporary, JSON.stringify(meta), "utf8");
+  // The data path is never stored: it is recomputed from the ids on every read.
+  const { dataPath: _dataPath, ...stored } = meta;
+  await writeFile(temporary, JSON.stringify(stored), "utf8");
   try {
     await rename(temporary, target);
   } catch (error) {
@@ -526,18 +548,71 @@ async function writeUploadMeta(meta: UploadSessionMeta): Promise<void> {
   }
 }
 
+/**
+ * End a session: its record, its bytes and, for a backup part, the space it
+ * held. Every path is derived from the (checked) ids; the backup part's bytes
+ * go through the staging owner (`forgetIncomingUpload`).
+ */
 async function removeUploadSession(uploadId: string, known?: UploadSessionMeta | null): Promise<void> {
   const meta = known ?? (await readUploadMeta(uploadId));
   await Promise.allSettled([
     rm(uploadMetaPath(uploadId), { force: true }),
     rm(uploadDataPath(uploadId), { force: true }),
-    ...(meta?.dataPath ? [rm(meta.dataPath, { force: true })] : []),
   ]);
-  releaseBackupUploadReservation(uploadId);
   if (meta?.kind === "backup-import" && meta.importId) {
     const { forgetIncomingUpload } = await import("../../backup/import-staging.js");
     await forgetIncomingUpload(meta.importId, uploadId).catch(() => undefined);
   }
+}
+
+/**
+ * A backup part can carry every secret of an instance and a restore replaces
+ * its stores, so every step of a backup-import upload needs what the
+ * restore's own methods need: the shared token, or a paired device holding
+ * `operator.admin`, in the Authorization header. Answers 403 and returns true
+ * when the caller does not.
+ */
+function refuseBackupUpload(req: HeaderCarrier, res: ServerResponse): boolean {
+  if (checkBearerAuth(req, { deviceScope: ADMIN_SCOPE })) {
+    return false;
+  }
+  json(res, 403, { error: "forbidden", message: "Restoring a backup needs an operator with admin rights" });
+  return true;
+}
+
+/** Whether the import still takes parts: not cancelled, previewed, applied or gone. */
+async function backupImportOpen(importId: string): Promise<boolean> {
+  const { getImport } = await import("../../backup/registry.js");
+  const status = getImport(importId)?.status;
+  return status === "uploading" || status === "staged";
+}
+
+/**
+ * The checks every step of an existing backup-part session passes first: the
+ * caller may restore, and the import still takes parts (a session of a
+ * cancelled or finished import is removed). Answers and returns true when not.
+ */
+async function refuseBackupSession(
+  req: HeaderCarrier,
+  res: ServerResponse,
+  uploadId: string,
+  meta: UploadSessionMeta,
+): Promise<boolean> {
+  if (meta.kind !== "backup-import") {
+    return false;
+  }
+  if (refuseBackupUpload(req, res)) {
+    return true;
+  }
+  if (!meta.importId || !(await backupImportOpen(meta.importId))) {
+    await removeUploadSession(uploadId, meta);
+    json(res, 409, {
+      error: "import_closed",
+      message: "This restore takes no more files; start a new one to add them",
+    });
+    return true;
+  }
+  return false;
 }
 
 const uploadSessionLocks = new Map<string, Promise<void>>();
@@ -571,6 +646,7 @@ async function reconcileUploadData(meta: UploadSessionMeta): Promise<void> {
     dataStat = await lstat(dataPath);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT" && meta.receivedBytes === 0) {
+      await mkdir(path.dirname(dataPath), { recursive: true });
       await writeFile(dataPath, Buffer.alloc(0), { flag: "wx" });
       return;
     }
@@ -1222,6 +1298,9 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
       // directory, admitted by free space rather than a size cap.
       const target = body.target as { type?: string; importId?: string; filename?: string } | undefined;
       if (target && target.type === "backup-import") {
+        if (refuseBackupUpload(req, res)) {
+          return;
+        }
         const importId = typeof target.importId === "string" ? target.importId : "";
         const filename = typeof target.filename === "string" ? target.filename : "";
         if (!importId || !filename) {
@@ -1260,7 +1339,7 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           });
           return;
         }
-        backupUploadReservations.set(uploadId, admitted.reservation);
+        staging.holdUploadSpace(importId, uploadId, admitted.reservation);
         const nowIso = new Date().toISOString();
         const meta: UploadSessionMeta = {
           uploadId,
@@ -1337,6 +1416,9 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         return;
       }
       await withExistingUploadSession(res, uploadId, async (meta) => {
+        if (await refuseBackupSession(req, res, uploadId, meta)) {
+          return;
+        }
         await reconcileUploadData(meta);
         const status: Record<string, unknown> = {
           uploadId,
@@ -1366,6 +1448,9 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         return;
       }
       await withExistingUploadSession(res, uploadId, async (meta) => {
+        if (await refuseBackupSession(req, res, uploadId, meta)) {
+          return;
+        }
         if (meta.kind !== "backup-import" && meta.completed) {
           json(res, 409, {
             error: "upload_completed",
@@ -1388,10 +1473,10 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           return;
         }
 
-        if (meta.kind === "backup-import" && meta.importId && !backupUploadReservations.has(uploadId)) {
-          // A restart dropped this part's reservation: hold what is still to come.
-          const { admitStagingBytes } = await import("../../backup/import-staging.js");
-          const admitted = await admitStagingBytes(meta.importId, meta.totalBytes - meta.receivedBytes);
+        const staging = meta.kind === "backup-import" ? await import("../../backup/import-staging.js") : null;
+        if (staging && meta.importId && !staging.touchUploadSpace(uploadId)) {
+          // A restart, or an idle spell, dropped this part's reservation: hold what is still to come.
+          const admitted = await staging.admitStagingBytes(meta.importId, meta.totalBytes - meta.receivedBytes);
           if (!admitted.ok) {
             json(res, 507, {
               error: "insufficient_storage",
@@ -1401,7 +1486,7 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
             });
             return;
           }
-          backupUploadReservations.set(uploadId, admitted.reservation);
+          staging.holdUploadSpace(meta.importId, uploadId, admitted.reservation);
         }
 
         const chunk = await readRequestBody(req, MAX_UPLOAD_CHUNK_BYTES);
@@ -1437,6 +1522,9 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
       }
 
       await withExistingUploadSession(res, uploadId, async (meta) => {
+        if (await refuseBackupSession(req, res, uploadId, meta)) {
+          return;
+        }
         if (meta.kind !== "backup-import" && meta.completed) {
           await rm(uploadDataPath(uploadId), { force: true });
           json(res, 200, meta.completed.result);
@@ -1534,7 +1622,11 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
         return;
       }
       await withUploadSessionLock(uploadId, async () => {
-        await removeUploadSession(uploadId);
+        const meta = await readUploadMeta(uploadId);
+        if (meta?.kind === "backup-import" && refuseBackupUpload(req, res)) {
+          return;
+        }
+        await removeUploadSession(uploadId, meta);
         json(res, 200, { cancelled: true });
       });
       return;

@@ -428,7 +428,10 @@ export class MovePuller {
     if (!answer.ok) {
       throw new MovePullError(answer.refusal, refusalMessage(answer.refusal), answer.detail);
     }
-    const { importId } = await deps.staging.createPullImport(actor);
+    const { importId } = await deps.staging.createPullImport(actor, {
+      exportId: fields.exportId,
+      encrypted: answer.listing.encrypted,
+    });
     // Nothing moves yet: the operator sees the summary and the checks first (`confirm`).
     putPull({ ...provisional, importId, state: "awaitingConfirmation" });
     updatePull(importId, { listing: answer.listing }, now);
