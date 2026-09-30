@@ -166,11 +166,32 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
   ],
   "backup/fresh-check.ts": [
     {
-      file: "routing.db, providers.db",
+      file: "phone-lines.db",
       busyTimeoutMs: null,
       writable: false,
       contention: "none",
-      note: "The full restore's fresh check reading the two databases a restore replaces whole, one at a time, straight from the state dir: `PRAGMA query_only = ON` before any read, closed at once. A reader takes no write lock in WAL mode.",
+      note: "The full restore's fresh check reading a database the restore replaces whole, straight from the state dir (`readStateDatabase`): `PRAGMA query_only = ON` before any read, closed at once. A reader takes no write lock in WAL mode.",
+    },
+    {
+      file: "team-chat.db",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "The fresh check's read of the team chat threads, through the same `readStateDatabase`: query_only, closed at once.",
+    },
+    {
+      file: "routing.db",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "The fresh check's read of the operator's model routing, through the same `readStateDatabase`: query_only, closed at once.",
+    },
+    {
+      file: "providers.db",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "The fresh check's read of the provider connections an operator made, through the same `readStateDatabase`: query_only, closed at once.",
     },
   ],
   "backup/instance-databases.ts": [
@@ -191,11 +212,11 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
   ],
   "backup/restore-hold.ts": [
     {
-      file: ":memory:",
+      file: "<private in-memory scratch>",
       busyTimeoutMs: null,
       writable: true,
       contention: "gateway-only",
-      note: "`asStoredIntegers` makes a scratch in-memory database to let SQLite itself say how an INTEGER column stores a staged row's values, then closes it. No file, so no other connection or process can see it, let alone hold its lock.",
+      note: "`asStoredIntegers` makes a scratch in-memory database (`:memory:`) to let SQLite itself say how an INTEGER column stores a staged row's values, then closes it. No file, so no other connection or process can see it, let alone hold its lock.",
     },
   ],
   "catalog/cleanup-legacy-model-keys.ts": [

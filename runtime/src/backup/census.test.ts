@@ -186,6 +186,8 @@ const DATABASE_LOCATIONS: Record<string, CensusPathCandidate | null> = {
   "vault.db": { root: "state", path: "vault.db" },
   "<any live store> (source)": null,
   "<private snapshot copy>": null,
+  // The restore hold's `:memory:` database, which lives and dies inside one call.
+  "<private in-memory scratch>": null,
   // The restore's staged snapshot under `.restore/<importId>/`, which the boot
   // step moves into place as phone-lines.db.
   "a full restore's staged copy of phone-lines.db": null,
