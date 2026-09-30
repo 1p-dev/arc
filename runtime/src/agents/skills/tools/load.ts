@@ -43,6 +43,7 @@ import { resolveAgentSkillRole } from "../agent-skill-role.js";
 import { formatResolvedSkillSource } from "../output.js";
 import {
   describeSkillLookup,
+  isSkillName,
   resolveActiveProjectId,
   resolveSkillWithContext,
   resolveWorkspaceSkill,
@@ -520,6 +521,10 @@ export function createSkillsLoadTool(
       let names = collectNames(params);
       if (names.length === 0) {
         return "skills_load: error | provide `skill` (string) or `skills` (non-empty array of strings)";
+      }
+      const notSkillNames = names.filter((name) => !isSkillName(name));
+      if (notSkillNames.length > 0) {
+        return `skills_load: error | not a skill name: ${notSkillNames.join(", ")}. A skill name is one folder name, such as 'website-builder', never a path.`;
       }
       // nano-* skills are the base prompt itself (visibility.ts builds every
       // force-loaded nano skill into each turn), so loading one is a no-op:

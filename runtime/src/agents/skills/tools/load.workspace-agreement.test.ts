@@ -10,7 +10,7 @@
  */
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolveEasyCustomSkillsDir } from "../../../canon/paths.js";
 import { resetSkillCatalogForTest } from "../catalog/wiring.js";
@@ -111,6 +111,21 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(both).toContain("# thing-helper body");
     expect(both).toContain("skipped, base prompt loaded: nano-thing");
     expect(both).not.toContain("No skills matched");
+  });
+
+  it("loads only a skill named by one folder name, never a path to a SKILL.md elsewhere", async () => {
+    const outside = join(home, "elsewhere", "private-skill");
+    place(outside, "private-skill");
+    const fromCustom = relative(resolveEasyCustomSkillsDir(), outside);
+    const fromWorkspace = relative(join(workspace, "skills"), outside);
+
+    for (const name of [fromCustom, fromWorkspace, "group/skill", "group\\skill", "..", "."]) {
+      for (const sandbox of [false, true]) {
+        const out = await load(name, { sandbox });
+        expect(out, `${name} sandbox=${sandbox}`).toMatch(/^skills_load: error \| not a skill name: /);
+        expect(out).not.toContain("# private-skill body");
+      }
+    }
   });
 
   it("loads a skill written since the catalog last scanned the workspace", async () => {

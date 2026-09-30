@@ -183,6 +183,16 @@ function jailed(context: SkillResolutionContext): boolean {
  * transcript) see whether the skill is in the wrong place or under the wrong
  * name, instead of being offered the same name back (#711).
  */
+/**
+ * A skill name is one folder name: every leg below joins it onto a skills
+ * folder, so a name with a separator of either kind, `.`, `..` or a NUL is not
+ * a skill name, and resolves nothing.
+ */
+export function isSkillName(name: string): boolean {
+  // oxlint-disable-next-line no-control-regex -- a NUL or separator in a skill name is what this refuses.
+  return name.length > 0 && name !== "." && name !== ".." && !/[\\/\0]/.test(name);
+}
+
 export function describeSkillLookup(skillName: string, context: SkillResolutionContext): string[] {
   const lines: string[] = [];
   const projectId = resolveActiveProjectId(context);
@@ -241,6 +251,7 @@ export async function resolveSkillWithContext(
   context: SkillResolutionContext,
   options: SkillResolutionOptions = {},
 ): Promise<ResolvedSkill | null> {
+  if (!isSkillName(skillName)) return null;
   const { workspaceDir, agentId } = context;
   const projectId = resolveActiveProjectId(context);
   if (projectId) {
@@ -309,7 +320,7 @@ export async function resolveWorkspaceSkill(
   workspaceDir?: string,
   options: Pick<SkillResolutionOptions, "workspaceRescue"> = {},
 ): Promise<ResolvedSkill | null> {
-  if (!workspaceDir) return null;
+  if (!workspaceDir || !isSkillName(skillName)) return null;
   const hit = await resolveWorkspaceSkillBody(workspaceDir, skillName, options.workspaceRescue);
   if (!hit) return null;
   return {

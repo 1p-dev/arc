@@ -71,7 +71,7 @@ import {
   userSkillNotesDir,
   type SkillNoteSources,
 } from "../skills/notes.js";
-import { resolveSkillWithContext } from "../skills/resolution.js";
+import { isSkillName, resolveSkillWithContext } from "../skills/resolution.js";
 import { clearFailures } from "./turn-failures.js";
 
 function err(code: string, message: string) {
@@ -492,8 +492,7 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
           }
           // The notes are written under the skill's own folder, which the name
           // is joined onto: a name is one folder name, never a path.
-          // oxlint-disable-next-line no-control-regex -- a NUL or separator in a skill name is what this refuses.
-          if (skillName === "." || skillName === ".." || /[\\/\0]/.test(skillName)) {
+          if (!isSkillName(skillName)) {
             return err(
               "invalid_skill_name",
               `skill must be a skill's name, such as 'website-builder', not a path ('${skillName}').`,
