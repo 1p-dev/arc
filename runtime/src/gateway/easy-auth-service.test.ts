@@ -132,6 +132,7 @@ describe("easy auth service", () => {
       roles: EASY_AUTH_BOOTSTRAP_ROLES,
       scopes: EASY_AUTH_BOOTSTRAP_SCOPES,
     });
+    await service.whenSessionsPersisted();
     rmSync(baseDir, { recursive: true, force: true });
   });
 
@@ -169,6 +170,7 @@ describe("easy auth service", () => {
     expect(service.deleteUser("seed-user")).toBe(false);
     expect(service.deleteUser(created!.id)).toBe(true);
     expect(service.getUser(created!.id)).toBeNull();
+    await service.whenSessionsPersisted();
     rmSync(baseDir, { recursive: true, force: true });
   });
 
