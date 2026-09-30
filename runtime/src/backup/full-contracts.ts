@@ -1375,7 +1375,14 @@ export interface PullStartResponse {
 }
 
 /** State of a pull on the new instance, before the import's own phases take over. */
-export type PullState = "claiming" | "waitingForParts" | "pulling" | "pulled" | "refused" | "failed";
+export type PullState =
+  | "claiming"
+  | "awaitingConfirmation"
+  | "waitingForParts"
+  | "pulling"
+  | "pulled"
+  | "refused"
+  | "failed";
 
 /** `backup.pull.status` request, new (new instance). */
 export interface PullStatusRequest {
@@ -1395,6 +1402,18 @@ export interface PullStatusResponse {
   refusal: MoveRefusal | null;
   /** The part a refusal is about; null otherwise. */
   refusalDetail: MoveRefusalDetail | null;
+}
+
+/** `backup.pull.confirm` request, new (operator.admin): the operator has seen the summary, and the fresh, space, version and passphrase checks passed, so parts may move. Allowed only from `awaitingConfirmation`; a pull is never moved, and never consumes a rolling window's parts, before this. */
+export interface PullConfirmRequest {
+  /** Import id. */
+  importId: string;
+}
+
+/** `backup.pull.confirm` response. */
+export interface PullConfirmResponse {
+  /** Always true on success. */
+  confirmed: true;
 }
 
 // ---------------------------------------------------------------------------
