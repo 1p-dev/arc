@@ -1441,14 +1441,14 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
         "items": {
           "type": "string"
         },
-        "description": "Skill allowlist for this agent. Defaults to ['job-worker', 'job-worker-<domain>']."
+        "description": "Skill allowlist for this agent. Every name must be an existing skill, or nothing is created. Defaults to ['job-worker'], plus 'job-worker-<domain>' when that skill exists."
       },
       "preloadSkills": {
         "type": "array",
         "items": {
           "type": "string"
         },
-        "description": "Skills to auto-load at session start. The agent loads these via \`skills_load\` (never via the file-reading tool) before starting work. Defaults based on domain (e.g. writer gets editing-documents)."
+        "description": "Skills to auto-load at session start. The agent loads these via \`skills_load\` (never via the file-reading tool) before starting work. Every name must be an existing skill. Defaults to 'job-worker-<domain>' when that skill exists, else 'job-worker'."
       },
       "sandbox": {
         "type": "boolean",

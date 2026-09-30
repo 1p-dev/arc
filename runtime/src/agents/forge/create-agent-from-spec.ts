@@ -4,7 +4,7 @@ import { composeAgentsIntoConfig } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { createAgentCreateTool } from "../registry/create.js";
 import type { AgentSpec } from "./agent-spec.js";
-import { applyPackToAgent, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
+import { applyPackToAgent, listPackSkillSlugs, type ApplyPackResult, type ForgeLogger } from "./apply-pack.js";
 import { materialisePack, specPackSource, PackVerifyError } from "./pack-source.js";
 
 /**
@@ -250,8 +250,13 @@ export async function createAgentFromSpec(spec: AgentSpec, ctx: CreateAgentFromS
   // 1) Create the agent via the standard tool path. Merge the pack's
   //    force-loaded and hinted skills into the agent-entry allow-list so the
   //    pack's real skill set reaches openclaw.json (without this, agent_create
-  //    falls back to ["job-worker", "job-worker-<domain>"]).
-  const tool = createAgentCreateTool({ projectIds: ctx.projectIds });
+  //    falls back to its job-worker defaults). agent_create refuses a name that
+  //    resolves nowhere; the pack's own skills are installed only after the
+  //    agent exists, so they are named to it as pending.
+  const tool = createAgentCreateTool({
+    projectIds: ctx.projectIds,
+    pendingSkills: await listPackSkillSlugs(packSkillsDir),
+  });
   const draftForceLoaded = Array.isArray(spec.skills?.forceLoaded)
     ? spec.skills.forceLoaded.map(String).filter(Boolean)
     : [];

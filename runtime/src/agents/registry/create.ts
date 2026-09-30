@@ -9,6 +9,14 @@ import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../con
 import { writeAgentProfile } from "../agent-registry.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { setAgentOwner } from "../sandbox/ownership.js";
+import {
+  dedupeSkillNames,
+  JOB_WORKER_SKILL,
+  jobWorkerSkillForDomain,
+  unresolvedSkillNames,
+  type SkillNameResolves,
+} from "../skills/declared-skills.js";
+import { resolveSkillWithContext } from "../skills/resolution.js";
 import { AgentCreateInput } from "../tools/registry/tool-schemas.js";
 import { persistPreloadSkills } from "./preload-skills.js";
 const execFile = promisify(execFileCb);
@@ -169,7 +177,62 @@ function findAgent(config: Record<string, any>, agentId: string): Record<string,
   return list.find((a: any) => a.id === agentId) ?? null;
 }
 
-export function createAgentCreateTool(options: { sessionKey?: string; projectIds?: string[] } = {}) {
+/**
+ * Whether a skill name resolves for an agent that is about to be created, asked
+ * of the runtime's load-time resolver (`resolveSkillWithContext`) under the
+ * role the agent will have and in the projects it is created in (a jailed
+ * agent never reads a project's skills, so none for it).
+ *
+ * The new agent's workspace is read straight from disk rather than through the
+ * resolver's workspace leg: that leg registers the workspace with the skill
+ * catalogue on first sight, and registering it before the forge installs the
+ * pack's skills would catalogue it empty until the next sweep. `pendingSkills`
+ * are the names the caller installs into that workspace right after creation.
+ */
+function newAgentSkillResolver(params: {
+  agentId: string;
+  workspace: string;
+  sandbox: boolean;
+  projectIds: readonly string[];
+  pendingSkills: ReadonlySet<string>;
+}): SkillNameResolves {
+  const projects = params.sandbox || params.projectIds.length === 0 ? [undefined] : params.projectIds;
+  return async (name) => {
+    if (params.pendingSkills.has(name)) {
+      return true;
+    }
+    try {
+      await fs.access(path.join(params.workspace, "skills", name, "SKILL.md"));
+      return true;
+    } catch {
+      /* not in a workspace that already exists */
+    }
+    for (const projectId of projects) {
+      const resolved = await resolveSkillWithContext(name, {
+        agentId: params.agentId,
+        role: params.sandbox ? "sandbox" : "worker",
+        projectId,
+      });
+      if (resolved !== null) {
+        return true;
+      }
+    }
+    return false;
+  };
+}
+
+export function createAgentCreateTool(
+  options: {
+    sessionKey?: string;
+    projectIds?: string[];
+    /**
+     * Skill names the caller installs into the new agent's workspace once it
+     * exists (the forge's pack skills). They count as resolvable here, since
+     * they cannot be on disk before the workspace is.
+     */
+    pendingSkills?: readonly string[];
+  } = {},
+) {
   return {
     name: "agent_create",
     label: "Create Agent",
@@ -318,6 +381,35 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         };
       }
 
+      // Every skill name this create persists resolves, or nothing is created
+      // (#899). A name the caller hands in is checked against the runtime's
+      // load-time resolver and refused when it finds no body; the defaults are
+      // derived from what exists: `job-worker-<domain>` only for a domain that
+      // ships that variant, the base `job-worker` for every other.
+      const resolves = newAgentSkillResolver({
+        agentId: normalised,
+        workspace,
+        sandbox: !!sandbox,
+        projectIds,
+        pendingSkills: new Set(options.pendingSkills ?? []),
+      });
+      const unresolved = await unresolvedSkillNames([...(skills ?? []), ...(preloadSkills ?? [])], resolves);
+      if (unresolved.length > 0) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: "unresolved_skills",
+                unresolved,
+                message: `No skill named ${unresolved.map((n) => `'${n}'`).join(", ")} exists on this instance, so '${normalised}' was not created. Use the exact name skills_search returns, or leave skills and preloadSkills out to take the defaults.`,
+              }),
+            },
+          ],
+        };
+      }
+      const domainSkill = await jobWorkerSkillForDomain(domain, resolves);
+
       // Skill allow-list written to agents.list[].skills in openclaw.json.
       // For sandboxed agents this is intentionally empty (unless the caller
       // passes extras) -- the kernel (`sandbox-agent-core`) + notebook
@@ -331,7 +423,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
           : []
         : skills?.length
           ? skills
-          : ["job-worker", `job-worker-${domain}`];
+          : dedupeSkillNames([JOB_WORKER_SKILL, domainSkill]);
 
       const emoji = emojiOverride || DOMAIN_EMOJI[domain] || "📋";
 
@@ -383,7 +475,7 @@ export function createAgentCreateTool(options: { sessionKey?: string; projectIds
         }
       }
 
-      const resolvedPreloadSkills = preloadSkills ?? [`job-worker-${domain}`];
+      const resolvedPreloadSkills = preloadSkills ?? [domainSkill];
       // Index-time search aliases (usually the source pack's template.yaml
       // searchKeywords, resolved by createAgentFromSpec). Normalise to a
       // clean string[] or drop the field entirely.

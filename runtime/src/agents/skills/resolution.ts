@@ -45,7 +45,7 @@ import {
   type ProjectSkillMetadata,
 } from "../../projects/skills-store.js";
 import { PASSTHROUGH_AGENT_ID, getSessionProjectId } from "../../projects/store.js";
-import { resolveAgentSkillRole } from "./agent-skill-role.js";
+import { resolveAgentSkillRole, type AgentSkillRole } from "./agent-skill-role.js";
 import { catalogRefreshWorkspaceSource, catalogResolve, catalogWorkspaceSkillFileByDir } from "./catalog/wiring.js";
 
 export interface SkillResolutionContext {
@@ -57,6 +57,18 @@ export interface SkillResolutionContext {
   agentId?: string;
   /** Sandboxed agents are deliberately limited to their workspace skills. */
   sandbox?: boolean;
+  /**
+   * The role whose `skills-<role>` tree to read, for an agent that is not
+   * registered yet (provisioning checks the names it is about to persist).
+   * A registered agent's role is read from its registration instead.
+   */
+  role?: AgentSkillRole;
+}
+
+/** The role tree a lookup reads: the one handed in, else the registered agent's. */
+function lookupRole(context: SkillResolutionContext): AgentSkillRole | undefined {
+  if (context.role) return context.role;
+  return context.agentId ? (resolveAgentSkillRole(context.agentId) ?? undefined) : undefined;
 }
 
 /**
@@ -203,8 +215,7 @@ export function describeSkillLookup(skillName: string, context: SkillResolutionC
     );
   }
   if (jailed(context)) return lines;
-  const agentRole = context.agentId ? (resolveAgentSkillRole(context.agentId) ?? undefined) : undefined;
-  for (const leg of sharedSkillLegs(skillName, agentRole)) {
+  for (const leg of sharedSkillLegs(skillName, lookupRole(context))) {
     lines.push(`${path.join(leg.dir, "SKILL.md")} (${leg.source})`);
   }
   return lines;
@@ -252,7 +263,7 @@ export async function resolveSkillWithContext(
   options: SkillResolutionOptions = {},
 ): Promise<ResolvedSkill | null> {
   if (!isSkillName(skillName)) return null;
-  const { workspaceDir, agentId } = context;
+  const { workspaceDir } = context;
   const projectId = resolveActiveProjectId(context);
   if (projectId) {
     try {
@@ -297,8 +308,7 @@ export async function resolveSkillWithContext(
   if (jailed(context)) return null;
 
   // The shared rungs. Precedence: workspace-local > role > custom > global/bundled > child.
-  const agentRole = agentId ? (resolveAgentSkillRole(agentId) ?? undefined) : undefined;
-  for (const leg of sharedSkillLegs(skillName, agentRole)) {
+  for (const leg of sharedSkillLegs(skillName, lookupRole(context))) {
     const skillFile = path.join(leg.dir, "SKILL.md");
     const content = await readIfExists(skillFile);
     if (content) return { dir: leg.dir, skillFile, content, source: leg.source };

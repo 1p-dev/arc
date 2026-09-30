@@ -98,10 +98,7 @@ path segment); `/chat/agent/<id>` is wrong and dead-ends.
 
 **First meeting.** If the response also carries `welcomeUrl`, the pack ships a first-meeting onboarding chat (the agent reads its `welcome-pek.md` + the notes about the operator and asks the operator for the preferences it needs). Relay that link instead of the plain chat link, with copy like *"meet your new agent, it has some questions for you"* -> `welcomeUrl`. It is the agent's choice to open it -- never auto-send on the operator's behalf. The agent is usable right away; the meeting just makes it fit better.
 
-**Before forging**, if the role is novel or the operator flagged specific
-capabilities, run the skill-fit pass in `agent-router` and surface your picks in chat
-first. Read `job-worker-<domain>` (or the nearest match) to understand what the
-worker does; if no domain fits, default to `general`.
+**Before forging**, if the role is novel or the operator flagged specific capabilities, run the skill-fit pass in `agent-router` and surface your picks in chat first. Read `job-worker-<domain>` when `skills_search` finds one for the domain, otherwise `job-worker`, to understand what the worker does; if no domain fits, default to `general`, which gets `job-worker`.
 
 Workers are trusted -- don't wrap them in sandbox ceremony. The sandbox overhead
 is not free (dedicated uid, SSH key, proxied file access), and putting a worker
@@ -117,10 +114,7 @@ whether they actually want:
 - A **dedicated worker** with orchestration duties (still a worker)
 - A **standalone sandboxed specialist** for the customer-facing part, with any orchestration kept in a trusted internal worker or the existing coordinator
 
-If you still need a new coordinator, `agent_create` with
-`skills: ["skill-catalogue-coordinator"]` and manually set
-`tools.profile: "messaging"`. Surface uncertainty to the operator
-before committing.
+If you still need a new coordinator, `agent_create` with `skills: ["skill-catalogue"]` and manually set `tools.profile: "messaging"`. `agent_create` refuses a skill name that does not exist (`unresolved_skills`), so take names from `skills_search`. Surface uncertainty to the operator before committing.
 
 ## Channels (if the agent receives messages from users)
 

@@ -39,6 +39,34 @@ export interface ApplyPackToAgentParams {
   refreshSkillIndex: (logger: ForgeLogger) => Promise<unknown>;
 }
 
+/**
+ * The skill slugs a pack installs into an agent's `<workspace>/skills/`: every
+ * directory of its `skills/` that holds a SKILL.md. The forge counts these as
+ * the new agent's own before they are on disk, so the names it declares can
+ * be checked ahead of creation (#899).
+ */
+export async function listPackSkillSlugs(packSkillsDir: string | undefined): Promise<string[]> {
+  if (!packSkillsDir) {
+    return [];
+  }
+  const entries = await fs
+    .readdir(packSkillsDir, { withFileTypes: true })
+    .catch(() => [] as Array<{ isDirectory(): boolean; name: string }>);
+  const slugs: string[] = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory()) {
+      continue;
+    }
+    try {
+      await fs.access(nodePath.join(packSkillsDir, entry.name, "SKILL.md"));
+      slugs.push(entry.name);
+    } catch {
+      /* a directory without a SKILL.md ships no skill */
+    }
+  }
+  return slugs;
+}
+
 export interface ApplyPackResult {
   /** Slugs written to prompt-config.json as force-loaded. */
   forceLoaded: string[];
@@ -264,10 +292,7 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
       // A pack's force-loaded `<craft>-core` skill is a ROUTER that loads its branch
       // skills on demand, so the branches must be on disk even though they are not
       // listed in skills.yaml `hinted`. Enumerate the pack's skills/ dir directly.
-      const packSkillDirEntries = await fs
-        .readdir(packSkillsDir, { withFileTypes: true })
-        .catch(() => [] as Array<{ isDirectory(): boolean; name: string }>);
-      const packSkillSlugs = packSkillDirEntries.filter((e) => e.isDirectory()).map((e) => e.name);
+      const packSkillSlugs = await listPackSkillSlugs(packSkillsDir);
       for (const slug of packSkillSlugs) {
         const src = nodePath.join(packSkillsDir, slug);
         const dest = nodePath.join(agentSkillsDir, slug);
@@ -276,11 +301,6 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
           continue; // already present -- leave operator edits alone
         } catch {
           /* not installed yet */
-        }
-        try {
-          await fs.access(nodePath.join(src, "SKILL.md"));
-        } catch {
-          continue; // pack doesn't ship this slug
         }
         try {
           await fs.cp(src, dest, { recursive: true });
