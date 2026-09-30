@@ -37,7 +37,7 @@ export function installBlobReaders(): void {
 
 const encoder = new TextEncoder();
 
-function concat(...chunks: Uint8Array[]): Uint8Array {
+function concat(...chunks: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
   let offset = 0;
   for (const chunk of chunks) {
@@ -48,7 +48,7 @@ function concat(...chunks: Uint8Array[]): Uint8Array {
 }
 
 /** A zip local entry, stored (method 0), sizes in the header. */
-export function storedEntry(name: string, data: Uint8Array): Uint8Array {
+export function storedEntry(name: string, data: Uint8Array): Uint8Array<ArrayBuffer> {
   const nameBytes = encoder.encode(name);
   const header = new Uint8Array(30);
   const view = new DataView(header.buffer);
