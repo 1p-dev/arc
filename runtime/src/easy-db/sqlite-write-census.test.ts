@@ -350,7 +350,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "chat-catalog/session-index.ts": { store: "easy.db+orchestration.db", route: "slot" },
   "trash/chat-trash.ts": { store: "easy.db+orchestration.db", route: "sync" },
 
-  // ---- easy.db (30) ----
+  // ---- easy.db (31) ----
   "agents/session-input/store.ts": { store: "easy.db", route: "sync" },
   "chat-catalog/store.ts": { store: "easy.db", route: "slot" },
   "chat-catalog/title-cache.ts": { store: "easy.db", route: "sync" },
@@ -392,6 +392,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "gateway/usage-db/schema.ts": { store: "easy.db", route: "sync" },
   "media-understanding/audio-transcript-checkpoints.ts": { store: "easy.db", route: "sync" },
   "migrations/index.ts": { store: "easy.db", route: "sync" },
+  "migrations/2026-09-30-memory-space-workspace-gap-resume.ts": {
+    store: "easy.db",
+    route: "sync",
+    note: "one boot-time UPDATE of engram_memory_settings inside the migration runner's own transaction, before any handler or run exists (#901).",
+  },
   "projects/browser-profiles.ts": { store: "easy.db", route: "sync" },
   "projects/store.ts": { store: "easy.db", route: "sync" },
   "sessions/session-lineage-backfill.ts": {
