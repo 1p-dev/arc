@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import {
   closeOrchestrationDb,
@@ -11,10 +11,35 @@ import {
 } from "../easy-db/orchestration-store.js";
 import { captureEnv } from "../test-utils/env.js";
 import { censusKey, EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
-import { extractAllToDir } from "./import-archive.js";
+import { StagedArchive } from "./import-archive.js";
 import { packInstance } from "./pack-instance.js";
 import { SECRET_SENTINEL } from "./redact.js";
 import { assertFileHasNoTokenShape, hasTokenShape, ObservedZipPartWriter, TokenShapeError } from "./token-scan.js";
+
+// The vault's own export is tested where it lives (backup-vault-import.test.ts).
+// Here the packer's call into it is observed: these parts are not encrypted,
+// and a ticked export refuses the vault into an unencrypted part.
+const vaultCalls = vi.hoisted(() => [] as Array<{ includeSecrets: boolean; encrypted: boolean }>);
+vi.mock("./instance-vault.js", () => ({
+  packVaultForBackup: async (params: { includeSecrets: boolean; encrypted: boolean }) => {
+    vaultCalls.push({ includeSecrets: params.includeSecrets, encrypted: params.encrypted }); // secret-scan-ok: a flag name, not a credential
+    return {
+      vault: null,
+      omittedVaultItems: params.includeSecrets ? [] : [{ id: "item-9", title: "Payments key", kind: "api-key" }],
+    };
+  },
+}));
+
+/** Every entry of one part under `dir`, read in place the way the import reads it (`StagedArchive`). */
+async function extractAllToDir(partPath: string, dir: string): Promise<void> {
+  const partNumber = Number(/-part-(\d+)\.zip$/.exec(partPath)?.[1] ?? "1");
+  const archive = await StagedArchive.open("test", [{ partNumber, path: partPath }], null);
+  try {
+    await archive.extractPrefix("", dir);
+  } finally {
+    archive.close();
+  }
+}
 
 // A unique canary in every secret store. Without "Include secrets" no canary
 // may reach the archive, in any part, as text or inside a database; with it,
@@ -264,7 +289,10 @@ describe("the instance packer without secrets", () => {
   });
 
   it("names every secret store it left out, and the vault", async () => {
+    vaultCalls.length = 0;
     const { bundle } = await pack(false);
+    expect(vaultCalls).toEqual([{ includeSecrets: false, encrypted: false }]);
+    expect(bundle.omitted.vaultItems).toEqual([{ id: "item-9", title: "Payments key", kind: "api-key" }]);
     expect(bundle.includesSecrets).toBe(false);
     expect(bundle.omitted.secretStores).toEqual(
       expect.arrayContaining([

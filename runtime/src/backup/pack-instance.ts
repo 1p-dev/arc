@@ -17,7 +17,7 @@
 // - Databases: consistent `backup()` snapshots (`easy-db/sqlite-snapshot.ts`).
 // - Rows: the census's tables of `easy.db` and `orchestration.db` as JSON lines,
 //   read from a snapshot, never from the live store.
-// - Vault: lane 4's call point, `packInstanceVault` below.
+// - Vault: through the vault's own export, `packInstanceVault` below.
 //
 // Without "Include secrets": secret stores are left out and named in
 // `omitted.secretStores`; the config and every carried JSON file have their
@@ -61,6 +61,7 @@ import {
   type RowDumpDatabase,
 } from "./full-contracts.js";
 import { dumpTableRows, finishDatabaseCopy, openDatabaseCopy, redactDatabaseCopy } from "./instance-databases.js";
+import { packVaultForBackup } from "./instance-vault.js";
 import type { ManifestEntity } from "./manifest.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, PackContext } from "./pack-types.js";
@@ -219,17 +220,22 @@ export function redactAuthProfileStore(store: unknown): unknown {
 // ---------------------------------------------------------------------------
 
 /**
- * THE VAULT CALL POINT. Lane 4 (secrets) wires it to `instance-vault.ts`:
- * ticked, `exportVaultItems({ includeSecrets: true, encrypted })` appended at
- * its `archivePath` and zeroed, and its `itemCount` and `sha256` returned as
- * `vault`; unticked, `listOmittedVaultItems()` returned as `omittedVaultItems`.
- * The vault store is never copied as a file (its census entry is skipped by
- * the file walk), and this packer calls nothing else in the vault.
+ * The vault's own export (`packVaultForBackup`, `instance-vault.ts`): ticked,
+ * every item goes into the part at its archive path and the buffer is zeroed,
+ * and only an encrypted part may carry it; unticked, the items are listed by
+ * title and kind for the checklist. The vault store is never copied as a file
+ * (its census entry is skipped by the file walk), and this packer calls nothing
+ * else in the vault.
  */
-export async function packInstanceVault(_params: {
+export async function packInstanceVault(params: {
   ctx: PackContext;
 }): Promise<{ vault: InstanceBundle["vault"]; omittedVaultItems: OmittedVaultItem[] }> {
-  return { vault: null, omittedVaultItems: [] };
+  const { ctx } = params;
+  return await packVaultForBackup({
+    includeSecrets: ctx.includeSecrets, // secret-scan-ok: a flag name, not a credential
+    encrypted: ctx.writer.encrypted,
+    append: (archivePath, data) => ctx.writer.append(archivePath, data),
+  });
 }
 
 // ---------------------------------------------------------------------------

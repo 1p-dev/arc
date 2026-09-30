@@ -313,7 +313,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
       entities,
       restoredBytes: writer.appendedBytes,
       includesSecrets: options.flags.includeSecrets, // secret-scan-ok: a flag or field name, not a credential
-      encrypted: options.encryption !== undefined,
+      encrypted: writer.encrypted,
     }),
   };
   await writer.append("manifest.json", JSON.stringify(master, null, 2));
