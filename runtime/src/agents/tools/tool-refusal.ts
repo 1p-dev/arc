@@ -523,6 +523,10 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "invalid_session_id",
   "invalid_source_path",
   "trash_refused",
+  // agent_create and site_admin's update_agent, refusing a skill name that
+  // resolves to nothing (#899). An argument refusal: nothing was written, and
+  // the message names each missing name and where to find the real one.
+  "unresolved_skills",
 ]);
 
 /**

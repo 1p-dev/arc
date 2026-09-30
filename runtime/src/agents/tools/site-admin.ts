@@ -35,7 +35,7 @@ import {
   UPDATE_LOCK_STALE_MS,
   type UpdateCompletionOutcome,
 } from "../../update-gate/index.js";
-import { resolveDefaultAgentId } from "../agent-scope.js";
+import { resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../agent-scope.js";
 import { ENGRAM_AGENT_ID } from "../policy/system-agents.js";
 import { resolveDefaultAgentWorkspaceDirSync } from "../registry/agent-workspace.js";
 import {
@@ -46,6 +46,7 @@ import {
   type SandboxBackendSettingsInput,
 } from "../sandbox/backend-policy.js";
 import { getSandboxBackendFactory } from "../sandbox/backend.js";
+import { resolveSkillWithContext } from "../skills/resolution.js";
 import {
   diffConfig,
   diffUnretainedRequest,
@@ -811,6 +812,49 @@ function resolveSandboxWriteForAgent(
   return named ? { ok: true } : { ok: true, recordBackend: resolveSandboxBackendId(sandbox) };
 }
 
+/**
+ * The skill names an update_agent op would add to the agent's `skills` that
+ * resolve to nothing, asked of the runtime's load-time resolver in the agent's
+ * own context. The write is refused on any (#899), as agent_create refuses
+ * them. A name the agent already declares is not asked about: the Skills tab
+ * and the load-miss warning report it, and refusing it here would block every
+ * other edit to the list, including the one that removes it.
+ */
+export async function unresolvedAddedSkills(
+  config: Record<string, any>,
+  agentId: string,
+  updates: Record<string, any> | undefined,
+): Promise<string[]> {
+  const agent = agentId ? findAgent(config, agentId) : null;
+  if (!agent || !updates) {
+    return [];
+  }
+  const requested: string[] = [];
+  for (const [key, value] of Object.entries(updates)) {
+    if (key === "skills" && Array.isArray(value)) {
+      requested.push(...value.filter((name): name is string => typeof name === "string"));
+    } else if (key.startsWith("skills.") && typeof value === "string") {
+      requested.push(value);
+    }
+  }
+  const declared = new Set(Array.isArray(agent.skills) ? agent.skills : []);
+  const workspaceDir = resolveAgentWorkspaceDir(config as EasyConfig, agentId);
+  const unresolved: string[] = [];
+  for (const name of new Set(requested)) {
+    if (declared.has(name)) {
+      continue;
+    }
+    if (!(await resolveSkillWithContext(name, { agentId, workspaceDir }))) {
+      unresolved.push(name);
+    }
+  }
+  return unresolved;
+}
+
+function unresolvedSkillsMessage(unresolved: string[]): string {
+  return `No skill named ${unresolved.map((name) => `'${name}'`).join(", ")} exists on this instance, so nothing was changed. Use the exact name skills_search returns.`;
+}
+
 /** Apply an update_agent operation to the in-memory config. Returns a result summary. */
 export function applyAgentOp(
   config: Record<string, any>,
@@ -1160,6 +1204,10 @@ export function createSiteAdminTool(sessionKey?: string) {
         }
 
         case "update_agent": {
+          const unresolved = await unresolvedAddedSkills(config, agentId!, updates);
+          if (unresolved.length > 0) {
+            return err("unresolved_skills", unresolvedSkillsMessage(unresolved), { unresolved });
+          }
           const result = applyAgentOp(config, agentId!, updates!);
           if (!result.ok) {
             return err(result.error, result.message);
@@ -1302,6 +1350,10 @@ export function createSiteAdminTool(sessionKey?: string) {
             if (toolPolicyKeys.length > 0) {
               const rejection = toolPolicyAuthorityError(toolPolicyKeys);
               return err(rejection.error, `ops[${i}]: ${rejection.message}`);
+            }
+            const unresolved = await unresolvedAddedSkills(config, op.agentId, op.updates);
+            if (unresolved.length > 0) {
+              return err("unresolved_skills", `ops[${i}]: ${unresolvedSkillsMessage(unresolved)}`, { unresolved });
             }
           }
 
