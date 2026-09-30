@@ -7,7 +7,7 @@
  * target, stubbed here; its request shape has its own test.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { agePart, fakeGateway, installBlobReaders, manifestFile, notABackup, rpcError, zipOfParts, zipPart } from "./backup-fixtures";
 
@@ -72,6 +72,20 @@ function renderRestore() {
   return render(
     <MemoryRouter initialEntries={["/admin/backups/restore"]}>
       <RestoreTab intent="restore" />
+    </MemoryRouter>,
+  );
+}
+
+function Where() {
+  const location = useLocation();
+  return <div data-testid="where">{location.search}</div>;
+}
+
+function renderRestoreAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <RestoreTab intent="restore" />
+      <Where />
     </MemoryRouter>,
   );
 }
@@ -279,6 +293,17 @@ describe("the Restore tab's drop zone", () => {
     expect(screen.getByText("Start over and upload the backup again.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Retry/ })).not.toBeInTheDocument();
     expect(liveRegion()).toHaveTextContent("The restore stopped.");
+  });
+
+  it("puts the import in the URL, so a link lands on it where it is", async () => {
+    renderRestoreAt("/admin/backups/restore");
+    drop([zipPart("abc", 1)]);
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("?import=imp1"));
+  });
+
+  it("opens ?import=<id> where that import is", async () => {
+    renderRestoreAt("/admin/backups/restore?import=imp1");
+    await waitFor(() => expect(state.gateway.request).toHaveBeenCalledWith("backup.import.status", { importId: "imp1" }));
   });
 
   it("on a phone, says how big a backup is and keeps the Choose files button thumb-sized", () => {

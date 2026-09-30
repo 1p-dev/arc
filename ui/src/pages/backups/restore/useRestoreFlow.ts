@@ -194,7 +194,8 @@ export function useRestoreFlow({
   // Poll the import. Fast while something moves, slow once it waits on the operator.
   const importId = state.importId;
   const settled = state.phase === "done" || state.phase === "preview" || state.phase === "merge" || state.phase === "instanceInUse";
-  const stopped = state.phase === "failed" || state.phase === "idle";
+  // An opened import (`?import=`) is polled from idle too, until it says where it is.
+  const stopped = state.phase === "failed" || state.server?.status === "cancelled";
   useEffect(() => {
     if (!importId || stopped) return;
     let alive = true;

@@ -61,7 +61,7 @@ Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.
 
 | Route | Menu | Gate | Page |
 |---|---|---|---|
-| `/admin/backups` | Admin > Installation > Backups | none | Export and import projects or selected resources as zip archives. |
+| `/admin/backups` | Admin > Installation > Backups | none | The Backup tab: one backup of the whole instance, to move to another Easy by code or to download. |
 | `/admin/branding` | Admin > Installation > Branding | none | The name, logo, app icon and colours everyone sees. |
 | `/admin/gateway` | Admin > Installation > Runtime | none | Connection details, live status, the Advanced and Development toggles, cache flush, restart and component versions. |
 | `/admin/resources` | Admin > Installation > Resources | none | Live machine health: memory, CPU, storage, pressure and processes. |
@@ -121,7 +121,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 ## Routes with no menu row
 
-50 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
+51 routes. A tab below a page is a route of its own, with its own history entry, so every one of these can be linked, bookmarked and shared. Sorted by route.
 
 | Route | How it is reached | Page |
 |---|---|---|
@@ -130,7 +130,8 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/agent-sharing/:tab` | A tab on Admin > Communications > Agent Sharing. | One Agent Sharing tab: `shared-by-you` (also the bare route), `requests`, `shared-with-you`, `public-links` or `people`. A link carrying `?request=` or `?grant=` moves to the tab that holds that row. |
 | `/admin/api-keys/mcp` | A tab on Admin > Security > API keys, and the MCP page's Manage keys link. | Harness access (MCP): the keys coding harnesses connect with, and the MCP page's key picker to create or reissue one. |
 | `/admin/alerts/:tab` | A tab on Admin > Communications > Alerts. | One Alerts tab: `routing` (also the bare route), `channels` or `history`. |
-| `/admin/backups/:tab` | A tab on Admin > Installation > Backups. | One Backups tab: `projects` (also the bare route), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import` or `audit`. |
+| `/admin/backups/:tab` | The Restore tab, or a row of the "..." menu on Admin > Installation > Backups. | `restore` (pull a backup by code or drop its files; `?import=<id>` opens that import where it is), or one section: `projects` (Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats` or `audit`. |
+| `/admin/backups/restore/chosen` | Import chosen items in the Backups "..." menu, and the button on a full restore refused on an instance in use. | Import chosen items: the merge review of a backup into an instance in use, inside the Restore tab. |
 | `/admin/engram/history` | A tab on Admin > Memory > Engram. | Past sleep runs and how each ended. |
 | `/admin/engram/settings` | A tab on Admin > Memory > Engram. | Sleep scheduling, health checks, each paused Memory Space with Resume now, and the operator-only recovery controls. |
 | `/admin/images/vision` | A tab on Admin > Models > Image Models. | Vision: the model that describes images agents are sent. |
@@ -180,13 +181,14 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 
 A redirect replaces the history entry rather than adding one, so the Back button does not bounce between the old path and the new. Sub-paths are preserved: `/manage/vault/requests` lands on `/admin/vault/requests`, not on the Vault default tab.
 
-### Permanent map (31 paths)
+### Permanent map (32 paths)
 
 Declared in `ui/src/lib/legacy-routes.ts` and registered twice each, for the path itself and for everything under it. These paths are in shipped skills, in links agents have already written into transcripts, and in bookmarks, so they are kept indefinitely.
 
 | Old path | New path |
 |---|---|
-| `/admin/backups/imports` | `/admin/backups/import` |
+| `/admin/backups/import` | `/admin/backups/restore` |
+| `/admin/backups/imports` | `/admin/backups/restore` |
 | `/admin/maintenance` | `/admin/gateway` |
 | `/admin/memory-models` | `/admin/embedding-models` |
 | `/admin/site` | `/admin/branding` |
