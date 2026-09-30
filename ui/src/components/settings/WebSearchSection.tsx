@@ -35,7 +35,7 @@ const WEB_SEARCH_ASSIST_DEF = defineAssist({
   },
   summary:
     "Admin → Agent Models → Web Search: pick the model the web_search tool searches with, one per search " +
-    "provider that runs a model (Gemini with Google Search, Grok), or Automatic (the first search provider " +
+    "provider that runs a model (Gemini with Google Search), or Automatic (the first search provider " +
     "with a key). A provider with no search key, or not connected, is greyed out with the reason.",
   skills: ["ui-models"],
   panel: {
