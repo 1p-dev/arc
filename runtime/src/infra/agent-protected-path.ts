@@ -57,6 +57,15 @@ export type AgentPathRequest = {
   cwd?: string;
 };
 
+export type AgentPathCheckOptions = {
+  /**
+   * Leave out the hardlink rule, for a caller that serves hardlinked files on
+   * purpose (a hosted site whose assets a package manager linked). The
+   * protected-store check is the same either way.
+   */
+  allowHardlinks?: boolean;
+};
+
 export type ValidatedAgentPath = {
   requestedPath: string;
   absolutePath: string;
@@ -348,7 +357,7 @@ export class AgentProtectedPathPolicy {
     this.#capabilityPaths = [...(options.capabilityRoots ?? [])];
   }
 
-  async assertPath(request: AgentPathRequest): Promise<ValidatedAgentPath> {
+  async assertPath(request: AgentPathRequest, options: AgentPathCheckOptions = {}): Promise<ValidatedAgentPath> {
     const absolutePath = resolveInputPath(request.path, request.cwd ?? process.cwd(), this.#homedir);
     const resolved = await canonicalizeAbsolutePath(absolutePath);
     await this.#assertNotProtected({
@@ -356,7 +365,7 @@ export class AgentProtectedPathPolicy {
       canonicalPath: resolved.canonicalPath,
       operation: request.operation,
     });
-    if (resolved.exists && resolved.kind === "file") {
+    if (resolved.exists && resolved.kind === "file" && options.allowHardlinks !== true) {
       await this.#assertNoObservedHardlink(resolved.canonicalPath, request.operation);
     }
     return {

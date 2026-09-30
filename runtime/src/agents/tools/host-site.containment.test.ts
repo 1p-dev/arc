@@ -8,6 +8,11 @@
  * workspace's real root. A file is opened inside the mount's real root, so a
  * link that leads out of the mount is not served either. The registry entries
  * below are written straight to `site-mounts.json`, as the registry is read.
+ *
+ * Inside a workspace, the gateway's protected stores (config, credentials,
+ * pairing, environment files) are not published: a mount of one is refused,
+ * and a file the agent file policy protects is not served from any mount,
+ * whenever the mount was made.
  */
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
@@ -162,6 +167,78 @@ describe("serving a mount", () => {
     const res = await get("/..%2F..%2Foutside%2Fprivate.txt");
 
     expect(res.status).toBe(400);
+  });
+});
+
+describe("the gateway's protected stores inside a workspace", () => {
+  // An operator-added workspace (a home folder, say) can contain the gateway's
+  // state. The agent file policy keeps its stores private there, for hosting
+  // as for every other agent file tool.
+  const previousEnv = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
+  let gatewayState = "";
+
+  beforeEach(async () => {
+    gatewayState = path.join(workspaceDir, "gateway-state");
+    process.env.EASY_STATE_DIR = gatewayState;
+    process.env.EASY_CONFIG_PATH = path.join(gatewayState, "openclaw.json");
+    await fs.mkdir(path.join(gatewayState, "devices"), { recursive: true });
+    await fs.writeFile(path.join(gatewayState, "devices", "paired.json"), "device tokens", "utf-8");
+    await fs.writeFile(path.join(gatewayState, "openclaw.json"), "gateway config", "utf-8");
+    await fs.writeFile(path.join(gatewayState, ".env"), "endpoint key", "utf-8");
+    await fs.writeFile(path.join(gatewayState, "notes.txt"), "plain notes", "utf-8");
+  });
+
+  afterEach(() => {
+    for (const [name, value] of Object.entries(previousEnv)) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+  });
+
+  it("refuses to mount a protected store", async () => {
+    requireWorkspaceBasePathAccess.mockResolvedValue({
+      workspace: { id: "ws-1", localPath: workspaceDir },
+      basePath: "gateway-state/devices",
+    });
+    initHostSite(stateDir);
+
+    const result = await createHostSiteTool({ agentId: "writer", sessionKey: "agent:writer:main" }).execute("call", {
+      action: "mount",
+      workspaceId: "ws-1",
+      dirPath: "gateway-state/devices",
+    });
+
+    expect(JSON.parse(result.content[0].text)).toMatchObject({ error: "protected_path" });
+  });
+
+  it("serves none of the protected files from a mount that contains them", async () => {
+    await registerMount("gateway-state");
+
+    for (const rest of ["/devices/paired.json", "/openclaw.json", "/.env"]) {
+      const res = await get(rest);
+      expect(res.status, rest).toBe(404);
+      expect(res.body, rest).not.toMatch(/device tokens|gateway config|endpoint key/);
+    }
+    expect((await get("/notes.txt")).body).toBe("plain notes");
+  });
+
+  it("serves nothing from a mount of a protected store made before the check", async () => {
+    await registerMount("gateway-state/devices");
+
+    const res = await get("/paired.json");
+
+    expect(res.status).toBe(404);
+    expect(res.body).not.toContain("device tokens");
+  });
+
+  it("still serves a hardlinked asset", async () => {
+    await fs.link(path.join(workspaceDir, "site", "assets", "app.css"), path.join(workspaceDir, "site", "linked.css"));
+    await registerMount("site");
+
+    expect((await get("/linked.css")).body).toBe("body{}");
   });
 });
 

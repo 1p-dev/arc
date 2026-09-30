@@ -37,6 +37,11 @@ import {
   createLoopbackGatewaySubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
+import {
+  AgentProtectedPathError,
+  createAgentProtectedPathPolicy,
+  type AgentProtectedPathPolicy,
+} from "../../infra/agent-protected-path.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
 import { openFileWithinRoot } from "../../infra/fs-safe.js";
 import { isPathInside } from "../../infra/path-guards.js";
@@ -111,6 +116,8 @@ interface GlobalState {
   __hostSiteWriteChain?: Promise<void>;
   /** Last registry fault logged, so a persistent one cannot flood the log. */
   __hostSiteLastFault?: { signature: string; atMs: number; suppressed: number };
+  /** The agent file policy hosted requests are checked against; see servePolicy. */
+  __hostSiteServePolicy?: { policy: AgentProtectedPathPolicy; builtAtMs: number };
 }
 
 function g(): GlobalState {
@@ -372,6 +379,7 @@ export function __resetHostSiteStateForTests(): void {
   gs.__hostSiteMounts = undefined;
   gs.__hostSiteMountsInflight = undefined;
   gs.__hostSiteLastFault = undefined;
+  gs.__hostSiteServePolicy = undefined;
   gs.__hostSiteStateDir = undefined;
   gs.__hostSiteApi = undefined;
 }
@@ -476,6 +484,49 @@ async function resolveMountRoot(workspaceRoot: string, dirPath: unknown): Promis
   }
 }
 
+/** How long one built policy answers for hosted requests before it is built again. */
+const SERVE_POLICY_MAX_AGE_MS = 60_000;
+
+/**
+ * The agent file policy for hosted requests. Building one resolves every
+ * protected store on disk (about 17 ms, against under 1 ms for a check on a
+ * built one), and a page load asks once per asset, so one is kept for a minute.
+ * Stores registered after it was built are still seen: the policy reads the
+ * registrations on every check.
+ */
+function servePolicy(): AgentProtectedPathPolicy {
+  const gs = g();
+  const now = Date.now();
+  const kept = gs.__hostSiteServePolicy;
+  if (kept && now - kept.builtAtMs >= 0 && now - kept.builtAtMs < SERVE_POLICY_MAX_AGE_MS) {
+    return kept.policy;
+  }
+  const policy = createAgentProtectedPathPolicy();
+  gs.__hostSiteServePolicy = { policy, builtAtMs: now };
+  return policy;
+}
+
+/**
+ * Why the agent file policy keeps a path off the web, or undefined when it may
+ * be served. The gateway's own stores (config, credentials, pairing, sessions,
+ * vault, environment files) stay private even when a workspace contains them,
+ * as they do for serve_file. Hardlinked files are served as before.
+ */
+async function protectedFromServing(realPath: string): Promise<string | undefined> {
+  try {
+    await servePolicy().assertPath({ path: realPath, operation: "serve" }, { allowHardlinks: true });
+    return undefined;
+  } catch (error) {
+    if (error instanceof AgentProtectedPathError) {
+      return error.message;
+    }
+    // A policy that could not resolve the stores is not kept: the caller
+    // refuses this request, and the next one builds the policy again.
+    g().__hostSiteServePolicy = undefined;
+    throw error;
+  }
+}
+
 /**
  * Dispatch hook called from serve_file's HTTP handler. If the token is a site
  * mount, serve the requested sub-path and return true. If not a site mount,
@@ -565,13 +616,17 @@ export async function tryServeMountedSite(
     }
     // Opened inside the mount's real root: a file that is a link, or whose
     // real path leads out of the mount, is not served. Hardlinks are served
-    // as before (package managers link installed files).
+    // as before (package managers link installed files). A protected store
+    // answers as a missing file, whenever the mount was made.
     const opened = await openFileWithinRoot({
       rootDir: root,
       relativePath: path.relative(root, servedPath),
       rejectHardlinks: false,
     });
     try {
+      if (await protectedFromServing(opened.realPath)) {
+        throw new Error("protected path");
+      }
       data = await opened.handle.readFile();
     } finally {
       await opened.handle.close().catch(() => {});
@@ -1178,8 +1233,13 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
             } catch {
               return fail("dir_not_found", `Directory does not exist: ${dirPath || "(root)"}`);
             }
-            if (!(await resolveMountRoot(ws.localPath, dirPath))) {
+            const mountRoot = await resolveMountRoot(ws.localPath, dirPath);
+            if (!mountRoot) {
               return fail("bad_dir_path", "dirPath leads outside the workspace through a link");
+            }
+            const protectedReason = await protectedFromServing(mountRoot);
+            if (protectedReason) {
+              return fail("protected_path", `${protectedReason} hosting publishes workspace files only.`);
             }
 
             const id = crypto.randomBytes(16).toString("hex");
