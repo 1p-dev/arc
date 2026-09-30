@@ -12,6 +12,11 @@
  * QR, backup export parts) go through `serveFilePath`, which the tool never
  * reaches with an agent's path.
  *
+ * `write_and_serve` writes the agent's content under the agent's file name in
+ * the runtime's serve folder, and the serve deletes that file when it ends. The
+ * name is one plain file name, and the file is created inside the serve folder
+ * or not at all.
+ *
  * `list` and `remove` act on the calling agent's own serves only. The store is
  * process-wide and a served link needs no session, so the runtime's own serves
  * (a login QR, a backup part) and other agents' serves stay out of both.
@@ -41,6 +46,7 @@ vi.mock("./host-site.js", () => ({
   tryServeMountedSitePost: async () => false,
 }));
 
+import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
 import { createServeFileTool, getServedFile, serveFilePath } from "./serve-file.js";
 
 let base: string;
@@ -177,6 +183,61 @@ describe("the runtime's own serves", () => {
     const entry = getServedFile(String((JSON.parse(result.content[0].text) as { token: string }).token));
 
     expect(entry && Math.round((entry.expiresAt - entry.createdAt) / 60_000)).toBe(60);
+  });
+});
+
+describe("write_and_serve's file name", () => {
+  async function writeAndServe(filename: string): Promise<Record<string, unknown>> {
+    const result = await createServeFileTool({ agentId: "writer" }).execute("call", {
+      action: "write_and_serve",
+      base64: Buffer.from("planted").toString("base64"),
+      filename,
+    });
+    return JSON.parse(result.content[0].text) as Record<string, unknown>;
+  }
+
+  it.runIf(process.platform !== "win32")(
+    "refuses a name that climbs out of the serve folder, and leaves the file there untouched",
+    async () => {
+      const target = write(path.join(base, "elsewhere", "keep.txt"), "original");
+      // Enough `..` to reach the filesystem root from any serve folder, then down to the target.
+      const climb = `${"../".repeat(40)}${target.slice(1)}`;
+
+      const written = await writeAndServe(climb);
+      if (typeof written.token === "string") {
+        // The serve owns what it wrote and deletes it when it ends.
+        const remove = { action: "remove", token: written.token }; // secret-scan-ok: a served-file id, not a credential
+        await createServeFileTool({ agentId: "writer" }).execute("call", remove);
+      }
+
+      expect(written.error).toBe("bad_filename");
+      expect(fs.readFileSync(target, "utf-8")).toBe("original");
+    },
+  );
+
+  it("refuses a name with a folder, a drive, a control character, or no name at all", async () => {
+    for (const filename of [
+      "reports/q3.pdf",
+      "reports\\q3.pdf",
+      "/tmp/q3.pdf",
+      "C:\\q3.pdf",
+      "..",
+      ".",
+      "q3\u0000.pdf",
+      "q3\r\n.pdf",
+    ]) {
+      expect((await writeAndServe(filename)).error, filename).toBe("bad_filename");
+    }
+  });
+
+  it("writes a plain name into the serve folder itself", async () => {
+    const written = await writeAndServe("preview notes.txt");
+    const entry = getServedFile(String(written.token));
+
+    expect(written.error).toBeUndefined();
+    expect(entry?.filename).toBe("preview notes.txt");
+    expect(path.dirname(String(entry?.filePath))).toBe(resolveManagedEasyTmpDir());
+    expect(fs.readFileSync(String(entry?.filePath), "utf-8")).toBe("planted");
   });
 });
 

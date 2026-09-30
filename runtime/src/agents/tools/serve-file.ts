@@ -231,16 +231,66 @@ export async function serveAgentFile(
   });
 }
 
+/**
+ * A file name the runtime may write under: one plain path segment, with no
+ * separator of either kind, no `.` or `..`, no drive or leading slash and no
+ * control character (the name is also sent in a response header).
+ */
+function isSingleFileName(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name !== "." &&
+    name !== ".." &&
+    // oxlint-disable-next-line no-control-regex -- a control character or separator in a file name is what this refuses.
+    !/[\u0000-\u001f\u007f/\\]/.test(name) &&
+    path.basename(name) === name &&
+    !path.isAbsolute(name) &&
+    !path.win32.isAbsolute(name)
+  );
+}
+
+const SUPPORTS_NOFOLLOW = process.platform !== "win32" && "O_NOFOLLOW" in fsSync.constants;
+/** Create a new file, never an existing one and never through a link. */
+const OPEN_CREATE_NEW_FLAGS =
+  fsSync.constants.O_WRONLY |
+  fsSync.constants.O_CREAT |
+  fsSync.constants.O_EXCL |
+  (SUPPORTS_NOFOLLOW ? fsSync.constants.O_NOFOLLOW : 0);
+
+/**
+ * Write content for a serve into the runtime's serve folder, and serve it.
+ * `filename` is the caller's (an agent's, for write_and_serve): it must be a
+ * single file name, and the file is created inside the serve folder or not at
+ * all. The serve owns the file and deletes it when it ends.
+ */
 export function serveBase64(
   base64: string,
   opts: { contentType: string; filename: string; ttlMinutes?: number; servedFor?: string; ownerAgentId?: string },
 ): ServedFile {
-  const dir = getServeDir();
+  if (!isSingleFileName(opts.filename)) {
+    throw new ServeFileRefusal(
+      "bad_filename",
+      `filename must be a plain file name such as 'preview.png', not '${opts.filename}'`,
+    );
+  }
+  const dir = path.resolve(getServeDir());
   const ext = opts.filename.includes(".") ? "" : mimeToExt(opts.contentType);
   const outName = `${crypto.randomBytes(8).toString("hex")}-${opts.filename}${ext}`;
   const outPath = path.join(dir, outName);
-  const buf = Buffer.from(base64, "base64");
-  fsSync.writeFileSync(outPath, buf);
+  if (path.dirname(outPath) !== dir || !isPathInside(dir, outPath)) {
+    throw new ServeFileRefusal("bad_filename", `filename '${opts.filename}' does not name a file in the serve folder`);
+  }
+  const fd = fsSync.openSync(outPath, OPEN_CREATE_NEW_FLAGS, 0o600);
+  let written = false;
+  try {
+    fsSync.writeFileSync(fd, Buffer.from(base64, "base64"));
+    written = true;
+  } finally {
+    fsSync.closeSync(fd);
+    if (!written) {
+      fsSync.rmSync(outPath, { force: true });
+    }
+  }
   return serveFilePath(outPath, { ...opts, maxTtlMinutes: MAX_SERVE_TTL_MINUTES, ownsFile: true });
 }
 
@@ -404,7 +454,8 @@ const ServeFileInput = {
     },
     filename: {
       type: "string",
-      description: "Display filename for the served file.",
+      description:
+        "Display filename for the served file. For 'write_and_serve' it must be a plain file name such as 'preview.png', with no folder.",
     },
     ttlMinutes: {
       type: "number",
@@ -513,6 +564,9 @@ export function createServeFileTool(context: WorkspaceCallerContext = {}) {
             return fail("unknown_action", `Unknown action: ${action}`);
         }
       } catch (err: any) {
+        if (err instanceof ServeFileRefusal) {
+          return fail(err.code, err.message);
+        }
         return fail("error", err.message);
       }
     },
