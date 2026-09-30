@@ -23,6 +23,7 @@ import { writeAudit } from "./audit.js";
 import { MAX_BACKUP_PASSPHRASE_LENGTH, parsePartFileName, type UnlockRefusalCode } from "./full-contracts.js";
 import { PartLockedError, setEncryptedPartOpener } from "./import-archive.js";
 import { listStagedPartPaths, refreshStagedImport } from "./import-staging.js";
+import { pullAgeHeaderBase64 } from "./move/readers.js";
 import {
   BackupPassphrase,
   checkPassphraseAgainstHeader,
@@ -131,16 +132,23 @@ export async function unlockImport(params: {
     headerBytes = Buffer.from(params.ageHeaderBase64, "base64");
   } else {
     const staged = findStagedParts(importId);
-    if (staged.kind === "none") {
-      return { ok: false, refusal: "no_part" };
-    }
     if (staged.kind === "plain") {
       return { ok: false, refusal: "not_encrypted" };
     }
-    try {
-      headerBytes = (await readAgeHeader(staged.path)).bytes;
-    } catch {
-      return { ok: false, refusal: "unsupported" };
+    if (staged.kind === "none") {
+      // A pull knows the first part's header from the old instance's listing
+      // before any part arrives (move/readers.ts).
+      const fromPull = pullAgeHeaderBase64(importId);
+      if (!fromPull) {
+        return { ok: false, refusal: "no_part" };
+      }
+      headerBytes = Buffer.from(fromPull, "base64");
+    } else {
+      try {
+        headerBytes = (await readAgeHeader(staged.path)).bytes;
+      } catch {
+        return { ok: false, refusal: "unsupported" };
+      }
     }
   }
 

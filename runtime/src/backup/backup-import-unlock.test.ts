@@ -40,6 +40,11 @@ vi.mock("./import-staging.js", async () => {
     refreshStagedImport: staged.refreshStagedImport,
   };
 });
+// A pull's listing, as lane 6's store holds it (move/readers.ts).
+const pullHeaders = vi.hoisted(() => new Map<string, string>());
+vi.mock("./move/readers.js", () => ({
+  pullAgeHeaderBase64: (importId: string) => pullHeaders.get(importId) ?? null,
+}));
 vi.mock("./registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./registry.js")>()),
   getImport: (id: string) => (id.startsWith("import") ? { id } : undefined),
@@ -152,6 +157,20 @@ describe("unlocking an encrypted import", () => {
       refusal: "wrong_passphrase",
     });
     await expect(unlock(PASSPHRASE, { ageHeaderBase64: header })).resolves.toEqual({ ok: true });
+  });
+
+  it("checks against a pull's listing when the import is a pull and nothing is staged", async () => {
+    const elsewhere = path.join(root, "source");
+    mkdirSync(elsewhere);
+    await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: false, refusal: "no_part" });
+    pullHeaders.set(importId, await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 1)));
+    try {
+      await expect(unlock("wrong one entirely")).resolves.toEqual({ ok: false, refusal: "wrong_passphrase" });
+      await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: true });
+      expect(isImportUnlocked(importId)).toBe(true);
+    } finally {
+      pullHeaders.delete(importId);
+    }
   });
 
   it("says what is missing when there is nothing to check against", async () => {
