@@ -29,6 +29,17 @@
  * so each instance boots with a seed user and the test signs in through
  * `/api/auth/login` with the device id of the client it then calls with.
  *
+ * ## Full boot
+ *
+ * The backup RPCs are registered by the Easy registrations
+ * (`installEasyRegistrations`), which the harness's default minimal boot skips
+ * (`gateway/server.impl.ts`, the `!minimalTestGateway` block): booted minimal,
+ * every `backup.*` call answers "unknown method". So both instances boot
+ * `full`, and the clients connect only once each instance has provisioned its
+ * agent (past the restart a first full boot makes) and answers promptly again,
+ * as the A2A full-boot journeys do. A failure carries the tail of each child
+ * gateway's stderr, so the cause is in the CI log.
+ *
  * ## What it does NOT prove
  *
  * A restart in the middle of a part (the component's own restart test and
@@ -44,8 +55,9 @@ import type { GatewayClient } from "../../src/gateway/client.js";
 import { connectGatewayClient } from "../../src/gateway/test-helpers.e2e.js";
 import { loadOrCreateDeviceIdentity } from "../../src/infra/device-identity.js";
 import { GATEWAY_CLIENT_MODES, GATEWAY_CLIENT_NAMES } from "../../src/utils/message-channel.js";
-import { type EasyInstance, startEasyInstance } from "../a2a/easy-instance.js";
+import { type EasyInstance, startEasyInstance, waitForProvisionedAgent } from "../a2a/easy-instance.js";
 import { TEST_MODE_ENV, until } from "../a2a/file-transfer-steps.js";
+import { waitForResponsiveInstance } from "../a2a/harness-provider.js";
 
 const SUITE_TIMEOUT_MS = 20 * 60 * 1000;
 const CASE_TIMEOUT_MS = 10 * 60 * 1000;
@@ -81,6 +93,23 @@ async function signedInPerson(instance: EasyInstance): Promise<PersonClient> {
   return { client, rpc: (method, params = {}) => client.request(method, params) };
 }
 
+/** How much of each child gateway's stderr a failure carries. */
+const STDERR_TAIL_CHARS = 8_000;
+
+/** Run a step; if it fails, say so with the tail of each child gateway's stderr, where the cause usually is. */
+async function withGatewayLogs<T>(instances: Array<EasyInstance | undefined>, step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    const tails = instances
+      .filter((instance): instance is EasyInstance => instance !== undefined)
+      .map(
+        (instance) => `--- ${instance.name} stderr (tail) ---\n${instance.stderr.join("").slice(-STDERR_TAIL_CHARS)}`,
+      );
+    throw new Error([error instanceof Error ? error.message : String(error), ...tails].join("\n"), { cause: error });
+  }
+}
+
 /** An RPC that must fail, answering its error code. */
 async function refusedCode(call: Promise<unknown>): Promise<string> {
   try {
@@ -110,10 +139,15 @@ describe("move by code between two instances", () => {
       EASY_SEED_PASSWORD: SEED_PASSWORD, // secret-scan-ok: the throwaway test password above
     });
     [alpha, beta] = await Promise.all([
-      startEasyInstance({ name: "move-alpha", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
-      startEasyInstance({ name: "move-beta", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
+      startEasyInstance({ name: "move-alpha", boot: "full", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
+      startEasyInstance({ name: "move-beta", boot: "full", env, startTimeoutMs: SUITE_TIMEOUT_MS }),
     ]);
-    [alphaPerson, betaPerson] = await Promise.all([signedInPerson(alpha), signedInPerson(beta)]);
+    await withGatewayLogs([alpha, beta], async () => {
+      // Past the first full boot's restart and its skills-sync, before any long-lived client connects.
+      await Promise.all([waitForProvisionedAgent(alpha), waitForProvisionedAgent(beta)]);
+      await Promise.all([waitForResponsiveInstance(alpha), waitForResponsiveInstance(beta)]);
+      [alphaPerson, betaPerson] = await Promise.all([signedInPerson(alpha), signedInPerson(beta)]);
+    });
   }, SUITE_TIMEOUT_MS);
 
   afterAll(async () => {
@@ -123,93 +157,96 @@ describe("move by code between two instances", () => {
 
   it(
     "pulls a prepared backup part by part, only after the operator confirms",
-    async () => {
-      // Alpha: Move is on offer, and a backup is prepared.
-      expect(await alphaPerson.rpc("backup.move.availability")).toMatchObject({ available: true, refusal: null });
-      const { exportId } = await alphaPerson.rpc<{ exportId: string }>("backup.export.start", {
-        scope: { kind: "global" },
-        selection: { skills: "all" },
-        flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
-        reauth,
-      });
-      await until({
-        what: "alpha's backup to be prepared",
-        deadlineMs: CASE_TIMEOUT_MS,
-        read: async () => {
-          const status = await alphaPerson.rpc<{ phase?: string }>("backup.export.status", { exportId });
-          return status.phase === "done" ? status : undefined;
-        },
-      });
+    async () =>
+      await withGatewayLogs([alpha, beta], async () => {
+        // Alpha: Move is on offer, and a backup is prepared.
+        expect(await alphaPerson.rpc("backup.move.availability")).toMatchObject({ available: true, refusal: null });
+        const { exportId } = await alphaPerson.rpc<{ exportId: string }>("backup.export.start", {
+          scope: { kind: "global" },
+          selection: { skills: "all" },
+          flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+          reauth,
+        });
+        await until({
+          what: "alpha's backup to be prepared",
+          deadlineMs: CASE_TIMEOUT_MS,
+          read: async () => {
+            const status = await alphaPerson.rpc<{ phase?: string }>("backup.export.status", { exportId });
+            return status.phase === "done" ? status : undefined;
+          },
+        });
 
-      // The code, after the password is asked again.
-      const issued = await alphaPerson.rpc<{ code: string; expiresAt: string }>("backup.move.issue", {
-        exportId,
-        reauth,
-      });
-      expect(issued.code.startsWith("easy-move-1.")).toBe(true);
-      expect(await refusedCode(alphaPerson.rpc("backup.move.issue", { exportId, reauth: { password: "wrong" } }))).toBe(
-        "reauth_failed",
-      );
+        // The code, after the password is asked again.
+        const issued = await alphaPerson.rpc<{ code: string; expiresAt: string }>("backup.move.issue", {
+          exportId,
+          reauth,
+        });
+        expect(issued.code.startsWith("easy-move-1.")).toBe(true);
+        expect(
+          await refusedCode(alphaPerson.rpc("backup.move.issue", { exportId, reauth: { password: "wrong" } })),
+        ).toBe("reauth_failed");
 
-      // Pasted on alpha itself: its own code, refused before anything is claimed.
-      expect(await refusedCode(alphaPerson.rpc("backup.pull.start", { code: issued.code, reauth }))).toBe("own_code");
-      expect(await alphaPerson.rpc("backup.move.status", { exportId })).toMatchObject({
-        state: "waiting",
-        claimedBy: null,
-      });
+        // Pasted on alpha itself: its own code, refused before anything is claimed.
+        expect(await refusedCode(alphaPerson.rpc("backup.pull.start", { code: issued.code, reauth }))).toBe("own_code");
+        expect(await alphaPerson.rpc("backup.move.status", { exportId })).toMatchObject({
+          state: "waiting",
+          claimedBy: null,
+        });
 
-      // Beta: the paste claims the code and says what is coming, and nothing moves yet.
-      const started = await betaPerson.rpc<{ importId: string; summary: unknown; encrypted: boolean }>(
-        "backup.pull.start",
-        { code: issued.code, reauth },
-      );
-      expect(started.encrypted).toBe(false);
-      expect(await betaPerson.rpc("backup.pull.status", { importId: started.importId })).toMatchObject({
-        state: "awaitingConfirmation",
-        parts: [],
-      });
-      expect(await alphaPerson.rpc("backup.move.status", { exportId })).toMatchObject({
-        claimedBy: { label: new URL(beta.httpUrl).host },
-        partsConfirmed: 0,
-      });
+        // Beta: the paste claims the code and says what is coming, and nothing moves yet.
+        const started = await betaPerson.rpc<{ importId: string; summary: unknown; encrypted: boolean }>(
+          "backup.pull.start",
+          { code: issued.code, reauth },
+        );
+        expect(started.encrypted).toBe(false);
+        expect(await betaPerson.rpc("backup.pull.status", { importId: started.importId })).toMatchObject({
+          state: "awaitingConfirmation",
+          parts: [],
+        });
+        expect(await alphaPerson.rpc("backup.move.status", { exportId })).toMatchObject({
+          claimedBy: { label: new URL(beta.httpUrl).host },
+          partsConfirmed: 0,
+        });
 
-      // A second paste of the same code is somebody else now.
-      expect(await refusedCode(betaPerson.rpc("backup.pull.start", { code: issued.code, reauth }))).toBe(
-        "already_claimed",
-      );
+        // A second paste of the same code is somebody else now.
+        expect(await refusedCode(betaPerson.rpc("backup.pull.start", { code: issued.code, reauth }))).toBe(
+          "already_claimed",
+        );
 
-      // Confirmed: every part and the manifest arrive, and alpha hears each receipt.
-      expect(await betaPerson.rpc("backup.pull.confirm", { importId: started.importId })).toEqual({ confirmed: true });
-      const pulled = await until({
-        what: "beta to finish pulling",
-        deadlineMs: CASE_TIMEOUT_MS,
-        read: async () => {
-          const status = await betaPerson.rpc<{ state: string; parts: Array<{ state: string }> }>(
-            "backup.pull.status",
-            { importId: started.importId },
-          );
-          if (status.state === "refused" || status.state === "failed") {
-            throw new Error(`the pull stopped: ${JSON.stringify(status)}`);
-          }
-          return status.state === "pulled" ? status : undefined;
-        },
-      });
-      expect(pulled.parts.length).toBeGreaterThan(0);
-      expect(pulled.parts.every((part) => part.state === "received")).toBe(true);
-      const moved = await until({
-        what: "alpha to confirm every part",
-        deadlineMs: CASE_TIMEOUT_MS,
-        read: async () => {
-          const status = await alphaPerson.rpc<{ state: string; partsConfirmed: number; partsTotal: number | null }>(
-            "backup.move.status",
-            { exportId },
-          );
-          return status.state === "done" ? status : undefined;
-        },
-      });
-      expect(moved.partsConfirmed).toBe(moved.partsTotal);
-      expect(moved.partsConfirmed).toBe(pulled.parts.length);
-    },
+        // Confirmed: every part and the manifest arrive, and alpha hears each receipt.
+        expect(await betaPerson.rpc("backup.pull.confirm", { importId: started.importId })).toEqual({
+          confirmed: true,
+        });
+        const pulled = await until({
+          what: "beta to finish pulling",
+          deadlineMs: CASE_TIMEOUT_MS,
+          read: async () => {
+            const status = await betaPerson.rpc<{ state: string; parts: Array<{ state: string }> }>(
+              "backup.pull.status",
+              { importId: started.importId },
+            );
+            if (status.state === "refused" || status.state === "failed") {
+              throw new Error(`the pull stopped: ${JSON.stringify(status)}`);
+            }
+            return status.state === "pulled" ? status : undefined;
+          },
+        });
+        expect(pulled.parts.length).toBeGreaterThan(0);
+        expect(pulled.parts.every((part) => part.state === "received")).toBe(true);
+        const moved = await until({
+          what: "alpha to confirm every part",
+          deadlineMs: CASE_TIMEOUT_MS,
+          read: async () => {
+            const status = await alphaPerson.rpc<{ state: string; partsConfirmed: number; partsTotal: number | null }>(
+              "backup.move.status",
+              { exportId },
+            );
+            return status.state === "done" ? status : undefined;
+          },
+        });
+        expect(moved.partsConfirmed).toBe(moved.partsTotal);
+        expect(moved.partsConfirmed).toBe(pulled.parts.length);
+      }),
     CASE_TIMEOUT_MS,
   );
 });
