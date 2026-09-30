@@ -73,6 +73,7 @@ const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb:
 const { registerBackupGatewayMethods } = await import("../../runtime/src/backup/gateway.js");
 const { listAudit } = await import("../../runtime/src/backup/audit.js");
 const registry = await import("../../runtime/src/backup/registry.js");
+const { patchRestoreState } = await import("../../runtime/src/backup/restore-state.js");
 const { configureSkillRoots, configureSystemSkillRoots } = await import(
   "../../runtime/src/backup/pack.js"
 );
@@ -1038,6 +1039,29 @@ describe("backup.import.plan / apply with a v7 resolution", () => {
     const created = await call("backup.import.create");
     const id = (created.payload as { importId: string }).importId;
     registry.updateImportStatus(id, "previewed", { diffJson: JSON.stringify(diff) });
+    // The preview's own summary, which plan and apply read: a merge with nothing blocking.
+    patchRestoreState(id, {
+      preview: {
+        summary: {
+          sourceRuntimeVersion: "0.3.276",
+          sourceInstanceLabel: null,
+          counts: { agent: 1, workspace: 1, job: 1 },
+          restoredBytes: 0,
+          hasInstanceEntity: false,
+          includesSecrets: false,
+          encrypted: false,
+        },
+        fullRestore: false,
+        fresh: null,
+        blockers: [],
+        counts: { new: 1, collision: 2, missingDep: 0 },
+        projectMappings: [],
+        requiresTargetProject: false,
+        projects: [],
+        brings: [],
+        leftBehind: [],
+      },
+    });
     return id;
   }
 
