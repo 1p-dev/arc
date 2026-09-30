@@ -440,7 +440,7 @@ function applyAgentSkillReferenceChanges(changes: AgentSkillReferenceChange[], l
 export function createAgentSkillReferencesMigration(deps: AgentSkillReferenceDeps = {}): EasyMigration {
   return {
     id: AGENT_SKILL_REFERENCES_MIGRATION_ID,
-    introducedIn: "0.3.277",
+    introducedIn: "0.3.278",
     kind: "boot-once",
     run: ({ log }) => {
       applyAgentSkillReferenceChanges(planAgentSkillReferences(deps), log);

@@ -84,7 +84,7 @@ export function createMemoryLegacyInboxAdmissionMigration(
 
   return {
     id: MEMORY_LEGACY_INBOX_ADMISSION_ID,
-    introducedIn: "0.3.277",
+    introducedIn: "0.3.278",
     kind: "boot-once",
     run: ({ db, log }) => {
       const spaces = modernSpaces(log);
