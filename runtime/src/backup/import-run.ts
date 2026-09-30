@@ -389,6 +389,8 @@ export interface ApplyImportOptions {
   hold?: RestoreHoldCollector;
   /** Called after each entity with the number handled so far. */
   onProgress?: (entitiesDone: number) => void;
+  /** Who applied (the password's owner), for the audit; the import's creator otherwise. */
+  actor?: string;
 }
 
 export async function applyImport(
@@ -752,6 +754,10 @@ export async function applyImport(
     throw err;
   }
   updateImportStatus(importId, instanceRestore ? "awaiting_restart" : "applied", { appliedAt: Date.now() });
-  writeAudit(rec.createdBy, "import.apply", importId, { applied, skipped, fullRestore: instanceRestore !== null });
+  writeAudit(options.actor ?? rec.createdBy, "import.apply", importId, {
+    applied,
+    skipped,
+    fullRestore: instanceRestore !== null,
+  });
   return { applied, skipped, ...(instanceRestore ? { instanceRestore } : {}) };
 }

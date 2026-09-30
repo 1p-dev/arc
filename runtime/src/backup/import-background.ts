@@ -490,6 +490,7 @@ export function startApply(
         { ...resolution, ...(plan ? { expectedPlan: plan } : {}) },
         {
           hold,
+          ...(request.actor ? { actor: request.actor } : {}),
           onProgress: (entitiesDone) => {
             patchRestoreState(importId, { progress: { entitiesDone, entitiesTotal: total } });
           },

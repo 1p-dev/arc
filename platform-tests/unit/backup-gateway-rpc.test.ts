@@ -48,6 +48,9 @@ vi.mock("../../runtime/src/backup/reauth.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../runtime/src/backup/reauth.js")>();
   return {
     ...actual,
+    // Device "signed-in-device" belongs to operator-5.
+    signedInUserId: (client: Parameters<typeof actual.signedInUserId>[0]) =>
+      client?.connect?.device?.id === "signed-in-device" ? "operator-5" : null,
     verifyReauthProof: async (params: Parameters<typeof actual.verifyReauthProof>[0]) =>
       (params.proof as { password?: string } | undefined)?.password === "right" // secret-scan-ok: a test password
         ? { ok: true as const, userId: "operator-9" }
@@ -147,7 +150,7 @@ function register(): void {
 async function call(
   method: string,
   params?: Record<string, unknown>,
-  extra?: { actor?: string; cron?: CronAdapter },
+  extra?: { actor?: string; cron?: CronAdapter; deviceId?: string },
 ): Promise<Answer> {
   const handler = handlers.get(method);
   if (!handler) throw new Error(`no handler registered for ${method}`);
@@ -158,6 +161,7 @@ async function call(
       answer = { ok, payload, error };
     },
     connection: extra?.actor ? { principal: { id: extra.actor } } : undefined,
+    client: extra?.deviceId ? { connect: { device: { id: extra.deviceId } } } : undefined,
     context: extra?.cron ? { cron: extra.cron } : undefined,
   });
   if (!answer) throw new Error(`${method} never responded`);
@@ -1069,6 +1073,25 @@ describe("backup.import.plan / apply with a v7 resolution", () => {
     });
     expect(answer.error).toEqual({ code: "plan_failed", message: 'backup: selection.mode must be "all" or "some"' });
     expect(vi.mocked(importPlan.planImport)).not.toHaveBeenCalled();
+  });
+});
+
+describe("the audit actor", () => {
+  it("is the user signed in on the requesting device, then the connection's principal, then unknown", async () => {
+    const signedIn = await call("backup.import.create", undefined, {
+      deviceId: "signed-in-device",
+      actor: "principal-1",
+    });
+    const principal = await call("backup.import.create", undefined, { actor: "principal-1" });
+    const nobody = await call("backup.import.create");
+    const createdBy = (answer: Answer) =>
+      registry.getImport((answer.payload as { importId: string }).importId)?.createdBy;
+    expect(createdBy(signedIn)).toBe("operator-5");
+    expect(createdBy(principal)).toBe("principal-1");
+    expect(createdBy(nobody)).toBe("unknown");
+    const importId = (nobody.payload as { importId: string }).importId;
+    await call("backup.import.cancel", { importId }, { deviceId: "signed-in-device" });
+    expect(listAudit(10, 0, { action: "import.cancel" })[0]?.actor).toBe("operator-5");
   });
 });
 

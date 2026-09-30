@@ -61,6 +61,18 @@ function configureBackupRuntime(context?: { cron?: ScheduledTaskAdapter }): void
   }
 }
 
+/**
+ * Who asked, for the audit log: the user signed in on the requesting browser
+ * device. Core handlers receive the connection as `client` and never as
+ * `connection`, which only a plugin-registered handler is given.
+ */
+function actorOf(
+  client: ReauthClient | null | undefined,
+  connection: { principal?: { id?: string } } | undefined,
+): string {
+  return signedInUserId(client) ?? connection?.principal?.id ?? "unknown";
+}
+
 /** A backup that carries secrets, or the whole instance, asks for the password again (`ExportStartRequest.reauth`). */
 function needsReauth(scope: ExportScope, flags: ExportFlags): boolean {
   return flags.includeSecrets || scope.kind === "instance";
@@ -75,7 +87,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, client, context }) => {
     configureBackupRuntime(context);
-    let actor = connection?.principal?.id ?? "unknown";
+    let actor = actorOf(client, connection);
     const scope = params?.scope as ExportScope | undefined;
     if (!scope) {
       respond(false, undefined, { code: "scope_required", message: "export scope is required" });
@@ -169,7 +181,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     });
   });
 
-  api.registerGatewayMethod("backup.export.delete", async ({ params, respond, connection }) => {
+  api.registerGatewayMethod("backup.export.delete", async ({ params, respond, connection, client }) => {
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
     if (!rec) {
@@ -180,7 +192,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     // must not stay downloadable, nor leave its parts on the volume.
     discardPreparedSet(id);
     deleteExport(id);
-    const actor = connection?.principal?.id ?? "unknown";
+    const actor = actorOf(client, connection);
     writeAudit(actor, "export.delete", id);
     respond(true, { ok: true });
   });
@@ -195,7 +207,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;
     }
-    let actor = connection?.principal?.id ?? "unknown";
+    let actor = actorOf(client, connection);
     if (needsReauth(rec.scope, rec.flags)) {
       const reauth = await verifyReauthProof({ proof: params?.reauth, client });
       if (!reauth.ok) {
@@ -231,7 +243,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // `expectedBytes` (the sum of the parts about to be sent) lets the server
   // refuse before anything moves, under the same storage policy each part's
   // upload is admitted by; `freeBytes` is what the staging area has now.
-  api.registerGatewayMethod("backup.import.create", async ({ params, respond, connection }) => {
+  api.registerGatewayMethod("backup.import.create", async ({ params, respond, connection, client }) => {
     const { checkImportFits, createImportRecord, stagingFreeBytes } = await loadBackupRuntime();
     const request = (params ?? {}) as ImportCreateRequest;
     const expectedBytes = typeof request.expectedBytes === "number" ? request.expectedBytes : undefined;
@@ -253,7 +265,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         return;
       }
     }
-    const actor = connection?.principal?.id ?? "unknown";
+    const actor = actorOf(client, connection);
     const rec = createImportRecord(actor);
     const response: ImportCreateResponse & {
       uploadTarget: { type: "backup-import"; importId: string };
@@ -340,7 +352,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         );
       }
       // Every restore asks for the password again.
-      const reauth = await verifyReauthProof({ proof: request.reauth, client: client as ReauthClient | undefined });
+      const reauth = await verifyReauthProof({ proof: request.reauth, client });
       if (!reauth.ok) {
         respond(false, undefined, { code: reauth.refusal, message: REAUTH_REFUSAL_MESSAGES[reauth.refusal] });
         return;
@@ -360,12 +372,12 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   // Go live: enable exactly what a full restore held.
-  api.registerGatewayMethod("backup.import.golive", async ({ params, respond, context, client }) => {
+  api.registerGatewayMethod("backup.import.golive", async ({ params, respond, connection, context, client }) => {
     configureBackupRuntime(context);
     const request = (params ?? {}) as Partial<ImportGoLiveRequest>;
     try {
       const { goLive } = await import("./restore-golive.js");
-      const actor = signedInUserId(client as ReauthClient | undefined) ?? "unknown";
+      const actor = actorOf(client, connection);
       const answer = await goLive(textFromUnknown(request.importId ?? ""), actor);
       respond(true, answer satisfies ImportGoLiveResponse);
     } catch (err) {
@@ -376,7 +388,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
   });
 
-  api.registerGatewayMethod("backup.import.cancel", async ({ params, respond, connection }) => {
+  api.registerGatewayMethod("backup.import.cancel", async ({ params, respond, connection, client }) => {
     const id = textFromUnknown(params?.importId ?? "");
     const rec = getImport(id);
     if (!rec) {
@@ -397,7 +409,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     discardImportStaging(id);
     // A cancelled import no longer needs its passphrase.
     (await import("./import-unlock.js")).forgetImportUnlock(id);
-    const actor = connection?.principal?.id ?? "unknown";
+    const actor = actorOf(client, connection);
     writeAudit(actor, "import.cancel", id);
     respond(true, { ok: true });
   });
@@ -411,16 +423,13 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "import not found" });
       return;
     }
-    const [{ unlockImport, UNLOCK_REFUSAL_MESSAGES }, { signedInUserId }] = await Promise.all([
-      import("./import-unlock.js"),
-      import("./reauth.js"),
-    ]);
+    const { unlockImport, UNLOCK_REFUSAL_MESSAGES } = await import("./import-unlock.js");
     try {
       const outcome = await unlockImport({
         importId: id,
         passphrase: params?.passphrase,
         ageHeaderBase64: params?.ageHeaderBase64,
-        actor: signedInUserId(client) ?? connection?.principal?.id ?? "unknown",
+        actor: actorOf(client, connection),
       });
       if (outcome.ok) {
         const response: ImportUnlockResponse = { unlocked: true };

@@ -20,7 +20,7 @@
 import type { FileHandle } from "node:fs/promises";
 import type { StorageAdmissionResult } from "../../infra/storage-admission.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { writeAudit, type AuditAction } from "../audit.js";
+import { writeAudit } from "../audit.js";
 import type {
   AuditActionV7,
   ExportStatusResponse,
@@ -202,8 +202,7 @@ function productionDeps(): BackupMoveDeps {
       return await checkFresh();
     },
     audit(actor, action, targetId, details) {
-      // The audit table stores any action text; lane 1 widens `writeAudit` to AuditActionV7.
-      writeAudit(actor, action as AuditAction, targetId, details);
+      writeAudit(actor, action, targetId, details);
     },
   };
 }
