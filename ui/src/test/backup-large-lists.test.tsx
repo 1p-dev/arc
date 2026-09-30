@@ -221,6 +221,8 @@ describe("the merge review's items", () => {
     projectMappings: [],
     requiresTargetProject: false,
     projects: [],
+    brings: [],
+    leftBehind: [],
   };
 
   it("pages the items and plans with a selection mode and one collision default", async () => {

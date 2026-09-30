@@ -1,0 +1,200 @@
+/** @vitest-environment jsdom */
+
+/**
+ * What the Restore tab says before and after a full restore about what it
+ * brings: the stores that run code or let others in and how each arrives,
+ * what the old instance's backup left behind, a plain warning when the parts
+ * are not encrypted, a backup that asks for writes a restore never makes, the
+ * held items by kind on the Done screen, and Go live's restart.
+ */
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ImportPreviewSummary, ImportStatusResponse } from "@/gateway/backupApi";
+import {
+  GO_LIVE_RESTART_WORDS,
+  UNENCRYPTED_BACKUP_WORDS,
+  UNRESTORABLE_BACKUP_WORDS,
+  describeHeldItem,
+  describeRestoreAccessStore,
+  goLiveRestarts,
+} from "@/gateway/backupWords";
+import { fakeGateway, installBlobReaders } from "./backup-fixtures";
+
+const state = vi.hoisted(() => ({
+  gateway: null as unknown as ReturnType<typeof import("./backup-fixtures").fakeGateway>,
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: () => undefined }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => false }));
+vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
+vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => ({ projects: [], selectedProjectId: "p1", pinnedProjectIds: new Set() }) }));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
+vi.mock("@/lib/chat-attachment-store", () => ({ uploadWorkspaceFileHttp: () => new Promise(() => undefined) }));
+
+import RestoreTab from "@/pages/backups/restore/RestoreTab";
+
+beforeAll(() => installBlobReaders());
+
+function preview(overrides: Partial<ImportPreviewSummary> = {}): ImportPreviewSummary {
+  return {
+    summary: {
+      sourceRuntimeVersion: "0.3.280",
+      sourceInstanceLabel: "old",
+      counts: { chat: 2, instance: 1 },
+      restoredBytes: 1000,
+      hasInstanceEntity: true,
+      includesSecrets: false,
+      encrypted: false,
+    },
+    fullRestore: true,
+    fresh: { fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" },
+    blockers: [],
+    counts: { new: 3, collision: 0, missingDep: 0 },
+    projectMappings: [],
+    requiresTargetProject: false,
+    projects: [],
+    brings: [
+      { kind: "plugins", count: 1, examples: ["acme-tools"], arrival: "paused" },
+      { kind: "mcpServers", count: 4, examples: ["search", "files", "mail"], arrival: "live" },
+      { kind: "execPermissionMode", count: 1, examples: ["everything"], arrival: "live" },
+      { kind: "apiKeys", count: 2, examples: [], arrival: "notRestored" },
+      { kind: "a2aPairings", count: 1, examples: [], arrival: "notRestored" },
+    ],
+    leftBehind: ["state:mystery-store"],
+    ...overrides,
+  };
+}
+
+function status(overrides: Partial<ImportStatusResponse> = {}): ImportStatusResponse {
+  return {
+    importId: "imp1",
+    status: "previewed",
+    phase: "previewing",
+    source: "upload",
+    progress: { entitiesDone: 0, entitiesTotal: 0 },
+    parts: [],
+    preview: preview(),
+    hold: null,
+    checklist: [],
+    error: null,
+    ...overrides,
+  };
+}
+
+function renderAt(current: () => ImportStatusResponse, goLive?: () => unknown) {
+  state.gateway = fakeGateway({
+    "backup.import.status": () => current(),
+    "backup.import.golive": () => (goLive ? goLive() : { enabled: [], restarting: false }),
+  });
+  return render(
+    <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
+      <RestoreTab intent="restore" />
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  state.gateway = fakeGateway({});
+});
+
+describe("the preview of a full restore", () => {
+  it("lists what the restore brings and how each arrives, what was left behind, and that the parts are not encrypted", async () => {
+    renderAt(() => status());
+    const brings = await screen.findByRole("list", { name: "This restore brings" });
+    const lines = within(brings).getAllByRole("listitem").map((item) => item.textContent);
+    expect(lines).toEqual([
+      "1 plugin: acme-toolsSwitched off until you press Go live.",
+      "4 MCP servers: search, files, mail, …Switched on as soon as Easy restarts.",
+      "Command permission mode: everythingSwitched on as soon as Easy restarts.",
+      "2 API keysThey arrive revoked. Issue new keys afterwards.",
+      "1 A2A pairingThey stay behind, because this instance has another address. Pair again afterwards.",
+    ]);
+    expect(within(screen.getByRole("list", { name: "Left behind at the old instance" })).getByText("state:mystery-store")).toBeInTheDocument();
+    expect(screen.getByText(UNENCRYPTED_BACKUP_WORDS)).toBeInTheDocument();
+  });
+
+  it("says nothing about encryption for encrypted parts, and lists nothing when nothing is brought", async () => {
+    renderAt(() =>
+      status({ preview: preview({ brings: [], leftBehind: [], summary: { ...preview().summary, encrypted: true } }) }),
+    );
+    expect(await screen.findByRole("heading", { name: "Ready to restore" })).toBeInTheDocument();
+    expect(screen.queryByText(UNENCRYPTED_BACKUP_WORDS)).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "This restore brings" })).not.toBeInTheDocument();
+  });
+
+  it("refuses a backup that asks for writes a restore never makes, and offers Import chosen items", async () => {
+    renderAt(() =>
+      status({
+        preview: preview({
+          blockers: [{ code: "integrity", detail: { instanceOnly: true, problems: ["file: state:devices/paired.json"] } }],
+        }),
+      }),
+    );
+    expect(await screen.findByText("This backup can't be restored whole")).toBeInTheDocument();
+    // Said in the notice and in the live region.
+    expect(screen.getAllByText(UNRESTORABLE_BACKUP_WORDS, { exact: false })).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: "Restore everything" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Import chosen items" })).toBeInTheDocument();
+  });
+});
+
+describe("the Done screen of a full restore", () => {
+  const hold = {
+    importId: "imp1",
+    createdAt: "2026-09-30T12:00:00.000Z",
+    releasedAt: null,
+    items: [
+      { kind: "channelAccount" as const, channel: "telegram", accountId: "default" },
+      { kind: "installedCode" as const, store: "plugins" as const, name: "acme-tools" },
+      { kind: "hooks" as const, flags: ["enabled" as const, "internal.enabled" as const] },
+      { kind: "hostedApp" as const, id: "site-1" },
+    ],
+  };
+
+  it("lists the held items by kind, says Go live restarts Easy, and shows it restarting", async () => {
+    let released = false;
+    renderAt(
+      () =>
+        status({
+          status: "applied",
+          phase: "done",
+          hold: released ? { ...hold, releasedAt: "2026-09-30T13:00:00.000Z" } : hold,
+        }),
+      () => {
+        released = true;
+        return { enabled: hold.items, restarting: true };
+      },
+    );
+    const held = await screen.findByRole("list", { name: "Switched off until Go live" });
+    expect(within(held).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "1 channel account: telegram (default)",
+      "1 installed plugin or hook: acme-tools (plugin)",
+      "1 hook setting: incoming hooks and event hooks",
+      "1 hosted app: site-1",
+    ]);
+    expect(screen.getByText(GO_LIVE_RESTART_WORDS)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    await waitFor(() => expect(screen.getByText("Easy is restarting")).toBeInTheDocument());
+  });
+});
+
+describe("the restore words", () => {
+  it("say when Go live restarts: held plugins and hooks, or event hooks", () => {
+    expect(goLiveRestarts([{ kind: "installedCode", store: "hooks", name: "x" }])).toBe(true);
+    expect(goLiveRestarts([{ kind: "hooks", flags: ["internal.enabled"] }])).toBe(true);
+    expect(goLiveRestarts([{ kind: "hooks", flags: ["enabled"] }, { kind: "webhook", id: "w" }])).toBe(false);
+  });
+
+  it("name every held item and every store", () => {
+    expect(describeHeldItem({ kind: "flowTrigger", flowId: "ws::daily", subscriptionIds: ["a"] })).toBe("ws::daily");
+    expect(describeRestoreAccessStore({ kind: "hostedApps", count: 2, examples: ["Shop", "Blog"], arrival: "paused" })).toEqual({
+      title: "2 hosted apps: Shop, Blog",
+      arrival: "Switched off until you press Go live.",
+    });
+  });
+});

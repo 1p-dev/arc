@@ -6,11 +6,14 @@ import { formatBytes } from "@/lib/bytes";
 import {
   MAX_BACKUP_PASSPHRASE_LENGTH,
   MIN_BACKUP_PASSPHRASE_LENGTH,
+  type HeldItem,
   type MoveRefusal,
   type MoveRefusalDetail,
   type PassphraseRefusalCode,
   type PreviewBlockerCode,
   type ReauthRefusalCode,
+  type RestoreAccessStore,
+  type RestoreAccessStoreKind,
   type UnlockRefusalCode,
 } from "./backupContracts";
 
@@ -67,6 +70,96 @@ export const PREVIEW_BLOCKER_WORDS: Record<PreviewBlockerCode, string> = {
   not_fresh: "A full restore needs a new, empty instance.",
   wont_fit: "This backup won't fit on this instance.",
 };
+
+/** Said on the preview of a backup whose parts are not encrypted: nothing proves who made it. */
+export const UNENCRYPTED_BACKUP_WORDS =
+  "This backup is not encrypted, so it could have been changed. Only restore a backup you made.";
+
+/** Said when a backup asks for writes a restore never makes (an `integrity` blocker on the instance part). */
+export const UNRESTORABLE_BACKUP_WORDS =
+  "This backup asks to change parts of Easy that a restore never touches, so it can't be restored whole. Only restore a backup you made.";
+
+/** Said before Go live when it will restart Easy, and after, while it does. */
+export const GO_LIVE_RESTART_WORDS =
+  "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself.";
+
+/** What a full restore brings that runs code or grants access, in plain words. Exhaustive over the contract's kinds. */
+export const RESTORE_ACCESS_STORE_WORDS: Record<
+  RestoreAccessStoreKind,
+  { one: string; many: string; notRestored: string }
+> = {
+  plugins: { one: "plugin", many: "plugins", notRestored: "Not restored. Install them again afterwards." },
+  hooks: { one: "hook", many: "hooks", notRestored: "Not restored. Set them up again afterwards." },
+  hostedApps: { one: "hosted app", many: "hosted apps", notRestored: "Not restored. Host them again afterwards." },
+  mcpServers: { one: "MCP server", many: "MCP servers", notRestored: "Not restored. Add them again afterwards." },
+  execPermissionMode: {
+    one: "command permission mode",
+    many: "command permission modes",
+    notRestored: "Not restored. Choose it again afterwards.",
+  },
+  apiKeys: { one: "API key", many: "API keys", notRestored: "They arrive revoked. Issue new keys afterwards." },
+  a2aPairings: {
+    one: "A2A pairing",
+    many: "A2A pairings",
+    notRestored: "They stay behind, because this instance has another address. Pair again afterwards.",
+  },
+};
+
+/** How a store arrives, in plain words. Exhaustive over the contract's arrivals. */
+export const RESTORE_ARRIVAL_WORDS: Record<RestoreAccessStore["arrival"], string> = {
+  paused: "Switched off until you press Go live.",
+  live: "Switched on as soon as Easy restarts.",
+  notRestored: "Not restored.",
+};
+
+/** One line of "This restore brings": the count and names, then how it arrives. */
+export function describeRestoreAccessStore(store: RestoreAccessStore): { title: string; arrival: string } {
+  const words = RESTORE_ACCESS_STORE_WORDS[store.kind];
+  const names = store.examples.length > 0 ? `: ${store.examples.join(", ")}${store.count > store.examples.length ? ", …" : ""}` : "";
+  const title =
+    store.kind === "execPermissionMode"
+      ? `Command permission mode${names}`
+      : `${store.count.toLocaleString()} ${store.count === 1 ? words.one : words.many}${names}`;
+  return { title, arrival: store.arrival === "notRestored" ? words.notRestored : RESTORE_ARRIVAL_WORDS[store.arrival] };
+}
+
+/** What a restore holds until Go live, in plain words. Exhaustive over the contract's kinds. */
+export const HELD_ITEM_WORDS: Record<HeldItem["kind"], { one: string; many: string }> = {
+  channelAccount: { one: "channel account", many: "channel accounts" },
+  scheduledTask: { one: "scheduled task", many: "scheduled tasks" },
+  flowTrigger: { one: "flow trigger", many: "flow triggers" },
+  webhook: { one: "webhook", many: "webhooks" },
+  phoneLine: { one: "phone line", many: "phone lines" },
+  hooks: { one: "hook setting", many: "hook settings" },
+  hostedApp: { one: "hosted app", many: "hosted apps" },
+  installedCode: { one: "installed plugin or hook", many: "installed plugins and hooks" },
+};
+
+/** The name of one held item, as the Done screen lists it. */
+export function describeHeldItem(item: HeldItem): string {
+  switch (item.kind) {
+    case "channelAccount":
+      return `${item.channel} (${item.accountId})`;
+    case "scheduledTask":
+    case "webhook":
+    case "phoneLine":
+    case "hostedApp":
+      return item.id;
+    case "flowTrigger":
+      return item.flowId;
+    case "hooks":
+      return item.flags.map((flag) => (flag === "enabled" ? "incoming hooks" : "event hooks")).join(" and ");
+    case "installedCode":
+      return `${item.name} (${item.store === "plugins" ? "plugin" : "hook"})`;
+  }
+}
+
+/** True when Go live will restart Easy: held plugins and hooks, or event hooks, load only at start. */
+export function goLiveRestarts(items: readonly HeldItem[]): boolean {
+  return items.some(
+    (item) => item.kind === "installedCode" || (item.kind === "hooks" && item.flags.includes("internal.enabled")),
+  );
+}
 
 /** A move refusal in words, naming the part when the refusal is about one. */
 export function describeMoveRefusal(refusal: MoveRefusal, detail: MoveRefusalDetail | null = null): string {

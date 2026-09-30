@@ -8,7 +8,21 @@ import { Progress } from "@/components/ui/progress";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
 import { formatBytes } from "@/lib/bytes";
-import { describeBackupError, describeMoveRefusal, type ImportStatusResponse, type ManifestSummaryV7 } from "@/gateway/backupApi";
+import {
+  GO_LIVE_RESTART_WORDS,
+  HELD_ITEM_WORDS,
+  UNENCRYPTED_BACKUP_WORDS,
+  UNRESTORABLE_BACKUP_WORDS,
+  describeBackupError,
+  describeHeldItem,
+  describeMoveRefusal,
+  describeRestoreAccessStore,
+  goLiveRestarts,
+  type HeldItem,
+  type ImportPreviewSummary,
+  type ImportStatusResponse,
+  type ManifestSummaryV7,
+} from "@/gateway/backupApi";
 import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
 import { usePasswordCheck } from "../PasswordCheck";
@@ -85,6 +99,68 @@ function SummaryCounts({ summary }: { summary: ManifestSummaryV7 }) {
         <li key={type}>{countedEntities(type, count ?? 0)}</li>
       ))}
       {summary.hasInstanceEntity ? <li>Settings, accounts, usage and history of the whole instance</li> : null}
+    </ul>
+  );
+}
+
+/** What a full restore brings that runs code or grants access, and what the old instance's backup left behind. */
+function BringsAndLeftBehind({ preview }: { preview: ImportPreviewSummary }) {
+  const brings = preview.brings ?? [];
+  const leftBehind = preview.leftBehind ?? [];
+  return (
+    <>
+      {brings.length > 0 ? (
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">This restore brings</h3>
+          <p className="text-xs text-muted-foreground">These run code or let others in. Check you expect each one.</p>
+          <ul className="space-y-1.5" aria-label="This restore brings">
+            {brings.map((store) => {
+              const words = describeRestoreAccessStore(store);
+              return (
+                <li key={store.kind} className="text-sm">
+                  <span>{words.title}</span>
+                  <span className="block text-xs text-muted-foreground">{words.arrival}</span>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+      {leftBehind.length > 0 ? (
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Left behind at the old instance</h3>
+          <p className="text-xs text-muted-foreground">
+            The old instance had these, and Easy didn't know whether they were safe to move, so the backup left them out.
+          </p>
+          <ul className="list-inside list-disc text-xs text-muted-foreground" aria-label="Left behind at the old instance">
+            {leftBehind.map((item) => (
+              <li key={item} className="break-all">{item}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/** The held items, by kind: "2 channel accounts: telegram (default), …". */
+function HeldItems({ items }: { items: readonly HeldItem[] }) {
+  const groups = new Map<HeldItem["kind"], string[]>();
+  for (const item of items) {
+    groups.set(item.kind, [...(groups.get(item.kind) ?? []), describeHeldItem(item)]);
+  }
+  return (
+    <ul className="space-y-1 text-sm" aria-label="Switched off until Go live">
+      {[...groups].map(([kind, names]) => {
+        const words = HELD_ITEM_WORDS[kind];
+        const shown = names.slice(0, 3).join(", ");
+        return (
+          <li key={kind}>
+            {names.length.toLocaleString()} {names.length === 1 ? words.one : words.many}: {shown}
+            {names.length > 3 ? ", …" : ""}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -328,6 +404,18 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
         </Notice>
       ) : null}
 
+      {phase === "unrestorable" ? (
+        <Notice tone="error" title="This backup can't be restored whole">
+          <p className="text-sm text-muted-foreground">
+            {UNRESTORABLE_BACKUP_WORDS} Import chosen items can still bring its chats, agents and other items.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
+            <StartOver onClick={() => void flow.reset()} />
+          </div>
+        </Notice>
+      ) : null}
+
       {phase === "checking" ? (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -345,9 +433,15 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               {summary.includesSecrets ? " · with secrets" : " · without secrets"}
             </p>
           </div>
+          {!summary.encrypted ? (
+            <Notice tone="warn" title="Not encrypted">
+              <p className="text-sm text-muted-foreground">{UNENCRYPTED_BACKUP_WORDS}</p>
+            </Notice>
+          ) : null}
           <SummaryCounts summary={summary} />
+          {server?.preview ? <BringsAndLeftBehind preview={server.preview} /> : null}
           <p className="text-xs text-muted-foreground">
-            Easy restarts once. Channels, scheduled tasks, flow triggers, webhooks and phone lines arrive switched off until you press Go live.
+            Easy restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.
           </p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" onClick={() => void restoreEverything()} disabled={restoring}>
@@ -449,9 +543,11 @@ function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoL
             <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
             {heldCount.toLocaleString()} {heldCount === 1 ? "item is" : "items are"} switched off until you go live
           </div>
+          <HeldItems items={hold.items} />
           <p className="text-sm text-muted-foreground">
             Stop the old instance first, then press Go live. Two instances on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and a shared sign-in stops working on whichever refreshes second.
           </p>
+          {goLiveRestarts(hold.items) ? <p className="text-sm text-muted-foreground">{GO_LIVE_RESTART_WORDS}</p> : null}
           <Button type="button" onClick={onGoLive} disabled={state.goLive.status === "working"}>
             {state.goLive.status === "working" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
             Go live
@@ -459,6 +555,15 @@ function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoL
         </div>
       ) : released && heldCount > 0 ? (
         <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
+      ) : null}
+
+      {state.goLive.restarting ? (
+        <Notice tone="info" title="Easy is restarting">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Easy restarts once so the restored plugins and hooks load. This page reconnects by itself.
+          </p>
+        </Notice>
       ) : null}
 
       {checklist.length > 0 ? (

@@ -360,6 +360,8 @@ describe("Pull from another Easy", () => {
       projectMappings: [],
       requiresTargetProject: false,
       projects: [],
+      brings: [],
+      leftBehind: [],
     });
     render(
       <PullHarness

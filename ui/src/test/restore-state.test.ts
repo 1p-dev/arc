@@ -81,6 +81,8 @@ function previewed(blockers: PreviewBlocker[], fullRestore = true, extra: Partia
       projectMappings: [],
       requiresTargetProject: false,
       projects: [],
+      brings: [],
+      leftBehind: [],
     },
     ...extra,
   });
@@ -253,6 +255,21 @@ describe("restore-state: after the parts arrive", () => {
     expect(phaseFor("integrity")).toBe("damagedPart");
   });
 
+  it("refuses a full restore of a backup that asks for writes a restore never makes, but not Import chosen items", () => {
+    const refused = previewed([{ code: "integrity", detail: { instanceOnly: true, problems: ["file: state:devices"] } }]);
+    const state = run([...arrived, { type: "server/status", status: refused }]);
+    expect(state.phase).toBe("unrestorable");
+    expect(announcement(state)).toMatch(/can't be restored whole/);
+    expect(restoreReducer(state, { type: "merge/open" }).phase).toBe("merge");
+    expect(run([...arrived, { type: "server/status", status: refused }], initialRestoreState("chosen")).phase).toBe("merge");
+    // A damaged part is still a damaged part, whatever else is wrong.
+    const damaged = previewed([
+      { code: "integrity", detail: { instanceOnly: true, problems: [] } },
+      { code: "integrity", detail: null },
+    ]);
+    expect(run([...arrived, { type: "server/status", status: damaged }]).phase).toBe("damagedPart");
+  });
+
   it("offers Import chosen items on an instance in use, and never a full restore there", () => {
     const inUse = run([...arrived, { type: "server/status", status: previewed([{ code: "not_fresh", detail: null }]) }]);
     expect(inUse.phase).toBe("instanceInUse");
@@ -287,8 +304,9 @@ describe("restore-state: after the parts arrive", () => {
     const live = restoreReducer(restoreReducer(done, { type: "golive/start" }), {
       type: "golive/done",
       enabled: [{ kind: "scheduledTask", id: "t1" }],
+      restarting: true,
     });
-    expect(live.goLive).toEqual({ status: "done", enabled: [{ kind: "scheduledTask", id: "t1" }] });
+    expect(live.goLive).toEqual({ status: "done", enabled: [{ kind: "scheduledTask", id: "t1" }], restarting: true });
     expect(live.phase).toBe("done");
   });
 
