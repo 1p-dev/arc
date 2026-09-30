@@ -34,6 +34,9 @@ import { installGatewayVoiceRuntime } from "../../runtime/src/voice/gateway-inst
 
 const logger = { debug: vi.fn(), error: vi.fn(), info: vi.fn(), warn: vi.fn() };
 
+/** The call's own signal, which the runner gets beside the run's params; these calls never end. */
+const live = () => ({ signal: new AbortController().signal });
+
 function install(waitResult: Record<string, unknown> = { status: "ok" }) {
   const run = vi.fn().mockResolvedValue({ runId: "voice-prime-run" });
   const waitForRun = vi.fn().mockResolvedValue(waitResult);
@@ -60,7 +63,7 @@ describe("the gateway voice runtime install", () => {
   it("waits for the hidden preparation run before the call can continue", async () => {
     const { run, waitForRun, runPrime } = install();
 
-    await expect(runPrime({ sessionKey: "agent:main:aa:voice-test" })).resolves.toEqual({
+    await expect(runPrime({ sessionKey: "agent:main:aa:voice-test" }, live())).resolves.toEqual({
       runId: "voice-prime-run",
     });
 
@@ -73,21 +76,21 @@ describe("the gateway voice runtime install", () => {
       status: "error",
       error: "Typed voice preparation is unavailable for this runtime.",
     });
-    await expect(runPrime({ sessionKey: "k" })).rejects.toThrow(
+    await expect(runPrime({ sessionKey: "k" }, live())).rejects.toThrow(
       "Typed voice preparation is unavailable for this runtime.",
     );
   });
 
   it("tells the caller to try again when the preparation run times out", async () => {
     const { runPrime } = install({ status: "timeout" });
-    await expect(runPrime({ sessionKey: "k" })).rejects.toThrow(
+    await expect(runPrime({ sessionKey: "k" }, live())).rejects.toThrow(
       "Voice call preparation timed out. Please try starting the call again.",
     );
   });
 
   it("falls back to a generic message when a failure carries no reason", async () => {
     const { runPrime } = install({ status: "error", error: "" });
-    await expect(runPrime({ sessionKey: "k" })).rejects.toThrow(
+    await expect(runPrime({ sessionKey: "k" }, live())).rejects.toThrow(
       "Voice call preparation failed.",
     );
   });
