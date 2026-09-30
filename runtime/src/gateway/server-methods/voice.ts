@@ -66,6 +66,7 @@ import {
   getVoiceSession,
   primeVoiceCall,
   recordVoiceCallEnded,
+  recordVoiceCallStartFailed,
   startVoiceSession,
 } from "../../voice/sessions.js";
 import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
@@ -689,6 +690,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
       });
     }
 
+    // Why the call never started, when the browser ends it for that: the
+    // voice-bot refused or could not be reached, or the audio socket did not
+    // open. Recorded in the call's chat for the agent, as a typed entry rather
+    // than words in the operator's name (#903).
+    const startFailure = trimmed(readVoiceParam(params, "startFailure", "start_failure")).slice(0, 2000);
+
     const session = endVoiceSession(lookup);
     if (!session) {
       return respond(false, undefined, {
@@ -697,7 +704,13 @@ export const voiceHandlers: GatewayRequestHandlers = {
       });
     }
 
-    logVoice.info(`voice.session.end ${session.sessionKey} agent=${session.agentId}`);
+    logVoice.info(
+      `voice.session.end ${session.sessionKey} agent=${session.agentId}${startFailure ? " start-failed" : ""}`,
+    );
+
+    if (startFailure) {
+      await recordVoiceCallStartFailed(session, startFailure);
+    }
 
     // Close the call in-stream so the model drops the speech rules for any
     // text continuation in the same session.

@@ -26,6 +26,7 @@ const {
   hasVoiceBotUrl,
   listVoiceCredentials,
   recordVoiceCallEnded,
+  recordVoiceCallStartFailed,
   primeVoiceCall,
   resolveRealtimeVoiceSession,
   resolveVoiceCredentials,
@@ -42,6 +43,7 @@ const {
   hasVoiceBotUrl: vi.fn(),
   listVoiceCredentials: vi.fn(),
   recordVoiceCallEnded: vi.fn(),
+  recordVoiceCallStartFailed: vi.fn(),
   primeVoiceCall: vi.fn(),
   resolveVoiceCredentials: vi.fn(),
   startVoiceSession: vi.fn(),
@@ -61,6 +63,7 @@ vi.mock("../../voice/sessions.js", () => ({
   getVoiceSession,
   primeVoiceCall,
   recordVoiceCallEnded,
+  recordVoiceCallStartFailed,
   startVoiceSession,
 }));
 vi.mock("../../voice/credentials.js", () => ({
@@ -150,6 +153,7 @@ describe("voice.* as core handlers", () => {
     getVoiceBotUrl.mockReset().mockReturnValue("ws://voice.test/tunnel");
     getVoiceSession.mockReset();
     endVoiceSession.mockReset();
+    recordVoiceCallStartFailed.mockReset().mockResolvedValue(undefined);
     hasVoiceBotUrl.mockReset().mockReturnValue(true);
     listVoiceCredentials.mockReset().mockReturnValue([]);
     recordVoiceCallEnded.mockReset();
@@ -515,6 +519,7 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
     getVoiceSession.mockReset().mockReturnValue(session);
     endVoiceSession.mockReset();
     recordVoiceCallEnded.mockReset();
+    recordVoiceCallStartFailed.mockReset().mockResolvedValue(undefined);
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
     vi.stubEnv("VOICE_AUTH_SECRET", "voice-auth-test-secret"); // secret-scan-ok: test fixture
@@ -660,5 +665,32 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
       ok: false,
       error: { code: "voice_session_not_found" },
     });
+  });
+
+  it("records a failed start in the call's chat before the call-ended marker", async () => {
+    endVoiceSession.mockReturnValue(session);
+    const response = await invoke("voice.session.end", {
+      sessionKey: session.sessionKey,
+      callId: session.callId,
+      instanceId: session.instanceId,
+      startFailure: "  The runtime cannot reach the voice bot (ECONNREFUSED).  ",
+    });
+
+    expect(response).toMatchObject({ ok: true });
+    expect(recordVoiceCallStartFailed).toHaveBeenCalledWith(
+      session,
+      "The runtime cannot reach the voice bot (ECONNREFUSED).",
+    );
+    expect(recordVoiceCallEnded).toHaveBeenCalledWith(session);
+    expect(recordVoiceCallStartFailed.mock.invocationCallOrder[0]).toBeLessThan(
+      recordVoiceCallEnded.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("records nothing more for an ordinary hang-up", async () => {
+    endVoiceSession.mockReturnValue(session);
+    await invoke("voice.session.end", { sessionKey: session.sessionKey, instanceId: session.instanceId });
+    expect(recordVoiceCallStartFailed).not.toHaveBeenCalled();
+    expect(recordVoiceCallEnded).toHaveBeenCalledWith(session);
   });
 });

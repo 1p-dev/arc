@@ -854,6 +854,62 @@ async function openRemoteLiveVoiceCall(session: VoiceSessionRecord, startedEntry
 }
 
 /**
+ * Record in the call's chat that the call never started, and why (#903).
+ *
+ * Most start failures are the browser's to see: the voice-bot refused the call
+ * or could not be reached, or the audio socket did not open. It ends the call
+ * with the reason, and this keeps that reason where the agent can read it, as a
+ * typed entry: before, it lived only in the orb, which closes with the call, or
+ * came back as a message in the operator's name. A new chat has no transcript
+ * until its prime has run, and the call's end stops the prime, so the chat is
+ * made first, the way a remote live voice call opens its chat. The entry is
+ * queued in the chat's lane, ahead of the call-ended marker written after it.
+ */
+export async function recordVoiceCallStartFailed(session: VoiceSessionRecord, reason: string): Promise<void> {
+  try {
+    const chat = await ensureAppendableSession(session.sessionKey);
+    sessionIndexOnStart({
+      sessionKey: session.sessionKey,
+      sessionId: chat.sessionId,
+      agentId: chat.agentId,
+      easySessionVersion: chat.easySessionVersion,
+    });
+  } catch (error) {
+    logVoice.warn(
+      `voice call ${session.callId}: the chat for its failed start could not be made: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
+  void appendSystemEntryInSessionLane({
+    sessionKey: session.sessionKey,
+    type: "system-notice",
+    severity: "error",
+    text: `${callNounForTransport(session.transport)} failed to start: ${reason}`,
+    // The key the orb's other call errors use (`voice.event`), so they roll up together.
+    rollupKey: "voice:error",
+    data: {
+      source: "voice",
+      event: "error",
+      stage: "start",
+      callId: session.callId,
+      instanceId: session.instanceId,
+      transport: session.transport,
+    },
+    idempotencyKey: `voice-start-failed:${session.instanceId}`,
+  })
+    .then((result) => {
+      if (!result.ok) {
+        logVoice.warn(`voice call ${session.callId}: its failed start was not recorded: ${result.error ?? "unknown"}`);
+      }
+    })
+    .catch((error: unknown) => {
+      logVoice.warn(
+        `voice call ${session.callId}: its failed start was not recorded: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+}
+
+/**
  * Close the call in-stream so the model drops the speech rules for any text
  * continuation in the same session. Idempotent per call: the orb and the
  * voice-bot both signal end, and the first writer wins. Detaches the presence

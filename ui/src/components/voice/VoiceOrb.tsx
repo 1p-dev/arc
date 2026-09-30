@@ -509,6 +509,8 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const disconnectNotifiedRef = useRef(false);
   const wasConnectedRef = useRef(false);
   const terminalHandledGenerationRef = useRef<number | null>(null);
+  // The chat a failed start was recorded in, for the start's own error path.
+  const failedStartSessionKeyRef = useRef<string | null>(null);
   const responseActivityRef = useRef(false);
   const onResponseActivityChangeRef = useRef(onResponseActivityChange);
   onResponseActivityChangeRef.current = onResponseActivityChange;
@@ -651,6 +653,9 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   const endCallResources = useCallback((
     call: VoiceStartResponse | null,
     voiceBotUrl: string | null,
+    // Why the call never started, when that is why it ends: the runtime
+    // records it in the call's chat as a typed entry for the agent (#903).
+    startFailure?: string,
   ): Promise<void> => {
     if (!call) return Promise.resolve();
     const inFlight = finalisingCallsRef.current.get(call);
@@ -672,6 +677,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
           sessionKey: call.sessionKey,
           callId: call.callId,
           instanceId: call.instanceId,
+          ...(startFailure ? { startFailure } : {}),
         }));
       }
       await Promise.allSettled(endings);
@@ -1082,7 +1088,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         if (callRef.current === startedCall) callRef.current = previousCall;
         if (voiceBotUrlRef.current === vbUrl) voiceBotUrlRef.current = previousVoiceBotUrl;
       } else {
-        await endCallResources(startedCall ?? preparedCall, vbUrl);
+        // A start that was cancelled (hang-up, unmount, a newer start) did not
+        // fail; anything else did, and the runtime records why in the chat.
+        const failed = !(err instanceof VoiceStartCancelledError) && callGenerationRef.current === generation;
+        const startFailure = failed ? (err instanceof Error ? err.message : String(err)) : undefined;
+        const endingCall = startedCall ?? preparedCall;
+        await endCallResources(endingCall, vbUrl, startFailure);
+        if (startFailure && endingCall?.sessionKey) failedStartSessionKeyRef.current = endingCall.sessionKey;
         if (callRef.current === startedCall || callRef.current === preparedCall) {
           callRef.current = null;
         }
@@ -1319,6 +1331,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
 
     const targetAgentId = agentIdOverride || form.agentId;
     const generation = ++callGenerationRef.current;
+    failedStartSessionKeyRef.current = null;
     intentionalDisconnectRef.current = false;
     reconnectAbortRef.current = false;
     reconnectingRef.current = false;
@@ -1397,21 +1410,13 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
       const errorMsg = err instanceof Error ? err.message : String(err);
       setError(errorMsg);
 
-      // Send error into the chat so the agent can help diagnose it.
-      // Debounce: only send once per 30 seconds to avoid spam on retries.
-      const now = Date.now();
-      if (now - lastVoiceErrorSentRef.current > 30_000) {
-        lastVoiceErrorSentRef.current = now;
-        voiceSendRef.current?.(
-          "Voice call failed to start",
-          "The voice call failed to start with error: " + JSON.stringify(errorMsg) + ". " +
-            "Use voice_setup(action: \"get_config\", agentId: " + JSON.stringify(targetAgentId) + ") now to check credentials and voice configuration. " +
-            "Do not run shell commands or guess at infrastructure. Use the tool. " +
-            "If setup needs repair, load the voice-setup skill with skills_load({ skill: \"voice-setup\" }). " +
-            "Give the user a short, clear explanation and the exact next step.",
-          "Voice error: " + errorMsg,
-        );
-      }
+      // The runtime has recorded why in the call's chat, as a typed entry the
+      // agent reads (voice.session.end's startFailure), not as a message in the
+      // operator's name (#903). A new chat exists only because of this call,
+      // so hand it to the page, which shows it as it would a started call.
+      const recordedIn = failedStartSessionKeyRef.current;
+      failedStartSessionKeyRef.current = null;
+      if (recordedIn && !sessionKey) onSessionCreated?.(recordedIn);
 
       callRef.current = null;
       voiceBotUrlRef.current = null;
@@ -1428,8 +1433,10 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     form.agentId,
     gateway,
     notifyDisconnected,
+    onSessionCreated,
     ready,
     refreshCredentials,
+    sessionKey,
     setResponseActivity,
     stopReconnectSound,
     voiceSendRef,

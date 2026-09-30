@@ -56,6 +56,7 @@ import {
   getVoiceSession,
   primeVoiceCall,
   recordVoiceCallEnded,
+  recordVoiceCallStartFailed,
   startVoiceSession,
 } from "./sessions.js";
 
@@ -510,5 +511,75 @@ describe("a call's end stops its prime", () => {
     const options = (run.mock.calls[0] as unknown[] | undefined)?.[1] as { signal: AbortSignal } | undefined;
     endVoiceSession({ sessionKey: session.sessionKey, instanceId: session.instanceId });
     expect(options?.signal.aborted).toBe(false);
+  });
+});
+
+// #903: a failed start is recorded in the call's chat as a typed entry the
+// agent reads, not as a message in the operator's name.
+describe("a failed call start in the chat", () => {
+  beforeEach(() => {
+    appendSystemEntryInSessionLane.mockReset().mockResolvedValue({ ok: true, messageId: "m1" });
+    ensureAppendableSession.mockReset().mockResolvedValue({
+      agentId: "main",
+      sessionId: "fresh-session",
+      filePath: "/state/agents/main/sessions/fresh-session.jsonl",
+      created: true,
+    });
+    sessionIndexOnStart.mockReset();
+  });
+
+  it("makes sure the chat exists, then queues a typed error entry with the reason ahead of the ended marker", async () => {
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "start-failed",
+      sessionKey: "agent:main:voice:start-failed",
+    });
+    const ended = endVoiceSession({ sessionKey: session.sessionKey, instanceId: session.instanceId });
+    expect(ended).toBeDefined();
+
+    await recordVoiceCallStartFailed(ended!, "The runtime cannot reach the voice bot (ECONNREFUSED).");
+    recordVoiceCallEnded(ended!);
+
+    expect(ensureAppendableSession).toHaveBeenCalledWith(session.sessionKey);
+    expect(sessionIndexOnStart).toHaveBeenCalledWith({
+      sessionKey: session.sessionKey,
+      sessionId: "fresh-session",
+      agentId: "main",
+      easySessionVersion: undefined,
+    });
+    expect(appendSystemEntryInSessionLane).toHaveBeenNthCalledWith(1, {
+      sessionKey: session.sessionKey,
+      type: "system-notice",
+      severity: "error",
+      text: "Voice call failed to start: The runtime cannot reach the voice bot (ECONNREFUSED).",
+      rollupKey: "voice:error",
+      data: {
+        source: "voice",
+        event: "error",
+        stage: "start",
+        callId: session.callId,
+        instanceId: session.instanceId,
+        transport: session.transport,
+      },
+      idempotencyKey: `voice-start-failed:${session.instanceId}`,
+    });
+    // The call-ended marker comes after it in the same lane.
+    expect(appendSystemEntryInSessionLane.mock.calls[1]?.[0]).toMatchObject({
+      type: "mode-change",
+      data: { event: "call-ended", instanceId: session.instanceId },
+    });
+  });
+
+  it("writes nothing when the chat cannot be made, and does not throw", async () => {
+    ensureAppendableSession.mockRejectedValue(new Error("Invalid append session agent id"));
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "start-failed-no-chat",
+      sessionKey: "agent:main:aa:no-chat",
+    });
+    const ended = endVoiceSession({ sessionKey: session.sessionKey, instanceId: session.instanceId });
+
+    await expect(recordVoiceCallStartFailed(ended!, "The voice bot did not respond in time.")).resolves.toBeUndefined();
+    expect(appendSystemEntryInSessionLane).not.toHaveBeenCalled();
   });
 });

@@ -219,10 +219,85 @@ describe("VoiceOrb call finalisation", () => {
         sessionKey: "agent:main:aa:voice-lifecycle",
         callId: "call-missing-url",
         instanceId: "attempt-missing-url",
+        startFailure: "Runtime did not return a voice-bot URL. Set VOICE_BOT_PUBLIC_URL on the runtime.",
       });
     });
     expect(state.startPreparedVoiceBotSession).not.toHaveBeenCalled();
     expect(onDisconnected).toHaveBeenCalledTimes(1);
+  });
+
+  // #903: the start's reason used to live only in the orb, which closes with
+  // the call, or came back as a chat message in the operator's name.
+  it("has the runtime record a failed start in the chat, not a message in the operator's name", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-start-failed",
+      instanceId: "attempt-start-failed",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    const reason = "The runtime cannot reach the voice bot (ECONNREFUSED).";
+    state.startPreparedVoiceBotSession.mockRejectedValue(new Error(reason));
+    const onSessionCreated = vi.fn();
+    const onDisconnected = vi.fn();
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          sessionKey="agent:main:aa:voice-lifecycle"
+          onDisconnected={onDisconnected}
+          onSessionCreated={onSessionCreated}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalledTimes(1));
+    expect(state.endPreparedVoiceSession).toHaveBeenCalledWith(state.gateway, {
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-start-failed",
+      instanceId: "attempt-start-failed",
+      startFailure: reason,
+    });
+    expect(state.voiceSend).not.toHaveBeenCalled();
+    // The chat is already on screen: nothing to hand over.
+    expect(onSessionCreated).not.toHaveBeenCalled();
+    expect(state.connect).not.toHaveBeenCalled();
+  });
+
+  it("shows the new chat a failed start was recorded in", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:voice:call-new-failed",
+      callId: "call-new-failed",
+      instanceId: "attempt-new-failed",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockRejectedValue(new Error("The voice bot did not respond in time."));
+    const onSessionCreated = vi.fn();
+    const onDisconnected = vi.fn();
+    render(
+      <MemoryRouter>
+        <VoiceOrb
+          autoStart
+          statusRight
+          agentId="main"
+          onDisconnected={onDisconnected}
+          onSessionCreated={onSessionCreated}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onDisconnected).toHaveBeenCalledTimes(1));
+    expect(state.endPreparedVoiceSession).toHaveBeenCalledWith(
+      state.gateway,
+      expect.objectContaining({ startFailure: "The voice bot did not respond in time." }),
+    );
+    expect(onSessionCreated).toHaveBeenCalledWith("agent:main:voice:call-new-failed");
+    expect(state.voiceSend).not.toHaveBeenCalled();
   });
 
   it("asks the runtime to start the call on the voice bot, naming only the call", async () => {

@@ -171,7 +171,13 @@ export async function getPreparedVoiceSession(
 
 export async function endPreparedVoiceSession(
   gateway: GatewayClient,
-  locator: { sessionKey?: string; callId?: string; instanceId?: string },
+  locator: {
+    sessionKey?: string;
+    callId?: string;
+    instanceId?: string;
+    /** Why the call never started, when that is why it ends; recorded in its chat for the agent. */
+    startFailure?: string;
+  },
 ): Promise<void> {
   const response = await gateway.request("voice.session.end", locator) as GatewayResponse<{
     sessionKey?: string;
