@@ -2,7 +2,7 @@ import { randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { isSamePath } from "../canon/paths.js";
+import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import {
   emitWorkspaceDeleted,
@@ -11,6 +11,7 @@ import {
 } from "../infra/domain-events/publishers.js";
 import { isFoldConfigured } from "../knowledge/fold-client.js";
 import { foldDetach } from "../knowledge/fold-manager.js";
+import { listMemorySystems, type MemorySystemRow } from "../knowledge/memory-systems.js";
 import { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "../orchestration/types.js";
 import { ensureProjectEntityLinked } from "../projects/entity-links.js";
 import { deleteLinksForEntity, listProjects, resolveProjectIdByIdOrName } from "../projects/store.js";
@@ -648,6 +649,40 @@ export async function workspaceTouch(id: string): Promise<void> {
   db.prepare("UPDATE workspaces SET lastUsedAt = ? WHERE id = ?").run(now, id);
 }
 
+/**
+ * The registered Memory Spaces that deleting this workspace would strand: each
+ * lies inside it, and no other registered workspace contains it. Sleep reaches
+ * a Space only through a workspace that contains it, so a Space left outside
+ * every workspace stops consolidating (agency-agent#901). A Space that another
+ * workspace also contains, such as a nested one, is not stranded.
+ */
+function memorySpacesStrandedByDeleting(id: string, localPath: string): MemorySystemRow[] {
+  if (!localPath) {
+    return [];
+  }
+  const others = (
+    getDb().prepare("SELECT localPath FROM workspaces WHERE id <> ?").all(id) as Array<{ localPath: string | null }>
+  )
+    .map((row) => row.localPath ?? "")
+    .filter(Boolean);
+  return listMemorySystems().filter(
+    (space) =>
+      relativeWithin(localPath, space.system_root) !== null &&
+      !others.some((other) => relativeWithin(other, space.system_root) !== null),
+  );
+}
+
+function memorySpacesDeleteRefusal(workspaceName: string, spaces: readonly MemorySystemRow[]): string {
+  const names = spaces.map((space) => (space.title ? `"${space.title}" (${space.slug})` : `"${space.slug}"`));
+  const listed = names.length === 1 ? `Memory Space ${names[0]}` : `Memory Spaces ${names.join(", ")}`;
+  const them = spaces.length === 1 ? "it" : "them";
+  return (
+    `cannot_delete_workspace_holding_memory_spaces: "${workspaceName}" holds ${listed}, ` +
+    `which would stop consolidating without a workspace. On the Memories page, move ${them} to Trash or unregister ${them} first, ` +
+    "then delete the workspace."
+  );
+}
+
 export async function workspaceDelete(id: string): Promise<{ deleted: true; id: string }> {
   const db = getDb();
   const row = db.prepare("SELECT * FROM workspaces WHERE id = ?").get(id) as Record<string, unknown> | undefined;
@@ -663,6 +698,10 @@ export async function workspaceDelete(id: string): Promise<{ deleted: true; id: 
     throw new Error(
       `cannot_delete_project_default_workspace:${projectDefaults.map((project) => project.name).join(", ")}`,
     );
+  }
+  const stranded = memorySpacesStrandedByDeleting(id, typeof row.localPath === "string" ? row.localPath : "");
+  if (stranded.length > 0) {
+    throw new Error(memorySpacesDeleteRefusal(typeof row.name === "string" && row.name ? row.name : id, stranded));
   }
 
   autoDetachFold(id, row.foldProjectId as string | undefined);

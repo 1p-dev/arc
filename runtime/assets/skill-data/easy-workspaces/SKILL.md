@@ -81,7 +81,7 @@ Agents call workspace tools — never raw bash for file ops when a tool exists, 
 
 **Management**
 - `workspace_create(name, description?)` — new workspace. It is created in the current chat's project and there is no parameter to target another; move the chat with `project_current` first. A caller with no project context at all is refused with `project_context_required` rather than stranding a workspace it could never reach.
-- `workspace_delete(id)` — remove (cannot delete default or agent workspaces).
+- `workspace_delete(id)` — remove (cannot delete default or agent workspaces, or one that still holds a registered Memory Space no other workspace contains: the operator unregisters that Space, or moves it to Trash, on the Memories page first).
 - `job_workspace_repair(jobId)` — fix broken workspace links on a job.
 
 **Fallback**: for rename / move, use bash on the workspace's local path (get it from `workspace_list`).

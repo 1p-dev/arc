@@ -18,7 +18,7 @@ Two more things live inside those roles rather than beside them. A job does not 
 
 The canon owns the paths, so nothing in the subsystem builds one by hand. `resolveEasyWorkspacesDir` in `runtime/src/canon/paths.ts` gives the conventional root under the config home, `easyWorkspaceDir(agentId)` gives the path used when an agent is created, and `resolveEasyWorkspaceBase` returns `WORKSPACE_BASE_PATH` when it is set and the conventional root otherwise. An existing agent may have been registered against a custom or shared directory, so its workspace is resolved from its registration in `runtime/src/agents/workspace.ts` and never derived from its id.
 
-Bootstrap runs on startup. `ensureDefaultWorkspace` creates the pinned `default` workspace with a `jobs/` subfolder if none exists, and it cannot be deleted. `ensureMemorySystemsWorkspace` creates the pinned `memory-systems` workspace with a `memories/` subfolder, which is where operator-created Memory Spaces live instead of being scattered under whichever agent made them.
+Bootstrap runs on startup. `ensureDefaultWorkspace` creates the pinned `default` workspace with a `jobs/` subfolder if none exists, and it cannot be deleted. `workspaceDelete` also refuses a workspace that holds a registered Memory Space no other workspace contains, naming the Space, because Sleep reaches a Space only through a workspace that contains it; removing an agent's workspace rows on agent deletion goes through `forgetAgentWorkspaces` instead and is not refused. `ensureMemorySystemsWorkspace` creates the pinned `memory-systems` workspace with a `memories/` subfolder, which is where operator-created Memory Spaces live instead of being scattered under whichever agent made them.
 
 ## Who may read and write
 
