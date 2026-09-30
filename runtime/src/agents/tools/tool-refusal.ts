@@ -514,6 +514,15 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   // because telling an agent its turn FAILED is the worse error of the two.
   "auth_required",
   "no_models",
+  // ── Path and name guards, 2026-09-30: a path where a single name belongs, or
+  // a file or folder the agent file policy keeps out of reach. Each sentence
+  // names what it wanted or what still works: a plain file or skill name, a
+  // real session id, a readable source file, a delete without trash.
+  "bad_filename",
+  "invalid_skill_name",
+  "invalid_session_id",
+  "invalid_source_path",
+  "trash_refused",
 ]);
 
 /**
