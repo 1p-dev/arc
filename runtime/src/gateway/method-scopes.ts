@@ -223,8 +223,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // to the WRITE_SCOPE default, blocking read-only operator clients from
     // listing exports / checking status.
     "backup.export.status",
+    "backup.export.counts",
     "backup.export.list",
     "backup.import.status",
+    "backup.import.items",
     "backup.audit.list",
     // The backup move's reads: whether Move can be offered, and each side's progress.
     "backup.move.availability",

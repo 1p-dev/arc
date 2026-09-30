@@ -3,6 +3,7 @@
 // The shapes every packer shares, and the tick that keeps a long pack from
 // blocking the event loop.
 
+import type { Page, PageRequest } from "./full-contracts.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 
 /**
@@ -49,11 +50,26 @@ export interface ListContext {
   projectIds?: readonly string[];
 }
 
+/** One page of a packer's candidates, as `backup.export.candidates` asks for it. */
+export interface PackerPageRequest extends PageRequest {
+  /** Case-insensitive search on name or id. */
+  query?: string;
+  /** Only these ids are candidates: the scope's project-graph eligibility. Absent means every listed id. */
+  eligible?: ReadonlySet<string>;
+}
+
+/** What `count` counts within: the scope's projects and, when the scope has one, its eligible ids. */
+export type CountContext = ListContext & { eligible?: ReadonlySet<string> };
+
 export interface EntityPacker {
   readonly type: EntityType;
   /** Enumerate entities for this type. `"all"` returns everything. May be
    *  async (flows enumerate from disk). */
   list(selection: "all" | string[], context?: ListContext): ListedEntity[] | Promise<ListedEntity[]>;
+  /** One page of `list("all")`, filtered, sorted by lowercased name then id, and cursor-paged. */
+  listPage(request: PackerPageRequest, context?: ListContext): Page<ListedEntity> | Promise<Page<ListedEntity>>;
+  /** How many ids `list("all")` holds within the context: the same number `listPage` reports as `total` with no query. */
+  count(context?: CountContext): number | Promise<number>;
   /** Compute direct dependency ids for the given entity (type-prefixed). */
   deps(id: string, context?: ListContext): string[] | Promise<string[]>;
   /**

@@ -27,7 +27,7 @@ import { flowPacker, flowProviderPacker } from "./pack-flows.js";
 import { instancePacker } from "./pack-instance.js";
 import { contactListPacker, memorySystemPacker, scheduledTaskPacker } from "./pack-knowledge.js";
 import { projectSkillPacker, skillPacker, systemNotePacker } from "./pack-skills.js";
-import type { EntityPacker, ListContext, ListedEntity } from "./pack-types.js";
+import type { EntityPacker } from "./pack-types.js";
 
 export type { EntityPacker, ListContext, ListedEntity, PackContext } from "./pack-types.js";
 export { EmptyEntityError } from "./pack-types.js";
@@ -94,12 +94,4 @@ export function getPacker(type: EntityType): EntityPacker {
 
 export function hasPacker(type: EntityType): boolean {
   return packers[type] != null;
-}
-
-/** Enumerate the selectable items of a type for the export UI's pickers. */
-export async function listEntityCandidates(type: EntityType, context?: ListContext): Promise<ListedEntity[]> {
-  if (!hasPacker(type)) {
-    return [];
-  }
-  return await getPacker(type).list("all", context);
 }

@@ -73,6 +73,8 @@ describe("method scope resolution", () => {
     ["backup.export.list", ["operator.read"]],
     ["backup.import.status", ["operator.read"]],
     ["backup.audit.list", ["operator.read"]],
+    ["backup.export.counts", ["operator.read"]],
+    ["backup.import.items", ["operator.read"]],
     ["backup.export.estimate", ["operator.write"]],
     // Every backup and restore write is admin: a backup can carry every secret,
     // a restore replaces the stores.
@@ -82,7 +84,9 @@ describe("method scope resolution", () => {
     ["backup.import.create", ["operator.admin"]],
     ["backup.import.preview", ["operator.admin"]],
     ["backup.import.apply", ["operator.admin"]],
+    ["backup.import.golive", ["operator.admin"]],
     ["backup.import.cancel", ["operator.admin"]],
+    ["backup.import.unlock", ["operator.admin"]],
   ])("classifies backup method %s", (method, expected) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });

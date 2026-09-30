@@ -20,6 +20,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import { EmptyEntityError } from "./pack-types.js";
 import type { EntityPacker, ListedEntity } from "./pack-types.js";
+import { countFromAll, listPageFromAll } from "./paging.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 export function projectSkillArchiveBase(ref: ProjectSkillRef): string {
@@ -48,6 +49,8 @@ export const projectSkillPacker: EntityPacker = {
       name: skill.name,
     }));
   },
+  listPage: (request, context) => listPageFromAll(projectSkillPacker, request, context),
+  count: (context) => countFromAll(projectSkillPacker, context),
   deps() {
     return [];
   },
@@ -279,6 +282,8 @@ export const skillPacker: EntityPacker = {
     }
     return selection.map((id) => ({ id, name: id }));
   },
+  listPage: (request, context) => listPageFromAll(skillPacker, request, context),
+  count: (context) => countFromAll(skillPacker, context),
   deps() {
     return [];
   },
@@ -345,6 +350,8 @@ export const systemNotePacker: EntityPacker = {
     }
     return selection.map((id) => ({ id, name: id }));
   },
+  listPage: (request, context) => listPageFromAll(systemNotePacker, request, context),
+  count: (context) => countFromAll(systemNotePacker, context),
   deps() {
     return [];
   },

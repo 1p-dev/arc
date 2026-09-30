@@ -167,6 +167,19 @@ export function listExports(limit = 50, offset = 0): ExportRecord[] {
   return rows.map(rowToExport);
 }
 
+/**
+ * One batch of a newest-first keyset scan: the exports strictly after
+ * `before` in `(createdAt, id)` descending order, or the newest when it is null.
+ */
+export function listExportsBefore(before: { createdAt: number; id: string } | null, limit: number): ExportRecord[] {
+  const where = before ? "WHERE createdAt < ? OR (createdAt = ? AND id < ?)" : "";
+  const params = before ? [before.createdAt, before.createdAt, before.id, limit] : [limit];
+  const rows = getDb()
+    .prepare(`SELECT * FROM backup_exports ${where} ORDER BY createdAt DESC, id DESC LIMIT ?`)
+    .all(...sqlParams(...params)) as unknown as ExportRow[];
+  return rows.map(rowToExport);
+}
+
 export function markExportReady(id: string, partCount: number, totalBytes: number, ttlExpiresAt: number): void {
   const db = getDb();
   db.prepare(

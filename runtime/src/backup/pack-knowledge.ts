@@ -13,6 +13,7 @@ import { depId } from "./manifest.js";
 import { walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import type { EntityPacker } from "./pack-types.js";
+import { countFromAll, listPageFromAll } from "./paging.js";
 import { redactSecrets } from "./redact.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import { sha256Buffer } from "./zip-stream.js";
@@ -85,6 +86,8 @@ export const memorySystemPacker: EntityPacker = {
       .filter((row) => !wanted || wanted.has(row.slug))
       .map((row) => ({ id: row.slug, name: row.title ?? row.slug }));
   },
+  listPage: (request, context) => listPageFromAll(memorySystemPacker, request, context),
+  count: (context) => countFromAll(memorySystemPacker, context),
   async deps(id) {
     const row = getMemorySystem(id);
     if (!row) {
@@ -146,6 +149,8 @@ export const contactListPacker: EntityPacker = {
     const wanted = selection === "all" ? null : new Set(selection);
     return rows.filter((row) => !wanted || wanted.has(row.id)).map((row) => ({ id: row.id, name: row.name }));
   },
+  listPage: (request, context) => listPageFromAll(contactListPacker, request, context),
+  count: (context) => countFromAll(contactListPacker, context),
   deps() {
     return [];
   },
@@ -226,6 +231,8 @@ export const scheduledTaskPacker: EntityPacker = {
     const wanted = selection === "all" ? null : new Set(selection);
     return rows.filter((row) => !wanted || wanted.has(row.id)).map((row) => ({ id: row.id, name: row.name ?? row.id }));
   },
+  listPage: (request, context) => listPageFromAll(scheduledTaskPacker, request, context),
+  count: (context) => countFromAll(scheduledTaskPacker, context),
   deps(id) {
     const row = getScheduledTaskAdapter().getJob(id);
     return row && typeof row.agentId === "string" && row.agentId ? [depId("agent", row.agentId)] : [];

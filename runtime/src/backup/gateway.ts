@@ -6,7 +6,6 @@
 
 import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
-import { listAudit, type AuditAction } from "./audit.js";
 import { writeAudit } from "./audit.js";
 import type {
   ExportEstimateRequest,
@@ -25,22 +24,17 @@ import type {
   ImportStatusResponse,
   ImportUnlockResponse,
 } from "./full-contracts.js";
-import {
-  SELECTION_KEY_BY_TYPE,
-  type EntityType,
-  type ExportFlags,
-  type ExportScope,
-  type Selection,
-} from "./manifest.js";
+import { registerBackupPagingMethods } from "./gateway-paging.js";
+import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import { REAUTH_REFUSAL_MESSAGES, signedInUserId, verifyReauthProof, type ReauthClient } from "./reauth.js";
-import { deleteExport, getExport, listExports, getImport } from "./registry.js";
+import { deleteExport, getExport, getImport } from "./registry.js";
 import { buildImportStatusResponse } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
-import { captureExportProjectGraph, scopeEligibleIds, validateExportScope, type SelectionExclusions } from "./scope.js";
+import type { SelectionExclusions } from "./scope.js";
 
-interface GatewayApi {
+export interface GatewayApi {
   registerGatewayMethod: (
     name: string,
     handler: (ctx: {
@@ -173,45 +167,6 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         serveToken: part.downloadUrl ? (part.downloadUrl.split("/")[2] ?? "") : "", // secret-scan-ok: a link id, not a credential
       })),
     });
-  });
-
-  api.registerGatewayMethod("backup.export.list", async ({ params, respond }) => {
-    const limit = Number(params?.limit ?? 50);
-    const offset = Number(params?.offset ?? 0);
-    respond(true, { exports: listExports(limit, offset) });
-  });
-
-  // Enumerate selectable items of a type for the export pickers (agents,
-  // shared skills, system notes, jobs, flows, flow providers).
-  api.registerGatewayMethod("backup.export.candidates", async ({ params, respond, context }) => {
-    configureBackupRuntime(context);
-    const type = textFromUnknown(params?.type ?? "") as EntityType;
-    const scope = params?.scope as ExportScope | undefined;
-    if (!scope) {
-      respond(false, undefined, { code: "scope_required", message: "export scope is required" });
-      return;
-    }
-    try {
-      const { listEntityCandidates } = await import("./pack.js");
-      const selectionKey = SELECTION_KEY_BY_TYPE[type];
-      if (!selectionKey) {
-        throw new Error(`unknown backup entity type: ${type}`);
-      }
-      const typeSelection = { [selectionKey]: "all" } as Selection;
-      validateExportScope(scope, typeSelection);
-      const graph = captureExportProjectGraph(scope);
-      // Global types and the whole-instance scope list every item; a project scope its members.
-      const eligible = scopeEligibleIds(scope, typeSelection, graph)?.[type];
-      const items = await listEntityCandidates(type, {
-        projectIds: graph.projects.map((project) => project.sourceId),
-      });
-      respond(true, { items: eligible ? items.filter((item) => eligible.has(item.id)) : items });
-    } catch (err) {
-      respond(false, undefined, {
-        code: "candidates_failed",
-        message: err instanceof Error ? err.message : String(err),
-      });
-    }
   });
 
   api.registerGatewayMethod("backup.export.delete", async ({ params, respond, connection }) => {
@@ -479,16 +434,10 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   // -------------------------------------------------------------------------
-  // Audit
+  // Paged lists: export candidates, counts and list, import items, audit
   // -------------------------------------------------------------------------
 
-  api.registerGatewayMethod("backup.audit.list", async ({ params, respond }) => {
-    const limit = Number(params?.limit ?? 100);
-    const offset = Number(params?.offset ?? 0);
-    const action = params?.action as AuditAction | undefined;
-    const targetId = params?.targetId as string | undefined;
-    respond(true, { entries: listAudit(limit, offset, { action, targetId }) });
-  });
+  registerBackupPagingMethods(api);
 
   // The move between instances: backup.move.* on the old instance, backup.pull.* on the new.
   registerBackupMoveGatewayMethods(api);

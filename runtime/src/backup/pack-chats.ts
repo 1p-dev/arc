@@ -42,6 +42,7 @@ import { sessionStorePathForAgent } from "../sessions/session-restore.js";
 import { depId } from "./manifest.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import { EmptyEntityError, type EntityPacker } from "./pack-types.js";
+import { countFromAll, listPageFromAll } from "./paging.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 /** Chats belonging to these agents are never portable. */
@@ -388,6 +389,8 @@ export const chatPacker: EntityPacker = {
       return { id: sessionKey, name: chatDisplayName(record) };
     });
   },
+  listPage: (request, context) => listPageFromAll(chatPacker, request, context),
+  count: (context) => countFromAll(chatPacker, context),
   deps(id) {
     const record = getChat(id);
     if (!record) {

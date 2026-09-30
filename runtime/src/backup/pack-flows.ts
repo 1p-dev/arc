@@ -16,6 +16,7 @@ import { depId } from "./manifest.js";
 import { loadWorkspace } from "./pack-entities.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker } from "./pack-types.js";
+import { countFromAll, listPageFromAll } from "./paging.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer } from "./zip-stream.js";
 
@@ -107,6 +108,8 @@ export const flowPacker: EntityPacker = {
     }
     return selection.map((id) => ({ id, name: splitFlowId(id).flowName }));
   },
+  listPage: (request, context) => listPageFromAll(flowPacker, request, context),
+  count: (context) => countFromAll(flowPacker, context),
   async deps(id) {
     const flow = await findFlow(id);
     if (!flow) {
@@ -290,6 +293,8 @@ export const flowProviderPacker: EntityPacker = {
       return { id, name: p?.name ?? id };
     });
   },
+  listPage: (request, context) => listPageFromAll(flowProviderPacker, request, context),
+  count: (context) => countFromAll(flowProviderPacker, context),
   deps(id) {
     const p = getFlowProvider(id);
     // No "workspace:*" dep for workspace-agnostic channel-adapter providers —

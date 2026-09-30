@@ -1,5 +1,8 @@
-// Characterisation pins for the backup.* runtime RPCs (chunk 21), and the
-// full restore's background preview and apply and Go live (2026-09-30).
+// Characterisation pins for the backup.* runtime RPCs (chunk 21), then the
+// full backup round: the paged lists (candidates, counts, the export list, the
+// preview's items and the audit log are cursor-paged, and export start and
+// import plan take server-side "select all"), and the full restore's
+// background preview and apply and Go live (2026-09-30).
 //
 // `backup/gateway.ts` is 312 lines with no test of its own. It is the whole
 // contract the Backups UI talks to: the method names, the refusal codes and
@@ -37,6 +40,13 @@ vi.mock("../../runtime/src/agents/tools/serve-file.js", async (importOriginal) =
   serveFilePath,
 }));
 
+// The planner and the apply are wrapped, not replaced, so a case can read the
+// resolution the handler handed on while every other case runs them for real.
+vi.mock("../../runtime/src/backup/gateway.runtime.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../runtime/src/backup/gateway.runtime.js")>();
+  return { ...original, planImport: vi.fn(original.planImport), applyImport: vi.fn(original.applyImport) };
+});
+
 const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb: closeDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
 const { registerBackupGatewayMethods } = await import("../../runtime/src/backup/gateway.js");
 const { listAudit } = await import("../../runtime/src/backup/audit.js");
@@ -50,6 +60,10 @@ const { configureScheduledTaskAdapter, getScheduledTaskAdapter } = await import(
 const { setEasyDbPathForTests, closeEasyDb } = await import(
   "../../runtime/src/easy-db/database.js"
 );
+const backupRuntime = await import("../../runtime/src/backup/gateway.runtime.js");
+const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
+const { DEFAULT_PROJECT_ID, linkEntity } = await import("easy/plugin-sdk/projects");
+const { SELECTION_KEY_BY_TYPE } = await import("../../runtime/src/backup/manifest.js");
 
 type GatewayApiArg = Parameters<typeof registerBackupGatewayMethods>[0];
 type Handler = Parameters<GatewayApiArg["registerGatewayMethod"]>[1];
@@ -65,6 +79,7 @@ interface Answer {
 const ADVERTISED_BACKUP_METHODS = [
   "backup.audit.list",
   "backup.export.candidates",
+  "backup.export.counts",
   "backup.export.delete",
   "backup.export.estimate",
   "backup.export.list",
@@ -75,6 +90,7 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.import.cancel",
   "backup.import.create",
   "backup.import.golive",
+  "backup.import.items",
   "backup.import.plan",
   "backup.import.preview",
   "backup.import.status",
@@ -83,6 +99,8 @@ const ADVERTISED_BACKUP_METHODS = [
 let tmpDir: string;
 let skillsDir: string;
 let handlers: Map<string, Handler>;
+// Counting every type reads the agent config and the state directory: point both into the case's own directory.
+const savedEnv = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
 
 const PLATFORM_VERSION = "test-commit-sha";
 
@@ -123,6 +141,10 @@ beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "backup-rpc-"));
   setDbPathForTests(nodePath.join(tmpDir, "nested", "test.db"));
   setEasyDbPathForTests(nodePath.join(tmpDir, "nested", "easy.db"));
+  process.env.EASY_STATE_DIR = nodePath.join(tmpDir, "state");
+  nodeFs.mkdirSync(process.env.EASY_STATE_DIR, { recursive: true });
+  process.env.EASY_CONFIG_PATH = nodePath.join(tmpDir, "openclaw.json");
+  nodeFs.writeFileSync(process.env.EASY_CONFIG_PATH, JSON.stringify({ agents: { list: [] } }));
   // A shared skill on disk, so a global export has real content to pack and the
   // download-token pin below has a part to assert on rather than an empty loop.
   skillsDir = nodePath.join(tmpDir, "custom-skills");
@@ -151,6 +173,13 @@ afterEach(async () => {
   closeEasyDb();
   setDbPathForTests(null);
   setEasyDbPathForTests(null);
+  for (const [name, value] of Object.entries(savedEnv)) {
+    if (value === undefined) {
+      delete process.env[name];
+    } else {
+      process.env[name] = value;
+    }
+  }
   try {
     nodeFs.rmSync(tmpDir, { recursive: true, force: true });
   } catch {
@@ -187,6 +216,71 @@ async function waitForExport(id: string, timeoutMs = 10_000) {
       throw new Error(`export ${id} never left "building" (status ${rec?.status ?? "missing"})`);
     }
     await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}
+
+/** Runs `fn` with a clock that ticks a second per read, so rows get distinct, ordered times. */
+function withTickingClock(start: number, fn: () => void): void {
+  const realNow = Date.now;
+  try {
+    let t = start;
+    Date.now = () => (t += 1000);
+    fn();
+  } finally {
+    Date.now = realNow;
+  }
+}
+
+function seedExportRecord(
+  id: string,
+  selection: Record<string, unknown>,
+  scope: Record<string, unknown> = { kind: "global" },
+): void {
+  registry.createExport({
+    id,
+    createdBy: "operator-1",
+    selection: selection as never,
+    scope: scope as never,
+    flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+  });
+  // Settled, so the teardown never waits on an export nothing is building.
+  registry.markExportReady(id, 1, 1, Date.now() + 3600_000);
+}
+
+function seedSkill(name: string): void {
+  nodeFs.mkdirSync(nodePath.join(skillsDir, name), { recursive: true });
+  nodeFs.writeFileSync(nodePath.join(skillsDir, name, "SKILL.md"), `---\nname: ${name}\n---\n\nBody.\n`);
+}
+
+function seedJob(id: string, title: string): void {
+  const now = new Date().toISOString();
+  getOrchestrationDb()
+    .prepare(
+      `INSERT INTO jobs (id, title, description, createdAt, updatedAt, workspaces)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    )
+    .run(id, title, "desc", now, now, "[]");
+}
+
+interface PageAnswer<T> {
+  items: T[];
+  nextCursor: string | null;
+  total: number;
+}
+
+/** Every page of a paged method, following its cursor to the end. */
+async function walkPages<T>(method: string, params: Record<string, unknown>): Promise<PageAnswer<T>[]> {
+  const pages: PageAnswer<T>[] = [];
+  let cursor: string | undefined;
+  for (;;) {
+    const answer = await call(method, { ...params, ...(cursor ? { cursor } : {}) });
+    expect(answer.error ?? null, method).toBeNull();
+    const page = answer.payload as PageAnswer<T>;
+    pages.push(page);
+    if (!page.nextCursor) {
+      return pages;
+    }
+    cursor = page.nextCursor;
   }
 }
 
@@ -330,6 +424,65 @@ describe("backup.export.start", () => {
       includeSecrets: true,
     });
   });
+
+  it("resolves exclude within the scope: all minus the exclusions, as explicit ids", async () => {
+    seedSkill("second-skill");
+    seedSkill("third-skill");
+    const answer = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: "all", systemNotes: "all" },
+      exclude: { skills: ["second-skill"] },
+    });
+    expect(answer.error ?? null).toBeNull();
+    const rec = registry.getExport((answer.payload as { exportId: string }).exportId);
+    // The excluded key became the remainder; the key without exclusions stays "all".
+    expect(rec?.selection).toEqual({ skills: ["demo-skill", "third-skill"], systemNotes: "all" });
+  });
+
+  it("leaves the selection as sent when exclude is empty", async () => {
+    const answer = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: "all" },
+      exclude: { skills: [] },
+    });
+    const rec = registry.getExport((answer.payload as { exportId: string }).exportId);
+    expect(rec?.selection).toEqual({ skills: "all" });
+  });
+
+  it("refuses an exclusion on a key that is not selected as all", async () => {
+    const answer = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: ["demo-skill"] },
+      exclude: { skills: ["demo-skill"] },
+    });
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toEqual({
+      code: "invalid_scope",
+      message: 'backup: exclude on \'skills\' needs that selection to be "all"',
+    });
+    expect(registry.listExportsBefore(null, 10)).toHaveLength(0);
+  });
+
+  it("refuses excluding everything as an empty selection", async () => {
+    const answer = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: "all" },
+      exclude: { skills: ["demo-skill"] },
+    });
+    expect(answer.error).toEqual({ code: "invalid_scope", message: "backup: selection is empty" });
+  });
+
+  it("refuses an exclude that is not an object of id lists", async () => {
+    const answer = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: "all" },
+      exclude: { skills: "demo-skill" },
+    });
+    expect(answer.error).toEqual({
+      code: "invalid_scope",
+      message: "backup: exclude on 'skills' must be a list of ids",
+    });
+  });
 });
 
 describe("backup.export.status", () => {
@@ -375,29 +528,136 @@ describe("backup.export.status", () => {
 });
 
 describe("backup.export.list", () => {
-  it("lists newest first and honours limit and offset", async () => {
-    const realNow = Date.now;
-    try {
-      let t = 5_000_000;
-      Date.now = () => (t += 1000);
+  type Row = {
+    exportId: string;
+    kind: string;
+    createdAt: string;
+    status: string;
+    includesSecrets: boolean;
+    encrypted: boolean;
+    partCount: number | null;
+    totalBytes: number | null;
+    section: string | null;
+    selection: Record<string, unknown>;
+    expiresAt: string | null;
+    error: string | null;
+  };
+
+  it("pages newest first by cursor, with the total beside it", async () => {
+    withTickingClock(5_000_000, () => {
       seedReadyExport("exp-1");
       seedReadyExport("exp-2");
       seedReadyExport("exp-3");
-    } finally {
-      Date.now = realNow;
-    }
+    });
 
-    const all = await call("backup.export.list");
-    expect((all.payload as { exports: { id: string }[] }).exports.map((e) => e.id)).toEqual([
-      "exp-3",
-      "exp-2",
-      "exp-1",
-    ]);
+    const first = await call("backup.export.list", { limit: 2 });
+    const firstPage = first.payload as PageAnswer<Row>;
+    expect(firstPage.items.map((row) => row.exportId)).toEqual(["exp-3", "exp-2"]);
+    expect(firstPage.total).toBe(3);
+    expect(firstPage.nextCursor).toEqual(expect.any(String));
 
-    const page = await call("backup.export.list", { limit: 1, offset: 1 });
-    expect((page.payload as { exports: { id: string }[] }).exports.map((e) => e.id)).toEqual([
-      "exp-2",
-    ]);
+    const second = await call("backup.export.list", { limit: 2, cursor: firstPage.nextCursor });
+    const secondPage = second.payload as PageAnswer<Row>;
+    expect(secondPage.items.map((row) => row.exportId)).toEqual(["exp-1"]);
+    expect(secondPage.nextCursor).toBeNull();
+    expect(secondPage.total).toBe(3);
+  });
+
+  it("maps a record to the list row the Backup tab reads", async () => {
+    withTickingClock(6_000_000, () => {
+      seedReadyExport("exp-ready");
+      seedExportRecord("exp-failed", { chats: "all" }, { kind: "project", projectId: "p1" });
+    });
+    registry.markExportFailed("exp-failed", "packing chat c1 failed");
+
+    const rows = (await call("backup.export.list")).payload as PageAnswer<Row>;
+    const ready = rows.items.find((row) => row.exportId === "exp-ready");
+    const failed = rows.items.find((row) => row.exportId === "exp-failed");
+    const readyRecord = registry.getExport("exp-ready");
+    expect(ready).toEqual({
+      exportId: "exp-ready",
+      kind: "selective",
+      createdAt: new Date(readyRecord!.createdAt).toISOString(),
+      status: "ready",
+      includesSecrets: false,
+      encrypted: false,
+      partCount: 1,
+      totalBytes: 128,
+      section: "agents",
+      selection: { agents: "all" },
+      expiresAt: new Date(readyRecord!.ttlExpiresAt!).toISOString(),
+      error: null,
+    });
+    expect(failed).toMatchObject({ status: "failed", section: "chats", expiresAt: null, error: "packing chat c1 failed" });
+  });
+
+  it("filters the kind on the server: a full backup is one whose scope is the instance", async () => {
+    withTickingClock(7_000_000, () => {
+      seedExportRecord("exp-selective", { agents: "all" }, { kind: "allProjects" });
+      seedExportRecord("exp-full", { agents: "all", instance: "all" }, { kind: "instance" });
+    });
+    const full = (await call("backup.export.list", { kind: "full" })).payload as PageAnswer<Row>;
+    expect(full.items.map((row) => [row.exportId, row.kind, row.section])).toEqual([["exp-full", "full", null]]);
+    expect(full.total).toBe(1);
+    const selective = (await call("backup.export.list", { kind: "selective" })).payload as PageAnswer<Row>;
+    expect(selective.items.map((row) => row.exportId)).toEqual(["exp-selective"]);
+    const all = (await call("backup.export.list", { kind: "all" })).payload as PageAnswer<Row>;
+    expect(all.total).toBe(2);
+  });
+
+  it("filters the section on the server, paging within the matches", async () => {
+    withTickingClock(8_000_000, () => {
+      seedExportRecord("agents-1", { agents: ["a1"] }, { kind: "allProjects" });
+      seedExportRecord("skills-1", { skills: "all" });
+      seedExportRecord("agents-2", { agents: "all" }, { kind: "allProjects" });
+      seedExportRecord("bundle-1", { agents: "all", jobs: "all", flows: "all" }, { kind: "allProjects" });
+      seedExportRecord("agents-3", { agents: "all" }, { kind: "allProjects" });
+    });
+    const pages = await walkPages<Row>("backup.export.list", { section: "agents", limit: 2 });
+    expect(pages.flatMap((page) => page.items.map((row) => row.exportId))).toEqual(["agents-3", "agents-2", "agents-1"]);
+    expect(pages.map((page) => page.total)).toEqual([3, 3]);
+    const bundle = (await call("backup.export.list", { section: "projectBundle" })).payload as PageAnswer<Row>;
+    expect(bundle.items.map((row) => row.exportId)).toEqual(["bundle-1"]);
+  });
+
+  it("scans past one batch: every matching row once, the total exact", async () => {
+    withTickingClock(9_000_000, () => {
+      for (let i = 0; i < 450; i++) {
+        seedExportRecord(`exp-${String(i).padStart(3, "0")}`, i % 3 === 0 ? { chats: "all" } : { skills: "all" });
+      }
+    });
+    const pages = await walkPages<Row>("backup.export.list", { section: "chats", limit: 40 });
+    const ids = pages.flatMap((page) => page.items.map((row) => row.exportId));
+    expect(ids).toHaveLength(150);
+    expect(new Set(ids).size).toBe(150);
+    expect(ids[0]).toBe("exp-447");
+    expect(ids.at(-1)).toBe("exp-000");
+    expect(pages[0].total).toBe(150);
+  });
+
+  it("does not repeat a row when an export is created between two pages", async () => {
+    withTickingClock(10_000_000, () => {
+      seedReadyExport("exp-1");
+      seedReadyExport("exp-2");
+      seedReadyExport("exp-3");
+    });
+    const first = (await call("backup.export.list", { limit: 2 })).payload as PageAnswer<Row>;
+    withTickingClock(20_000_000, () => seedReadyExport("exp-new"));
+    // An offset of two would now land on exp-2 again.
+    const second = (await call("backup.export.list", { limit: 2, cursor: first.nextCursor })).payload as PageAnswer<Row>;
+    expect(second.items.map((row) => row.exportId)).toEqual(["exp-1"]);
+  });
+
+  it("refuses a malformed cursor, an unknown kind and an unknown section by name", async () => {
+    expect((await call("backup.export.list", { cursor: "not a cursor" })).error?.code).toBe("invalid_cursor");
+    expect((await call("backup.export.list", { kind: "partial" })).error).toEqual({
+      code: "invalid_params",
+      message: "unknown export kind: partial",
+    });
+    expect((await call("backup.export.list", { section: "toString" })).error).toEqual({
+      code: "invalid_params",
+      message: "unknown export section: toString",
+    });
   });
 });
 
@@ -479,14 +739,53 @@ describe("backup.export.candidates", () => {
     expect(answer.error?.message).toContain("not-a-thing");
   });
 
-  it("lists the shared skills on disk as candidates under a global scope", async () => {
+  it("lists the shared skills on disk as a page of candidates under a global scope", async () => {
     const answer = await call("backup.export.candidates", {
       type: "skill",
       scope: { kind: "global" },
     });
     expect(answer.error ?? null).toBeNull();
-    const items = (answer.payload as { items: { id: string }[] }).items;
-    expect(items.map((item) => item.id)).toContain("demo-skill");
+    expect(answer.payload).toEqual({ items: [{ id: "demo-skill", name: "demo-skill" }], nextCursor: null, total: 1 });
+  });
+
+  it("pages by cursor in name order and searches on the server", async () => {
+    seedSkill("beta-skill");
+    seedSkill("Alpha-Skill");
+    const pages = await walkPages<{ id: string }>("backup.export.candidates", {
+      type: "skill",
+      scope: { kind: "global" },
+      limit: 1,
+    });
+    expect(pages.map((page) => page.items.map((item) => item.id))).toEqual([
+      ["Alpha-Skill"],
+      ["beta-skill"],
+      ["demo-skill"],
+    ]);
+    expect(pages.map((page) => page.total)).toEqual([3, 3, 3]);
+
+    const search = await call("backup.export.candidates", { type: "skill", scope: { kind: "global" }, query: "ALPHA" });
+    expect(search.payload).toEqual({ items: [{ id: "Alpha-Skill", name: "Alpha-Skill" }], nextCursor: null, total: 1 });
+  });
+
+  it("keeps a project scope's candidates to its project graph", async () => {
+    seedJob("job-in", "In the project");
+    seedJob("job-out", "Not linked");
+    linkEntity("job", "job-in", DEFAULT_PROJECT_ID);
+    const answer = await call("backup.export.candidates", {
+      type: "job",
+      scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
+    });
+    expect(answer.payload).toEqual({ items: [{ id: "job-in", name: "In the project" }], nextCursor: null, total: 1 });
+  });
+
+  it("answers a malformed cursor with invalid_cursor", async () => {
+    const answer = await call("backup.export.candidates", {
+      type: "skill",
+      scope: { kind: "global" },
+      cursor: "%%%",
+    });
+    expect(answer.ok).toBe(false);
+    expect(answer.error?.code).toBe("invalid_cursor");
   });
 
   it("refuses chats under a global scope: a conversation belongs to a project", async () => {
@@ -511,6 +810,210 @@ describe("backup.export.candidates", () => {
       code: "candidates_failed",
       message: "backup: job requires a project scope",
     });
+  });
+});
+
+describe("backup.export.counts", () => {
+  const cron: CronAdapter = {
+    list: async () => [
+      { id: "task-1", name: "nightly" },
+      { id: "task-2", name: "weekly" },
+    ],
+    getJob: () => undefined,
+    restorePortable: async (job) => job,
+    remove: async () => ({ removed: false }),
+  };
+
+  it("refuses with scope_required when no scope is given", async () => {
+    expect((await call("backup.export.counts", {})).error).toEqual({
+      code: "scope_required",
+      message: "export scope is required",
+    });
+  });
+
+  it("counts the two instance-wide types for a global scope, and only those", async () => {
+    seedSkill("second-skill");
+    const answer = await call("backup.export.counts", { scope: { kind: "global" } });
+    expect(answer.payload).toEqual({ counts: { skill: 2, systemNote: 0 } });
+  });
+
+  it("counts every project type plus chats and project skills within a project's graph", async () => {
+    seedJob("job-in", "In the project");
+    seedJob("job-in-2", "Also in");
+    seedJob("job-out", "Not linked");
+    linkEntity("job", "job-in", DEFAULT_PROJECT_ID);
+    linkEntity("job", "job-in-2", DEFAULT_PROJECT_ID);
+    const answer = await call(
+      "backup.export.counts",
+      { scope: { kind: "project", projectId: DEFAULT_PROJECT_ID } },
+      { cron },
+    );
+    expect(answer.error ?? null).toBeNull();
+    const counts = (answer.payload as { counts: Record<string, number> }).counts;
+    expect(Object.keys(counts).toSorted()).toEqual(
+      ["agent", "chat", "contactList", "flow", "job", "memorySystem", "projectSkill", "scheduledTask", "workspace"].toSorted(),
+    );
+    // Eligibility: the unlinked job is not the project's.
+    expect(counts.job).toBe(2);
+    // One call gives what the candidates list reports as its total.
+    const candidates = await call("backup.export.candidates", {
+      type: "job",
+      scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
+    });
+    expect((candidates.payload as PageAnswer<unknown>).total).toBe(counts.job);
+  });
+
+  it("counts every type for the instance scope, with no eligibility filter", async () => {
+    seedJob("job-in", "In the project");
+    seedJob("job-out", "Not linked");
+    linkEntity("job", "job-in", DEFAULT_PROJECT_ID);
+    const answer = await call("backup.export.counts", { scope: { kind: "instance" } }, { cron });
+    expect(answer.error ?? null).toBeNull();
+    const counts = (answer.payload as { counts: Record<string, number> }).counts;
+    expect(Object.keys(counts).toSorted()).toEqual(
+      Object.keys(SELECTION_KEY_BY_TYPE)
+        .filter((type) => type !== "projects")
+        .toSorted(),
+    );
+    expect(counts.job).toBe(2);
+    expect(counts.scheduledTask).toBe(2);
+    expect(counts.skill).toBe(1);
+  });
+
+  it("fails by name when one type cannot be counted, rather than answering a quiet zero", async () => {
+    // No scheduled-task adapter on this call: the scheduled-task count cannot be taken.
+    const answer = await call("backup.export.counts", { scope: { kind: "project", projectId: DEFAULT_PROJECT_ID } });
+    expect(answer.ok).toBe(false);
+    expect(answer.error).toEqual({
+      code: "counts_failed",
+      message: "scheduledTask: scheduled-task backup adapter is unavailable",
+    });
+  });
+});
+
+describe("backup.import.items", () => {
+  const diff = [
+    { type: "agent", id: "a1", name: "Alpha", action: "collision" },
+    {
+      type: "workspace",
+      id: "w1",
+      name: "Work",
+      action: "new",
+      addedBy: "dependency",
+      dependencyReason: "required by agent:a1",
+    },
+    { type: "job", id: "j1", name: "Nightly", action: "missing_dep", missing: ["agent:gone"], addedBy: "selection" },
+    { type: "job", id: "j2", name: "Weekly", action: "collision" },
+  ];
+
+  async function previewedImport(): Promise<string> {
+    const created = await call("backup.import.create");
+    const id = (created.payload as { importId: string }).importId;
+    registry.updateImportStatus(id, "previewed", { diffJson: JSON.stringify(diff) });
+    return id;
+  }
+
+  it("answers not_found for an unknown import and not_previewed before a preview", async () => {
+    expect((await call("backup.import.items", { importId: "nope" })).error).toEqual({
+      code: "not_found",
+      message: "import not found",
+    });
+    const created = await call("backup.import.create");
+    const id = (created.payload as { importId: string }).importId;
+    expect((await call("backup.import.items", { importId: id })).error).toEqual({
+      code: "not_previewed",
+      message: "import has not been previewed",
+    });
+  });
+
+  it("pages the stored preview in its own order, as full item rows", async () => {
+    const importId = await previewedImport();
+    const pages = await walkPages<Record<string, unknown>>("backup.import.items", { importId, limit: 3 });
+    expect(pages).toHaveLength(2);
+    expect(pages.flatMap((page) => page.items.map((item) => item.id))).toEqual(["a1", "w1", "j1", "j2"]);
+    expect(pages[0].items[1]).toEqual({
+      type: "workspace",
+      id: "w1",
+      name: "Work",
+      action: "new",
+      missing: [],
+      addedBy: "dependency",
+      dependencyReason: "required by agent:a1",
+    });
+    expect(pages[0].items[2]).toMatchObject({ missing: ["agent:gone"], addedBy: "selection", dependencyReason: null });
+  });
+
+  it("filters by action, type and query, and counts only the matches", async () => {
+    const importId = await previewedImport();
+    const collisions = await call("backup.import.items", { importId, filter: { action: "collision" } });
+    expect(collisions.payload).toMatchObject({ total: 2, nextCursor: null });
+    expect((collisions.payload as PageAnswer<{ id: string }>).items.map((item) => item.id)).toEqual(["a1", "j2"]);
+    const jobs = await call("backup.import.items", { importId, filter: { type: "job", query: "WEEK" } });
+    expect((jobs.payload as PageAnswer<{ id: string }>).items.map((item) => item.id)).toEqual(["j2"]);
+  });
+
+  it("answers a malformed cursor with invalid_cursor", async () => {
+    const importId = await previewedImport();
+    expect((await call("backup.import.items", { importId, cursor: "!" })).error?.code).toBe("invalid_cursor");
+  });
+});
+
+describe("backup.import.plan / apply with a v7 resolution", () => {
+  const diff = [
+    { type: "agent", id: "a1", name: "Alpha", action: "collision" },
+    { type: "workspace", id: "w1", name: "Work", action: "new" },
+    { type: "job", id: "j2", name: "Weekly", action: "collision" },
+  ];
+  const v7 = {
+    missingDeps: "skip",
+    projectIdMap: { p1: "p9" },
+    defaultCollision: "skip",
+    collisionExceptions: { "job:j2": "overwrite" },
+    selection: { mode: "all", except: ["workspace:w1"] },
+  };
+  const expanded = {
+    missingDeps: "skip",
+    projectIdMap: { p1: "p9" },
+    perEntity: { "agent:a1": "skip", "workspace:w1": "skip", "job:j2": "overwrite" },
+    selectedEntityKeys: ["agent:a1", "job:j2"],
+  };
+
+  async function previewedImport(): Promise<string> {
+    const created = await call("backup.import.create");
+    const id = (created.payload as { importId: string }).importId;
+    registry.updateImportStatus(id, "previewed", { diffJson: JSON.stringify(diff) });
+    return id;
+  }
+
+  it("hands the planner the resolution expanded over the stored diff", async () => {
+    const importId = await previewedImport();
+    // Nothing is staged, so planning itself fails; what matters is what it was given.
+    await call("backup.import.plan", { importId, resolution: v7 });
+    expect(vi.mocked(backupRuntime.planImport)).toHaveBeenLastCalledWith(importId, expanded);
+  });
+
+  it("hands the apply the same expansion", async () => {
+    const importId = await previewedImport();
+    await call("backup.import.apply", { importId, resolution: v7 });
+    expect(vi.mocked(backupRuntime.applyImport)).toHaveBeenLastCalledWith(importId, expanded);
+  });
+
+  it("hands an old-shape resolution on unchanged", async () => {
+    const importId = await previewedImport();
+    const old = { perEntity: { "agent:a1": "overwrite" }, missingDeps: "abort", selectedEntityKeys: ["agent:a1"] };
+    await call("backup.import.plan", { importId, resolution: old });
+    expect(vi.mocked(backupRuntime.planImport)).toHaveBeenLastCalledWith(importId, old);
+  });
+
+  it("refuses a malformed v7 resolution before planning, naming the field", async () => {
+    const importId = await previewedImport();
+    vi.mocked(backupRuntime.planImport).mockClear();
+    const answer = await call("backup.import.plan", {
+      importId,
+      resolution: { ...v7, selection: { mode: "everything" } },
+    });
+    expect(answer.error).toEqual({ code: "plan_failed", message: 'backup: selection.mode must be "all" or "some"' });
+    expect(vi.mocked(backupRuntime.planImport)).not.toHaveBeenCalled();
   });
 });
 
@@ -629,36 +1132,46 @@ describe("backup.import.preview / plan / apply refusals", () => {
 });
 
 describe("backup.audit.list", () => {
-  it("returns entries newest first with the default limit of 100", async () => {
+  type Entry = { id: number; at: number; action: string; targetId: string };
+
+  async function deleteExports(count: number, start: number): Promise<void> {
     const realNow = Date.now;
     try {
-      let t = 7_000_000;
+      let t = start;
       Date.now = () => (t += 1000);
-      for (let i = 0; i < 105; i++) {
-        registry.createExport({
-          id: `exp-${i}`,
-          createdBy: "operator-1",
-          selection: {},
-          scope: { kind: "global" },
-          flags: {
-            includeDependencies: true,
-            includeWorkspaceFiles: false,
-            includeSecrets: false,
-          },
-        });
+      for (let i = 0; i < count; i++) {
+        seedExportRecord(`exp-${i}`, {});
         await call("backup.export.delete", { exportId: `exp-${i}` }, { actor: "operator-1" });
       }
     } finally {
       Date.now = realNow;
     }
+  }
 
-    const answer = await call("backup.audit.list");
-    const entries = (answer.payload as { entries: { targetId: string }[] }).entries;
-    expect(entries).toHaveLength(100);
-    expect(entries[0].targetId).toBe("exp-104");
+  it("pages newest first, fifty at a time by default, every entry exactly once", async () => {
+    await deleteExports(105, 7_000_000);
+    const pages = await walkPages<Entry>("backup.audit.list", {});
+    expect(pages.map((page) => page.items.length)).toEqual([50, 50, 5]);
+    expect(pages.map((page) => page.total)).toEqual([105, 105, 105]);
+    const targets = pages.flatMap((page) => page.items.map((entry) => entry.targetId));
+    expect(targets[0]).toBe("exp-104");
+    expect(targets.at(-1)).toBe("exp-0");
+    expect(new Set(targets).size).toBe(105);
   });
 
-  it("passes the action and targetId filters through to the ledger", async () => {
+  it("does not repeat an entry when one is written between two pages", async () => {
+    await deleteExports(4, 8_000_000);
+    const first = (await call("backup.audit.list", { limit: 2 })).payload as PageAnswer<Entry>;
+    expect(first.items.map((entry) => entry.targetId)).toEqual(["exp-3", "exp-2"]);
+    seedExportRecord("exp-late", {});
+    await call("backup.export.delete", { exportId: "exp-late" }, { actor: "operator-1" });
+    // An offset of two would now serve exp-2 a second time.
+    const second = (await call("backup.audit.list", { limit: 2, cursor: first.nextCursor })).payload as PageAnswer<Entry>;
+    expect(second.items.map((entry) => entry.targetId)).toEqual(["exp-1", "exp-0"]);
+    expect(second.nextCursor).toBeNull();
+  });
+
+  it("passes the action and targetId filters through to the ledger, total included", async () => {
     seedReadyExport("exp-1");
     seedReadyExport("exp-2");
     await call("backup.export.delete", { exportId: "exp-1" }, { actor: "operator-1" });
@@ -668,14 +1181,21 @@ describe("backup.audit.list", () => {
       action: "export.delete",
       targetId: "exp-1",
     });
-    const entries = (filtered.payload as { entries: { targetId: string }[] }).entries;
-    expect(entries.map((e) => e.targetId)).toEqual(["exp-1"]);
+    const page = filtered.payload as PageAnswer<Entry>;
+    expect(page.items.map((e) => e.targetId)).toEqual(["exp-1"]);
+    expect(page.total).toBe(1);
 
     // Control: without the filter both deletes come back.
     const unfiltered = await call("backup.audit.list");
-    expect(
-      (unfiltered.payload as { entries: { targetId: string }[] }).entries,
-    ).toHaveLength(2);
+    expect((unfiltered.payload as PageAnswer<Entry>).items).toHaveLength(2);
+  });
+
+  it("answers a cursor from another list with invalid_cursor", async () => {
+    seedSkill("second-skill");
+    const candidates = await call("backup.export.candidates", { type: "skill", scope: { kind: "global" }, limit: 1 });
+    const candidateCursor = (candidates.payload as PageAnswer<unknown>).nextCursor;
+    expect(candidateCursor).toEqual(expect.any(String));
+    expect((await call("backup.audit.list", { cursor: candidateCursor })).error?.code).toBe("invalid_cursor");
   });
 });
 

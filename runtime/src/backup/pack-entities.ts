@@ -12,6 +12,7 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, ListedEntity } from "./pack-types.js";
+import { countFromAll, listPageFromAll } from "./paging.js";
 import { redactSecrets } from "./redact.js";
 import { sha256Buffer } from "./zip-stream.js";
 
@@ -58,6 +59,23 @@ export function listAllJobs(): ListedEntity[] {
   return rows.map((r) => ({ id: r.id, name: r.title }));
 }
 
+/**
+ * `COUNT(*)` of a table whose every row `list("all")` returns, within the
+ * eligible ids when there are some. The ids go in as one JSON array, so a large
+ * set never meets SQLite's bound-variable limit. Paging stays on the in-memory
+ * pager: SQLite's `lower()` and `LIKE` fold ASCII only, so a native search would
+ * miss "Проект" for "проект".
+ */
+function countRowsById(table: "jobs" | "workspaces", eligible?: ReadonlySet<string>): number {
+  const db = getDb();
+  const row = eligible
+    ? db
+        .prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE id IN (SELECT value FROM json_each(?))`)
+        .get(...sqlParams(JSON.stringify([...eligible])))
+    : db.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get();
+  return Number((row as { count: number | bigint }).count);
+}
+
 export const jobPacker: EntityPacker = {
   type: "job",
   list(selection) {
@@ -72,6 +90,8 @@ export const jobPacker: EntityPacker = {
       return { id, name: row?.title ?? id };
     });
   },
+  listPage: (request, context) => listPageFromAll(jobPacker, request, context),
+  count: (context) => countRowsById("jobs", context?.eligible),
   deps(id) {
     const bundle = loadJobBundle(id);
     if (!bundle) {
@@ -166,6 +186,8 @@ export const workspacePacker: EntityPacker = {
       return { id, name: row?.name ?? id };
     });
   },
+  listPage: (request, context) => listPageFromAll(workspacePacker, request, context),
+  count: (context) => countRowsById("workspaces", context?.eligible),
   deps(id) {
     const ws = loadWorkspace(id);
     if (!ws) {
@@ -265,6 +287,8 @@ export const agentPacker: EntityPacker = {
       return { id, name: a?.name ?? id };
     });
   },
+  listPage: (request, context) => listPageFromAll(agentPacker, request, context),
+  count: (context) => countFromAll(agentPacker, context),
   deps() {
     // Self-contained: an agent's config + workspace row travel inline, its own
     // files/skills via the includeWorkspaceFiles/includeAgentSkills flags.
