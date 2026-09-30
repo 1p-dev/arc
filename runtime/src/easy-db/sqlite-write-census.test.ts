@@ -164,6 +164,15 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "Sets journal_mode but NO busy_timeout, so a contended write throws at once instead of blocking. A different defect from this class -- a dropped team-chat thread row rather than a stopped loop -- and not this lane's.",
     },
   ],
+  "backup/fresh-check.ts": [
+    {
+      file: "routing.db, providers.db",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "The full restore's fresh check reading the two databases a restore replaces whole, one at a time, straight from the state dir: `PRAGMA query_only = ON` before any read, closed at once. A reader takes no write lock in WAL mode.",
+    },
+  ],
   "backup/instance-databases.ts": [
     {
       file: "<private snapshot copy>",
@@ -178,6 +187,15 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       writable: false,
       contention: "none",
       note: "readOnly: the row dumps and the table listing read the same private copy.",
+    },
+  ],
+  "backup/restore-hold.ts": [
+    {
+      file: ":memory:",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "`asStoredIntegers` makes a scratch in-memory database to let SQLite itself say how an INTEGER column stores a staged row's values, then closes it. No file, so no other connection or process can see it, let alone hold its lock.",
     },
   ],
   "catalog/cleanup-legacy-model-keys.ts": [
@@ -380,6 +398,12 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     store: "private snapshot copy",
     route: "sync",
     note: "redacts a database COPY a full backup made for itself (`UPDATE` in a `BEGIN`/`COMMIT` per page of rows, then `VACUUM` in a worker), never a live store: no other connection knows the file, so no lock can be contended and the slot has nothing to protect.",
+  },
+
+  "backup/restore-hold.ts": {
+    store: "private in-memory scratch",
+    route: "sync",
+    note: "`CREATE TABLE` and `INSERT` on its own `:memory:` database, to read staged values the way an INTEGER column stores them before a full restore holds them. No store is written, so the slot has nothing to protect.",
   },
 
   // ---- easy.db+orchestration.db (2) ----
