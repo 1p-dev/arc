@@ -342,6 +342,14 @@ describe("applyPendingRestore", () => {
     expect(outcome?.clearedMigrations).toEqual(["2026-09-01-same", "2026-09-20-newer"]);
   });
 
+  it("finishes an unstamped build's restore of its own backup, re-checking every migration", async () => {
+    // `0.0.0` is what a build nothing stamped reports: a dev checkout, the two-instance test.
+    stage(journal({ sourceRuntimeVersion: "0.0.0", targetRuntimeVersion: "0.0.0" }));
+    const outcome = await applyPendingRestore(options({ runtimeVersion: "0.0.0" }));
+    expect(outcome).toMatchObject({ ok: true, refused: null });
+    expect(outcome?.clearedMigrations).toEqual(["2026-08-01-old", "2026-09-01-same", "2026-09-20-newer"]);
+  });
+
   it("refuses a step whose source is outside this restore's staging", async () => {
     stage(
       journal({

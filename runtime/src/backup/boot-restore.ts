@@ -53,6 +53,7 @@ import {
   writeFileDurably,
   type RestoreRootDirs,
 } from "./restore-roots.js";
+import { archiveVersionProblems } from "./version-gate.js";
 
 /** Where the boot step leaves its outcome for the after-boot reconcile, relative to the state root. */
 export const RESTORE_OUTCOME_PATH = `${RESTORE_DIRNAME}/outcome.json`;
@@ -124,12 +125,6 @@ function isJournal(value: unknown): value is PendingRestoreJournal {
     typeof journal.targetRuntimeVersion === "string" &&
     Array.isArray(journal.steps)
   );
-}
-
-/** Minimal semver order for the version gates; the update gate's comparator, loaded only when needed. */
-async function compareReleases(a: string, b: string): Promise<number> {
-  const { compareSemver } = await import("../update-gate/semver.js");
-  return compareSemver(a, b);
 }
 
 function donePath(importId: string): string {
@@ -217,7 +212,13 @@ async function finishPendingRestore(
       log,
     );
   }
-  if ((await compareReleases(journal.sourceRuntimeVersion, runtimeVersion)) > 0) {
+  const oldest = await (options.oldestMigrationRelease ?? defaultOldestMigrationRelease)();
+  const versionProblems = await archiveVersionProblems({
+    sourceRuntimeVersion: journal.sourceRuntimeVersion,
+    runtimeVersion,
+    oldestMigrationRelease: oldest,
+  });
+  if (versionProblems.includes("too_new")) {
     return await refuse(
       journalPath,
       roots,
@@ -228,8 +229,7 @@ async function finishPendingRestore(
       log,
     );
   }
-  const oldest = await (options.oldestMigrationRelease ?? defaultOldestMigrationRelease)();
-  if (oldest && (await compareReleases(journal.sourceRuntimeVersion, oldest)) < 0) {
+  if (versionProblems.includes("too_old")) {
     return await refuse(
       journalPath,
       roots,

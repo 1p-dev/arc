@@ -74,6 +74,7 @@ import { RestoreHoldCollector, sameA2aOrigin } from "./restore-hold.js";
 import { requestRestoreRestart } from "./restore-restart.js";
 import { resolveRestoreRoots, type RestoreRootDirs } from "./restore-roots.js";
 import { patchRestoreState, readRestoreState } from "./restore-state.js";
+import { archiveVersionProblems } from "./version-gate.js";
 
 const log = getTaggedLogger("backup-restore");
 
@@ -112,11 +113,6 @@ export function effectiveBlockers(blockers: readonly PreviewBlocker[], instanceS
   return blockers.filter((blocker) => instanceSelected || !instanceOnly(blocker));
 }
 
-async function compareReleases(a: string, b: string): Promise<number> {
-  const { compareSemver } = await import("../update-gate/semver.js");
-  return compareSemver(a, b);
-}
-
 /** The version and freshness blockers of an archive's `instance` part. */
 export async function instancePartBlockers(params: {
   sourceRuntimeVersion: string;
@@ -124,24 +120,24 @@ export async function instancePartBlockers(params: {
   runtimeVersion?: string;
   oldestMigrationRelease?: string | null;
 }): Promise<PreviewBlocker[]> {
+  const { sourceRuntimeVersion } = params;
   const runtimeVersion = params.runtimeVersion ?? VERSION;
-  const blockers: PreviewBlocker[] = [];
-  if ((await compareReleases(params.sourceRuntimeVersion, runtimeVersion)) > 0) {
-    blockers.push({
-      code: "too_new",
-      detail: { instanceOnly: true, sourceRuntimeVersion: params.sourceRuntimeVersion, runtimeVersion },
-    });
-  }
   const oldest =
     params.oldestMigrationRelease !== undefined
       ? params.oldestMigrationRelease
       : (await import("../migrations/index.js")).oldestRegisteredMigrationRelease();
-  if (oldest && (await compareReleases(params.sourceRuntimeVersion, oldest)) < 0) {
-    blockers.push({
-      code: "too_old",
-      detail: { instanceOnly: true, sourceRuntimeVersion: params.sourceRuntimeVersion, oldestSupported: oldest },
-    });
-  }
+  const problems = await archiveVersionProblems({
+    sourceRuntimeVersion,
+    runtimeVersion,
+    oldestMigrationRelease: oldest,
+  });
+  const blockers: PreviewBlocker[] = problems.map((code) => ({
+    code,
+    detail:
+      code === "too_new"
+        ? { instanceOnly: true, sourceRuntimeVersion, runtimeVersion }
+        : { instanceOnly: true, sourceRuntimeVersion, oldestSupported: oldest },
+  }));
   if (!params.fresh.fresh) {
     blockers.push({ code: "not_fresh", detail: { instanceOnly: true, findings: params.fresh.findings } });
   }

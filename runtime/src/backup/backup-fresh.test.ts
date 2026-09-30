@@ -409,6 +409,28 @@ describe("the preview's refusal of the instance part", () => {
     expect(tooOld.map((blocker) => blocker.code)).toEqual(["too_old"]);
     expect(tooOld[0].detail).toMatchObject({ oldestSupported: "0.3.100", sourceRuntimeVersion: "0.3.99" });
   });
+
+  it("passes an archive this very version made, stamped or not", async () => {
+    const fresh: FreshCheckResult = { fresh: true, checkedAt: "x" };
+    // `0.0.0` is what a build nothing stamped reports: a dev checkout, the two-instance test.
+    for (const version of ["0.0.0", "0.3.277-dev.1790800000.abc1234", "0.3.300"]) {
+      const blockers = await instancePartBlockers({
+        sourceRuntimeVersion: version,
+        fresh,
+        runtimeVersion: version,
+        oldestMigrationRelease: "0.3.100",
+      });
+      expect(blockers, version).toEqual([]);
+    }
+    // An unstamped archive on a stamped instance cannot be placed, and is still refused.
+    const unstamped = await instancePartBlockers({
+      sourceRuntimeVersion: "0.0.0",
+      fresh,
+      runtimeVersion: "0.3.300",
+      oldestMigrationRelease: "0.3.100",
+    });
+    expect(unstamped.map((blocker) => blocker.code)).toEqual(["too_old"]);
+  });
 });
 
 describe("resolveV7Resolution", () => {
