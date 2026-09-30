@@ -377,6 +377,23 @@ export class AgentProtectedPathPolicy {
     };
   }
 
+  /**
+   * For an operation on a folder as a whole (moving it, registering it): the
+   * folder is neither inside a protected path nor holds one.
+   */
+  async assertFolderHoldsNoProtectedPath(request: AgentPathRequest): Promise<ValidatedAgentPath> {
+    const validated = await this.assertPath(request);
+    for (const spec of await this.#getResolvedProtectedPathSpecs()) {
+      if (
+        isPathInside(validated.absolutePath, spec.lexicalPath) ||
+        isPathInside(validated.canonicalPath, spec.canonicalPath)
+      ) {
+        throw new AgentProtectedPathError(request.operation, spec.reason);
+      }
+    }
+    return validated;
+  }
+
   async openFile(request: AgentPathRequest & { maxBytes?: number }): Promise<OpenedAgentFile> {
     const validated = await this.assertPath(request);
     const rootDir = path.parse(validated.canonicalPath).root;

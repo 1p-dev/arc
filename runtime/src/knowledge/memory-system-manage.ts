@@ -13,6 +13,7 @@
 import * as fs from "fs/promises";
 import { existsSync } from "node:fs";
 import * as path from "path";
+import { isSamePath, isWithin, relativeWithin, resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
 import {
   deleteCoordinatedMemory,
   readCoordinatedMemoryState,
@@ -21,9 +22,11 @@ import {
   triggerCoordinatedSleep,
   writeCoordinatedMemorySettings,
 } from "../engram/coordinator-bridge.js";
+import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../infra/agent-protected-path.js";
 import { emitMemorySystemsUpdated } from "../infra/domain-events/publishers.js";
 import { listGlobalMemoryAccesses } from "../projects/memory-access.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { workspaceList } from "../workspaces/manager.js";
 import { validateLegacyMemoryAccessUpdate } from "./memory-system-access.js";
 import {
   contractFilesPresent,
@@ -44,6 +47,62 @@ function ok(data: Record<string, unknown>) {
 }
 function err(code: string, message: string) {
   return { status: "error", error: code, message };
+}
+
+/**
+ * Why an agent may not place a memory system at `systemRoot` under
+ * `workspacePath`, or undefined when it may. The root is a folder of a
+ * registered workspace, and `workspacePath` is the most specific workspace
+ * that holds it. It is not an agent's whole workspace, and it neither is nor
+ * holds another workspace's root, the gateway's state folder or config home,
+ * or any path the agent file policy protects. `memory_system_delete` with
+ * `trash` moves the root into its own workspace's trash, and only a root that
+ * passes this.
+ */
+async function memorySystemRootRefusal(workspacePath: string, systemRoot: string): Promise<string | undefined> {
+  if (!path.isAbsolute(workspacePath) || !path.isAbsolute(systemRoot)) {
+    return "workspace_path and system_root must be absolute paths.";
+  }
+  if (!existsSync(workspacePath) || !existsSync(systemRoot)) {
+    return "workspace_path and system_root must both exist.";
+  }
+  const workspaces = await workspaceList();
+  let owner: (typeof workspaces)[number] | undefined;
+  let ownerRemainder: string | undefined;
+  for (const workspace of workspaces) {
+    const remainder = relativeWithin(workspace.localPath, systemRoot);
+    if (remainder !== null && (ownerRemainder === undefined || remainder.length < ownerRemainder.length)) {
+      owner = workspace;
+      ownerRemainder = remainder;
+    }
+  }
+  if (!owner) {
+    return `${systemRoot} is not inside a registered workspace.`;
+  }
+  if (!isSamePath(owner.localPath, workspacePath)) {
+    return `${systemRoot} belongs to the workspace at ${owner.localPath}; pass that as workspace_path.`;
+  }
+  if (ownerRemainder === "" && (owner.agentId || owner.kind === "agent")) {
+    return `${systemRoot} is an agent's whole workspace; a memory system is a folder inside one.`;
+  }
+  const heldWorkspace = workspaces.find(
+    (workspace) => !isSamePath(workspace.localPath, owner.localPath) && isWithin(systemRoot, workspace.localPath),
+  );
+  if (heldWorkspace) {
+    return `${systemRoot} holds the workspace at ${heldWorkspace.localPath}.`;
+  }
+  if (isWithin(systemRoot, resolveEasyStateDir()) || isWithin(systemRoot, resolveEasyConfigHome())) {
+    return `${systemRoot} holds the gateway's state folder or config home.`;
+  }
+  try {
+    await createAgentProtectedPathPolicy().assertFolderHoldsNoProtectedPath({ path: systemRoot, operation: "move" });
+  } catch (error) {
+    if (error instanceof AgentProtectedPathError) {
+      return `${systemRoot} is or holds a protected gateway path.`;
+    }
+    throw error;
+  }
+  return undefined;
 }
 
 /** Structured log line for every state-changing memory-systems tool call.
@@ -433,6 +492,10 @@ export function createMemorySystemRegisterTool() {
             `Contract files missing at ${systemRoot}. Need README.md, READ.md, WRITE.md, and access.json (at <root>/system/access.json or <root>/access.json). Write those first, then register.`,
           );
         }
+        const rootRefusal = await memorySystemRootRefusal(wsPath, systemRoot);
+        if (rootRefusal) {
+          return err("invalid_system_root", rootRefusal);
+        }
         let foldProject =
           typeof params.fold_project === "string" && params.fold_project ? params.fold_project.trim() : null;
         let foldProjectId =
@@ -571,6 +634,15 @@ export function createMemorySystemDeleteTool() {
           return err("not_found", `memory system not found: ${slug}`);
         }
         const trash = params.trash === true;
+        // The trash move takes the whole root folder, so it is checked as a
+        // registration is, before anything changes.
+        const trashRefusal = trash ? await memorySystemRootRefusal(row.workspace_path, row.system_root) : undefined;
+        if (trashRefusal) {
+          return err(
+            "trash_refused",
+            `${trashRefusal} Nothing was deleted; delete without trash to unregister it and leave the folder in place.`,
+          );
+        }
 
         // The Space's Fold index is a second thing to lose, and until the
         // operator ruling of 2026-09-04 this tool lost it silently: the row
@@ -769,6 +841,15 @@ export function createFoldRelocateTool() {
             ? params.new_workspace_path.trim()
             : undefined;
         const reindex = params.reindex === true;
+        // A missing Space or a root that is not there yet is the relocate's own
+        // answer below; a root that is there is checked as a registration is.
+        const current = getMemorySystem(slug);
+        if (current && existsSync(newSystemRoot)) {
+          const rootRefusal = await memorySystemRootRefusal(newWorkspacePath ?? current.workspace_path, newSystemRoot);
+          if (rootRefusal) {
+            return err("invalid_system_root", rootRefusal);
+          }
+        }
 
         const { relocateFoldForMemorySystem } = await import("./fold-manager.js");
         const out = await relocateFoldForMemorySystem({ slug, newSystemRoot, newWorkspacePath, reindex });

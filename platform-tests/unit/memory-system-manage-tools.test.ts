@@ -7,17 +7,21 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const coordinator = vi.hoisted(() => ({
   read: vi.fn(),
   write: vi.fn(),
+  remove: vi.fn(),
 }));
 
 vi.mock("../../runtime/src/engram/coordinator-bridge.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   readCoordinatedMemorySettings: coordinator.read,
   writeCoordinatedMemorySettings: coordinator.write,
+  deleteCoordinatedMemory: coordinator.remove,
 }));
 
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
-import { registerMemorySystem } from "../../runtime/src/knowledge/memory-systems.js";
+import { getMemorySystem, registerMemorySystem } from "../../runtime/src/knowledge/memory-systems.js";
+import { workspaceCreate } from "../../runtime/src/workspaces/manager.js";
 import {
+  createMemorySystemDeleteTool,
   createMemorySystemRegisterTool,
   createMemorySystemSettingsGetTool,
   createMemorySystemSettingsSetTool,
@@ -53,8 +57,11 @@ function access(over: Record<string, unknown> = {}) {
   };
 }
 
-function writeSystem(slug: string, accessJson: Record<string, unknown> = access()): string {
-  const root = path.join(directory, "ws", "memories", slug);
+function writeSystem(
+  slug: string,
+  accessJson: Record<string, unknown> = access(),
+  root = path.join(directory, "ws", "memories", slug),
+): string {
   fs.mkdirSync(path.join(root, "system"), { recursive: true });
   fs.mkdirSync(path.join(root, "memory", "inbox"), { recursive: true });
   fs.writeFileSync(path.join(root, "README.md"), "# S\n\nPurpose line.\n");
@@ -79,11 +86,19 @@ function payload<T = Record<string, unknown>>(result: unknown): T {
   return result as T;
 }
 
-beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(tmpdir(), "memory-manage-"));
+beforeEach(async () => {
+  directory = fs.realpathSync(fs.mkdtempSync(path.join(tmpdir(), "memory-manage-")));
   setDbPathForTests(path.join(directory, "orchestration.db"));
   coordinator.read.mockResolvedValue(structuredClone(SETTINGS));
   coordinator.write.mockImplementation(async (_slug: string, next: unknown) => next);
+  coordinator.remove.mockImplementation(async (slug: string) => ({
+    slug,
+    memorySettingsDeleted: true,
+    queueItemSettled: false,
+    cancelledRunId: null,
+  }));
+  // The shared Memory systems workspace the Spaces below live in.
+  await workspaceCreate({ name: "Memory systems", localPath: path.join(directory, "ws"), projectLinkMode: "owner-managed" });
 });
 
 afterEach(() => {
@@ -244,5 +259,104 @@ describe("memory_system_register", () => {
       }),
     );
     expect(out.error).toBeTruthy();
+  });
+});
+
+/**
+ * Where a memory system may live, when an agent registers one or trashes one.
+ * `memory_system_delete` with `trash` moves the whole root folder into its
+ * workspace's trash, so the root must be a folder of the workspace it is
+ * registered under, the most specific one that holds it, and never an agent's
+ * whole workspace, another workspace's root, the gateway's state folder or
+ * config home, or a protected store. A root the check refuses is not moved.
+ */
+describe("where a memory system may live", () => {
+  const ws = () => path.join(directory, "ws");
+
+  async function agentWorkspace(agentId: string): Promise<string> {
+    const localPath = path.join(directory, `${agentId}-ws`);
+    await workspaceCreate({ name: `${agentId} workspace`, localPath, agentId, projectLinkMode: "owner-managed" });
+    return localPath;
+  }
+
+  async function registerWith(slug: string, workspacePath: string, systemRoot: string) {
+    return payload<{ status: string; error?: string; message?: string }>(
+      await createMemorySystemRegisterTool().execute("1", {
+        slug,
+        workspace_path: workspacePath,
+        system_root: systemRoot,
+      }),
+    );
+  }
+
+  it("refuses another agent's Space registered under a different workspace", async () => {
+    const theirs = writeSystem("lena-mem", access(), path.join(await agentWorkspace("lena"), "memory"));
+
+    const out = await registerWith("grab", ws(), theirs);
+
+    expect(out).toMatchObject({ status: "error", error: "invalid_system_root" });
+    expect(getMemorySystem("grab")).toBeNull();
+  });
+
+  it("refuses an agent's whole workspace, a folder of no workspace, and one that holds another workspace", async () => {
+    const lena = await agentWorkspace("lena");
+    writeSystem("whole", access(), lena);
+    const loose = writeSystem("loose", access(), path.join(directory, "elsewhere", "loose"));
+    const holder = writeSystem("holder", access(), path.join(ws(), "memories", "holder"));
+    await workspaceCreate({
+      name: "Nested",
+      localPath: path.join(holder, "nested"),
+      projectLinkMode: "owner-managed",
+    });
+
+    expect(await registerWith("whole", lena, lena)).toMatchObject({ error: "invalid_system_root" });
+    expect(await registerWith("loose", path.join(directory, "elsewhere"), loose)).toMatchObject({
+      error: "invalid_system_root",
+    });
+    expect(await registerWith("holder", ws(), holder)).toMatchObject({ error: "invalid_system_root" });
+  });
+
+  it("refuses a root that holds the gateway's state folder", async () => {
+    const root = writeSystem("stateful", access(), path.join(ws(), "memories", "stateful"));
+    const previous = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = path.join(root, "gateway-state");
+    try {
+      expect(await registerWith("stateful", ws(), root)).toMatchObject({ error: "invalid_system_root" });
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = previous;
+      }
+    }
+  });
+
+  it("does not trash a registered root that fails the check, and leaves it registered", async () => {
+    const theirs = writeSystem("lena-mem", access(), path.join(await agentWorkspace("lena"), "memory"));
+    // A row written past the tool (an older registration), pointing at another agent's Space.
+    registerMemorySystem({ slug: "grab", workspace_path: ws(), system_root: theirs });
+
+    const out = payload<{ status: string; error?: string }>(
+      await createMemorySystemDeleteTool().execute("1", { slug: "grab", trash: true, delete_fold_project: false }),
+    );
+
+    expect(out).toMatchObject({ status: "error", error: "trash_refused" });
+    expect(fs.readFileSync(path.join(theirs, "READ.md"), "utf8")).toBe("read\n");
+    expect(fs.existsSync(path.join(ws(), ".trash"))).toBe(false);
+    expect(getMemorySystem("grab")).not.toBeNull();
+    expect(coordinator.remove).not.toHaveBeenCalled();
+  });
+
+  it("still registers a Space of its own workspace and trashes it into that workspace", async () => {
+    const root = writeSystem("kb");
+
+    expect(await registerWith("kb", ws(), root)).toMatchObject({ status: "ok" });
+    const out = payload<{ status: string; trashed_to?: string }>(
+      await createMemorySystemDeleteTool().execute("1", { slug: "kb", trash: true, delete_fold_project: false }),
+    );
+
+    expect(out.status).toBe("ok");
+    expect(path.dirname(String(out.trashed_to))).toBe(path.join(ws(), ".trash", "memory-systems"));
+    expect(fs.existsSync(root)).toBe(false);
   });
 });
