@@ -1,3 +1,4 @@
+import { abortGatewayAgentRun } from "../gateway/server-plugins.js";
 import { getGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import { configureVoicePrimeRuntime } from "./sessions.js";
 import { ensureVoiceTunnel } from "./tunnel-runtime.js";
@@ -27,20 +28,43 @@ export function installGatewayVoiceRuntime(logger: {
   warn: (msg: string) => void;
   error: (msg: string) => void;
 }): void {
-  configureVoicePrimeRuntime(async (params) => {
+  configureVoicePrimeRuntime(async (params, { signal }) => {
     const subagent = getGatewaySubagentRuntime();
     const { runId } = await subagent.run(params);
-    const completion = await subagent.waitForRun({
-      runId,
-      timeoutMs: VOICE_PRIME_TIMEOUT_MS,
+    // The call can end while its prime still runs, most often a call that
+    // failed to start. Stop the turn then, and stop waiting for it, rather
+    // than leave it running for a call nobody is on (#903).
+    let stopListening = (): void => {};
+    const callEnded = new Promise<"call-ended">((resolve) => {
+      const stop = () => {
+        abortGatewayAgentRun({ runId, stopReason: "voice call ended", abortReason: "voice_call_ended" });
+        resolve("call-ended");
+      };
+      if (signal.aborted) {
+        stop();
+        return;
+      }
+      signal.addEventListener("abort", stop, { once: true });
+      stopListening = () => signal.removeEventListener("abort", stop);
     });
-    if (completion.status === "ok") {
-      return { runId };
+    try {
+      const completion = await Promise.race([
+        subagent.waitForRun({ runId, timeoutMs: VOICE_PRIME_TIMEOUT_MS }),
+        callEnded,
+      ]);
+      if (completion === "call-ended") {
+        throw new Error("The voice call ended before it was ready.");
+      }
+      if (completion.status === "ok") {
+        return { runId };
+      }
+      if (completion.status === "timeout") {
+        throw new Error("Voice call preparation timed out. Please try starting the call again.");
+      }
+      throw new Error(completion.error || "Voice call preparation failed.");
+    } finally {
+      stopListening();
     }
-    if (completion.status === "timeout") {
-      throw new Error("Voice call preparation timed out. Please try starting the call again.");
-    }
-    throw new Error(completion.error || "Voice call preparation failed.");
   });
 
   ensureVoiceTunnel(logger);

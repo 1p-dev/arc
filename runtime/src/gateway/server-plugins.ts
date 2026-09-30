@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { AbortReason } from "../agents/abort-reason.js";
 import { normalizeModelRef, parseModelRef } from "../agents/model-selection.js";
 import { isKnownRole } from "../agents/routing/roles.js";
 import { spawnSubagentDirect } from "../agents/subagent-spawn.js";
@@ -13,6 +14,7 @@ import { setGatewaySubagentRuntime } from "../plugins/runtime/index.js";
 import type { PluginRuntime, SubagentRunParams, SubagentRunResult } from "../plugins/runtime/types.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { ApiKeyCaller } from "./api-key-caller.js";
+import { abortChatRunById } from "./chat-abort.js";
 import { ADMIN_SCOPE, APPROVALS_SCOPE, WRITE_SCOPE } from "./method-scopes.js";
 import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "./protocol/client-info.js";
 import type { ErrorShape } from "./protocol/index.js";
@@ -57,6 +59,42 @@ export function setFallbackGatewayContextResolver(resolveContext: () => GatewayR
 function getFallbackGatewayContext(): GatewayRequestContext | undefined {
   const resolved = fallbackGatewayContextState.resolveContext?.();
   return resolved ?? fallbackGatewayContextState.context;
+}
+
+/**
+ * Stop one agent run this runtime dispatched, by its run id, from code that is
+ * not the request that started it: a live call's end stops the call's prime
+ * turn (#903). It finds the run in the context a dispatch uses (the ambient
+ * request scope, else the fallback) and aborts it as `chat.abort` does, minus
+ * the stop notice in the transcript: nothing the operator sent is stopped. The
+ * run id is the caller's own, from its dispatch, so the run's own chat is used
+ * rather than the caller's spelling of it. False when there is no such run.
+ */
+export function abortGatewayAgentRun(params: { runId: string; stopReason: string; abortReason: AbortReason }): boolean {
+  const context = getPluginRuntimeGatewayRequestScope()?.context ?? getFallbackGatewayContext();
+  const active = context?.chatAbortControllers.get(params.runId);
+  if (!context || !active) {
+    return false;
+  }
+  return abortChatRunById(
+    {
+      chatAbortControllers: context.chatAbortControllers,
+      chatRunBuffers: context.chatRunBuffers,
+      chatDeltaSentAt: context.chatDeltaSentAt,
+      chatDeltaLastBroadcastLen: context.chatDeltaLastBroadcastLen,
+      chatAbortedRuns: context.chatAbortedRuns,
+      removeChatRun: context.removeChatRun,
+      agentRunSeq: context.agentRunSeq,
+      broadcast: context.broadcast,
+      nodeSendToSession: context.nodeSendToSession,
+    },
+    {
+      runId: params.runId,
+      sessionKey: active.sessionKey,
+      stopReason: params.stopReason,
+      abortReason: params.abortReason,
+    },
+  ).aborted;
 }
 
 type PluginSubagentOverridePolicy = {

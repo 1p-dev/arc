@@ -155,6 +155,11 @@ type VoiceSessionState = {
   endedMarkerRetries: Map<string, Array<ReturnType<typeof setTimeout>>>;
   /** Told once per ended call, after the registry row is gone; telephony closes its durable copy here. */
   endedListeners: Set<(session: VoiceSessionRecord) => void>;
+  /**
+   * The prime turn each call has in flight, by chat, so the call's end can
+   * stop it. A prime belongs to one call instance (#903).
+   */
+  primesInFlight: Map<string, { instanceId: string; controller: AbortController }>;
 };
 
 const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("easy.voice.session-state"), () => ({
@@ -164,6 +169,7 @@ const voiceState = resolveGlobalSingleton<VoiceSessionState>(Symbol.for("easy.vo
   preparationLeases: new Map(),
   endedMarkerRetries: new Map(),
   endedListeners: new Set(),
+  primesInFlight: new Map(),
 }));
 
 const sessionsBySessionKey = voiceState.sessionsBySessionKey;
@@ -171,18 +177,26 @@ const sessionKeyByCallId = voiceState.sessionKeyByCallId;
 const preparationLeases = voiceState.preparationLeases;
 const endedMarkerRetries = voiceState.endedMarkerRetries;
 
-type VoicePrimeRun = (params: {
-  sessionKey: string;
-  message: string;
-  deliver: false;
-  idempotencyKey: string;
-  routing: {
-    surface: "voice";
-    voiceMode: true;
-  };
-  inputSystemEntry: VoiceCallSystemEntry;
-  suppressAssistantDisplay: true;
-}) => Promise<{ runId: string }>;
+/**
+ * Runs a call's prime turn and resolves when it has finished. `signal` aborts
+ * when the call ends first: the runner then stops the turn and rejects, rather
+ * than letting it run on for a call nobody is on (#903).
+ */
+type VoicePrimeRun = (
+  params: {
+    sessionKey: string;
+    message: string;
+    deliver: false;
+    idempotencyKey: string;
+    routing: {
+      surface: "voice";
+      voiceMode: true;
+    };
+    inputSystemEntry: VoiceCallSystemEntry;
+    suppressAssistantDisplay: true;
+  },
+  options: { signal: AbortSignal },
+) => Promise<{ runId: string }>;
 
 export type VoiceCallSystemEntry = {
   type: "mode-change";
@@ -214,7 +228,10 @@ function isUnavailableVoicePrimeRuntime(error: unknown): boolean {
   );
 }
 
-async function runVoicePrime(params: Parameters<VoicePrimeRun>[0]): Promise<{ runId: string }> {
+async function runVoicePrime(
+  params: Parameters<VoicePrimeRun>[0],
+  options: Parameters<VoicePrimeRun>[1],
+): Promise<{ runId: string }> {
   const candidates = [
     ...voiceState.primeRuns,
     ...(voiceState.preferredPrimeRun ? [voiceState.preferredPrimeRun] : []),
@@ -226,7 +243,7 @@ async function runVoicePrime(params: Parameters<VoicePrimeRun>[0]): Promise<{ ru
   let unavailableError: unknown;
   for (const run of candidates) {
     try {
-      const result = await run(params);
+      const result = await run(params, options);
       voiceState.preferredPrimeRun = run;
       voiceState.primeRuns = [run];
       return result;
@@ -594,6 +611,7 @@ export function endVoiceSession(input: VoiceSessionLookup): VoiceSessionRecord |
     instanceId: session.instanceId,
   });
   detachSurface(session.sessionKey, "voice", session.callId);
+  stopVoicePrime(session);
   return {
     ...session,
     updatedAt: new Date().toISOString(),
@@ -651,6 +669,22 @@ export function acknowledgeVoiceSessionPreparation(input: VoiceSessionLookup): V
   clearTimeout(lease.timer);
   preparationLeases.delete(session.sessionKey);
   return session;
+}
+
+/**
+ * Stop the call's prime turn if it is still running. Every exit ends a call
+ * here, so this is the one place a prime is stopped: the orb's hang-up or
+ * failed start, the voice-bot's end over the tunnel, a lapsed lease, a phone
+ * provider's webhook. Without it a call that ended in its first second left
+ * its prime running for up to the runner's 90 s (#903).
+ */
+function stopVoicePrime(session: VoiceSessionRecord): void {
+  const prime = voiceState.primesInFlight.get(session.sessionKey);
+  if (!prime || prime.instanceId !== session.instanceId) {
+    return;
+  }
+  voiceState.primesInFlight.delete(session.sessionKey);
+  prime.controller.abort();
 }
 
 function cancelVoiceSessionPreparationLease(session: VoiceSessionRecord): void {
@@ -758,15 +792,26 @@ export async function primeVoiceCall(session: VoiceSessionRecord): Promise<{ run
       return {};
     }
     activateEntrySkills(session, startedEntry.data);
-    return await runVoicePrime({
-      sessionKey: session.sessionKey,
-      message: "Prepare the live voice call from its typed call-start entry.",
-      deliver: false,
-      idempotencyKey: `voice-prime:${session.instanceId}`,
-      routing: { surface: "voice", voiceMode: true },
-      inputSystemEntry: startedEntry,
-      suppressAssistantDisplay: true,
-    });
+    const prime = { instanceId: session.instanceId, controller: new AbortController() };
+    voiceState.primesInFlight.set(session.sessionKey, prime);
+    try {
+      return await runVoicePrime(
+        {
+          sessionKey: session.sessionKey,
+          message: "Prepare the live voice call from its typed call-start entry.",
+          deliver: false,
+          idempotencyKey: `voice-prime:${session.instanceId}`,
+          routing: { surface: "voice", voiceMode: true },
+          inputSystemEntry: startedEntry,
+          suppressAssistantDisplay: true,
+        },
+        { signal: prime.controller.signal },
+      );
+    } finally {
+      if (voiceState.primesInFlight.get(session.sessionKey) === prime) {
+        voiceState.primesInFlight.delete(session.sessionKey);
+      }
+    }
   } catch (error) {
     // A rejected prime never became a usable call. Do not leave its temporary
     // routing generation behind while the caller tears down the voice record.

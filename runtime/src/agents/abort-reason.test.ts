@@ -62,6 +62,7 @@ describe("abort-reason", () => {
     expect(describeAbortReason("unknown")).toMatch(/unknown/i);
     expect(describeAbortReason("disk_safeguard")).toMatch(/disk/i);
     expect(describeAbortReason("engram_safety")).toMatch(/Engram/i);
+    expect(describeAbortReason("voice_call_ended")).toMatch(/voice call ended/i);
   });
 
   it("isAbortReason guards the union", () => {

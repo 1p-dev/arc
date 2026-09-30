@@ -301,15 +301,18 @@ describe("voice call prime", () => {
     await expect(primeVoiceCall(session)).resolves.toEqual({ runId: "prime-run" });
 
     const entry = buildVoiceCallStartedEntry(session);
-    expect(run).toHaveBeenCalledWith({
-      sessionKey: session.sessionKey,
-      message: "Prepare the live voice call from its typed call-start entry.",
-      deliver: false,
-      idempotencyKey: `voice-prime:${session.instanceId}`,
-      routing: { surface: "voice", voiceMode: true },
-      inputSystemEntry: entry,
-      suppressAssistantDisplay: true,
-    });
+    expect(run).toHaveBeenCalledWith(
+      {
+        sessionKey: session.sessionKey,
+        message: "Prepare the live voice call from its typed call-start entry.",
+        deliver: false,
+        idempotencyKey: `voice-prime:${session.instanceId}`,
+        routing: { surface: "voice", voiceMode: true },
+        inputSystemEntry: entry,
+        suppressAssistantDisplay: true,
+      },
+      { signal: expect.any(AbortSignal) },
+    );
     expect(entry).toMatchObject({
       type: "mode-change",
       rollupKey: "voice:call-state",
@@ -435,5 +438,77 @@ describe("a remote live voice call's prime (#822)", () => {
     } finally {
       endVoiceSession({ sessionKey: session.sessionKey });
     }
+  });
+});
+
+// #903: a call that ended in its first second left its prime running for up
+// to 90 s, a model run for a call nobody was on.
+describe("a call's end stops its prime", () => {
+  /** A runner that holds the turn open until the call's end aborts it, as the gateway's does. */
+  function heldRunner() {
+    const signals: AbortSignal[] = [];
+    const run = vi.fn(
+      (_params: unknown, options: { signal: AbortSignal }) =>
+        new Promise<{ runId: string }>((_resolve, reject) => {
+          signals.push(options.signal);
+          options.signal.addEventListener("abort", () =>
+            reject(new Error("The voice call ended before it was ready.")),
+          );
+        }),
+    );
+    return { run, signals };
+  }
+
+  it("aborts the prime of the call that ended, and the prime reports why", async () => {
+    const { run, signals } = heldRunner();
+    configureVoicePrimeRuntime(run);
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "prime-abort",
+      sessionKey: "agent:main:aa:prime-abort",
+    });
+
+    const priming = primeVoiceCall(session);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+
+    endVoiceSession({ sessionKey: session.sessionKey, callId: session.callId, instanceId: session.instanceId });
+
+    expect(signals[0]?.aborted).toBe(true);
+    await expect(priming).rejects.toThrow("The voice call ended before it was ready.");
+  });
+
+  it("leaves a newer call's prime alone when an older instance's end arrives late", async () => {
+    const { run, signals } = heldRunner();
+    configureVoicePrimeRuntime(run);
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "prime-newer",
+      sessionKey: "agent:main:aa:prime-newer",
+    });
+
+    const priming = primeVoiceCall(session);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    // An end naming another attempt on the same chat matches no call.
+    expect(endVoiceSession({ sessionKey: session.sessionKey, instanceId: "attempt-older" })).toBeUndefined();
+    expect(signals[0]?.aborted).toBe(false);
+
+    endVoiceSession({ sessionKey: session.sessionKey, instanceId: session.instanceId });
+    await expect(priming).rejects.toThrow();
+  });
+
+  it("does nothing for a prime that already finished", async () => {
+    const run = vi.fn().mockResolvedValue({ runId: "prime-done" });
+    configureVoicePrimeRuntime(run);
+    const session = startVoiceSession({
+      agentId: "main",
+      callId: "prime-done",
+      sessionKey: "agent:main:aa:prime-done",
+    });
+
+    await expect(primeVoiceCall(session)).resolves.toEqual({ runId: "prime-done" });
+    const options = (run.mock.calls[0] as unknown[] | undefined)?.[1] as { signal: AbortSignal } | undefined;
+    endVoiceSession({ sessionKey: session.sessionKey, instanceId: session.instanceId });
+    expect(options?.signal.aborted).toBe(false);
   });
 });

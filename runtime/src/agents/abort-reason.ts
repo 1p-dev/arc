@@ -33,6 +33,7 @@ export type AbortReason =
   | "connection_lost" // transport/socket dropped
   | "disk_safeguard" // final-capacity disk latch stopped agent-owned work
   | "engram_safety" // Engram coordinator stopped all runs after a suspicious failure
+  | "voice_call_ended" // a live call ended while its prime turn still ran
   | "unknown"; // anything we did not tag
 
 const ALL_REASONS: readonly AbortReason[] = [
@@ -46,6 +47,7 @@ const ALL_REASONS: readonly AbortReason[] = [
   "connection_lost",
   "disk_safeguard",
   "engram_safety",
+  "voice_call_ended",
   "unknown",
 ];
 
@@ -176,6 +178,8 @@ export function describeAbortReason(reason: AbortReason): string {
       return "Stopped by the low-disk safeguard.";
     case "engram_safety":
       return "Stopped by the Engram safety circuit.";
+    case "voice_call_ended":
+      return "The voice call ended before it was ready.";
     default:
       return "Stopped (reason unknown).";
   }
