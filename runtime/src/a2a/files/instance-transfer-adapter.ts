@@ -62,9 +62,20 @@
  * retryable 503, which is the component's own fail-closed default. A failed
  * boot is forgotten, so the next caller tries again.
  *
+ * ONE COMPONENT, SHARED. The component takes one handler per process, so the
+ * installer below builds it for every consumer: A2A's ports are the primary
+ * set, and a consumer registered with `instance-transfer-host/consumers.ts`
+ * (the backup move) receives the calls for its own purpose kind, peer-id
+ * namespace and handles (`instance-transfer-host/dispatch.ts`). With none
+ * registered every call is A2A's own. This instance's A2A peer id is the
+ * component's identity whether or not A2A is ever used: `ensureSelfA2aPeer()`
+ * creates it on first boot.
+ *
  * REUSE. Everything above. New mechanism count: one timer, said above.
  */
 
+import { publishSharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
+import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import {
   createInstanceTransfer,
   registerInstanceTransferHandler,
@@ -212,6 +223,12 @@ export function createA2aInstanceTransferAdapter(deps: {
   transfer?: InstanceTransferOptions;
   fetchImpl?: typeof fetch;
   notices?: A2aTransferNoticeQueue;
+  /**
+   * The shared installer's: A2A's ports joined with every other consumer's on
+   * the one component (`instance-transfer-host/dispatch.ts`). Omitted, the
+   * component is A2A's alone, which is what this module's own tests build.
+   */
+  composePorts?: (ports: InstanceTransferPorts) => InstanceTransferPorts;
 }): A2aInstanceTransferAdapter {
   let component: InstanceTransfer | null = null;
   const purposes = new Map<string, TransferPurpose>();
@@ -319,7 +336,7 @@ export function createA2aInstanceTransferAdapter(deps: {
     },
   };
 
-  component = createInstanceTransfer(ports, {
+  component = createInstanceTransfer(deps.composePorts ? deps.composePorts(ports) : ports, {
     ...deps.transfer,
     // The paired e2e instances are `http://127.0.0.1:<port>`. Never a lie about the scheme in product code.
     ...(isA2aTwoInstanceTestMode() ? { allowLoopbackHttp: true } : {}),
@@ -556,8 +573,20 @@ export function installA2aInstanceTransfer(): void {
     if (!self.ok) {
       throw new Error(`a2a_self_peer_unavailable:${self.reason}`);
     }
-    const adapter = createA2aInstanceTransferAdapter({ localPeerId: self.peer.peerId });
+    // THE ONE COMPONENT OF THIS PROCESS, shared: A2A's ports first, and every
+    // consumer registered with `instance-transfer-host` (the backup move) routed
+    // to its own. With none registered, every call is A2A's own.
+    const adapter = createA2aInstanceTransferAdapter({
+      localPeerId: self.peer.peerId,
+      composePorts: (ports) => composeInstanceTransferPorts(ports),
+    });
     state.unregister = registerInstanceTransferHandler(adapter.component.handleRequest);
+    publishSharedInstanceTransfer({
+      component: adapter.component,
+      localPeerId: self.peer.peerId,
+      publicBaseUrl: a2aTransferPublicBaseUrl,
+      allowLoopbackHttp: isA2aTwoInstanceTestMode(),
+    });
     adapter.start();
     return adapter;
   })().catch((error: unknown) => {
@@ -584,6 +613,7 @@ export async function resetA2aInstanceTransferForTests(): Promise<void> {
   const state = boot();
   const adapter = state.adapter ? await state.adapter : null;
   adapter?.stop();
+  publishSharedInstanceTransfer(null);
   state.unregister?.();
   state.unobserve?.();
   delete state.unregister;

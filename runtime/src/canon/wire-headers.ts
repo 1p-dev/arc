@@ -199,6 +199,19 @@ export const A2A_CONTENT_VERSION_HEADER = `${EASY_PREFIX}a2a-content-version`;
 export const A2A_CONTENT_SHA256_HEADER = `${EASY_PREFIX}a2a-content-sha256`;
 export const A2A_CONTENT_CHUNK_BYTES_HEADER = `${EASY_PREFIX}a2a-chunk-bytes`;
 export const A2A_REFUSAL_HEADER = `${EASY_PREFIX}a2a-refusal`;
+/**
+ * The backup move between two instances (`backup/move/auth.ts`). Born Easy,
+ * all three, and only ever sent by one Easy instance to another.
+ *
+ * `MOVE_AUTH_HEADER` carries the key id, time, nonce and signature of a request
+ * signed with the move code's secret; the secret never crosses. `MOVE_CLAIM_HEADER`
+ * is the random token the first puller claims the code with, so a second holder
+ * of the same code is refused. `MOVE_PULLER_HEADER` names the pulling instance
+ * (its peer id and address) for the old instance's status line.
+ */
+export const MOVE_AUTH_HEADER = `${EASY_PREFIX}move-auth`;
+export const MOVE_CLAIM_HEADER = `${EASY_PREFIX}move-claim`;
+export const MOVE_PULLER_HEADER = `${EASY_PREFIX}move-puller`;
 
 /** Every born-Easy header. */
 export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
@@ -216,6 +229,9 @@ export const EASY_ONLY_WIRE_HEADERS: readonly string[] = [
   A2A_CONTENT_SHA256_HEADER,
   A2A_CONTENT_CHUNK_BYTES_HEADER,
   A2A_REFUSAL_HEADER,
+  MOVE_AUTH_HEADER,
+  MOVE_CLAIM_HEADER,
+  MOVE_PULLER_HEADER,
 ];
 
 /**

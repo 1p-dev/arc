@@ -92,6 +92,9 @@ describe("the pair table", () => {
       "x-easy-a2a-content-sha256",
       "x-easy-a2a-chunk-bytes",
       "x-easy-a2a-refusal",
+      "x-easy-move-auth",
+      "x-easy-move-claim",
+      "x-easy-move-puller",
     ]);
     const legacyTwins = EASY_ONLY_WIRE_HEADERS.map((name) => name.replace("x-easy-", "x-openclaw-"));
     const registered = new Set(WIRE_HEADER_PAIRS.map((pair) => pair.legacy));

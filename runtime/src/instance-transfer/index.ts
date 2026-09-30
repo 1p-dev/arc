@@ -1,7 +1,7 @@
 /** The sole consumer boundary. No A2A, agent, chat or workspace implementation imports. */
 export { createInstanceTransfer } from "./component.js";
 export { registerInstanceTransferHandler, dispatchInstanceTransfer } from "./registration.js";
-export { TransferFetchRefusal } from "./contract.js";
+export { LIMITS, TransferFetchRefusal } from "./contract.js";
 export type {
   TransferOffer,
   TransferPurpose,
