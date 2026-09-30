@@ -738,7 +738,8 @@ describe("backup.export.rerun", () => {
     registry.createExport({
       id: "exp-1",
       createdBy: "operator-1",
-      selection: { agents: "all" },
+      // A valid pair: a re-run goes through the same scope checks as a new backup.
+      selection: { skills: "all" },
       scope: { kind: "global" },
       flags: { includeDependencies: false, includeWorkspaceFiles: true, includeSecrets: true },
     });
@@ -761,7 +762,7 @@ describe("backup.export.rerun", () => {
     expect(newId).not.toBe("exp-1");
 
     const rerun = registry.getExport(newId);
-    expect(rerun?.selection).toEqual({ agents: "all" });
+    expect(rerun?.selection).toEqual({ skills: "all" });
     expect(rerun?.scope).toEqual({ kind: "global" });
     expect(rerun?.flags).toEqual({
       includeDependencies: false,
