@@ -339,18 +339,6 @@ export function listImportsByStatus(statuses: readonly ImportStatusV7[]): Import
   return rows.map((row) => ({ ...row, restoreJson: row.restoreJson ?? null }));
 }
 
-/** Newest first, as `listExports` lists exports; the `backup_status` agent tool reads its recent imports here. */
-export function listImports(limit = 50, offset = 0): ImportRecord[] {
-  const db = getDb();
-  return db
-    .prepare(
-      `SELECT * FROM backup_imports
-       ORDER BY createdAt DESC
-       LIMIT ? OFFSET ?`,
-    )
-    .all(...sqlParams(limit, offset)) as unknown as ImportRecord[];
-}
-
 export function updateImportStatus(
   id: string,
   status: ImportStatusV7,
@@ -388,4 +376,20 @@ export function incrementImportPartsReceived(id: string): number {
     | { partsReceived: number }
     | undefined;
   return row?.partsReceived ?? 0;
+}
+
+/**
+ * Recent imports, newest first, as `listExports` lists exports; the `backup_status` agent tool
+ * reads them here. Each row is read through `getImport`, so every import is shaped one way.
+ */
+export function listImports(limit = 50, offset = 0): ImportRecord[] {
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT id FROM backup_imports
+       ORDER BY createdAt DESC
+       LIMIT ? OFFSET ?`,
+    )
+    .all(...sqlParams(limit, offset)) as unknown as Array<{ id: string }>;
+  return rows.map((row) => getImport(row.id)).filter((record): record is ImportRecord => record !== null);
 }
