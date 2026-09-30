@@ -168,6 +168,8 @@ async function fakePreparedSet(
             manifestUrl: null,
             expiresAt: null,
             skipped: [],
+            warnings: [],
+            warningCount: 0,
             error: null,
           },
     preparedSetSummary: (exportId) => (exportId === EXPORT_ID ? { ...SUMMARY, ...options.summary } : null),
