@@ -208,14 +208,28 @@ export class ObservedZipPartWriter extends ZipPartWriter {
     return this.#warningCount;
   }
 
-  #onTokenShape(archivePath: string): void {
-    if (isSystemStoreEntry(archivePath)) {
-      throw new TokenShapeError(archivePath);
-    }
+  #warn(archivePath: string): void {
     this.#warningCount += 1;
     if (this.#warnings.length < EXPORT_WARNINGS_LISTED) {
       this.#warnings.push({ kind: "tokenShape", archivePath });
     }
+  }
+
+  #onTokenShape(archivePath: string): void {
+    if (isSystemStoreEntry(archivePath)) {
+      throw new TokenShapeError(archivePath);
+    }
+    this.#warn(archivePath);
+  }
+
+  /**
+   * A row dump or database snapshot whose credential-shaped values were
+   * masked before it was written: carried, and listed with the warnings
+   * (ruled 2026-09-30), within the same cap and count, so the masking is
+   * never silent.
+   */
+  noteMaskedStore(archivePath: string): void {
+    this.#warn(archivePath);
   }
 
   override async append(name: string, data: Buffer | string): Promise<void> {

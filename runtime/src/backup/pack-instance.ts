@@ -67,6 +67,7 @@ import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, PackContext } from "./pack-types.js";
 import { pageFromListed } from "./paging.js";
 import { SECRET_SENTINEL, isSecretReference, redactSecretValues } from "./redact.js";
+import { ObservedZipPartWriter } from "./token-scan.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 const log = createSubsystemLogger("backup");
@@ -410,6 +411,13 @@ function databaseFileOf(db: { prepare: (sql: string) => { all: () => unknown[] }
   return main?.file ? main.file : null;
 }
 
+/** A store whose credential-shaped values were masked is listed with the export's warnings (`token-scan.ts`). */
+function noteMaskedStore(ctx: PackContext, archivePath: string, maskedValues: number): void {
+  if (maskedValues > 0 && ctx.writer instanceof ObservedZipPartWriter) {
+    ctx.writer.noteMaskedStore(archivePath);
+  }
+}
+
 async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tempDir: string): Promise<void> {
   const { ctx, bundle } = state;
   let index = 0;
@@ -430,14 +438,16 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
     }
     const copy = join(tempDir, `snapshot-${index++}-${basename(path)}`);
     const { userVersion } = await createSqliteSnapshot(source, copy);
+    let maskedValues = 0;
     if (ctx.includeSecrets) {
       await finishDatabaseCopy(copy);
     } else {
-      await redactDatabaseCopy(copy);
+      ({ maskedValues } = await redactDatabaseCopy(copy));
     }
     const info = await stat(copy);
     const sha256 = await sha256OfFile(copy);
     const archivePath = instanceArchivePath("databases", root, path, entry.secret);
+    noteMaskedStore(ctx, archivePath, maskedValues);
     await ctx.writer.appendFile(copy, archivePath);
     bundle.databases.push({
       censusKey: censusKey(entry.store),
@@ -498,6 +508,7 @@ async function packRowDumps(state: PackState, tempDir: string): Promise<void> {
           redact: !ctx.includeSecrets,
         });
         const archivePath = rowDumpArchivePath(database, entry.store.table, entry.secret);
+        noteMaskedStore(ctx, archivePath, result.maskedValues);
         await ctx.writer.appendFile(dump, archivePath);
         bundle.rows.push({
           censusKey: censusKey(entry.store),

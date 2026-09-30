@@ -74,15 +74,30 @@ function hasRowid(db: DatabaseSync, table: string): boolean {
   }
 }
 
-function maskTokenShapes(value: unknown): unknown {
+/** How many values a redaction masked for holding a credential's shape. */
+export interface MaskTally {
+  masked: number;
+}
+
+function maskText(value: string, tally?: MaskTally): string {
+  if (!hasTokenShape(value)) {
+    return value;
+  }
+  if (tally) {
+    tally.masked += 1;
+  }
+  return redactSensitiveText(value, { mode: "tools" });
+}
+
+function maskTokenShapes(value: unknown, tally?: MaskTally): unknown {
   if (typeof value === "string") {
-    return hasTokenShape(value) ? redactSensitiveText(value, { mode: "tools" }) : value;
+    return maskText(value, tally);
   }
   if (Array.isArray(value)) {
-    return value.map(maskTokenShapes);
+    return value.map((item) => maskTokenShapes(item, tally));
   }
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskTokenShapes(item)]));
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, maskTokenShapes(item, tally)]));
   }
   return value;
 }
@@ -91,36 +106,38 @@ function maskTokenShapes(value: unknown): unknown {
  * One text value from a database, as carried without secrets. JSON keeps its
  * formatting unless something in it was redacted.
  */
-export function redactDatabaseText(value: string): string {
+export function redactDatabaseText(value: string, tally?: MaskTally): string {
   const head = value.trimStart()[0];
   if (head === "{" || head === "[") {
     try {
       const parsed = JSON.parse(value) as unknown;
-      const redacted = maskTokenShapes(redactSecretValues(parsed));
+      const redacted = maskTokenShapes(redactSecretValues(parsed), tally);
       return JSON.stringify(redacted) === JSON.stringify(parsed) ? value : JSON.stringify(redacted);
     } catch {
       // Not JSON after all: treated as text below.
     }
   }
-  return hasTokenShape(value) ? redactSensitiveText(value, { mode: "tools" }) : value;
+  return maskText(value, tally);
 }
 
-function redactCell(column: string, value: unknown): unknown {
+function redactCell(column: string, value: unknown, tally?: MaskTally): unknown {
   if (typeof value !== "string") {
     return value;
   }
   if (isSecretKey(column)) {
     return isSecretReference(value) ? value : SECRET_SENTINEL;
   }
-  return redactDatabaseText(value);
+  return redactDatabaseText(value, tally);
 }
 
 /**
  * Redacts a database copy in place for a secrets-off backup (see the header),
  * then compacts it off the event loop so no redacted value survives in a free
  * page, and leaves it in rollback-journal mode as one self-contained file.
+ * Answers how many values were masked for holding a credential's shape.
  */
-export async function redactDatabaseCopy(path: string): Promise<void> {
+export async function redactDatabaseCopy(path: string): Promise<{ maskedValues: number }> {
+  const tally: MaskTally = { masked: 0 };
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA journal_mode = DELETE");
@@ -148,7 +165,7 @@ export async function redactDatabaseCopy(path: string): Promise<void> {
           after = rowid;
           for (const column of columns) {
             const current = row[column];
-            const next = redactCell(column, current);
+            const next = redactCell(column, current, tally);
             if (next !== current) {
               updates.push({ rowid, column, value: next });
             }
@@ -180,6 +197,7 @@ export async function redactDatabaseCopy(path: string): Promise<void> {
     db.close();
   }
   await compactSqliteFile(path);
+  return { maskedValues: tally.masked };
 }
 
 /** Rewrites a copy as one self-contained file (rollback-journal mode, compacted), for a snapshot carried as it is. */
@@ -204,6 +222,8 @@ export interface RowDumpResult {
   rowCount: number;
   sha256: string;
   bytes: number;
+  /** Values masked for holding a credential's shape (redacted dumps only). */
+  maskedValues: number;
 }
 
 /**
@@ -231,6 +251,7 @@ export async function dumpTableRows(params: {
   let rowCount = 0;
   let bytes = 0;
   let after = Number.MIN_SAFE_INTEGER;
+  const tally: MaskTally = { masked: 0 };
   try {
     for (;;) {
       const rows = page.all(after, PAGE_ROWS) as Array<Record<string, unknown>>;
@@ -241,7 +262,7 @@ export async function dumpTableRows(params: {
         after = Number(row.__backup_rowid);
         const record: Record<string, unknown> = {};
         for (const column of columns) {
-          const value = redact ? redactCell(column, row[column]) : row[column];
+          const value = redact ? redactCell(column, row[column], tally) : row[column];
           record[column] = encodeCell(value);
         }
         const line = `${JSON.stringify(record)}\n`;
@@ -258,7 +279,7 @@ export async function dumpTableRows(params: {
     out.end();
     await once(out, "close");
   }
-  return { columns, rowCount, sha256: hash.digest("hex"), bytes };
+  return { columns, rowCount, sha256: hash.digest("hex"), bytes, maskedValues: tally.masked };
 }
 
 /** Opens a database copy read-only for row dumps. */

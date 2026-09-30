@@ -10,7 +10,14 @@ import {
   setOrchestrationDbPathForTests,
 } from "../easy-db/orchestration-store.js";
 import { captureEnv } from "../test-utils/env.js";
-import { censusKey, EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
+import {
+  censusKey,
+  EXPORT_WARNINGS_LISTED,
+  INSTANCE_ARCHIVE_PATHS,
+  rowDumpArchivePath,
+  type ExportWarning,
+  type InstanceBundle,
+} from "./full-contracts.js";
 import { StagedArchive } from "./import-archive.js";
 import { packInstance } from "./pack-instance.js";
 import { SECRET_SENTINEL } from "./redact.js";
@@ -207,6 +214,8 @@ interface PackedArchive {
   bundle: InstanceBundle;
   /** Every extracted entry by archive path. */
   entries: Map<string, Buffer>;
+  /** What the writer listed as warnings. */
+  warnings: ExportWarning[];
 }
 
 async function pack(includeSecrets: boolean): Promise<PackedArchive> {
@@ -240,7 +249,7 @@ async function pack(includeSecrets: boolean): Promise<PackedArchive> {
   }
   const primary = entries.get(INSTANCE_ARCHIVE_PATHS.primary);
   expect(primary, "instance/instance.json").toBeDefined();
-  return { bundle: JSON.parse(primary!.toString("utf8")) as InstanceBundle, entries };
+  return { bundle: JSON.parse(primary!.toString("utf8")) as InstanceBundle, entries, warnings: writer.warnings };
 }
 
 function entriesHolding(entries: Map<string, Buffer>, needle: string): string[] {
@@ -381,6 +390,21 @@ describe("the instance packer without secrets", () => {
     await expect(run).rejects.toThrow(TokenShapeError);
     await expect(run).rejects.toThrow("instance/files/state/telegram/notes.txt");
     await writer.close().catch(() => undefined);
+  });
+
+  it("lists each database and row dump it masked a credential in, and no other", async () => {
+    getOrchestrationDb()
+      .prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)")
+      .run("main", `pasted ${canary("tagged")}`);
+    const { bundle, warnings } = await pack(false);
+    const snapshotPath = (file: string) => bundle.databases.find((database) => database.path === file)?.archivePath;
+    const listed = warnings.map((warning) => warning.archivePath);
+    // The team chat post and the tag held a key's shape: masked, carried, and listed.
+    expect(listed).toContain(snapshotPath("team-chat.db"));
+    expect(listed).toContain(rowDumpArchivePath("orchestration.db", "agent_tags", false));
+    // The phone line's secret column is redacted by name, which is not a masking.
+    expect(listed).not.toContain(snapshotPath("phone-lines.db"));
+    expect(warnings.every((warning) => warning.kind === "tokenShape")).toBe(true);
   });
 
   it("carries and lists a store the census does not name", async () => {
