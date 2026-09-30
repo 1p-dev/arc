@@ -7,11 +7,24 @@
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import type { GlobalLinkEntityType, ProjectAvatar, ResourceAccessPolicy } from "../projects/store.js";
 import { assertProjectId } from "../projects/store.js";
+import type { ManifestSummaryV7, MasterManifestV7 } from "./full-contracts.js";
 
-export const BACKUP_SCHEMA_VERSION = 6;
-export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, BACKUP_SCHEMA_VERSION] as const;
+// Schema 7 (2026-09-30, full export and import): schema 6 plus the `instance`
+// scope and entity and a readable `summary` (`MasterManifestV7` in
+// `full-contracts.ts`). Every schema-6 section is unchanged, so every reader of
+// schema 6 reads 7 too.
+export const BACKUP_SCHEMA_VERSION = 7;
+export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, 6, BACKUP_SCHEMA_VERSION] as const;
 
-export type ExportScope = { kind: "project"; projectId: string } | { kind: "allProjects" } | { kind: "global" };
+/**
+ * `instance` selects every entity of every type, project member or not, global
+ * types included, plus the singleton `instance` entity: a full backup.
+ */
+export type ExportScope =
+  | { kind: "project"; projectId: string }
+  | { kind: "allProjects" }
+  | { kind: "global" }
+  | { kind: "instance" };
 
 export type EntityType =
   | "agent"
@@ -37,7 +50,11 @@ export type EntityType =
   | "contactList"
   | "chat"
   // Legacy V1 logical snapshot. V2 never creates this entity.
-  | "projects";
+  | "projects"
+  // The singleton that carries every store no other packer carries (config,
+  // small JSON stores, database snapshots, row dumps), as the census assigns
+  // them (`census.ts`). Schema 7 and later; only the `instance` scope selects it.
+  | "instance";
 
 export interface Selection {
   agents?: "all" | string[];
@@ -57,6 +74,8 @@ export interface Selection {
   chats?: "all" | string[];
   /** @deprecated V1-only raw Projects snapshot. */
   projects?: "all" | string[];
+  /** The singleton `instance` entity; only the `instance` scope selects it. */
+  instance?: "all";
 }
 
 /**
@@ -78,6 +97,9 @@ export const SELECTION_KEY_BY_TYPE = {
   contactList: "contactLists",
   chat: "chats",
   projects: "projects",
+  // Last on purpose: selection expansion follows this order, so the `instance`
+  // entity is packed after every entity whose stores it must not repeat.
+  instance: "instance",
 } as const satisfies Record<EntityType, keyof Selection>;
 
 export interface ExportFlags {
@@ -227,8 +249,8 @@ export interface MasterManifest {
 }
 
 export interface MasterManifestV2 extends MasterManifest {
-  /** Project-aware schemas. V3 adds project skills; V4 Fold intent; V5 link policy; V6 Project Workspace defaults. */
-  schemaVersion: 2 | 3 | 4 | 5 | 6;
+  /** Project-aware schemas. V3 adds project skills; V4 Fold intent; V5 link policy; V6 Project Workspace defaults; V7 the `instance` scope and entity. */
+  schemaVersion: 2 | 3 | 4 | 5 | 6 | 7;
   scope: ExportScope;
   projects: ManifestProject[];
   memberships: ManifestMembership[];
@@ -240,14 +262,15 @@ export interface MasterManifestV4 extends MasterManifestV2 {
 }
 
 export interface MasterManifestV5 extends MasterManifestV2 {
-  schemaVersion: 5 | 6;
+  schemaVersion: 5 | 6 | 7;
   memberships: ManifestMembershipV5[];
   foldSourceConnections: ManifestFoldSourceConnection[];
   globalLinks: ManifestGlobalLink[];
 }
 
+/** Schema 6 sections; schema 7 carries every one of them unchanged. */
 export interface MasterManifestV6 extends MasterManifestV5 {
-  schemaVersion: 6;
+  schemaVersion: 6 | 7;
   projects: Array<ManifestProject & { defaultWorkspaceSourceId: string | null }>;
 }
 
@@ -314,7 +337,8 @@ export function isMasterManifestV2(manifest: MasterManifest): manifest is Master
       manifest.schemaVersion === 3 ||
       manifest.schemaVersion === 4 ||
       manifest.schemaVersion === 5 ||
-      manifest.schemaVersion === 6) &&
+      manifest.schemaVersion === 6 ||
+      manifest.schemaVersion === 7) &&
     manifest.scope !== undefined &&
     Array.isArray(manifest.projects) &&
     Array.isArray(manifest.memberships)
@@ -327,7 +351,7 @@ export function isMasterManifestV4(manifest: MasterManifest): manifest is Master
 
 export function isMasterManifestV5(manifest: MasterManifest): manifest is MasterManifestV5 {
   return (
-    (manifest.schemaVersion === 5 || manifest.schemaVersion === 6) &&
+    (manifest.schemaVersion === 5 || manifest.schemaVersion === 6 || manifest.schemaVersion === 7) &&
     isMasterManifestV2(manifest) &&
     Array.isArray(manifest.foldSourceConnections) &&
     Array.isArray(manifest.globalLinks) &&
@@ -345,7 +369,7 @@ export function isMasterManifestV5(manifest: MasterManifest): manifest is Master
 
 export function isMasterManifestV6(manifest: MasterManifest): manifest is MasterManifestV6 {
   return (
-    manifest.schemaVersion === 6 &&
+    (manifest.schemaVersion === 6 || manifest.schemaVersion === 7) &&
     isMasterManifestV5(manifest) &&
     manifest.projects.every(
       (project) =>
@@ -353,6 +377,37 @@ export function isMasterManifestV6(manifest: MasterManifest): manifest is Master
         (project.defaultWorkspaceSourceId === null ||
           (typeof project.defaultWorkspaceSourceId === "string" && project.defaultWorkspaceSourceId.trim() !== "")),
     )
+  );
+}
+
+/** The readable summary schema 7 adds; the drop zone and the move listing read it without walking `entities`. */
+export function isManifestSummary(value: unknown): value is ManifestSummaryV7 {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const summary = value as Record<string, unknown>;
+  const counts = summary.counts;
+  return (
+    typeof summary.sourceRuntimeVersion === "string" &&
+    (summary.sourceInstanceLabel === null || typeof summary.sourceInstanceLabel === "string") &&
+    !!counts &&
+    typeof counts === "object" &&
+    !Array.isArray(counts) &&
+    Object.values(counts).every((count) => Number.isSafeInteger(count) && (count as number) >= 0) &&
+    Number.isSafeInteger(summary.restoredBytes) &&
+    (summary.restoredBytes as number) >= 0 &&
+    typeof summary.hasInstanceEntity === "boolean" &&
+    typeof summary.includesSecrets === "boolean" &&
+    typeof summary.encrypted === "boolean"
+  );
+}
+
+/** Schema 7: every schema-6 section plus a valid `summary`. */
+export function isMasterManifestV7(manifest: MasterManifest): manifest is MasterManifest & MasterManifestV7 {
+  return (
+    manifest.schemaVersion === 7 &&
+    isMasterManifestV6(manifest) &&
+    isManifestSummary((manifest as { summary?: unknown }).summary)
   );
 }
 

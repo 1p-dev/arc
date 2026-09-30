@@ -1,0 +1,400 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { INSTANCE_BOUND_CONFIG_PATHS, isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
+import { resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
+import { EasySchema } from "../config/zod-schema.js";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../easy-db/orchestration-store.js";
+import { resolveConfigDir } from "../utils.js";
+import {
+  CENSUS,
+  CENSUS_BOOT_DEFAULTS,
+  CENSUS_BY_KEY,
+  censusConfigEntry,
+  censusHasEntriesBelow,
+  censusTableEntry,
+  resolveCensusPathOwner,
+  ROW_DUMP_DATABASE_PATHS,
+  type CensusPathCandidate,
+} from "./census.js";
+import { censusKey, type InstanceRoot, type RowDumpDatabase } from "./full-contracts.js";
+import { hasPacker } from "./pack.js";
+
+// The census is the allow-list that keeps a full backup complete. These tests
+// enumerate the stores a real instance has -- every top-level entry of the
+// three roots in each boot-matrix fixture and in a freshly booted tenant, every
+// entry under `state/agents/<id>/`, every database the SQLite write census
+// knows, every table of the two databases owned table by table, and every
+// top-level config key -- and fail when one has no owner. Adding a store is one
+// census line; forgetting it is a red build, not a backup that quietly leaves
+// the customer's data behind.
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "..", "..", "..");
+const FIXTURES_SCRIPT = path.join(repoRoot, "scripts", "boot-matrix", "lib", "fixtures.mjs");
+const WRITE_CENSUS_TEST = path.join(repoRoot, "runtime", "src", "easy-db", "sqlite-write-census.test.ts");
+const FRESH_TREE = JSON.parse(fs.readFileSync(path.join(here, "census-fresh-tree.json"), "utf8")) as {
+  state: string[];
+  stateAgentsDir: string[];
+  stateAgentEntries: string[];
+  home: string[];
+  homeAgentEntries: string[];
+};
+
+type Roots = Record<InstanceRoot, string>;
+
+let scratch = "";
+
+beforeAll(() => {
+  scratch = fs.mkdtempSync(path.join(os.tmpdir(), "census-test-"));
+});
+
+afterAll(() => {
+  fs.rmSync(scratch, { recursive: true, force: true });
+});
+
+/** Every root that is the directory `dir` on this layout, so an entry is looked up under each. */
+function rootsAt(roots: Roots, dir: string): InstanceRoot[] {
+  const real = (candidate: string) => (fs.existsSync(candidate) ? fs.realpathSync(candidate) : path.resolve(candidate));
+  return (["state", "home", "cfg"] as const).filter((root) => real(roots[root]) === real(dir));
+}
+
+function ownerOf(roots: InstanceRoot[], relPath: string) {
+  return resolveCensusPathOwner(roots.map((root): CensusPathCandidate => ({ root, path: relPath })));
+}
+
+/** The top-level entries of each distinct root, and every entry under `<root>/agents/<id>/`, that have no owner. */
+function unownedEntries(roots: Roots): string[] {
+  const missing: string[] = [];
+  const seen = new Set<string>();
+  for (const root of ["state", "home", "cfg"] as const) {
+    const dir = roots[root];
+    if (!fs.existsSync(dir)) {
+      continue;
+    }
+    const real = fs.realpathSync(dir);
+    if (seen.has(real)) {
+      continue;
+    }
+    seen.add(real);
+    const sharing = rootsAt(roots, dir);
+    for (const name of fs.readdirSync(dir)) {
+      if (!ownerOf(sharing, name)) {
+        missing.push(`${sharing.join("+")}:${name}`);
+      }
+    }
+    const agentsDir = path.join(dir, "agents");
+    if (!fs.existsSync(agentsDir)) {
+      continue;
+    }
+    for (const id of fs.readdirSync(agentsDir)) {
+      const agentDir = path.join(agentsDir, id);
+      if (!fs.statSync(agentDir).isDirectory()) {
+        continue;
+      }
+      for (const name of fs.readdirSync(agentDir)) {
+        if (!ownerOf(sharing, `agents/${id}/${name}`)) {
+          missing.push(`${sharing.join("+")}:agents/${id}/${name}`);
+        }
+      }
+    }
+  }
+  return missing;
+}
+
+const fixtureCache = new Map<string, Roots>();
+
+/** Builds a boot-matrix fixture (once) and resolves its roots through the canon, as the image would. */
+function fixtureRoots(shape: string): Roots {
+  const cached = fixtureCache.get(shape);
+  if (cached) {
+    return cached;
+  }
+  const fixture = path.join(scratch, shape);
+  execFileSync(process.execPath, [FIXTURES_SCRIPT, shape, fixture], { stdio: "ignore" });
+  let env: NodeJS.ProcessEnv;
+  if (shape === "tenant171" || shape === "tenant-fresh") {
+    // The chart mounts the fixture's home at /home/node/.openclaw and pins the
+    // state dir; a link under a synthetic HOME stands in for the mount.
+    const nodeHome = path.join(scratch, `${shape}-node-home`);
+    fs.mkdirSync(nodeHome, { recursive: true });
+    fs.symlinkSync(path.join(fixture, "home"), path.join(nodeHome, ".openclaw"));
+    env = { HOME: nodeHome, EASY_STATE_DIR: path.join(fixture, "state") };
+  } else {
+    env = { HOME: path.join(fixture, "home") };
+  }
+  const homedir = () => env.HOME ?? "";
+  const roots = {
+    state: resolveEasyStateDir(env),
+    home: resolveEasyConfigHome(env, homedir),
+    cfg: resolveConfigDir(env, homedir),
+  };
+  fixtureCache.set(shape, roots);
+  return roots;
+}
+
+/** A name from the fresh-tree listing as a concrete name: `*` stands for any text. */
+function concrete(name: string): string {
+  return name.replaceAll("*", "x");
+}
+
+/** The database labels of the SQLite write census (`SQLITE_CONNECTIONS`), read from its source. */
+function writeCensusDatabaseLabels(): string[] {
+  const source = fs.readFileSync(WRITE_CENSUS_TEST, "utf8");
+  const start = source.indexOf("const SQLITE_CONNECTIONS");
+  const end = source.indexOf("const SQLITE_WRITE_MODULES");
+  expect(start, "SQLITE_CONNECTIONS moved; the census reads it").toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const block = source.slice(start, end);
+  return [...new Set([...block.matchAll(/\bfile:\s*"([^"]+)"/g)].map((match) => match[1]))].toSorted();
+}
+
+/**
+ * Where each database the write census names lives, as a path the census must
+ * own. Null for a private copy that is no store of its own. A new database in
+ * the write census fails here until it is placed and owned.
+ */
+const DATABASE_LOCATIONS: Record<string, CensusPathCandidate | null> = {
+  "<auth profile>.lock": { root: "state", path: "agents/main/auth-profiles.json.lock.sqlite" },
+  "<memory store>.sqlite": { root: "state", path: "memory/main.sqlite" },
+  "<qmd index>": { root: "state", path: "agents/main/qmd/xdg-cache/qmd/index.sqlite" },
+  "easy.db": { root: "state", path: "easy.db" },
+  "orchestration.db": { root: "state", path: "jobs/orchestration.db" },
+  "phone-lines.db": { root: "state", path: "phone-lines.db" },
+  "providers.db": { root: "state", path: "providers.db" },
+  "resource-monitor/history.db": { root: "state", path: "resource-monitor/history.db" },
+  "routing.db": { root: "state", path: "routing.db" },
+  "sessions.db": { root: "state", path: "sessions.db" },
+  "team-chat.db": { root: "state", path: "team-chat.db" },
+  "usage.db": { root: "state", path: "usage.db" },
+  "vault.db": { root: "state", path: "vault.db" },
+  "<any live store> (source)": null,
+  "<private snapshot copy>": null,
+};
+
+describe("the census names one owner for every store", () => {
+  it("has one entry per store", () => {
+    const keys = CENSUS.map((entry) => censusKey(entry.store));
+    const duplicates = keys.filter((key, index) => keys.indexOf(key) !== index);
+    expect(duplicates).toEqual([]);
+    expect(CENSUS_BY_KEY.size).toBe(CENSUS.length);
+  });
+
+  it("names only registered packers", () => {
+    const unregistered = CENSUS.flatMap((entry) =>
+      entry.owner === "packer" && !hasPacker(entry.packer) ? [censusKey(entry.store)] : [],
+    );
+    expect(unregistered).toEqual([]);
+  });
+
+  it("gives every entry a reason and a safe path", () => {
+    for (const entry of CENSUS) {
+      expect(entry.reason.trim(), censusKey(entry.store)).not.toBe("");
+      if (entry.store.kind === "path") {
+        const segments = entry.store.path.split("/");
+        expect(
+          segments.every((segment) => segment !== "" && segment !== "." && segment !== ".." && !segment.includes("\\")),
+          censusKey(entry.store),
+        ).toBe(true);
+      }
+      if (entry.store.kind === "table") {
+        expect(Object.keys(ROW_DUMP_DATABASE_PATHS)).toContain(entry.store.database);
+      }
+      if (entry.owner === "instance" && entry.snapshot) {
+        expect(entry.store.kind, censusKey(entry.store)).toBe("path");
+      }
+      if (entry.owner === "instance" && entry.filter) {
+        expect(entry.store.kind, censusKey(entry.store)).toBe("table");
+      }
+    }
+  });
+
+  it.each(["tenant171", "tenant-fresh", "fresh", "baremetal"])(
+    "owns every top-level entry of the %s boot-matrix fixture",
+    (shape) => {
+      expect(unownedEntries(fixtureRoots(shape))).toEqual([]);
+    },
+  );
+
+  it("owns every top-level entry of a freshly booted tenant", () => {
+    const missing = [
+      ...FRESH_TREE.state.filter((name) => !ownerOf(["state", "cfg"], concrete(name))).map((name) => `state:${name}`),
+      ...FRESH_TREE.stateAgentsDir
+        .filter((name) => !ownerOf(["state", "cfg"], `agents/${concrete(name)}`))
+        .map((name) => `state:agents/${name}`),
+      ...FRESH_TREE.stateAgentEntries
+        .filter((name) => !ownerOf(["state", "cfg"], `agents/main/${concrete(name)}`))
+        .map((name) => `state:agents/<id>/${name}`),
+      ...FRESH_TREE.home.filter((name) => !ownerOf(["home"], concrete(name))).map((name) => `home:${name}`),
+      ...FRESH_TREE.homeAgentEntries
+        .filter((name) => !ownerOf(["home"], `agents/default/${concrete(name)}`))
+        .map((name) => `home:agents/<id>/${name}`),
+    ];
+    expect(missing).toEqual([]);
+  });
+
+  it("places and owns every database the SQLite write census knows", () => {
+    const labels = writeCensusDatabaseLabels();
+    expect(labels.filter((label) => !(label in DATABASE_LOCATIONS))).toEqual([]);
+    for (const label of labels) {
+      const location = DATABASE_LOCATIONS[label];
+      if (location) {
+        expect(resolveCensusPathOwner([location]), label).not.toBeNull();
+      }
+    }
+  });
+
+  it("owns a row-dump database table by table, and each whole database by its file", () => {
+    for (const [database, relPath] of Object.entries(ROW_DUMP_DATABASE_PATHS)) {
+      const owner = ownerOf(["state"], relPath);
+      expect(owner?.owner, database).toBe("leave");
+      expect(CENSUS.some((entry) => entry.store.kind === "table" && entry.store.database === database)).toBe(true);
+    }
+    for (const entry of CENSUS) {
+      if (entry.store.kind === "table" && entry.owner !== "instance") {
+        expect("filter" in entry && entry.filter, censusKey(entry.store)).toBeFalsy();
+      }
+    }
+  });
+
+  it("owns every top-level config key the schema or a fixture knows", () => {
+    const shape = (EasySchema as unknown as { shape?: Record<string, unknown> }).shape;
+    const schemaKeys = Object.keys(
+      shape ?? (EasySchema as unknown as { _def: { schema: { shape: Record<string, unknown> } } })._def.schema.shape,
+    );
+    expect(schemaKeys.length).toBeGreaterThan(20);
+    const fixtureKeys = ["tenant171", "baremetal"].flatMap((shapeName) => {
+      const config = path.join(fixtureRoots(shapeName).state, "openclaw.json");
+      return fs.existsSync(config) ? Object.keys(JSON.parse(fs.readFileSync(config, "utf8")) as object) : [];
+    });
+    const seed = Object.keys(
+      JSON.parse(fs.readFileSync(path.join(repoRoot, "ops", "deploy", "easy.json"), "utf8")) as object,
+    );
+    const missing = [...new Set([...schemaKeys, ...fixtureKeys, ...seed])].filter((key) => !censusConfigEntry(key));
+    expect(missing).toEqual([]);
+  });
+
+  it("keeps on the target exactly the top-level config keys the canon calls instance-bound", () => {
+    const keepTarget = CENSUS.flatMap((entry) =>
+      entry.store.kind === "configKey" && entry.owner === "keepTarget" ? [entry.store.key] : [],
+    ).toSorted();
+    const bound = INSTANCE_BOUND_CONFIG_PATHS.filter((configPath) => !configPath.includes(".")).toSorted();
+    expect(keepTarget).toEqual(bound);
+    for (const entry of CENSUS) {
+      if (entry.store.kind === "configKey" && entry.owner === "instance") {
+        expect(isInstanceBoundConfigPath(entry.store.key), entry.store.key).toBe(false);
+      }
+    }
+  });
+});
+
+describe("the census owns every table of the row-dump databases", () => {
+  let dir = "";
+
+  beforeEach(() => {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), "census-tables-"));
+    setOrchestrationDbPathForTests(path.join(dir, "orchestration.db"));
+    setEasyDbPathForTests(path.join(dir, "easy.db"));
+  });
+
+  afterEach(() => {
+    closeOrchestrationDb();
+    closeEasyDb();
+    setOrchestrationDbPathForTests(null);
+    setEasyDbPathForTests(null);
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  function tablesOf(database: RowDumpDatabase): string[] {
+    const db = database === "easy.db" ? getEasyDb() : getOrchestrationDb();
+    return (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .all() as Array<{ name: string }>
+    ).map((row) => row.name);
+  }
+
+  it.each(["easy.db", "orchestration.db"] as const)(
+    "%s: every table has one entry, every entry a table",
+    (database) => {
+      const tables = tablesOf(database);
+      expect(tables.length).toBeGreaterThan(10);
+      expect(tables.filter((table) => !censusTableEntry(database, table))).toEqual([]);
+      const named = CENSUS.flatMap((entry) =>
+        entry.store.kind === "table" && entry.store.database === database ? [entry.store.table] : [],
+      );
+      expect(named.filter((table) => !tables.includes(table))).toEqual([]);
+    },
+  );
+
+  it("filters contacts to those whose list is gone, and the filter is valid SQL", () => {
+    const db = getOrchestrationDb();
+    for (const table of ["contacts", "contact_channels"]) {
+      const entry = censusTableEntry("orchestration.db", table);
+      expect(entry?.owner).toBe("instance");
+      const filter = entry?.owner === "instance" ? entry.filter : undefined;
+      expect(filter).toBeTruthy();
+      expect(() => db.prepare(`SELECT count(*) FROM "${table}" WHERE ${filter}`).get()).not.toThrow();
+    }
+  });
+});
+
+describe("the most specific census entry decides", () => {
+  it("carries allow-lists from the secret credentials folder", () => {
+    expect(ownerOf(["state"], "credentials/telegram-allowFrom.json")).toMatchObject({
+      owner: "instance",
+      secret: false,
+    });
+    expect(ownerOf(["state"], "credentials/whatsapp/default/creds.json")).toMatchObject({
+      owner: "instance",
+      secret: true,
+    });
+    expect(ownerOf(["state"], "credentials/gateway-cli-token")?.owner).toBe("keepTarget");
+  });
+
+  it("splits the scheduler's folder between the task packer, the instance and nothing", () => {
+    expect(ownerOf(["cfg"], "cron/jobs.json")).toMatchObject({ owner: "packer", packer: "scheduledTask" });
+    expect(ownerOf(["cfg"], "cron/runs/abc.jsonl")?.owner).toBe("instance");
+    expect(ownerOf(["cfg"], "cron/jobs.json.bak")?.owner).toBe("leave");
+    expect(censusHasEntriesBelow([{ root: "cfg", path: "cron" }])).toBe(true);
+    expect(censusHasEntriesBelow([{ root: "cfg", path: "cron/runs" }])).toBe(false);
+  });
+
+  it("on bare metal, where the three roots are one directory, lets the deeper entry win", () => {
+    const all: InstanceRoot[] = ["state", "home", "cfg"];
+    expect(ownerOf(all, "agents/default/agent/auth-profiles.json")).toMatchObject({ owner: "instance", secret: false });
+    expect(ownerOf(all, "agents/main/agent")?.owner).toBe("keepTarget");
+    expect(ownerOf(all, "workspaces")).toMatchObject({ owner: "packer", packer: "workspace" });
+    expect(ownerOf(all, "extensions")?.owner).toBe("instance");
+  });
+
+  it("leaves an unknown top-level entry unowned, so the packer lists it", () => {
+    expect(ownerOf(["state"], "a-store-nobody-named")).toBeNull();
+  });
+});
+
+describe("boot defaults", () => {
+  it("name agents, their workspaces and the core Memory Spaces", () => {
+    const agents = CENSUS_BOOT_DEFAULTS.filter((item) => item.entityType === "agent").map((item) => item.id);
+    expect(agents).toEqual(expect.arrayContaining(["main", "general", "coordinator", "engram", "passthrough"]));
+    expect(CENSUS_BOOT_DEFAULTS).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ entityType: "workspace", by: "slug", id: "default" }),
+        expect.objectContaining({ entityType: "workspace", by: "ownerAgent", id: "main" }),
+        expect.objectContaining({ entityType: "memorySystem", by: "slug", id: "main-mem" }),
+      ]),
+    );
+    for (const item of CENSUS_BOOT_DEFAULTS) {
+      expect(hasPacker(item.entityType), item.entityType).toBe(true);
+      expect(item.reason.trim()).not.toBe("");
+    }
+  });
+});

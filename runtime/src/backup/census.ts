@@ -1,0 +1,699 @@
+// The census: one owner for every store an Easy instance keeps.
+//
+// A full backup is an allow-list engine, and an allow-list forgets new stores
+// by default. This file is what keeps it complete: every top-level entry of the
+// three data roots, every entry under `state/agents/<id>/`, every table of the
+// two databases whose tables are owned one by one, and every top-level config
+// key has exactly one entry here, naming its owner and why. `census.test.ts`
+// enumerates the real stores (the boot-matrix fixtures, a freshly booted
+// tenant's tree, the live databases, the config schema) and fails CI when one
+// has no entry, so adding a store is one line here, and the new store travels.
+//
+// Owners:
+// - `packer`: an existing workbench packer carries it (`pack.ts`).
+// - `projectGraph`: the master manifest's project graph carries it (`scope.ts`).
+// - `instance`: the `instance` packer carries it (`pack-instance.ts`): files and
+//   folders as they are, databases as `backup()` snapshots (`snapshot`), tables
+//   as row dumps, config keys in `instance/config.json`.
+// - `rebuild`: derived data the target regenerates.
+// - `keepTarget`: instance-bound; the target keeps its own.
+// - `leave`: in flight on the source, or not the customer's data.
+//
+// `secret` means carried only when "Include secrets" is ticked; unticked, the
+// store is left out and named in the bundle's `omitted.secretStores`.
+//
+// Roots come from the canon resolvers: `state` is `resolveEasyStateDir()`,
+// `home` is `resolveEasyConfigHome()`, `cfg` is `resolveConfigDir()` (the state
+// dir when `EASY_STATE_DIR` is set, the config home otherwise). On bare metal
+// all three are one directory; the most specific entry wins wherever two roots
+// meet (`resolveCensusPathOwner`).
+//
+// Plan: planning/backup-restore/full-export-import.md, "The census and the
+// inventory".
+
+import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
+import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../easy-db/orchestration-store-path.js";
+import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
+import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
+import { censusKey } from "./full-contracts.js";
+import type { EntityType } from "./manifest.js";
+
+type Reason = string;
+
+function carry(root: InstanceRoot, path: string, reason: Reason, options: { secret?: boolean } = {}): CensusEntry {
+  return { store: { kind: "path", root, path }, owner: "instance", secret: options.secret ?? false, reason }; // secret-scan-ok: a flag or field name, not a credential
+}
+
+function snapshot(root: InstanceRoot, path: string, reason: Reason): CensusEntry {
+  return { store: { kind: "path", root, path }, owner: "instance", snapshot: true, secret: false, reason };
+}
+
+function packedBy(root: InstanceRoot, path: string, packer: EntityType, reason: Reason): CensusEntry {
+  return { store: { kind: "path", root, path }, owner: "packer", packer, secret: false, reason };
+}
+
+function pathOwner(
+  owner: "rebuild" | "keepTarget" | "leave",
+  root: InstanceRoot,
+  path: string,
+  reason: Reason,
+): CensusEntry {
+  return { store: { kind: "path", root, path }, owner, secret: false, reason };
+}
+
+type TableOwner =
+  | { owner: "packer"; packer: EntityType }
+  | { owner: "projectGraph" }
+  | { owner: "instance"; filter?: string; secret?: boolean }
+  | { owner: "rebuild" }
+  | { owner: "keepTarget" }
+  | { owner: "leave" };
+
+function table(database: RowDumpDatabase, name: string, owner: TableOwner, reason: Reason): CensusEntry {
+  const store = { kind: "table" as const, database, table: name };
+  switch (owner.owner) {
+    case "packer":
+      return { store, owner: "packer", packer: owner.packer, secret: false, reason };
+    case "instance":
+      return {
+        store,
+        owner: "instance",
+        ...(owner.filter ? { filter: owner.filter } : {}),
+        secret: owner.secret ?? false, // secret-scan-ok: a flag or field name, not a credential
+        reason,
+      };
+    default:
+      return { store, owner: owner.owner, secret: false, reason };
+  }
+}
+
+function configKey(key: string, owner: "instance" | "keepTarget" | "leave", reason: Reason): CensusEntry {
+  return { store: { kind: "configKey", key }, owner, secret: false, reason };
+}
+
+const MARKER = "A boot or migration marker of this instance; the target's own boot decides it.";
+const LIVE_DB_FILE =
+  "Part of a live SQLite file (write-ahead log or shared memory); the database is carried as a whole.";
+const PER_TABLE = "Owned table by table below (`table:` entries); never copied as a file.";
+const ORCHESTRATION_DB = `${ORCHESTRATION_DB_DIRNAME}/${ORCHESTRATION_DB_FILENAME}`;
+
+/** Where the two row-dump databases live, relative to the state root. */
+export const ROW_DUMP_DATABASE_PATHS: Readonly<Record<RowDumpDatabase, string>> = {
+  "easy.db": "easy.db",
+  "orchestration.db": ORCHESTRATION_DB,
+};
+
+/** Contacts the contact-list packer does not carry: those whose list no longer exists. */
+const CONTACTS_IN_NO_LIST = "listId NOT IN (SELECT id FROM contact_lists)";
+
+export const CENSUS: readonly CensusEntry[] = [
+  // -------------------------------------------------------------------------
+  // state/: the config file and its ring
+  // -------------------------------------------------------------------------
+  pathOwner(
+    "leave",
+    "state",
+    "easy.json",
+    "The live config travels key by key (the `config:` entries) in instance/config.json, never as a file, so its instance-bound keys stay on the target.",
+  ),
+  pathOwner(
+    "leave",
+    "state",
+    "openclaw.json",
+    "The live config under its older name; travels key by key like easy.json.",
+  ),
+  pathOwner("leave", "state", "easy.json.*", "The config backup ring and last-good copies; the target keeps its own."),
+  pathOwner("leave", "state", "openclaw.json.*", "The config backup ring under the older name."),
+  pathOwner("leave", "state", "config-backups", "Gateway config backups; the target keeps its own."),
+  pathOwner(
+    "leave",
+    "state",
+    "openclaw-agents-backup.json",
+    "The agent-files migration's safety copy of the old agents list.",
+  ),
+  pathOwner("leave", "state", "openclaw-agents-backup.json.*", "The agent-files migration's pending copy."),
+
+  // -------------------------------------------------------------------------
+  // state/: markers and caches
+  // -------------------------------------------------------------------------
+  pathOwner("keepTarget", "state", ".*.done", MARKER),
+  pathOwner("keepTarget", "state", ".setup-done", MARKER),
+  pathOwner("keepTarget", "state", ".easy-volume-ownership-*", MARKER),
+  pathOwner("keepTarget", "state", "migrations", MARKER),
+  pathOwner("leave", "state", ".node-compile-cache", "Node's compile cache."),
+  pathOwner("leave", "state", ".restore", "A restore's own staging and journal; never backed up."),
+  pathOwner("leave", "state", ".trash", "Deleted items awaiting purge."),
+  pathOwner("leave", "state", "cache", "Caches the runtime refills."),
+  pathOwner("leave", "state", "logs", "Operational logs."),
+  pathOwner("leave", "state", "oauth-debug*.log", "An OAuth debug log."),
+  pathOwner("leave", "state", "resource-monitor", "Resource history and pressure samples of this machine."),
+  pathOwner("leave", "state", "active-runs.json", "Live run state."),
+  pathOwner("leave", "state", "restart-sentinel.json", "Live restart state."),
+  pathOwner("leave", "state", "delivery-queue", "The outbound delivery queue, in flight on the source."),
+  pathOwner("leave", "state", "subagents", "Live sub-agent run registry."),
+  pathOwner("leave", "state", "sandbox", "The sandbox container and browser registries of this machine."),
+  pathOwner("leave", "state", "sandboxes", "Sandbox scratch trees of this machine."),
+  pathOwner("leave", "state", "npm-cache", "A package cache."),
+  pathOwner("leave", "state", "plugin-runtimes", "Plugin runtime scratch, rebuilt by the plugins that own it."),
+  pathOwner("leave", "state", "fold-unindexed-notices.json", "Transient notices about Fold indexing."),
+
+  // -------------------------------------------------------------------------
+  // state/: databases
+  // -------------------------------------------------------------------------
+  pathOwner("leave", "state", "easy.db", PER_TABLE),
+  pathOwner("leave", "state", "easy.db-*", LIVE_DB_FILE),
+  pathOwner(
+    "leave",
+    "state",
+    ORCHESTRATION_DB_DIRNAME,
+    "The orchestration data directory: the workbench's own exports and imports, flow scratchpads, temporary files.",
+  ),
+  pathOwner("leave", "state", ORCHESTRATION_DB, PER_TABLE),
+  pathOwner("leave", "state", `${ORCHESTRATION_DB}-*`, LIVE_DB_FILE),
+  packedBy("state", "sessions.db", "chat", "Each chat's runtime row travels with the chat packer."),
+  pathOwner("leave", "state", "sessions.db-*", LIVE_DB_FILE),
+  snapshot("state", "usage.db", "Usage history, carried whole as a snapshot."),
+  pathOwner("leave", "state", "usage.db-*", LIVE_DB_FILE),
+  snapshot("state", "providers.db", "Provider connections and their order."),
+  pathOwner("leave", "state", "providers.db-*", LIVE_DB_FILE),
+  snapshot("state", "routing.db", "The model router's lists, rules and settings."),
+  pathOwner("leave", "state", "routing.db-*", LIVE_DB_FILE),
+  snapshot("state", "team-chat.db", "Team chat threads and posts."),
+  pathOwner("leave", "state", "team-chat.db-*", LIVE_DB_FILE),
+  snapshot("state", "phone-lines.db", "Phone lines and call history; restored lines arrive paused."),
+  pathOwner("leave", "state", "phone-lines.db-*", LIVE_DB_FILE),
+  {
+    store: { kind: "path", root: "state", path: "vault.db" },
+    owner: "instance",
+    secret: true,
+    reason:
+      "Vault items and grants, exported item by item through the vault's own call (`instance-vault.ts`) and imported through `VaultStore.importItem`; never a file copy, and the key ring never travels.",
+  },
+  pathOwner("leave", "state", "vault.db-*", LIVE_DB_FILE),
+  pathOwner("rebuild", "state", "memory", "Memory search indexes, rebuilt from the Memory Spaces."),
+
+  // -------------------------------------------------------------------------
+  // state/: agents, flows, projects
+  // -------------------------------------------------------------------------
+  pathOwner("leave", "state", "agents", "Per-agent state; each entry under agents/<id>/ is owned below."),
+  pathOwner("leave", "state", "agents/.*", "Per-agent migration markers."),
+  packedBy("state", "agents/*/agent.json", "agent", "The agent's registration."),
+  packedBy("state", "agents/*/profile.json", "agent", "The agent's capability profile."),
+  packedBy("state", "agents/*/sessions", "chat", "Transcripts and the per-agent session store travel with each chat."),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "agents/*/agent",
+    "The agent's runtime dir: links to the canonical auth store and a derived models.json, which the target's boot makes.",
+  ),
+  pathOwner("leave", "state", "agents/*/*.lock.sqlite", "An auth-store lock file."),
+  pathOwner("rebuild", "state", "agents/*/qmd", "The agent's QMD index."),
+  pathOwner("rebuild", "state", "agents/*/memory", "The agent's memory index."),
+  packedBy("state", "flowdown-builds", "flow", "Compiled flow builds travel with their flow."),
+  packedBy("state", "projects", "projectSkill", "Project skill libraries (`projects/<id>/{skills,skill-data}`)."),
+  packedBy(
+    "state",
+    "workspace",
+    "workspace",
+    "The default agent's fallback workspace; its files travel with its workspace.",
+  ),
+  packedBy("state", "workspace-*", "workspace", "An agent's fallback workspace; its files travel with its workspace."),
+  pathOwner("rebuild", "state", "skill-catalog", "The skill catalogue, rebuilt from the installed skills."),
+
+  // -------------------------------------------------------------------------
+  // state/: small JSON stores and settings
+  // -------------------------------------------------------------------------
+  carry("state", ".env", "Environment variables the instance loads at boot.", { secret: true }),
+  carry("state", "operator.json", "The operator's own channel identities."),
+  carry("state", "site-settings.json", "Site name, colours and page settings."),
+  carry("state", "branding", "Logos and the web manifest."),
+  carry("state", "plugin-state.json", "Per-agent tool settings."),
+  carry("state", "dynamic-tools", "Agent-built tools."),
+  carry("state", "tool-secrets.json", "Dynamic tool secrets awaiting import into the vault.", { secret: true }),
+  carry("state", "site-mounts.json", "Hosted sites; paths are rewritten to the target's roots on restore."),
+  carry("state", "canvas", "Hosted canvas pages."),
+
+  // -------------------------------------------------------------------------
+  // state/: channels
+  // -------------------------------------------------------------------------
+  carry("state", "telegram", "Telegram offsets, thread bindings and menus."),
+  carry("state", "discord", "Discord thread bindings and picker preferences."),
+  carry("state", "matrix", "Matrix bot storage."),
+  carry("state", "matrix/accounts/*/*/*/crypto*", "The Matrix end-to-end crypto store.", { secret: true }),
+  carry("state", "nostr", "Nostr relay state."),
+  carry("state", "nextcloud-talk", "Nextcloud Talk replay guard."),
+  carry("state", "email-channel", "Email channel state."),
+  carry("state", "zalouser", "Zalo channel state."),
+  carry("state", "msteams-conversations.json", "Microsoft Teams conversation references."),
+
+  // -------------------------------------------------------------------------
+  // state/: credentials and logins (secret)
+  // -------------------------------------------------------------------------
+  carry("state", "credentials", "Channel sessions (WhatsApp among them), OAuth and provider tokens.", { secret: true }),
+  carry("state", "credentials/*-allowFrom.json", "Channel allow-lists: access policy, not secrets."),
+  pathOwner("keepTarget", "state", "credentials/gateway-cli-token", "The gateway's own CLI token."),
+  carry("state", "claude", "Claude Code harness login.", { secret: true }),
+  carry("state", "codex", "Codex harness login.", { secret: true }),
+  carry("state", "gws", "Google Workspace CLI login.", { secret: true }),
+  carry("state", "rclone", "Cloud sync remotes (`rclone.conf`).", { secret: true }),
+  pathOwner("leave", "state", "rclone/.cache", "rclone's cache."),
+  pathOwner(
+    "keepTarget",
+    "state",
+    "service-credentials",
+    "The runtime's own service keys (the search indexer's history reader), provisioned by the target's boot against its own API key row.",
+  ),
+
+  // -------------------------------------------------------------------------
+  // state/: instance-bound
+  // -------------------------------------------------------------------------
+  pathOwner(
+    "keepTarget",
+    "state",
+    "devices",
+    "Paired devices; keeping the target's keeps the operator doing the restore signed in.",
+  ),
+  pathOwner("keepTarget", "state", "nodes", "Paired nodes of this machine."),
+  pathOwner("keepTarget", "state", "node.json", "This machine's node-host identity."),
+  pathOwner("keepTarget", "state", "identity", "The gateway's device identity."),
+  pathOwner("keepTarget", "state", "vault-installation.json", "The vault installation record of this machine."),
+  pathOwner("keepTarget", "state", "vault-keys", "The vault key ring; it never travels."),
+  pathOwner("keepTarget", "state", "a2a", "This instance's A2A identity keys."),
+  pathOwner(
+    "leave",
+    "state",
+    "tools",
+    "Installed tools (decision 2): listed on the Finish setting up checklist, not copied.",
+  ),
+
+  // -------------------------------------------------------------------------
+  // cfg/: resolveConfigDir()
+  // -------------------------------------------------------------------------
+  pathOwner("leave", "cfg", "cron", "The scheduler's working files; jobs and run history are owned below."),
+  packedBy("cfg", "cron/jobs.json", "scheduledTask", "Scheduled tasks."),
+  carry("cfg", "cron/runs", "Scheduled task run history."),
+  carry("cfg", "hooks", "Installed hooks."),
+  carry("cfg", "extensions", "Installed plugins and their `plugin-state.json`."),
+  pathOwner("leave", "cfg", "mpm", "Plugin manager working files."),
+  carry("cfg", "mpm/plugins.json", "The plugin manager's install list."),
+  carry("cfg", "settings", "Speech settings (`settings/tts.json`)."),
+  pathOwner("leave", "cfg", "browser", "Managed browser working files; profiles are owned below."),
+  carry("cfg", "browser/*/user-data", "Browser profiles and their signed-in sessions.", { secret: true }),
+  pathOwner("leave", "cfg", "media", "Inbound media cache, pruned by age; chat attachments travel with their chat."),
+  pathOwner("keepTarget", "cfg", "gateway", "This machine's gateway TLS material."),
+  pathOwner("keepTarget", "cfg", "dns", "This machine's wide-area DNS zone."),
+  pathOwner("leave", "cfg", "tools", "Installed tools (decision 2)."),
+
+  // -------------------------------------------------------------------------
+  // home/: resolveEasyConfigHome()
+  // -------------------------------------------------------------------------
+  pathOwner("keepTarget", "home", ".easy-volume-ownership-*", MARKER),
+  pathOwner(
+    "keepTarget",
+    "home",
+    "openclaw.json",
+    "A compatibility link to the live config, or on older tenants the search indexer's own tree; the target keeps its own.",
+  ),
+  pathOwner("keepTarget", "home", "easy.json", "A compatibility link to the live config; the target keeps its own."),
+  packedBy(
+    "home",
+    "workspaces",
+    "workspace",
+    "Workspace files travel with their workspace; per-agent skills with their agent.",
+  ),
+  packedBy(
+    "home",
+    "workspace",
+    "workspace",
+    "The default agent's older workspace; its files travel with its workspace.",
+  ),
+  packedBy("home", "workspace-*", "workspace", "An agent's older workspace; its files travel with its workspace."),
+  packedBy("home", "custom-skills", "skill", "Shared custom skills and system skill notes."),
+  pathOwner("leave", "home", "skills", "Bundled skills, synced into place every boot."),
+  pathOwner("leave", "home", "skills-*", "Bundled role skills, synced every boot."),
+  pathOwner("leave", "home", "skill-data", "Bundled skill data, synced every boot."),
+  pathOwner("leave", "home", "agents", "Per-agent auth links; the canonical auth store is owned below."),
+  carry(
+    "home",
+    "agents/default/agent/auth-profiles.json",
+    "The canonical auth store: provider accounts with values redacted and vault references intact unless secrets are ticked.",
+  ),
+  pathOwner("leave", "home", "agents/default/agent/*.lock.sqlite", "An auth-store lock file."),
+  carry("home", "credentials", "Legacy credentials folder.", { secret: true }),
+  carry("home", "exec-approvals.json", "Exec approval rules."),
+  pathOwner("keepTarget", "home", "vault-keys", "The vault key ring; it never travels."),
+  pathOwner("rebuild", "home", "memory", "Older memory indexes."),
+  pathOwner("leave", "home", ".trash", "Deleted items awaiting purge."),
+  pathOwner("leave", "home", "logs", "Operational logs."),
+
+  // -------------------------------------------------------------------------
+  // easy.db tables
+  // -------------------------------------------------------------------------
+  table("easy.db", "projects", { owner: "projectGraph" }, "Projects travel in the manifest's project graph."),
+  table("easy.db", "project_links", { owner: "projectGraph" }, "Project memberships travel in the project graph."),
+  table("easy.db", "global_links", { owner: "projectGraph" }, "Global links travel in the project graph."),
+  table(
+    "easy.db",
+    "fold_sources",
+    { owner: "projectGraph" },
+    "Fold bindings travel as portable intent and are rebuilt on the target's Fold.",
+  ),
+  table(
+    "easy.db",
+    "project_fold_sources",
+    { owner: "projectGraph" },
+    "Project Fold sources travel in the project graph.",
+  ),
+  table(
+    "easy.db",
+    "session_index",
+    { owner: "packer", packer: "chat" },
+    "Each chat's catalogue row travels with the chat.",
+  ),
+  table(
+    "easy.db",
+    "session_projects",
+    { owner: "packer", packer: "chat" },
+    "Each chat's projects travel with the chat.",
+  ),
+  table("easy.db", "ui_preferences", { owner: "instance" }, "The operator's UI preferences."),
+  table("easy.db", "api_keys", { owner: "instance", secret: true }, "API keys (their digests authorise callers)."),
+  table("easy.db", "api_key_usage", { owner: "instance", secret: true }, "API key usage, kept with its keys."),
+  table("easy.db", "engram_coordinator_settings", { owner: "instance" }, "Memory coordinator settings."),
+  table("easy.db", "engram_memory_settings", { owner: "instance" }, "Per-space memory settings."),
+  table("easy.db", "engram_runs", { owner: "instance" }, "Memory run history."),
+  table("easy.db", "engram_run_history_daily", { owner: "instance" }, "Memory run history, by day."),
+  table("easy.db", "engram_queue", { owner: "leave" }, "Queued memory runs, in flight on the source."),
+  table("easy.db", "entry_aliases", { owner: "instance" }, "Entry aliases."),
+  table("easy.db", "project_browser_profiles", { owner: "instance" }, "Which browser profile each project uses."),
+  table(
+    "easy.db",
+    "a2a_peers",
+    { owner: "instance" },
+    "A2A pairings; domain-bound, restored only for the same domain.",
+  ),
+  table("easy.db", "a2a_grants", { owner: "instance" }, "A2A grants; domain-bound."),
+  table("easy.db", "a2a_content_grants", { owner: "instance" }, "A2A content grants; domain-bound."),
+  table("easy.db", "a2a_contexts", { owner: "instance" }, "A2A conversation contexts; domain-bound."),
+  table("easy.db", "a2a_chat_invites", { owner: "instance" }, "A2A chat invites; domain-bound."),
+  table("easy.db", "a2a_imported_agents", { owner: "instance" }, "Agents imported from peers; domain-bound."),
+  table("easy.db", "a2a_published_agents", { owner: "instance" }, "Agents published to peers; domain-bound."),
+  table("easy.db", "a2a_open_conversations", { owner: "instance" }, "Open A2A conversations; domain-bound."),
+  table("easy.db", "a2a_open_publications", { owner: "instance" }, "Open A2A publications; domain-bound."),
+  table("easy.db", "a2a_pairing_requests", { owner: "instance" }, "A2A pairing requests; domain-bound."),
+  table("easy.db", "a2a_tasks", { owner: "instance" }, "A2A task history; domain-bound."),
+  table("easy.db", "a2a_file_transfers", { owner: "leave" }, "A2A file transfers, in flight on the source."),
+  table("easy.db", "a2a_seen_nonces", { owner: "leave" }, "A2A replay nonces, in flight."),
+  table("easy.db", "instance_transfer_sets", { owner: "leave" }, "Instance transfers, in flight."),
+  table("easy.db", "instance_transfer_files", { owner: "leave" }, "Instance transfer files, in flight."),
+  table("easy.db", "connection_oauth_intents", { owner: "leave" }, "OAuth connection attempts, in flight."),
+  table("easy.db", "session_input_queue", { owner: "leave" }, "The session input queue, in flight."),
+  table("easy.db", "session_input_receipts", { owner: "leave" }, "Session input receipts, in flight."),
+  table("easy.db", "chat_history_index", { owner: "rebuild" }, "The chat search index."),
+  table("easy.db", "chat_history_offsets", { owner: "rebuild" }, "Chat history offsets."),
+  table("easy.db", "compaction_reports", { owner: "rebuild" }, "Compaction reports."),
+  table("easy.db", "session_locator_state", { owner: "rebuild" }, "Session locator state."),
+  table("easy.db", "session_turn_state", { owner: "rebuild" }, "Turn state."),
+  table("easy.db", "media_audio_transcript_checkpoints", { owner: "rebuild" }, "Audio transcription checkpoints."),
+  table("easy.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
+  table("easy.db", "easy_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
+
+  // -------------------------------------------------------------------------
+  // orchestration.db tables
+  // -------------------------------------------------------------------------
+  table("orchestration.db", "workspaces", { owner: "packer", packer: "workspace" }, "Workspaces."),
+  table("orchestration.db", "jobs", { owner: "packer", packer: "job" }, "Jobs."),
+  table("orchestration.db", "tasks", { owner: "packer", packer: "job" }, "A job's tasks."),
+  table("orchestration.db", "runs", { owner: "packer", packer: "job" }, "A job's runs."),
+  table("orchestration.db", "messages", { owner: "packer", packer: "job" }, "A job's messages."),
+  table("orchestration.db", "activities", { owner: "packer", packer: "job" }, "A job's activity feed."),
+  table("orchestration.db", "task_sessions", { owner: "instance" }, "Which chat each task ran in."),
+  table("orchestration.db", "job_tombstones", { owner: "leave" }, "Markers of deleted jobs."),
+  table("orchestration.db", "job_worker_runs", { owner: "leave" }, "Worker run ledger, in flight."),
+  table("orchestration.db", "flow_builds", { owner: "packer", packer: "flow" }, "A flow's latest build."),
+  table(
+    "orchestration.db",
+    "flow_trigger_state",
+    { owner: "packer", packer: "flow" },
+    "A flow's trigger state; arrives paused.",
+  ),
+  table("orchestration.db", "flow_providers", { owner: "packer", packer: "flowProvider" }, "Flow providers."),
+  table("orchestration.db", "flow_provider_state", { owner: "leave" }, "A flow provider's live polling state."),
+  table("orchestration.db", "flow_provider_runs", { owner: "leave" }, "Flow provider run history."),
+  table("orchestration.db", "flow_provider_events", { owner: "leave" }, "Flow provider events."),
+  table("orchestration.db", "flow_runs", { owner: "leave" }, "Flow run history and live runs."),
+  table("orchestration.db", "flow_run_state", { owner: "leave" }, "Live flow run state."),
+  table("orchestration.db", "flow_run_waits", { owner: "leave" }, "Flow runs waiting, in flight."),
+  table("orchestration.db", "flow_events", { owner: "leave" }, "Flow run events."),
+  table("orchestration.db", "flow_compile_dispatches", { owner: "leave" }, "Flow compiles in flight."),
+  table("orchestration.db", "flow_conversation_locks", { owner: "leave" }, "Live flow conversation locks."),
+  table("orchestration.db", "flow_dispatch_permits", { owner: "leave" }, "Live flow dispatch permits."),
+  table("orchestration.db", "flow_readiness_reports", { owner: "rebuild" }, "Flow readiness, recomputed."),
+  table("orchestration.db", "flow_semantic_lint_results", { owner: "rebuild" }, "Flow lint results, recomputed."),
+  table("orchestration.db", "memory_systems", { owner: "packer", packer: "memorySystem" }, "Memory Spaces."),
+  table("orchestration.db", "contact_lists", { owner: "packer", packer: "contactList" }, "Contact lists."),
+  table(
+    "orchestration.db",
+    "contacts",
+    { owner: "instance", filter: CONTACTS_IN_NO_LIST },
+    "Contacts whose list is gone; the rest travel with their contact list.",
+  ),
+  table(
+    "orchestration.db",
+    "contact_channels",
+    { owner: "instance", filter: `contactId IN (SELECT id FROM contacts WHERE ${CONTACTS_IN_NO_LIST})` },
+    "Channels of contacts whose list is gone; the rest travel with their contact list.",
+  ),
+  table(
+    "orchestration.db",
+    "contact_handles",
+    { owner: "instance" },
+    "Every contact handle ever issued, so none is reused on the target.",
+  ),
+  table("orchestration.db", "agent_tags", { owner: "instance" }, "Agent tags."),
+  table("orchestration.db", "tag_order", { owner: "instance" }, "Tag order."),
+  table("orchestration.db", "applied_updates", { owner: "instance" }, "Which agent template updates were applied."),
+  table("orchestration.db", "workspace_remotes", { owner: "instance" }, "Workspace sync remotes."),
+  table("orchestration.db", "sync_baselines", { owner: "instance" }, "Workspace sync baselines."),
+  table("orchestration.db", "sync_operations", { owner: "leave" }, "Workspace sync operation log."),
+  table("orchestration.db", "workspace_mount_points", { owner: "instance" }, "Workspace mount points."),
+  table("orchestration.db", "sandbox_workspace_shares", { owner: "instance" }, "Sandbox workspace shares."),
+  table(
+    "orchestration.db",
+    "webhook_endpoints",
+    { owner: "instance" },
+    "Webhook endpoints; secret-named columns are redacted unless secrets are ticked, and endpoints arrive paused.",
+  ),
+  table(
+    "orchestration.db",
+    "webhook_registrations",
+    { owner: "instance" },
+    "Webhook registrations; secret columns redacted unless ticked.",
+  ),
+  table(
+    "orchestration.db",
+    "subscription_registrations",
+    { owner: "instance" },
+    "Subscription registrations; secret columns redacted unless ticked.",
+  ),
+  table("orchestration.db", "oauth_sessions", { owner: "instance", secret: true }, "OAuth sessions."),
+  table("orchestration.db", "backup_audit", { owner: "instance" }, "The backup audit log."),
+  table("orchestration.db", "backup_exports", { owner: "leave" }, "The workbench's own export registry."),
+  table("orchestration.db", "backup_export_parts", { owner: "leave" }, "The workbench's own export registry."),
+  table("orchestration.db", "backup_imports", { owner: "leave" }, "The workbench's own import registry."),
+  table("orchestration.db", "domain_events", { owner: "leave" }, "The domain-event outbox, in flight."),
+  table("orchestration.db", "dynamic_tool_invocations", { owner: "leave" }, "Dynamic tool invocation log."),
+  table(
+    "orchestration.db",
+    "operator_requests",
+    { owner: "leave" },
+    "Requests waiting for the operator, in flight on the source.",
+  ),
+  table("orchestration.db", "operator_request_deliveries", { owner: "leave" }, "Delivery state of operator requests."),
+  table("orchestration.db", "pending_asks", { owner: "leave" }, "Questions in flight."),
+  table("orchestration.db", "session_nudge_state", { owner: "leave" }, "Live session nudge state."),
+  table("orchestration.db", "meta", { owner: "keepTarget" }, "Schema markers of this instance."),
+
+  // -------------------------------------------------------------------------
+  // Top-level config keys
+  // -------------------------------------------------------------------------
+  configKey("gateway", "keepTarget", "Instance-bound: bind, auth, TLS, origins (`canon/instance-bound-config.ts`)."),
+  configKey("meta", "keepTarget", "When and by which version this instance's config was written."),
+  configKey("wizard", "keepTarget", "This instance's onboarding state."),
+  configKey("update", "keepTarget", "The update channel, set by the platform."),
+  configKey("discovery", "keepTarget", "This machine's network discovery."),
+  configKey("canvasHost", "keepTarget", "This machine's canvas host binding."),
+  configKey("nodeHost", "keepTarget", "This machine's node-host settings."),
+  configKey("$schema", "leave", "An editor hint."),
+  configKey("agents", "instance", "Agent defaults; `agents.list` is written by the agent packer and never merged."),
+  configKey("auth", "instance", "Auth profile order and settings."),
+  configKey("models", "instance", "Model providers and catalogue settings; secret values redacted unless ticked."),
+  configKey("channels", "instance", "Channel accounts; secret values redacted unless ticked; accounts arrive paused."),
+  configKey(
+    "plugins",
+    "instance",
+    "Plugin entries; instance-bound paths (load paths, installs, allow-list) stay on the target.",
+  ),
+  configKey("tools", "instance", "Tool settings; instance-bound paths stay on the target."),
+  configKey("browser", "instance", "Browser settings; instance-bound paths stay on the target."),
+  configKey("hooks", "instance", "Hook settings; secret values redacted unless ticked."),
+  configKey("env", "instance", "Environment values; redacted unless ticked."),
+  configKey("secrets", "instance", "Secret providers and references."),
+  configKey("skills", "instance", "Skill settings."),
+  configKey("memory", "instance", "Memory settings."),
+  configKey("mcp", "instance", "MCP servers; secret values redacted unless ticked."),
+  configKey("acp", "instance", "Agent client protocol settings."),
+  configKey("session", "instance", "Session settings."),
+  configKey("messages", "instance", "Message settings."),
+  configKey("commands", "instance", "Command settings."),
+  configKey("approvals", "instance", "Approval settings."),
+  configKey("bindings", "instance", "Channel bindings."),
+  configKey("broadcast", "instance", "Broadcast settings."),
+  configKey("audio", "instance", "Audio settings."),
+  configKey("media", "instance", "Media settings."),
+  configKey("talk", "instance", "Talk settings."),
+  configKey("cron", "instance", "Scheduler settings."),
+  configKey("resources", "instance", "Resource monitor thresholds."),
+  configKey("web", "instance", "Web settings."),
+  configKey("ui", "instance", "UI settings."),
+  configKey("logging", "instance", "Logging settings."),
+  configKey("diagnostics", "instance", "Diagnostics settings."),
+  configKey("cli", "instance", "CLI settings."),
+];
+
+/**
+ * What a new tenant boots with: the definition of fresh. A full restore goes
+ * only into an instance whose candidate lists hold nothing beyond these (lane
+ * 2's fresh check reads this list). The Default project is not an entity type;
+ * the fresh check reads it through `DEFAULT_PROJECT_ID`.
+ */
+export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
+  ...BUILTIN_PROFILES.map(
+    (profile): CensusBootDefault => ({
+      entityType: "agent",
+      by: "id",
+      id: profile.agentId,
+      reason: "A built-in agent every instance boots with (`BUILTIN_PROFILES`).",
+    }),
+  ),
+  ...BUILTIN_PROFILES.map(
+    (profile): CensusBootDefault => ({
+      entityType: "workspace",
+      by: "ownerAgent",
+      id: profile.agentId,
+      reason: "A built-in agent's own workspace, registered at boot.",
+    }),
+  ),
+  {
+    entityType: "workspace",
+    by: "slug",
+    id: "default",
+    reason: "The default workspace (`ensureDefaultWorkspace`).",
+  },
+  {
+    entityType: "workspace",
+    by: "slug",
+    id: "memory-systems",
+    reason: "The shared Memory Spaces workspace (`ensureMemorySystemsWorkspace`).",
+  },
+  ...Object.values(CORE_PRIMARY_MEMORY_IDENTITIES).flatMap((identity): CensusBootDefault[] => [
+    {
+      entityType: "memorySystem",
+      by: "slug",
+      id: identity.slug,
+      reason: `The core memory of ${identity.ownerAgent} (\`provisionCoreAgentMemory\`).`,
+    },
+    {
+      entityType: "workspace",
+      by: "slug",
+      id: identity.slug,
+      reason: `The workspace of ${identity.ownerAgent}'s core memory.`,
+    },
+  ]),
+];
+
+// ---------------------------------------------------------------------------
+// Lookups
+// ---------------------------------------------------------------------------
+
+/** The census indexed by key. */
+export const CENSUS_BY_KEY: ReadonlyMap<string, CensusEntry> = new Map(
+  CENSUS.map((entry) => [censusKey(entry.store), entry]),
+);
+
+function segmentPattern(segment: string): RegExp {
+  const escaped = segment.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*");
+  return new RegExp(`^${escaped}$`);
+}
+
+const COMPILED_PATHS = CENSUS.flatMap((entry) =>
+  entry.store.kind === "path"
+    ? [
+        {
+          entry,
+          root: entry.store.root,
+          segments: entry.store.path.split("/").map(segmentPattern),
+          literal: !entry.store.path.includes("*"),
+        },
+      ]
+    : [],
+);
+
+/** A root-relative path, seen from every root that is the same directory on this host. */
+export interface CensusPathCandidate {
+  root: InstanceRoot;
+  path: string;
+}
+
+/**
+ * The entry that owns a path: the most specific entry whose pattern matches
+ * the path or one of its ancestors, across every root the path is under. More
+ * segments win; at equal depth a literal beats a pattern. Null when no entry
+ * covers it (an unclassified store).
+ */
+export function resolveCensusPathOwner(candidates: readonly CensusPathCandidate[]): CensusEntry | null {
+  let best: { entry: CensusEntry; depth: number; literal: boolean } | null = null;
+  for (const candidate of candidates) {
+    const segments = candidate.path.split("/").filter(Boolean);
+    for (const compiled of COMPILED_PATHS) {
+      if (compiled.root !== candidate.root || compiled.segments.length > segments.length) {
+        continue;
+      }
+      if (!compiled.segments.every((pattern, index) => pattern.test(segments[index]))) {
+        continue;
+      }
+      const depth = compiled.segments.length;
+      if (!best || depth > best.depth || (depth === best.depth && compiled.literal && !best.literal)) {
+        best = { entry: compiled.entry, depth, literal: compiled.literal };
+      }
+    }
+  }
+  return best?.entry ?? null;
+}
+
+/**
+ * True when a census entry names something strictly below this path under one
+ * of its roots, so a walk must look inside rather than hand the whole folder to
+ * the folder's own owner (`cron/` is left, `cron/runs/` is carried).
+ */
+export function censusHasEntriesBelow(candidates: readonly CensusPathCandidate[]): boolean {
+  return candidates.some((candidate) => {
+    const segments = candidate.path.split("/").filter(Boolean);
+    return COMPILED_PATHS.some(
+      (compiled) =>
+        compiled.root === candidate.root &&
+        compiled.segments.length > segments.length &&
+        segments.every((segment, index) => compiled.segments[index].test(segment)),
+    );
+  });
+}
+
+/** The census entry of one table, if any. */
+export function censusTableEntry(database: string, name: string): CensusEntry | undefined {
+  return CENSUS_BY_KEY.get(censusKey({ kind: "table", database, table: name }));
+}
+
+/** The census entry of one top-level config key, if any. */
+export function censusConfigEntry(key: string): CensusEntry | undefined {
+  return CENSUS_BY_KEY.get(censusKey({ kind: "configKey", key }));
+}

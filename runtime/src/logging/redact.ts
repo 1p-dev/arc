@@ -12,7 +12,8 @@ const DEFAULT_REDACT_MIN_LENGTH = 18;
 const DEFAULT_REDACT_KEEP_START = 6;
 const DEFAULT_REDACT_KEEP_END = 4;
 
-const DEFAULT_REDACT_PATTERNS: string[] = [
+/** Patterns that find a credential by the words around it: an assignment, a JSON field, a flag, a header. */
+const CONTEXT_REDACT_PATTERNS: string[] = [
   // ENV-style assignments.
   String.raw`\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)\b\s*[=:]\s*(["']?)([^\s"'\\]+)\1`,
   // JSON fields.
@@ -21,6 +22,16 @@ const DEFAULT_REDACT_PATTERNS: string[] = [
   String.raw`--(?:api[-_]?key|token|secret|password|passwd)\s+(["']?)([^\s"']+)\1`,
   // Authorization headers.
   String.raw`Authorization\s*[:=]\s*Bearer\s+([A-Za-z0-9._\-+=]+)`,
+];
+
+/**
+ * Patterns that find a credential by its own shape, whatever surrounds it: a
+ * bearer token, a PEM block, a known key prefix, a JWT, a Telegram bot token.
+ * The logs mask these; the backup export's token scan (`backup/token-scan.ts`)
+ * refuses an unencrypted archive that still holds one. One dictionary for both,
+ * so what the logs would mask is exactly what a secrets-off backup may not carry.
+ */
+export const TOKEN_SHAPE_PATTERNS: readonly string[] = [
   String.raw`\bBearer\s+([A-Za-z0-9._\-+=]{18,})\b`,
   // PEM blocks. ANY label, not only PRIVATE KEY: the 0.3.198 shakedown planted
   // `-----BEGIN FAKE TEST KEY-----` and it crossed both surfaces intact, and a
@@ -54,6 +65,8 @@ const DEFAULT_REDACT_PATTERNS: string[] = [
   String.raw`\bbot(\d{6,}:[A-Za-z0-9_-]{20,})\b`,
   String.raw`\b(\d{6,}:[A-Za-z0-9_-]{20,})\b`,
 ];
+
+const DEFAULT_REDACT_PATTERNS: string[] = [...CONTEXT_REDACT_PATTERNS, ...TOKEN_SHAPE_PATTERNS];
 
 type RedactOptions = {
   mode?: RedactSensitiveMode;

@@ -8,7 +8,13 @@ import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAudit, type AuditAction } from "./audit.js";
 import { writeAudit } from "./audit.js";
-import type { ImportCreateRequest, ImportCreateResponse, ImportUnlockResponse } from "./full-contracts.js";
+import type {
+  ExportEstimateRequest,
+  ExportEstimateResponse,
+  ImportCreateRequest,
+  ImportCreateResponse,
+  ImportUnlockResponse,
+} from "./full-contracts.js";
 import type { ImportResolution } from "./import.js";
 import {
   SELECTION_KEY_BY_TYPE,
@@ -24,8 +30,9 @@ import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./sche
 import {
   captureExportProjectGraph,
   eligibleIdsByEntityType,
+  exportSelectionFor,
+  scopeEligibleIds,
   validateExportScope,
-  validateSelectionAgainstProjectGraph,
 } from "./scope.js";
 
 interface GatewayApi {
@@ -68,12 +75,13 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     const { startExport } = await loadBackupRuntime();
     configureBackupRuntime(context);
     const actor = connection?.principal?.id ?? "unknown";
-    const selection = (params?.selection ?? {}) as Selection;
     const scope = params?.scope as ExportScope | undefined;
     if (!scope) {
       respond(false, undefined, { code: "scope_required", message: "export scope is required" });
       return;
     }
+    // A full backup (`{ kind: "instance" }`) that names no types means all of them.
+    const selection = exportSelectionFor(scope, params?.selection as Selection | undefined);
     const flags = (params?.flags as ExportFlags | undefined) ?? {
       includeDependencies: true,
       includeWorkspaceFiles: false,
@@ -81,10 +89,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     };
     try {
       validateExportScope(scope, selection);
-      const graph = captureExportProjectGraph(scope);
-      if (scope.kind !== "global") {
-        validateSelectionAgainstProjectGraph(selection, graph);
-      }
+      scopeEligibleIds(scope, selection, captureExportProjectGraph(scope));
     } catch (err) {
       respond(false, undefined, {
         code: "invalid_scope",
@@ -101,6 +106,39 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
     });
     respond(true, { exportId });
+  });
+
+  // What the Backup tab says before the button is pressed: counts, bytes,
+  // parts, free space and the mode the prepared set would use (estimate.ts).
+  api.registerGatewayMethod("backup.export.estimate", async ({ params, respond, context }) => {
+    configureBackupRuntime(context);
+    const scope = params?.scope as ExportEstimateRequest["scope"] | undefined;
+    if (!scope) {
+      respond(false, undefined, { code: "scope_required", message: "export scope is required" });
+      return;
+    }
+    const flags = (params?.flags as ExportFlags | undefined) ?? {
+      includeDependencies: true,
+      includeWorkspaceFiles: false,
+      includeSecrets: false,
+    };
+    try {
+      const [{ estimateExport, freeSpacePlanner, ESTIMATE_PART_BYTES }, { backupsDir }] = await Promise.all([
+        import("./estimate.js"),
+        import("./export.js"),
+      ]);
+      const { response } = await estimateExport(
+        { scope, selection: params?.selection as ExportEstimateRequest["selection"], flags },
+        { plan: freeSpacePlanner(backupsDir(), ESTIMATE_PART_BYTES), partBytes: ESTIMATE_PART_BYTES },
+      );
+      const payload: ExportEstimateResponse = response;
+      respond(true, payload);
+    } catch (err) {
+      respond(false, undefined, {
+        code: "estimate_failed",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
   });
 
   // The prepared set as the contract's `ExportStatusResponse` (mode, phase,

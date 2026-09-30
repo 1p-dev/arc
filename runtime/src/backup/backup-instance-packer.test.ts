@@ -1,0 +1,406 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
+import {
+  closeOrchestrationDb,
+  getOrchestrationDb,
+  setOrchestrationDbPathForTests,
+} from "../easy-db/orchestration-store.js";
+import { captureEnv } from "../test-utils/env.js";
+import { censusKey, INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
+import { extractAllToDir } from "./import-archive.js";
+import { packInstance } from "./pack-instance.js";
+import { SECRET_SENTINEL } from "./redact.js";
+import { assertFileHasNoTokenShape, hasTokenShape, ObservedZipPartWriter, TokenShapeError } from "./token-scan.js";
+
+// A unique canary in every secret store. Without "Include secrets" no canary
+// may reach the archive, in any part, as text or inside a database; with it,
+// every one travels. Each canary is credential-shaped, so the token scan would
+// also catch it if a redaction missed.
+
+function canary(name: string): string {
+  return `sk-canary${name}A1b2C3d4E5f6G7h8`;
+}
+
+const CANARIES = {
+  env: canary("env"),
+  toolSecrets: canary("toolsecrets"),
+  whatsapp: canary("whatsapp"),
+  claude: canary("claude"),
+  codex: canary("codex"),
+  gws: canary("gws"),
+  rclone: canary("rclone"),
+  matrixCrypto: canary("matrixcrypto"),
+  browser: canary("browser"),
+  homeCredentials: canary("homecredentials"),
+  authKey: canary("authkey"),
+  oauthAccess: canary("oauthaccess"),
+  oauthRefresh: canary("oauthrefresh"),
+  telegramBot: canary("telegrambot"),
+  modelKey: canary("modelkey"),
+  envVar: canary("envvar"),
+  dynamicTool: canary("dynamictool"),
+  apiKeyRow: canary("apikeyrow"),
+  oauthSession: canary("oauthsession"),
+  webhookSecret: canary("webhooksecret"),
+  phoneLineSecret: canary("phonelinesecret"),
+  teamChatPost: canary("teamchatpost"),
+} as const;
+
+/** Never carried, ticked or not: `gateway.*` is instance-bound. */
+const GATEWAY_CANARY = canary("gatewaytoken");
+
+const ENV_KEYS = [
+  "HOME",
+  "EASY_HOME",
+  "OPENCLAW_HOME",
+  "EASY_STATE_DIR",
+  "OPENCLAW_STATE_DIR",
+  "EASY_CONFIG_PATH",
+  "OPENCLAW_CONFIG_PATH",
+];
+
+let root = "";
+let state = "";
+let home = "";
+let env: ReturnType<typeof captureEnv>;
+
+function write(file: string, contents: string | Buffer): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, contents);
+}
+
+function writeJson(file: string, value: unknown): void {
+  write(file, `${JSON.stringify(value, null, 2)}\n`);
+}
+
+function seedDatabase(file: string, ddl: string, insert: string, values: string[]): void {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const db = new DatabaseSync(file);
+  try {
+    db.exec("PRAGMA journal_mode = WAL");
+    db.exec(ddl);
+    db.prepare(insert).run(...values);
+  } finally {
+    db.close();
+  }
+}
+
+function seedInstance(): void {
+  // Secret stores: left out without the tick.
+  write(path.join(state, ".env"), `OPENAI_API_KEY=${CANARIES.env}\n`); // secret-scan-ok: a test canary, not a credential
+  writeJson(path.join(state, "tool-secrets.json"), { weather: CANARIES.toolSecrets });
+  writeJson(path.join(state, "credentials", "whatsapp", "default", "creds.json"), { noiseKey: CANARIES.whatsapp });
+  writeJson(path.join(state, "credentials", "telegram-allowFrom.json"), ["12345"]);
+  writeJson(path.join(state, "claude", ".credentials.json"), { oauth: CANARIES.claude });
+  writeJson(path.join(state, "codex", "auth.json"), { tokens: CANARIES.codex }); // secret-scan-ok: a test canary, not a credential
+  writeJson(path.join(state, "gws", "credentials.json"), { refresh: CANARIES.gws });
+  write(path.join(state, "rclone", "rclone.conf"), `[drive]\ntoken = ${CANARIES.rclone}\n`); // secret-scan-ok: a test canary, not a credential
+  write(
+    path.join(state, "matrix", "accounts", "a", "server__user", "hash", "crypto", "store.json"),
+    CANARIES.matrixCrypto,
+  );
+  writeJson(path.join(state, "matrix", "accounts", "a", "server__user", "hash", "bot-storage.json"), { sync: "s1" });
+  write(path.join(state, "browser", "work", "user-data", "Cookies"), CANARIES.browser);
+  writeJson(path.join(home, "credentials", "legacy.json"), { token: CANARIES.homeCredentials }); // secret-scan-ok: a test canary, not a credential
+
+  // Carried with values redacted.
+  writeJson(path.join(home, "agents", "default", "agent", "auth-profiles.json"), {
+    version: 1,
+    profiles: {
+      "openai:default": { type: "api_key", provider: "openai", key: CANARIES.authKey },
+      "anthropic:me": {
+        type: "oauth",
+        provider: "anthropic",
+        access: CANARIES.oauthAccess,
+        refresh: CANARIES.oauthRefresh,
+        expires: 1,
+      },
+      "groq:vault": { type: "api_key", provider: "groq", keyRef: { source: "vault", provider: "easy", id: "item-1" } },
+    },
+  });
+  writeJson(path.join(state, "easy.json"), {
+    gateway: { mode: "local", auth: { token: GATEWAY_CANARY } }, // secret-scan-ok: a test canary, not a credential
+    meta: { lastTouchedVersion: "0.3.280" },
+    agents: { defaults: { maxConcurrent: 4 }, list: [{ id: "main" }] },
+    channels: { telegram: { enabled: true, botToken: CANARIES.telegramBot } }, // secret-scan-ok: a test canary, not a credential
+    models: {
+      providers: {
+        custom: { baseUrl: "https://models.example.test", apiKey: CANARIES.modelKey, models: [] }, // secret-scan-ok: a test canary, not a credential
+        stored: {
+          baseUrl: "https://stored.example.test",
+          apiKey: { source: "vault", provider: "easy", id: "item-2" },
+          models: [],
+        },
+      },
+    },
+    env: { vars: { EXTRA: CANARIES.envVar } },
+    logging: { level: "info" },
+  });
+  writeJson(path.join(state, "dynamic-tools", "weather.json"), { name: "weather", apiKey: CANARIES.dynamicTool }); // secret-scan-ok: a test canary, not a credential
+  writeJson(path.join(state, "site-settings.json"), { siteName: "Acme" });
+  writeJson(path.join(state, "telegram", "update-offset-default.json"), { lastUpdateId: 42 });
+
+  // Stores that stay behind or are rebuilt.
+  write(path.join(state, "logs", "gateway.log"), "log line\n");
+  writeJson(path.join(state, "devices", "paired.json"), { devices: [] });
+  write(path.join(state, "cron", "jobs.json"), "{}\n");
+  write(path.join(state, "cron", "runs", "job-1.jsonl"), '{"ok":true}\n');
+
+  // Databases: snapshots, and rows of the two row-dump databases.
+  seedDatabase(
+    path.join(state, "phone-lines.db"),
+    "CREATE TABLE phone_lines (line_id TEXT PRIMARY KEY, name TEXT, webhook_secret TEXT)",
+    "INSERT INTO phone_lines (line_id, name, webhook_secret) VALUES (?, ?, ?)",
+    ["line-1", "Front desk", CANARIES.phoneLineSecret],
+  );
+  seedDatabase(
+    path.join(state, "team-chat.db"),
+    "CREATE TABLE team_chat_posts (id TEXT PRIMARY KEY, body TEXT)",
+    "INSERT INTO team_chat_posts (id, body) VALUES (?, ?)",
+    ["post-1", `here is the key ${CANARIES.teamChatPost} for the build`],
+  );
+  getEasyDb()
+    .prepare("INSERT INTO api_keys (id, name, key_prefix, key_hash, scopes_json, created_at) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("key-1", "ci", "ek_live", CANARIES.apiKeyRow, "[]", 1);
+  getEasyDb()
+    .prepare("INSERT INTO ui_preferences (key, value_json, updated_at) VALUES (?, ?, ?)")
+    .run("theme", '"dark"', "2026-09-30");
+  getOrchestrationDb()
+    .prepare("INSERT INTO oauth_sessions (id, provider, returnUrl, createdAt, error) VALUES (?, ?, ?, ?, ?)")
+    .run("oauth-1", "google", "https://x.example.test", "2026-09-30", CANARIES.oauthSession);
+  getOrchestrationDb()
+    .prepare("INSERT INTO webhook_endpoints (id, name, kind, source, auth, createdAt) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("hook-1", "Inbound", "flow", "operator", JSON.stringify({ mode: "hmac", secret: CANARIES.webhookSecret }), 1); // secret-scan-ok: a test canary, not a credential
+  getOrchestrationDb().prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)").run("main", "Sales");
+}
+
+interface PackedArchive {
+  bundle: InstanceBundle;
+  /** Every extracted entry by archive path. */
+  entries: Map<string, Buffer>;
+}
+
+async function pack(includeSecrets: boolean): Promise<PackedArchive> {
+  const outDir = path.join(root, `out-${includeSecrets ? "ticked" : "unticked"}`);
+  fs.mkdirSync(outDir, { recursive: true });
+  const writer = new ObservedZipPartWriter({
+    outDir,
+    exportId: includeSecrets ? "ticked" : "unticked",
+    scanForTokenShapes: !includeSecrets,
+    // Small parts, so the canaries are checked across more than one part.
+    partBytesThreshold: 4096,
+  });
+  await packInstance({ writer, includeSecrets, includeWorkspaceFiles: false, includeAgentSkills: false });
+  const parts = await writer.close();
+  expect(parts.length).toBeGreaterThan(1);
+  const entries = new Map<string, Buffer>();
+  for (const part of parts) {
+    const dir = path.join(outDir, `x-${part.partNumber}`);
+    await extractAllToDir(part.path, dir);
+    const walk = (current: string) => {
+      for (const name of fs.readdirSync(current)) {
+        const abs = path.join(current, name);
+        if (fs.statSync(abs).isDirectory()) {
+          walk(abs);
+        } else {
+          entries.set(path.relative(dir, abs).split(path.sep).join("/"), fs.readFileSync(abs));
+        }
+      }
+    };
+    walk(dir);
+  }
+  const primary = entries.get(INSTANCE_ARCHIVE_PATHS.primary);
+  expect(primary, "instance/instance.json").toBeDefined();
+  return { bundle: JSON.parse(primary!.toString("utf8")) as InstanceBundle, entries };
+}
+
+function entriesHolding(entries: Map<string, Buffer>, needle: string): string[] {
+  return [...entries].filter(([, data]) => data.includes(needle)).map(([name]) => name);
+}
+
+beforeEach(() => {
+  env = captureEnv(ENV_KEYS);
+  root = fs.mkdtempSync(path.join(os.tmpdir(), "instance-packer-"));
+  state = path.join(root, "state");
+  const nodeHome = path.join(root, "node");
+  home = path.join(nodeHome, ".openclaw");
+  fs.mkdirSync(state, { recursive: true });
+  fs.mkdirSync(home, { recursive: true });
+  for (const key of ENV_KEYS) {
+    delete process.env[key];
+  }
+  process.env.HOME = nodeHome;
+  process.env.EASY_STATE_DIR = state;
+  // The test runner's fast mode names the config `openclaw.json`; a fresh
+  // install names it `easy.json`, which is what this instance has.
+  process.env.EASY_CONFIG_PATH = path.join(state, "easy.json");
+  setOrchestrationDbPathForTests(path.join(state, "jobs", "orchestration.db"));
+  setEasyDbPathForTests(path.join(state, "easy.db"));
+  fs.mkdirSync(path.join(state, "jobs"), { recursive: true });
+  getOrchestrationDb();
+  getEasyDb();
+  seedInstance();
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  closeEasyDb();
+  setOrchestrationDbPathForTests(null);
+  setEasyDbPathForTests(null);
+  env.restore();
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
+describe("the instance packer without secrets", () => {
+  it("carries no canary anywhere, in any part, as text or inside a database", async () => {
+    const { entries } = await pack(false);
+    for (const [name, value] of Object.entries({ ...CANARIES, gateway: GATEWAY_CANARY })) {
+      expect(entriesHolding(entries, value), name).toEqual([]);
+    }
+  });
+
+  it("names every secret store it left out, and the vault", async () => {
+    const { bundle } = await pack(false);
+    expect(bundle.includesSecrets).toBe(false);
+    expect(bundle.omitted.secretStores).toEqual(
+      expect.arrayContaining([
+        censusKey({ kind: "path", root: "state", path: ".env" }),
+        censusKey({ kind: "path", root: "state", path: "tool-secrets.json" }),
+        censusKey({ kind: "path", root: "state", path: "credentials" }),
+        censusKey({ kind: "path", root: "state", path: "claude" }),
+        censusKey({ kind: "path", root: "state", path: "codex" }),
+        censusKey({ kind: "path", root: "state", path: "gws" }),
+        censusKey({ kind: "path", root: "state", path: "rclone" }),
+        censusKey({ kind: "path", root: "state", path: "matrix/accounts/*/*/*/crypto*" }),
+        censusKey({ kind: "path", root: "cfg", path: "browser/*/user-data" }),
+        censusKey({ kind: "path", root: "home", path: "credentials" }),
+        censusKey({ kind: "path", root: "state", path: "vault.db" }),
+        censusKey({ kind: "table", database: "easy.db", table: "api_keys" }),
+        censusKey({ kind: "table", database: "orchestration.db", table: "oauth_sessions" }),
+      ]),
+    );
+    expect(bundle.files.every((file) => !file.secret)).toBe(true);
+  });
+
+  it("keeps allow-lists, vault references, settings and rows, none of them secrets", async () => {
+    const { bundle, entries } = await pack(false);
+    expect(bundle.files.map((file) => `${file.root}:${file.path}`)).toEqual(
+      expect.arrayContaining([
+        "state:credentials/telegram-allowFrom.json",
+        "state:site-settings.json",
+        "state:telegram/update-offset-default.json",
+        "state:dynamic-tools/weather.json",
+        "state:matrix/accounts/a/server__user/hash/bot-storage.json",
+        "cfg:cron/runs/job-1.jsonl",
+        "home:agents/default/agent/auth-profiles.json",
+      ]),
+    );
+    const carried = bundle.files.map((file) => file.path);
+    expect(carried).not.toContain("logs/gateway.log");
+    expect(carried).not.toContain("devices/paired.json");
+    expect(carried).not.toContain("cron/jobs.json");
+
+    const authProfiles = JSON.parse(
+      entries.get("instance/files/home/agents/default/agent/auth-profiles.json")!.toString("utf8"),
+    ) as { profiles: Record<string, Record<string, unknown>> };
+    expect(authProfiles.profiles["openai:default"].key).toBe(SECRET_SENTINEL);
+    expect(authProfiles.profiles["anthropic:me"].access).toBe(SECRET_SENTINEL);
+    expect(authProfiles.profiles["groq:vault"].keyRef).toEqual({ source: "vault", provider: "easy", id: "item-1" });
+
+    const config = JSON.parse(entries.get(INSTANCE_ARCHIVE_PATHS.config)!.toString("utf8")) as {
+      gateway?: unknown;
+      meta?: unknown;
+      agents?: unknown;
+      logging?: unknown;
+      channels: { telegram: unknown };
+      models: { providers: { stored: { apiKey: unknown } } };
+    };
+    expect(config.gateway).toBeUndefined();
+    expect(config.meta).toBeUndefined();
+    expect(config.agents).toEqual({ defaults: { maxConcurrent: 4 } });
+    expect(config.channels.telegram).toEqual({ enabled: true, botToken: SECRET_SENTINEL });
+    expect(config.models.providers.stored.apiKey).toEqual({ source: "vault", provider: "easy", id: "item-2" });
+    expect(config.logging).toEqual({ level: "info" });
+    expect(bundle.configKeys).toEqual(["agents", "channels", "env", "logging", "models"]);
+
+    expect(bundle.rows.map((row) => `${row.database}:${row.table}`)).toEqual(
+      expect.arrayContaining([
+        "easy.db:ui_preferences",
+        "orchestration.db:agent_tags",
+        "orchestration.db:webhook_endpoints",
+      ]),
+    );
+    const hooks = entries.get("instance/rows/orchestration.db/webhook_endpoints.jsonl")!.toString("utf8").trim();
+    expect(JSON.parse(JSON.parse(hooks).auth)).toEqual({ mode: "hmac", secret: SECRET_SENTINEL });
+    expect(bundle.databases.map((database) => database.path).toSorted()).toEqual(["phone-lines.db", "team-chat.db"]);
+    const teamChat = bundle.databases.find((database) => database.path === "team-chat.db")!;
+    expect(entries.get(teamChat.archivePath)?.subarray(0, 15).toString("latin1")).toBe("SQLite format 3");
+  });
+
+  it("fails the export naming the entry when a store it carries holds a credential", async () => {
+    write(path.join(state, "telegram", "notes.txt"), `pasted by mistake: ${canary("planted")}\n`);
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "leak", scanForTokenShapes: true });
+    const run = packInstance({
+      writer,
+      includeSecrets: false,
+      includeWorkspaceFiles: false,
+      includeAgentSkills: false,
+    });
+    await expect(run).rejects.toThrow(TokenShapeError);
+    await expect(run).rejects.toThrow("instance/files/state/telegram/notes.txt");
+    await writer.close().catch(() => undefined);
+  });
+
+  it("carries and lists a store the census does not name", async () => {
+    writeJson(path.join(state, "a-new-store", "data.json"), { hello: "world" });
+    const { bundle } = await pack(false);
+    expect(bundle.unclassified).toContain("state:a-new-store");
+    expect(bundle.files.some((file) => file.path === "a-new-store/data.json")).toBe(true);
+  });
+});
+
+describe("the instance packer with secrets", () => {
+  it("carries every canary, secret stores under instance/secrets, and never the gateway's own", async () => {
+    const { bundle, entries } = await pack(true);
+    for (const [name, value] of Object.entries(CANARIES)) {
+      expect(entriesHolding(entries, value).length, name).toBeGreaterThan(0);
+    }
+    expect(entriesHolding(entries, GATEWAY_CANARY)).toEqual([]);
+    expect(bundle.includesSecrets).toBe(true);
+    expect(bundle.omitted.secretStores).toEqual([]);
+    expect(entriesHolding(entries, CANARIES.whatsapp)).toEqual([
+      "instance/secrets/files/state/credentials/whatsapp/default/creds.json",
+    ]);
+    expect(entriesHolding(entries, CANARIES.apiKeyRow)).toEqual(["instance/secrets/rows/easy.db/api_keys.jsonl"]);
+    const dotEnv = bundle.files.find((file) => file.path === ".env");
+    expect(dotEnv).toMatchObject({ secret: true, archivePath: "instance/secrets/files/state/.env" });
+  });
+});
+
+describe("the token scan", () => {
+  it("finds a credential's shape and leaves identifiers that only start like one", () => {
+    expect(hasTokenShape(`key=${canary("x")}`)).toBe(true);
+    expect(hasTokenShape("ghp_abcdefghij1234567890abcd")).toBe(true);
+    expect(hasTokenShape("-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----")).toBe(true); // secret-scan-ok: a fake PEM block the scan must recognise
+    expect(hasTokenShape('{"fold_root_path": "/data/workspaces/bay"}')).toBe(false);
+    expect(hasTokenShape("re_authenticate_the_session_now")).toBe(false);
+    expect(hasTokenShape("masked sk-abc123…wxyz in a log")).toBe(false);
+    expect(hasTokenShape("-----BEGIN RSA PRIVATE KEY-----\n…redacted…\n-----END RSA PRIVATE KEY-----")).toBe(false); // secret-scan-ok: a fake PEM block the scan must recognise
+    expect(hasTokenShape(SECRET_SENTINEL)).toBe(false);
+  });
+
+  it("scans a file across its read steps and skips binaries", async () => {
+    const big = path.join(root, "big.txt");
+    // The token straddles the 1 MiB step boundary.
+    const filler = `${"a".repeat(1024 * 1024 - 10)} `;
+    write(big, `${filler}${canary("straddle")}\n`);
+    await expect(assertFileHasNoTokenShape(big, "big.txt")).rejects.toThrow(TokenShapeError);
+    const binary = path.join(root, "blob.bin");
+    write(binary, Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(canary("binary"))]));
+    await expect(assertFileHasNoTokenShape(binary, "blob.bin")).resolves.toBeUndefined();
+  });
+});

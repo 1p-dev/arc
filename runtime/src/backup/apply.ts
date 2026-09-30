@@ -65,6 +65,9 @@ const appliers: Record<EntityType, EntityApplier | null> = {
   contactList: contactListApplier,
   chat: chatApplier,
   projects: null,
+  // The `instance` entity's applier is the restore lane's (lane 2): staged, then
+  // put in place by the boot step.
+  instance: null,
 };
 
 export function getApplier(type: EntityType): EntityApplier {

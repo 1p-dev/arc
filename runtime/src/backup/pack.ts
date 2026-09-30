@@ -24,6 +24,7 @@ import type { EntityType } from "./manifest.js";
 import { chatPacker } from "./pack-chats.js";
 import { agentPacker, jobPacker, workspacePacker } from "./pack-entities.js";
 import { flowPacker, flowProviderPacker } from "./pack-flows.js";
+import { instancePacker } from "./pack-instance.js";
 import { contactListPacker, memorySystemPacker, scheduledTaskPacker } from "./pack-knowledge.js";
 import { projectSkillPacker, skillPacker, systemNotePacker } from "./pack-skills.js";
 import type { EntityPacker, ListContext, ListedEntity } from "./pack-types.js";
@@ -78,6 +79,9 @@ const packers: Record<EntityType, EntityPacker | null> = {
   contactList: contactListPacker,
   chat: chatPacker,
   projects: null,
+  // The singleton that carries every store no other packer does; only the
+  // `instance` scope selects it, and it is packed last.
+  instance: instancePacker,
 };
 
 export function getPacker(type: EntityType): EntityPacker {

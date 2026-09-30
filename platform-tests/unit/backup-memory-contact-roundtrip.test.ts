@@ -265,7 +265,7 @@ describe("Memory Space and contact-list backup", () => {
       .run(...sqlParams(targetWorkspaceRoot, "workspace-research"));
 
     const diff = await previewImport(importId);
-    expect(diff.schemaVersion).toBe(6);
+    expect(diff.schemaVersion).toBe(7);
     expect(diff.projectMappings).toEqual([
       expect.objectContaining({
         sourceProjectId: DEFAULT_PROJECT_ID,
@@ -351,7 +351,7 @@ describe("Memory Space and contact-list backup", () => {
     expect(bulkMembership("scheduled_task")["task-research"]).toEqual([DEFAULT_PROJECT_ID]);
   });
 
-  it("rejects a V6 archive which grants Global access to an unsupported resource type", async () => {
+  it("rejects an archive (V7 today) which grants Global access to an unsupported resource type", async () => {
     const record = await runExport();
     const { importId, staging } = await stageExport(record);
     installStagedManifest(record, staging, (manifest) => {
@@ -365,7 +365,7 @@ describe("Memory Space and contact-list backup", () => {
     });
 
     await expect(previewImport(importId)).rejects.toThrow(
-      "invalid V6 project link policy section",
+      "invalid V7 project link policy section",
     );
   });
 

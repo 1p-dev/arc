@@ -1,8 +1,8 @@
 // Old archive shapes this importer still accepts (chunk 21; the handover R2
 // recorded when it parked the boot-time normalizers).
 //
-// These are the DISCRETE readers for master-manifest schema versions 4, 5 and
-// 6: the sections each version added, and what has to be true of them before
+// These are the DISCRETE readers for master-manifest schema versions 4, 5, 6
+// and 7: the sections each version added, and what has to be true of them before
 // an apply may touch live state. They are import-only -- they run when an
 // archive is imported and at no other time.
 //
@@ -34,20 +34,26 @@ import {
   isMasterManifestV4,
   isMasterManifestV5,
   isMasterManifestV6,
+  isMasterManifestV7,
   type EntityType,
   type MasterManifest,
   type MasterManifestV2,
 } from "./manifest.js";
 import type { ImportPlan } from "./planner.js";
 
+// Schema 7 is schema 6 plus the `instance` scope and entity and a `summary`:
+// each check below that reads a schema-6 section reads it on 7 too, and the
+// V7 guard it uses also proves the summary, so an archive claiming 7 without
+// one is refused at the first of them.
 export function validateFoldSourceConnections(master: MasterManifest): void {
-  if (![4, 5, 6].includes(master.schemaVersion)) {
+  if (![4, 5, 6, 7].includes(master.schemaVersion)) {
     return;
   }
   if (
     (master.schemaVersion === 4 && !isMasterManifestV4(master)) ||
     (master.schemaVersion === 5 && !isMasterManifestV5(master)) ||
-    (master.schemaVersion === 6 && !isMasterManifestV6(master))
+    (master.schemaVersion === 6 && !isMasterManifestV6(master)) ||
+    (master.schemaVersion === 7 && !isMasterManifestV7(master))
   ) {
     throw new Error(`invalid V${master.schemaVersion} Fold source connection section`);
   }
@@ -70,12 +76,13 @@ export function validateFoldSourceConnections(master: MasterManifest): void {
 }
 
 export function validateProjectLinkPolicies(master: MasterManifest, stagingDir: string): void {
-  if (master.schemaVersion !== 5 && master.schemaVersion !== 6) {
+  if (master.schemaVersion !== 5 && master.schemaVersion !== 6 && master.schemaVersion !== 7) {
     return;
   }
   if (
     (master.schemaVersion === 5 && !isMasterManifestV5(master)) ||
-    (master.schemaVersion === 6 && !isMasterManifestV6(master))
+    (master.schemaVersion === 6 && !isMasterManifestV6(master)) ||
+    (master.schemaVersion === 7 && !isMasterManifestV7(master))
   ) {
     throw new Error(`invalid V${master.schemaVersion} project link policy section`);
   }
@@ -130,11 +137,11 @@ export function validateProjectLinkPolicies(master: MasterManifest, stagingDir: 
 }
 
 export function validateProjectDefaultWorkspaces(master: MasterManifest, stagingDir: string): void {
-  if (master.schemaVersion !== 6) {
+  if (master.schemaVersion !== 6 && master.schemaVersion !== 7) {
     return;
   }
   if (!isMasterManifestV6(master)) {
-    throw new Error("invalid V6 Project default Workspace section");
+    throw new Error(`invalid V${master.schemaVersion} Project default Workspace section`);
   }
   const entityByKey = new Map(master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]));
   for (const project of master.projects) {
@@ -185,7 +192,7 @@ export function validateV6ProjectDefaultWorkspacePlan(
   plan: ImportPlan,
   projectInputs: Array<{ sourceId: string; targetId: string; create: boolean }>,
 ): void {
-  if (master.schemaVersion !== 6) {
+  if (master.schemaVersion !== 6 && master.schemaVersion !== 7) {
     return;
   }
   for (const projectInput of projectInputs) {

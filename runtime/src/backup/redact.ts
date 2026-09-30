@@ -9,6 +9,8 @@
 // exists (so we never wipe a credential) or drop the key (the secret was never
 // exported).
 
+import { coerceSecretRef, parseEnvTemplateSecretRef } from "../config/types.secrets.js";
+
 export const SECRET_SENTINEL = "__REDACTED__";
 
 // Keys whose values are treated as secret-bearing (substring, case-insensitive).
@@ -42,6 +44,53 @@ function deepRedact(v: unknown): unknown {
     return out;
   }
   return v;
+}
+
+/** A value that names a secret without holding it: a SecretRef (a vault item among them) or a `${VAR}` template. */
+export function isSecretReference(value: unknown): boolean {
+  return coerceSecretRef(value) !== null || parseEnvTemplateSecretRef(value) !== null;
+}
+
+/**
+ * Deep-clone `value`, replacing every STRING under a secret-named key with the
+ * sentinel, however deep, while keeping what `redactSecrets` would lose and
+ * the target needs: secret references (a `vault:` item, a `${VAR}`), which
+ * name a secret without holding it, and numbers and flags (`maxTokens`,
+ * `requireToken`), which are settings that merely have a secret-sounding name.
+ *
+ * `topLevelSections`: the top-level keys are section names (`secrets` is the
+ * secret providers section of the config, not a secret), so only the exact
+ * secret names (`env`) apply there. What the `instance` packer uses for the
+ * config and every JSON file and database value it carries without secrets.
+ */
+export function redactSecretValues<T>(value: T, options: { topLevelSections?: boolean } = {}): T {
+  const walk = (node: unknown, secret: boolean): unknown => {
+    if (typeof node === "string") {
+      return secret && !isSecretReference(node) ? SECRET_SENTINEL : node;
+    }
+    if (Array.isArray(node)) {
+      return node.map((item) => walk(item, secret));
+    }
+    if (node && typeof node === "object") {
+      if (secret && isSecretReference(node)) {
+        return structuredClone(node);
+      }
+      const out: Record<string, unknown> = {};
+      for (const [key, item] of Object.entries(node as Record<string, unknown>)) {
+        out[key] = walk(item, secret || isSecretKey(key));
+      }
+      return out;
+    }
+    return node;
+  };
+  if (options.topLevelSections && value && typeof value === "object" && !Array.isArray(value)) {
+    const out: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+      out[key] = walk(item, SECRET_KEY_EXACT.has(key.toLowerCase()));
+    }
+    return out as T;
+  }
+  return walk(value, false) as T;
 }
 
 /**

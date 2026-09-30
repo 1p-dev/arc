@@ -164,6 +164,22 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "Sets journal_mode but NO busy_timeout, so a contended write throws at once instead of blocking. A different defect from this class -- a dropped team-chat thread row rather than a stopped loop -- and not this lane's.",
     },
   ],
+  "backup/instance-databases.ts": [
+    {
+      file: "<private snapshot copy>",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "The backup's `instance` packer redacting or reading a database COPY that `createSqliteSnapshot` made for this export alone, never a live store: no other process or connection knows the file, so nothing can hold its lock. Rows are read and redacted a page at a time with a yield between pages.",
+    },
+    {
+      file: "<private snapshot copy>",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly: the row dumps and the table listing read the same private copy.",
+    },
+  ],
   "catalog/cleanup-legacy-model-keys.ts": [
     {
       file: "routing.db",
@@ -207,6 +223,29 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       note: "The 0.3.195 lane converted the domain-event outbox. The search-indexer sidecar opens this file read-write (SEARCH_INDEXER_PLUGIN_DB_PATH) but only reads, so it is not a writer-lock holder; the writer found in the tree is the operator probe scripts/probes/debug/wipe-session-index.sh.",
     },
   ],
+  "easy-db/sqlite-snapshot.ts": [
+    {
+      file: "<any live store> (source)",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly, with the constructor's own `timeout` rather than the pragma, inside a worker thread: `node:sqlite`'s `backup()` copies the store (the vault's snapshot, and every database a full backup carries). Moved here from `vault/backup.ts`.",
+    },
+    {
+      file: "<private snapshot copy>",
+      busyTimeoutMs: null,
+      writable: false,
+      contention: "none",
+      note: "readOnly verification of the copy (`quick_check`, `user_version`), in the same worker.",
+    },
+    {
+      file: "<private snapshot copy>",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "`compactSqliteFile`: rollback-journal mode and `VACUUM` on a copy no other connection knows, in a worker thread.",
+    },
+  ],
   "gateway/usage-db/database.ts": [
     {
       file: "usage.db",
@@ -241,22 +280,6 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       writable: false,
       contention: "none",
       note: "readOnly. Counted as a member of the class by the 0.3.193 record; it is not one.",
-    },
-  ],
-  "vault/backup.ts": [
-    {
-      file: "vault.db (source)",
-      busyTimeoutMs: null,
-      writable: false,
-      contention: "none",
-      note: "readOnly, with the constructor's own `timeout` rather than the pragma.",
-    },
-    {
-      file: "vault.db (snapshot)",
-      busyTimeoutMs: null,
-      writable: false,
-      contention: "none",
-      note: "readOnly verification of the snapshot.",
     },
   ],
   "vault/store.ts": [
@@ -345,6 +368,12 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
 
   // ---- auth-lock (1) ----
   "agents/auth-profiles/auth-store-transaction-lock.ts": { store: "auth-lock", route: "sync" },
+
+  "backup/instance-databases.ts": {
+    store: "private snapshot copy",
+    route: "sync",
+    note: "redacts a database COPY a full backup made for itself (`UPDATE` in a `BEGIN`/`COMMIT` per page of rows, then `VACUUM` in a worker), never a live store: no other connection knows the file, so no lock can be contended and the slot has nothing to protect.",
+  },
 
   // ---- easy.db+orchestration.db (2) ----
   "chat-catalog/session-index.ts": { store: "easy.db+orchestration.db", route: "slot" },

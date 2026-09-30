@@ -1,4 +1,4 @@
-// Characterisation pins for the thirteen backup.* runtime RPCs (chunk 21).
+// Characterisation pins for the fourteen backup.* runtime RPCs (chunk 21; `backup.export.estimate` joined for the full backup round).
 //
 // `backup/gateway.ts` is 312 lines with no test of its own. It is the whole
 // contract the Backups UI talks to: the method names, the refusal codes and
@@ -60,11 +60,12 @@ interface Answer {
   error?: { code: string; message: string };
 }
 
-/** The exact thirteen method names the Backups UI calls. */
+/** The exact fourteen method names the Backups UI calls. */
 const ADVERTISED_BACKUP_METHODS = [
   "backup.audit.list",
   "backup.export.candidates",
   "backup.export.delete",
+  "backup.export.estimate",
   "backup.export.list",
   "backup.export.rerun",
   "backup.export.start",
@@ -188,11 +189,11 @@ async function waitForExport(id: string, timeoutMs = 10_000) {
 }
 
 describe("backup gateway RPC surface", () => {
-  it("registers exactly the thirteen advertised method names", () => {
+  it("registers exactly the fourteen advertised method names", () => {
     expect([...handlers.keys()].sort()).toEqual(ADVERTISED_BACKUP_METHODS);
   });
 
-  it("re-registering is safe: the same thirteen names, no more", () => {
+  it("re-registering is safe: the same fourteen names, no more", () => {
     // plugin boot calls register() on every pass; a duplicate name would be a
     // silently replaced handler, not an error.
     register();

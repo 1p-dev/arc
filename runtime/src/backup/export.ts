@@ -11,7 +11,8 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readProjectAvatarImage } from "../projects/avatars.js";
 import { writeAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
-import type { ManifestSummaryV7, PreparedSetMode } from "./full-contracts.js";
+import type { ManifestSummaryV7, MasterManifestV7, PreparedSetMode } from "./full-contracts.js";
+import { buildManifestSummary } from "./manifest-summary.js";
 import {
   BACKUP_SCHEMA_VERSION,
   type ExportFlags,
@@ -37,10 +38,12 @@ import {
   captureExportProjectGraph,
   filterGraphToExportedEntities,
   filterGraphToProjects,
+  scopeEligibleIds,
+  scopeRequiredProjectIds,
   validateExportScope,
-  validateSelectionAgainstProjectGraph,
 } from "./scope.js";
-import { sha256Buffer, ZipPartWriter, type PartStreamEncryption } from "./zip-stream.js";
+import { ObservedZipPartWriter } from "./token-scan.js";
+import { sha256Buffer, type PartStreamEncryption } from "./zip-stream.js";
 
 export interface StartExportOptions {
   selection: Selection;
@@ -145,8 +148,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
 
   validateExportScope(options.scope, options.selection);
   const projectGraph = captureExportProjectGraph(options.scope);
-  const eligibleIds =
-    options.scope.kind === "global" ? undefined : validateSelectionAgainstProjectGraph(options.selection, projectGraph);
+  const eligibleIds = scopeEligibleIds(options.scope, options.selection, projectGraph);
 
   // Resolve the operator's requested entities before adding container-owned
   // defaults. In an all-Projects scope, every Project is eligible, but a narrow
@@ -160,7 +162,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   const touchedProjectGraph = filterGraphToExportedEntities(
     projectGraph,
     selected,
-    options.scope.kind === "project" ? [options.scope.projectId] : [],
+    scopeRequiredProjectIds(options.scope, projectGraph),
   );
   const selectedProjectIds = touchedProjectGraph.projects.map((project) => project.sourceId);
   const selectedProjectGraph = filterGraphToProjects(projectGraph, selectedProjectIds);
@@ -184,7 +186,9 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     requiredEntities: requiredDefaultWorkspaces,
   });
 
-  const writer = new ZipPartWriter({
+  // Without secrets, every text entry is scanned for a credential's shape and
+  // the first one found fails the export, naming it (`token-scan.ts`).
+  const writer = new ObservedZipPartWriter({
     outDir,
     exportId,
     createdAt: new Date(record.createdAt).toISOString(),
@@ -192,6 +196,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     ...(options.encryption ? { encryption: options.encryption } : {}),
     beforeOpenPart: () => waitForWindowSlot(exportId),
     onPartFinalized: (part) => registerFinalizedPart(exportId, part),
+    scanForTokenShapes: !options.flags.includeSecrets,
   });
   const entities: ManifestEntity[] = [];
   const skipped: Array<{ type: string; id: string; reason: string }> = [];
@@ -268,7 +273,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   // checksums for any external tooling.
   await writer.ensureOpen();
   const partCount = writer.openPartNumber;
-  const master: MasterManifestV6 = {
+  const master: MasterManifestV7 = {
     schemaVersion: BACKUP_SCHEMA_VERSION,
     exportId,
     partNumber: 1,
@@ -286,6 +291,12 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     entities,
     ...(skipped.length > 0 ? { skipped } : {}),
     parts: [],
+    summary: await buildManifestSummary({
+      entities,
+      restoredBytes: writer.appendedBytes,
+      includesSecrets: options.flags.includeSecrets, // secret-scan-ok: a flag or field name, not a credential
+      encrypted: options.encryption !== undefined,
+    }),
   };
   await writer.append("manifest.json", JSON.stringify(master, null, 2));
 
@@ -297,7 +308,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   // checksums (the in-zip copy leaves parts[] empty because they are not known
   // until the zips are finalised), offered as the set's last download. The
   // import checks each part against it when it is dropped too.
-  const finalMaster: MasterManifestV6 = {
+  const finalMaster: MasterManifestV7 = {
     ...master,
     partCount: writtenParts.length,
     parts: writtenParts.map((p) => ({

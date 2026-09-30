@@ -218,7 +218,7 @@ describe("project skill backup schema v6", () => {
     const exported = await runExport(project.id);
     const importId = await stageExport(exported);
     const preview = await previewImport(importId);
-    expect(preview.schemaVersion).toBe(6);
+    expect(preview.schemaVersion).toBe(7);
     expect(preview.entities).toContainEqual(expect.objectContaining({
       type: "projectSkill",
       id: projectSkillEntityId(ref),
@@ -270,7 +270,7 @@ describe("project skill backup schema v6", () => {
 
     const importId = await stageExport(await runExport(sourceProject.id));
     const preview = await previewImport(importId);
-    expect(preview.schemaVersion).toBe(6);
+    expect(preview.schemaVersion).toBe(7);
     const manifestText = readFileSync(
       join(importStagingDir(importId), "manifest.json"),
       "utf8",

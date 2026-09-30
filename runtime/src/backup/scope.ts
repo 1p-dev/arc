@@ -19,6 +19,32 @@ import {
 
 const GLOBAL_TYPES = new Set<EntityType>(["skill", "systemNote"]);
 
+/**
+ * The types an `instance` export selects: every type a packer carries, project
+ * member or not, global types and flow providers included, plus the `instance`
+ * singleton. The legacy V1 Projects snapshot is never created.
+ */
+export const INSTANCE_SCOPE_TYPES: readonly EntityType[] = (Object.keys(SELECTION_KEY_BY_TYPE) as EntityType[]).filter(
+  (type) => type !== "projects",
+);
+
+/** The selection a full backup runs with: `"all"` of every type in the `instance` scope. */
+export function instanceScopeSelection(): Selection {
+  const selection: Selection = {};
+  for (const type of INSTANCE_SCOPE_TYPES) {
+    (selection as Record<string, "all">)[SELECTION_KEY_BY_TYPE[type]] = "all";
+  }
+  return selection;
+}
+
+/** The selection an export runs with: the request's, or everything when an `instance` export names none. */
+export function exportSelectionFor(scope: ExportScope, selection: Selection | undefined): Selection {
+  if (scope.kind === "instance" && (!selection || selectedTypes(selection).length === 0)) {
+    return instanceScopeSelection();
+  }
+  return selection ?? {};
+}
+
 export function durableFoldProjectId(source: Pick<FoldSource, "foldProjectId" | "config">): string {
   const stored = typeof source.foldProjectId === "string" ? source.foldProjectId.trim() : "";
   if (isFoldProjectUuid(stored)) {
@@ -64,6 +90,13 @@ export function validateExportScope(scope: ExportScope, selection: Selection): v
   if (types.includes("projects")) {
     throw new Error("backup: legacy Projects snapshots cannot be created by schema v2");
   }
+  if (scope.kind === "instance") {
+    // Everything, project member or not, global types and flow providers included.
+    return;
+  }
+  if (types.includes("instance")) {
+    throw new Error("backup: the instance entity requires the instance scope");
+  }
   if (scope.kind === "global") {
     const invalid = types.find((type) => !GLOBAL_TYPES.has(type));
     if (invalid) {
@@ -84,7 +117,10 @@ export function captureExportProjectGraph(scope: ExportScope): ExportProjectGrap
   if (scope.kind === "global") {
     return { projects: [], memberships: [], globalLinks: [], foldSourceConnections: [] };
   }
-  const snapshot: ProjectGraphSnapshot = snapshotProjectGraph(scope);
+  // A full backup carries every project, as the all-projects scope does.
+  const snapshot: ProjectGraphSnapshot = snapshotProjectGraph(
+    scope.kind === "instance" ? { kind: "allProjects" } : scope,
+  );
   const resourceDerivedSourceIds = getContextSourceResourceSourceIds();
   const sourceById = new Map(
     listManualFoldSources()
@@ -151,6 +187,38 @@ function portableFoldSourceConnection(
     throw new Error(`backup: Fold source '${source.id}' has an invalid priority`);
   }
   return { sourceProjectId, foldProjectId, foldProjectSlug, sourceName, priority };
+}
+
+/**
+ * The ids each type may export under a scope, or undefined when the scope sets
+ * no limit: global types need no project, and the `instance` scope reaches every
+ * entity whether or not a project links it. Validates an explicit selection
+ * against the project graph for the project scopes.
+ */
+export function scopeEligibleIds(
+  scope: ExportScope,
+  selection: Selection,
+  graph: ExportProjectGraph,
+): Partial<Record<EntityType, Set<string>>> | undefined {
+  if (scope.kind === "global" || scope.kind === "instance") {
+    return undefined;
+  }
+  return validateSelectionAgainstProjectGraph(selection, graph);
+}
+
+/**
+ * The projects an export keeps in its manifest whatever it packs: the scoped
+ * project, or every project in a full backup (an empty project is still the
+ * customer's).
+ */
+export function scopeRequiredProjectIds(scope: ExportScope, graph: ExportProjectGraph): string[] {
+  if (scope.kind === "project") {
+    return [scope.projectId];
+  }
+  if (scope.kind === "instance") {
+    return graph.projects.map((project) => project.sourceId);
+  }
+  return [];
 }
 
 export function eligibleIdsByEntityType(graph: ExportProjectGraph): Partial<Record<EntityType, Set<string>>> {

@@ -190,7 +190,7 @@ describe("Project default Workspace backup", () => {
 
     const exported = await runExport(project.id, "source-workspace");
     const manifest = readExportManifest(exported);
-    expect(manifest.schemaVersion).toBe(6);
+    expect(manifest.schemaVersion).toBe(7);
     expect(manifest.projects[0]?.defaultWorkspaceSourceId).toBe("source-workspace");
 
     const importId = await stageExport(exported);
