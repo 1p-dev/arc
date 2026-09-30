@@ -702,9 +702,24 @@ export interface ExportStatusResponse {
   expiresAt: string | null;
   /** What the export deliberately left out. */
   skipped: Array<{ type: string; id: string; reason: string }>;
+  /** Credential-shaped strings found in the customer's own content and carried anyway, capped at `EXPORT_WARNINGS_LISTED`. */
+  warnings: ExportWarning[];
+  /** How many warnings there were in all. */
+  warningCount: number;
   /** Plain failure reason when failed. */
   error: string | null;
 }
+
+/** A credential-shaped string the export found in the customer's own content (a workspace file, an upload, a transcript after redaction) and carried anyway; `instance/` entries fail the export instead. */
+export interface ExportWarning {
+  /** What was found; one kind today. */
+  kind: "tokenShape";
+  /** Path of the entry inside the archive, never a path on the source machine. */
+  archivePath: string;
+}
+
+/** Warnings an export lists at most; `warningCount` says how many there were. */
+export const EXPORT_WARNINGS_LISTED = 100;
 
 /** `backup.export.candidates` request, now paged and searchable. */
 export interface ExportCandidatesRequest extends PageRequest {
