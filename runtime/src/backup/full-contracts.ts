@@ -1417,6 +1417,8 @@ export interface BackupStatusToolOutput {
     fullRestore: boolean;
     /** Blockers from the preview. */
     blockers: PreviewBlocker[];
+    /** Pull state for an import that is a pull, so "waiting for parts" and "claiming" are visible; null for a dropped backup. */
+    pullState: PullState | null;
     /** Pull refusal, when a pull stopped. */
     pullRefusal: MoveRefusal | null;
     /** Plain failure reason. */
@@ -1428,6 +1430,6 @@ export interface BackupStatusToolOutput {
     /** Deep link, `/admin/backups/restore?import=<id>`. */
     link: string;
   }>;
-  /** Latest audit rows. */
-  audit: AuditListItem[];
+  /** Latest audit rows, each with a same-origin deep link: the import's Restore view for import and move rows about an import, the Audit log otherwise. */
+  audit: Array<AuditListItem & { link: string }>;
 }
