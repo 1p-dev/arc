@@ -75,7 +75,7 @@ Expected result: a reply, and Admin > Runtime (`/admin/gateway`) showing the com
 
 Voice runs as its own service, so that one deployment can serve several installations. From `services/voice-bot/`, `docker compose up -d --build` starts it on port 7860 with Traefik labels of its own; join it to the stack's network with `docker network connect --alias voice-bot <stack network> <voice-bot container>`, or use its override file to join an external Traefik network.
 
-Then set three lines in `.env` and restart the runtime: `VOICE_BOT_URL=ws://voice-bot:7860/tunnel` (the runtime connects outward to it), `VOICE_BOT_PUBLIC_URL` to the address a browser reaches it at, and `VOICE_AUTH_SECRET` to a generated secret shared with the voice bot's own environment. Speech credentials are connected in the app afterwards, by asking the assistant. Admin > Voice Models > Health and agents (`/admin/voice/health`) runs the four health checks.
+Then set three lines in `.env` and restart the runtime: `VOICE_BOT_URL=ws://voice-bot:7860/tunnel` (the runtime connects outward to it), `VOICE_BOT_PUBLIC_URL` to the address a browser reaches it at (the browser opens only a WebSocket there; the runtime starts and ends calls over HTTP at `VOICE_BOT_URL`'s host), and `VOICE_AUTH_SECRET` to a generated secret shared with the voice bot's own environment. Speech credentials are connected in the app afterwards, by asking the assistant. Admin > Voice Models > Health and agents (`/admin/voice/health`) runs the four health checks.
 
 ## 7. Deploy the OAuth relay
 

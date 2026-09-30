@@ -494,9 +494,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // `chat.mode` and the session index: WRITE is what an unclassified plugin
     // method already resolved to, so classifying at it changes nothing, and
     // loosening a read to `operator.read` is a separate decision with its own
-    // evidence. `session.start` mints a short-lived HMAC voice token and
+    // evidence. `session.start` prepares a live call, `bot.start` sends it to
+    // the voice-bot with a short-lived HMAC voice token, and
     // `credential.upsert` links a Vault item, so the family is not a read
-    // family in any case.
+    // family in any case. `voice.bot.start`, `.end` and `.call` came later
+    // (#903): they reach the voice-bot for the browser.
     "voice.session.start",
     "voice.session.prime",
     "voice.session.get",
@@ -510,6 +512,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "voice.config.set",
     "voice.tunnel.status",
     "voice.tunnel.ping",
+    "voice.bot.start",
+    "voice.bot.end",
+    "voice.bot.call",
     "session_index.reconcile",
     "trash.move",
     "trash.cleanupAbsent",

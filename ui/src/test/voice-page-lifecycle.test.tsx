@@ -205,7 +205,7 @@ describe("VoicePage call lifecycle", () => {
       instanceId: "attempt-page-terminal",
     });
     expect(state.endVoiceBotSession).toHaveBeenCalledTimes(1);
-    expect(state.endVoiceBotSession).toHaveBeenCalledWith("https://voice.example", {
+    expect(state.endVoiceBotSession).toHaveBeenCalledWith(state.gateway, {
       sessionId: "voice-page-terminal",
       sessionKey: "agent:main:aa:voice-page",
       callId: "call-page-terminal",

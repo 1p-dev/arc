@@ -659,7 +659,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
     const finalising = (async () => {
       const endings: Promise<unknown>[] = [];
       if (voiceBotUrl) {
-        endings.push(endVoiceBotSession(voiceBotUrl, {
+        endings.push(endVoiceBotSession(gateway, {
           sessionId: call.sessionId,
           sessionKey: call.sessionKey,
           callId: call.callId,
@@ -691,7 +691,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
   ) => {
     if (!call || !voiceBotUrl) return;
     try {
-      await endVoiceBotSession(voiceBotUrl, {
+      await endVoiceBotSession(gateway, {
         sessionId: call.sessionId,
         sessionKey: call.sessionKey,
         callId: call.callId,
@@ -699,7 +699,7 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         endGatewaySession: false,
       });
     } catch { /* best-effort */ }
-  }, []);
+  }, [gateway]);
 
   const disconnectClientOnly = useCallback(async () => {
     const client = clientRef.current;
@@ -1024,19 +1024,16 @@ export default function VoiceOrb({ size = 200, className, autoStart, onDisconnec
         });
       }
 
-      const preparedPayload: Record<string, unknown> = {
-        ...(preparedSession.session ?? {}),
-      };
-      // Tell the voice bot this call resumes an existing conversation. Local
-      // TTS connection cues are not agent turns and are never persisted.
-      if (resumedRef.current) preparedPayload.resumed = true;
-      if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
-      if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken; // secret-scan-ok: short-lived runtime token
-      if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
-
-      const startedSession = await startPreparedVoiceBotSession(vbUrl, {
-        preparedSession: true,
-        body: preparedPayload,
+      // The runtime starts the call on the voice-bot: the browser may not
+      // fetch the voice-bot's own host, which is another origin on Kubernetes
+      // tenants (#903). `resumed` tells the voice bot this call resumes an
+      // existing conversation; its connection cues are not agent turns and
+      // are never persisted.
+      const startedSession = await startPreparedVoiceBotSession(gateway, {
+        sessionKey: preparedSession.sessionKey,
+        callId: preparedSession.callId,
+        instanceId: preparedSession.instanceId,
+        resumed: resumedRef.current === true,
       });
       startedCall = {
         ...startedSession,

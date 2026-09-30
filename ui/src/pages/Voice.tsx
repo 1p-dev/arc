@@ -318,7 +318,7 @@ export default function VoicePage() {
     if (!activeCall?.callId) return;
     try {
       const [botStatus, sessionStatus] = await Promise.all([
-        (voiceBotUrlRef.current ? getVoiceBotCall(voiceBotUrlRef.current, activeCall.callId) : Promise.resolve(null)).catch(() => null),
+        (voiceBotUrlRef.current ? getVoiceBotCall(gateway, activeCall.callId) : Promise.resolve(null)).catch(() => null),
         getPreparedVoiceSession(gateway, {
           sessionKey: activeCall.sessionKey,
           callId: activeCall.callId,
@@ -346,7 +346,7 @@ export default function VoicePage() {
     const finalising = (async () => {
       const endings: Promise<unknown>[] = [];
       if (voiceBotUrl) {
-        endings.push(endVoiceBotSession(voiceBotUrl, {
+        endings.push(endVoiceBotSession(gateway, {
           sessionId: activeCall.sessionId,
           sessionKey: activeCall.sessionKey,
           callId: activeCall.callId,
@@ -498,15 +498,12 @@ export default function VoicePage() {
         console.warn("[voice] agent prime failed after speech connection started", primeError);
       });
 
-      const preparedPayload: Record<string, unknown> = {
-        ...(preparedSession.session ?? {}),
-      };
-      if (preparedSession.gatewayId) preparedPayload.gatewayId = preparedSession.gatewayId;
-      if (preparedSession.voiceToken) preparedPayload.voiceToken = preparedSession.voiceToken;
-      if (preparedSession.voiceExpires) preparedPayload.voiceExpires = preparedSession.voiceExpires;
-      const startResponse = await startPreparedVoiceBotSession(vbUrl, {
-        preparedSession: true,
-        body: preparedPayload,
+      // The runtime starts the call on the voice-bot: the page may not fetch
+      // the voice-bot's own host (#903). It opens only the audio socket below.
+      const startResponse = await startPreparedVoiceBotSession(gateway, {
+        sessionKey: preparedSession.sessionKey,
+        callId: preparedSession.callId,
+        instanceId: preparedSession.instanceId,
       });
       startedCall = {
         ...startResponse,

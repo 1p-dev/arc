@@ -225,6 +225,33 @@ describe("VoiceOrb call finalisation", () => {
     expect(onDisconnected).toHaveBeenCalledTimes(1);
   });
 
+  it("asks the runtime to start the call on the voice bot, naming only the call", async () => {
+    state.prepareVoiceSession.mockResolvedValue({
+      sessionId: "",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-runtime-start",
+      instanceId: "attempt-runtime-start",
+      voiceBotUrl: "https://voice.example",
+      session: { sttProvider: "elevenlabs", ttsProvider: "elevenlabs" },
+    });
+    state.startPreparedVoiceBotSession.mockResolvedValue({
+      sessionId: "voice-session-runtime-start",
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-runtime-start",
+      wsUrl: "/ws/voice-session-runtime-start",
+    });
+    renderOrb();
+
+    await waitFor(() => expect(state.connect).toHaveBeenCalledTimes(1));
+    expect(state.startPreparedVoiceBotSession).toHaveBeenCalledWith(state.gateway, {
+      sessionKey: "agent:main:aa:voice-lifecycle",
+      callId: "call-runtime-start",
+      instanceId: "attempt-runtime-start",
+      resumed: false,
+    });
+    expect(state.connect).toHaveBeenCalledWith("wss://voice.example/ws/voice-session-runtime-start");
+  });
+
   it("finalises once before reporting a terminal error, independently of transient debounce", async () => {
     const gatewayEnd = deferred<void>();
     state.endPreparedVoiceSession.mockReturnValue(gatewayEnd.promise);
@@ -267,7 +294,7 @@ describe("VoiceOrb call finalisation", () => {
       callId: "call-terminal",
       instanceId: "attempt-terminal",
     });
-    expect(state.endVoiceBotSession).toHaveBeenCalledWith("https://voice.example", {
+    expect(state.endVoiceBotSession).toHaveBeenCalledWith(state.gateway, {
       sessionId: "voice-session-terminal",
       sessionKey: "agent:main:aa:voice-lifecycle",
       callId: "call-terminal",
@@ -352,7 +379,7 @@ describe("VoiceOrb call finalisation", () => {
     });
 
     await waitFor(() => {
-      expect(state.endVoiceBotSession).toHaveBeenCalledWith("https://voice.example", {
+      expect(state.endVoiceBotSession).toHaveBeenCalledWith(state.gateway, {
         sessionId: "voice-session-late",
         sessionKey: "agent:main:aa:voice-lifecycle",
         callId: "call-late-start",
@@ -386,7 +413,7 @@ describe("VoiceOrb call finalisation", () => {
     connection.resolve();
 
     await waitFor(() => expect(state.endPreparedVoiceSession).toHaveBeenCalled());
-    expect(state.endVoiceBotSession).toHaveBeenCalledWith("https://voice.example", {
+    expect(state.endVoiceBotSession).toHaveBeenCalledWith(state.gateway, {
       sessionId: "voice-session-late-connect",
       sessionKey: "agent:main:aa:voice-lifecycle",
       callId: "call-late-connect",

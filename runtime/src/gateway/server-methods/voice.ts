@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { VOICE_CALL_PROVIDERS } from "../../canon/voice-speech-models.js";
 import type { VoiceDetail } from "../../catalog/catalogue-format.js";
@@ -21,7 +22,8 @@ import {
  * carried over verbatim: the Voice settings page, the orb and
  * `ui/src/hooks/useSpeakBackMode.ts` read these payloads and distinguish these
  * error codes. `voice.models`, the model catalogue's voice models for the
- * Voice settings page, came later.
+ * Voice settings page, came later, and so did `voice.bot.start`, `.end` and
+ * `.call`, which reach the voice-bot for the browser (#903).
  *
  * Two things the handlers no longer close over, and where they come from now:
  * the tunnel client is `getVoiceTunnelClient()`, one per process, created at
@@ -40,6 +42,7 @@ import {
  */
 import { loadConfig } from "../../config/config.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { endVoiceBotCall, getVoiceBotCall, startVoiceBotCall } from "../../voice/bot-http.js";
 import {
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
@@ -249,6 +252,7 @@ function liveTranscriptionModel(provider: string, model: string | undefined): st
  * Connect to the shared voice-bot if VOICE_BOT_URL + a runtime token are
  * configured, and register every `voice.*` runtime method:
  *   - session lifecycle: voice.session.start / .get / .end
+ *   - the voice-bot's side of a call, for the browser: voice.bot.start / .end / .call
  *   - credentials: voice.credential.upsert / .list / .remove
  *   - provider: voice.provider.listVoices
  *   - models: voice.models (the model catalogue's voice models)
@@ -303,6 +307,31 @@ const readVoiceParam = (params: any, ...keys: string[]): unknown => {
 
 function trimmed(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+/**
+ * The call's voice token: an HMAC over the chat and an expiry five minutes
+ * ahead, keyed by `VOICE_AUTH_SECRET`, which the voice-bot shares and checks on
+ * `/start`. Undefined when no secret is set (a voice-bot without one checks
+ * nothing).
+ */
+function mintVoiceToken(sessionKey: string): { voiceToken: string; voiceExpires: number } | undefined {
+  const secret = process.env.VOICE_AUTH_SECRET?.trim();
+  if (!secret || !sessionKey) {
+    return undefined;
+  }
+  const voiceExpires = Math.floor(Date.now() / 1000) + 300;
+  const voiceToken = createHmac("sha256", secret).update(`${sessionKey}:${voiceExpires}`).digest("hex");
+  return { voiceToken, voiceExpires };
+}
+
+/** The call a `voice.bot.*` or `voice.session.*` request names. */
+function voiceSessionLookup(params: unknown): { sessionKey?: string; callId?: string; instanceId?: string } {
+  return {
+    sessionKey: readVoiceParam(params, "sessionKey", "session_key") as string | undefined,
+    callId: readVoiceParam(params, "callId", "call_id") as string | undefined,
+    instanceId: readVoiceParam(params, "instanceId", "instance_id") as string | undefined,
+  };
 }
 
 export const voiceHandlers: GatewayRequestHandlers = {
@@ -565,27 +594,15 @@ export const voiceHandlers: GatewayRequestHandlers = {
         }
       }
 
-      // Mint a short-lived HMAC voice token for voice-bot auth.
-      const voiceAuthSecret = process.env.VOICE_AUTH_SECRET?.trim();
-      let voiceToken: string | undefined;
-      let voiceExpires: number | undefined;
-      if (voiceAuthSecret && session.sessionKey) {
-        const { createHmac: _createHmac } = await import("crypto");
-        voiceExpires = Math.floor(Date.now() / 1000) + 300; // 5 minutes
-        voiceToken = _createHmac("sha256", voiceAuthSecret)
-          .update(`${session.sessionKey}:${voiceExpires}`)
-          .digest("hex");
-      }
-
+      // No voice token and no tunnel id: `voice.bot.start` starts the call on
+      // the voice-bot from here, so neither leaves the server (#903). The
+      // public URL is what the browser opens the call's audio socket under.
       respond(true, {
         session: browserVoiceSession(session),
         sessionKey: session.sessionKey,
         callId: session.callId,
         instanceId: session.instanceId,
-        gatewayId: getVoiceTunnelClient()?.getGatewayId(),
         voiceBotUrl: getVoiceBotPublicUrl(),
-        voiceToken,
-        voiceExpires,
       });
     } catch (error) {
       respond(false, undefined, {
@@ -692,6 +709,106 @@ export const voiceHandlers: GatewayRequestHandlers = {
       callId: session.callId,
       instanceId: session.instanceId,
     });
+  },
+
+  /**
+   * Start the prepared call on the voice-bot, on the browser's behalf, and
+   * answer with the voice-bot's session id and audio socket path. The browser
+   * then opens only that `wss:` socket: an https request from the page to the
+   * voice-bot's own host is refused by the UI's `connect-src` wherever that host
+   * is another origin, as on every Kubernetes tenant (#903). The body is built
+   * here from the registry, so the browser names only the call.
+   */
+  "voice.bot.start": async ({ params, respond }) => {
+    const lookup = voiceSessionLookup(params);
+    if (!lookup.sessionKey && !lookup.callId) {
+      return respond(false, undefined, {
+        code: "voice_session_missing_locator",
+        message: "Provide sessionKey or callId.",
+      });
+    }
+    const session = getVoiceSession(lookup);
+    if (!session) {
+      return respond(false, undefined, {
+        code: "voice_session_not_found",
+        message: "Voice session not found or replaced by a newer call.",
+      });
+    }
+    try {
+      const gatewayId = getVoiceTunnelClient()?.getGatewayId();
+      const started = await startVoiceBotCall({
+        ...browserVoiceSession(session),
+        ...(gatewayId ? { gatewayId } : {}),
+        ...mintVoiceToken(session.sessionKey),
+        // The voice-bot greets a call that resumes a conversation with a short cue.
+        ...(params?.resumed === true ? { resumed: true } : {}),
+      });
+      logVoice.info(`voice.bot.start ${session.sessionKey} voiceBotSession=${started.sessionId}`);
+      respond(true, {
+        sessionId: started.sessionId,
+        sessionKey: started.sessionKey ?? session.sessionKey,
+        callId: started.callId ?? session.callId,
+        instanceId: started.instanceId ?? session.instanceId,
+        wsUrl: started.wsUrl,
+        ...(started.session ? { session: started.session } : {}),
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      logVoice.warn(`voice.bot.start ${session.sessionKey} failed: ${message}`);
+      respond(false, undefined, { code: "voice_bot_start_error", message });
+    }
+  },
+
+  /**
+   * End a call on the voice-bot, on the browser's behalf (#903). With
+   * `endGatewaySession: false` only the voice-bot's attempt is discarded, so a
+   * reconnect does not end the call it is recovering.
+   */
+  "voice.bot.end": async ({ params, respond }) => {
+    const lookup = voiceSessionLookup(params);
+    const sessionId = trimmed(readVoiceParam(params, "sessionId", "session_id"));
+    if (!sessionId && !lookup.sessionKey && !lookup.callId) {
+      return respond(false, undefined, {
+        code: "voice_session_missing_locator",
+        message: "Provide sessionId, sessionKey or callId.",
+      });
+    }
+    const endGatewaySession = readVoiceParam(params, "endGatewaySession", "end_gateway_session") !== false;
+    try {
+      const ended = await endVoiceBotCall({
+        ...(sessionId ? { sessionId } : {}),
+        ...(lookup.sessionKey ? { sessionKey: lookup.sessionKey } : {}),
+        ...(lookup.callId ? { callId: lookup.callId } : {}),
+        ...(lookup.instanceId ? { instanceId: lookup.instanceId } : {}),
+        endGatewaySession,
+      });
+      respond(true, ended);
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_bot_end_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+
+  /** The voice-bot's view of a call, for the Voice Harness page's status panel (#903). */
+  "voice.bot.call": async ({ params, respond }) => {
+    const callId = trimmed(readVoiceParam(params, "callId", "call_id"));
+    if (!callId) {
+      return respond(false, undefined, { code: "voice_session_missing_locator", message: "Provide callId." });
+    }
+    try {
+      const call = await getVoiceBotCall(callId);
+      if (!call) {
+        return respond(false, undefined, { code: "voice_session_not_found", message: "Voice session not found." });
+      }
+      respond(true, call);
+    } catch (error) {
+      respond(false, undefined, {
+        code: "voice_bot_call_error",
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
   },
 
   "voice.event": async ({ params, respond }) => {

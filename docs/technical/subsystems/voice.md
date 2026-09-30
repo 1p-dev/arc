@@ -67,11 +67,11 @@ The voice service runs apart from the installation, which is not reachable from 
 
 | Hop | Direction | Needs |
 |---|---|---|
-| Runtime to voice service | Outbound WebSocket to `/tunnel` at `VOICE_BOT_URL` | Egress from the installation, nothing inbound. It authenticates with the runtime's own token (`EASY_GATEWAY_TOKEN`), whose hash becomes the `gateway_id` the service addresses it by. Model requests and call control travel back through this socket. |
-| Browser to voice service | HTTPS `POST /start` and `/end`, then a WebSocket to `/ws/{session_id}` under `VOICE_BOT_PUBLIC_URL` | A browser-reachable URL behind one reverse-proxy prefix serving both HTTP and WebSocket. |
+| Runtime to voice service | Outbound WebSocket to `/tunnel` at `VOICE_BOT_URL`, and HTTP `POST /start` and `/end` on the same service | Egress from the installation, nothing inbound. It authenticates with the runtime's own token (`EASY_GATEWAY_TOKEN`), whose hash becomes the `gateway_id` the service addresses it by. Model requests and call control travel back through this socket. The runtime starts and ends each call's voice-service side on the browser's behalf (`voice.bot.start`, `voice.bot.end`), at `VOICE_BOT_URL` with its scheme made HTTP and `/tunnel` dropped. |
+| Browser to voice service | A WebSocket to `/ws/{session_id}` under `VOICE_BOT_PUBLIC_URL`, and nothing else | A browser-reachable URL behind one reverse-proxy prefix. The browser never makes an HTTP request to the voice service: on Kubernetes its public URL is another origin, and the UI's `connect-src 'self' ws: wss: blob:` refuses an https request there but allows the `wss:` socket (#903). |
 | Voice service to speech providers | Streaming speech to text and text to speech | Egress from wherever the service runs. |
 
-`VOICE_AUTH_SECRET` is shared between the two sides: the runtime mints an HMAC token over the session key and an expiry five minutes ahead, and the service verifies it. With `VOICE_BOT_URL` unset, `voice.config.get` reports `voiceEnabled: false` and the call button is hidden, with no fallback. Both URLs fall back to `voice.botUrl` and `voice.publicBotUrl` in `easy.json` for local development.
+`VOICE_AUTH_SECRET` is shared between the two sides: the runtime mints an HMAC token over the session key and an expiry five minutes ahead, sends it with the call's `/start`, and the service verifies it. The token never reaches the browser. With `VOICE_BOT_URL` unset, `voice.config.get` reports `voiceEnabled: false` and the call button is hidden, with no fallback. Both URLs fall back to `voice.botUrl` and `voice.publicBotUrl` in `easy.json` for local development.
 
 ## Speak back
 

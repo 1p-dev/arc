@@ -435,7 +435,7 @@ How the runtime finds the search, voice, memory and flow components.
 | `SEARCH_INDEXER_WORKSPACE_DEBOUNCE_MS` |  | Debounce before a changed workspace is reindexed. | `10000` | `runtime/src/search/search-indexer.ts` |
 | `SEARCH_INDEXER_WRITE_TIMEOUT_MS` |  | Write timeout against the search service. | `60000` | `runtime/src/search/search-indexer.ts` |
 | `VOICE_AUTH_SECRET` |  | Shared secret for voice session authentication. The same value must be set on both sides. |  | `runtime/src/gateway/server-methods/voice.ts` |
-| `VOICE_BOT_PUBLIC_URL` |  | Browser-facing URL of the voice service, returned to the web UI. |  | `runtime/src/voice/config.ts` |
+| `VOICE_BOT_PUBLIC_URL` |  | Browser-facing URL of the voice service, returned to the web UI, which opens only a call's audio WebSocket under it. The runtime starts and ends calls at `VOICE_BOT_URL`'s host over HTTP. |  | `runtime/src/voice/config.ts` |
 | `VOICE_BOT_URL` |  | Internal tunnel endpoint the runtime connects out to on start. Voice mode is hidden without it. |  | `runtime/src/voice/config.ts` |
 
 ### Diagnostics and tracing

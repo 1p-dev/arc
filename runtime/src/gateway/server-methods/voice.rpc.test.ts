@@ -11,13 +11,14 @@
  * The two cases about the invisible prime RUNNER stayed in the tests lane: the
  * runner needs `api.runtime.subagent` and is still registered by the plugin.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fixtureModel, installFixtureCatalogue, realCatalogue } from "../../../test/helpers/models.js";
 import { speaksOnLiveCalls } from "../../canon/voice-speech-models.js";
 import { bundledCatalogue } from "../../catalog/catalogue-holder.js";
 
 const {
   armVoiceSessionPreparationLease,
+  endVoiceSession,
   getAgentVoiceConfig,
   getVoiceBotPublicUrl,
   getVoiceBotUrl,
@@ -33,6 +34,7 @@ const {
 } = vi.hoisted(() => ({
   resolveRealtimeVoiceSession: vi.fn(),
   armVoiceSessionPreparationLease: vi.fn(),
+  endVoiceSession: vi.fn(),
   getAgentVoiceConfig: vi.fn(),
   getVoiceBotPublicUrl: vi.fn(),
   getVoiceBotUrl: vi.fn(),
@@ -55,7 +57,7 @@ vi.mock("../../voice/sessions.js", () => ({
     const { realtimeInstructions: _hidden, ...rest } = record;
     return rest;
   },
-  endVoiceSession: vi.fn(),
+  endVoiceSession,
   getVoiceSession,
   primeVoiceCall,
   recordVoiceCallEnded,
@@ -147,6 +149,7 @@ describe("voice.* as core handlers", () => {
     getVoiceBotPublicUrl.mockReset().mockReturnValue("https://voice.example");
     getVoiceBotUrl.mockReset().mockReturnValue("ws://voice.test/tunnel");
     getVoiceSession.mockReset();
+    endVoiceSession.mockReset();
     hasVoiceBotUrl.mockReset().mockReturnValue(true);
     listVoiceCredentials.mockReset().mockReturnValue([]);
     recordVoiceCallEnded.mockReset();
@@ -262,6 +265,17 @@ describe("voice.* as core handlers", () => {
     expect(serialized).not.toContain("stt-provider-secret");
     expect(serialized).not.toContain("tts-provider-secret");
     expect(response?.payload).not.toHaveProperty("runtime");
+  });
+
+  // #903: the runtime starts the call on the voice-bot (voice.bot.start), so
+  // the token and the tunnel id stay on the server.
+  it("no longer hands the browser the voice token or the tunnel id when it prepares a call", async () => {
+    getVoiceSession.mockReturnValueOnce(undefined);
+    const response = await makeApi().callStart();
+    expect(response).toMatchObject({ ok: true, payload: { voiceBotUrl: "https://voice.example" } });
+    for (const key of ["voiceToken", "voiceExpires", "gatewayId"]) {
+      expect(response?.payload).not.toHaveProperty(key);
+    }
   });
 
   it("defers a new-chat prime until the UI has applied its session model", async () => {
@@ -482,5 +496,169 @@ describe("voice.* as core handlers", () => {
     });
     expect(startVoiceSession).not.toHaveBeenCalled();
     expect(primeVoiceCall).not.toHaveBeenCalled();
+  });
+});
+
+// #903: the browser may not fetch the voice-bot's own host (the UI's
+// connect-src allows only its own origin over https), so the runtime starts
+// and ends the voice-bot's side of a call, at the tunnel's address.
+describe("voice.bot.* reaches the voice-bot for the browser", () => {
+  const fetchMock = vi.fn();
+
+  function answer(status: number, body: unknown) {
+    return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+  }
+
+  beforeEach(() => {
+    getVoiceBotUrl.mockReset().mockReturnValue("ws://voice.test:7860/tunnel");
+    getVoiceBotPublicUrl.mockReset().mockReturnValue("https://voice.example/voice-bot");
+    getVoiceSession.mockReset().mockReturnValue(session);
+    endVoiceSession.mockReset();
+    recordVoiceCallEnded.mockReset();
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubEnv("VOICE_AUTH_SECRET", "voice-auth-test-secret"); // secret-scan-ok: test fixture
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("starts the prepared call on the voice-bot with the runtime's own token, and hands the browser only the socket path", async () => {
+    fetchMock.mockResolvedValue(
+      answer(200, {
+        sessionId: "vb-session-1",
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+        wsUrl: "/ws/vb-session-1",
+        session: { agentId: "main" },
+      }),
+    );
+    getVoiceSession.mockReturnValue({ ...session, realtimeInstructions: "The operator's private notes." });
+
+    const response = await invoke("voice.bot.start", {
+      sessionKey: session.sessionKey,
+      callId: session.callId,
+      instanceId: session.instanceId,
+      resumed: true,
+    });
+
+    expect(response).toEqual({
+      ok: true,
+      payload: {
+        sessionId: "vb-session-1",
+        sessionKey: session.sessionKey,
+        callId: session.callId,
+        instanceId: session.instanceId,
+        wsUrl: "/ws/vb-session-1",
+        session: { agentId: "main" },
+      },
+      error: undefined,
+    });
+    // The tunnel's host, over HTTP: never the public host the browser was refused.
+    expect(fetchMock).toHaveBeenCalledOnce();
+    const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("http://voice.test:7860/start");
+    expect(init.method).toBe("POST");
+    const sent = JSON.parse(init.body as string) as { preparedSession: boolean; body: Record<string, unknown> };
+    expect(sent.preparedSession).toBe(true);
+    expect(sent.body).toMatchObject({
+      sessionKey: session.sessionKey,
+      callId: session.callId,
+      instanceId: session.instanceId,
+      gatewayId: "gateway-test",
+      resumed: true,
+    });
+    // The token the voice-bot checks: HMAC(secret, "<sessionKey>:<expires>"), five minutes ahead at most.
+    const expires = sent.body.voiceExpires as number;
+    const now = Math.floor(Date.now() / 1000);
+    expect(expires).toBeGreaterThan(now);
+    expect(expires - now).toBeLessThanOrEqual(300);
+    const { createHmac } = await import("node:crypto");
+    expect(sent.body.voiceToken).toBe(
+      createHmac("sha256", "voice-auth-test-secret").update(`${session.sessionKey}:${expires}`).digest("hex"),
+    );
+    // What the browser may not see stays here: the Realtime instructions, and the token.
+    expect(sent.body).not.toHaveProperty("realtimeInstructions");
+    expect(JSON.stringify(response)).not.toContain(String(sent.body.voiceToken));
+  });
+
+  it("answers with the voice-bot's own reason when it refuses the call", async () => {
+    fetchMock.mockResolvedValue(answer(422, { detail: "The ElevenLabs voice is not available. Pick another voice." }));
+    const response = await invoke("voice.bot.start", {
+      sessionKey: session.sessionKey,
+      instanceId: session.instanceId,
+    });
+    expect(response).toMatchObject({
+      ok: false,
+      error: { code: "voice_bot_start_error", message: "The ElevenLabs voice is not available. Pick another voice." },
+    });
+  });
+
+  it("says the voice-bot cannot be reached, rather than failing silently", async () => {
+    fetchMock.mockRejectedValue(Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } }));
+    const response = await invoke("voice.bot.start", {
+      sessionKey: session.sessionKey,
+      instanceId: session.instanceId,
+    });
+    expect(response).toMatchObject({
+      ok: false,
+      error: {
+        code: "voice_bot_start_error",
+        message: expect.stringContaining("cannot reach the voice bot (ECONNREFUSED)"),
+      },
+    });
+  });
+
+  it("starts nothing for a call this runtime does not hold", async () => {
+    getVoiceSession.mockReturnValue(undefined);
+    const response = await invoke("voice.bot.start", { sessionKey: session.sessionKey, instanceId: "attempt-stale" });
+    expect(response).toMatchObject({ ok: false, error: { code: "voice_session_not_found" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ends only the voice-bot's attempt on a reconnect, and the whole call otherwise", async () => {
+    fetchMock.mockImplementation(async () => answer(200, { ok: true }));
+    await invoke("voice.bot.end", {
+      sessionId: "vb-session-1",
+      sessionKey: session.sessionKey,
+      instanceId: session.instanceId,
+      endGatewaySession: false,
+    });
+    await invoke("voice.bot.end", { sessionId: "vb-session-2", sessionKey: session.sessionKey });
+
+    const bodies = fetchMock.mock.calls.map(([url, init]) => [url, JSON.parse((init as RequestInit).body as string)]);
+    expect(bodies).toEqual([
+      [
+        "http://voice.test:7860/end",
+        {
+          sessionId: "vb-session-1",
+          sessionKey: session.sessionKey,
+          instanceId: session.instanceId,
+          endGatewaySession: false,
+        },
+      ],
+      [
+        "http://voice.test:7860/end",
+        { sessionId: "vb-session-2", sessionKey: session.sessionKey, endGatewaySession: true },
+      ],
+    ]);
+  });
+
+  it("reads the voice-bot's view of a call, and reports one it does not hold as not found", async () => {
+    fetchMock.mockResolvedValueOnce(answer(200, { sessionId: "vb-session-1", status: "connected" }));
+    await expect(invoke("voice.bot.call", { callId: "call 1" })).resolves.toMatchObject({
+      ok: true,
+      payload: { status: "connected" },
+    });
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://voice.test:7860/calls/call%201");
+
+    fetchMock.mockResolvedValueOnce(answer(404, { detail: "Voice session not found" }));
+    await expect(invoke("voice.bot.call", { callId: "gone" })).resolves.toMatchObject({
+      ok: false,
+      error: { code: "voice_session_not_found" },
+    });
   });
 });

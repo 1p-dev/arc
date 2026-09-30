@@ -81,19 +81,21 @@ export async function listProviderVoices(
   return unwrap(response, "Failed to load provider voices").voices ?? [];
 }
 
+/**
+ * Prepare a live call on the runtime. `voiceBotUrl` is the voice-bot's public
+ * address, which the browser uses only to open the call's `wss:` audio socket:
+ * the runtime starts and ends the call on the voice-bot (`voiceBotApi.ts`).
+ */
 export async function prepareVoiceSession(
   gateway: GatewayClient,
   request: VoiceStartRequest,
-): Promise<VoiceStartResponse & { session?: Record<string, unknown>; gatewayId?: string; voiceBotUrl?: string; voiceToken?: string; voiceExpires?: number }> {
+): Promise<VoiceStartResponse & { session?: Record<string, unknown>; voiceBotUrl?: string }> {
   const response = await gateway.request("voice.session.start", request as unknown as Record<string, unknown>) as GatewayResponse<{
     session?: Record<string, unknown>;
     sessionKey?: string;
     callId?: string;
     instanceId?: string;
-    gatewayId?: string;
     voiceBotUrl?: string;
-    voiceToken?: string;
-    voiceExpires?: number;
   }>;
   const payload = unwrap(response, "Failed to prepare voice session");
   return {
@@ -102,10 +104,7 @@ export async function prepareVoiceSession(
     callId: payload.callId,
     instanceId: payload.instanceId,
     session: payload.session,
-    gatewayId: payload.gatewayId,
     voiceBotUrl: payload.voiceBotUrl,
-    voiceToken: payload.voiceToken,
-    voiceExpires: payload.voiceExpires,
   };
 }
 
