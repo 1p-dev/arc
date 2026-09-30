@@ -178,7 +178,8 @@ export const STANDARD_BOOTSTRAP_FILES = [...ALWAYS_LOADED_FILES, ...USER_TOGGLEA
 /** Files shown in the UI toggle list (excludes always-loaded files). */
 export const TOGGLEABLE_BOOTSTRAP_FILES = USER_TOGGLEABLE_FILES;
 
-const CONFIG_FILENAME = "prompt-config.json";
+/** The per-agent prompt configuration file, in the agent's workspace. */
+export const PROMPT_CONFIG_FILENAME = "prompt-config.json";
 
 // ---------------------------------------------------------------------------
 // Tiered skills defaults (role-based, max 10 hinted per agent)
@@ -1333,7 +1334,7 @@ async function reconcilePromptConfigInWorkspace(target: PromptConfigBootTarget):
   };
   let parsed;
   try {
-    parsed = JSON.parse(await fs.readFile(path.join(target.workspace, CONFIG_FILENAME), "utf-8"));
+    parsed = JSON.parse(await fs.readFile(path.join(target.workspace, PROMPT_CONFIG_FILENAME), "utf-8"));
   } catch {
     // Missing file or unreadable -- skip silently, as each step did.
     return outcome;
@@ -1366,7 +1367,7 @@ async function reconcilePromptConfigInWorkspace(target: PromptConfigBootTarget):
 /** Read prompt-config.json from a workspace directory. Returns null if missing or invalid. */
 export async function readPromptConfig(workspaceDir: string): Promise<PromptConfig | null> {
   try {
-    const raw = await fs.readFile(path.join(workspaceDir, CONFIG_FILENAME), "utf-8");
+    const raw = await fs.readFile(path.join(workspaceDir, PROMPT_CONFIG_FILENAME), "utf-8");
     const parsed = JSON.parse(raw);
     if (parsed && (parsed.version === 1 || parsed.version === 2)) {
       const migrated = migrateConfig(parsed);
@@ -1380,14 +1381,14 @@ export async function readPromptConfig(workspaceDir: string): Promise<PromptConf
 
 /** Write prompt-config.json to a workspace directory. Invalidates cache for that workspace. */
 export async function writePromptConfig(workspaceDir: string, config: PromptConfig): Promise<void> {
-  await fs.writeFile(path.join(workspaceDir, CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n", "utf-8");
+  await fs.writeFile(path.join(workspaceDir, PROMPT_CONFIG_FILENAME), JSON.stringify(config, null, 2) + "\n", "utf-8");
   // Invalidate cache
   configCache.delete(workspaceDir);
 }
 
 /** Write prompt-config.json only if it doesn't already exist. Returns true if written. */
 export async function writePromptConfigIfMissing(workspaceDir: string, config: PromptConfig): Promise<boolean> {
-  const filePath = path.join(workspaceDir, CONFIG_FILENAME);
+  const filePath = path.join(workspaceDir, PROMPT_CONFIG_FILENAME);
   try {
     await fs.writeFile(filePath, JSON.stringify(config, null, 2) + "\n", { encoding: "utf-8", flag: "wx" });
     return true;

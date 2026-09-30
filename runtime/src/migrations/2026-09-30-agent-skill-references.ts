@@ -13,6 +13,9 @@
  * now refuses a name that does not resolve; this brings the agents made before
  * it into the same state.
  *
+ * The same goes for the force-loaded and hinted tiers of the agent's
+ * prompt-config.json, where a stale name is simply left out of the prompt.
+ *
  * WHAT. For each registered agent, a declared name is rewritten only when it
  * is provably stale:
  *
@@ -30,13 +33,23 @@
  * Skills tab, and the operator decides. Duplicates a rewrite creates collapse
  * to the first.
  *
+ * The prompt-config tiers already have an owner for retired names: the boot
+ * strip removes the names in `DEPRECATED_FORCE_LOADED_SKILLS`,
+ * `RETIRED_HINTED_SKILLS` and (for workers) `DEPRECATED_HINTED_SKILLS`, some
+ * of them deliberately without a replacement (`context-search`, whose
+ * successor is search-only). So in those tiers a name the strip owns is left
+ * to it, a rename is never written into a tier whose list rejects the new
+ * name, and a hinted name that a rewrite would make a duplicate of a
+ * force-loaded one is dropped from the hints.
+ *
  * WHERE IT READS. Before skills-sync runs, so the managed tree may still lack
  * a skill this release ships: the bundle is read directly for that. Every path
  * comes from the canon; the skill catalogue does not exist yet and is not used.
  *
  * WHERE IT WRITES. The agent's registration file (agent.json, synchronously
- * and atomically, the way the config mirror writes it), its profile.json, and
- * its entry in plugin-state.json. Nothing else. With the agent files switched
+ * and atomically, the way the config mirror writes it), its profile.json, its
+ * entry in plugin-state.json, and the `skills` of its prompt-config.json.
+ * Nothing else. With the agent files switched
  * off (the `EASY_AGENT_FILES` emergency override) the registration lives in the
  * config file, which `run` cannot write, so only the two profile stores are
  * rewritten there.
@@ -48,6 +61,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { agentProfilePath } from "../agents/agent-registry.js";
 import { listAgentEntries, resolveAgentWorkspaceDir } from "../agents/agent-scope.js";
+import {
+  DEPRECATED_FORCE_LOADED_SKILLS,
+  DEPRECATED_HINTED_SKILLS,
+  PROMPT_CONFIG_FILENAME,
+  RETIRED_HINTED_SKILLS,
+} from "../agents/prompt-config/config.js";
 import { PLUGIN_STATE_BASENAME } from "../agents/registry/preload-skills.js";
 import { AGENT_SKILL_ROLES } from "../agents/skills/agent-skill-role.js";
 import { dedupeSkillNames, isJobWorkerVariant, JOB_WORKER_SKILL } from "../agents/skills/declared-skills.js";
@@ -183,8 +202,16 @@ type NameRewrite = {
   moves: Array<[string, string]>;
 };
 
-/** One store's names after the rules, or undefined when nothing changes. */
-function rewriteNames(names: unknown, replace: (name: string) => string | undefined): NameRewrite | undefined {
+/**
+ * One store's names after the rules, or undefined when nothing changes. A
+ * replacement named in `exclude` is dropped rather than written (a hint that
+ * would duplicate a force-loaded skill).
+ */
+function rewriteNames(
+  names: unknown,
+  replace: (name: string) => string | undefined,
+  exclude: ReadonlySet<string> = new Set(),
+): NameRewrite | undefined {
   if (!Array.isArray(names)) {
     return undefined;
   }
@@ -203,18 +230,54 @@ function rewriteNames(names: unknown, replace: (name: string) => string | undefi
     return undefined;
   }
   const renamed = new Map(moves);
-  return { from, to: dedupeSkillNames(from.map((name) => renamed.get(name) ?? name)), moves };
+  const to = from.flatMap((name) => {
+    const next = renamed.get(name);
+    return next === undefined ? [name] : exclude.has(next) ? [] : [next];
+  });
+  return { from, to: dedupeSkillNames(to), moves };
 }
 
 export type AgentSkillReferenceChange = {
   agentId: string;
+  /** Where the agent's prompt-config.json lives. */
+  workspaceDir: string;
   /** agent.json `skills`. */
   skills?: NameRewrite;
   /** profile.json `preloadSkills`. */
   profilePreloadSkills?: NameRewrite;
   /** plugin-state.json `preloadSkills[<agentId>]`. */
   statePreloadSkills?: NameRewrite;
+  /** prompt-config.json `skills.forceLoaded`. */
+  forceLoaded?: NameRewrite;
+  /** prompt-config.json `skills.hinted`. */
+  hinted?: NameRewrite;
 };
+
+const STRIP_OWNS_FORCE_LOADED = new Set(DEPRECATED_FORCE_LOADED_SKILLS);
+const STRIP_OWNS_HINTED = new Set([...RETIRED_HINTED_SKILLS, ...DEPRECATED_HINTED_SKILLS]);
+
+/** A tier's rule: a name the boot strip owns is its, and a name it rejects is never written. */
+function forTier(
+  replace: (name: string) => string | undefined,
+  owned: ReadonlySet<string>,
+): (name: string) => string | undefined {
+  return (name) => {
+    if (owned.has(name)) {
+      return undefined;
+    }
+    const next = replace(name);
+    return next !== undefined && owned.has(next) ? undefined : next;
+  };
+}
+
+type PromptConfigSkills = { forceLoaded: unknown; hinted: unknown };
+
+function promptConfigSkills(config: Record<string, unknown> | undefined): PromptConfigSkills | undefined {
+  const skills = config?.skills;
+  return skills && typeof skills === "object" && !Array.isArray(skills) ? (skills as PromptConfigSkills) : undefined;
+}
+
+const promptConfigPath = (workspaceDir: string) => path.join(workspaceDir, PROMPT_CONFIG_FILENAME);
 
 function readJson(filePath: string): Record<string, unknown> | undefined {
   try {
@@ -259,12 +322,13 @@ export function planAgentSkillReferences(deps: AgentSkillReferenceDeps = {}): Ag
       continue;
     }
     seen.add(agentId);
+    const workspaceDir = resolveAgentWorkspaceDir(config, agentId);
     let workspaceNames: Set<string> | undefined;
     const replace = (name: string) => {
-      workspaceNames ??= workspaceSkillNames(resolveAgentWorkspaceDir(config, agentId));
+      workspaceNames ??= workspaceSkillNames(workspaceDir);
       return staleSkillReplacement(name, presence, workspaceNames);
     };
-    const change: AgentSkillReferenceChange = { agentId };
+    const change: AgentSkillReferenceChange = { agentId, workspaceDir };
     if (filesOn) {
       const skills = rewriteNames(readAgentEntryFile(agentId)?.skills, replace);
       if (skills) {
@@ -279,7 +343,27 @@ export function planAgentSkillReferences(deps: AgentSkillReferenceDeps = {}): Ag
     if (statePreloadSkills) {
       change.statePreloadSkills = statePreloadSkills;
     }
-    if (change.skills || change.profilePreloadSkills || change.statePreloadSkills) {
+    const tiers = promptConfigSkills(readJson(promptConfigPath(workspaceDir)));
+    if (tiers) {
+      const forceLoaded = rewriteNames(tiers.forceLoaded, forTier(replace, STRIP_OWNS_FORCE_LOADED));
+      if (forceLoaded) {
+        change.forceLoaded = forceLoaded;
+      }
+      const loaded = new Set(
+        forceLoaded?.to ?? (Array.isArray(tiers.forceLoaded) ? tiers.forceLoaded.map(String) : []),
+      );
+      const hinted = rewriteNames(tiers.hinted, forTier(replace, STRIP_OWNS_HINTED), loaded);
+      if (hinted) {
+        change.hinted = hinted;
+      }
+    }
+    if (
+      change.skills ||
+      change.profilePreloadSkills ||
+      change.statePreloadSkills ||
+      change.forceLoaded ||
+      change.hinted
+    ) {
       changes.push(change);
     }
   }
@@ -302,6 +386,8 @@ export function describeAgentSkillReferenceChange(change: AgentSkillReferenceCha
   collect("agent.json skills", change.skills);
   collect("profile.json preloadSkills", change.profilePreloadSkills);
   collect("plugin-state.json preloadSkills", change.statePreloadSkills);
+  collect("prompt-config.json forceLoaded", change.forceLoaded);
+  collect("prompt-config.json hinted", change.hinted);
   const detail = [...moves].map(([from, to]) => `${from} -> ${to}`).join(", ");
   return `agent-skill-references: '${change.agentId}': ${detail} (${stores.join("; ")})`;
 }
@@ -320,6 +406,21 @@ function applyAgentSkillReferenceChanges(changes: AgentSkillReferenceChange[], l
       const profile = readJson(filePath);
       if (profile) {
         writeJsonAtomic(filePath, { ...profile, preloadSkills: change.profilePreloadSkills.to });
+      }
+    }
+    if (change.forceLoaded || change.hinted) {
+      const filePath = promptConfigPath(change.workspaceDir);
+      const promptConfig = readJson(filePath);
+      const tiers = promptConfigSkills(promptConfig);
+      if (promptConfig && tiers) {
+        writeJsonAtomic(filePath, {
+          ...promptConfig,
+          skills: {
+            ...tiers,
+            ...(change.forceLoaded ? { forceLoaded: change.forceLoaded.to } : {}),
+            ...(change.hinted ? { hinted: change.hinted.to } : {}),
+          },
+        });
       }
     }
     if (change.statePreloadSkills) {

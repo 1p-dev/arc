@@ -81,6 +81,13 @@ function writeAgent(id: string, skills: string[], preloadSkills?: string[]): voi
   }
 }
 
+function writePromptConfig(id: string, skills: { forceLoaded: string[]; hinted: string[] }): void {
+  const config = { version: 2, basePrompt: { mode: "custom" }, skills };
+  fs.writeFileSync(path.join(workspaceOf(id), "prompt-config.json"), `${JSON.stringify(config, null, 2)}\n`);
+}
+
+const readPromptConfig = (id: string) =>
+  JSON.parse(fs.readFileSync(path.join(workspaceOf(id), "prompt-config.json"), "utf8"));
 const readAgentSkills = (id: string) =>
   JSON.parse(fs.readFileSync(path.join(stateDir, "agents", id, "agent.json"), "utf8")).agent.skills;
 const readProfile = (id: string) =>
@@ -166,12 +173,51 @@ describe("2026-09-30-agent-skill-references", () => {
     );
   });
 
+  it("rewrites the prompt-config tiers by the same rule, and leaves the boot strip its own names", () => {
+    writeAgent("analyst", ["job-worker"]);
+    writePromptConfig("analyst", {
+      // agent-security is the strip's (DEPRECATED_FORCE_LOADED_SKILLS): left for it.
+      forceLoaded: ["analytics-core", "job-worker-analytics", "agent-security"],
+      // job-worker-analytics would become job-worker, which is force-loaded now:
+      // dropped from the hints. sidecar is the worker strip's. nano-handoff is
+      // renamed. An unknown name is not provably stale.
+      hinted: ["job-worker-analytics", "sidecar", "nano-handoff", "unknown-hint"],
+    });
+    writeSkill(path.join(workspaceOf("analyst"), "skills"), "analytics-core");
+
+    const summary = boot();
+
+    expect(summary.results).toEqual([
+      expect.objectContaining({ id: AGENT_SKILL_REFERENCES_MIGRATION_ID, outcome: "ran", verified: true }),
+    ]);
+    const after = readPromptConfig("analyst");
+    expect(after.skills).toEqual({
+      forceLoaded: ["analytics-core", "job-worker", "agent-security"],
+      hinted: ["sidecar", "nano-delegate", "unknown-hint"],
+    });
+    expect(after.version).toBe(2);
+    expect(after.basePrompt).toEqual({ mode: "custom" });
+    expect(changeLines()).toEqual([
+      "agent-skill-references: 'analyst': job-worker-analytics -> job-worker, nano-handoff -> nano-delegate (prompt-config.json forceLoaded; prompt-config.json hinted)",
+    ]);
+  });
+
+  it("never writes a rename into a tier that rejects the new name", () => {
+    // job-triage's successor, work-router, is deprecated from force-loading:
+    // the rename is not written there, though the name is left unresolved.
+    writeAgent("router", ["job-worker"]);
+    writePromptConfig("router", { forceLoaded: ["job-triage"], hinted: ["context-search"] });
+
+    expect(planAgentSkillReferences()).toEqual([]);
+  });
+
   it("leaves every name that still resolves, and every name it cannot prove stale", () => {
     // Shipped in the bundle.
     writeAgent("coder", ["job-worker", "job-worker-code"], ["job-worker-code"]);
     // The operator's own custom skill under a derived name.
     writeSkill(resolveEasyCustomSkillsDir(), "job-worker-marketing");
     writeAgent("marketer", ["job-worker", "job-worker-marketing"]);
+    writePromptConfig("marketer", { forceLoaded: ["job-worker-marketing"], hinted: ["job-worker-marketing"] });
     // A skill in the agent's own workspace, found by its frontmatter name.
     writeAgent("counsel", ["job-worker", "job-worker-legal"]);
     writeSkill(path.join(workspaceOf("counsel"), "skills"), "legal", "job-worker-legal");
@@ -190,6 +236,10 @@ describe("2026-09-30-agent-skill-references", () => {
     ]);
     expect(["coder", "marketer", "counsel", "fixer", "mystery"].map((id) => readAgentSkills(id))).toEqual(before);
     expect(readProfile("coder").preloadSkills).toEqual(["job-worker-code"]);
+    expect(readPromptConfig("marketer").skills).toEqual({
+      forceLoaded: ["job-worker-marketing"],
+      hinted: ["job-worker-marketing"],
+    });
     expect(changeLines()).toEqual([]);
   });
 
