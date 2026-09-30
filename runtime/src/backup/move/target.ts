@@ -72,7 +72,7 @@ import {
   type PullState,
   type PullStatusResponse,
 } from "../full-contracts.js";
-import { isManifestSummary } from "../manifest.js";
+import { MAX_BACKUP_PARTS, isManifestSummary } from "../manifest.js";
 import { getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import type { BackupMoveDeps } from "./deps.js";
@@ -96,8 +96,6 @@ const LISTING_CAPS: A2aOutboundCaps = { totalMs: 20_000, maxBytes: 1024 * 1024 }
 const TRANSFER_JSON_CAPS: A2aOutboundCaps = { totalMs: 60_000, maxBytes: 16 * 1024 * 1024 };
 /** How long a pull keeps asking an old instance that does not answer before it says it cannot reach it. */
 export const PULL_GIVES_UP_AFTER_MS = 2 * 60 * 60 * 1000;
-/** Parts a listing may name; a real backup has a few dozen. */
-const MAX_LISTED_PARTS = 2_000;
 /** Sets one pull may have open (offered or fetching) at once; each is one part of up to a gigabyte. */
 export const MOVE_PULL_MAX_OPEN_SETS = 4;
 /** Bounds on the listing's summary, which the Restore tab and the checks read. */
@@ -205,7 +203,7 @@ function validListing(
         ageHeaderBase64.length > MAX_AGE_HEADER_BASE64 ||
         !/^[A-Za-z0-9+/]*={0,2}$/.test(ageHeaderBase64))) ||
     !Array.isArray(listing.offers) ||
-    listing.offers.length > MAX_LISTED_PARTS
+    listing.offers.length > MAX_BACKUP_PARTS
   ) {
     return null;
   }
@@ -225,7 +223,7 @@ function validListing(
       typeof part !== "number" ||
       !Number.isSafeInteger(part) ||
       part < 1 ||
-      part > MAX_LISTED_PARTS ||
+      part > MAX_BACKUP_PARTS ||
       parts.has(part)
     ) {
       return null;

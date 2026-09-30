@@ -255,7 +255,9 @@ export type PreparedSetEvent =
   | { kind: "partReady"; exportId: string; part: PreparedPartStatus }
   | { kind: "complete"; exportId: string; partCount: number; mode: PreparedSetMode }
   | { kind: "partDelivered"; exportId: string; partNumber: number; via: "download" | "move" }
-  | { kind: "failed"; exportId: string; error: string };
+  | { kind: "failed"; exportId: string; error: string }
+  /** The export's links are withdrawn and its files deleted: deleted, expired or failed. Nothing of it may be served again. */
+  | { kind: "discarded"; exportId: string };
 
 type Listener = (event: PreparedSetEvent) => void;
 
@@ -716,6 +718,7 @@ export function discardPreparedSet(exportId: string): void {
   } catch {
     // best-effort
   }
+  emit({ kind: "discarded", exportId });
 }
 
 // ---------------------------------------------------------------------------

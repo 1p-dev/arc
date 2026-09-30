@@ -834,6 +834,18 @@ describe("a backup's links", () => {
     expect((await fetchServed(url)).status).toBe(200);
   });
 
+  it("are withdrawn with a word to the move: a set deleted, expired or failed says it was discarded", async () => {
+    await readyWholeSet("discardexp");
+    const events: string[] = [];
+    const stop = prepared.subscribePreparedSet((event) => events.push(`${event.kind}:${event.exportId}`));
+    try {
+      prepared.discardPreparedSet("discardexp");
+      prepared.failPreparedSet("discardexp", "boom");
+    } finally {
+      stop();
+    }
+    expect(events).toEqual(["discarded:discardexp", "discarded:discardexp", "failed:discardexp"]);
+  });
 });
 
 // ---------------------------------------------------------------------------

@@ -14,7 +14,7 @@
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";
-import fsp from "node:fs/promises";
+import fsp, { type FileHandle } from "node:fs/promises";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
@@ -51,7 +51,9 @@ import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth
 import { createBackupMove, type BackupMove } from "./consumer.js";
 import { backupMoveDeps, configureBackupMoveDeps, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
 import { MoveSourceError } from "./errors.js";
+import { moveSourceRef } from "./handles.js";
 import { createBackupMoveListingHttpHandler } from "./listing-route.js";
+import { MOVE_MAX_OPEN_FILES } from "./source.js";
 import { MOVE_SENDING_HORIZON_MS, getMove, getPull } from "./store.js";
 import { MOVE_PULL_MAX_OPEN_SETS, MovePullError } from "./target.js";
 
@@ -212,7 +214,18 @@ async function fakePreparedSet(
     },
     prepareFullBackup: async () => ({ exportId: EXPORT_ID }),
   };
-  return { preparedSet, confirmed, dir, onDisk: () => fs.readdirSync(dir).filter((name) => name.includes("-part-")) };
+  return {
+    preparedSet,
+    confirmed,
+    dir,
+    onDisk: () => fs.readdirSync(dir).filter((name) => name.includes("-part-")),
+    /** What lane 3 says when the export is deleted, expires or fails. */
+    discard: () => {
+      for (const listener of listeners) {
+        listener({ kind: "discarded", exportId: EXPORT_ID });
+      }
+    },
+  };
 }
 
 /** Lane 3's import staging, faked: a part downloads into the import's own folder and is renamed beside it. */
@@ -912,6 +925,10 @@ describe("what the old instance's listing may say", () => {
     ["counts under strange names", () => ({ summary: { ...SUMMARY, counts: { "__proto__ ": 1 } } })],
     ["restored bytes that are not a count", () => ({ summary: { ...SUMMARY, restoredBytes: "1234" } })],
     ["an age header that is not base64", () => ({ ageHeaderBase64: "<script>" })],
+    [
+      "a part number past what a backup may have, which staging would refuse",
+      (o: string) => ({ offers: [{ part: 1001, offer: offerFrom(o, 1) }] }),
+    ],
   ])("refuses %s before anything is claimed here", async (_what, change) => {
     const old = await fakeOldInstance((origin) => listingFrom(origin, change(origin)));
     const next = await startSide("new", {}, { now: Date.now() });
@@ -1026,6 +1043,81 @@ describe("how long a claimed code serves", () => {
         redirect: "error",
       }),
     ).rejects.toMatchObject({ reason: "unauthorized" });
+  });
+});
+
+/** A claimed move whose parts are offered, with what a puller signs requests with. */
+async function claimedMove(contents: Buffer[]) {
+  const clock = { now: Date.now() };
+  const prepared = await fakePreparedSet(contents);
+  const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+  const next = await startSide("new", {}, clock);
+  const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+  const decoded = decodeMoveCode(code, { allowLoopbackHttp: true });
+  if (!decoded.ok) {
+    throw new Error(decoded.error);
+  }
+  const secret = decoded.fields.secret; // secret-scan-ok: the test's own freshly issued code
+  const { importId } = await next.move.puller.start({ code, reauth }, null);
+  const claim = getPull(importId)?.claim ?? "";
+  // Nothing is confirmed, so the new instance takes nothing: every request below is the test's own.
+  next.move.stop();
+  await until("every part's offer", async () => {
+    await old.move.source.offerReady(EXPORT_ID);
+    return (await listingOffers(old, secret, claim, clock)).length === contents.length;
+  });
+  const offers = await listingOffers(old, secret, claim, clock);
+  const fileUrl = (n: number) => new URL("f/0", offers[n - 1].manifestUrl).toString();
+  return { clock, prepared, old, secret, claim, fileUrl };
+}
+
+describe("what a claimed move still serves", () => {
+  it("nothing once its backup is deleted, expired or failed: the code is revoked", async () => {
+    const { clock, prepared, old, secret, claim, fileUrl } = await claimedMove([Buffer.from("one")]);
+    expect((await signedFileGet(fileUrl(1), secret, claim, clock)).status).toBe(200);
+
+    prepared.discard();
+    await until("the code to be revoked", () => getMove(EXPORT_ID)?.revokedAt != null);
+    expect((await old.move.source.status(EXPORT_ID))?.refusal).toBe("revoked");
+    await until("serving to end", async () => (await signedFileGet(fileUrl(1), secret, claim, clock)).status === 403);
+    expect(old.audit.map((entry) => entry.action)).toContain("move.revoke");
+  });
+
+  it("at most MOVE_MAX_OPEN_FILES of its files at once; a request past that is an interruption the puller retries", async () => {
+    const { clock, old, secret, claim, fileUrl } = await claimedMove([Buffer.from("one"), Buffer.from("two")]);
+    // Files of this move held open, as that many long ranges would hold them.
+    const held: Array<{ handle: FileHandle }> = [];
+    for (let n = 0; n < MOVE_MAX_OPEN_FILES; n++) {
+      const opened = await old.move.source.openSource(moveSourceRef({ exportId: EXPORT_ID, part: 1 + (n % 2) }));
+      if (!("handle" in opened)) {
+        throw new Error("the part did not open");
+      }
+      held.push(opened);
+    }
+    await expect(old.move.source.openSource(moveSourceRef({ exportId: EXPORT_ID, part: 1 }))).rejects.toThrow();
+    const busy = await signedFileGet(fileUrl(2), secret, claim, clock);
+    expect(busy.status).toBe(503);
+    expect(await busy.json()).toEqual({ error: "interrupted" });
+
+    // Nothing failed for good: once one closes, the same request is served.
+    await held.pop()?.handle.close();
+    const served = await signedFileGet(fileUrl(2), secret, claim, clock);
+    expect(served.status).toBe(200);
+    expect(Buffer.from(await served.arrayBuffer()).toString()).toBe("two");
+    for (const opened of held.splice(0)) {
+      await opened.handle.close();
+    }
+    // Every file closed is counted back: a full set of them opens again.
+    for (let n = 0; n < MOVE_MAX_OPEN_FILES; n++) {
+      const opened = await old.move.source.openSource(moveSourceRef({ exportId: EXPORT_ID, part: 1 }));
+      if ("handle" in opened) {
+        held.push(opened);
+      }
+    }
+    expect(held).toHaveLength(MOVE_MAX_OPEN_FILES);
+    for (const opened of held.splice(0)) {
+      await opened.handle.close();
+    }
   });
 });
 

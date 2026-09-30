@@ -23,9 +23,17 @@
  * older than `MOVE_SENDING_HORIZON_MS`. Revoking the code revokes its sets in
  * the component, which also cuts a part still streaming. A move whose every
  * part and manifest are confirmed has its sets revoked the same way: nothing
- * is served after done.
+ * is served after done, nor once the export is deleted, expired or failed.
+ *
+ * HOW MUCH AT ONCE: at most `MOVE_MAX_OPEN_FILES` of one move's files are
+ * open together, across all its sets (the ranges being served and the offer's
+ * own hashing). The component allows several ranges per set, and each part is
+ * a set, so without this one puller could hold many long streams at once. A
+ * request past the bound is answered as a passing interruption, which the
+ * puller retries; the component and A2A are unchanged.
  */
 
+import type { EventEmitter } from "node:events";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import {
   LIMITS,
@@ -98,11 +106,15 @@ const peerOf = (move: Pick<MoveRecord, "keyId">) => `code:${move.keyId}`;
 const pastSendingHorizon = (move: Pick<MoveRecord, "createdAt">, now: number) =>
   now >= move.createdAt + MOVE_SENDING_HORIZON_MS;
 const PART_ON_DISK = new Set(["ready", "downloaded"]);
+/** Files of one move open at once. A puller keeps at most `MOVE_PULL_MAX_OPEN_SETS` (4) sets of one file each open; this leaves room for its retries. */
+export const MOVE_MAX_OPEN_FILES = 8;
 const LIVE_SET_STATES = new Set(["offered", "fetching", "arrived"]);
 
 export class MoveSource {
   private readonly nonces = new MoveNonceCache();
   private readonly offering = new Map<string, Promise<void>>();
+  /** Files open per export: its code is one peer, so this is that peer's. */
+  private readonly openFiles = new Map<string, number>();
 
   constructor(private readonly ctx: MoveSourceContext) {}
 
@@ -153,18 +165,52 @@ export class MoveSource {
     );
   }
 
-  /** `openSource`: a prepared part or the prepared-set manifest, read-only. Missing is permanent; a throw is retried. */
+  /**
+   * `openSource`: a prepared part or the prepared-set manifest, read-only.
+   * Missing is permanent; a throw is retried, which is how a move already
+   * holding `MOVE_MAX_OPEN_FILES` files open is answered. The file counts as
+   * open until the component closes its handle.
+   */
   async openSource(sourceRef: string): Promise<TransferSource | TransferRefusal> {
     const ref = parseMoveSourceRef(sourceRef);
     if (!ref) {
       return { ok: false, reason: "content_missing" };
     }
-    const { preparedSet } = this.ctx.deps();
-    const opened =
-      ref.part === "manifest"
-        ? await preparedSet.openPreparedSetManifest(ref.exportId)
-        : await preparedSet.openPreparedPart(ref.exportId, ref.part);
-    return opened ? { handle: opened.handle } : { ok: false, reason: "content_missing" };
+    const open = this.openFiles.get(ref.exportId) ?? 0;
+    if (open >= MOVE_MAX_OPEN_FILES) {
+      throw new Error("backup_move_busy");
+    }
+    this.openFiles.set(ref.exportId, open + 1);
+    let released = false;
+    const release = () => {
+      if (!released) {
+        released = true;
+        const left = (this.openFiles.get(ref.exportId) ?? 1) - 1;
+        if (left > 0) {
+          this.openFiles.set(ref.exportId, left);
+        } else {
+          this.openFiles.delete(ref.exportId);
+        }
+      }
+    };
+    let opened: Awaited<ReturnType<BackupMoveDeps["preparedSet"]["openPreparedPart"]>>;
+    try {
+      const { preparedSet } = this.ctx.deps();
+      opened =
+        ref.part === "manifest"
+          ? await preparedSet.openPreparedSetManifest(ref.exportId)
+          : await preparedSet.openPreparedPart(ref.exportId, ref.part);
+    } catch (error) {
+      release();
+      throw error;
+    }
+    if (!opened) {
+      release();
+      return { ok: false, reason: "content_missing" };
+    }
+    // A `FileHandle` is an event emitter and says `close` once closed (Node's types omit it).
+    (opened.handle as unknown as EventEmitter).once("close", release);
+    return { handle: opened.handle };
   }
 
   /** Outbound events: a confirmed part lets the rolling window move on. */
@@ -205,11 +251,29 @@ export class MoveSource {
     }
   }
 
-  /** Lane 3's prepared-set events: offer a part the moment it is ready, if a claimed move wants it. */
+  /**
+   * Lane 3's prepared-set events: offer a part the moment it is ready, if a
+   * claimed move wants it; and once the export is deleted, expired or failed,
+   * its code is revoked, so nothing is listed or served for it again.
+   */
   onPreparedSetEvent(event: PreparedSetEvent): void {
     if (event.kind === "partReady" || event.kind === "complete") {
       void this.offerReady(event.exportId);
+    } else if (event.kind === "discarded") {
+      void this.revokeDiscarded(event.exportId).catch(() =>
+        log.warn(`evt=backup_move_revoke_failed export=${event.exportId}`),
+      );
     }
+  }
+
+  private async revokeDiscarded(exportId: string): Promise<void> {
+    const move = getMove(exportId);
+    if (!move || move.revokedAt !== null) {
+      return;
+    }
+    revokeMove(exportId, this.ctx.now());
+    await this.ctx.shared()?.component.revoke({ peerId: peerOf(move) });
+    this.ctx.deps().audit("system", "move.revoke", exportId, { because: "backup_discarded" });
   }
 
   // -------------------------------------------------------------------------
