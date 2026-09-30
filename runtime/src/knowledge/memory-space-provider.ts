@@ -33,6 +33,7 @@ import {
   writeWorkspaceFileFromBase64,
 } from "../workspaces/files.js";
 import { workspaceList } from "../workspaces/manager.js";
+import { repairMemorySpaceContainer } from "./memory-space-container.js";
 import {
   getMemorySystem,
   listMemorySystems,
@@ -299,11 +300,7 @@ function pendingInputs(row: MemorySystemRow, pending: PendingWork): MemorySpaceP
   };
 }
 
-async function workspaceAddress(row: MemorySystemRow): Promise<{
-  id: string;
-  basePath: string | null;
-}> {
-  const target = path.resolve(row.system_root);
+async function containingWorkspace(target: string): Promise<{ id: string; relative: string } | null> {
   // The match and the remainder come from ONE call. Computing the relative
   // separately against the row's own spelling gives a correct match and a
   // `../../.openclaw/...` basePath.
@@ -312,16 +309,40 @@ async function workspaceAddress(row: MemorySystemRow): Promise<{
     .map((candidate) => ({ candidate, relative: relativeWithin(candidate.localPath, target) }))
     .filter((entry) => entry.relative !== null)
     .toSorted((left, right) => right.candidate.localPath.length - left.candidate.localPath.length)[0];
+  return match ? { id: match.candidate.id, relative: match.relative as string } : null;
+}
+
+async function workspaceAddress(row: MemorySystemRow): Promise<{
+  id: string;
+  basePath: string | null;
+}> {
+  const target = path.resolve(row.system_root);
+  let match = await containingWorkspace(target);
   if (!match) {
-    throw new MemorySpacePermanentFaultError({
-      category: "target_access",
-      code: "memory_workspace_not_registered",
-      reason: `Memory Space ${row.slug} is not inside a registered workspace.`,
-      remediation: "Register its containing workspace, then re-enable Sleep.",
-    });
+    // An intact Space whose folder only lost its workspace row is repaired,
+    // not turned off for good (agency-agent#901); anything else stays the
+    // permanent fault it always was, now saying what to register.
+    const repair = await repairMemorySpaceContainer(row);
+    if (!repair.repaired) {
+      throw new MemorySpacePermanentFaultError({
+        category: "target_access",
+        code: "memory_workspace_not_registered",
+        reason: repair.reason,
+        remediation: repair.remediation,
+      });
+    }
+    match = await containingWorkspace(target);
+    if (!match) {
+      throw new MemorySpacePermanentFaultError({
+        category: "target_access",
+        code: "memory_workspace_not_registered",
+        reason: `Memory Space ${row.slug} is not inside a registered workspace, even after its folder was registered.`,
+        remediation: `Check that the workspace registered for ${row.workspace_path} contains ${row.system_root}, then re-enable Sleep.`,
+      });
+    }
   }
-  const relative = (match.relative as string).replaceAll("\\", "/");
-  return { id: match.candidate.id, basePath: relative || null };
+  const relative = match.relative.replaceAll("\\", "/");
+  return { id: match.id, basePath: relative || null };
 }
 
 function indexedRoot(row: MemorySystemRow): string {
