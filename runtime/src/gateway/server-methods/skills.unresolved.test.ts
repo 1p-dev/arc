@@ -55,7 +55,16 @@ function enterTenant() {
   const stateDir = path.join(root, "state");
   const mainWorkspace = path.join(home, ".openclaw", "workspaces", "main");
   const analystWorkspace = path.join(home, ".openclaw", "workspaces", "analyst");
-  for (const dir of [managedDir, mainWorkspace, analystWorkspace, path.join(stateDir, "agents", "analyst")]) {
+  const jailedWorkspace = path.join(home, ".openclaw", "workspaces", "jailed");
+  const remoteWorkspace = path.join(home, ".openclaw", "workspaces", "remote");
+  for (const dir of [
+    managedDir,
+    mainWorkspace,
+    analystWorkspace,
+    jailedWorkspace,
+    remoteWorkspace,
+    path.join(stateDir, "agents", "analyst"),
+  ]) {
     fs.mkdirSync(dir, { recursive: true });
   }
   vi.stubEnv("HOME", home);
@@ -67,11 +76,13 @@ function enterTenant() {
   vi.stubEnv("EASY_BUNDLED_PLUGINS_DIR", path.join(stateDir, "no-such-bundled-plugins"));
   writeSkill(managedDir, "job-worker");
   writeSkill(managedDir, "web-tools");
+  // The jail's kernel ships in the sandbox role tree.
+  writeSkill(path.join(home, ".openclaw", "skills-sandbox"), "sandbox-agent-core");
   fs.writeFileSync(
     path.join(stateDir, "agents", "analyst", "profile.json"),
     `${JSON.stringify({ agentId: "analyst", name: "Ada", preloadSkills: ["job-worker-analytics", "web-tools"] })}\n`,
   );
-  setRuntimeConfigSnapshot({
+  const config = {
     agents: {
       list: [
         { id: "main", default: true, workspace: mainWorkspace },
@@ -80,9 +91,24 @@ function enterTenant() {
           workspace: analystWorkspace,
           skills: ["job-worker", "job-worker-analytics", "skill-catalogue-worker"],
         },
+        {
+          id: "jailed",
+          workspace: jailedWorkspace,
+          sandbox: { mode: "all" },
+          skills: ["job-worker-support"],
+        },
+        // An agent whose turns run on another instance.
+        { id: "remote", workspace: remoteWorkspace, runtime: { type: "a2a" }, skills: ["job-worker-analytics"] },
       ],
     },
-  } as unknown as EasyConfig);
+  };
+  // The runtime snapshot is what the handler reads; the file is what the
+  // principal projection reads (sandboxed, local, or none here).
+  const configPath = path.join(stateDir, "openclaw.json");
+  fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
+  vi.stubEnv("EASY_CONFIG_PATH", configPath);
+  vi.stubEnv("OPENCLAW_CONFIG_PATH", "");
+  setRuntimeConfigSnapshot(config as unknown as EasyConfig);
 }
 
 afterEach(() => {
@@ -107,6 +133,31 @@ describe("skills.status for one agent", () => {
     const names = unresolved.map((entry) => entry.name);
     expect(names).not.toContain("job-worker");
     expect(names).not.toContain("web-tools");
+  });
+
+  it("resolves a sandboxed agent against the trees its force-load reads, its kernel included", async () => {
+    enterTenant();
+
+    const res = await callSkillsStatus({ agentId: "jailed" });
+
+    expect(res.ok).toBe(true);
+    const unresolved = res.payload?.unresolved ?? [];
+    expect(unresolved).toContainEqual({ name: "job-worker-support", declaredIn: ["skills"] });
+    const names = unresolved.map((entry) => entry.name);
+    // Its kernel is declared, and found in the sandbox role tree.
+    expect(names).not.toContain("sandbox-agent-core");
+    // It is given the jail's set, not the nano baseline a local worker gets
+    // (which this fixture does not ship, so a local agent reports it missing).
+    expect(names).not.toContain("nano-loop");
+  });
+
+  it("reports nothing for an agent whose turns run on another instance", async () => {
+    enterTenant();
+
+    const res = await callSkillsStatus({ agentId: "remote" });
+
+    expect(res.ok).toBe(true);
+    expect(res.payload?.unresolved).toEqual([]);
   });
 
   it("leaves the field out of the instance-wide listing", async () => {

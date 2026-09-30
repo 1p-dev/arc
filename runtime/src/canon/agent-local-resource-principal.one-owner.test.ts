@@ -183,6 +183,7 @@ const ROUTED_THROUGH_THE_RESOLVER = [
   "agents/sandbox/sandboxed-agents.ts",
   "agents/sandbox/tools/agent-edit.ts",
   "agents/skills/agent-skill-role.ts",
+  "agents/skills/declared-status.ts",
   "agents/skills/visibility-resolve.ts",
   "agents/tools/agent-delete-tool.ts",
   "agents/tools/dynamic/executor.ts",

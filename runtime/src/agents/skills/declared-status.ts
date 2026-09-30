@@ -10,10 +10,18 @@
  * (#899). Each name is put to the runtime's load-time resolver, in the agent's
  * own context and the project the caller is looking at, and a miss is reported
  * with every place it is declared.
+ *
+ * Which skills count is the agent's local resource principal's question:
+ * - `local`: every tree its prompt build reads, and the project in view;
+ * - `sandboxed`: the same trees its force-load reads (its workspace, the
+ *   sandbox role tree its kernel ships in, the shared trees), and never a
+ *   project, which a jail does not reach;
+ * - `none` (its turns run on another instance): nothing. No skill of this
+ *   instance is resolved for it, so there is nothing here to call missing.
  */
 
 import { readAgentProfile } from "../agent-registry.js";
-import { isAgentJailed } from "../policy/local-resource-principal.js";
+import { resolveAgentLocalResourcePrincipal } from "../policy/local-resource-principal.js";
 import { getEffectiveSkillsConfig, getPromptConfigCached } from "../prompt-config/config.js";
 import { resolveRoleHint } from "../prompt-config/roles.js";
 import { resolveSkillWithContext } from "./resolution.js";
@@ -36,8 +44,12 @@ export async function listUnresolvedDeclaredSkills(params: {
   projectId?: string;
 }): Promise<UnresolvedDeclaredSkill[]> {
   const { agentId, workspaceDir } = params;
+  const principal = resolveAgentLocalResourcePrincipal(agentId);
+  if (principal === "none") {
+    return [];
+  }
+  const jailed = principal === "sandboxed";
   const promptConfig = await getPromptConfigCached(workspaceDir, resolveRoleHint(agentId));
-  const jailed = isAgentJailed(agentId);
   const effective = getEffectiveSkillsConfig(promptConfig, agentId, jailed);
   const declared = new Map<string, DeclaredSkillSource[]>();
   const declare = (source: DeclaredSkillSource, names: unknown) => {
