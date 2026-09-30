@@ -243,6 +243,37 @@ describe("the instance scope", () => {
     ]);
   });
 
+  it("leaves out and lists a Memory Space whose folder is no registered Workspace, and backs up the rest", async () => {
+    const workspaceId = seedUnlinkedWorkspace();
+    // The default agent's Space, provisioned in a folder no Workspace row names
+    // (an instance whose config does not list its default agent).
+    const folder = path.join(root, "node", ".easy", "workspace");
+    fs.mkdirSync(path.join(folder, "memory", "system"), { recursive: true });
+    fs.writeFileSync(path.join(folder, "memory", "README.md"), "# Main\n");
+    const now = new Date().toISOString();
+    getOrchestrationDb()
+      .prepare(
+        "INSERT INTO memory_systems (slug, workspace_path, system_root, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+      )
+      .run("main-mem", folder, path.join(folder, "memory"), now, now);
+
+    const { record, parts } = await runInstanceExport();
+    expect(record.status).toBe("ready");
+    const dir = path.join(root, "extracted");
+    for (const part of parts) {
+      await extractAllToDir(part, dir);
+    }
+    const master = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as MasterManifestV7 & {
+      skipped?: Array<{ type: string; id: string; reason: string }>;
+    };
+    const keys = master.entities.map((entity) => `${entity.type}:${entity.id}`);
+    expect(keys).toContain(`workspace:${workspaceId}`);
+    expect(keys).not.toContain("memorySystem:main-mem");
+    expect(master.skipped).toEqual([
+      { type: "memorySystem", id: "main-mem", reason: `memory space workspace is not registered: ${folder}` },
+    ]);
+  });
+
   it("fails, even when failures may be skipped, when a system store holds a credential", async () => {
     fs.mkdirSync(path.join(state, "telegram"), { recursive: true });
     fs.writeFileSync(path.join(state, "telegram", "notes.txt"), "sk-systemstoreA1b2C3d4E5f6G7h8\n"); // secret-scan-ok: a test canary, not a credential

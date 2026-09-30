@@ -12,7 +12,7 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
-import type { EntityPacker } from "./pack-types.js";
+import { UncarriableEntityError, type EntityPacker } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
 import { redactSecrets } from "./redact.js";
 import { getScheduledTaskAdapter } from "./scheduled-task-adapter.js";
@@ -52,15 +52,28 @@ export function includeMemoryFile(relPath: string): boolean {
   return filename !== "scan-state.json" && filename !== "index.sqlite";
 }
 
-export function memoryWorkspace(row: { workspace_path: string; system_root: string }): {
-  id: string;
-  rootRelativeToWorkspace: string;
-} {
+/** The registered Workspace a Memory Space's folder is, or null when no Workspace row names that folder. */
+function registeredMemoryWorkspace(row: { workspace_path: string }): { id: string; localPath: string } | null {
   const workspace = getDb()
     .prepare("SELECT id, localPath FROM workspaces WHERE localPath = ? LIMIT 1")
     .get(...sqlParams(row.workspace_path)) as { id: string; localPath: string } | undefined;
+  return workspace ?? null;
+}
+
+export function memoryWorkspace(row: { slug?: string; workspace_path: string; system_root: string }): {
+  id: string;
+  rootRelativeToWorkspace: string;
+} {
+  const workspace = registeredMemoryWorkspace(row);
   if (!workspace) {
-    throw new Error(`memory space workspace is not registered: ${row.workspace_path}`);
+    // Nothing to restore it into: left out of the backup and listed, never
+    // failing the rest (an instance whose default agent is not in its config
+    // provisions that agent's Space in a folder no Workspace row names).
+    throw new UncarriableEntityError(
+      "memorySystem",
+      row.slug ?? row.workspace_path,
+      `memory space workspace is not registered: ${row.workspace_path}`,
+    );
   }
   // Two independently PERSISTED columns for one tree: `workspaces.localPath`
   // and `memory_systems.system_root`, written at different times and so
@@ -90,10 +103,9 @@ export const memorySystemPacker: EntityPacker = {
   count: (context) => countFromAll(memorySystemPacker, context),
   async deps(id) {
     const row = getMemorySystem(id);
-    if (!row) {
-      return [];
-    }
-    return [depId("workspace", memoryWorkspace(row).id)];
+    // A Space whose folder is no registered Workspace depends on none; its pack leaves it out.
+    const workspace = row ? registeredMemoryWorkspace(row) : null;
+    return workspace ? [depId("workspace", workspace.id)] : [];
   },
   async pack(id, ctx) {
     const row = getMemorySystem(id);

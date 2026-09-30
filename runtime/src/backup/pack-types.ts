@@ -25,6 +25,19 @@ export class EmptyEntityError extends Error {
     this.name = "EmptyEntityError";
   }
 }
+
+/**
+ * An entity the export cannot carry in a form a restore could put back: a
+ * Memory Space whose folder is not a registered Workspace has no Workspace to
+ * be restored into. Left out and listed like an empty one, so one such Space
+ * never fails a whole backup of everything else.
+ */
+export class UncarriableEntityError extends EmptyEntityError {
+  constructor(entityType: EntityType, entityId: string, message: string) {
+    super(entityType, entityId, message);
+    this.name = "UncarriableEntityError";
+  }
+}
 import type { ZipPartWriter } from "./zip-stream.js";
 
 /** Yield control to the event loop so we don't block for seconds. */
