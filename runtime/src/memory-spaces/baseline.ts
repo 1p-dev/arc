@@ -2,6 +2,11 @@ import { createHash } from "node:crypto";
 import { lstatSync, readdirSync, realpathSync, statSync } from "node:fs";
 import * as path from "node:path";
 import {
+  admitLegacyInboxContent,
+  LEGACY_INBOX_FINDING_CODE,
+  legacyInboxFinding,
+} from "../knowledge/memory-space-legacy-inbox.js";
+import {
   listMemorySystems,
   readSettingsForSleep,
   resolveNestedMemorySystemRoots,
@@ -437,6 +442,35 @@ function deferredResult(params: {
   };
 }
 
+/**
+ * A modern Space's old inbox routes feed its active inbox (agency-agent#900):
+ * notes an unfinished modernisation or an agent's former Engram left there are
+ * copied in, originals kept, and whatever cannot be admitted comes back as a
+ * finding. A finding never stops Sleep: the Space itself is healthy, and the
+ * finding clears on the first check that finds nothing left. Any error is a
+ * finding too, never a fault, because the Space's own layout is intact.
+ */
+function admitLegacyInbox(row: MemorySystemRow): {
+  admitted: number;
+  finding: { code: string; reason: string } | null;
+} {
+  try {
+    const report = admitLegacyInboxContent(row, listMemorySystems());
+    return { admitted: report.admitted.length, finding: legacyInboxFinding(row, report) };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    return {
+      admitted: 0,
+      finding: {
+        code: LEGACY_INBOX_FINDING_CODE,
+        reason:
+          `Memory Space ${JSON.stringify(row.slug)} has files in an old inbox folder that could not be copied into its inbox (${detail}). ` +
+          "Check that its memory/inbox and system folders are ordinary, writable folders; this clears by itself once they are.",
+      },
+    };
+  }
+}
+
 export async function maintainMemorySpaceBaseline(
   row: MemorySystemRow,
   expectedIdentity?: MemorySpaceBaselineExpectedIdentity,
@@ -502,17 +536,18 @@ export async function maintainMemorySpaceBaseline(
         );
       }
     }
+    const legacy = plan.layout === "modern" ? admitLegacyInbox(row) : { admitted: 0, finding: null };
     assertIdentityUnchanged(row, identity);
 
     return {
       version: MEMORY_SPACE_BASELINE_IMPLEMENTATION_VERSION,
-      status: createdDirectories.length > 0 ? "repaired" : "healthy",
+      status: createdDirectories.length > 0 || legacy.admitted > 0 ? "repaired" : "healthy",
       identity,
       layout: plan.layout,
       paths: { ...plan.paths },
       createdDirectories,
-      code: null,
-      reason: null,
+      code: legacy.finding?.code ?? null,
+      reason: legacy.finding?.reason ?? null,
     };
   } catch (error) {
     if (error instanceof BaselineDeferredSignal) {

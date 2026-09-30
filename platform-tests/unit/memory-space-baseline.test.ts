@@ -92,7 +92,7 @@ describe("Memory Space structural baseline", () => {
     const row = rowFor(root);
     useRow(row);
     mkdirSync(join(root, "inbox"));
-    writeFileSync(join(root, "inbox", "legacy.md"), "unrelated legacy route\n");
+    writeFileSync(join(root, "inbox", "legacy.md"), "a note on the old root inbox route\n");
 
     const repaired = await maintainMemorySpaceBaseline(row);
 
@@ -114,13 +114,73 @@ describe("Memory Space structural baseline", () => {
       code: null,
       reason: null,
     });
-    expect(readFileSync(join(root, "inbox", "legacy.md"), "utf8")).toBe("unrelated legacy route\n");
+    // The old route is admitted, never moved: the original stays for rollback
+    // and the active inbox gets a verified copy (agency-agent#900).
+    expect(readFileSync(join(root, "inbox", "legacy.md"), "utf8")).toBe(
+      "a note on the old root inbox route\n",
+    );
+    expect(readFileSync(join(root, "memory", "inbox", "legacy.md"), "utf8")).toBe(
+      "a note on the old root inbox route\n",
+    );
 
     await expect(maintainMemorySpaceBaseline(row)).resolves.toMatchObject({
       status: "healthy",
       layout: "modern",
       createdDirectories: [],
     });
+  });
+
+  it("admits notes stranded on a modern Space's old engram/inbox route and reports what it cannot (#900)", async () => {
+    const root = createRoot("stranded");
+    const row = rowFor(root);
+    useRow(row);
+    mkdirSync(join(root, "system"));
+    mkdirSync(join(root, "memory", "inbox"), { recursive: true });
+    mkdirSync(join(root, "memory", "library"));
+    mkdirSync(join(root, "engram", "inbox", "attachments"), { recursive: true });
+    writeFileSync(join(root, "engram", "inbox", "2026-07-08-note.md"), "stranded\n");
+
+    const first = await maintainMemorySpaceBaseline(row);
+
+    expect(first).toMatchObject({
+      status: "repaired",
+      createdDirectories: [],
+      code: "memory_space_legacy_inbox_unadmitted",
+      reason: expect.stringContaining("engram/inbox/attachments"),
+    });
+    expect(readFileSync(join(root, "memory", "inbox", "2026-07-08-note.md"), "utf8")).toBe(
+      "stranded\n",
+    );
+    expect(readFileSync(join(root, "engram", "inbox", "2026-07-08-note.md"), "utf8")).toBe(
+      "stranded\n",
+    );
+
+    // The finding holds while the folder is there, and never stops the Space.
+    await expect(maintainMemorySpaceBaseline(row)).resolves.toMatchObject({
+      status: "healthy",
+      code: "memory_space_legacy_inbox_unadmitted",
+    });
+
+    rmSync(join(root, "engram", "inbox", "attachments"), { recursive: true });
+    await expect(maintainMemorySpaceBaseline(row)).resolves.toMatchObject({
+      status: "healthy",
+      code: null,
+      reason: null,
+    });
+  });
+
+  it("never admits into a legacy Space, whose old route is its active inbox", async () => {
+    const root = createRoot("legacy-active");
+    const row = rowFor(root, true);
+    useRow(row);
+    mkdirSync(join(root, "engram", "inbox"), { recursive: true });
+    writeFileSync(join(root, "engram", "inbox", "active.md"), "pending\n");
+
+    await expect(maintainMemorySpaceBaseline(row)).resolves.toMatchObject({
+      layout: "legacy-wrapped",
+      code: null,
+    });
+    expect(existsSync(join(root, "memory"))).toBe(false);
   });
 
   it("preserves an established modern inbox and creates only missing directories", async () => {
