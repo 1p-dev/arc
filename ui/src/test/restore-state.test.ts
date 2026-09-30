@@ -8,6 +8,7 @@ import type { ImportStatusResponse, PreviewBlocker } from "@/gateway/backupApi";
 import {
   announcement,
   describeFreshFindings,
+  holdAwaitingGoLive,
   initialRestoreState,
   missingPartNumbers,
   nextUploadKey,
@@ -300,15 +301,56 @@ describe("restore-state: after the parts arrive", () => {
     expect(run([{ type: "failed", message: "nope" }]).phase).toBe("failed");
   });
 
-  it("records Go live", () => {
+  it("records Go live, with what it could not switch on", () => {
     const done = run([...arrived, { type: "server/status", status: status({ status: "applied", phase: "done" }) }]);
     const live = restoreReducer(restoreReducer(done, { type: "golive/start" }), {
       type: "golive/done",
       enabled: [{ kind: "scheduledTask", id: "t1" }],
+      failed: ["webhook w1: store busy"],
       restarting: true,
     });
-    expect(live.goLive).toEqual({ status: "done", enabled: [{ kind: "scheduledTask", id: "t1" }], restarting: true });
+    expect(live.goLive).toEqual({
+      status: "done",
+      enabled: [{ kind: "scheduledTask", id: "t1" }],
+      failed: ["webhook w1: store busy"],
+      restarting: true,
+    });
     expect(live.phase).toBe("done");
+  });
+
+  it("offers Go live on a restore that finished with steps to look at, and only then Start over", () => {
+    const hold = {
+      importId: "imp1",
+      createdAt: "2026-09-30T12:00:00.000Z",
+      releasedAt: null,
+      items: [{ kind: "channelAccount" as const, channel: "telegram", accountId: "default" }],
+    };
+    const attention = run([
+      ...arrived,
+      { type: "server/status", status: status({ status: "needs_attention", phase: "done", error: "a step failed", hold }) },
+    ]);
+    expect(attention.phase).toBe("failed");
+    expect(holdAwaitingGoLive(attention)).toBe(true);
+    const live = restoreReducer(restoreReducer(attention, { type: "golive/start" }), {
+      type: "golive/done",
+      enabled: hold.items,
+      failed: [],
+      restarting: false,
+    });
+    // Still the failure, now with nothing held: Start over is back.
+    expect(live.phase).toBe("failed");
+    expect(holdAwaitingGoLive(live)).toBe(false);
+    // A released hold, as the runtime reports it after a reload, holds nothing either.
+    const reloaded = run([
+      ...arrived,
+      {
+        type: "server/status",
+        status: status({ status: "needs_attention", hold: { ...hold, releasedAt: "2026-09-30T13:00:00.000Z" } }),
+      },
+    ]);
+    expect(holdAwaitingGoLive(reloaded)).toBe(false);
+    // A restore that failed outright holds nothing Go live could release.
+    expect(holdAwaitingGoLive(run([...arrived, { type: "server/status", status: status({ status: "failed", hold }) }]))).toBe(false);
   });
 
   it("resets to idle, keeping the intent", () => {

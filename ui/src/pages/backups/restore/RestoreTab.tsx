@@ -31,6 +31,7 @@ import {
   announcement,
   countedEntities,
   describeFreshFindings,
+  holdAwaitingGoLive,
   totalDroppedBytes,
   type RestoreIntent,
   type RestorePhase,
@@ -137,6 +138,11 @@ function BringsAndLeftBehind({ preview }: { preview: ImportPreviewSummary }) {
               <li key={item} className="break-all">{item}</li>
             ))}
           </ul>
+          {(preview.leftBehindCount ?? 0) > leftBehind.length ? (
+            <p className="text-xs text-muted-foreground">
+              And {((preview.leftBehindCount ?? 0) - leftBehind.length).toLocaleString()} more.
+            </p>
+          ) : null}
         </div>
       ) : null}
     </>
@@ -497,14 +503,23 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               server?.error ??
               (state.pull?.refusal ? describeMoveRefusal(state.pull.refusal, state.pull.refusalDetail) : "Something went wrong.")}
           </p>
-          {/* A restore reads each part once and deletes it, so there is nothing
-              to retry from: the backup has to come in again. */}
-          <p className="text-sm text-muted-foreground">
-            {state.source === "pull"
-              ? "Start over and pull the backup again with a new code from the old instance."
-              : "Start over and upload the backup again."}
-          </p>
-          <StartOver onClick={() => void flow.reset()} />
+          {server?.status === "needs_attention" && server.hold && server.hold.items.length > 0 ? (
+            // What did come across stays switched off until Go live, which
+            // only this button releases: starting over waits for it.
+            <HoldPanel state={state} onGoLive={() => void goLive()} />
+          ) : null}
+          {holdAwaitingGoLive(state) ? null : (
+            <>
+              {/* A restore reads each part once and deletes it, so there is nothing
+                  to retry from: the backup has to come in again. */}
+              <p className="text-sm text-muted-foreground">
+                {state.source === "pull"
+                  ? "Start over and pull the backup again with a new code from the old instance."
+                  : "Start over and upload the backup again."}
+              </p>
+              <StartOver onClick={() => void flow.reset()} />
+            </>
+          )}
         </Notice>
       ) : null}
 
@@ -513,13 +528,65 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
   );
 }
 
+/**
+ * What a restore holds until Go live, and the button that releases it; once
+ * released, what Go live could not switch on. Shown on the Done screen and on
+ * a restore that finished with steps to look at.
+ */
+function HoldPanel({ state, onGoLive }: { state: RestoreState; onGoLive: () => void }) {
+  const hold = state.server?.hold ?? null;
+  const released = state.goLive.status === "done" || Boolean(hold?.releasedAt);
+  const heldCount = hold?.items.length ?? 0;
+  const failed = state.goLive.failed;
+  if (!hold || heldCount === 0) return null;
+  if (released) {
+    return (
+      <div className="space-y-2">
+        <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
+        {state.goLive.restarting ? (
+          <Notice tone="info" title="Easy is restarting">
+            <p className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+              Easy restarts once so the restored plugins and hooks load. This page reconnects by itself.
+            </p>
+          </Notice>
+        ) : null}
+        {failed.length > 0 ? (
+          <div className="space-y-1">
+            <p className="text-sm font-medium">These could not be switched on; switch them on by hand:</p>
+            <ul className="list-inside list-disc text-sm text-muted-foreground" aria-label="Could not be switched on">
+              {failed.map((item) => (
+                <li key={item} className="break-words">{item}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3">
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+        {heldCount.toLocaleString()} {heldCount === 1 ? "item is" : "items are"} switched off until you go live
+      </div>
+      <HeldItems items={hold.items} />
+      <p className="text-sm text-muted-foreground">
+        Stop the old instance first, then press Go live. Two instances on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and a shared sign-in stops working on whichever refreshes second.
+      </p>
+      {goLiveRestarts(hold.items) ? <p className="text-sm text-muted-foreground">{GO_LIVE_RESTART_WORDS}</p> : null}
+      <Button type="button" onClick={onGoLive} disabled={state.goLive.status === "working"}>
+        {state.goLive.status === "working" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+        Go live
+      </Button>
+    </div>
+  );
+}
+
 function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoLive: () => void; onStartOver: () => void }) {
   const server = state.server;
   const summary = server?.preview?.summary ?? null;
   const progress = server?.progress;
-  const hold = server?.hold ?? null;
-  const released = state.goLive.status === "done" || Boolean(hold?.releasedAt);
-  const heldCount = hold?.items.length ?? 0;
   const checklist = server?.checklist ?? [];
   const inBackup = summary
     ? Object.entries(summary.counts)
@@ -541,34 +608,7 @@ function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoL
       </div>
       {summary ? <SummaryCounts summary={summary} /> : null}
 
-      {hold && !released && heldCount > 0 ? (
-        <div className="space-y-3 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
-            {heldCount.toLocaleString()} {heldCount === 1 ? "item is" : "items are"} switched off until you go live
-          </div>
-          <HeldItems items={hold.items} />
-          <p className="text-sm text-muted-foreground">
-            Stop the old instance first, then press Go live. Two instances on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and a shared sign-in stops working on whichever refreshes second.
-          </p>
-          {goLiveRestarts(hold.items) ? <p className="text-sm text-muted-foreground">{GO_LIVE_RESTART_WORDS}</p> : null}
-          <Button type="button" onClick={onGoLive} disabled={state.goLive.status === "working"}>
-            {state.goLive.status === "working" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
-            Go live
-          </Button>
-        </div>
-      ) : released && heldCount > 0 ? (
-        <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
-      ) : null}
-
-      {state.goLive.restarting ? (
-        <Notice tone="info" title="Easy is restarting">
-          <p className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Easy restarts once so the restored plugins and hooks load. This page reconnects by itself.
-          </p>
-        </Notice>
-      ) : null}
+      <HoldPanel state={state} onGoLive={onGoLive} />
 
       {checklist.length > 0 ? (
         <div className="space-y-2">

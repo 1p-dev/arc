@@ -280,7 +280,12 @@ export function useRestoreFlow({
     dispatch({ type: "golive/start" });
     try {
       const answer = await api.goLive(current.importId);
-      dispatch({ type: "golive/done", enabled: answer.enabled, restarting: answer.restarting === true });
+      dispatch({
+        type: "golive/done",
+        enabled: answer.enabled,
+        failed: Array.isArray(answer.failed) ? answer.failed : [],
+        restarting: answer.restarting === true,
+      });
     } catch (err) {
       dispatch({ type: "golive/failed", message: describeBackupError(err) });
       throw err;

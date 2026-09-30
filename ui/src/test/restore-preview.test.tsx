@@ -90,7 +90,7 @@ function status(overrides: Partial<ImportStatusResponse> = {}): ImportStatusResp
 function renderAt(current: () => ImportStatusResponse, goLive?: () => unknown) {
   state.gateway = fakeGateway({
     "backup.import.status": () => current(),
-    "backup.import.golive": () => (goLive ? goLive() : { enabled: [], restarting: false }),
+    "backup.import.golive": () => (goLive ? goLive() : { enabled: [], failed: [], restarting: false }),
   });
   return render(
     <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
@@ -117,6 +117,12 @@ describe("the preview of a full restore", () => {
     ]);
     expect(within(screen.getByRole("list", { name: "Left behind at the old instance" })).getByText("state:mystery-store")).toBeInTheDocument();
     expect(screen.getByText(UNENCRYPTED_BACKUP_WORDS)).toBeInTheDocument();
+  });
+
+  it("counts what it left behind beyond the names it lists", async () => {
+    renderAt(() => status({ preview: preview({ leftBehind: ["state:mystery-store"], leftBehindCount: 250 }) }));
+    expect(await screen.findByRole("list", { name: "Left behind at the old instance" })).toBeInTheDocument();
+    expect(screen.getByText("And 249 more.")).toBeInTheDocument();
   });
 
   it("says nothing about encryption for encrypted parts, and lists nothing when nothing is brought", async () => {
@@ -180,7 +186,7 @@ describe("the Done screen of a full restore", () => {
         }),
       () => {
         released = true;
-        return { enabled: hold.items, restarting: true };
+        return { enabled: hold.items, failed: [], restarting: true };
       },
     );
     const held = await screen.findByRole("list", { name: "Switched off until Go live" });
@@ -196,11 +202,49 @@ describe("the Done screen of a full restore", () => {
   });
 });
 
+describe("a full restore that finished with steps to look at", () => {
+  const hold = {
+    importId: "imp1",
+    createdAt: "2026-09-30T12:00:00.000Z",
+    releasedAt: null,
+    items: [
+      { kind: "channelAccount" as const, channel: "telegram", accountId: "default" },
+      { kind: "webhook" as const, id: "w1" },
+    ],
+  };
+
+  it("offers Go live instead of Start over while it holds anything, then lists what could not be switched on", async () => {
+    let released = false;
+    renderAt(
+      () =>
+        status({
+          status: "needs_attention",
+          phase: "done",
+          error: "Some of the restore could not be put in place",
+          hold: released ? { ...hold, releasedAt: "2026-09-30T13:00:00.000Z" } : hold,
+        }),
+      () => {
+        released = true;
+        return { enabled: [hold.items[0]], failed: ["webhook w1: store busy"], restarting: false };
+      },
+    );
+    expect(await screen.findByText("The restore stopped")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Switched off until Go live" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start over" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Go live" }));
+    const failed = await screen.findByRole("list", { name: "Could not be switched on" });
+    expect(within(failed).getByText("webhook w1: store busy")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Start over" })).toBeInTheDocument();
+  });
+});
+
 describe("the restore words", () => {
   it("say when Go live restarts: held plugins and hooks, or event hooks", () => {
     expect(goLiveRestarts([{ kind: "installedCode", store: "hooks", name: "x" }])).toBe(true);
     expect(goLiveRestarts([{ kind: "hooks", flags: ["internal.enabled"] }])).toBe(true);
     expect(goLiveRestarts([{ kind: "hooks", flags: ["enabled"] }, { kind: "webhook", id: "w" }])).toBe(false);
+    expect(goLiveRestarts([{ kind: "secretProvider", name: "vault-cli" }])).toBe(true);
+    expect(goLiveRestarts([{ kind: "a2aGrant", grantId: "g1" }])).toBe(false);
   });
 
   it("name every held item and every store", () => {

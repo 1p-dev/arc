@@ -147,8 +147,8 @@ export interface RestoreState {
   pull: PullFacts | null;
   /** The runtime went away while restoring: the one restart. */
   connectionLost: boolean;
-  /** Go live's answer: what it enabled, and whether it restarts Easy. */
-  goLive: { status: "idle" | "working" | "done"; enabled: HeldItem[]; restarting: boolean };
+  /** Go live's answer: what it enabled, what it could not switch on, and whether it restarts Easy. */
+  goLive: { status: "idle" | "working" | "done"; enabled: HeldItem[]; failed: string[]; restarting: boolean };
   error: string | null;
 }
 
@@ -178,7 +178,7 @@ export type RestoreAction =
   | { type: "pull/refused"; refusal: MoveRefusal; detail?: MoveRefusalDetail | null }
   | { type: "merge/open" }
   | { type: "golive/start" }
-  | { type: "golive/done"; enabled: HeldItem[]; restarting: boolean }
+  | { type: "golive/done"; enabled: HeldItem[]; failed: string[]; restarting: boolean }
   | { type: "golive/failed"; message: string }
   | { type: "failed"; message: string }
   | { type: "reset" };
@@ -203,7 +203,7 @@ export function initialRestoreState(intent: RestoreIntent = "restore"): RestoreS
     server: null,
     pull: null,
     connectionLost: false,
-    goLive: { status: "idle", enabled: [], restarting: false },
+    goLive: { status: "idle", enabled: [], failed: [], restarting: false },
     error: null,
   };
 }
@@ -373,9 +373,11 @@ function unlockPending(state: RestoreState): boolean {
 /** Where the Restore tab is, from the facts. */
 export function derivePhase(state: RestoreState): RestorePhase {
   if (state.error) return "failed";
-  if (state.goLive.status === "done") return "done";
   const server = state.server;
+  // A restore with steps to look at stays on its failure, which also offers
+  // Go live while it holds anything (`holdAwaitingGoLive`).
   if (server && (server.status === "failed" || server.status === "needs_attention")) return "failed";
+  if (state.goLive.status === "done") return "done";
   if (
     state.connectionLost &&
     server &&
@@ -673,14 +675,14 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
     case "merge/open":
       return withPhase({ ...state, intent: "chosen" });
     case "golive/start":
-      return { ...state, goLive: { status: "working", enabled: [], restarting: false } };
+      return { ...state, goLive: { status: "working", enabled: [], failed: [], restarting: false } };
     case "golive/done":
       return withPhase({
         ...state,
-        goLive: { status: "done", enabled: action.enabled, restarting: action.restarting },
+        goLive: { status: "done", enabled: action.enabled, failed: action.failed, restarting: action.restarting },
       });
     case "golive/failed":
-      return { ...state, goLive: { status: "idle", enabled: [], restarting: false }, error: null };
+      return { ...state, goLive: { status: "idle", enabled: [], failed: [], restarting: false }, error: null };
     case "failed":
       return withPhase({ ...state, error: action.message });
     case "reset":
@@ -791,6 +793,20 @@ export function countedEntities(type: string, count: number): string {
 function joinWords(words: string[]): string {
   if (words.length <= 1) return words.join("");
   return `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`;
+}
+
+/**
+ * True when the restore still holds things down that Go live releases: a
+ * hold not yet released, on a restore that finished, whole or with steps to
+ * look at. Such a restore cannot be started over until it goes live: the
+ * runtime refuses to cancel it, because nothing else would ever release it.
+ */
+export function holdAwaitingGoLive(state: RestoreState): boolean {
+  const server = state.server;
+  if (!server?.hold || server.hold.releasedAt || server.hold.items.length === 0 || state.goLive.status === "done") {
+    return false;
+  }
+  return server.status === "applied" || server.status === "needs_attention";
 }
 
 /** Plain words for what made an instance "in use", from the fresh check. */
