@@ -25,15 +25,28 @@ interface UploadProgressInfo {
   total: number;
 }
 
-export interface ChatAttachmentUploadCheckpoint {
+/** Where a resumable upload is up to on the server; enough to resume it after a break. */
+export interface UploadCheckpoint {
   uploadId: string;
-  workspaceId: string;
-  path: string;
   receivedBytes: number;
   totalBytes: number;
   completed?: boolean;
   size?: number;
 }
+
+export interface ChatAttachmentUploadCheckpoint extends UploadCheckpoint {
+  workspaceId: string;
+  path: string;
+}
+
+/**
+ * Where a chunked upload lands: a file in a workspace (chat attachments), or a
+ * backup part staged for an import (`backup.import.create` gives the id; the
+ * file name is the part's canonical name, which the upload allow-list checks).
+ */
+export type WorkspaceUploadTarget =
+  | { type: "workspace"; workspaceId: string; path: string; overwrite: boolean }
+  | { type: "backup-import"; importId: string; filename: string };
 
 interface UploadSessionStartResult {
   uploadId: string;
@@ -180,15 +193,14 @@ export async function uploadChatAttachment(
       ? checkpoint.path
       : buildRelativePath(attachment.fileName, checkpoint ? attempt - 1 : attempt, now);
     try {
+      const onCheckpoint = attachment.onCheckpoint;
       const payload = await uploadWorkspaceFileHttp(gateway, {
-        workspaceId,
-        path,
+        target: { type: "workspace", workspaceId, path, overwrite: false },
         file: attachment.file,
-        overwrite: false,
         onProgress: attachment.onProgress,
         signal: attachment.signal,
         checkpoint: attempt === 0 ? checkpoint : undefined,
-        onCheckpoint: attachment.onCheckpoint,
+        onCheckpoint: onCheckpoint ? (next) => onCheckpoint({ ...next, workspaceId, path }) : undefined,
         preserveSessionOnAbort: attachment.preserveSessionOnAbort,
       });
       const storedName = sanitiseFileName(path.split("/").pop() ?? attachment.fileName);
@@ -248,17 +260,21 @@ function waitForGatewayConnection(
   });
 }
 
-async function uploadWorkspaceFileHttp(
+/**
+ * The chunked, resumable upload behind chat attachments and backup restores:
+ * 8 MiB chunks, retried from the server's own count after a break, resumed
+ * from a checkpoint after a reload, cancelled on the server when aborted
+ * (unless `preserveSessionOnAbort`, which a pause uses).
+ */
+export async function uploadWorkspaceFileHttp(
   gateway: GatewayClient,
   input: {
-    workspaceId: string;
-    path: string;
+    target: WorkspaceUploadTarget;
     file: Blob;
-    overwrite: boolean;
     onProgress?: (info: UploadProgressInfo) => void;
     signal?: AbortSignal;
-    checkpoint?: ChatAttachmentUploadCheckpoint;
-    onCheckpoint?: (checkpoint: ChatAttachmentUploadCheckpoint) => void | Promise<void>;
+    checkpoint?: UploadCheckpoint;
+    onCheckpoint?: (checkpoint: UploadCheckpoint) => void | Promise<void>;
     preserveSessionOnAbort?: boolean;
   },
 ): Promise<{ size?: number }> {
@@ -282,8 +298,6 @@ async function uploadWorkspaceFileHttp(
       acknowledgedBytes = status.receivedBytes;
       await input.onCheckpoint?.({
         uploadId,
-        workspaceId: input.workspaceId,
-        path: input.path,
         receivedBytes: acknowledgedBytes,
         totalBytes: input.file.size,
         completed: status.completed,
@@ -307,12 +321,19 @@ async function uploadWorkspaceFileHttp(
         "Content-Type": "application/json",
       },
       signal: input.signal,
-      body: JSON.stringify({
-        workspaceId: input.workspaceId,
-        path: input.path,
-        totalBytes: input.file.size,
-        overwrite: input.overwrite,
-      }),
+      body: JSON.stringify(
+        input.target.type === "workspace"
+          ? {
+              workspaceId: input.target.workspaceId,
+              path: input.target.path,
+              totalBytes: input.file.size,
+              overwrite: input.target.overwrite,
+            }
+          : {
+              totalBytes: input.file.size,
+              target: { type: "backup-import", importId: input.target.importId, filename: input.target.filename },
+            },
+      ),
     });
     const startPayload = await parseUploadJson<UploadSessionStartResult>(startRes);
     if (!startRes.ok || !startPayload?.uploadId) {
@@ -322,8 +343,6 @@ async function uploadWorkspaceFileHttp(
     acknowledgedBytes = startPayload.receivedBytes;
     await input.onCheckpoint?.({
       uploadId,
-      workspaceId: input.workspaceId,
-      path: input.path,
       receivedBytes: acknowledgedBytes,
       totalBytes: input.file.size,
     });
@@ -351,8 +370,6 @@ async function uploadWorkspaceFileHttp(
         retryCount = 0;
         await input.onCheckpoint?.({
           uploadId,
-          workspaceId: input.workspaceId,
-          path: input.path,
           receivedBytes: acknowledgedBytes,
           totalBytes: input.file.size,
         });
@@ -371,8 +388,6 @@ async function uploadWorkspaceFileHttp(
         acknowledgedBytes = status.receivedBytes;
         await input.onCheckpoint?.({
           uploadId,
-          workspaceId: input.workspaceId,
-          path: input.path,
           receivedBytes: acknowledgedBytes,
           totalBytes: input.file.size,
           completed: status.completed,
@@ -401,8 +416,6 @@ async function uploadWorkspaceFileHttp(
     }
     await input.onCheckpoint?.({
       uploadId,
-      workspaceId: input.workspaceId,
-      path: input.path,
       receivedBytes: input.file.size,
       totalBytes: input.file.size,
       completed: true,

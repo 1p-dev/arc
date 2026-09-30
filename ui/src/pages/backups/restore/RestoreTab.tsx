@@ -1,0 +1,480 @@
+import { useCallback, useId, useState, type ReactNode } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { AlertTriangle, CheckCircle2, Circle, Loader2, Lock, RotateCcw } from "lucide-react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Progress } from "@/components/ui/progress";
+import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { defineAssist } from "@/site-assist/schema";
+import { formatBytes } from "@/lib/bytes";
+import { describeBackupError, type ImportStatusResponse, type ManifestSummaryV7 } from "@/gateway/backupApi";
+import ImportsPanel from "../ImportsPanel";
+import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
+import { usePasswordCheck } from "../PasswordCheck";
+import { DropZone } from "./DropZone";
+import {
+  announcement,
+  countedEntities,
+  describeFreshFindings,
+  totalDroppedBytes,
+  type RestoreIntent,
+  type RestorePhase,
+  type RestoreState,
+} from "./restore-state";
+import { useRestoreFlow } from "./useRestoreFlow";
+
+const RESTORE_ASSIST_DEF = defineAssist({
+  id: "backups-restore",
+  title: "Restore",
+  coverage: {
+    level: "info",
+    notes:
+      "The operator presses every button (backup, move code, passphrase, restore, Go live) behind their password. " +
+      "The assistant explains, reads the state with the read-only backup_status tool and links to the exact tab or import.",
+  },
+  summary:
+    "Backups › Restore: pull a backup from another Easy by code, or drop the backup files here. A full backup " +
+    "restores only into a new, empty instance, restarts Easy once and arrives paused until Go live; a backup " +
+    "dropped on an instance in use goes to Import chosen items, the merge review.",
+  skills: ["ui-backups"],
+  prompts: [
+    {
+      id: "restore-stuck",
+      label: "Why is my restore stuck?",
+      prompt: "Check my latest restore and tell me what is holding it up and how to fix it.",
+    },
+    {
+      id: "channels-silent",
+      label: "Why are my channels silent?",
+      prompt: "My bots and scheduled tasks are quiet after the restore. Why, and what do I do?",
+    },
+  ],
+});
+
+/** Phases in which the drop zone and the dropped files are what the operator works with. */
+const FILE_PHASES: ReadonlySet<RestorePhase> = new Set([
+  "idle",
+  "draggingOver",
+  "reading",
+  "wrongFile",
+  "duplicate",
+  "missingPart",
+  "twoBackups",
+  "damagedPart",
+  "uploading",
+]);
+
+const PULL_PHASES: ReadonlySet<RestorePhase> = new Set([
+  "pullChecking",
+  "pullRefused",
+  "pullOwnCode",
+  "pullUnreachable",
+  "pullNoPublicAddress",
+  "pullPartTooLarge",
+  "pullSummary",
+  "pulling",
+]);
+
+function SummaryCounts({ summary }: { summary: ManifestSummaryV7 }) {
+  const rows = Object.entries(summary.counts).filter(([type, count]) => type !== "instance" && (count ?? 0) > 0);
+  if (rows.length === 0) return null;
+  return (
+    <ul className="grid gap-x-6 gap-y-1 text-sm sm:grid-cols-2" aria-label="In this backup">
+      {rows.map(([type, count]) => (
+        <li key={type}>{countedEntities(type, count ?? 0)}</li>
+      ))}
+      {summary.hasInstanceEntity ? <li>Settings, accounts, usage and history of the whole instance</li> : null}
+    </ul>
+  );
+}
+
+function StartOver({ onClick, label = "Start over" }: { onClick: () => void; label?: string }) {
+  return (
+    <Button type="button" variant="ghost" size="sm" className="h-8" onClick={onClick}>
+      <RotateCcw className="h-4 w-4" aria-hidden="true" />
+      {label}
+    </Button>
+  );
+}
+
+function Notice({ tone, title, children }: { tone: "warn" | "error" | "info"; title: string; children?: ReactNode }) {
+  return (
+    <div
+      className={
+        tone === "error"
+          ? "space-y-2 rounded-lg border border-l-4 border-border border-l-destructive bg-card px-4 py-3"
+          : tone === "warn"
+            ? "space-y-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3"
+            : "space-y-2 rounded-lg border border-l-4 border-border border-l-blue-400 bg-card px-4 py-3"
+      }
+    >
+      <p className="text-sm font-medium text-foreground">{title}</p>
+      {children}
+    </div>
+  );
+}
+
+function PassphrasePrompt({ state, onUnlock }: { state: RestoreState; onUnlock: (passphrase: string) => Promise<void> }) {
+  const [value, setValue] = useState("");
+  const inputId = useId();
+  const errorId = useId();
+  const checking = state.unlock.status === "checking";
+  const wrong = state.unlock.status === "wrong";
+  const error = wrong ? "That passphrase is wrong. Try again." : state.unlock.error;
+  return (
+    <form
+      className="space-y-3 rounded-lg border border-border bg-card px-4 py-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (value) void onUnlock(value);
+      }}
+    >
+      <div className="flex items-center gap-2 text-sm font-medium">
+        <Lock className="h-4 w-4 text-brand-icon" aria-hidden="true" />
+        This backup is encrypted
+      </div>
+      <p className="text-xs text-muted-foreground">Enter the passphrase it was made with. Easy checks it before any part is sent.</p>
+      <div className="flex flex-wrap items-end gap-2">
+        <div className="min-w-56 flex-1 space-y-1.5">
+          <label htmlFor={inputId} className="text-xs font-medium">Passphrase</label>
+          <Input
+            id={inputId}
+            type="password"
+            autoComplete="off"
+            autoFocus
+            value={value}
+            onChange={(event) => setValue(event.target.value)}
+            aria-invalid={Boolean(error) || undefined}
+            aria-describedby={error ? errorId : undefined}
+          />
+        </div>
+        <Button type="submit" disabled={!value || checking}>
+          {checking ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+          {checking ? "Checking…" : "Unlock"}
+        </Button>
+      </div>
+      {error ? <p id={errorId} className="text-xs text-destructive">{error}</p> : null}
+    </form>
+  );
+}
+
+function blockerDetail(server: ImportStatusResponse | null, code: string): Record<string, unknown> | null {
+  return server?.preview?.blockers.find((blocker) => blocker.code === code)?.detail ?? null;
+}
+
+function numberFrom(detail: Record<string, unknown> | null, key: string): number | null {
+  const value = detail?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+/**
+ * The Restore tab: Pull from another Easy first (lane 6's panel), Restore from
+ * files second, then everything after the parts arrive, whichever way they
+ * came. `intent="chosen"` is Import chosen items: the same arrival, then the
+ * merge review, and never a full restore.
+ */
+export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
+  useAssistDefinition(RESTORE_ASSIST_DEF, "tab");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const openedImportId = searchParams.get("import");
+  const onImportId = useCallback(
+    (importId: string | null) => {
+      setSearchParams(
+        (current) => {
+          const next = new URLSearchParams(current);
+          if (importId) next.set("import", importId);
+          else next.delete("import");
+          return next.toString() === current.toString() ? current : next;
+        },
+        { replace: true },
+      );
+    },
+    [setSearchParams],
+  );
+  const flow = useRestoreFlow({ intent, importId: openedImportId, onImportId });
+  const { state, dispatch } = flow;
+  const [passwordDialog, askReauth] = usePasswordCheck();
+  const [restoring, setRestoring] = useState(false);
+  const phase = state.phase;
+  const server = state.server;
+  const summary = server?.preview?.summary ?? state.pull?.summary ?? state.manifest?.summary ?? null;
+
+  const restoreEverything = async () => {
+    const password = await askReauth({
+      title: "Restore everything",
+      description: "Easy restores the backup into this instance and restarts once. Enter your password to go ahead.",
+      confirmLabel: "Restore",
+    });
+    if (!password) return;
+    setRestoring(true);
+    try {
+      await flow.restoreEverything(password);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const goLive = async () => {
+    try {
+      await flow.goLive();
+    } catch (err) {
+      toast.error(describeBackupError(err));
+    }
+  };
+
+  const showPull = intent === "restore" && MOVE_PANELS_WIRED && state.source !== "upload" && (FILE_PHASES.has(phase) || PULL_PHASES.has(phase) || state.source === "pull");
+  const showFiles =
+    state.source !== "pull" &&
+    (FILE_PHASES.has(phase) || ((phase === "passphraseNeeded" || phase === "wontFit") && state.parts.length > 0));
+
+  return (
+    <div className="space-y-6" data-assist-surface="Backups › Restore">
+      {/* One polite region, present before any text lands in it. */}
+      <div role="status" aria-live="polite" className="sr-only" data-testid="restore-live-region">
+        {announcement(state)}
+      </div>
+
+      {phase === "passphraseNeeded" ? <PassphrasePrompt state={state} onUnlock={flow.unlock} /> : null}
+
+      {showPull ? (
+        <section aria-labelledby="restore-pull-heading" className="space-y-3">
+          <div>
+            <h2 id="restore-pull-heading" className="text-lg font-semibold">Pull from another Easy</h2>
+            <p className="text-xs text-muted-foreground">
+              Paste the code from Move to another Easy on the old instance. The backup comes straight across; nothing goes through this computer.
+            </p>
+          </div>
+          <PullMount
+            state={state}
+            dispatch={dispatch}
+            unlock={flow.unlock}
+            confirm={flow.confirmPull}
+            cancel={flow.reset}
+            askReauth={askReauth}
+          />
+        </section>
+      ) : null}
+
+      {showFiles ? (
+        <section aria-labelledby="restore-files-heading" className="space-y-3">
+          <div>
+            <h2 id="restore-files-heading" className="text-lg font-semibold">
+              {intent === "chosen" ? "Choose a backup to import from" : showPull ? "Or restore from files" : "Restore from files"}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              {intent === "chosen"
+                ? "Drop a backup, full or selective. You pick what comes in; this instance's own settings stay as they are."
+                : "Drop the parts you downloaded. A full backup restores into a new, empty instance; any other backup goes to Import chosen items."}
+            </p>
+          </div>
+          <DropZone
+            state={state}
+            onFiles={(files) => void flow.addFiles(files)}
+            onDrag={(over) => dispatch({ type: "drag", over })}
+            onPause={flow.pause}
+            onResume={flow.resume}
+            onCancel={() => void flow.reset()}
+            onKeepBackup={(exportId) => dispatch({ type: "files/keepBackup", exportId })}
+          />
+        </section>
+      ) : null}
+
+      {phase === "wontFit" ? (
+        <Notice tone="error" title="This backup won't fit on this instance">
+          {(() => {
+            const detail = blockerDetail(server, "wont_fit");
+            const needed = numberFrom(detail, "neededBytes") ?? (state.parts.length > 0 ? totalDroppedBytes(state) : summary?.restoredBytes ?? null);
+            const free = numberFrom(detail, "freeBytes") ?? state.freeBytes;
+            return (
+              <p className="text-sm text-muted-foreground">
+                {needed !== null && free !== null
+                  ? `It needs about ${formatBytes(needed)}; this instance has ${formatBytes(free)} free. `
+                  : ""}
+                Free up space, or ask your provider for more storage, then try again.
+              </p>
+            );
+          })()}
+          <StartOver onClick={() => void flow.reset()} />
+        </Notice>
+      ) : null}
+
+      {phase === "tooNew" ? (
+        <Notice tone="error" title="This backup is from a newer version of Easy">
+          <p className="text-sm text-muted-foreground">Update this instance first, then restore it.</p>
+          <StartOver onClick={() => void flow.reset()} />
+        </Notice>
+      ) : null}
+
+      {phase === "tooOld" ? (
+        <Notice tone="error" title="This backup is too old for this version of Easy">
+          <p className="text-sm text-muted-foreground">Its instance settings need a migration this version no longer has. Import chosen items can still bring its chats, agents and other items.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
+            <StartOver onClick={() => void flow.reset()} />
+          </div>
+        </Notice>
+      ) : null}
+
+      {phase === "instanceInUse" ? (
+        <Notice tone="warn" title="A full restore needs a new, empty instance">
+          <p className="text-sm text-muted-foreground">
+            {describeFreshFindings(server?.preview?.fresh ?? null) ?? "This one is already in use."} You can still import chosen items from the backup into it.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
+            <StartOver onClick={() => void flow.reset()} />
+          </div>
+        </Notice>
+      ) : null}
+
+      {phase === "checking" ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+          Checking the backup…
+        </div>
+      ) : null}
+
+      {phase === "preview" && summary ? (
+        <section aria-labelledby="restore-preview-heading" className="space-y-4 rounded-lg border border-border bg-card px-4 py-4">
+          <div>
+            <h2 id="restore-preview-heading" className="text-lg font-semibold">Ready to restore</h2>
+            <p className="text-xs text-muted-foreground">
+              {summary.sourceInstanceLabel ? `From ${summary.sourceInstanceLabel} · ` : ""}Easy {summary.sourceRuntimeVersion} · {formatBytes(summary.restoredBytes)}
+              {summary.encrypted ? " · encrypted" : ""}
+              {summary.includesSecrets ? " · with secrets" : " · without secrets"}
+            </p>
+          </div>
+          <SummaryCounts summary={summary} />
+          <p className="text-xs text-muted-foreground">
+            Easy restarts once. Channels, scheduled tasks, flow triggers, webhooks and phone lines arrive switched off until you press Go live.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={() => void restoreEverything()} disabled={restoring}>
+              {restoring ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+              Restore everything
+            </Button>
+            <StartOver onClick={() => void flow.reset()} label="Cancel" />
+          </div>
+        </section>
+      ) : null}
+
+      {phase === "merge" && server?.preview && state.importId ? (
+        <ImportsPanel importId={state.importId} preview={server.preview} askReauth={askReauth} onApplied={() => undefined} />
+      ) : null}
+
+      {phase === "restoring" ? (
+        <section aria-labelledby="restore-running-heading" className="space-y-3">
+          <h2 id="restore-running-heading" className="text-lg font-semibold">Restoring</h2>
+          {(() => {
+            const progress = server?.progress ?? { entitiesDone: 0, entitiesTotal: 0 };
+            const percent = progress.entitiesTotal > 0 ? Math.round((progress.entitiesDone / progress.entitiesTotal) * 100) : 0;
+            return (
+              <>
+                <Progress value={percent} aria-label="Restore progress" aria-valuenow={percent} aria-valuetext={`${progress.entitiesDone} of ${progress.entitiesTotal} items`} className="h-2" />
+                <p className="text-xs text-muted-foreground">
+                  {progress.entitiesDone.toLocaleString()} of {progress.entitiesTotal.toLocaleString()} items. You can close this page; the restore carries on.
+                </p>
+              </>
+            );
+          })()}
+        </section>
+      ) : null}
+
+      {phase === "restarting" ? (
+        <Notice tone="info" title="Easy is restarting">
+          <p className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Easy restarts once to put the restored settings in place. This page reconnects by itself.
+          </p>
+        </Notice>
+      ) : null}
+
+      {phase === "done" ? <DoneView state={state} onGoLive={() => void goLive()} onStartOver={() => void flow.reset()} /> : null}
+
+      {phase === "failed" ? (
+        <Notice tone="error" title="The restore stopped">
+          <p className="text-sm text-muted-foreground">{state.error ?? server?.error ?? state.pull?.refusal ?? "Something went wrong."}</p>
+          <StartOver onClick={() => void flow.reset()} />
+        </Notice>
+      ) : null}
+
+      {passwordDialog}
+    </div>
+  );
+}
+
+function DoneView({ state, onGoLive, onStartOver }: { state: RestoreState; onGoLive: () => void; onStartOver: () => void }) {
+  const server = state.server;
+  const summary = server?.preview?.summary ?? null;
+  const progress = server?.progress;
+  const hold = server?.hold ?? null;
+  const released = state.goLive.status === "done" || Boolean(hold?.releasedAt);
+  const heldCount = hold?.items.length ?? 0;
+  const checklist = server?.checklist ?? [];
+  const inBackup = summary
+    ? Object.entries(summary.counts)
+        .filter(([type]) => type !== "instance")
+        .reduce((sum, [, count]) => sum + (count ?? 0), 0)
+    : null;
+
+  return (
+    <section aria-labelledby="restore-done-heading" className="space-y-5">
+      <div className="flex items-start gap-3">
+        <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+        <div>
+          <h2 id="restore-done-heading" className="text-lg font-semibold">Restored</h2>
+          <p className="text-sm text-muted-foreground">
+            {progress ? `${progress.entitiesDone.toLocaleString()} items restored` : "The backup is restored"}
+            {inBackup !== null ? ` of ${inBackup.toLocaleString()} in the backup.` : "."}
+          </p>
+        </div>
+      </div>
+      {summary ? <SummaryCounts summary={summary} /> : null}
+
+      {hold && !released && heldCount > 0 ? (
+        <div className="space-y-3 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+            {heldCount.toLocaleString()} {heldCount === 1 ? "item is" : "items are"} switched off until you go live
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Stop the old instance first, then press Go live. Two instances on one Telegram bot, Discord bot, WhatsApp session or mailbox fight over it, and a shared sign-in stops working on whichever refreshes second.
+          </p>
+          <Button type="button" onClick={onGoLive} disabled={state.goLive.status === "working"}>
+            {state.goLive.status === "working" ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : null}
+            Go live
+          </Button>
+        </div>
+      ) : released && heldCount > 0 ? (
+        <p className="text-sm text-muted-foreground">Live: everything that was on at the old instance is switched back on here.</p>
+      ) : null}
+
+      {checklist.length > 0 ? (
+        <div className="space-y-2">
+          <h3 className="text-sm font-medium">Finish setting up</h3>
+          <ul className="space-y-2">
+            {checklist.map((item, index) => (
+              <li key={`${item.kind}-${index}`} className="flex items-start gap-2 text-sm">
+                {item.done ? (
+                  <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-hidden="true" />
+                ) : (
+                  <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                )}
+                <span className="min-w-0">
+                  <span className={item.done ? "text-muted-foreground line-through" : ""}>
+                    {item.link ? <Link to={item.link} className="text-primary hover:underline">{item.label}</Link> : item.label}
+                  </span>
+                  <span className="sr-only">{item.done ? " (done)" : " (to do)"}</span>
+                  {item.detail ? <span className="block text-xs text-muted-foreground">{item.detail}</span> : null}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      <StartOver onClick={onStartOver} label="Restore another backup" />
+    </section>
+  );
+}

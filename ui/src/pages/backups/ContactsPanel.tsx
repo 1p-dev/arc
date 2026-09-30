@@ -1,67 +1,60 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { useBackupApi } from "@/gateway/backupApi";
-import { CandidatePicker, ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
+import { CandidateList } from "./CandidateList";
+import { ExportsList, SecretsOption, useSectionExport } from "./ExportsList";
+import { EMPTY_PASSPHRASE } from "./PassphraseFields";
 import { ProjectScopePicker, useProjectExportScope, useScopedSelection } from "./ProjectScopePicker";
+import { isEmptySelection } from "./selection";
 
 export default function ContactsPanel() {
-  const api = useBackupApi();
   const [scope, setScope] = useProjectExportScope();
   const [selected, setSelected] = useScopedSelection(scope);
   const [secrets, setSecrets] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [passphrase, setPassphrase] = useState(EMPTY_PASSPHRASE);
+  const [reloadKey, setReloadKey] = useState(0);
+  const exporter = useSectionExport(() => setReloadKey((key) => key + 1));
 
-  const create = async () => {
-    if (selected.size === 0) {
-      toast.error("Select at least one contact list");
-      return;
-    }
-    setCreating(true);
-    try {
-      await runCreateExport(api, scope, { contactLists: [...selected] }, {
-        includeDependencies: false,
-        includeWorkspaceFiles: false,
-        includeSecrets: secrets,
-        skipOnError: true,
-      });
-    } finally {
-      setCreating(false);
-    }
-  };
+  const create = () =>
+    exporter.create(
+      scope,
+      { contactLists: selected },
+      { includeDependencies: false, includeWorkspaceFiles: false, includeSecrets: secrets, skipOnError: true },
+      passphrase,
+    );
 
   return (
     <div className="space-y-6">
       <div className="space-y-4">
-        <h2 className="text-lg font-semibold mb-1">Export contact lists</h2>
-        <p className="text-xs text-muted-foreground mb-4">
-          Each list travels with all of its contacts and channel addresses. Provider authentication and
-          account credentials remain target-owned.
+        <h2 className="mb-1 text-lg font-semibold">Export contact lists</h2>
+        <p className="mb-4 text-xs text-muted-foreground">
+          Each list travels with all of its contacts and channel addresses. Provider authentication and account credentials stay with the installation that owns them.
         </p>
         <ProjectScopePicker scope={scope} onChange={setScope} />
-        <CandidatePicker
+        <CandidateList
           type="contactList"
           scope={scope}
-          selected={selected}
+          selection={selected}
           onChange={setSelected}
+          label="Contact lists"
           emptyLabel="This project has no contact lists."
         />
         <Separator className="my-4" />
-        <Part
-          label="Secret-labelled metadata"
-          sub="ordinary contact addresses always travel"
+        <SecretsOption
           checked={secrets}
           onChange={setSecrets}
-          danger
+          passphrase={passphrase}
+          onPassphraseChange={setPassphrase}
+          sub="secret-labelled metadata; ordinary contact addresses always travel"
         />
-        <Button className="mt-5" onClick={create} disabled={selected.size === 0 || creating}>
-          <Plus className="w-4 h-4" />
-          {creating ? "Starting…" : "Create export"}
+        <Button className="mt-5" onClick={() => void create()} disabled={isEmptySelection(selected, null) || exporter.creating}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {exporter.creating ? "Starting…" : "Create export"}
         </Button>
+        {exporter.passwordDialog}
       </div>
-      <ExportsList filter={(record) => categoryOf(record.selection) === "contacts"} />
+      <ExportsList section="contacts" reloadKey={reloadKey} />
     </div>
   );
 }

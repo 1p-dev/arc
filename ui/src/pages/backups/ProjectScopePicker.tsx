@@ -1,21 +1,18 @@
 /* eslint-disable react-refresh/only-export-components */
-import { useState } from "react";
+import { useId, useState } from "react";
+import { ProjectPicker } from "@/components/ProjectPicker";
 import { useProject } from "@/contexts/ProjectContext";
-import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import type { ExportScope } from "@/gateway/backupApi";
+import { NOTHING_SELECTED, type PickerSelection } from "./selection";
+
+const ALL_PROJECTS = "__all__";
 
 export function useProjectExportScope(): [ExportScope, (scope: ExportScope) => void] {
   const { selectedProjectId } = useProject();
   return useState<ExportScope>(() => ({ kind: "project", projectId: selectedProjectId }));
 }
 
+/** Which project an export reads from: the site's `ProjectPicker` with an "All projects" row. */
 export function ProjectScopePicker({
   scope,
   onChange,
@@ -24,26 +21,18 @@ export function ProjectScopePicker({
   onChange: (scope: ExportScope) => void;
 }) {
   const { projects } = useProject();
-  const value = scope.kind === "allProjects" ? "__all__" : scope.kind === "project" ? scope.projectId : "";
+  const labelId = useId();
+  const value = scope.kind === "allProjects" ? ALL_PROJECTS : scope.kind === "project" ? scope.projectId : undefined;
   return (
-    <div className="space-y-1.5 mb-4">
-      <Label className="text-xs">Project scope</Label>
-      <Select
+    <div role="group" aria-labelledby={labelId} className="mb-4 space-y-1.5">
+      <div id={labelId} className="text-xs font-medium">Project scope</div>
+      <ProjectPicker
+        projects={projects}
         value={value}
-        onValueChange={(next) => onChange(
-          next === "__all__" ? { kind: "allProjects" } : { kind: "project", projectId: next },
-        )}
-      >
-        <SelectTrigger className="w-full sm:w-72">
-          <SelectValue placeholder="Choose a project" />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="__all__">All projects</SelectItem>
-          {projects.map((project) => (
-            <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        onChange={(next) => onChange(next === ALL_PROJECTS ? { kind: "allProjects" } : { kind: "project", projectId: next })}
+        specialOption={{ value: ALL_PROJECTS, label: "All projects" }}
+        triggerClassName="sm:w-72"
+      />
     </div>
   );
 }
@@ -52,15 +41,14 @@ export function scopeKey(scope: ExportScope): string {
   return scope.kind === "project" ? `project:${scope.projectId}` : scope.kind;
 }
 
-export function useScopedSelection(
-  scope: ExportScope,
-): [Set<string>, (next: Set<string>) => void] {
+/** A picker selection that clears when the scope changes, during render. */
+export function useScopedSelection(scope: ExportScope): [PickerSelection, (next: PickerSelection) => void] {
   const key = scopeKey(scope);
-  const [state, setState] = useState<{ key: string; selected: Set<string> }>(() => ({
+  const [state, setState] = useState<{ key: string; selection: PickerSelection }>(() => ({
     key,
-    selected: new Set(),
+    selection: NOTHING_SELECTED,
   }));
-  if (state.key !== key) setState({ key, selected: new Set() });
-  const selected = state.key === key ? state.selected : new Set<string>();
-  return [selected, (next) => setState({ key, selected: next })];
+  if (state.key !== key) setState({ key, selection: NOTHING_SELECTED });
+  const selection = state.key === key ? state.selection : NOTHING_SELECTED;
+  return [selection, (next) => setState({ key, selection: next })];
 }

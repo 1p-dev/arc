@@ -1,0 +1,67 @@
+// Mount points for "Move to another Easy" (Backup tab) and "Pull from another
+// Easy" (Restore tab). Their panels are lane 6's, under ./move/ (MovePanel.tsx
+// and PullPanel.tsx); this file is where they plug in. The tabs draw each
+// section's heading and one-line description and put the panel under them, so
+// a panel draws only its body: the button, the code, its states.
+//
+// Wiring a panel is one line per mount below: replace the placeholder with the
+// panel, keeping the props. Until then the mounts render nothing, so no button
+// promises a move this runtime cannot make.
+
+import type { Dispatch, ReactNode } from "react";
+import type { ExportEstimateResponse } from "@/gateway/backupApi";
+import type { RestoreAction, RestoreState } from "./restore/restore-state";
+
+/** Asks for the operator's password again; resolves null when they cancel. */
+export type AskReauth = (ask: { title: string; description: string; confirmLabel: string }) => Promise<string | null>;
+
+export interface MoveMountProps {
+  /** "Include secrets" is ticked on the Backup tab. */
+  includeSecrets: boolean;
+  /**
+   * The passphrase the operator set on the Backup tab: required with secrets,
+   * optional without. Null when none is set or the one typed is not valid yet
+   * (`passphraseProblem` says why); the panel then keeps its button disabled
+   * with `passphraseProblem` as the reason.
+   */
+  passphrase: string | null;
+  passphraseProblem: string | null;
+  /** The backup's estimate, when known: size, part count, and whether it fits. */
+  estimate: ExportEstimateResponse | null;
+  askReauth: AskReauth;
+}
+
+export interface PullMountProps {
+  /** The Restore tab's state; `phase` says where the pull is. */
+  state: RestoreState;
+  /**
+   * The Restore tab's reducer. The panel reports its half with `pull/checking`,
+   * `pull/started` (the code is claimed: `awaitingConfirmation`), `pull/status`
+   * and `pull/refused`; the import's phases after the parts arrive are the tab's.
+   */
+  dispatch: Dispatch<RestoreAction>;
+  /** Checks a passphrase against the listing's `age` header (`backup.import.unlock`). */
+  unlock: (passphrase: string) => Promise<void>;
+  /**
+   * Confirm on the awaitingConfirmation screen: `backup.pull.confirm`, then
+   * `pull/confirmed`. Keep Confirm disabled while `state.server?.preview`
+   * holds a blocker.
+   */
+  confirm: () => Promise<void>;
+  /** Cancel: `backup.import.cancel`, then the tab starts over. */
+  cancel: () => Promise<void>;
+  askReauth: AskReauth;
+}
+
+export function MoveMount(props: MoveMountProps): ReactNode {
+  void props;
+  return null;
+}
+
+export function PullMount(props: PullMountProps): ReactNode {
+  void props;
+  return null;
+}
+
+/** False until lane 6's panels are wired above: the tabs then leave out the empty sections. */
+export const MOVE_PANELS_WIRED = false;

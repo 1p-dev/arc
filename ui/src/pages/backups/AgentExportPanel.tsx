@@ -1,87 +1,68 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { useBackupApi, type Selection } from "@/gateway/backupApi";
-import { CandidatePicker, ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
+import { CandidateList } from "./CandidateList";
+import { ExportsList, Part, SecretsOption, useSectionExport } from "./ExportsList";
+import { EMPTY_PASSPHRASE } from "./PassphraseFields";
 import { ProjectScopePicker, useProjectExportScope, useScopedSelection } from "./ProjectScopePicker";
+import { isEmptySelection } from "./selection";
 
 export default function AgentExportPanel() {
-  const api = useBackupApi();
   const [scope, setScope] = useProjectExportScope();
   const [selected, setSelected] = useScopedSelection(scope);
   const [agentSkills, setAgentSkills] = useState(true);
   const [wsFiles, setWsFiles] = useState(false);
   const [secrets, setSecrets] = useState(false);
-  const [creating, setCreating] = useState(false);
+  const [passphrase, setPassphrase] = useState(EMPTY_PASSPHRASE);
+  const [reloadKey, setReloadKey] = useState(0);
+  const exporter = useSectionExport(() => setReloadKey((key) => key + 1));
 
-  const create = async () => {
-    if (selected.size === 0) {
-      toast.error("Select at least one agent");
-      return;
-    }
-    setCreating(true);
-    try {
-      const selection: Selection = { agents: [...selected] };
-      await runCreateExport(api, scope, selection, {
-        // Agents are self-contained — config + workspace row travel inline.
+  const create = () =>
+    exporter.create(
+      scope,
+      { agents: selected },
+      {
+        // Agents are self-contained: config and workspace row travel inline.
         includeDependencies: false,
         includeWorkspaceFiles: wsFiles,
         includeSecrets: secrets,
         includeAgentSkills: agentSkills,
         skipOnError: true,
-      });
-    } finally {
-      setCreating(false);
-    }
-  };
+      },
+      passphrase,
+    );
 
   return (
     <div className="space-y-6">
       <div className="space-y-4">
-        <h2 className="text-lg font-semibold mb-1">Export agents</h2>
-        <p className="text-xs text-muted-foreground mb-4">
-          Pick agents and choose what to include. The agent's config (profile + workspace row) is always
-          part of the export.
+        <h2 className="mb-1 text-lg font-semibold">Export agents</h2>
+        <p className="mb-4 text-xs text-muted-foreground">
+          Pick agents and choose what to include. The agent's config (profile and workspace row) is always part of the export.
         </p>
         <ProjectScopePicker scope={scope} onChange={setScope} />
-        <CandidatePicker
+        <CandidateList
           type="agent"
           scope={scope}
-          selected={selected}
+          selection={selected}
           onChange={setSelected}
+          label="Agents"
           emptyLabel="This project has no exportable agents."
         />
         <Separator className="my-4" />
-        <div className="space-y-2.5 mb-5">
-          <Part label="Config" sub="agent profile + workspace row (always included)" checked disabled />
-          <Part
-            label="Agent skills"
-            sub="the agent's own skills (its workspace skills folder)"
-            checked={agentSkills}
-            onChange={setAgentSkills}
-          />
-          <Part
-            label="Workspace files"
-            sub="the agent's working files (may be large)"
-            checked={wsFiles}
-            onChange={setWsFiles}
-          />
-          <Part
-            label="Secrets"
-            sub="credentials & API keys, in plain text — use with caution"
-            checked={secrets}
-            onChange={setSecrets}
-            danger
-          />
+        <div className="mb-5 space-y-2.5">
+          <Part label="Config" sub="agent profile and workspace row (always included)" checked disabled />
+          <Part label="Agent skills" sub="the agent's own skills (its workspace skills folder)" checked={agentSkills} onChange={setAgentSkills} />
+          <Part label="Workspace files" sub="the agent's working files (may be large)" checked={wsFiles} onChange={setWsFiles} />
+          <SecretsOption checked={secrets} onChange={setSecrets} passphrase={passphrase} onPassphraseChange={setPassphrase} />
         </div>
-        <Button onClick={create} disabled={selected.size === 0 || creating}>
-          <Plus className="w-4 h-4" />
-          {creating ? "Starting…" : "Create export"}
+        <Button onClick={() => void create()} disabled={isEmptySelection(selected, null) || exporter.creating}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {exporter.creating ? "Starting…" : "Create export"}
         </Button>
+        {exporter.passwordDialog}
       </div>
-      <ExportsList filter={(r) => categoryOf(r.selection) === "agents"} />
+      <ExportsList section="agents" reloadKey={reloadKey} />
     </div>
   );
 }

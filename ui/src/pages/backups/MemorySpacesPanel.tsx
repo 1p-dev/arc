@@ -1,68 +1,53 @@
 import { useState } from "react";
 import { Plus } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
-import { useBackupApi } from "@/gateway/backupApi";
-import { CandidatePicker, ExportsList, Part, categoryOf, runCreateExport } from "./ExportsList";
+import { CandidateList } from "./CandidateList";
+import { ExportsList, Part, useSectionExport } from "./ExportsList";
 import { ProjectScopePicker, useProjectExportScope, useScopedSelection } from "./ProjectScopePicker";
+import { isEmptySelection } from "./selection";
 
 export default function MemorySpacesPanel() {
-  const api = useBackupApi();
   const [scope, setScope] = useProjectExportScope();
   const [selected, setSelected] = useScopedSelection(scope);
-  const [creating, setCreating] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const exporter = useSectionExport(() => setReloadKey((key) => key + 1));
 
-  const create = async () => {
-    if (selected.size === 0) {
-      toast.error("Select at least one Memory Space");
-      return;
-    }
-    setCreating(true);
-    try {
-      await runCreateExport(api, scope, { memorySystems: [...selected] }, {
-        includeDependencies: true,
-        includeWorkspaceFiles: false,
-        includeSecrets: false,
-        skipOnError: true,
-      });
-    } finally {
-      setCreating(false);
-    }
-  };
+  const create = () =>
+    exporter.create(scope, { memorySystems: selected }, {
+      includeDependencies: true,
+      includeWorkspaceFiles: false,
+      includeSecrets: false,
+      skipOnError: true,
+    });
 
   return (
     <div className="space-y-6">
       <div className="space-y-4">
-        <h2 className="text-lg font-semibold mb-1">Export Memory Spaces</h2>
-        <p className="text-xs text-muted-foreground mb-4">
-          Export registered Memory Spaces with their contracts, settings, access rules and durable
-          content. Required workspace definitions are added automatically; caches and Fold credentials
-          do not travel.
+        <h2 className="mb-1 text-lg font-semibold">Export Memory Spaces</h2>
+        <p className="mb-4 text-xs text-muted-foreground">
+          Export registered Memory Spaces with their contracts, settings, access rules and durable content. Required workspace definitions are added automatically; caches and Fold credentials do not travel.
         </p>
         <ProjectScopePicker scope={scope} onChange={setScope} />
-        <CandidatePicker
+        <CandidateList
           type="memorySystem"
           scope={scope}
-          selected={selected}
+          selection={selected}
           onChange={setSelected}
+          label="Memory Spaces"
           emptyLabel="This project has no Memory Spaces."
         />
         <Separator className="my-4" />
         <div className="mb-5">
-          <Part
-            label="Memory Space content"
-            sub="contracts, settings, access rules and durable memory"
-            checked
-            disabled
-          />
+          <Part label="Memory Space content" sub="contracts, settings, access rules and durable memory" checked disabled />
         </div>
-        <Button onClick={create} disabled={selected.size === 0 || creating}>
-          <Plus className="w-4 h-4" />
-          {creating ? "Starting…" : "Create Memory Space export"}
+        <Button onClick={() => void create()} disabled={isEmptySelection(selected, null) || exporter.creating}>
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          {exporter.creating ? "Starting…" : "Create Memory Space export"}
         </Button>
+        {exporter.passwordDialog}
       </div>
-      <ExportsList filter={(record) => categoryOf(record.selection) === "memorySpaces"} />
+      <ExportsList section="memorySpaces" reloadKey={reloadKey} />
     </div>
   );
 }

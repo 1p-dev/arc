@@ -229,6 +229,8 @@ const appRoutes = (
       <Route path="/admin/gateway" element={<AdminRuntime />} />
       <Route path="/admin/backups" element={<Backups />} />
       <Route path="/admin/backups/:tab" element={<Backups />} />
+      {/* Import chosen items is a place inside Restore. */}
+      <Route path="/admin/backups/restore/chosen" element={<Backups />} />
       <Route path="/admin/resources" element={<SystemResources />} />
       <Route path="/admin/usage" element={<Usage />} />
       <Route path="/admin/usage/calls" element={<Usage />} />

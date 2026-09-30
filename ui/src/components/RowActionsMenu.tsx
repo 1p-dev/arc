@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useRef, useState, type ComponentType, type ReactElement, type ReactNode } from "react";
 import { MoreVertical } from "lucide-react";
-import { Drawer, DrawerContent, DrawerHeader, DrawerTitle } from "@/components/ui/drawer";
+import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerTrigger } from "@/components/ui/drawer";
 import { useSurface } from "@/hooks/use-surface";
 import {
   ContextMenu,
@@ -226,6 +226,7 @@ export function RowActionsDropdown({
   modal,
   arrow,
   contentClassName,
+  sheetTitle,
 }: {
   items: RowAction[];
   open?: boolean;
@@ -242,6 +243,12 @@ export function RowActionsDropdown({
   arrow?: boolean;
   /** Replaces the default `w-44` content width class. */
   contentClassName?: string;
+  /**
+   * On a phone and in the side panel, open the whole menu as a bottom sheet
+   * with this title (thumb-sized rows) instead of a dropdown. For a page's
+   * own "..." menu, where a dropdown under a strip is a small target.
+   */
+  sheetTitle?: string;
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const resolvedOpen = open ?? uncontrolledOpen;
@@ -259,24 +266,69 @@ export function RowActionsDropdown({
   const sheetAction = sheets && sheetKey ? items.find((action) => action.key === sheetKey) ?? null : null;
 
   if (items.length === 0) return null;
+  const defaultTrigger = (
+    <button
+      type="button"
+      aria-label={ariaLabel}
+      className={cn(
+        "p-1 rounded-full cursor-pointer transition-colors text-muted-foreground hover:text-foreground hover:bg-accent-foreground/10",
+        triggerClassName,
+      )}
+      onClick={(e) => e.stopPropagation()}
+    >
+      <MoreVertical className="h-4 w-4" />
+    </button>
+  );
+  if (sheets && sheetTitle) {
+    return (
+      <>
+      <RowActionSheet action={sheetAction} onClose={() => setSheetKey(null)} />
+      <Drawer open={resolvedOpen} onOpenChange={handleOpenChange}>
+        <DrawerTrigger asChild>{trigger ?? defaultTrigger}</DrawerTrigger>
+        <DrawerContent className="flex max-h-[85vh] flex-col">
+          <DrawerHeader className="pb-2 text-left">
+            <DrawerTitle>{sheetTitle}</DrawerTitle>
+          </DrawerHeader>
+          <div
+            role="menu"
+            aria-label={sheetTitle}
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-[calc(env(safe-area-inset-bottom)+0.75rem)]"
+          >
+            {items.map((action) => (
+              <Fragment key={action.key}>
+                {action.separatorBefore && <div role="separator" className="my-1 h-px bg-border" />}
+                <button
+                  type="button"
+                  role={action.checked !== undefined ? "menuitemcheckbox" : "menuitem"}
+                  aria-checked={action.checked}
+                  disabled={action.disabled}
+                  className={cn(
+                    "flex min-h-11 w-full items-center px-4 text-left text-sm transition-colors hover:bg-accent disabled:opacity-50",
+                    itemClassName(action),
+                  )}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    closeMenu();
+                    if (action.submenu) setSheetKey(action.key);
+                    else action.onSelect?.();
+                  }}
+                >
+                  {itemBody(action)}
+                </button>
+              </Fragment>
+            ))}
+          </div>
+        </DrawerContent>
+      </Drawer>
+      </>
+    );
+  }
   return (
     <>
     <RowActionSheet action={sheetAction} onClose={() => setSheetKey(null)} />
     <DropdownMenu open={resolvedOpen} onOpenChange={handleOpenChange} modal={modal}>
       <DropdownMenuTrigger asChild>
-        {trigger ?? (
-          <button
-            type="button"
-            aria-label={ariaLabel}
-            className={cn(
-              "p-1 rounded-full cursor-pointer transition-colors text-muted-foreground hover:text-foreground hover:bg-accent-foreground/10",
-              triggerClassName,
-            )}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <MoreVertical className="h-4 w-4" />
-          </button>
-        )}
+        {trigger ?? defaultTrigger}
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align={align}

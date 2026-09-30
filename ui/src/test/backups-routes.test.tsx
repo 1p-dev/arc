@@ -1,0 +1,213 @@
+/** @vitest-environment jsdom */
+
+/**
+ * The Backups page's places: Backup at the bare path, Restore at /restore,
+ * Import chosen items at /restore/chosen, each "..." section at its slug
+ * (Project Bundle moved to /projects), and the old Import tab's paths, which
+ * are in shipped skills and in links agents have already written, landing on
+ * Restore. The "..." menu is the site's RowActionsDropdown, a bottom sheet on
+ * a phone.
+ *
+ * Old paths are assembled from fragments on purpose: a repo-wide rewrite of
+ * the old slug must not be able to rewrite the assertion that it still works.
+ */
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { adminRouteForLegacyPath } from "@/lib/legacy-routes";
+import { tabRoutePath } from "@/lib/tab-routes";
+import {
+  BACKUPS_BASE_PATH,
+  BACKUPS_ROUTE_SLUGS,
+  CHOSEN_ITEMS_PATH,
+  type BackupsRoute,
+} from "@/pages/backups/sections";
+import { fakeGateway, installBlobReaders } from "./backup-fixtures";
+
+const state = vi.hoisted(() => ({
+  gateway: null as unknown as ReturnType<typeof import("./backup-fixtures").fakeGateway>,
+  mobile: false,
+}));
+
+vi.mock("@/gateway/hooks", () => ({
+  useGateway: () => state.gateway,
+  useGatewayStatus: () => ({ status: "connected", error: null }),
+}));
+vi.mock("@/site-assist/SiteAssistContext", () => ({ useAssistDefinition: () => undefined }));
+vi.mock("@/site-assist/AssistPrompt", () => ({ AssistExplainButton: () => null }));
+vi.mock("@/hooks/use-mobile", () => ({ useIsMobile: () => state.mobile }));
+vi.mock("@/hooks/use-surface", () => ({
+  useSurface: () => ({
+    surface: state.mobile ? "mobile" : "desktop",
+    desktop: !state.mobile,
+    mobile: state.mobile,
+    riderPanel: false,
+  }),
+}));
+vi.mock("@/hooks/useWakeLock", () => ({ useWakeLock: () => undefined }));
+vi.mock("@/contexts/ProjectContext", () => ({
+  useProject: () => ({ projects: [{ id: "p1", name: "Project One" }], selectedProjectId: "p1", pinnedProjectIds: new Set() }),
+}));
+vi.mock("@/hooks/useRecentProjects", () => ({ useRecentProjects: () => new Map() }));
+vi.mock("@/monitors/hooks", () => ({ useAgentList: () => [] }));
+
+import Backups from "@/pages/Backups";
+
+const OLD_IMPORT = `/admin/backups/${"im"}port`;
+const OLD_IMPORTS = `${OLD_IMPORT}${"s"}`;
+
+function LegacyRedirect() {
+  const location = useLocation();
+  const target = adminRouteForLegacyPath(location.pathname);
+  return target ? <Navigate to={`${target}${location.search}`} replace /> : <div>not found</div>;
+}
+
+function Where() {
+  const location = useLocation();
+  return <div data-testid="where">{`${location.pathname}${location.search}`}</div>;
+}
+
+/** The Backups routes exactly as App.tsx declares them, plus the legacy redirects. */
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/admin/backups" element={<Backups />} />
+        <Route path="/admin/backups/:tab" element={<Backups />} />
+        <Route path="/admin/backups/restore/chosen" element={<Backups />} />
+        <Route path={OLD_IMPORT} element={<LegacyRedirect />} />
+        <Route path={OLD_IMPORTS} element={<LegacyRedirect />} />
+      </Routes>
+      <Where />
+    </MemoryRouter>,
+  );
+}
+
+beforeAll(() => installBlobReaders());
+
+beforeEach(() => {
+  state.mobile = false;
+  state.gateway = fakeGateway({
+    "backup.export.estimate": () => ({
+      counts: { chat: 5 },
+      bytes: 100,
+      archiveBytes: 4.2 * 1024 ** 3,
+      partCount: 9,
+      freeBytes: 20 * 1024 ** 3,
+      mode: "wholeSet",
+      fits: true,
+    }),
+    "backup.export.list": () => ({ items: [], nextCursor: null, total: 0 }),
+    "backup.export.counts": () => ({ counts: {} }),
+    "backup.export.candidates": () => ({ items: [], nextCursor: null, total: 0 }),
+    "backup.audit.list": () => ({ items: [], nextCursor: null, total: 0 }),
+  });
+});
+
+function heading() {
+  return screen.getByRole("heading", { level: 1 });
+}
+
+describe("Backups routes", () => {
+  it("puts Backup at the bare path, Restore at /restore and each section at its slug", () => {
+    const path = (route: BackupsRoute) => tabRoutePath<BackupsRoute>(BACKUPS_BASE_PATH, "backup", route, BACKUPS_ROUTE_SLUGS);
+    expect(path("backup")).toBe("/admin/backups");
+    expect(path("restore")).toBe("/admin/backups/restore");
+    expect(path("projects")).toBe("/admin/backups/projects");
+    expect(path("flowsJobs")).toBe("/admin/backups/flows-jobs");
+    expect(path("memorySpaces")).toBe("/admin/backups/memory-spaces");
+    expect(path("scheduledTasks")).toBe("/admin/backups/scheduled-tasks");
+    expect(path("audit")).toBe("/admin/backups/audit");
+    expect(CHOSEN_ITEMS_PATH).toBe("/admin/backups/restore/chosen");
+  });
+
+  it("sends the old Import tab's paths to Restore, keeping the query", () => {
+    expect(adminRouteForLegacyPath(OLD_IMPORT)).toBe("/admin/backups/restore");
+    expect(adminRouteForLegacyPath(OLD_IMPORTS)).toBe("/admin/backups/restore");
+    expect(adminRouteForLegacyPath("/backups")).toBe("/admin/backups");
+  });
+
+  it("declares Import chosen items as a route in App.tsx", () => {
+    const app = readFileSync(resolve(__dirname, "../App.tsx"), "utf8");
+    expect(app).toContain('path="/admin/backups/restore/chosen"');
+    expect(app).toContain('path="/admin/backups/:tab"');
+  });
+
+  it("opens on the Backup tab", async () => {
+    renderAt("/admin/backups");
+    expect(heading()).toHaveTextContent("Backup");
+    expect(screen.getByRole("button", { name: "Backup" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute("aria-current");
+    await waitFor(() => expect(screen.getByText(/About 4\.20 GB in 9 parts/)).toBeInTheDocument());
+  });
+
+  it("switches to Restore and back with the tab strip, each a real URL", () => {
+    renderAt("/admin/backups");
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/admin/backups/restore");
+    expect(heading()).toHaveTextContent("Restore");
+    expect(screen.getByRole("button", { name: "Choose files" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Backup" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/admin\/backups$/);
+  });
+
+  it("puts Project Bundle at /projects, with the way back to the tabs", () => {
+    renderAt("/admin/backups/projects");
+    expect(heading()).toHaveTextContent("Projects");
+    expect(screen.getByRole("button", { name: "Create Project bundle" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Backup and Restore" })).toHaveAttribute("href", "/admin/backups");
+    expect(screen.getByRole("button", { name: "Backup" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("lands an old Import link on Restore", async () => {
+    renderAt(`${OLD_IMPORTS}?import=imp7`);
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/admin/backups/restore?import=imp7"));
+  });
+
+  it("opens Import chosen items inside Restore", () => {
+    renderAt("/admin/backups/restore/chosen");
+    expect(heading()).toHaveTextContent("Import chosen items");
+    expect(screen.getByRole("button", { name: "Restore" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "Choose a backup to import from" })).toBeInTheDocument();
+  });
+
+  it("lists the sections in the ... menu, in order, and each goes to its slug", async () => {
+    renderAt("/admin/backups");
+    const trigger = screen.getByRole("button", { name: "More backup sections" });
+    // The keyboard path: Enter on the trigger opens the menu.
+    await act(async () => {
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      await Promise.resolve();
+    });
+    const menu = await screen.findByRole("menu");
+    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toEqual([
+      "Projects",
+      "Agents",
+      "Skills",
+      "Flows and Jobs",
+      "Workspaces",
+      "Memory Spaces",
+      "Scheduled Tasks",
+      "Contacts",
+      "Chats",
+      "Import chosen items",
+      "Audit log",
+    ]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Memory Spaces" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/admin/backups/memory-spaces"));
+    expect(heading()).toHaveTextContent("Memory Spaces");
+  });
+
+  it("opens the ... menu as a bottom sheet on a phone", async () => {
+    state.mobile = true;
+    renderAt("/admin/backups");
+    fireEvent.click(screen.getByRole("button", { name: "More backup sections" }));
+    const sheet = await screen.findByRole("menu", { name: "Backup sections" });
+    expect(within(sheet).getByRole("menuitem", { name: "Import chosen items" }).className).toContain("min-h-11");
+    fireEvent.click(within(sheet).getByRole("menuitem", { name: "Import chosen items" }));
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/admin/backups/restore/chosen"));
+  });
+});

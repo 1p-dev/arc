@@ -1,57 +1,43 @@
-import { Archive } from "lucide-react";
+import { useMemo, type ComponentType } from "react";
+import { useNavigate } from "react-router-dom";
+import { Archive, MoreHorizontal } from "lucide-react";
 import { AssistExplainButton } from "@/site-assist/AssistPrompt";
-import { useTabRoute } from "@/lib/tab-routes";
-
-export type BackupTab =
-  | "projects" | "agents" | "skills" | "flowsJobs" | "workspaces"
-  | "memorySpaces" | "scheduledTasks" | "contacts" | "chats" | "imports" | "audit";
-
-const BACKUP_TABS: readonly BackupTab[] = [
-  "projects", "agents", "skills", "flowsJobs", "workspaces",
-  "memorySpaces", "scheduledTasks", "contacts", "chats", "imports", "audit",
-];
-
-/** One line per tab, saying what that export actually contains. The page used
- *  to describe the whole feature once, above ten different things. */
-const BACKUP_TAB_DESCRIPTIONS: Partial<Record<BackupTab, string>> = {
-  projects: "A whole project in one file: its agents, files, automations and settings, ready to move somewhere else or keep as a copy.",
-  agents: "Your agents, with the training and settings that make them behave the way they do.",
-  skills: "The skills installed here, so another installation can have the same ones.",
-  flowsJobs: "Your flows and the jobs built from them.",
-  workspaces: "The files your agents work in.",
-  memorySpaces: "What your agents remember, and the settings that shape how they file it.",
-  scheduledTasks: "Work that runs on a timetable, with its schedule intact.",
-  contacts: "Your address book: people, their channels and the lists they belong to.",
-  chats: "Your conversations, with the files uploaded into them. A chat brought in here keeps its title, its project and everything that was said.",
-  imports: "Bring a file back in. You see exactly what it will add or change before anything is written.",
-  audit: "What has been exported or imported here, and when.",
-};
-
-/** camelCase keys would make ugly URLs; the panels keep their keys. The Import
- *  tab is one tab, so its slug is singular: the plural key is internal. */
-export const BACKUP_TAB_SLUGS: Partial<Record<BackupTab, string>> = {
-  flowsJobs: "flows-jobs",
-  memorySpaces: "memory-spaces",
-  scheduledTasks: "scheduled-tasks",
-  imports: "import",
-};
 import { defineAssist } from "@/site-assist/schema";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
+import { useTabRoute } from "@/lib/tab-routes";
 import PageShell from "@/components/PageShell";
 import PageHeader from "@/components/PageHeader";
-import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { ResponsiveTab, ResponsiveTabHeader } from "@/components/ui/responsive-tab-header";
 import AgentExportPanel from "./backups/AgentExportPanel";
-import SharedSkillsPanel from "./backups/SharedSkillsPanel";
-import FlowsJobsPanel from "./backups/FlowsJobsPanel";
-import WorkspacesPanel from "./backups/WorkspacesPanel";
-import MemorySpacesPanel from "./backups/MemorySpacesPanel";
-import ImportsPanel from "./backups/ImportsPanel";
 import AuditPanel from "./backups/AuditPanel";
-import ProjectsPanel from "./backups/ProjectsPanel";
-import ScheduledTasksPanel from "./backups/ScheduledTasksPanel";
+import BackupTab from "./backups/BackupTab";
 import ChatsPanel from "./backups/ChatsPanel";
 import ContactsPanel from "./backups/ContactsPanel";
+import FlowsJobsPanel from "./backups/FlowsJobsPanel";
+import MemorySpacesPanel from "./backups/MemorySpacesPanel";
+import ProjectsPanel from "./backups/ProjectsPanel";
+import RestoreTab from "./backups/restore/RestoreTab";
+import ScheduledTasksPanel from "./backups/ScheduledTasksPanel";
+import { SectionFrame } from "./backups/SectionFrame";
+import SharedSkillsPanel from "./backups/SharedSkillsPanel";
+import WorkspacesPanel from "./backups/WorkspacesPanel";
+import {
+  BACKUPS_BASE_PATH,
+  BACKUPS_ROUTES,
+  BACKUPS_ROUTE_DESCRIPTIONS,
+  BACKUPS_ROUTE_LABELS,
+  BACKUPS_ROUTE_SLUGS,
+  BACKUPS_SECTIONS,
+  BACKUPS_TABS,
+  CHOSEN_ITEMS_DESCRIPTION,
+  CHOSEN_ITEMS_LABEL,
+  CHOSEN_ITEMS_PATH,
+  CHOSEN_ITEMS_SEGMENT,
+  isBackupsSection,
+  type BackupsRoute,
+  type BackupsSection,
+} from "./backups/sections";
 
 const BACKUPS_ASSIST_DEF = defineAssist({
   id: "backups",
@@ -59,82 +45,110 @@ const BACKUPS_ASSIST_DEF = defineAssist({
   coverage: {
     level: "info",
     notes:
-      "Export and import are operator-driven in the browser (pick what to include, download the zip, " +
-      "upload one back, review the pre-flight) and there is no agent tool for them; the assistant " +
-      "explains what travels and how import behaves, it does not perform them.",
+      "The operator presses every button (backup, move code, passphrase, restore, Go live) behind their password. " +
+      "The assistant explains, reads the state with the read-only backup_status tool and links to the exact tab or import.",
   },
   summary:
-    "The Backups page (Export / Import): move your setup in and out as zip archives -- agents (with " +
-    "their skills, workspace, and optionally secrets), the shared skill library and system notes, and " +
-    "flows, jobs, workspaces, first-class Memory Spaces, Scheduled Tasks, contacts, whole chats with the " +
-    "files uploaded into them, and project membership. The Import tab merges by default and " +
-    "shows a pre-flight before writing; an " +
-    "audit log records every export and import.",
+    "Backups: the Backup tab prepares one backup of the whole instance, to move to another Easy by code or to " +
+    "download and keep. The Restore tab pulls one by code or takes dropped files, restarts Easy once and arrives " +
+    "paused until Go live. The ... menu holds the per-type sections, Import chosen items (the merge into an " +
+    "instance in use) and the audit log. The backup-router skill holds the detail.",
   skills: ["ui-backups"],
   panel: {
     autoOpen: true,
     title: "Backups",
-    placeholder: "Ask about exporting or importing…",
+    placeholder: "Ask about backing up or restoring…",
   },
   prompts: [
     {
-      id: "what-can-i-export",
-      label: "What can I export?",
-      prompt:
-        "Explain what I can export and import here, and what travels with each kind -- agents, skills, " +
-        "flows & jobs, workspaces, Memory Spaces, chats, and project membership.",
+      id: "move-to-new-easy",
+      label: "Move to a new Easy",
+      prompt: "I want to move everything to a new Easy instance. Which way should I use, and what do I do on each side?",
     },
     {
-      id: "move-a-conversation",
-      label: "Take a conversation somewhere else",
-      prompt:
-        "I want to move one chat to another installation, or keep a copy of it. What comes across with " +
-        "it, what does not, and what happens if a chat with the same identity is already there?",
-    },
-    {
-      id: "move-agent",
-      label: "Move an agent to another installation",
-      prompt:
-        "I want to copy an agent (with its skills) to another installation. Walk me through exporting it " +
-        "here and importing it there, and what will and won't come across.",
+      id: "keep-a-copy",
+      label: "Keep a copy",
+      prompt: "How do I download a backup of everything to keep, and should I include secrets?",
     },
   ],
 });
 
+const SECTION_PANELS: Record<BackupsSection, ComponentType> = {
+  projects: ProjectsPanel,
+  agents: AgentExportPanel,
+  skills: SharedSkillsPanel,
+  flowsJobs: FlowsJobsPanel,
+  workspaces: WorkspacesPanel,
+  memorySpaces: MemorySpacesPanel,
+  scheduledTasks: ScheduledTasksPanel,
+  contacts: ContactsPanel,
+  chats: ChatsPanel,
+  audit: AuditPanel,
+};
+
 export default function Backups() {
   useAssistDefinition(BACKUPS_ASSIST_DEF, "page");
-  const TABS: ReadonlyArray<readonly [value: BackupTab, label: string]> = [
-    ["projects", "Project Bundle"],
-    ["agents", "Agents"],
-    ["skills", "Skills"],
-    ["flowsJobs", "Flows & Jobs"],
-    ["workspaces", "Workspaces"],
-    ["memorySpaces", "Memory Spaces"],
-    ["scheduledTasks", "Scheduled Tasks"],
-    ["contacts", "Contacts"],
-    ["chats", "Chats"],
-    ["imports", "Import"],
-    ["audit", "Audit Log"],
-  ];
+  const navigate = useNavigate();
 
-  // Each tab is a route: /admin/backups/<slug>, with Project Bundle at the
-  // bare path. camelCase keys get hyphenated slugs, web convention.
-  const { tab, setTab } = useTabRoute<BackupTab>({
-    basePath: "/admin/backups",
-    tabs: BACKUP_TABS,
-    defaultTab: "projects",
-    slugs: BACKUP_TAB_SLUGS,
+  // Each place is a route: /admin/backups (Backup), /admin/backups/restore,
+  // /admin/backups/restore/chosen (Import chosen items) and one per section.
+  const { tab, setTab, subpath } = useTabRoute<BackupsRoute>({
+    basePath: BACKUPS_BASE_PATH,
+    tabs: BACKUPS_ROUTES,
+    defaultTab: "backup",
+    slugs: BACKUPS_ROUTE_SLUGS,
   });
+  const chosen = tab === "restore" && subpath[0] === CHOSEN_ITEMS_SEGMENT;
+  const title = chosen ? CHOSEN_ITEMS_LABEL : BACKUPS_ROUTE_LABELS[tab];
+  const description = chosen ? CHOSEN_ITEMS_DESCRIPTION : BACKUPS_ROUTE_DESCRIPTIONS[tab];
+
+  const menuItems = useMemo<RowAction[]>(() => {
+    const sections = BACKUPS_SECTIONS.filter((section) => section !== "audit").map((section) => ({
+      key: section,
+      label: BACKUPS_ROUTE_LABELS[section],
+      onSelect: () => setTab(section),
+    }));
+    return [
+      ...sections,
+      { key: "chosen", label: CHOSEN_ITEMS_LABEL, separatorBefore: true, onSelect: () => navigate(CHOSEN_ITEMS_PATH) },
+      { key: "audit", label: BACKUPS_ROUTE_LABELS.audit, onSelect: () => setTab("audit") },
+    ];
+  }, [navigate, setTab]);
 
   const stickyHeader = (
-    <ResponsiveTabHeader>
-      {TABS.map(([value, label]) => (
+    <ResponsiveTabHeader
+      role="navigation"
+      aria-label="Backups"
+      overflowTabs={false}
+      data-assist-surface={`Backups › ${title}`}
+      persistentActions={(
+        <RowActionsDropdown
+          items={menuItems}
+          ariaLabel="More backup sections"
+          sheetTitle="Backup sections"
+          align="end"
+          contentClassName="w-56"
+          trigger={(
+            <button
+              type="button"
+              aria-label="More backup sections"
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+            </button>
+          )}
+        />
+      )}
+    >
+      {BACKUPS_TABS.map((value) => (
         <ResponsiveTab key={value} active={tab === value} onClick={() => setTab(value)}>
-          {label}
+          {BACKUPS_ROUTE_LABELS[value]}
         </ResponsiveTab>
       ))}
     </ResponsiveTabHeader>
   );
+
+  const SectionPanel = isBackupsSection(tab) ? SECTION_PANELS[tab] : null;
 
   return (
     <PageShell
@@ -143,53 +157,25 @@ export default function Backups() {
       pageHeader={(
         <PageHeader
           icon={Archive}
-          title={TABS.find(([value]) => value === tab)?.[1] ?? "Export / Import"}
+          title={title}
           titleAction={(
             <AssistExplainButton
-              prompt={`Explain the ${TABS.find(([value]) => value === tab)?.[1] ?? "Export / Import"} tab on the backups page: what a file from here contains, what is left out of it, and what happens when I bring one back in.`}
+              prompt={`Explain the ${title} part of the Backups page: what it does, what it carries and what stays behind, and what happens when I use it.`}
               title="Help with backups"
             />
           )}
-          description={BACKUP_TAB_DESCRIPTIONS[tab] ?? "Take a copy of your work out of Easy, or bring one back in. Importing shows you exactly what it will add or change before anything is written."}
+          description={description}
         />
       )}
     >
       <div className="w-full space-y-6">
-        <Tabs value={tab} onValueChange={setTab} className="w-full">
-          <TabsContent value="projects" className="mt-6">
-            <ProjectsPanel />
-          </TabsContent>
-          <TabsContent value="agents" className="mt-6">
-            <AgentExportPanel />
-          </TabsContent>
-          <TabsContent value="skills" className="mt-6">
-            <SharedSkillsPanel />
-          </TabsContent>
-          <TabsContent value="flowsJobs" className="mt-6">
-            <FlowsJobsPanel />
-          </TabsContent>
-          <TabsContent value="workspaces" className="mt-6">
-            <WorkspacesPanel />
-          </TabsContent>
-          <TabsContent value="memorySpaces" className="mt-6">
-            <MemorySpacesPanel />
-          </TabsContent>
-          <TabsContent value="scheduledTasks" className="mt-6">
-            <ScheduledTasksPanel />
-          </TabsContent>
-          <TabsContent value="contacts" className="mt-6">
-            <ContactsPanel />
-          </TabsContent>
-          <TabsContent value="chats" className="mt-6">
-            <ChatsPanel />
-          </TabsContent>
-          <TabsContent value="imports" className="mt-6">
-            <ImportsPanel />
-          </TabsContent>
-          <TabsContent value="audit" className="mt-6">
-            <AuditPanel />
-          </TabsContent>
-        </Tabs>
+        {tab === "backup" ? <BackupTab /> : null}
+        {tab === "restore" ? <RestoreTab intent={chosen ? "chosen" : "restore"} /> : null}
+        {SectionPanel ? (
+          <SectionFrame label={title}>
+            <SectionPanel />
+          </SectionFrame>
+        ) : null}
       </div>
     </PageShell>
   );

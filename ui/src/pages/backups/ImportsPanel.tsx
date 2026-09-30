@@ -1,63 +1,54 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Upload, CheckCircle2, AlertCircle, XCircle } from "lucide-react";
+// "Import chosen items": the merge review. The operator picks what comes in
+// from a backup into an instance in use, keeps or overwrites what is already
+// here, maps projects and missing dependencies onto live ones, reviews the
+// server's exact plan, and applies it. Nothing scales with the archive on the
+// client: items are paged from `backup.import.items`, "select all" is a mode,
+// and collisions share one default with per-item exceptions.
+
+import { useCallback, useId, useMemo, useState } from "react";
+import { AlertCircle } from "lucide-react";
+import { toast } from "sonner";
+import { AgentPicker } from "@/components/AgentPicker";
+import { PagedPicker } from "@/components/PagedPicker";
+import { ProjectPicker } from "@/components/ProjectPicker";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Separator } from "@/components/ui/separator";
+import { useProject } from "@/contexts/ProjectContext";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { useGateway } from "@/gateway/hooks";
-import {
+  INSTANCE_ENTITY_TYPE,
+  describeBackupError,
   useBackupApi,
   type CollisionResolution,
-  type EntityDiff,
-  type ImportDiff,
-  type ImportPlan,
-  type ImportRecord,
-  type ImportResolution,
+  type EntityType,
+  type ImportItem,
+  type ImportPlanResponse,
+  type ImportPreviewSummary,
+  type ImportResolutionV7,
+  type ImportWarning,
 } from "@/gateway/backupApi";
-import { toast } from "sonner";
-import { useProject } from "@/contexts/ProjectContext";
+import { useAgentList } from "@/monitors/hooks";
+import { countedEntities } from "./restore/restore-state";
+import {
+  isPicked,
+  pickedCount,
+  selectAll,
+  selectAllState,
+  togglePicked,
+  toSelectionMode,
+  NOTHING_SELECTED,
+  type PickerSelection,
+} from "./selection";
+import { usePagedList, useDebouncedValue } from "./usePagedList";
+import { VirtualRows } from "./VirtualRows";
+import type { AskReauth } from "./move-mount";
 
-function describePlanWarning(warning: ImportPlan["warnings"][number]): string {
-  if (
-    warning.code === "fold_source_missing" ||
-    warning.code === "fold_source_ambiguous"
-  ) {
-    const sourceName = warning.sourceName?.trim();
-    const sourceSlug = warning.foldProjectSlug?.trim();
-    const source = sourceName
-      ? `‘${sourceName}’${sourceSlug && sourceSlug !== sourceName ? ` (${sourceSlug})` : ""}`
-      : sourceSlug
-        ? `‘${sourceSlug}’`
-        : "this archived source";
-    if (warning.code === "fold_source_missing") {
-      return `The import will skip the knowledge-source connection for ${source}: no matching Fold source exists on this installation.`;
-    }
-    const candidateCount = warning.candidateSourceIds?.length;
-    const matches = candidateCount
-      ? `${candidateCount} local Fold sources match it`
-      : "more than one local Fold source matches it";
-    return `The import will skip the knowledge-source connection for ${source}: ${matches}.`;
-  }
-  return `${warning.code}: ${warning.entityKey ?? warning.sourceProjectId ?? "archive"}`;
-}
+const PAGE_SIZE = 100;
+const INSTANCE_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_TYPE}`;
 
-interface UploadSlot {
-  file: File;
-  progress: number;
-  done: boolean;
-  error?: string;
-}
-
-const ENTITY_TYPE_LABELS: Record<EntityDiff["type"], string> = {
+const TYPE_LABELS: Record<string, string> = {
   agent: "Agent",
   skill: "Skill",
   projectSkill: "Project skill",
@@ -71,683 +62,489 @@ const ENTITY_TYPE_LABELS: Record<EntityDiff["type"], string> = {
   contactList: "Contact list",
   chat: "Chat",
   projects: "Legacy project snapshot",
+  instance: "Instance settings",
 };
 
-export default function ImportsPanel() {
+type ActionFilter = "all" | ImportItem["action"];
+
+function itemKey(item: Pick<ImportItem, "type" | "id">): string {
+  return `${item.type}:${item.id}`;
+}
+
+function describePlanWarning(warning: ImportWarning): string {
+  if (warning.code === "fold_source_missing" || warning.code === "fold_source_ambiguous") {
+    const sourceName = warning.sourceName?.trim();
+    const sourceSlug = warning.foldProjectSlug?.trim();
+    const source = sourceName
+      ? `‘${sourceName}’${sourceSlug && sourceSlug !== sourceName ? ` (${sourceSlug})` : ""}`
+      : sourceSlug
+        ? `‘${sourceSlug}’`
+        : "this archived source";
+    if (warning.code === "fold_source_missing") {
+      return `The import will skip the knowledge-source connection for ${source}: no matching Fold source exists on this installation.`;
+    }
+    const candidateCount = warning.candidateSourceIds?.length;
+    const matches = candidateCount ? `${candidateCount} local Fold sources match it` : "more than one local Fold source matches it";
+    return `The import will skip the knowledge-source connection for ${source}: ${matches}.`;
+  }
+  return `${warning.code}: ${warning.entityKey ?? warning.sourceProjectId ?? "archive"}`;
+}
+
+/** Splits a dependency key (`agent:abc`) into its type and id. */
+function parseKey(key: string): { type: string; id: string } {
+  const at = key.indexOf(":");
+  return at < 0 ? { type: key, id: "" } : { type: key.slice(0, at), id: key.slice(at + 1) };
+}
+
+/**
+ * A live item to use instead of one from the backup: the site's AgentPicker
+ * for agents, and a paged picker over the instance's own items of that type
+ * for everything else.
+ */
+function LiveTargetPicker({
+  dependency,
+  value,
+  onChange,
+}: {
+  dependency: string;
+  value: string | undefined;
+  onChange: (targetId: string | null) => void;
+}) {
   const api = useBackupApi();
-  const gateway = useGateway();
+  const agents = useAgentList();
+  const { type } = parseKey(dependency);
+  const label = `Existing ${(TYPE_LABELS[type] ?? type).toLowerCase()} for ${dependency}`;
+  const KEEP = "__none__";
+  if (type === "agent") {
+    return (
+      <AgentPicker
+        agents={agents}
+        value={value ?? KEEP}
+        onChange={(next) => onChange(next === KEEP ? null : next)}
+        placeholder="Use an existing agent"
+        triggerClassName="h-8 max-w-64 sm:h-8"
+        specialOption={{ value: KEEP, label: "Don't map it" }}
+      />
+    );
+  }
+  const scope = type === "skill" || type === "systemNote" ? ({ kind: "global" } as const) : ({ kind: "allProjects" } as const);
+  return (
+    <PagedPicker
+      label={label}
+      value={value ?? KEEP}
+      onChange={(next) => onChange(next === KEEP ? null : next)}
+      clearOption={{ value: KEEP, label: "Don't map it" }}
+      placeholder={`Use an existing ${(TYPE_LABELS[type] ?? type).toLowerCase()}`}
+      triggerClassName="max-w-64"
+      loadPage={(query, cursor) =>
+        api.listCandidates({ type: type as EntityType, scope, cursor, limit: 50, ...(query ? { query } : {}) })
+      }
+    />
+  );
+}
+
+export default function ImportsPanel({
+  importId,
+  preview,
+  askReauth,
+  onApplied,
+}: {
+  importId: string;
+  preview: ImportPreviewSummary;
+  askReauth: AskReauth;
+  onApplied: () => void;
+}) {
+  const api = useBackupApi();
   const { projects } = useProject();
-  const [importId, setImportId] = useState<string | null>(null);
-  const [status, setStatus] = useState<ImportRecord | null>(null);
-  const [slots, setSlots] = useState<UploadSlot[]>([]);
-  const [diff, setDiff] = useState<ImportDiff | null>(null);
-  const [resolutions, setResolutions] = useState<Record<string, CollisionResolution>>({});
-  const [selectedEntities, setSelectedEntities] = useState<Set<string>>(new Set());
-  const [projectIdMap, setProjectIdMap] = useState<Record<string, string>>({});
-  const [projectCreateNames, setProjectCreateNames] = useState<Record<string, string>>({});
-  const [entityIdMap, setEntityIdMap] = useState<Record<string, string>>({});
-  const [targetProjectId, setTargetProjectId] = useState("");
+  const searchId = useId();
+  const [actionFilter, setActionFilter] = useState<ActionFilter>("all");
+  const [typeFilter, setTypeFilter] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const settledQuery = useDebouncedValue(query.trim());
+  const [selection, setSelection] = useState<PickerSelection>(selectAll);
+  const [defaultCollision, setDefaultCollision] = useState<CollisionResolution>("skip");
+  const [exceptions, setExceptions] = useState<Record<string, CollisionResolution>>({});
   const [linkExisting, setLinkExisting] = useState<Set<string>>(new Set());
-  const [reviewedPlan, setReviewedPlan] = useState<{ key: string; plan: ImportPlan } | null>(null);
-  const [applying, setApplying] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [entityIdMap, setEntityIdMap] = useState<Record<string, string>>({});
+  const [projectIdMap, setProjectIdMap] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      preview.projectMappings
+        .filter((mapping) => (mapping.status === "automatic" || mapping.status === "create") && mapping.targetProjectId)
+        .map((mapping) => [mapping.sourceProjectId, mapping.targetProjectId as string]),
+    ),
+  );
+  const [projectCreateNames, setProjectCreateNames] = useState<Record<string, string>>(() =>
+    Object.fromEntries(preview.projects.map((project) => [project.sourceId, project.name])),
+  );
+  const [targetProjectId, setTargetProjectId] = useState("");
+  const [reviewed, setReviewed] = useState<{ key: string; plan: ImportPlanResponse } | null>(null);
+  const [working, setWorking] = useState<"plan" | "apply" | null>(null);
 
-  const reset = () => {
-    setImportId(null);
-    setStatus(null);
-    setSlots([]);
-    setDiff(null);
-    setResolutions({});
-    setSelectedEntities(new Set());
-    setProjectIdMap({});
-    setProjectCreateNames({});
-    setEntityIdMap({});
-    setTargetProjectId("");
-    setLinkExisting(new Set());
-    setReviewedPlan(null);
+  const filter = {
+    ...(actionFilter !== "all" ? { action: actionFilter } : {}),
+    ...(typeFilter !== "all" ? { type: typeFilter as EntityType } : {}),
+    ...(settledQuery ? { query: settledQuery } : {}),
   };
+  const list = usePagedList<ImportItem>({
+    key: `${importId}|${JSON.stringify(filter)}`,
+    fetchPage: (cursor) => api.importItems({ importId, cursor, limit: PAGE_SIZE, filter }),
+    itemKey,
+  });
 
-  const pollStatus = useCallback(async () => {
-    if (!importId) return;
-    const s = await api.getImportStatus(importId);
-    if (s) setStatus(s);
-  }, [api, importId]);
+  const totalItems = preview.counts.new + preview.counts.collision + preview.counts.missingDep;
+  const typesPresent = useMemo(
+    () => Object.entries(preview.summary.counts).filter(([, count]) => (count ?? 0) > 0).map(([type]) => type),
+    [preview.summary.counts],
+  );
 
-  useEffect(() => {
-    if (
-      !importId ||
-      status?.status === "applied" ||
-      status?.status === "failed" ||
-      status?.status === "needs_attention"
-    ) return;
-    const t = setInterval(pollStatus, 2000);
-    return () => clearInterval(t);
-  }, [importId, status?.status, pollStatus]);
+  const resolution: ImportResolutionV7 = useMemo(() => {
+    // The instance's own settings only ever arrive in a full restore into a
+    // new instance, never through a merge.
+    const mode = toSelectionMode(selection);
+    const chosen =
+      mode.mode === "all"
+        ? { mode: "all" as const, except: [...new Set([...mode.except, ...(preview.fullRestore ? [INSTANCE_KEY] : [])])].sort() }
+        : { mode: "some" as const, ids: mode.ids.filter((key) => key !== INSTANCE_KEY) };
+    return {
+      defaultCollision,
+      ...(Object.keys(exceptions).length > 0 ? { collisionExceptions: exceptions } : {}),
+      selection: chosen,
+      missingDeps: "skip",
+      projectIdMap,
+      projectCreateNames,
+      entityIdMap,
+      ...(targetProjectId ? { targetProjectId } : {}),
+      linkExistingToProjects: [...linkExisting].sort(),
+    };
+  }, [defaultCollision, entityIdMap, exceptions, linkExisting, preview.fullRestore, projectCreateNames, projectIdMap, selection, targetProjectId]);
+  const planKey = JSON.stringify(resolution);
+  const plan = reviewed?.key === planKey ? reviewed.plan : null;
+  const mappingsIncomplete = preview.projectMappings.some((mapping) => !projectIdMap[mapping.sourceProjectId]);
+  const picked = pickedCount(selection, totalItems);
+  const nothingPicked = picked === 0;
 
-  const onFiles = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const arr = Array.from(files).filter((f) => f.name.endsWith(".zip"));
-    if (arr.length === 0) {
-      toast.error("Select one or more .zip parts");
-      return;
-    }
-
-    // Create import session if not yet created
-    let id = importId;
-    if (!id) {
-      try {
-        const created = await api.createImport();
-        id = created.importId;
-        setImportId(id);
-      } catch (err) {
-        toast.error(err instanceof Error ? err.message : String(err));
-        return;
-      }
-    }
-
-    const nextSlots: UploadSlot[] = arr.map((f) => ({ file: f, progress: 0, done: false }));
-    setSlots((prev) => [...prev, ...nextSlots]);
-
-    for (let i = 0; i < nextSlots.length; i++) {
-      const slot = nextSlots[i];
-      try {
-        await uploadBackupPart(gateway, id!, slot.file, (p) => {
-          setSlots((prev) => {
-            const next = [...prev];
-            const idx = next.findIndex((s) => s.file === slot.file);
-            if (idx >= 0) next[idx] = { ...next[idx], progress: p };
-            return next;
-          });
-        });
-        setSlots((prev) => {
-          const next = [...prev];
-          const idx = next.findIndex((s) => s.file === slot.file);
-          if (idx >= 0) next[idx] = { ...next[idx], progress: 1, done: true };
-          return next;
-        });
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        setSlots((prev) => {
-          const next = [...prev];
-          const idx = next.findIndex((s) => s.file === slot.file);
-          if (idx >= 0) next[idx] = { ...next[idx], error: msg };
-          return next;
-        });
-        toast.error(`Upload failed: ${msg}`);
-      }
-    }
-    await pollStatus();
-  };
-
-  const runPreview = async () => {
-    if (!importId) return;
+  const runPlan = async () => {
+    setWorking("plan");
     try {
-      const d = await api.previewImport(importId);
-      setDiff(d);
-      setReviewedPlan(null);
-      setSelectedEntities(new Set(d.entities.map((entity) => `${entity.type}:${entity.id}`)));
-      setProjectIdMap(Object.fromEntries(
-        d.projectMappings
-          .filter((mapping) => mapping.status === "automatic" || mapping.status === "create")
-          .flatMap((mapping) => mapping.targetProjectId
-            ? [[mapping.sourceProjectId, mapping.targetProjectId] as const]
-            : []),
-      ));
-      setProjectCreateNames(Object.fromEntries(
-        d.projects.map((project) => [project.sourceId, project.name]),
-      ));
-      // Merge, never destroy: default every COLLISION to "skip" so an import
-      // leaves existing items untouched. New items are created regardless;
-      // overwriting an existing item is an explicit per-item opt-in.
-      const res: Record<string, CollisionResolution> = {};
-      for (const e of d.entities) {
-        res[`${e.type}:${e.id}`] = "skip";
-      }
-      setResolutions(res);
+      const answer = await api.planImport({ importId, resolution });
+      setReviewed({ key: planKey, plan: answer });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
+      toast.error(describeBackupError(err));
+    } finally {
+      setWorking(null);
     }
   };
 
   const runApply = async () => {
-    if (!importId || !diff) return;
-    // What the apply will actually write: every NEW item is created; an EXISTING
-    // (collision) item is written only if you chose "overwrite". Missing-dep
-    // items are skipped. This mirrors the merge-by-default behaviour.
-    const created = diff.entities.filter((e) => e.action === "new").length;
-    const overwritten = diff.entities.filter(
-      (e) => e.action === "collision" && resolutions[`${e.type}:${e.id}`] === "overwrite",
-    ).length;
-    const skipped = diff.entities.length - created - overwritten;
-    if (
-      !window.confirm(
-        `Apply import?\n\n• ${created} new item(s) created\n• ${overwritten} existing item(s) overwritten\n• ${skipped} left untouched\n\nNothing else is changed or deleted.`,
-      )
-    )
-      return;
-    setApplying(true);
-    try {
-      const result = await api.applyImport(importId, {
-        ...currentResolution(),
-        ...(reviewedPlan?.key === planKey ? { expectedPlan: reviewedPlan.plan } : {}),
-      });
-      toast.success(`Applied ${result.applied}, skipped ${result.skipped}`);
-      await pollStatus();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    } finally {
-      setApplying(false);
-    }
-  };
-
-  const currentResolution = (): ImportResolution => ({
-    perEntity: resolutions,
-    missingDeps: "skip",
-    selectedEntityKeys: [...selectedEntities].sort(),
-    projectIdMap,
-    projectCreateNames,
-    entityIdMap,
-    ...(targetProjectId ? { targetProjectId } : {}),
-    linkExistingToProjects: [...linkExisting].sort(),
-  });
-  const planKey = JSON.stringify(currentResolution());
-  const currentPlan = reviewedPlan?.key === planKey ? reviewedPlan.plan : null;
-  const mappingsIncomplete = diff?.projectMappings.some(
-    (mapping) => !projectIdMap[mapping.sourceProjectId],
-  ) ?? false;
-  const runPlan = async () => {
-    if (!importId) return;
-    try {
-      const plan = await api.planImport(importId, currentResolution());
-      if (!plan) {
-        toast.info("Legacy V1 imports use the target-project fallback instead of a V2 graph plan");
-        return;
-      }
-      setReviewedPlan({ key: planKey, plan });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  return (
-    <div className="space-y-4">
-      <div className="space-y-4">
-        <h2 className="text-lg font-semibold mb-1">Upload Backup</h2>
-        <p className="text-xs text-muted-foreground mb-4">
-          Select all zip parts from a previous export. Drag them in or pick them together.
-        </p>
-        <div
-          className="rounded-lg border-2 border-dashed border-border bg-card/40 p-10 text-center hover:border-primary hover:bg-sidebar-accent/40 transition-colors cursor-pointer"
-          onClick={() => fileInputRef.current?.click()}
-          onDragOver={(e) => {
-            e.preventDefault();
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            onFiles(e.dataTransfer.files);
-          }}
-        >
-          <div className="w-12 h-12 rounded-lg bg-sidebar-accent flex items-center justify-center mx-auto mb-3">
-            <Upload className="w-6 h-6 text-brand-icon" strokeWidth={1.75} />
-          </div>
-          <div className="text-sm">
-            <span className="text-primary font-semibold">Choose files</span>
-            <span className="text-muted-foreground"> or drag and drop</span>
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">.zip parts only</div>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".zip"
-            multiple
-            className="hidden"
-            onChange={(e) => onFiles(e.target.files)}
-          />
-        </div>
-        {slots.length > 0 && (
-          <div className="mt-4 space-y-2">
-            {slots.map((s, i) => (
-              <div key={`${s.file.name}-${i}`} className="flex items-center gap-3 text-sm">
-                {s.error ? (
-                  <XCircle className="w-4 h-4 text-destructive shrink-0" />
-                ) : s.done ? (
-                  <CheckCircle2 className="w-4 h-4 text-[hsl(var(--status-done))] shrink-0" />
-                ) : (
-                  <div className="w-4 h-4 border-2 border-primary border-t-transparent rounded-full animate-spin shrink-0" />
-                )}
-                <span className="flex-1 truncate font-mono">{s.file.name}</span>
-                <span className="text-xs text-muted-foreground w-12 text-right">
-                  {Math.round(s.progress * 100)}%
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        {status && (
-          <div className="mt-3 text-sm text-muted-foreground">
-            Status: <span className="font-medium text-foreground">{status.status}</span>
-            {status.partCount != null && (
-              <> · {status.partsReceived}/{status.partCount} parts</>
-            )}
-          </div>
-        )}
-        {status?.status === "staged" && !diff && (
-          <div className="mt-3">
-            <Button onClick={runPreview}>Preview changes</Button>
-          </div>
-        )}
-        {(importId || slots.length > 0) && (
-          <div className="mt-3">
-            <Button variant="ghost" size="sm" onClick={reset}>
-              Reset
-            </Button>
-          </div>
-        )}
-      </div>
-
-      {diff && (
-        <Card className="rounded-lg border-border shadow-sm p-6">
-          <h2 className="text-lg font-semibold mb-1">Preview</h2>
-          <p className="text-sm text-muted-foreground mb-3">
-            Export {diff.exportId} · {diff.partCount} parts · {diff.entities.length} entities ·{" "}
-            {diff.schemaVersionOk ? (
-              <span className="text-[hsl(var(--status-done))]">schema ok</span>
-            ) : (
-              <span className="text-destructive">schema mismatch</span>
-            )}
-          </p>
-          <DiffTable
-            entities={diff.entities}
-            resolutions={resolutions}
-            setResolutions={setResolutions}
-            selected={selectedEntities}
-            setSelected={setSelectedEntities}
-            linkExisting={linkExisting}
-            setLinkExisting={setLinkExisting}
-            entityIdMap={entityIdMap}
-            setEntityIdMap={setEntityIdMap}
-          />
-          {(diff.projectMappings.length > 0 || diff.requiresTargetProject) && (
-            <>
-              <Separator className="my-4" />
-              <ProjectMappings
-                diff={diff}
-                projects={projects}
-                projectIdMap={projectIdMap}
-                setProjectIdMap={setProjectIdMap}
-                createNames={projectCreateNames}
-                setCreateNames={setProjectCreateNames}
-                targetProjectId={targetProjectId}
-                setTargetProjectId={setTargetProjectId}
-              />
-            </>
-          )}
-          <Separator className="my-4" />
-          {diff.schemaVersion >= 2 && (
-            <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm mb-4">
-              {currentPlan ? (
-                <div className="space-y-1">
-                  <div className="font-medium">Exact import plan</div>
-                  <div className="text-xs text-muted-foreground">
-                    {currentPlan.entities.filter((entity) => entity.operation === "create").length} create ·{" "}
-                    {currentPlan.entities.filter((entity) => entity.operation === "overwrite").length} overwrite ·{" "}
-                    {currentPlan.entities.filter((entity) => entity.operation === "keep").length} use existing ·{" "}
-                    {currentPlan.entities.filter((entity) => entity.operation === "skip").length} skip ·{" "}
-                    {currentPlan.memberships.length} project link
-                    {currentPlan.memberships.length === 1 ? "" : "s"} ·{" "}
-                    {currentPlan.foldSourceConnections?.length ?? 0} knowledge-source connection
-                    {(currentPlan.foldSourceConnections?.length ?? 0) === 1 ? "" : "s"}
-                  </div>
-                  {currentPlan.entities.some((entity) => entity.addedBy === "dependency") && (
-                    <div className="text-xs text-muted-foreground">
-                      Required dependencies are included and labelled in this reviewed plan.
-                    </div>
-                  )}
-                  {currentPlan.warnings.map((warning, index) => (
-                    <div key={`${warning.code}-${index}`} className={warning.blocking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                      {describePlanWarning(warning)}
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-xs text-muted-foreground">
-                  Review the server-generated plan after choosing resources, mappings and collision actions.
-                </div>
-              )}
-            </div>
-          )}
-          <div className="flex items-center gap-2">
-            {diff.schemaVersion >= 2 && (
-              <Button
-                variant="outline"
-                onClick={runPlan}
-                disabled={selectedEntities.size === 0 || mappingsIncomplete}
-              >
-                {currentPlan ? "Plan reviewed" : "Review exact plan"}
-              </Button>
-            )}
-            <Button
-              onClick={runApply}
-              disabled={
-                applying ||
-                !diff.schemaVersionOk ||
-                selectedEntities.size === 0 ||
-                mappingsIncomplete ||
-                (diff.requiresTargetProject && !targetProjectId) ||
-                (diff.schemaVersion >= 2 && (!currentPlan || currentPlan.warnings.some((warning) => warning.blocking)))
-              }
-            >
-              {applying ? "Applying…" : "Apply Import"}
-            </Button>
-          </div>
-        </Card>
-      )}
-    </div>
-  );
-}
-
-function DiffTable({
-  entities,
-  resolutions,
-  setResolutions,
-  selected,
-  setSelected,
-  linkExisting,
-  setLinkExisting,
-  entityIdMap,
-  setEntityIdMap,
-}: {
-  entities: EntityDiff[];
-  resolutions: Record<string, CollisionResolution>;
-  setResolutions: (r: Record<string, CollisionResolution>) => void;
-  selected: Set<string>;
-  setSelected: (next: Set<string>) => void;
-  linkExisting: Set<string>;
-  setLinkExisting: (next: Set<string>) => void;
-  entityIdMap: Record<string, string>;
-  setEntityIdMap: (next: Record<string, string>) => void;
-}) {
-  const setRes = (key: string, value: CollisionResolution) => {
-    setResolutions({ ...resolutions, [key]: value });
-  };
-  return (
-    <div className="space-y-1 max-h-96 overflow-y-auto">
-      {entities.map((e) => {
-        const key = `${e.type}:${e.id}`;
-        const actionColor =
-          e.action === "new"
-            ? "text-[hsl(var(--status-done))]"
-            : e.action === "collision"
-            ? "text-[hsl(var(--status-warn))]"
-            : "text-destructive";
-        return (
-          <div key={key} className="border-b border-border/50 py-1">
-          <div className="flex items-center gap-3 text-sm">
-            <Checkbox
-              checked={selected.has(key)}
-              onCheckedChange={(checked) => {
-                const next = new Set(selected);
-                if (checked) next.add(key);
-                else next.delete(key);
-                setSelected(next);
-              }}
-              aria-label={`Import ${e.name}`}
-            />
-            <span className="text-xs uppercase text-muted-foreground w-28">
-              {ENTITY_TYPE_LABELS[e.type]}
-            </span>
-            <span className="flex-1 truncate">{e.name}</span>
-            <span className={`text-xs ${actionColor} w-24`}>
-              {e.action === "missing_dep" ? (
-                <span title={e.missing?.join(", ")}>
-                  <AlertCircle className="w-3 h-3 inline mr-1" />
-                  missing dep
-                </span>
-              ) : (
-                e.action
-              )}
-            </span>
-            {e.action === "collision" ? (
-              <div className="flex items-center gap-2">
-                <select
-                  value={resolutions[key] ?? "skip"}
-                  onChange={(ev) => setRes(key, ev.target.value as CollisionResolution)}
-                  className="text-xs border border-border rounded px-1.5 py-1 bg-background"
-                >
-                  <option value="skip">keep existing</option>
-                  <option value="overwrite">overwrite</option>
-                </select>
-                {(resolutions[key] ?? "skip") === "skip" && (
-                  <label className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap">
-                    <Checkbox
-                      checked={linkExisting.has(key)}
-                      onCheckedChange={(checked) => {
-                        const next = new Set(linkExisting);
-                        if (checked) next.add(key);
-                        else next.delete(key);
-                        setLinkExisting(next);
-                      }}
-                    />
-                    add to project
-                  </label>
-                )}
-              </div>
-            ) : (
-              <span className="text-xs text-muted-foreground w-28 text-right">
-                {e.action === "new" ? "will create" : "skipped"}
-              </span>
-            )}
-          </div>
-          {e.action === "missing_dep" && (e.missing ?? []).map((dependency) => (
-            <div key={dependency} className="ml-8 mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="min-w-48 truncate" title={dependency}>{dependency}</span>
-              <Input
-                value={entityIdMap[dependency] ?? ""}
-                onChange={(event) => setEntityIdMap({
-                  ...entityIdMap,
-                  [dependency]: event.target.value,
-                })}
-                placeholder="Compatible live target ID"
-                className="h-7 max-w-64 text-xs"
-                aria-label={`Live target ID for ${dependency}`}
-              />
-            </div>
-          ))}
-          {e.addedBy === "dependency" && (
-            <div className="ml-8 mt-1 flex items-center gap-2 text-xs text-muted-foreground">
-              <span className="min-w-48 truncate" title={e.dependencyReason}>
-                {e.dependencyReason ?? "Required dependency"}
-              </span>
-              <Input
-                value={entityIdMap[key] ?? ""}
-                onChange={(event) => setEntityIdMap({
-                  ...entityIdMap,
-                  [key]: event.target.value,
-                })}
-                placeholder="Use compatible live target ID"
-                className="h-7 max-w-64 text-xs"
-                aria-label={`Live target ID for ${key}`}
-              />
-            </div>
-          )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-function ProjectMappings({
-  diff,
-  projects,
-  projectIdMap,
-  setProjectIdMap,
-  createNames,
-  setCreateNames,
-  targetProjectId,
-  setTargetProjectId,
-}: {
-  diff: ImportDiff;
-  projects: Array<{ id: string; name: string }>;
-  projectIdMap: Record<string, string>;
-  setProjectIdMap: (next: Record<string, string>) => void;
-  createNames: Record<string, string>;
-  setCreateNames: (next: Record<string, string>) => void;
-  targetProjectId: string;
-  setTargetProjectId: (value: string) => void;
-}) {
-  const sourceById = new Map(diff.projects.map((project) => [project.sourceId, project]));
-  if (diff.requiresTargetProject) {
-    return (
-      <div className="space-y-1.5">
-        <Label htmlFor="legacy-target-project">Target project for V1 resources</Label>
-        <Select
-          value={targetProjectId}
-          onValueChange={setTargetProjectId}
-        >
-          <SelectTrigger id="legacy-target-project" className="w-full max-w-md">
-            <SelectValue placeholder="Choose a target project…" />
-          </SelectTrigger>
-          <SelectContent>
-            {projects.map((project) => (
-              <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </div>
-    );
-  }
-  return (
-    <div className="space-y-3">
-      <div>
-        <h3 className="text-sm font-medium">Project mapping</h3>
-        <p className="text-xs text-muted-foreground">
-          Same-name matches require confirmation. Creating a project uses the editable target name below.
-        </p>
-      </div>
-      {diff.projectMappings.map((mapping) => {
-        const source = sourceById.get(mapping.sourceProjectId);
-        const selectedTarget = projectIdMap[mapping.sourceProjectId] ?? "";
-        const creating = selectedTarget === mapping.sourceProjectId &&
-          !projects.some((project) => project.id === selectedTarget);
-        return (
-          <div key={mapping.sourceProjectId} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
-            <div>
-              <div className="text-sm font-medium">{source?.name ?? mapping.sourceProjectId}</div>
-              <div className="text-xs text-muted-foreground">{mapping.status}</div>
-            </div>
-            <div className="space-y-2">
-              <Select
-                value={selectedTarget}
-                disabled={mapping.status === "automatic"}
-                onValueChange={(value) => setProjectIdMap({
-                  ...projectIdMap,
-                  [mapping.sourceProjectId]: value,
-                })}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue placeholder="Choose a target…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {!projects.some((project) => project.id === mapping.sourceProjectId) && (
-                    <SelectItem value={mapping.sourceProjectId}>Create a new project</SelectItem>
-                  )}
-                  {projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {creating && (
-                <Input
-                  value={createNames[mapping.sourceProjectId] ?? source?.name ?? ""}
-                  onChange={(event) => setCreateNames({
-                    ...createNames,
-                    [mapping.sourceProjectId]: event.target.value,
-                  })}
-                  aria-label={`Name for imported project ${source?.name ?? mapping.sourceProjectId}`}
-                />
-              )}
-            </div>
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Backup-part upload (chunked, reuses workspace-upload endpoints with a
-// backup-import target).
-// ---------------------------------------------------------------------------
-
-interface GatewayClientLike {
-  httpBaseUrl: string | null | undefined;
-  token: string | null | undefined;
-}
-
-async function uploadBackupPart(
-  gateway: GatewayClientLike,
-  importId: string,
-  file: File,
-  onProgress: (fraction: number) => void,
-): Promise<void> {
-  const token = gateway.token;
-  if (!token) throw new Error("Runtime not connected");
-
-  // Relative same-origin paths: dev Vite proxies /__jobs__ to the instance and
-  // the deployed UI shares the runtime origin, so neither needs CORS. An
-  // absolute httpBaseUrl URL (localhost:3248 -> host.example.com) is cross-origin and
-  // would be blocked, exactly like the serve-file download was.
-  const startRes = await fetch("/__jobs__/workspace-upload/start", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      totalBytes: file.size,
-      target: { type: "backup-import", importId, filename: file.name },
-    }),
-  });
-  if (!startRes.ok) {
-    const text = await startRes.text();
-    throw new Error(`start failed: ${text}`);
-  }
-  const { uploadId } = (await startRes.json()) as { uploadId: string };
-
-  const chunkSize = 8 * 1024 * 1024;
-  let offset = 0;
-  while (offset < file.size) {
-    const end = Math.min(offset + chunkSize, file.size);
-    const chunk = file.slice(offset, end);
-    const chunkUrl = `/__jobs__/workspace-upload/chunk?uploadId=${encodeURIComponent(uploadId)}&offset=${offset}`;
-    const res = await fetch(chunkUrl, {
-      method: "PUT",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/octet-stream",
-      },
-      body: chunk,
+    if (!plan) return;
+    const password = await askReauth({
+      title: "Import the chosen items",
+      description: `${plan.counts.create} new, ${plan.counts.overwrite} overwritten, ${plan.counts.keep + plan.counts.skip} left as they are. Nothing else is changed or deleted. Enter your password to go ahead.`,
+      confirmLabel: "Import",
     });
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`chunk failed: ${text}`);
+    if (!password) return;
+    setWorking("apply");
+    try {
+      await api.applyImport({ importId, resolution, planDigest: plan.planDigest, reauth: { password } });
+      onApplied();
+    } catch (err) {
+      toast.error(describeBackupError(err));
+    } finally {
+      setWorking(null);
     }
-    const { receivedBytes } = (await res.json()) as { receivedBytes: number };
-    offset = receivedBytes;
-    onProgress(offset / file.size);
-  }
+  };
 
-  const completeRes = await fetch("/__jobs__/workspace-upload/complete", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
+  const setException = useCallback(
+    (key: string, value: CollisionResolution) => {
+      setExceptions((current) => {
+        const next = { ...current };
+        if (value === defaultCollision) delete next[key];
+        else next[key] = value;
+        return next;
+      });
     },
-    body: JSON.stringify({ uploadId }),
-  });
-  if (!completeRes.ok) {
-    const text = await completeRes.text();
-    throw new Error(`complete failed: ${text}`);
-  }
+    [defaultCollision],
+  );
+
+  const headerState = selectAllState(selection, totalItems);
+
+  return (
+    <div className="space-y-5" data-assist-surface="Backups › Import chosen items">
+      <div className="space-y-1">
+        <h2 className="text-lg font-semibold">Import chosen items</h2>
+        <p className="text-sm text-muted-foreground">
+          {preview.counts.new.toLocaleString()} new · {preview.counts.collision.toLocaleString()} already here ·{" "}
+          {preview.counts.missingDep.toLocaleString()} missing something they need
+          {preview.fullRestore ? " · this instance's own settings stay as they are" : ""}
+        </p>
+      </div>
+
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="space-y-1.5">
+          <div className="text-xs font-medium" id={`${searchId}-default`}>Items already here</div>
+          <Select value={defaultCollision} onValueChange={(value) => setDefaultCollision(value as CollisionResolution)}>
+            <SelectTrigger className="h-8 w-56 text-xs" aria-labelledby={`${searchId}-default`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="skip">Keep what's here</SelectItem>
+              <SelectItem value="overwrite">Overwrite with the backup</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="space-y-1.5">
+          <div className="text-xs font-medium" id={`${searchId}-action`}>Show</div>
+          <Select value={actionFilter} onValueChange={(value) => setActionFilter(value as ActionFilter)}>
+            <SelectTrigger className="h-8 w-44 text-xs" aria-labelledby={`${searchId}-action`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Everything</SelectItem>
+              <SelectItem value="new">New</SelectItem>
+              <SelectItem value="collision">Already here</SelectItem>
+              <SelectItem value="missing_dep">Missing something</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {typesPresent.length > 1 ? (
+          <div className="space-y-1.5">
+            <div className="text-xs font-medium" id={`${searchId}-type`}>Type</div>
+            <Select value={typeFilter} onValueChange={setTypeFilter}>
+              <SelectTrigger className="h-8 w-44 text-xs" aria-labelledby={`${searchId}-type`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">Every type</SelectItem>
+                {typesPresent.map((type) => (
+                  <SelectItem key={type} value={type}>
+                    {countedEntities(type, preview.summary.counts[type as EntityType] ?? 0)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+        <div className="min-w-48 flex-1 space-y-1.5">
+          <label htmlFor={searchId} className="text-xs font-medium">Search</label>
+          <Input id={searchId} type="search" value={query} onChange={(event) => setQuery(event.target.value)} className="h-8 text-xs" />
+        </div>
+      </div>
+
+      <div className="flex min-h-8 flex-wrap items-center gap-3">
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-medium">
+          <Checkbox
+            checked={headerState}
+            disabled={totalItems === 0}
+            onCheckedChange={() => setSelection(headerState === true ? NOTHING_SELECTED : selectAll())}
+          />
+          Select all ({totalItems.toLocaleString()})
+        </label>
+        <span className="text-xs text-muted-foreground" aria-live="polite">
+          {picked === totalItems ? `All ${picked.toLocaleString()} selected` : `${picked.toLocaleString()} of ${totalItems.toLocaleString()} selected`}
+        </span>
+      </div>
+
+      {list.error ? (
+        <div role="alert" className="text-sm text-destructive">{list.error}</div>
+      ) : list.loading && list.items.length === 0 ? (
+        <div className="text-xs text-muted-foreground">Loading…</div>
+      ) : list.items.length === 0 ? (
+        <div className="text-xs text-muted-foreground">No matches.</div>
+      ) : (
+        <VirtualRows
+          items={list.items}
+          total={list.total}
+          rowHeight={44}
+          variableHeight
+          getKey={(item: ImportItem) => itemKey(item)}
+          hasMore={list.hasMore}
+          loadingMore={list.loadingMore}
+          onLoadMore={list.loadMore}
+          label="Items in the backup"
+          className="max-h-[28rem] rounded-lg border border-border"
+          renderRow={(item) => {
+            const key = itemKey(item);
+            const instance = item.type === INSTANCE_ENTITY_TYPE;
+            const resolutionForItem = exceptions[key] ?? defaultCollision;
+            return (
+              <div className="space-y-1.5 border-b border-border/60 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <label className="flex min-w-0 flex-1 items-center gap-3">
+                    <Checkbox
+                      checked={!instance && isPicked(selection, key)}
+                      disabled={instance}
+                      onCheckedChange={() => setSelection((current) => togglePicked(current, key))}
+                    />
+                    <span className="w-28 shrink-0 text-xs uppercase text-muted-foreground">{TYPE_LABELS[item.type] ?? item.type}</span>
+                    <span className="truncate">{item.name}</span>
+                  </label>
+                  {instance ? (
+                    <span className="text-xs text-muted-foreground">Only a full restore into a new instance brings these.</span>
+                  ) : item.action === "collision" ? (
+                    <div className="flex items-center gap-2">
+                      <Select value={resolutionForItem} onValueChange={(value) => setException(key, value as CollisionResolution)}>
+                        <SelectTrigger className="h-8 w-40 text-xs" aria-label={`What to do with ${item.name}`}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="skip">Keep what's here</SelectItem>
+                          <SelectItem value="overwrite">Overwrite</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      {resolutionForItem === "skip" ? (
+                        <label className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+                          <Checkbox
+                            checked={linkExisting.has(key)}
+                            onCheckedChange={(checked) =>
+                              setLinkExisting((current) => {
+                                const next = new Set(current);
+                                if (checked) next.add(key);
+                                else next.delete(key);
+                                return next;
+                              })
+                            }
+                          />
+                          add to project
+                        </label>
+                      ) : null}
+                    </div>
+                  ) : item.action === "missing_dep" ? (
+                    <span className="text-xs text-destructive">
+                      <AlertCircle className="mr-1 inline h-3 w-3" aria-hidden="true" />
+                      missing something it needs
+                    </span>
+                  ) : (
+                    <span className="text-xs text-[hsl(var(--status-done))]">new</span>
+                  )}
+                </div>
+                {item.action === "missing_dep"
+                  ? item.missing.map((dependency) => (
+                      <div key={dependency} className="ml-8 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                        <span className="min-w-40 truncate" title={dependency}>Needs {dependency}</span>
+                        <LiveTargetPicker
+                          dependency={dependency}
+                          value={entityIdMap[dependency]}
+                          onChange={(target) =>
+                            setEntityIdMap((current) => {
+                              const next = { ...current };
+                              if (target) next[dependency] = target;
+                              else delete next[dependency];
+                              return next;
+                            })
+                          }
+                        />
+                      </div>
+                    ))
+                  : null}
+                {item.addedBy === "dependency" && !instance ? (
+                  <div className="ml-8 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    <span className="min-w-40 truncate" title={item.dependencyReason ?? undefined}>
+                      {item.dependencyReason ?? "Required by another item"}
+                    </span>
+                    <LiveTargetPicker
+                      dependency={key}
+                      value={entityIdMap[key]}
+                      onChange={(target) =>
+                        setEntityIdMap((current) => {
+                          const next = { ...current };
+                          if (target) next[key] = target;
+                          else delete next[key];
+                          return next;
+                        })
+                      }
+                    />
+                  </div>
+                ) : null}
+              </div>
+            );
+          }}
+        />
+      )}
+
+      {(preview.projectMappings.length > 0 || preview.requiresTargetProject) && (
+        <>
+          <Separator />
+          {preview.requiresTargetProject ? (
+            <div className="space-y-1.5">
+              <div className="text-sm font-medium">Project for the items in this older backup</div>
+              <ProjectPicker projects={projects} value={targetProjectId || undefined} onChange={setTargetProjectId} placeholder="Choose a project…" triggerClassName="max-w-md" />
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div>
+                <h3 className="text-sm font-medium">Projects</h3>
+                <p className="text-xs text-muted-foreground">Same-name matches need your confirmation. A new project takes the name below.</p>
+              </div>
+              {preview.projectMappings.map((mapping) => {
+                const source = preview.projects.find((project) => project.sourceId === mapping.sourceProjectId);
+                const selectedTarget = projectIdMap[mapping.sourceProjectId];
+                const creatable = !projects.some((project) => project.id === mapping.sourceProjectId);
+                const creating = creatable && selectedTarget === mapping.sourceProjectId;
+                return (
+                  <div key={mapping.sourceProjectId} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
+                    <div>
+                      <div className="text-sm font-medium">{source?.name ?? mapping.sourceProjectId}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {mapping.status === "automatic" ? "Matched" : mapping.status === "create" ? "Will be created" : mapping.status === "suggested" ? "Suggested match" : "Several possible matches"}
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <ProjectPicker
+                        projects={projects}
+                        value={selectedTarget}
+                        disabled={mapping.status === "automatic"}
+                        onChange={(value) => setProjectIdMap((current) => ({ ...current, [mapping.sourceProjectId]: value }))}
+                        placeholder="Choose a target…"
+                        specialOption={creatable ? { value: mapping.sourceProjectId, label: "Create a new project" } : undefined}
+                      />
+                      {creating ? (
+                        <Input
+                          value={projectCreateNames[mapping.sourceProjectId] ?? source?.name ?? ""}
+                          onChange={(event) => setProjectCreateNames((current) => ({ ...current, [mapping.sourceProjectId]: event.target.value }))}
+                          aria-label={`Name for the new project from ${source?.name ?? mapping.sourceProjectId}`}
+                          className="h-8 text-xs"
+                        />
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      )}
+
+      <Separator />
+      <div className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
+        {plan ? (
+          <div className="space-y-1">
+            <div className="font-medium">Exact import plan</div>
+            <div className="text-xs text-muted-foreground">
+              {plan.counts.create} create · {plan.counts.overwrite} overwrite · {plan.counts.keep} use existing · {plan.counts.skip} skip ·{" "}
+              {plan.counts.memberships} project link{plan.counts.memberships === 1 ? "" : "s"} · {plan.counts.foldSourceConnections} knowledge-source connection
+              {plan.counts.foldSourceConnections === 1 ? "" : "s"}
+            </div>
+            {plan.warnings.map((warning, index) => (
+              <div key={`${warning.code}-${index}`} className={warning.blocking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
+                {describePlanWarning(warning)}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-xs text-muted-foreground">Review the exact plan after choosing items, projects and what to do with items already here.</div>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="outline" onClick={() => void runPlan()} disabled={nothingPicked || mappingsIncomplete || working !== null || (preview.requiresTargetProject && !targetProjectId)}>
+          {working === "plan" ? "Checking…" : plan ? "Plan reviewed" : "Review exact plan"}
+        </Button>
+        <Button
+          onClick={() => void runApply()}
+          disabled={!plan || working !== null || plan.warnings.some((warning) => warning.blocking)}
+        >
+          {working === "apply" ? "Importing…" : "Import"}
+        </Button>
+      </div>
+    </div>
+  );
 }

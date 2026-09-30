@@ -1,0 +1,737 @@
+// The UI's copy of the backup RPC shapes. The UI cannot import the runtime, so
+// every shape the Backups page sends or reads is mirrored here from its owners:
+// runtime/src/backup/full-contracts.ts (the full backup round), manifest.ts,
+// registry.ts, audit.ts, apply-types.ts, import-types.ts and planner.ts.
+//
+// runtime/src/backup/full-contracts.ui-parity.test.ts fails when a copy here
+// drifts from its owner: member names and optionality, literal unions, and the
+// part-name helpers' outputs. Change the owner first, then this file.
+//
+// Pure: no React, no aliases, no imports, so the parity test can load it.
+
+// ---------------------------------------------------------------------------
+// The existing workbench shapes (manifest.ts, registry.ts, audit.ts, ...)
+// ---------------------------------------------------------------------------
+
+export type EntityType =
+  | "agent"
+  | "skill"
+  | "projectSkill"
+  | "systemNote"
+  | "workspace"
+  | "job"
+  | "flow"
+  | "flowProvider"
+  | "memorySystem"
+  | "scheduledTask"
+  | "contactList"
+  | "chat"
+  | "projects";
+
+export type ExportScope = { kind: "project"; projectId: string } | { kind: "allProjects" } | { kind: "global" };
+
+export interface Selection {
+  agents?: "all" | string[];
+  skills?: "all" | string[];
+  projectSkills?: "all" | string[];
+  systemNotes?: "all" | string[];
+  workspaces?: "all" | string[];
+  jobs?: "all" | string[];
+  flows?: "all" | string[];
+  flowProviders?: "all" | string[];
+  memorySystems?: "all" | string[];
+  scheduledTasks?: "all" | string[];
+  contactLists?: "all" | string[];
+  chats?: "all" | string[];
+  projects?: "all" | string[];
+}
+
+/** Mirrors `SELECTION_KEY_BY_TYPE` in manifest.ts. */
+export const SELECTION_KEY_BY_TYPE = {
+  agent: "agents",
+  skill: "skills",
+  projectSkill: "projectSkills",
+  systemNote: "systemNotes",
+  workspace: "workspaces",
+  job: "jobs",
+  flow: "flows",
+  flowProvider: "flowProviders",
+  memorySystem: "memorySystems",
+  scheduledTask: "scheduledTasks",
+  contactList: "contactLists",
+  chat: "chats",
+  projects: "projects",
+} as const satisfies Record<EntityType, keyof Selection>;
+
+export interface ExportFlags {
+  includeDependencies: boolean;
+  includeWorkspaceFiles: boolean;
+  includeSecrets: boolean;
+  includeAgentSkills?: boolean;
+  skipOnError?: boolean;
+}
+
+export type ExportStatus = "building" | "ready" | "failed" | "expired";
+
+export type ImportStatus =
+  | "uploading"
+  | "staged"
+  | "previewed"
+  | "applying"
+  | "applied"
+  | "failed"
+  | "needs_attention"
+  | "cancelled";
+
+export type AuditAction =
+  | "export.start"
+  | "export.ready"
+  | "export.failed"
+  | "export.download"
+  | "export.delete"
+  | "export.expired"
+  | "import.upload"
+  | "import.staged"
+  | "import.preview"
+  | "import.apply"
+  | "import.cancel"
+  | "import.needs_attention"
+  | "import.failed";
+
+export type CollisionResolution = "overwrite" | "skip";
+
+export type ProjectAvatar =
+  | { kind: "default" }
+  | { kind: "initials" }
+  | { kind: "icon"; value: string }
+  | { kind: "image"; value: string };
+
+export type ManifestProject = {
+  sourceId: string;
+  name: string;
+  description: string | null;
+  defaultWorkspaceSourceId?: string | null;
+  avatar?: ProjectAvatar;
+  avatarAsset?: {
+    path: string;
+    sha256: string;
+    bytes: number;
+  };
+  icon?: string | null;
+  isDefault: boolean;
+};
+
+export type ProjectMappingProposal = {
+  sourceProjectId: string;
+  status: "automatic" | "suggested" | "create" | "ambiguous";
+  targetProjectId?: string;
+  suggestedName?: string;
+  candidates?: string[];
+};
+
+export interface ImportResolution {
+  perEntity: Record<string, CollisionResolution>;
+  missingDeps: "abort" | "skip";
+  selectedEntityKeys?: string[];
+  projectIdMap?: Record<string, string>;
+  projectCreateNames?: Record<string, string>;
+  entityIdMap?: Record<string, string>;
+  targetProjectId?: string;
+  linkExistingToProjects?: string[];
+  expectedPlan?: unknown;
+}
+
+export type ImportWarning = {
+  code:
+    | "missing_dependency"
+    | "unmapped_project"
+    | "skipped_dependency"
+    | "duplicate_target"
+    | "fold_source_missing"
+    | "fold_source_ambiguous";
+  entityKey?: string;
+  dependencyKey?: string;
+  sourceProjectId?: string;
+  targetId?: string;
+  foldProjectId?: string;
+  foldProjectSlug?: string;
+  sourceName?: string;
+  candidateSourceIds?: string[];
+  blocking: boolean;
+};
+
+// ---------------------------------------------------------------------------
+// Schema 7 (full-contracts.ts)
+// ---------------------------------------------------------------------------
+
+export type InstanceExportScope = { kind: "instance" };
+
+export type ExportScopeV7 = ExportScope | InstanceExportScope;
+
+export const INSTANCE_ENTITY_TYPE = "instance" as const;
+
+export const INSTANCE_SELECTION_KEY = "instance" as const;
+
+export type EntityTypeV7 = EntityType | typeof INSTANCE_ENTITY_TYPE;
+
+export type SelectionV7 = Selection & { instance?: "all" };
+
+export interface ManifestSummaryV7 {
+  sourceRuntimeVersion: string;
+  sourceInstanceLabel: string | null;
+  counts: Partial<Record<EntityTypeV7, number>>;
+  restoredBytes: number;
+  hasInstanceEntity: boolean;
+  includesSecrets: boolean;
+  encrypted: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Parts and the prepared set
+// ---------------------------------------------------------------------------
+
+export const PART_HEADER_ENTRY = "part.json" as const;
+
+export interface PartHeader {
+  v: 1;
+  schemaVersion: 7;
+  exportId: string;
+  partNumber: number;
+  createdAt: string;
+}
+
+export const AGE_FILE_MAGIC = "age-encryption.org/v1" as const;
+
+export type PreparedSetMode = "wholeSet" | "rollingWindow";
+
+export const ROLLING_WINDOW_PARTS = 2 as const;
+
+const EXPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
+
+export interface PartFileName {
+  exportId: string;
+  partNumber: number;
+  encrypted: boolean;
+}
+
+export function formatPartFileName(exportId: string, partNumber: number, encrypted: boolean): string {
+  if (!EXPORT_ID_RE.test(exportId) || !Number.isInteger(partNumber) || partNumber < 1) {
+    throw new Error("invalid_part_name");
+  }
+  return `export-${exportId}-part-${String(partNumber).padStart(3, "0")}.zip${encrypted ? ".age" : ""}`;
+}
+
+export function parsePartFileName(name: string): PartFileName | null {
+  const match = /^export-([0-9a-z]{1,64})-part-(\d{3,})(?:\s*\(\d+\)|-\d+)?\.zip(\.age)?$/i.exec(name.trim());
+  if (!match) {
+    return null;
+  }
+  const partNumber = Number(match[2]);
+  return partNumber >= 1 ? { exportId: match[1], partNumber, encrypted: Boolean(match[3]) } : null;
+}
+
+export function formatPreparedSetManifestFileName(exportId: string, encrypted: boolean): string {
+  if (!EXPORT_ID_RE.test(exportId)) {
+    throw new Error("invalid_export_id");
+  }
+  return `export-${exportId}.master-manifest.json${encrypted ? ".age" : ""}`;
+}
+
+export type PreparedPartState = "preparing" | "ready" | "downloaded" | "moved" | "deleted";
+
+export interface PreparedPartStatus {
+  partNumber: number;
+  filename: string;
+  bytes: number | null;
+  sha256: string | null;
+  state: PreparedPartState;
+  downloadUrl: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Fresh check, hold, checklist
+// ---------------------------------------------------------------------------
+
+export type FreshCheckArea = { kind: "entity"; entityType: EntityTypeV7 } | { kind: "store"; censusKey: string };
+
+export interface FreshCheckFinding {
+  area: FreshCheckArea;
+  count: number;
+  examples: string[];
+}
+
+export type FreshCheckResult =
+  | { fresh: true; checkedAt: string }
+  | { fresh: false; checkedAt: string; findings: FreshCheckFinding[] };
+
+export type HeldItem =
+  | { kind: "channelAccount"; channel: string; accountId: string }
+  | { kind: "scheduledTask"; id: string }
+  | { kind: "flowTrigger"; flowId: string; subscriptionIds: string[] }
+  | { kind: "webhook"; id: string }
+  | { kind: "phoneLine"; id: string };
+
+export interface RestoreHold {
+  importId: string;
+  createdAt: string;
+  items: HeldItem[];
+  releasedAt: string | null;
+}
+
+export type FinishChecklistKind =
+  | "goLive"
+  | "reconnectAccount"
+  | "reconnectChannel"
+  | "webhookUrl"
+  | "reenterVaultItem"
+  | "signInDevices"
+  | "reissueApiKey"
+  | "rePairA2a"
+  | "installedTools"
+  | "restartForPlugins"
+  | "reindexing"
+  | "customDomain";
+
+export interface FinishChecklistItem {
+  kind: FinishChecklistKind;
+  label: string;
+  link: string | null;
+  done: boolean;
+  detail: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// RPC shapes
+// ---------------------------------------------------------------------------
+
+export interface ReauthProof {
+  password: string;
+}
+
+export type ReauthRefusalCode = "reauth_required" | "reauth_failed" | "reauth_locked" | "reauth_unavailable";
+
+export type PassphraseRefusalCode = "passphrase_required" | "weak_passphrase" | "passphrase_too_long";
+
+export const MIN_BACKUP_PASSPHRASE_LENGTH = 8;
+
+export const MAX_BACKUP_PASSPHRASE_LENGTH = 1024;
+
+export type UnlockRefusalCode =
+  | "invalid_request"
+  | "passphrase_required"
+  | "wrong_passphrase"
+  | "too_many_attempts"
+  | "not_encrypted"
+  | "no_part"
+  | "integrity"
+  | "unsupported";
+
+export type SelectionMode<T = string> = { mode: "all"; except: T[] } | { mode: "some"; ids: T[] };
+
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+  total: number;
+}
+
+export interface PageRequest {
+  cursor?: string;
+  limit?: number;
+}
+
+export interface ExportStartRequest {
+  selection: SelectionV7;
+  scope: ExportScopeV7;
+  flags: ExportFlags;
+  passphrase?: string;
+  reauth?: ReauthProof;
+  exclude?: Partial<Record<keyof SelectionV7, string[]>>;
+}
+
+export interface ExportStartResponse {
+  exportId: string;
+  mode: PreparedSetMode;
+}
+
+export interface ExportEstimateRequest {
+  scope: ExportScopeV7;
+  selection?: SelectionV7;
+  flags: ExportFlags;
+}
+
+export interface ExportEstimateResponse {
+  counts: Partial<Record<EntityTypeV7, number>>;
+  bytes: number;
+  archiveBytes: number;
+  partCount: number;
+  freeBytes: number;
+  mode: PreparedSetMode;
+  fits: boolean;
+}
+
+export type ExportPhase = "packing" | "waitingForDownload" | "finishing" | "done" | "failed";
+
+export interface ExportStatusResponse {
+  exportId: string;
+  status: ExportStatus;
+  mode: PreparedSetMode;
+  phase: ExportPhase;
+  progress: { entitiesDone: number; entitiesTotal: number };
+  parts: PreparedPartStatus[];
+  manifestUrl: string | null;
+  expiresAt: string | null;
+  skipped: Array<{ type: string; id: string; reason: string }>;
+  error: string | null;
+}
+
+export interface ExportCandidatesRequest extends PageRequest {
+  type: EntityType;
+  scope: ExportScope;
+  query?: string;
+}
+
+export interface ExportCandidate {
+  id: string;
+  name: string;
+}
+
+export type ExportCandidatesResponse = Page<ExportCandidate>;
+
+export interface ExportCountsRequest {
+  scope: ExportScopeV7;
+}
+
+export interface ExportCountsResponse {
+  counts: Partial<Record<EntityType, number>>;
+}
+
+export type ExportListKind = "full" | "selective" | "all";
+
+export type ExportSection =
+  | "projectBundle"
+  | "agents"
+  | "sharedSkills"
+  | "flowsJobs"
+  | "workspaces"
+  | "memorySpaces"
+  | "scheduledTasks"
+  | "contacts"
+  | "chats"
+  | "other";
+
+export interface ExportListRequest extends PageRequest {
+  kind?: ExportListKind;
+  section?: ExportSection;
+}
+
+export interface ExportListItem {
+  exportId: string;
+  kind: "full" | "selective";
+  createdAt: string;
+  status: ExportStatus;
+  includesSecrets: boolean;
+  encrypted: boolean;
+  partCount: number | null;
+  totalBytes: number | null;
+  section: ExportSection | null;
+  selection: SelectionV7;
+  expiresAt: string | null;
+  error: string | null;
+}
+
+export type ExportListResponse = Page<ExportListItem>;
+
+export interface AuditListRequest extends PageRequest {
+  action?: AuditActionV7;
+  targetId?: string;
+}
+
+export type AuditActionV7 =
+  | AuditAction
+  | "move.issue"
+  | "move.claim"
+  | "move.revoke"
+  | "move.part"
+  | "import.unlock"
+  | "import.restart"
+  | "import.golive";
+
+export interface AuditListItem {
+  id: number;
+  at: number;
+  actor: string;
+  action: AuditActionV7;
+  targetId: string;
+  details: Record<string, unknown> | null;
+}
+
+export type AuditListResponse = Page<AuditListItem>;
+
+export type ImportSource = "upload" | "pull";
+
+export type ImportStatusV7 = ImportStatus | "previewing" | "awaiting_restart";
+
+export type ImportPhase =
+  | "receiving"
+  | "checking"
+  | "previewing"
+  | "applying"
+  | "stagingInstance"
+  | "restarting"
+  | "reconciling"
+  | "done";
+
+export interface ImportCreateRequest {
+  expectedBytes?: number;
+  source?: ImportSource;
+}
+
+export interface ImportCreateResponse {
+  importId: string;
+  uploadTarget: { type: "backup-import"; importId: string };
+  freeBytes: number;
+}
+
+export type PreviewBlockerCode =
+  | "missing_parts"
+  | "foreign_part"
+  | "integrity"
+  | "passphrase_required"
+  | "wrong_passphrase"
+  | "too_new"
+  | "too_old"
+  | "not_fresh"
+  | "wont_fit";
+
+export interface PreviewBlocker {
+  code: PreviewBlockerCode;
+  detail: Record<string, unknown> | null;
+}
+
+export interface ImportPreviewSummary {
+  summary: ManifestSummaryV7;
+  fullRestore: boolean;
+  fresh: FreshCheckResult | null;
+  blockers: PreviewBlocker[];
+  counts: { new: number; collision: number; missingDep: number };
+  projectMappings: ProjectMappingProposal[];
+  requiresTargetProject: boolean;
+  projects: ManifestProject[];
+}
+
+export interface ImportPartStatus {
+  partNumber: number;
+  bytesDone: number;
+  bytes: number | null;
+  state: "waiting" | "receiving" | "received" | "verified" | "consumed" | "failed";
+}
+
+export interface ImportStatusResponse {
+  importId: string;
+  status: ImportStatusV7;
+  phase: ImportPhase;
+  source: ImportSource;
+  progress: { entitiesDone: number; entitiesTotal: number };
+  parts: ImportPartStatus[];
+  preview: ImportPreviewSummary | null;
+  hold: RestoreHold | null;
+  checklist: FinishChecklistItem[];
+  error: string | null;
+}
+
+export interface ImportPreviewRequest {
+  importId: string;
+}
+
+export interface ImportPreviewResponse {
+  started: true;
+}
+
+export interface ImportItem {
+  type: EntityTypeV7;
+  id: string;
+  name: string;
+  action: "new" | "collision" | "missing_dep";
+  missing: string[];
+  addedBy: "selection" | "dependency" | null;
+  dependencyReason: string | null;
+}
+
+export interface ImportItemsRequest extends PageRequest {
+  importId: string;
+  filter?: { action?: ImportItem["action"]; type?: EntityTypeV7; query?: string };
+}
+
+export type ImportItemsResponse = Page<ImportItem>;
+
+export type ImportResolutionV7 = Omit<ImportResolution, "perEntity" | "selectedEntityKeys" | "expectedPlan"> & {
+  defaultCollision: CollisionResolution;
+  collisionExceptions?: Record<string, CollisionResolution>;
+  selection: SelectionMode;
+};
+
+export interface ImportPlanRequest {
+  importId: string;
+  resolution: ImportResolutionV7;
+}
+
+export interface ImportPlanResponse {
+  planDigest: string;
+  counts: {
+    create: number;
+    overwrite: number;
+    keep: number;
+    skip: number;
+    memberships: number;
+    foldSourceConnections: number;
+  };
+  warnings: ImportWarning[];
+}
+
+export interface ImportApplyRequest {
+  importId: string;
+  resolution: ImportResolutionV7;
+  planDigest: string;
+  reauth: ReauthProof;
+}
+
+export interface ImportApplyResponse {
+  started: true;
+}
+
+export interface ImportUnlockRequest {
+  importId: string;
+  passphrase: string;
+  ageHeaderBase64?: string;
+}
+
+export interface ImportUnlockResponse {
+  unlocked: true;
+}
+
+export interface ImportGoLiveRequest {
+  importId: string;
+}
+
+export interface ImportGoLiveResponse {
+  enabled: HeldItem[];
+}
+
+// ---------------------------------------------------------------------------
+// The move between instances
+// ---------------------------------------------------------------------------
+
+export const MOVE_CODE_PREFIX = "easy-move-1." as const;
+
+export const MOVE_CODE_TTL_MS = 60 * 60 * 1000;
+
+export const MOVE_CODE_MAX_LENGTH = 2048;
+
+export type MoveRefusal =
+  | "invalid_code"
+  | "expired"
+  | "revoked"
+  | "already_claimed"
+  | "own_code"
+  | "unreachable"
+  | "no_public_address"
+  | "part_too_large"
+  | "too_new";
+
+export interface MoveIssueRequest {
+  exportId?: string;
+  includeSecrets?: boolean;
+  passphrase?: string;
+  reauth: ReauthProof;
+}
+
+export interface MoveIssueResponse {
+  exportId: string;
+  code: string;
+  expiresAt: string;
+}
+
+export interface MoveRevokeRequest {
+  exportId: string;
+}
+
+export interface MoveRevokeResponse {
+  revoked: true;
+}
+
+export type MoveSourceState = "preparing" | "waiting" | "sending" | "done" | "expired" | "revoked" | "failed";
+
+export interface MoveStatusRequest {
+  exportId: string;
+}
+
+export interface MoveStatusResponse {
+  exportId: string;
+  state: MoveSourceState;
+  expiresAt: string;
+  claimedBy: { peerId: string; label: string | null } | null;
+  partsConfirmed: number;
+  partsTotal: number | null;
+  refusal: MoveRefusal | null;
+  parts: MovePartStatus[];
+  refusalDetail: MoveRefusalDetail | null;
+}
+
+export type MovePartState = "waiting" | "sending" | "confirmed" | "failed";
+
+export interface MovePartStatus {
+  partNumber: number;
+  bytes: number | null;
+  state: MovePartState;
+}
+
+export interface MoveRefusalDetail {
+  partNumber: number;
+  bytes: number;
+}
+
+export interface MoveAvailabilityResponse {
+  available: boolean;
+  refusal: Extract<MoveRefusal, "no_public_address"> | null;
+  maxPartBytes: number;
+}
+
+export interface PullStartRequest {
+  code: string;
+  reauth: ReauthProof;
+}
+
+export interface PullStartResponse {
+  importId: string;
+  summary: ManifestSummaryV7;
+  encrypted: boolean;
+}
+
+export type PullState =
+  | "claiming"
+  | "awaitingConfirmation"
+  | "waitingForParts"
+  | "pulling"
+  | "pulled"
+  | "refused"
+  | "failed";
+
+export interface PullStatusRequest {
+  importId: string;
+}
+
+export interface PullStatusResponse {
+  importId: string;
+  state: PullState;
+  parts: ImportPartStatus[];
+  refusal: MoveRefusal | null;
+  refusalDetail: MoveRefusalDetail | null;
+}
+
+export interface PullConfirmRequest {
+  importId: string;
+}
+
+export interface PullConfirmResponse {
+  confirmed: true;
+}

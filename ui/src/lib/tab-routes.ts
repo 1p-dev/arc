@@ -19,6 +19,12 @@ export interface TabRoute<T extends string> {
   setTab: (next: T) => void;
   /** The path a tab lives at, for links and tests. */
   routeFor: (tab: T) => string;
+  /**
+   * Segments after the tab's own, for a place inside a tab
+   * (`/admin/backups/restore/chosen` is `["chosen"]` under `restore`).
+   * Empty at the tab itself and on the default tab's bare path.
+   */
+  subpath: string[];
 }
 
 export function tabRoutePath<T extends string>(
@@ -51,11 +57,14 @@ export function useTabRoute<T extends string>({
   // routes must be declared as explicit statics (a sibling :id route would
   // otherwise swallow them, and react-router v6 has no regex params), and
   // those carry no param at all.
-  const segment = pathname.startsWith(`${basePath}/`)
-    ? pathname.slice(basePath.length + 1).split("/")[0]
-    : undefined;
+  const segments = pathname.startsWith(`${basePath}/`)
+    ? pathname.slice(basePath.length + 1).split("/").filter(Boolean)
+    : [];
+  const segment = segments[0];
   const bySlug = new Map<string, T>(tabs.map((tab) => [slugs?.[tab] ?? tab, tab]));
-  const tab = (segment ? bySlug.get(segment) : undefined) ?? defaultTab;
+  const matched = segment ? bySlug.get(segment) : undefined;
+  const tab = matched ?? defaultTab;
+  const subpath = matched ? segments.slice(1) : [];
 
   const routeFor = useCallback(
     (next: T) => tabRoutePath(basePath, defaultTab, next, slugs),
@@ -74,5 +83,5 @@ export function useTabRoute<T extends string>({
     [basePath, defaultTab, navigate, searchParams, slugs],
   );
 
-  return { tab, setTab, routeFor };
+  return { tab, setTab, routeFor, subpath };
 }

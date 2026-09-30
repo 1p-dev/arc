@@ -1,0 +1,323 @@
+import { useCallback, useEffect, useReducer, useRef, type Dispatch } from "react";
+import { useGateway, useGatewayStatus } from "@/gateway/hooks";
+import { BackupRpcError, describeBackupError, useBackupApi, type ImportResolutionV7 } from "@/gateway/backupApi";
+import { useWakeLock } from "@/hooks/useWakeLock";
+import { uploadWorkspaceFileHttp, type UploadCheckpoint } from "@/lib/chat-attachment-store";
+import { readDrop } from "./part-reader";
+import {
+  initialRestoreState,
+  nextUploadKey,
+  restoreReducer,
+  totalDroppedBytes,
+  type RestoreAction,
+  type RestoreIntent,
+  type RestoreState,
+} from "./restore-state";
+
+/** How often the Restore tab asks the runtime where an import is. */
+const STATUS_POLL_MS = 2000;
+const SETTLED_POLL_MS = 10_000;
+
+const CHECKPOINT_STORE = "easy.backup-upload.";
+
+function checkpointKey(importId: string, partKey: string, bytes: number): string {
+  return `${CHECKPOINT_STORE}${importId}:${partKey}:${bytes}`;
+}
+
+function loadCheckpoint(key: string): UploadCheckpoint | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as UploadCheckpoint) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveCheckpoint(key: string, checkpoint: UploadCheckpoint | null): void {
+  try {
+    if (checkpoint) window.sessionStorage.setItem(key, JSON.stringify(checkpoint));
+    else window.sessionStorage.removeItem(key);
+  } catch {
+    // Private windows refuse storage; resuming after a reload is then lost, nothing else.
+  }
+}
+
+export interface RestoreFlow {
+  state: RestoreState;
+  dispatch: Dispatch<RestoreAction>;
+  /** Read and accept dropped or chosen files. */
+  addFiles: (files: readonly File[]) => Promise<void>;
+  /** Check a passphrase against the backup's `age` header before the upload. */
+  unlock: (passphrase: string) => Promise<void>;
+  pause: () => void;
+  resume: () => void;
+  /** Stop, forget the files and cancel the import on the runtime. */
+  reset: () => Promise<void>;
+  /** The operator confirmed a pull's summary: `backup.pull.confirm`, then the parts move. */
+  confirmPull: () => Promise<void>;
+  /** Restore everything (a full restore on a fresh instance), after the password check. */
+  restoreEverything: (password: string) => Promise<boolean>;
+  goLive: () => Promise<void>;
+}
+
+/**
+ * The Restore tab's controller: the reducer in restore-state.ts plus the side
+ * effects (import creation, the chunked upload, the unlock, polling, preview,
+ * restore, Go live). The pull panel drives its half by dispatching `pull/*`
+ * actions on the same reducer; everything after the parts arrive is shared.
+ */
+export function useRestoreFlow({
+  intent,
+  importId: openedImportId,
+  onImportId,
+}: {
+  intent: RestoreIntent;
+  /** `?import=<id>`: open an import where it is. */
+  importId: string | null;
+  /** Tells the tab which import to put in the URL. */
+  onImportId?: (importId: string | null) => void;
+}): RestoreFlow {
+  const api = useBackupApi();
+  const gateway = useGateway();
+  const { status: connection } = useGatewayStatus();
+  const [state, dispatch] = useReducer(restoreReducer, intent, initialRestoreState);
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const uploadAbort = useRef<AbortController | null>(null);
+  const creatingImport = useRef(false);
+  const previewRequested = useRef<string | null>(null);
+
+  // The route decides the intent; "Import chosen items" never restores the instance.
+  useEffect(() => {
+    if (state.intent !== intent) dispatch({ type: "intent", intent });
+  }, [intent, state.intent]);
+
+  // `?import=<id>` lands on that import's current state.
+  useEffect(() => {
+    if (openedImportId && openedImportId !== stateRef.current.importId) {
+      dispatch({ type: "import/opened", importId: openedImportId });
+    }
+  }, [openedImportId]);
+
+  useEffect(() => {
+    onImportId?.(state.importId);
+  }, [onImportId, state.importId]);
+
+  const addFiles = useCallback(async (files: readonly File[]) => {
+    if (files.length === 0) return;
+    dispatch({ type: "files/reading" });
+    const read = await readDrop(files);
+    dispatch({ type: "files/read", ...read });
+  }, []);
+
+  // Create the import once there are parts of one backup to send.
+  useEffect(() => {
+    if (state.importId || state.source === "pull" || state.parts.length === 0 || state.otherParts.length > 0) return;
+    if (creatingImport.current) return;
+    creatingImport.current = true;
+    api
+      .createImport({ expectedBytes: totalDroppedBytes(state), source: "upload" })
+      .then((created) => dispatch({ type: "import/created", importId: created.importId, freeBytes: created.freeBytes, source: "upload" }))
+      .catch((err: unknown) => dispatch({ type: "failed", message: describeBackupError(err) }))
+      .finally(() => {
+        creatingImport.current = false;
+      });
+  }, [api, state]);
+
+  const unlock = useCallback(
+    async (passphrase: string) => {
+      const current = stateRef.current;
+      if (!current.importId) return;
+      const header = current.parts.find((part) => part.ageHeaderBase64)?.ageHeaderBase64 ?? undefined;
+      dispatch({ type: "unlock/start" });
+      try {
+        await api.unlockImport({ importId: current.importId, passphrase, ...(header ? { ageHeaderBase64: header } : {}) });
+        dispatch({ type: "unlock/ok" });
+      } catch (err) {
+        if (err instanceof BackupRpcError && err.code === "wrong_passphrase") dispatch({ type: "unlock/wrong" });
+        else dispatch({ type: "unlock/error", message: describeBackupError(err) });
+      }
+    },
+    [api],
+  );
+
+  // Send the next part: the last part first, then in order; one at a time.
+  // `nextUploadKey` is null whenever nothing may be sent (locked, too big,
+  // two backups, paused, or a part already on its way).
+  const nextKey = nextUploadKey(state);
+  useEffect(() => {
+    if (!nextKey) return;
+    const current = stateRef.current;
+    const importId = current.importId;
+    if (!importId) return;
+    const part = current.parts.find((p) => p.key === nextKey);
+    const file = part?.file ?? (current.manifest?.key === nextKey ? current.manifest.file : null);
+    if (!file) return;
+    const storeKey = checkpointKey(importId, nextKey, file.size);
+    const controller = new AbortController();
+    uploadAbort.current = controller;
+    dispatch({ type: "upload/state", key: nextKey, state: "uploading" });
+    uploadWorkspaceFileHttp(gateway, {
+      target: { type: "backup-import", importId, filename: nextKey },
+      file,
+      signal: controller.signal,
+      checkpoint: loadCheckpoint(storeKey),
+      onCheckpoint: (checkpoint) => saveCheckpoint(storeKey, checkpoint),
+      onProgress: (info) => dispatch({ type: "upload/progress", key: nextKey, bytesDone: info.loaded }),
+      // A pause keeps the server's session so the part resumes where it stopped.
+      preserveSessionOnAbort: true,
+    })
+      .then(() => {
+        saveCheckpoint(storeKey, null);
+        dispatch({ type: "upload/state", key: nextKey, state: "done" });
+      })
+      .catch((err: unknown) => {
+        if (err instanceof Error && err.name === "AbortError") {
+          dispatch({ type: "upload/state", key: nextKey, state: stateRef.current.paused ? "paused" : "queued" });
+          return;
+        }
+        dispatch({ type: "upload/state", key: nextKey, state: "failed", error: describeBackupError(err) });
+      })
+      .finally(() => {
+        if (uploadAbort.current === controller) uploadAbort.current = null;
+      });
+    // One upload per key: the effect re-runs only when the next key changes.
+  }, [gateway, nextKey]);
+
+  const pause = useCallback(() => {
+    dispatch({ type: "upload/pause" });
+    uploadAbort.current?.abort();
+  }, []);
+
+  const resume = useCallback(() => dispatch({ type: "upload/resume" }), []);
+
+  // Poll the import. Fast while something moves, slow once it waits on the operator.
+  const importId = state.importId;
+  const settled = state.phase === "done" || state.phase === "preview" || state.phase === "merge" || state.phase === "instanceInUse";
+  const stopped = state.phase === "failed" || state.phase === "idle";
+  useEffect(() => {
+    if (!importId || stopped) return;
+    let alive = true;
+    const tick = () => {
+      api.importStatus(importId).then(
+        (status) => {
+          if (alive) dispatch({ type: "server/status", status });
+        },
+        (err: unknown) => {
+          if (!alive) return;
+          if (err instanceof BackupRpcError && err.code === "not_found") {
+            dispatch({ type: "failed", message: "This import no longer exists. Drop the files again to start over." });
+          }
+          // No answer at all: the runtime may be restarting; the connection
+          // status below says so, and the next tick asks again.
+        },
+      );
+    };
+    tick();
+    const timer = window.setInterval(tick, settled ? SETTLED_POLL_MS : STATUS_POLL_MS);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [api, importId, settled, stopped]);
+
+  // The one restart: the connection drops while restoring and comes back.
+  useEffect(() => {
+    const phase = stateRef.current.phase;
+    if (connection === "connected") {
+      if (stateRef.current.connectionLost) dispatch({ type: "server/back" });
+      return;
+    }
+    if (phase === "restoring" || phase === "restarting") dispatch({ type: "server/lost" });
+  }, [connection]);
+
+  // Every part is in: check it (the preview runs in the background on the runtime).
+  const staged = state.server?.status === "staged" && !state.server.preview;
+  useEffect(() => {
+    if (!staged || !importId || previewRequested.current === importId) return;
+    previewRequested.current = importId;
+    api.previewImport(importId).catch((err: unknown) => dispatch({ type: "failed", message: describeBackupError(err) }));
+  }, [api, importId, staged]);
+
+  const restoreEverything = useCallback(
+    async (password: string) => {
+      const current = stateRef.current;
+      if (!current.importId) return false;
+      const resolution: ImportResolutionV7 = {
+        defaultCollision: "skip",
+        missingDeps: "skip",
+        selection: { mode: "all", except: [] },
+      };
+      try {
+        const plan = await api.planImport({ importId: current.importId, resolution });
+        await api.applyImport({ importId: current.importId, resolution, planDigest: plan.planDigest, reauth: { password } });
+        const status = await api.importStatus(current.importId).catch(() => null);
+        if (status) dispatch({ type: "server/status", status });
+        return true;
+      } catch (err) {
+        dispatch({ type: "failed", message: describeBackupError(err) });
+        return false;
+      }
+    },
+    [api],
+  );
+
+  const confirmPull = useCallback(async () => {
+    const current = stateRef.current;
+    if (!current.importId) return;
+    try {
+      await api.confirmPull({ importId: current.importId });
+      dispatch({ type: "pull/confirmed" });
+    } catch (err) {
+      dispatch({ type: "failed", message: describeBackupError(err) });
+    }
+  }, [api]);
+
+  const goLive = useCallback(async () => {
+    const current = stateRef.current;
+    if (!current.importId) return;
+    dispatch({ type: "golive/start" });
+    try {
+      const answer = await api.goLive(current.importId);
+      dispatch({ type: "golive/done", enabled: answer.enabled });
+    } catch (err) {
+      dispatch({ type: "golive/failed", message: describeBackupError(err) });
+      throw err;
+    }
+  }, [api]);
+
+  const reset = useCallback(async () => {
+    const current = stateRef.current;
+    uploadAbort.current?.abort();
+    for (const key of Object.keys(current.uploads)) {
+      const file = current.parts.find((part) => part.key === key)?.file ?? current.manifest?.file;
+      if (current.importId && file) saveCheckpoint(checkpointKey(current.importId, key, file.size), null);
+    }
+    previewRequested.current = null;
+    dispatch({ type: "reset" });
+    onImportId?.(null);
+    if (current.importId && current.phase !== "done") {
+      await api.cancelImport(current.importId).catch(() => undefined);
+    }
+  }, [api, onImportId]);
+
+  // Keep the screen awake while parts move or the restore runs: a phone that
+  // sleeps mid-upload stops sending.
+  const busy = state.phase === "uploading" || state.phase === "pulling" || state.phase === "restoring" || state.phase === "restarting";
+  useWakeLock(busy);
+
+  // The browser drives the upload queue, so closing the tab stops it. A pull
+  // runs on the runtime and needs no warning.
+  const uploading = state.source === "upload" && Object.values(state.uploads).some((u) => u.state === "uploading" || u.state === "queued");
+  useEffect(() => {
+    if (!uploading || !state.importId) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [state.importId, uploading]);
+
+  return { state, dispatch, addFiles, unlock, pause, resume, reset, confirmPull, restoreEverything, goLive };
+}
