@@ -12,41 +12,48 @@ disable-model-invocation: true
 
 # Moving to another Easy by code
 
-The old instance prepares one backup and hands out a one-time code. The new instance pastes it and pulls the parts straight from the old one, resuming by itself after a network break or a restart, so the operator's computer carries nothing and the page can be closed once the pull has started. When the parts are in, the restore is the same as a dropped backup: the `backup-restore` skill.
+The old instance prepares one backup and hands out a one-time code. The new instance pastes it, shows what is coming, and moves nothing until the operator starts the pull; then it pulls the parts straight from the old one, resuming by itself after a network break or a restart, so the operator's computer carries nothing and the page can be closed. When the parts are in, the restore is the same as a dropped backup: the `backup-restore` skill.
 
 ## On the old instance
 
-Backup tab (`/admin/backups`), **Move to another Easy**. It shows the estimate, asks for the password again, prepares the backup with the secrets and passphrase chosen on the tab, then shows the code with a copy button, when it expires, and **Revoke**.
+Backup tab (`/admin/backups`), **Move to another Easy**, shown first, then **Get a move code**. It asks for the password again, starts preparing the backup with the secrets and passphrase chosen on the tab, and shows the code at once with a copy button, when it expires, and **Revoke**. The new instance can use the code while the backup is still being prepared.
 
 - **The code** is one long string starting `easy-move-1.`, made to be copied and pasted, never typed. It holds the old instance's address and a secret that allows pulling this one backup. It never holds the passphrase, which the operator types on the new instance.
 - **One hour, one instance.** It must be used within an hour, and the first instance to pull claims it; nobody else can use it after that. Once claimed, each part stays available to that instance for up to 12 hours, so a slow or interrupted pull still finishes.
 - **It is a key.** Anyone holding it within its hour can pull the backup; an encrypted one stays unreadable without the passphrase. It goes straight from one instance's page to the other's. If it went anywhere else, **Revoke** it and issue a new one.
-- **Move greyed out** with "This instance has no public address; download the backup instead" means the instance has no public HTTPS address, which is usual when self-hosted. **Download backup** and restore from files instead.
+- **A move needs this instance to have a public HTTPS address.** Without one, which is usual when self-hosted, Move is not offered and the tab says to download the backup instead: **Download backup**, then restore from files.
 
 The move's state, which the `backup_status` tool reports as the backup's `move.state`:
 
 | State | What the tab says | What to do |
 |---|---|---|
-| `preparing` | The backup is being prepared | Wait; the code appears when the backup can be offered |
-| `waiting` | "Waiting for the new instance": issued, not yet claimed | Paste it on the new instance within the hour |
+| `preparing` | "Preparing the backup. The new instance can already use the code." | Paste the code on the new instance |
+| `waiting` | "Waiting for the new instance" until the code is pasted; then "The new instance has the code. Waiting for it to start." | Paste it within the hour; once claimed, the operator starts the pull on the new instance |
 | `sending` | "Sending part 3 of 9" | Nothing; a break resumes by itself |
 | `done` | "Moved: all 9 parts confirmed" | Restore on the new instance; stop this one before Go live there |
-| `expired` | Nobody used the code within the hour | **Move to another Easy** again for a new code |
+| `expired` | "The code expired before the new instance used it." | **Get a move code** again |
 | `revoked` | Someone pressed **Revoke** | A new code, if the move is still wanted |
-| `failed` | The move stopped; the refusal says why | The refusals below |
+| `failed` | The move stopped; the refusal says why, or "Get a new code to try again, or download the backup instead" | The refusals below |
 
 Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and checked) or `failed`. When the instance prepares two parts at a time, each confirmed part is deleted so the next can be prepared, so keep the old instance running until every part is confirmed.
 
 ## On the new instance
 
-Restore tab (`/admin/backups/restore`), **Pull from another Easy**: paste the code, press **Pull** and confirm the password. It claims the code and shows what is coming (the source's name, the date, the size, encrypted or not), checks that this instance is fresh, has room and is not older than the backup, and asks for the passphrase when the backup is encrypted, all before any data moves. Once the operator starts the pull the parts arrive, and the page says it can be closed.
+Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the source's name, its Easy version, the size, encrypted or not, whether it is the whole instance). **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
+
+- `too_new`: the backup is from a newer Easy; update this instance first.
+- `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.
+- `not_fresh`: a full restore needs a new, empty instance; a new instance, or **Import chosen items**.
+- `passphrase_required`: the backup is encrypted and the passphrase has not been entered yet.
+
+Once started, the parts arrive and the page can be closed. **Cancel** ends the pull; a pull that stopped cannot be picked up again, so paste a new code.
 
 The pull's state, which the `backup_status` tool reports as `pullState` on an import whose `source` is `pull`:
 
 | State | Means |
 |---|---|
 | `claiming` | Checking the code with the old instance and claiming it |
-| `awaitingConfirmation` | Claimed, with the summary and the checks shown; nothing moves until the operator presses **Start pulling**, which the checks (fresh, room, version, passphrase) must pass first |
+| `awaitingConfirmation` | Claimed, with the summary and the checks shown; nothing moves until the operator presses **Start pulling**, which stays off while a check above (`too_new`, `wont_fit`, `not_fresh`, `passphrase_required`) fails |
 | `waitingForParts` | The old instance is still preparing, and offers each part when it is ready |
 | `pulling` | Parts arriving |
 | `pulled` | Every part is here, and the restore takes over (the `backup-restore` skill) |
@@ -60,7 +67,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 | Code | Plain words | Fix |
 |---|---|---|
 | `invalid_code` | That is not a working move code | Copy it again with the copy button and paste the whole string; if it still fails, ask for a new code on the old instance |
-| `expired` | The code was not used within its hour | **Move to another Easy** on the old instance again and paste the new code |
+| `expired` | The code was not used within its hour | **Get a move code** again on the old instance and paste the new one |
 | `revoked` | The code was revoked on the old instance | Ask for a new code, if the move is still wanted |
 | `already_claimed` | Another instance, or an earlier pull, already used this code | If an earlier pull on this instance is still running, follow that one; otherwise ask for a new code, and if nobody knows who used this one, check the old instance's audit log |
 | `own_code` | This instance issued the code itself | Paste it on the new instance |

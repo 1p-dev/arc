@@ -46,16 +46,16 @@ const COVERAGE: ReadonlyArray<{ type: string; skill: SkillName }> = [
   { type: "ExportStatus", skill: "ui-backups" },
   { type: "ExportPhase", skill: "ui-backups" },
   { type: "PreparedPartState", skill: "ui-backups" },
+  { type: "ReauthRefusalCode", skill: "backup-router" },
+  { type: "PassphraseRefusalCode", skill: "ui-backups" },
+  { type: "UnlockRefusalCode", skill: "backup-restore" },
 ];
 
-/**
- * Error codes the backup RPCs return outside the contracts' unions. Add one
- * here when an RPC gains it: the password re-check refuses a connection with
- * no signed-in user (a token-only or command-line client) with this code.
- */
-const RPC_ERROR_CODES: ReadonlyArray<{ code: string; skill: SkillName }> = [
-  { code: "reauth_unavailable", skill: "backup-router" },
-];
+/** The move's pull, whose confirmation step (`backup.pull.confirm`) refuses with the blockers its preflight finds. */
+const PULL_TARGET = path.join(here, "move", "target.ts");
+
+/** The UI's Backups routes, which the skills name for the operator. */
+const UI_SECTIONS = path.resolve(here, "../../../ui/src/pages/backups/sections.ts");
 
 function readSkill(name: SkillName): string {
   return readFileSync(path.join(ASSETS, SKILL_FILES[name]), "utf8");
@@ -134,6 +134,44 @@ function unionMembers(file: string, typeName: string): string[] {
   return members;
 }
 
+/** The blocker codes the pull's `preflight` can raise, read from its source. */
+function pullConfirmBlockers(): string[] {
+  const codes = new Set<string>();
+  const visit = (node: ts.Node, inPreflight: boolean): void => {
+    const inside = inPreflight || (ts.isMethodDeclaration(node) && node.name.getText() === "preflight");
+    if (
+      inside &&
+      ts.isPropertyAssignment(node) &&
+      node.name.getText() === "code" &&
+      ts.isStringLiteral(node.initializer)
+    ) {
+      codes.add(node.initializer.text);
+    }
+    ts.forEachChild(node, (child) => visit(child, inside));
+  };
+  visit(sourceFile(PULL_TARGET), false);
+  return [...codes];
+}
+
+/** Every route under the Backups page the UI serves, from its own route table. */
+function uiBackupsRoutes(): Set<string> {
+  const text = readFileSync(UI_SECTIONS, "utf8");
+  const base = /BACKUPS_BASE_PATH = "([^"]+)"/.exec(text)?.[1];
+  const chosen = /CHOSEN_ITEMS_SEGMENT = "([^"]+)"/.exec(text)?.[1];
+  const block = /BACKUPS_SECTIONS: readonly BackupsSection\[\] = \[([\s\S]*?)\]/.exec(text)?.[1] ?? "";
+  const slugs = Object.fromEntries(
+    [...(/BACKUPS_ROUTE_SLUGS[^{]*\{([\s\S]*?)\}/.exec(text)?.[1] ?? "").matchAll(/(\w+): "([^"]+)"/g)].map((m) => [
+      m[1],
+      m[2],
+    ]),
+  );
+  if (!base || !chosen || !block) {
+    throw new Error("the UI's Backups route table has changed shape; update this reader");
+  }
+  const sections = [...block.matchAll(/"(\w+)"/g)].map((m) => slugs[m[1]] ?? m[1]);
+  return new Set([base, `${base}/restore`, `${base}/restore/${chosen}`, ...sections.map((slug) => `${base}/${slug}`)]);
+}
+
 describe("the backup skills word every code the contracts can report", () => {
   for (const { type, skill } of COVERAGE) {
     it(`${skill} explains every ${type}`, () => {
@@ -145,10 +183,11 @@ describe("the backup skills word every code the contracts can report", () => {
     });
   }
 
-  it("explains the RPC error codes outside the unions", () => {
-    for (const { code, skill } of RPC_ERROR_CODES) {
-      expect(readSkill(skill), code).toContain(`\`${code}\``);
-    }
+  it("explains every check that holds a pull before anything moves", () => {
+    const codes = pullConfirmBlockers();
+    expect(codes).toEqual(expect.arrayContaining(["too_new", "wont_fit", "not_fresh", "passphrase_required"]));
+    const text = readSkill("backup-move");
+    expect(codes.filter((code) => !text.includes(`\`${code}\``))).toEqual([]);
   });
 
   it("reads a union through an import, so a type widened elsewhere is still covered", () => {
@@ -200,6 +239,28 @@ describe("the backup skill family", () => {
       expect(readSkill(skill), skill).toContain("/admin/backups/restore");
     }
     expect(readSkill("backup-restore")).toContain("`/admin/backups/restore?import=<id>`");
+  });
+
+  it("names only routes the Backups page serves", () => {
+    const served = uiBackupsRoutes();
+    const files = [
+      ...Object.values(SKILL_FILES),
+      "skills/admin-ui-pages/SKILL.md",
+      "skills/web-ui-pages/SKILL.md",
+      "skill-data/ui-admin/SKILL.md",
+      "skill-data/easy-ui/SKILL.md",
+      "skills/ui-assistant-sitemap/SKILL.md",
+    ];
+    for (const file of files) {
+      const text = readFileSync(path.join(ASSETS, file), "utf8");
+      for (const [, route] of text.matchAll(/`(\/admin\/backups[^`?#\s]*)/g)) {
+        if (route.includes("<")) {
+          continue; // a pattern such as /admin/backups/<section>
+        }
+        expect(served.has(route), `${file} names ${route}`).toBe(true);
+      }
+    }
+    expect(readSkill("ui-backups")).toContain("`/admin/backups/restore/chosen`");
   });
 
   it("is reachable from the Admin router, the sitemap and heal", () => {

@@ -35,7 +35,8 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. |
 | `/admin/backups` | Backups: Backup | Back up the whole instance: **Move to another Easy** by code, or **Download backup**, with **Include secrets** and its passphrase. The "..." menu opens the per-type sections. |
 | `/admin/backups/restore` | Backups: Restore | **Pull from another Easy** with a move code, or restore from files on the drop zone; `?import=<id>` opens one import at its current state. |
-| `/admin/backups/<section>` | Backups: one "..." section | `projects` (the Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import` (Import chosen items, the merge into an instance in use) and `audit` (the audit log). |
+| `/admin/backups/restore/chosen` | Backups: Import chosen items | The merge review: bring chosen items from a backup into this instance as it is. Also in the "..." menu. |
+| `/admin/backups/<section>` | Backups: one "..." section | `projects` (the Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats` and `audit` (the audit log). |
 
 ## Models
 

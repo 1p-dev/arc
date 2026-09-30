@@ -33,7 +33,7 @@ The last part uploads first, so the instance knows what is coming before gigabyt
 | Too old | The backup is too old for this Easy to bring up to date | Update the old instance and back it up again, or **Import chosen items** |
 | Instance in use | Not fresh, naming what was found | A new instance, or **Import chosen items** on the same files |
 
-Then it moves through uploading, checking, the preview ("Ready to restore"), restoring, restarting and done, or failed. From **Import chosen items** the preview is the merge review instead.
+Then it moves through uploading, checking, the preview ("Ready to restore"), **Restore** with the password, restoring, restarting and done, or "The restore stopped". **Import chosen items** (`/admin/backups/restore/chosen`, also in the "..." menu, and offered on the page when the instance is in use or the backup is too old) takes the same files to the merge review instead.
 
 ## What stops a restore
 
@@ -48,10 +48,25 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `wrong_passphrase` | The passphrase does not open it | Check capitals, spaces and keyboard layout, then try again. Nobody can recover a lost passphrase: if it is lost, make a new backup on the old instance, if it still exists |
 | `too_new` | The backup is from a newer Easy than this instance | Update this instance (a hosted one: the provider does it), then restore again |
 | `too_old` | The instance part is too old for this Easy to bring up to date | Update the old instance, back it up again and restore that; or **Import chosen items**, which brings the items without the instance part |
-| `not_fresh` | "A full restore needs a new, empty instance. This one already has 12 chats and 3 agents." | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
+| `not_fresh` | "A full restore needs a new, empty instance", then what this one already has ("12 chats and 3 agents") | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
 | `wont_fit` | Not enough free space (needed against free, in the detail) | Free space, or ask the provider for more storage; a restore needs roughly the restored data plus a couple of parts |
 
-`reauth_unavailable` when restoring means the connection has no signed-in user: sign in to the web UI with your password to do this.
+`reauth_unavailable` when restoring means the connection has no signed-in user: sign in to the web UI with your password to do this. The other password refusals are in the `backup-router` skill.
+
+## The passphrase when restoring
+
+An encrypted backup asks for its passphrase on the Restore tab ("Easy checks it before any part is sent"). When it is refused, the page says why:
+
+| Code | Plain words | Fix |
+|---|---|---|
+| `passphrase_required` | No passphrase was entered | Enter the backup's passphrase |
+| `wrong_passphrase` | It does not open this backup | Check capitals, spaces and keyboard layout, then try again. Nobody can recover a lost passphrase: make a new backup on the old instance, if it still exists |
+| `too_many_attempts` | Ten wrong passphrases for this backup | Wait 15 minutes, then try again |
+| `not_encrypted` | This backup is not encrypted | Nothing: it needs no passphrase |
+| `no_part` | No part of the backup is here yet to check against | Add the parts first |
+| `integrity` | A part is damaged, so the passphrase cannot be checked | Download that part again and drop it again |
+| `unsupported` | Encrypted in a way this Easy cannot open | Update this instance, then try again |
+| `invalid_request` | Easy could not check the passphrase | Start the restore again |
 
 ## Following a restore
 
@@ -66,7 +81,7 @@ The `backup_status` tool reports each import's `status`:
 | `applying` | Restoring the items |
 | `awaiting_restart` | The items are in and the instance's own files are staged; Easy restarts once |
 | `applied` | Done |
-| `failed` | Stopped, with the reason in `error`; nothing half-applied stays. The fix is usually one of the blockers above, and a new attempt starts on the Restore tab |
+| `failed` | Stopped, with the reason in `error`; nothing half-applied stays. It cannot be tried again from the same upload, because its parts were used up: fix the cause (usually a blocker above), then upload the backup again, or pull it again with a new code |
 | `needs_attention` | Stopped, and undoing what was applied did not finish cleanly. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill |
 | `cancelled` | The operator cancelled it |
 
@@ -74,17 +89,17 @@ And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `s
 
 ## The one restart
 
-When the items are applied and the instance's own files are staged, Easy restarts once by itself, and the page says so and reconnects on its own. Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Easy's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
+When the items are applied and the instance's own files are staged, Easy restarts once by itself: "Easy restarts once to put the restored settings in place. This page reconnects by itself." A self-hosted Easy started by hand, with nothing to start it again, cannot restart itself: the import waits at `awaiting_restart` until the operator restarts Easy, and that start finishes the restore. Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Easy's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
 
 ## Arriving paused, then Go live
 
-Messaging channels, scheduled tasks, flow triggers, webhooks and phone lines arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel, fires no schedule and takes no webhook call: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. Stop the old instance first (the `backup-move` skill says why), then **Go live** on the Done screen switches on exactly what was on at the source. It is the operator's button.
+Messaging channels, scheduled tasks, flow triggers, webhooks and phone lines arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel, fires no schedule and takes no webhook call: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. The Done screen says how many items "are switched off until you go live" and "Stop the old instance first, then press Go live" (the `backup-move` skill says why). **Go live** switches on exactly what was on at the source, nothing more. It is the operator's button.
 
 A channel still silent after Go live needs its account reconnected, which the checklist names.
 
 ## The Finish setting up checklist
 
-The Done screen lists what the restore could not finish, with the counts restored against the counts in the backup. Each line links to where it is fixed; the `backup_status` tool gives the same lines with `kind`, `done` and `link`, so send the operator to the line's own link.
+The Done screen shows the counts restored against the counts in the backup, then **Finish setting up**: what the restore could not finish. The `backup_status` tool gives the same lines with `kind`, `done` and `link`. Send the operator to a line's own link when it has one, and otherwise to the page this table names.
 
 | Kind | Means | Where it is fixed |
 |---|---|---|
@@ -92,7 +107,7 @@ The Done screen lists what the restore could not finish, with the counts restore
 | `reconnectAccount` | A provider or connected account needs signing in again | Admin > Providers (`/admin/providers`), or the account's own page |
 | `reconnectChannel` | A messaging channel needs its token or pairing again | Admin > Messaging (`/admin/channels`) |
 | `webhookUrl` | The instance's address changed, so this webhook's URL did; the detail gives the new one | Paste the new URL into the service that calls it; Admin > Webhooks (`/admin/webhooks`). Phone lines' provider URLs change the same way, on Admin > Phone lines (`/admin/phone-lines`) |
-| `reenterVaultItem` | A vault item came across by name only | Enter it again in the Vault from the line's link; until then, whatever used it stays switched off and is reported |
+| `reenterVaultItem` | A vault item came across by name only ("Re-enter ... in the vault"): the backup was made without secrets | Enter it again by hand on Admin > Vault (`/admin/vault`). It is a new item with a new id, so whatever used the old one stays switched off and reported until it is pointed at the new one, usually by reconnecting that account or channel. With secrets included, vault items come across with their ids and nothing needs re-entering |
 | `signInDevices` | Paired browsers and Easy Rider computers stay with the old instance | Pair them again; Admin > Devices (`/admin/devices`). The operator doing the restore stays signed in |
 | `reissueApiKey` | API keys did not come across | New keys on Admin > API keys (`/admin/api-keys`), then update the apps that use them |
 | `rePairA2a` | Connections to agents on other instances belong to the old address | Connect again on Admin > Agent Sharing (`/admin/agent-sharing`) |
@@ -107,4 +122,4 @@ Search is rebuilt, not carried. After the restart every workspace and Memory Spa
 
 ## Into an instance in use
 
-A full restore never goes into an instance in use. **Import chosen items** (the "..." menu, `/admin/backups/import`) takes the same files without the instance part and merges item by item: new items are created, a clash keeps what is here unless the operator picks overwrite, and nothing is replaced wholesale. There is no undo. The `ui-backups` skill has the page.
+A full restore never goes into an instance in use. **Import chosen items** (`/admin/backups/restore/chosen`, also in the "..." menu) takes the same files without the instance part and merges item by item: new items are created, a clash keeps what is here unless the operator picks overwrite, and nothing is replaced wholesale. There is no undo. The `ui-backups` skill has the page.

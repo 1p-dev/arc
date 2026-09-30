@@ -1,7 +1,7 @@
 ---
 name: ui-backups
 description: "The Backups page (/admin/backups): Backup and Restore tabs for the whole instance (Move to another Easy, Download backup, Pull from another Easy, drop files) and a ... menu of per-type sections, Import chosen items and the audit log. Load when the operator asks about this page."
-tags: [backups, backup, restore, export, import, move, pull, download, download-all, include-secrets, passphrase, protect-with-a-passphrase, estimate, parts, manifest, last-backup, project-bundle, projects, agents, skills, flows-jobs, workspaces, memory-spaces, scheduled-tasks, contacts, chats, import-chosen-items, merge, keep, overwrite, audit-log, informational]
+tags: [backups, backup, restore, export, import, move, pull, get-a-move-code, download, download-all, include-secrets, passphrase, weak-passphrase, protect-with-a-passphrase, warnings, estimate, parts, manifest, last-backup, choose-files, project-bundle, projects, agents, skills, flows-jobs, workspaces, memory-spaces, scheduled-tasks, contacts, chats, import-chosen-items, merge, keep, overwrite, audit-log, informational]
 parent: ui-admin
 metadata:
   easy:
@@ -17,20 +17,23 @@ Which way fits a request, and the rules that cut across every way (fresh, secret
 
 ## Backup tab
 
-- An estimate ("About 4.2 GB in 9 parts") and a **Last backup** line.
-- **Include secrets** reveals the passphrase, its confirmation, a strength meter and "If you lose this passphrase, the backup cannot be opened". With it off, **Protect with a passphrase** is offered instead.
-- **Move to another Easy**, first: prepares the backup and shows the move code (the `backup-move` skill).
-- **Download backup**: prepares the same backup as links, one per part and the manifest last.
-  - With room for the whole backup: "Preparing your backup: part 4 of about 9", then "Your backup is ready: 9 parts, 4.3 GB. The links work for 24 hours." Each link shows its size, and a tick once downloaded. **Download all** downloads each link in turn through the browser.
-  - Without room: "This instance hasn't room to keep the whole backup, so it prepares two parts at a time." The page stays open meanwhile; each link appears when its part is ready and goes once it is downloaded, and **Download all** follows them.
-  - A broken download resumes where it stopped. Keep every part and the manifest together, named as downloaded.
-  - If even two parts do not fit, the tab refuses before starting and gives the numbers.
+Under **Back up everything**: the estimate ("About 4.2 GB in 9 parts") and when the last backup was made.
+
+- **Include secrets** (passwords, API keys, connected accounts and sign-ins) encrypts the backup with a passphrase and asks for the operator's password. With it off, **Protect with a passphrase** encrypts it anyway; without either, the tab reminds them the backup still holds every chat, contact and file. The passphrase fields have a confirmation, a strength meter and "If you lose this passphrase, the backup cannot be opened. Easy does not keep a copy." A passphrase is refused as `passphrase_required` (none chosen), `weak_passphrase` (fewer than 8 characters) or `passphrase_too_long` (more than 1024).
+- **Move to another Easy**, first, with **Get a move code** (the `backup-move` skill). It is offered only when this instance has a public address.
+- **Download backup** (under "Or download backup" when Move is offered): the same backup as prepared links, one per part and the manifest last. "Prepared links you can download now or later; a broken download resumes where it stopped."
+  - With room for the whole backup: "Preparing your backup: part 4", then "Your backup is ready: 9 parts, 4.3 GB. The links work until" a time 24 hours on. Each link shows its size, and a tick once downloaded. **Download all** downloads each link in turn through the browser.
+  - Without room: "This instance hasn't room to keep the whole backup, so it prepares two parts at a time and deletes each part once it has been sent. Keep this page open and download each part as it appears. If a part fails to save, start the backup again." **Download all** follows the parts as they appear.
+  - Keep every part and the manifest together, named as downloaded: an encrypted part is recognised only by its name.
+  - If even two parts do not fit, the tab says so before starting, with the space needed and free.
+  - Expired links: "The links of the last backup have expired", and **Prepare a new backup**.
+- **Warnings.** "N files looked like they contain a password or key; they were included as they are", with **Show the files**. These are the operator's own files, uploads or chats, carried on purpose and flagged, never blocked; say what the files are and let the operator decide whether that matters for where they keep the backup. A key found in the instance's own settings is different: the backup fails and names where it was. The `backup_status` tool counts the warnings as `warningCount`.
 
 A backup's `status` in the `backup_status` tool is `building`, `ready`, `failed` or `expired` (its 24 hours passed and the files are gone: prepare it again). While it is prepared it is `packing`, `waitingForDownload` (preparing two at a time, and waiting for a part to be downloaded or moved), `finishing`, then `done` or `failed`. Each part is `preparing`, `ready`, `downloaded`, `moved` or `deleted`.
 
 ## Restore tab
 
-**Pull from another Easy** first: a paste field and **Pull**. Below it, **Restore from files**: the drop zone with **Choose files**. Both lead to the same preview, restore, restart and **Go live**, and `?import=<id>` on this route opens one import at its current state.
+**Pull from another Easy** first: a paste field and **Pull**. Below it, **Or restore from files**: the drop zone ("Drop the backup files here", or "Choose the backup files" on a phone) with **Choose files**. Both lead to the same preview, **Restore**, the restart and **Go live**, and `?import=<id>` on this route opens one import at its current state. **Import chosen items** is Restore's other mode, at `/admin/backups/restore/chosen`: "Choose a backup to import from", then the merge review.
 
 ## What a backup of everything carries
 
@@ -51,8 +54,8 @@ What stays with each instance: its paired browsers and computers, its own addres
 | Scheduled Tasks | `/admin/backups/scheduled-tasks` | Task definitions; one needing a delivery account arrives disabled until reconnected |
 | Contacts | `/admin/backups/contacts` | Whole contact lists with their contacts and channel addresses |
 | Chats | `/admin/backups/chats` | Whole conversations with their uploads, title, project and linked runs |
-| Import chosen items | `/admin/backups/import` | Bring chosen items from any backup into this instance, in use or not |
-| Audit log | `/admin/backups/audit` | Every backup, move, restore and Go live, with a Details link |
+| Import chosen items | `/admin/backups/restore/chosen` | Bring chosen items from any backup into this instance as it is, reviewing exactly what it adds or changes first |
+| Audit log | `/admin/backups/audit` | What has been backed up, restored, moved or deleted here, and when, with a Details link |
 
 Lists page in as they scroll and search on the server; select all selects everything that matches, however many.
 
