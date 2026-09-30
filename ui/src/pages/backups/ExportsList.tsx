@@ -22,6 +22,7 @@ import {
 } from "@/gateway/backupApi";
 import { entitySummary } from "./export-summary";
 import { downloadInTurn } from "./downloads";
+import { ExportWarnings } from "./ExportWarnings";
 import { PassphraseFields, passphraseProblem, EMPTY_PASSPHRASE, type PassphraseDraft } from "./PassphraseFields";
 import { usePasswordCheck } from "./PasswordCheck";
 import { toSelectionMode, type PickerSelection } from "./selection";
@@ -296,7 +297,7 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
   };
 
   const del = async () => {
-    if (!window.confirm("Delete this export? The archive will be removed from the server.")) return;
+    if (!window.confirm("Delete this export? Its parts are removed from the server and its download links stop working.")) return;
     try {
       await api.deleteExport(item.exportId);
       onChange();
@@ -362,6 +363,11 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
               {item.encrypted ? " · encrypted" : ""}
             </div>
             {(detail?.error ?? item.error) && <div className="mt-1 text-xs text-destructive">{detail?.error ?? item.error}</div>}
+            {detail && detail.warningCount > 0 ? (
+              <div className="mt-2">
+                <ExportWarnings warnings={detail.warnings} warningCount={detail.warningCount} />
+              </div>
+            ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-1">
             {status === "ready" && (

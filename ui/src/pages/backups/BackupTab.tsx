@@ -13,6 +13,7 @@ import {
   type ExportStatusResponse,
 } from "@/gateway/backupApi";
 import { clickDownload, downloadInTurn } from "./downloads";
+import { ExportWarnings } from "./ExportWarnings";
 import { FULL_BACKUP_SELECTION, fullBackupFlags } from "./full-backup";
 import { Part } from "./ExportsList";
 import { MOVE_PANELS_WIRED, MoveMount, type MoveMountProps } from "./move-mount";
@@ -306,7 +307,7 @@ export function PreparedDownload({
       ) : null}
       {rolling ? (
         <p className="text-sm text-muted-foreground">
-          This instance hasn't room to keep the whole backup, so it prepares two parts at a time. Keep this page open; each link appears when its part is ready and goes once the part is downloaded.
+          This instance hasn't room to keep the whole backup, so it prepares two parts at a time and deletes each part once it has been sent. Keep this page open and download each part as it appears. If a part fails to save, start the backup again.
         </p>
       ) : status.phase === "done" ? (
         <p className="text-sm">
@@ -314,6 +315,7 @@ export function PreparedDownload({
           {status.expiresAt ? ` The links work until ${formatWhen(status.expiresAt)}.` : ""}
         </p>
       ) : null}
+      {status.phase === "done" || rolling ? <ExportWarnings warnings={status.warnings ?? []} warningCount={status.warningCount ?? 0} /> : null}
       <ul className="space-y-1.5" aria-label="Backup parts">
         {status.parts
           .filter((part) => part.state !== "deleted")

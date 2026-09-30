@@ -399,6 +399,13 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
               server?.error ??
               (state.pull?.refusal ? describeMoveRefusal(state.pull.refusal, state.pull.refusalDetail) : "Something went wrong.")}
           </p>
+          {/* A restore reads each part once and deletes it, so there is nothing
+              to retry from: the backup has to come in again. */}
+          <p className="text-sm text-muted-foreground">
+            {state.source === "pull"
+              ? "Start over and pull the backup again with a new code from the old instance."
+              : "Start over and upload the backup again."}
+          </p>
           <StartOver onClick={() => void flow.reset()} />
         </Notice>
       ) : null}

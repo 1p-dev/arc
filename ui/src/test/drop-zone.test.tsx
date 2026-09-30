@@ -255,6 +255,32 @@ describe("the Restore tab's drop zone", () => {
     expect(state.upload).not.toHaveBeenCalled();
   });
 
+  it("says to upload the backup again when a restore fails, since its parts are used up", async () => {
+    state.upload = vi.fn(async (_gw: unknown, input: { file: File }) => ({ size: input.file.size }));
+    state.gateway = fakeGateway({
+      "backup.import.create": () => ({ importId: "imp1", uploadTarget: { type: "backup-import", importId: "imp1" }, freeBytes: 10_000_000 }),
+      "backup.import.status": () => ({
+        importId: "imp1",
+        status: "failed",
+        phase: "applying",
+        source: "upload",
+        progress: { entitiesDone: 3, entitiesTotal: 9 },
+        parts: [],
+        preview: null,
+        hold: null,
+        checklist: [],
+        error: "The restore could not write the chats.",
+      }),
+      "backup.import.cancel": () => ({ ok: true }),
+    });
+    renderRestore();
+    drop([zipPart("abc", 1)]);
+    expect(await screen.findByText("The restore could not write the chats.")).toBeInTheDocument();
+    expect(screen.getByText("Start over and upload the backup again.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Retry/ })).not.toBeInTheDocument();
+    expect(liveRegion()).toHaveTextContent("The restore stopped.");
+  });
+
   it("on a phone, says how big a backup is and keeps the Choose files button thumb-sized", () => {
     state.mobile = true;
     renderRestore();

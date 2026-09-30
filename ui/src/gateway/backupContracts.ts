@@ -222,7 +222,10 @@ export function formatPartFileName(exportId: string, partNumber: number, encrypt
 }
 
 export function parsePartFileName(name: string): PartFileName | null {
-  const match = /^export-([0-9a-z]{1,64})-part-(\d{3,})(?:\s*\(\d+\)|-\d+)?\.zip(\.age)?$/i.exec(name.trim());
+  const match =
+    /^export-([0-9a-z]{1,64})-part-(\d{3,})(?:\s*\(\d+\)|-\d+)?\.zip(?:(?:\s*\(\d+\)|-\d+)?(\.age))?$/i.exec(
+      name.trim(),
+    );
   if (!match) {
     return null;
   }
@@ -381,8 +384,17 @@ export interface ExportStatusResponse {
   manifestUrl: string | null;
   expiresAt: string | null;
   skipped: Array<{ type: string; id: string; reason: string }>;
+  warnings: ExportWarning[];
+  warningCount: number;
   error: string | null;
 }
+
+export interface ExportWarning {
+  kind: "tokenShape";
+  archivePath: string;
+}
+
+export const EXPORT_WARNINGS_LISTED = 100;
 
 export interface ExportCandidatesRequest extends PageRequest {
   type: EntityType;

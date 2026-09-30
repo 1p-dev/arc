@@ -193,6 +193,7 @@ describe("the UI's mirror of the backup RPC shapes", () => {
       "ExportEstimateRequest",
       "ExportEstimateResponse",
       "ExportStatusResponse",
+      "ExportWarning",
       "PreparedPartStatus",
       "ExportCandidatesRequest",
       "ExportCandidatesResponse",
@@ -258,6 +259,7 @@ type UiModule = {
   MOVE_CODE_MAX_LENGTH: number;
   MIN_BACKUP_PASSPHRASE_LENGTH: number;
   MAX_BACKUP_PASSPHRASE_LENGTH: number;
+  EXPORT_WARNINGS_LISTED: number;
   SELECTION_KEY_BY_TYPE: Record<string, string>;
   formatPartFileName: (exportId: string, partNumber: number, encrypted: boolean) => string;
   parsePartFileName: (name: string) => unknown;
@@ -283,6 +285,7 @@ describe("the UI's copies of the backup constants and part-name helpers", () => 
       "MOVE_CODE_MAX_LENGTH",
       "MIN_BACKUP_PASSPHRASE_LENGTH",
       "MAX_BACKUP_PASSPHRASE_LENGTH",
+      "EXPORT_WARNINGS_LISTED",
     ] as const) {
       expect(mirror[name], name).toBe((runtimeContracts as Record<string, unknown>)[name]);
     }
@@ -303,6 +306,10 @@ describe("the UI's copies of the backup constants and part-name helpers", () => 
       "export-abc123-part-012.zip.age",
       "export-ABC-part-001 (1).zip",
       "export-abc-part-002-3.zip.age",
+      "export-abc-part-001.zip (1).age",
+      "export-abc-part-001.zip(2).age",
+      "export-abc-part-001.zip-1.age",
+      "export-abc-part-001.zip (1)",
       "  export-abc-part-1000.zip  ",
       "export-abc-part-000.zip",
       "export-abc-part-01.zip",
