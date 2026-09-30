@@ -24,8 +24,11 @@
 // costs nothing, a refused backup costs the operator a decision. So a match
 // counts only when it also looks random (letters and digits mixed), which is
 // what keeps `fold_root_path` or `re_authenticate_session` in a workspace file
-// from reading as a Fold or Resend key. A PEM block counts whatever it holds,
-// unless it is the logs' own redacted form.
+// from reading as a Fold or Resend key. A PEM block counts only when it holds
+// a private key (`PRIVATE KEY` in its label, an encrypted one included), unless
+// it is the logs' own redacted form: a certificate or a public key is not a
+// secret, so the scan reads a filtered view of the dictionary, whose own PEM
+// entry masks any label in the logs (ruled 2026-09-30).
 
 import { createReadStream } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
@@ -59,11 +62,23 @@ export class TokenShapeError extends Error {
   }
 }
 
+/**
+ * A private key's PEM block: `PRIVATE KEY` in the label (`RSA PRIVATE KEY`,
+ * `OPENSSH PRIVATE KEY`, `ENCRYPTED PRIVATE KEY`, `PGP PRIVATE KEY BLOCK`).
+ */
+const PRIVATE_KEY_PEM_BLOCK = String.raw`-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----[\s\S]+?-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----`;
+
 let compiledPatterns: RegExp[] | null = null;
 
-/** The shared dictionary, compiled with the flags the logs use. */
+/**
+ * The shared dictionary, compiled with the flags the logs use, with its PEM
+ * entry (any label) narrowed to a private key's block.
+ */
 function tokenShapePatterns(): RegExp[] {
-  compiledPatterns ??= TOKEN_SHAPE_PATTERNS.map((source) => new RegExp(source, "gi"));
+  compiledPatterns ??= [
+    ...TOKEN_SHAPE_PATTERNS.filter((source) => !source.startsWith("-----BEGIN ")),
+    PRIVATE_KEY_PEM_BLOCK,
+  ].map((source) => new RegExp(source, "gi"));
   return compiledPatterns;
 }
 

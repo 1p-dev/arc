@@ -453,6 +453,25 @@ describe("the token scan", () => {
     expect(hasTokenShape(SECRET_SENTINEL)).toBe(false);
   });
 
+  it("fails on a private key in a system store, and neither fails nor warns on a certificate or public key", async () => {
+    const certificate =
+      "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ2VydGlmaWNhdGUxMjM0NTY3\n-----END CERTIFICATE-----\n"; // secret-scan-ok: a fake certificate
+    const publicKey =
+      "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE1234abcd\n-----END PUBLIC KEY-----\n"; // secret-scan-ok: a fake public key
+    const privateKey =
+      "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQ\n-----END PRIVATE KEY-----\n"; // secret-scan-ok: a fake PEM block the scan must recognise
+    const encrypted =
+      "-----BEGIN ENCRYPTED PRIVATE KEY-----\nMIHeMEkGCSqGSIb3DQEFDTA8MBsGCSqGSIb3DQEFDDAO\n-----END ENCRYPTED PRIVATE KEY-----\n"; // secret-scan-ok: a fake PEM block the scan must recognise
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "pem", scanForTokenShapes: true });
+    await writer.append("instance/files/cfg/gateway/tls/cert.pem", certificate);
+    await writer.append("instance/files/state/site/key.pub", publicKey);
+    await writer.append("workspaces/ws-1/files/cert.pem", certificate);
+    expect(writer.warningCount).toBe(0);
+    await expect(writer.append("instance/files/state/site/key.pem", privateKey)).rejects.toThrow(TokenShapeError);
+    await expect(writer.append("instance/files/state/site/enc.pem", encrypted)).rejects.toThrow(TokenShapeError);
+    await writer.close().catch(() => undefined);
+  });
+
   it("scans a file across its read steps and skips binaries", async () => {
     const big = path.join(root, "big.txt");
     // The token straddles the 1 MiB step boundary.
