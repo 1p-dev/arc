@@ -1,9 +1,15 @@
-import { listAgentIds, resolveAgentWorkspaceDir, resolveDefaultAgentId } from "../../agents/agent-scope.js";
+import {
+  listAgentIds,
+  resolveAgentConfig,
+  resolveAgentWorkspaceDir,
+  resolveDefaultAgentId,
+} from "../../agents/agent-scope.js";
 import { resolveSandboxConfigForAgent } from "../../agents/sandbox/config.js";
 import { installSkillFromClawHub, updateSkillsFromClawHub } from "../../agents/skills-clawhub.js";
 import { installSkill } from "../../agents/skills-install.js";
 import { buildWorkspaceSkillStatus } from "../../agents/skills-status.js";
 import { loadWorkspaceSkillEntries, type SkillEntry } from "../../agents/skills.js";
+import { listUnresolvedDeclaredSkills } from "../../agents/skills/declared-status.js";
 import { listAgentWorkspaceDirs } from "../../agents/workspace-dirs.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
@@ -83,7 +89,7 @@ function collectSkillBins(entries: SkillEntry[]): string[] {
 }
 
 export const skillsHandlers: GatewayRequestHandlers = {
-  "skills.status": ({ params, respond }) => {
+  "skills.status": async ({ params, respond }) => {
     if (!validateSkillsStatusParams(params)) {
       respond(
         false,
@@ -120,6 +126,17 @@ export const skillsHandlers: GatewayRequestHandlers = {
       eligibility: { remote: getRemoteSkillEligibility() },
       projectSkillsDir,
     });
+    // For one agent: the names it declares that resolve to nothing, which the
+    // listing cannot show because it lists only what exists (#899). A failure
+    // here leaves the field out rather than failing the listing.
+    const unresolved = agentIdRaw
+      ? await listUnresolvedDeclaredSkills({
+          agentId,
+          workspaceDir,
+          agentSkills: resolveAgentConfig(cfg, agentId)?.skills,
+          projectId: projectId || undefined,
+        }).catch(() => undefined)
+      : undefined;
     // Slim the wire response: the Control UI reads only each skill's `missing`
     // requirements, never the full `requirements` arrays or `configChecks`.
     // Dropping those two heavy per-skill fields cut this response materially
@@ -129,6 +146,7 @@ export const skillsHandlers: GatewayRequestHandlers = {
       workspaceDir: report.workspaceDir,
       managedSkillsDir: report.managedSkillsDir,
       skills: report.skills.map((entry) => formatSkillStatusEntryForWire(entry, projectId)),
+      ...(unresolved ? { unresolved } : {}),
     };
     respond(true, slim, undefined);
   },
