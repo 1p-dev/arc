@@ -66,6 +66,14 @@ An entity that packs to nothing is skipped whatever the flags say, and the Proje
 
 With `includeSecrets` off, `isSecretPath` (`runtime/src/backup/pack-files.ts`) filters whole files by name (`.env*`, `credentials`, `*.pem`, `*.key`, `id_rsa`, `.npmrc`, `.netrc` and similar), and `redactSecrets` (`runtime/src/backup/redact.ts`) replaces the value of any secret-named key inside structured payloads with the sentinel `__REDACTED__`. On import `restoreRedacted` puts the live target value back or drops the key, so a merge never overwrites a working credential with a placeholder.
 
+## Encrypted parts, unlock and the password re-check
+
+A secrets-ticked full backup writes every part as its own [age](https://age-encryption.org/v1) file with the passphrase (scrypt) recipient: `export-<id>-part-001.zip.age`, work factor 18, 64 KiB authenticated chunks. Nothing in a part, entry names included, reads without the passphrase, and the open-source `age` tool opens any part with the same passphrase (`age -d`). The format is implemented over `node:crypto` in `runtime/src/backup/part-encryption.ts` (the `age-encryption` package runs its ciphers on the main thread at about a ninth of the speed) and pinned by the C2SP/CCTV age test vectors in `runtime/test/fixtures/age-cctv/`. An encrypted part is read in place: `openAgePart` gives yauzl a random-access reader that authenticates each chunk before releasing it, so plaintext never touches disk, and a truncated, extended or altered part is refused.
+
+`backup.import.unlock` (`runtime/src/backup/import-unlock.ts`, `operator.admin`) checks a passphrase against one part's header, a staged part's or the move listing's before any part arrives. A wrong one is refused after one scrypt run, about a second, and ten wrong ones lock that import for 15 minutes. A right one is held in memory for that import only and zeroed when the import is cancelled, forgotten or a day old; it is never written, logged, audited or returned, and a restart asks for it again.
+
+A secrets-ticked backup, issuing a move code and every restore carry a `ReauthProof`: the operator's password, checked on the server by `verifyReauthProof` (`runtime/src/backup/reauth.ts`) against the user signed in on the requesting browser device. Nothing is kept, so a proof is single use, five wrong passwords lock that user out for 15 minutes, and a connection with no signed-in user behind it is refused (`reauth_unavailable`).
+
 ## What never travels
 
 | Not exported | Detail |
