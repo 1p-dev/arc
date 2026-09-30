@@ -49,7 +49,7 @@ import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { bootTime, bootTimeSync } from "../../infra/boot-profiler.js";
 import { readProjectSkillFile, resolveProjectSkillDirectory } from "../../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import type { AgentSkillRole } from "./agent-skill-role.js";
+import { AGENT_SKILL_ROLES, type AgentSkillRole } from "./agent-skill-role.js";
 import { resolveSkillEmoji } from "./frontmatter.js";
 import {
   type InstalledSkillRecord,
@@ -59,6 +59,7 @@ import {
   writeInstalledSkillsManifest,
 } from "./installed-skills-manifest.js";
 import { bumpSkillsInvalidationEpoch } from "./invalidation-epoch.js";
+import { RETIRED_SKILL_CATALOGUES, SKILL_CATALOGUE } from "./renamed-skills.js";
 import { listSearchableProjectSkills, type SkillResolutionContext } from "./resolution.js";
 
 /**
@@ -82,7 +83,7 @@ export type BundledRoots = readonly string[];
  * other role, with per-agent overrides via prompt-config.json. See
  * `defaultSandboxConfig()` in prompt-config.ts.
  */
-const ROLE_SKILL_DIRS: AgentSkillRole[] = ["main", "worker", "coordinator", "sandbox"];
+const ROLE_SKILL_DIRS = AGENT_SKILL_ROLES;
 
 function md5(content: string): string {
   return crypto.createHash("md5").update(content).digest("hex");
@@ -853,7 +854,7 @@ async function writeSkillCatalogue(
   log: { info: (msg: string) => void; warn: (msg: string) => void },
 ): Promise<void> {
   const catalogueContent = generateCatalogue();
-  const catalogueDir = path.join(skillsDir, "skill-catalogue");
+  const catalogueDir = path.join(skillsDir, SKILL_CATALOGUE);
   const catalogueFile = path.join(catalogueDir, "SKILL.md");
   const existing = await readFileOrNull(catalogueFile);
   if (existing && md5(existing) === md5(catalogueContent)) {
@@ -984,7 +985,7 @@ async function syncSkillFiles(
   await Promise.all([
     writeSkillCatalogue(skillsDir, log),
     // Clean up old per-audience catalogues
-    ...["skill-catalogue-coordinator", "skill-catalogue-worker"].map((oldDir) =>
+    ...RETIRED_SKILL_CATALOGUES.map((oldDir) =>
       fs.rm(path.join(skillsDir, oldDir), { recursive: true, force: true }).catch(() => {}),
     ),
     // The forge skill used to ship companion files that are now retired:
@@ -1105,7 +1106,7 @@ export function applySkillsConfigMutations(
 
   // Enable core skills + catalogue (exclude children -- parent routes to them)
   const coreNames = [...skills.values()].filter((s) => s.tier === "core" && !s.parent).map((s) => s.name);
-  const toEnable = [...coreNames, "skill-catalogue"];
+  const toEnable = [...coreNames, SKILL_CATALOGUE];
 
   for (const skillName of toEnable) {
     const entry = config.skills.entries[skillName];
@@ -1119,7 +1120,7 @@ export function applySkillsConfigMutations(
   }
 
   // Disable old per-audience catalogues if present
-  for (const oldCat of ["skill-catalogue-coordinator", "skill-catalogue-worker"]) {
+  for (const oldCat of RETIRED_SKILL_CATALOGUES) {
     if (config.skills.entries[oldCat]) {
       delete config.skills.entries[oldCat];
       changed = true;

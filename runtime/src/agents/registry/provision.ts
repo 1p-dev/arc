@@ -38,6 +38,7 @@ import {
   type PromptConfigBootTarget,
 } from "../prompt-config/config.js";
 import { isActiveSandboxMode } from "../sandbox/sandboxed-agents.js";
+import { SKILL_CATALOGUE } from "../skills/renamed-skills.js";
 import { sameResolvedConfig, type ResolvedToolConfig } from "../tools/policy/agent-groups.js";
 import { bootstrapAgentWorkspace, seedMainAgentWorkspace, type AgentRole } from "./agent-workspace-bootstrap.js";
 import { resolveAgentWorkspaceDirSync, resolveDefaultAgentId } from "./agent-workspace.js";
@@ -268,7 +269,9 @@ export async function ensureDebuggerAgent(log: ProvisionLogger, deps: ProvisionD
     name: "Debugger",
     workspace,
     agentDir: agDir,
-    skills: ["job-debugger", "skill-catalogue-worker"],
+    // `skill-catalogue` replaced the per-audience catalogues; the old
+    // `skill-catalogue-worker` resolved to nothing after that (#899).
+    skills: ["job-debugger", SKILL_CATALOGUE],
     tools: {
       profile: "coding",
       alsoAllow: [

@@ -20,6 +20,9 @@ import { resolveAgentLocalResourcePrincipal } from "../policy/local-resource-pri
 
 export type AgentSkillRole = "main" | "worker" | "coordinator" | "sandbox";
 
+/** Every role, one `skills-<role>` tree each under the config home. */
+export const AGENT_SKILL_ROLES: readonly AgentSkillRole[] = ["main", "worker", "coordinator", "sandbox"];
+
 type SkillRoleSets = { mainIds: Set<string>; coordinatorIds: Set<string> };
 
 // Built on first use, never at module scope: see the note in
