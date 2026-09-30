@@ -580,6 +580,23 @@ export interface ReauthProof {
   password: string;
 }
 
+/** Why the password re-check refused, each worded by the UI and the backup skills. `reauth_locked` follows 5 wrong attempts per user, for 15 minutes; `reauth_unavailable` means the connection has no signed-in user (token-only or command-line clients). */
+export type ReauthRefusalCode = "reauth_required" | "reauth_failed" | "reauth_locked" | "reauth_unavailable";
+
+/** Why a backup passphrase was refused when starting a secrets-ticked or protected backup. */
+export type PassphraseRefusalCode = "passphrase_required" | "weak_passphrase" | "passphrase_too_long";
+
+/** Why `backup.import.unlock` refused. `too_many_attempts` follows 10 wrong passphrases per import, for 15 minutes. */
+export type UnlockRefusalCode =
+  | "invalid_request"
+  | "passphrase_required"
+  | "wrong_passphrase"
+  | "too_many_attempts"
+  | "not_encrypted"
+  | "no_part"
+  | "integrity"
+  | "unsupported";
+
 /** A selection that never needs every id on the client: all within scope minus exclusions, or an explicit list. */
 export type SelectionMode<T = string> = { mode: "all"; except: T[] } | { mode: "some"; ids: T[] };
 
@@ -1021,7 +1038,7 @@ export interface ImportUnlockRequest {
   ageHeaderBase64?: string;
 }
 
-/** `backup.import.unlock` response; a wrong passphrase is the error code `wrong_passphrase`. */
+/** `backup.import.unlock` response; a refusal is an error whose code is an `UnlockRefusalCode`. */
 export interface ImportUnlockResponse {
   /** Always true on success. */
   unlocked: true;
