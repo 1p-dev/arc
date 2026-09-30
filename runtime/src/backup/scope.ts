@@ -3,6 +3,7 @@ import { listManualFoldSources, listProjectFoldSources, type FoldSource } from "
 import { parseProjectSkillEntityId } from "../projects/skills-store.js";
 import { snapshotProjectGraph, type ProjectGraphSnapshot } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
+import type { ExportStartRequest } from "./full-contracts.js";
 import {
   SELECTION_KEY_BY_TYPE,
   isFoldProjectUuid,
@@ -35,6 +36,36 @@ export function instanceScopeSelection(): Selection {
     (selection as Record<string, "all">)[SELECTION_KEY_BY_TYPE[type]] = "all";
   }
   return selection;
+}
+
+/** Ids left out of a selection key that stays `"all"` (server-side select all). */
+export type SelectionExclusions = NonNullable<ExportStartRequest["exclude"]>;
+
+/**
+ * Checks an export's exclusions against its selection: an exclusion is only
+ * meaningful on a key whose selection is `"all"`, and the `instance` singleton
+ * cannot be excluded from itself. The selection keeps `"all"`; the ids are
+ * left out only when the export packs (`resolveSelection`).
+ */
+export function validateSelectionExclusions(selection: Selection, exclude: SelectionExclusions | undefined): void {
+  const known = new Set<string>(Object.values(SELECTION_KEY_BY_TYPE));
+  for (const [key, ids] of Object.entries(exclude ?? {})) {
+    if (!known.has(key)) {
+      throw new Error(`backup: unknown selection key '${key}' in exclude`);
+    }
+    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
+      throw new Error(`backup: exclude on '${key}' must be a list of ids`);
+    }
+    if (ids.length === 0) {
+      continue;
+    }
+    if (key === "instance") {
+      throw new Error("backup: the instance cannot be excluded from itself; leave it out of the selection instead");
+    }
+    if (selection[key as keyof Selection] !== "all") {
+      throw new Error(`backup: exclude on '${key}' needs that selection to be "all"`);
+    }
+  }
 }
 
 /** The selection an export runs with: the request's, or everything when an `instance` export names none. */
@@ -221,8 +252,18 @@ export function scopeRequiredProjectIds(scope: ExportScope, graph: ExportProject
   return [];
 }
 
+/**
+ * The ids each project-linked type may export: the members and global links of
+ * the graph's projects. Every project-linked type is present, empty when no
+ * project links one, because no membership means none: a Project Bundle of a
+ * project without flows exports no flow (it used to export every flow on the
+ * instance). An item no project links is reached only by the `instance` scope.
+ */
 export function eligibleIdsByEntityType(graph: ExportProjectGraph): Partial<Record<EntityType, Set<string>>> {
   const result: Partial<Record<EntityType, Set<string>>> = {};
+  for (const type of Object.keys(PROJECT_TYPE_BY_ENTITY_TYPE) as EntityType[]) {
+    result[type] = new Set();
+  }
   const entityTypeByProjectType = new Map<ProjectEntityType, EntityType>(
     Object.entries(PROJECT_TYPE_BY_ENTITY_TYPE).map(([entityType, projectType]) => [
       projectType,

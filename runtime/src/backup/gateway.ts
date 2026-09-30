@@ -11,6 +11,7 @@ import { writeAudit } from "./audit.js";
 import type {
   ExportEstimateRequest,
   ExportEstimateResponse,
+  ExportStartResponse,
   ImportCreateRequest,
   ImportCreateResponse,
   ImportUnlockResponse,
@@ -27,7 +28,7 @@ import { discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import type { ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
-import { captureExportProjectGraph, exportSelectionFor, scopeEligibleIds, validateExportScope } from "./scope.js";
+import { captureExportProjectGraph, scopeEligibleIds, validateExportScope, type SelectionExclusions } from "./scope.js";
 
 interface GatewayApi {
   registerGatewayMethod: (
@@ -66,7 +67,6 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // -------------------------------------------------------------------------
 
   api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, context }) => {
-    const { startExport } = await loadBackupRuntime();
     configureBackupRuntime(context);
     const actor = connection?.principal?.id ?? "unknown";
     const scope = params?.scope as ExportScope | undefined;
@@ -74,32 +74,32 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "scope_required", message: "export scope is required" });
       return;
     }
-    // A full backup (`{ kind: "instance" }`) that names no types means all of them.
-    const selection = exportSelectionFor(scope, params?.selection as Selection | undefined);
     const flags = (params?.flags as ExportFlags | undefined) ?? {
       includeDependencies: true,
       includeWorkspaceFiles: false,
       includeSecrets: false,
     };
+    // INTEGRATION (lane 4): the password re-check (`verifyReauthProof` with the
+    // handler's `client`) comes first when secrets are ticked or the scope is
+    // `instance`, and the audit actor is `signedInUserId(client)`.
+    const { startBackup, BackupStartError } = await import("./full-backup.js");
     try {
-      validateExportScope(scope, selection);
-      scopeEligibleIds(scope, selection, captureExportProjectGraph(scope));
+      const response: ExportStartResponse = await startBackup({
+        actor,
+        scope,
+        selection: params?.selection as Selection | undefined,
+        ...(params?.exclude ? { exclude: params.exclude as SelectionExclusions } : {}),
+        flags,
+        platformVersion,
+        ...(typeof params?.passphrase === "string" ? { passphrase: params.passphrase } : {}),
+      });
+      respond(true, response);
     } catch (err) {
       respond(false, undefined, {
-        code: "invalid_scope",
+        code: err instanceof BackupStartError ? err.code : "start_failed",
         message: err instanceof Error ? err.message : String(err),
       });
-      return;
     }
-    const exportId = startExport({
-      selection,
-      scope,
-      flags,
-      actor,
-      platformVersion,
-      ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
-    });
-    respond(true, { exportId });
   });
 
   // What the Backup tab says before the button is pressed: counts, bytes,
@@ -226,6 +226,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     const actor = connection?.principal?.id ?? "unknown";
     const newId = startExport({
       selection: rec.selection,
+      ...(rec.exclude ? { exclude: rec.exclude } : {}),
       scope: rec.scope,
       flags: rec.flags,
       actor,

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import {
   closeOrchestrationDb,
@@ -11,14 +11,16 @@ import {
 import { createProject } from "../projects/store.js";
 import { captureEnv } from "../test-utils/env.js";
 import { listAudit } from "./audit.js";
+import { resolveSelection } from "./deps.js";
 import { estimateExport, ESTIMATED_COMPRESSION_RATIO } from "./estimate.js";
 import { startExport } from "./export.js";
+import { startFullBackup } from "./full-backup.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
 import { extractAllToDir } from "./import-archive.js";
 import { isMasterManifestV7, SELECTION_KEY_BY_TYPE, SUPPORTED_BACKUP_SCHEMA_VERSIONS } from "./manifest.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
-import type { ExportRecord } from "./registry.js";
+import { getExport, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   captureExportProjectGraph,
@@ -27,6 +29,7 @@ import {
   scopeEligibleIds,
   scopeRequiredProjectIds,
   validateExportScope,
+  validateSelectionExclusions,
 } from "./scope.js";
 
 // The `instance` scope is "everything": every type, project member or not,
@@ -79,9 +82,8 @@ afterEach(() => {
 });
 
 /** A workspace no project links: invisible to every project scope. */
-function seedUnlinkedWorkspace(): string {
-  const id = "ws-unlinked";
-  const localPath = path.join(root, "unlinked-workspace");
+function seedUnlinkedWorkspace(id = "ws-unlinked"): string {
+  const localPath = path.join(root, id === "ws-unlinked" ? "unlinked-workspace" : id);
   fs.mkdirSync(localPath, { recursive: true });
   const now = new Date().toISOString();
   getOrchestrationDb()
@@ -89,7 +91,7 @@ function seedUnlinkedWorkspace(): string {
       `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
        VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
     )
-    .run(id, "unlinked", "Unlinked", null, localPath, now, now);
+    .run(id, id, id, null, localPath, now, now);
   return id;
 }
 
@@ -102,12 +104,13 @@ function seedSharedSkill(): string {
 }
 
 function runInstanceExport(
-  options: { includeWorkspaceFiles?: boolean; skipOnError?: boolean } = {},
+  options: { includeWorkspaceFiles?: boolean; skipOnError?: boolean; exclude?: Record<string, string[]> } = {},
 ): Promise<{ record: ExportRecord; parts: string[] }> {
   const parts: string[] = [];
   return new Promise((resolve, reject) => {
     startExport({
       selection: instanceScopeSelection(),
+      ...(options.exclude ? { exclude: options.exclude } : {}),
       scope: { kind: "instance" },
       flags: {
         includeDependencies: true,
@@ -278,5 +281,93 @@ describe("sizing a full backup before it starts", () => {
     expect((candidates.payload as { items: Array<{ id: string }> }).items.map((item) => item.id)).toContain(
       workspaceId,
     );
+  });
+});
+
+describe("a project scope, an exclusion and the full backup", () => {
+  it("exports none of a type the project has no members of", async () => {
+    const workspaceId = seedUnlinkedWorkspace();
+    const project = createProject({ name: "No workspaces" });
+    const scope = { kind: "project", projectId: project.id } as const;
+    const eligible = scopeEligibleIds(scope, { workspaces: "all" }, captureExportProjectGraph(scope));
+    // No membership means none, not every workspace on the instance.
+    expect(eligible?.workspace).toEqual(new Set());
+    const resolved = await resolveSelection({ workspaces: "all" }, true, {
+      eligibleIds: eligible,
+      projectIds: [project.id],
+    });
+    expect(resolved.map((entity) => entity.id)).not.toContain(workspaceId);
+    expect(resolved).toEqual([]);
+  });
+
+  it('keeps "all" with its exclusions in the record and the manifest, and leaves the ids out of the archive', async () => {
+    const kept = seedUnlinkedWorkspace("ws-kept");
+    const left = seedUnlinkedWorkspace("ws-left");
+    const exclude = { workspaces: [left] };
+    const { record, parts } = await runInstanceExport({ exclude });
+    expect(record.selection.workspaces).toBe("all");
+    expect(getExport(record.id)).toMatchObject({ selection: { workspaces: "all" }, exclude });
+    const dir = path.join(root, "extracted-exclude");
+    for (const part of parts) {
+      await extractAllToDir(part, dir);
+    }
+    const master = JSON.parse(fs.readFileSync(path.join(dir, "manifest.json"), "utf8")) as MasterManifestV7;
+    expect(master.selection.workspaces).toBe("all");
+    expect(master.exclude).toEqual(exclude);
+    const ids = master.entities.filter((entity) => entity.type === "workspace").map((entity) => entity.id);
+    expect(ids).toContain(kept);
+    expect(ids).not.toContain(left);
+  });
+
+  it('refuses an exclusion that is not against "all", or of the instance itself', () => {
+    expect(() => validateSelectionExclusions({ workspaces: ["a"] }, { workspaces: ["a"] })).toThrow(
+      /needs that selection/,
+    );
+    expect(() => validateSelectionExclusions({ instance: "all" }, { instance: ["instance"] })).toThrow(
+      /cannot be excluded/,
+    );
+    expect(() => validateSelectionExclusions({ agents: "all" }, { nonsense: ["x"] } as never)).toThrow(
+      /unknown selection key/,
+    );
+    expect(() => validateSelectionExclusions({ agents: "all" }, { agents: ["main"] })).not.toThrow();
+  });
+
+  it("prepares a full backup through startFullBackup: the instance scope, workspace files and agent skills", async () => {
+    seedUnlinkedWorkspace();
+    const started = await startFullBackup({ actor: "tester", includeSecrets: false });
+    expect(started).toMatchObject({ exportId: expect.any(String), mode: "wholeSet" });
+    await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("ready"), { timeout: 30_000 });
+    const record = getExport(started.exportId)!;
+    expect(record.scope).toEqual({ kind: "instance" });
+    expect(record.flags).toMatchObject({ includeWorkspaceFiles: true, includeSecrets: false });
+    const start = listAudit(1, 0, { action: "export.start", targetId: started.exportId })[0];
+    expect(start?.details?.flags).toMatchObject({ includeAgentSkills: true, includeWorkspaceFiles: true });
+  });
+
+  it("answers backup.export.start with the export and its mode, and refuses a bad scope by code", async () => {
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const call = async (params: Record<string, unknown>) =>
+      await new Promise<{ ok: boolean; payload?: unknown; error?: { code: string } }>((resolve) => {
+        void handlers.get("backup.export.start")!({
+          params,
+          respond: (ok: boolean, payload?: unknown, error?: { code: string }) => resolve({ ok, payload, error }),
+        });
+      });
+    const flags = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
+    const started = await call({ scope: { kind: "instance" }, flags });
+    expect(started.ok).toBe(true);
+    expect(started.payload).toMatchObject({ exportId: expect.any(String), mode: "wholeSet" });
+    await vi.waitFor(
+      () => expect(getExport((started.payload as { exportId: string }).exportId)?.status).toBe("ready"),
+      { timeout: 30_000 },
+    );
+    const refused = await call({ scope: { kind: "global" }, selection: { agents: "all" }, flags });
+    expect(refused).toMatchObject({ ok: false, error: { code: "invalid_scope" } });
+    const badExclude = await call({ scope: { kind: "instance" }, exclude: { instance: ["instance"] }, flags });
+    expect(badExclude).toMatchObject({ ok: false, error: { code: "invalid_scope" } });
   });
 });

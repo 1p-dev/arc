@@ -915,6 +915,9 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   );
   migrateAddColumn(db, "backup_exports", "scopeJson", "TEXT");
   migrateAddColumn(db, "backup_export_parts", "state", "TEXT NOT NULL DEFAULT 'ready'");
+  // Server-side select all (the full backup round): the ids left out of a
+  // selection key that stays "all", so a stored selection never lists every id.
+  migrateAddColumn(db, "backup_exports", "excludeJson", "TEXT");
   migrateAddColumn(
     db,
     "memory_systems",

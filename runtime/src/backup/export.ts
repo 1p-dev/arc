@@ -46,12 +46,16 @@ import {
   scopeEligibleIds,
   scopeRequiredProjectIds,
   validateExportScope,
+  validateSelectionExclusions,
+  type SelectionExclusions,
 } from "./scope.js";
 import { ObservedZipPartWriter } from "./token-scan.js";
 import { sha256Buffer, type PartStreamEncryption } from "./zip-stream.js";
 
 export interface StartExportOptions {
   selection: Selection;
+  /** Ids left out of a selection key that stays `"all"`; the stored selection and the manifest keep `"all"`. */
+  exclude?: SelectionExclusions;
   scope: ExportScope;
   flags: ExportFlags;
   actor: string;
@@ -90,11 +94,13 @@ export function startExport(options: StartExportOptions): string {
     id: exportId,
     createdBy: options.actor,
     selection: options.selection,
+    ...(options.exclude ? { exclude: options.exclude } : {}),
     scope: options.scope,
     flags: options.flags,
   });
   writeAudit(options.actor, "export.start", exportId, {
     selection: options.selection,
+    ...(options.exclude ? { exclude: options.exclude } : {}),
     scope: options.scope,
     flags: options.flags,
   });
@@ -152,6 +158,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   mkdirSync(outDir, { recursive: true });
 
   validateExportScope(options.scope, options.selection);
+  validateSelectionExclusions(options.selection, options.exclude);
   const projectGraph = captureExportProjectGraph(options.scope);
   const eligibleIds = scopeEligibleIds(options.scope, options.selection, projectGraph);
 
@@ -163,6 +170,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   const selected = await resolveSelection(options.selection, options.flags.includeDependencies, {
     eligibleIds,
     projectIds,
+    ...(options.exclude ? { exclude: options.exclude } : {}),
   });
   const touchedProjectGraph = filterGraphToExportedEntities(
     projectGraph,
@@ -189,6 +197,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     eligibleIds,
     projectIds: selectedProjectIds,
     requiredEntities: requiredDefaultWorkspaces,
+    ...(options.exclude ? { exclude: options.exclude } : {}),
   });
 
   // Without secrets, every text entry is scanned for a credential's shape and
@@ -290,6 +299,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     createdAt: new Date().toISOString(),
     createdBy: { user: options.actor },
     selection: options.selection,
+    ...(options.exclude && Object.keys(options.exclude).length > 0 ? { exclude: options.exclude } : {}),
     flags: options.flags,
     scope: options.scope,
     projects: exportedProjects,

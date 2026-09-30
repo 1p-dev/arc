@@ -1,7 +1,7 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import type { PreparedPartState } from "./full-contracts.js";
+import type { ExportStartRequest, PreparedPartState } from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
@@ -24,6 +24,8 @@ export interface ExportRecord {
   createdAt: number;
   createdBy: string;
   selection: Selection;
+  /** Ids left out of a selection key that stays `"all"`; resolved only when the export packs. */
+  exclude?: NonNullable<ExportStartRequest["exclude"]>;
   scope: ExportScope;
   flags: ExportFlags;
   status: ExportStatus;
@@ -67,6 +69,7 @@ interface ExportRow {
   createdAt: number;
   createdBy: string;
   selectionJson: string;
+  excludeJson?: string | null;
   scopeJson: string | null;
   includeSecrets: number;
   includeWorkspaceFiles: number;
@@ -84,6 +87,7 @@ function rowToExport(row: ExportRow): ExportRecord {
     createdAt: row.createdAt,
     createdBy: row.createdBy,
     selection: JSON.parse(row.selectionJson) as Selection,
+    ...(row.excludeJson ? { exclude: JSON.parse(row.excludeJson) as NonNullable<ExportStartRequest["exclude"]> } : {}),
     scope: row.scopeJson ? (JSON.parse(row.scopeJson) as ExportScope) : { kind: "allProjects" },
     flags: {
       includeSecrets: row.includeSecrets === 1,
@@ -103,21 +107,23 @@ function rowToExport(row: ExportRow): ExportRecord {
 // ---------------------------------------------------------------------------
 
 export function createExport(
-  rec: Pick<ExportRecord, "id" | "createdBy" | "selection" | "scope" | "flags">,
+  rec: Pick<ExportRecord, "id" | "createdBy" | "selection" | "exclude" | "scope" | "flags">,
 ): ExportRecord {
   const db = getDb();
   const now = Date.now();
+  const exclude = rec.exclude && Object.keys(rec.exclude).length > 0 ? rec.exclude : undefined;
   db.prepare(
     `INSERT INTO backup_exports
-       (id, createdAt, createdBy, selectionJson, scopeJson, includeSecrets,
+       (id, createdAt, createdBy, selectionJson, excludeJson, scopeJson, includeSecrets,
         includeWorkspaceFiles, includeDependencies, status)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'building')`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'building')`,
   ).run(
     ...sqlParams(
       rec.id,
       now,
       rec.createdBy,
       JSON.stringify(rec.selection),
+      exclude ? JSON.stringify(exclude) : null,
       JSON.stringify(rec.scope),
       rec.flags.includeSecrets ? 1 : 0,
       rec.flags.includeWorkspaceFiles ? 1 : 0,
@@ -129,6 +135,7 @@ export function createExport(
     createdAt: now,
     createdBy: rec.createdBy,
     selection: rec.selection,
+    ...(exclude ? { exclude } : {}),
     scope: rec.scope,
     flags: rec.flags,
     status: "building",

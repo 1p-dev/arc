@@ -32,6 +32,8 @@ export async function resolveSelection(
       id: string;
       reason: string;
     }>;
+    /** Ids left out of an `"all"` key (server-side select all); a dependency still comes in. */
+    exclude?: Partial<Record<keyof Selection, readonly string[]>>;
   } = {},
 ): Promise<ResolvedEntity[]> {
   // Reject unknown selection keys instead of silently ignoring them (the old
@@ -60,8 +62,11 @@ export async function resolveSelection(
       const items = scopedIds
         ? await packer.list([...scopedIds], { projectIds: options.projectIds })
         : await packer.list("all", { projectIds: options.projectIds });
+      const excluded = new Set(options.exclude?.[key] ?? []);
       for (const item of items) {
-        queue.push({ type, id: item.id });
+        if (!excluded.has(item.id)) {
+          queue.push({ type, id: item.id });
+        }
       }
     } else if (Array.isArray(ids) && ids.length > 0) {
       const scopedIds = options.eligibleIds?.[type];
