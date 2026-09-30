@@ -558,6 +558,25 @@ export class MovePuller {
     };
   }
 
+  /**
+   * The import this pull feeds was cancelled (`backup.import.cancel`): the pull
+   * ends at once, whatever its state. One still awaiting confirmation has
+   * accepted no set, so its derived key and claim token are blanked now; a
+   * moving one's go once its sets have settled, as for any ended pull.
+   */
+  importCancelled(importId: string): void {
+    const pull = getPull(importId);
+    if (!pull || ENDED_PULL_STATES.has(pull.state)) {
+      return;
+    }
+    this.end(pull, { state: "failed" });
+    if (pull.state === "awaitingConfirmation") {
+      forgetPullKeys(importId);
+    } else {
+      this.ctx.onActivity();
+    }
+  }
+
   // -------------------------------------------------------------------------
   // The loop
   // -------------------------------------------------------------------------
@@ -925,6 +944,9 @@ export class MovePuller {
     }
   }
 }
+
+/** A pull in one of these never moves again. */
+const ENDED_PULL_STATES: ReadonlySet<PullState> = new Set<PullState>(["pulled", "refused", "failed"]);
 
 /** Failures no new offer of the same part can cure: the pull ends on them. */
 const ENDS_THE_PULL: ReadonlySet<TransferRefusalToken> = new Set<TransferRefusalToken>([

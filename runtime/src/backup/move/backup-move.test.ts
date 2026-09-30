@@ -46,9 +46,10 @@ import {
   type ManifestSummaryV7,
   type PreparedPartStatus,
 } from "../full-contracts.js";
+import { registerBackupGatewayMethods } from "../gateway.js";
 import { createImport, getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
-import { createBackupMove, type BackupMove } from "./consumer.js";
+import { createBackupMove, resetBackupMoveForTests, type BackupMove } from "./consumer.js";
 import { backupMoveDeps, configureBackupMoveDeps, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
 import { MoveSourceError } from "./errors.js";
 import { moveSourceRef } from "./handles.js";
@@ -742,6 +743,46 @@ describe("pulling", () => {
     // A pull that has ended stays ended.
     await next.move.tick();
     expect(next.move.puller.status(importId)?.state).toBe("failed");
+  });
+
+  it("ends a pull awaiting confirmation when its import is cancelled, and forgets the code's key at once", async () => {
+    const clock = { now: Date.now() };
+    const { preparedSet } = await fakePreparedSet([Buffer.from("one")]);
+    const old = await startSide("old", { preparedSet }, clock);
+    const next = await startSide("new", {}, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    expect(getPull(importId)).toMatchObject({ state: "awaitingConfirmation" });
+    expect(getPull(importId)?.signingKey).not.toBe("");
+
+    updateImportStatus(importId, "cancelled");
+    next.move.puller.importCancelled(importId);
+    expect(getPull(importId)).toMatchObject({ state: "failed", signingKey: "", claim: "" });
+    expect(next.move.puller.needsTicks()).toBe(false);
+    await expect(next.move.puller.confirm(importId)).rejects.toMatchObject({ code: "failed" });
+  });
+
+  it("is ended by backup.import.cancel itself, before anything was confirmed", async () => {
+    const clock = { now: Date.now() };
+    const { preparedSet } = await fakePreparedSet([Buffer.from("one")]);
+    const old = await startSide("old", { preparedSet }, clock);
+    const next = await startSide("new", {}, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    cleanups.push(() => resetBackupMoveForTests());
+    const handlers = new Map<
+      string,
+      (ctx: { params?: Record<string, unknown>; respond: () => void }) => Promise<void>
+    >();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const respond = vi.fn();
+    await handlers.get("backup.import.cancel")!({ params: { importId }, respond });
+    expect(respond).toHaveBeenCalledWith(true, { ok: true });
+    expect(getImport(importId)?.status).toBe("cancelled");
+    expect(getPull(importId)).toMatchObject({ state: "failed", signingKey: "", claim: "" });
   });
 
   it("refuses this instance's own code as a self transfer, on both ends", async () => {

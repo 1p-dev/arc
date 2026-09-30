@@ -28,6 +28,7 @@ import type {
 import { registerBackupPagingMethods } from "./gateway-paging.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
+import { endPullOfCancelledImport } from "./move/readers.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import { REAUTH_REFUSAL_MESSAGES, signedInUserId, verifyReauthProof, type ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, getImport } from "./registry.js";
@@ -432,6 +433,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
     const { updateImportStatus } = await import("./registry.js");
     updateImportStatus(id, "cancelled");
+    // A pull feeding it ends too, awaiting confirmation or moving, and forgets the code's key.
+    await endPullOfCancelledImport(id);
     // A cancelled restore's parts are gigabytes nobody will read.
     const { discardImportStaging } = await loadBackupRuntime();
     discardImportStaging(id);
