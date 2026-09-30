@@ -49,6 +49,7 @@ const COVERAGE: ReadonlyArray<{ type: string; skill: SkillName }> = [
   { type: "ReauthRefusalCode", skill: "backup-router" },
   { type: "PassphraseRefusalCode", skill: "ui-backups" },
   { type: "UnlockRefusalCode", skill: "backup-restore" },
+  { type: "RestoreAccessStoreKind", skill: "backup-restore" },
 ];
 
 /** The move's pull, whose confirmation step (`backup.pull.confirm`) refuses with the blockers its preflight finds. */

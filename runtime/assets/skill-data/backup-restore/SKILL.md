@@ -3,7 +3,7 @@ name: backup-restore
 parent: backup-router
 description: "Restoring a backup from files or a pull, and after it: every Restore tab state and preview blocker with its fix, the one restart, arriving paused and Go live, the Finish setting up checklist and reindexing. Load when a restore is refused, stuck or failed, or channels stay silent after one."
 tier: deferred
-tags: [restore, restoring, drop-zone, choose-files, parts, manifest, passphrase, wrong-passphrase, missing-part, damaged, not-fresh, instance-in-use, wont-fit, too-new, too-old, restart, restarting, paused, go-live, silent-bot, checklist, finish-setting-up, reconnect, reindex, needs-attention, failed]
+tags: [restore, restoring, drop-zone, choose-files, parts, manifest, passphrase, wrong-passphrase, missing-part, damaged, not-fresh, instance-in-use, wont-fit, too-new, too-old, restart, restarting, paused, go-live, silent-bot, checklist, finish-setting-up, reconnect, reindex, needs-attention, failed, not-encrypted, plugins, hooks, hosted-apps, api-keys, left-behind]
 metadata:
   easy:
     emoji: "\U0001F6DF"
@@ -44,6 +44,7 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `missing_parts` | Parts of this backup have not arrived (the detail lists them) | Drop them; a pull fetches them by itself unless it was refused |
 | `foreign_part` | A part belongs to a different backup | Remove it and drop the right one |
 | `integrity` | A part is damaged: it does not match the backup's own checksums | Download that part again on the old instance and drop it again, or pull again with a new code |
+| `integrity`, on the instance part (`detail.instanceOnly`, with `detail.problems`) | "This backup asks to change parts of Easy that a restore never touches, so it can't be restored whole" (for example this instance's own sign-ins or keys, or a store Easy does not carry), or it says it carries secrets but its parts are not encrypted | Easy never makes such a backup, so treat it as changed by someone: restore only a backup the operator made. **Import chosen items** can still bring its chats, agents and other items |
 | `passphrase_required` | The backup is encrypted and not yet unlocked | The operator types the passphrase on the Restore tab |
 | `wrong_passphrase` | The passphrase does not open it | Check capitals, spaces and keyboard layout, then try again. Nobody can recover a lost passphrase: if it is lost, make a new backup on the old instance, if it still exists |
 | `too_new` | The backup is from a newer Easy than this instance | Update this instance (a hosted one: the provider does it), then restore again |
@@ -52,6 +53,25 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `wont_fit` | Not enough free space (needed against free, in the detail) | Free space, or ask the provider for more storage; a restore needs roughly the restored data plus a couple of parts |
 
 `reauth_unavailable` when restoring means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this. The other password refusals are in the `backup-router` skill.
+
+## What the preview shows
+
+"Ready to restore" lists what is in the backup, then:
+
+- **Not encrypted**: when the parts are not encrypted the preview says "This backup is not encrypted, so it could have been changed. Only restore a backup you made." Easy reads this from the parts themselves, not from what the backup says about itself. An encrypted backup cannot be changed without its passphrase.
+- **This restore brings**: what runs code or lets others in, with how each arrives. The `backup_status` tool gives each as `preview.brings[]` with `kind`, `count`, a few names in `examples`, and `arrival`: `paused` (switched off until Go live), `live` (on as soon as Easy restarts) or `notRestored` (set up again afterwards). Walk the operator through anything they do not expect before they press **Restore**.
+
+| Kind | What it is | How it arrives |
+|---|---|---|
+| `plugins` | Plugins installed on the old instance | Kept aside, put in place at Go live, which restarts Easy so they load |
+| `hooks` | Hooks installed on the old instance, and its hook switches (incoming hooks, event hooks) | Installed hooks as plugins; the switches arrive off and Go live turns them on |
+| `hostedApps` | Apps the old instance hosted | They do not start until Go live; each one's public address stays with the old instance (the checklist says which) |
+| `mcpServers` | MCP servers in the settings | Live |
+| `execPermissionMode` | The permission mode for running commands | Live; check it is the mode the operator wants here |
+| `apiKeys` | API keys, including coding-harness keys (only with secrets) | Revoked: a key from a backup never opens this instance. Issue new ones afterwards |
+| `a2aPairings` | Connections to agents on other instances | Live only when this instance has the old one's address; otherwise they stay behind, to pair again |
+
+- **Left behind at the old instance**: stores the old instance had that Easy does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
 
 ## The passphrase when restoring
 
@@ -93,7 +113,11 @@ When the items are applied and the instance's own files are staged, Easy restart
 
 ## Arriving paused, then Go live
 
-Messaging channels, scheduled tasks, flow triggers, webhooks and phone lines arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel, fires no schedule and takes no webhook call: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. The Done screen says how many items "are switched off until you go live" and "Stop the old instance first, then press Go live" (the `backup-move` skill says why). **Go live** switches on exactly what was on at the source, nothing more. It is the operator's button.
+Messaging channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, hosted apps and installed plugins and hooks arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel (not even a bot whose token is only in the environment), fires no schedule, takes no webhook or hook call and starts no hosted app: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. The Done screen lists them by kind and says "Stop the old instance first, then press Go live" (the `backup-move` skill says why). **Go live** switches on exactly what was on at the source, nothing more, then starts every channel and hosted app. It is the operator's button.
+
+What the hold records, by `kind`: `channelAccount`, `scheduledTask`, `flowTrigger`, `webhook`, `phoneLine`, `hooks` (the incoming-hooks and event-hooks switches), `hostedApp`, and `installedCode` (a plugin or hook kept aside until Go live).
+
+When the restore brought plugins, hooks or event hooks, Go live answers `restarting` and the page says "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Easy starting.
 
 A channel still silent after Go live needs its account reconnected, which the checklist names.
 
@@ -106,15 +130,15 @@ The Done screen shows the counts restored against the counts in the backup, then
 | `goLive` | Channels and schedules are paused | **Go live** on the Done screen, after the old instance is stopped |
 | `reconnectAccount` | A provider or connected account needs signing in again | Admin > Providers (`/admin/providers`), or the account's own page |
 | `reconnectChannel` | A messaging channel needs its token or pairing again | Admin > Messaging (`/admin/channels`) |
-| `webhookUrl` | The instance's address changed, so this webhook's URL did; the detail gives the new one | Paste the new URL into the service that calls it; Admin > Webhooks (`/admin/webhooks`). Phone lines' provider URLs change the same way, on Admin > Phone lines (`/admin/phone-lines`) |
+| `webhookUrl` | The instance's address changed, so this webhook's URL did (the detail gives the new one); or "Webhooks were not included; create them again." (a backup without secrets); or "Hooks stay off until they have a token" | Paste the new URL into the service that calls it, or create the webhooks again, on Admin > Webhooks (`/admin/webhooks`). Phone lines' provider URLs change the same way, on Admin > Phone lines (`/admin/phone-lines`). Hooks need a token set before they can be turned on |
 | `reenterVaultItem` | A vault item came across by name only ("Re-enter ... in the vault"): the backup was made without secrets | Enter it again by hand on Admin > Vault (`/admin/vault`). It is a new item with a new id, so whatever used the old one stays switched off and reported until it is pointed at the new one, usually by reconnecting that account or channel. With secrets included, vault items come across with their ids and nothing needs re-entering |
 | `signInDevices` | Paired browsers and Easy Rider computers stay with the old instance | Pair them again; Admin > Devices (`/admin/devices`). The operator doing the restore stays signed in |
-| `reissueApiKey` | API keys did not come across | New keys on Admin > API keys (`/admin/api-keys`), then update the apps that use them |
-| `rePairA2a` | Connections to agents on other instances belong to the old address | Connect again on Admin > Agent Sharing (`/admin/agent-sharing`) |
+| `reissueApiKey` | API keys did not come across, or came across revoked ("Issue a new key in place of ...") | New keys on Admin > API keys (`/admin/api-keys`), then update the apps and coding harnesses that use them |
+| `rePairA2a` | Connections to agents on other instances belong to the old address, so they stayed behind | Connect again on Admin > Agent Sharing (`/admin/agent-sharing`) |
 | `installedTools` | Programs installed on the old instance are listed, not copied | Install again what is still needed; you may help with that |
 | `restartForPlugins` | Restored plugins load after one more restart | **Restart Runtime** on Admin > Runtime (`/admin/gateway`) |
 | `reindexing` | Search is being rebuilt, with progress in the detail | Nothing; see below |
-| `customDomain` | The custom domain still points at the old instance | Moving a domain is the provider's job: the operator asks them |
+| `customDomain` | The custom domain, or a hosted app's public address ("Give the hosted app at ... a public address here"), still points at the old instance | Moving a domain is the provider's job: the operator asks them. A hosted app gets a new address when it is hosted again |
 
 ## Reindexing
 
