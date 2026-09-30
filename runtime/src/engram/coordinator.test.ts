@@ -3112,6 +3112,59 @@ describe("Engram coordinator safety loop", () => {
     expect(inspectPending).toHaveBeenCalledTimes(9);
   });
 
+  it("tells the operator once when a baseline check finds something only a person can resolve (#900)", async () => {
+    const db = createDb();
+    const slug = "advisory-memory";
+    seedSpaces(db, [slug]);
+    const inspectPending = vi.fn(() => ({
+      hasWork: false,
+      inboxFiles: 0,
+      pendingKeys: [],
+      hasZoneWork: false,
+    }));
+    const adapter = createAdapter(inspectPending, undefined, [slug]);
+    let finding: { code: string; reason: string } | null = {
+      code: "memory_space_legacy_inbox_unadmitted",
+      reason: "1 file(s) in an old inbox folder are not in its inbox.",
+    };
+    adapter.maintainBaseline = vi.fn(async () => ({
+      ...baselineResult(slug),
+      code: finding?.code ?? null,
+      reason: finding?.reason ?? null,
+    }));
+    const notifyOperator = vi.fn();
+    const coordinator = new EngramCoordinator({ db, getRuntimeAdapter: () => adapter, notifyOperator });
+    const internal = coordinator as unknown as { scanAndQueue(now: number): Promise<void> };
+    const recheck = () =>
+      db.prepare("UPDATE engram_memory_settings SET baseline_next_check_at = NULL WHERE slug = ?").run(slug);
+
+    await internal.scanAndQueue(BASE_TIME);
+    // An advisory never stops the Space: it is still inspected for work.
+    expect(inspectPending).toHaveBeenCalledTimes(1);
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+    expect(notifyOperator).toHaveBeenCalledWith({
+      kind: "memory_advisory",
+      slug,
+      code: "memory_space_legacy_inbox_unadmitted",
+      reason: "1 file(s) in an old inbox folder are not in its inbox.",
+    });
+
+    recheck();
+    await internal.scanAndQueue(BASE_TIME + 60_000);
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+
+    finding = null;
+    recheck();
+    await internal.scanAndQueue(BASE_TIME + 120_000);
+    expect(getEngramMemorySettings(slug, db)).toMatchObject({ baselineCode: null, baselineReason: null });
+    expect(notifyOperator).toHaveBeenCalledTimes(1);
+
+    finding = { code: "memory_space_legacy_inbox_unadmitted", reason: "1 new file." };
+    recheck();
+    await internal.scanAndQueue(BASE_TIME + 180_000);
+    expect(notifyOperator).toHaveBeenCalledTimes(2);
+  });
+
   it("maintains an operator-disabled Memory Space without inspecting or queuing it", async () => {
     const db = createDb();
     const slug = "disabled-memory";

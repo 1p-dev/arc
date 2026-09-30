@@ -19,6 +19,13 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
       "Review /manage/engram for status and controls.",
     ].join("\n");
   }
+  if (notice.kind === "memory_advisory") {
+    return [
+      `[ENGRAM_MEMORY_ADVISORY] Memory Space ${JSON.stringify(notice.slug)} needs the operator's attention. It keeps sleeping meanwhile.`,
+      notice.reason,
+      `Finding: ${notice.code}.`,
+    ].join("\n");
+  }
   if (notice.kind === "memory_cooldown") {
     const lines = [
       `[ENGRAM_MEMORY_COOLDOWN] Engram paused Memory Space ${JSON.stringify(notice.slug)} after a failure confined to it.`,
@@ -104,6 +111,39 @@ export function formatEngramOperatorFaultNotice(notice: EngramOperatorFaultNotic
     "Review /manage/engram for status and controls.",
   );
   return lines.join("\n");
+}
+
+/**
+ * What reaches the operator's bell (and their channels) as well as the main
+ * chat, or null for a notice that stays in the chat.
+ *
+ * The main-chat line is a system event: it waits for the next turn, lives only
+ * in memory, and reaches the operator only if the model relays it. For most
+ * notices that is enough, because they resolve themselves. A Memory Space
+ * turned off for good does not (agency-agent#901: a Space stayed off for days
+ * with nobody told), and neither does an advisory that needs a person, so both
+ * also go to the operator directly, with the remediation.
+ */
+export function engramOperatorBellNotice(
+  notice: EngramOperatorFaultNotice,
+): { message: string; urgency: "normal" } | null {
+  if (notice.kind === "memory_fault") {
+    return {
+      message: [
+        `Engram turned Sleep off for Memory Space ${JSON.stringify(notice.slug)}, so its new notes are not being consolidated.`,
+        notice.reason,
+        `To fix it: ${notice.remediation}`,
+      ].join("\n"),
+      urgency: "normal",
+    };
+  }
+  if (notice.kind === "memory_advisory") {
+    return {
+      message: [`Memory Space ${JSON.stringify(notice.slug)} needs your attention.`, notice.reason].join("\n"),
+      urgency: "normal",
+    };
+  }
+  return null;
 }
 
 function ordinal(value: number): string {

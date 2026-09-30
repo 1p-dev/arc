@@ -822,6 +822,11 @@ export class EngramCoordinator {
         );
         return "deferred";
       }
+      // Only a new finding awaits anything: the ordinary healthy check must
+      // not add a tick to the scan it sits in.
+      if (result.code && result.reason && result.code !== input.memory.baselineCode) {
+        await this.notifyBaselineAdvisory(input.memory.slug, result.code, result.reason);
+      }
       return "ready";
     } catch (error) {
       const failure = parseEngramFailureFromError(error);
@@ -845,6 +850,21 @@ export class EngramCoordinator {
         trigger: input.trigger,
       });
       return isolated ? "deferred" : "halted";
+    }
+  }
+
+  /**
+   * A healthy or repaired baseline that still carries a code is an advisory:
+   * something for the operator that does not stop the Space sleeping, such as
+   * old inbox notes it could not admit (agency-agent#900). Said once, when the
+   * finding first appears; the stored code is what remembers it was said, so a
+   * restart does not repeat it, and a check that finds nothing clears it.
+   */
+  private async notifyBaselineAdvisory(slug: string, code: string, reason: string): Promise<void> {
+    try {
+      await this.notifyOperator({ kind: "memory_advisory", slug, code, reason });
+    } catch (error) {
+      log.warn(`Engram Memory Space advisory notification failed: ${asError(error)}`);
     }
   }
 

@@ -51,7 +51,7 @@ import { resolveMainSessionKey } from "../config/sessions.js";
 import { createConnectionOAuthHttpHandler } from "../connections/http.js";
 import { clearGatewayConnectionRuntime, initializeGatewayConnectionService } from "../connections/runtime.js";
 import { recheckEngramModelAdmission, startEngramCoordinator, stopEngramCoordinator } from "../engram/coordinator.js";
-import { formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
+import { engramOperatorBellNotice, formatEngramOperatorFaultNotice } from "../engram/operator-notices.js";
 import { createGatewayEngramRuntimeAdapter } from "../engram/runtime-adapter.js";
 import { clearAgentRunContext, onAgentEvent } from "../infra/agent-events.js";
 import { startBootCpuProfiler } from "../infra/boot-cpu-profiler.js";
@@ -85,6 +85,7 @@ import { startFoldUnindexedSweep } from "../knowledge/fold-unindexed-sweep.js";
 import { readChatTraceClientId, traceChat } from "../logging/chat-trace.js";
 import { startDiagnosticHeartbeat, stopDiagnosticHeartbeat } from "../logging/diagnostic.js";
 import { createSubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
+import { notifyOperatorOfMemorySpace } from "../memory-spaces/operator-notice.js";
 import { clearXaiSetupDefaultApiFromConfig } from "../migrations/2026-09-25-xai-setup-default-api.js";
 import { prepareEasyMigrations, runEasyMigrations } from "../migrations/index.js";
 import { createPermissionRequestHost } from "../permission-requests/host.js";
@@ -2392,6 +2393,12 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
             sessionKey: resolveMainSessionKey(cfgAtStart),
             contextKey: `engram:${notice.kind}`,
           });
+          // A Space turned off for good, or an advisory that needs a person,
+          // also goes to the operator directly (agency-agent#900, #901).
+          const bell = engramOperatorBellNotice(notice);
+          if (bell) {
+            void notifyOperatorOfMemorySpace(bell);
+          }
         },
         abortAllEngramSessions: (reason, sessionKeys) => {
           const abortOps = {

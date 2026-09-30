@@ -477,6 +477,18 @@ export type EngramOperatorFaultNotice =
       kind: "coordinator_fault";
       reason: string;
       retryAt: number;
+    }
+  | {
+      /**
+       * A Memory Space's baseline check found something the operator has to
+       * resolve that does not stop it sleeping, such as notes in an old inbox
+       * folder it could not admit (agency-agent#900). Sent once when the
+       * finding appears; it clears on the first check that no longer finds it.
+       */
+      kind: "memory_advisory";
+      slug: string;
+      code: string;
+      reason: string;
     };
 
 export type EngramDispatchPause = {

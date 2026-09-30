@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatEngramOperatorFaultNotice } from "./operator-notices.js";
+import { engramOperatorBellNotice, formatEngramOperatorFaultNotice } from "./operator-notices.js";
 
 describe("Engram operator fault notices", () => {
   it("identifies and explains a permanent target-local fault", () => {
@@ -200,5 +200,54 @@ describe("Engram operator fault notices", () => {
       `Classification: ${failure.scope}/${failure.permanence}; ${failure.category}/${failure.code}.`,
     );
     expect(notice).toContain(`Remediation: ${failure.remediation}`);
+  });
+
+  it("sends a Memory Space turned off for good to the operator directly, with the remediation (#901)", () => {
+    const bell = engramOperatorBellNotice({
+      kind: "memory_fault",
+      slug: "customer-notes",
+      reason:
+        'Memory Space customer-notes is not inside a registered workspace, and its owner agent "lena" no longer exists.',
+      faultAt: Date.parse("2026-09-26T08:00:00.000Z"),
+      scope: "memory_space",
+      permanence: "permanent",
+      category: "target_access",
+      code: "memory_workspace_not_registered",
+      remediation: "Delete the Memory Space if it is no longer needed.",
+    });
+
+    expect(bell?.urgency).toBe("normal");
+    expect(bell?.message).toContain('Engram turned Sleep off for Memory Space "customer-notes"');
+    expect(bell?.message).toContain("not inside a registered workspace");
+    expect(bell?.message).toContain("To fix it: Delete the Memory Space if it is no longer needed.");
+  });
+
+  it("sends an advisory to the operator too, and says the Space keeps sleeping (#900)", () => {
+    const notice = {
+      kind: "memory_advisory" as const,
+      slug: "lena-mem",
+      code: "memory_space_legacy_inbox_unadmitted",
+      reason: '1 file(s) in an old inbox folder beside Memory Space "lena-mem" are not in its inbox.',
+    };
+
+    expect(formatEngramOperatorFaultNotice(notice)).toContain("[ENGRAM_MEMORY_ADVISORY]");
+    expect(formatEngramOperatorFaultNotice(notice)).toContain("It keeps sleeping meanwhile.");
+    expect(engramOperatorBellNotice(notice)?.message).toContain("are not in its inbox");
+  });
+
+  it("keeps the self-resolving notices in the chat only", () => {
+    expect(
+      engramOperatorBellNotice({ kind: "coordinator_fault", reason: "inventory unavailable", retryAt: 0 }),
+    ).toBeNull();
+    expect(
+      engramOperatorBellNotice({
+        kind: "global_fault",
+        slug: "legal-memory",
+        reason: "timed out",
+        cooldownUntil: 0,
+        consecutiveFailures: 1,
+        globallyDisabled: false,
+      }),
+    ).toBeNull();
   });
 });
