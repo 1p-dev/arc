@@ -245,6 +245,8 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       sessionTarget: "isolated",
       wakeMode: "next-sentry",
       payload: { kind: "agentTurn", message: "hello" },
+      // Its answer stays in its own chat: no channel to deliver to on a fresh harness.
+      delivery: { mode: "none" },
     });
     taskId = task.id;
     files = await backUpAndDownload(pair.alpha, alphaClient);
