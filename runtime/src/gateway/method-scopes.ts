@@ -375,15 +375,6 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "engram.memory.settings.update",
     "engram.queue.cancel",
     "engram.trigger",
-    // Backup/restore writes (plugin-registered). import.preview is a WRITE: it
-    // extracts the staged archive to disk, validates it, and flips import state.
-    "backup.export.start",
-    "backup.export.delete",
-    "backup.export.rerun",
-    "backup.import.create",
-    "backup.import.preview",
-    "backup.import.apply",
-    "backup.import.cancel",
     "instructions.set",
     "project.create",
     "project.setup.create",
@@ -847,11 +838,24 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "job.usage",
     "job.healthCheck",
     "backup.export.candidates",
+    // Sizes a backup before it starts: walks the data roots and writes nothing.
+    "backup.export.estimate",
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
-    // Unlocks an encrypted backup import with its passphrase (backup/import-unlock.ts):
-    // the first step of a restore, which is admin territory like every restore.
+    // Backup and restore writes. A backup can carry every secret this instance
+    // holds and a restore replaces its stores, so both are the operator's
+    // admin territory (planning/backup-restore/full-export-import.md, "Who may
+    // press the buttons"). import.preview extracts the staged archive to disk,
+    // validates it, and flips import state; import.unlock takes an encrypted
+    // backup's passphrase (backup/import-unlock.ts), the first step of a restore.
+    "backup.export.start",
+    "backup.export.delete",
+    "backup.export.rerun",
+    "backup.import.create",
+    "backup.import.preview",
+    "backup.import.apply",
+    "backup.import.cancel",
     "backup.import.unlock",
     "channels.logout",
     "agents.create",

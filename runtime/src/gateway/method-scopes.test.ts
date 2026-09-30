@@ -73,14 +73,16 @@ describe("method scope resolution", () => {
     ["backup.export.list", ["operator.read"]],
     ["backup.import.status", ["operator.read"]],
     ["backup.audit.list", ["operator.read"]],
-    ["backup.export.start", ["operator.write"]],
-    ["backup.export.delete", ["operator.write"]],
-    ["backup.export.rerun", ["operator.write"]],
-    ["backup.import.create", ["operator.write"]],
-    // import.preview is a WRITE: it extracts the archive to disk + flips status.
-    ["backup.import.preview", ["operator.write"]],
-    ["backup.import.apply", ["operator.write"]],
-    ["backup.import.cancel", ["operator.write"]],
+    ["backup.export.estimate", ["operator.write"]],
+    // Every backup and restore write is admin: a backup can carry every secret,
+    // a restore replaces the stores.
+    ["backup.export.start", ["operator.admin"]],
+    ["backup.export.delete", ["operator.admin"]],
+    ["backup.export.rerun", ["operator.admin"]],
+    ["backup.import.create", ["operator.admin"]],
+    ["backup.import.preview", ["operator.admin"]],
+    ["backup.import.apply", ["operator.admin"]],
+    ["backup.import.cancel", ["operator.admin"]],
   ])("classifies backup method %s", (method, expected) => {
     expect(resolveLeastPrivilegeOperatorScopesForMethod(method)).toEqual(expected);
   });
@@ -159,8 +161,26 @@ describe("method scope resolution", () => {
     });
     expect(authorizeOperatorScopesForMethod("backup.import.preview", ["operator.read"])).toEqual({
       allowed: false,
-      missingScope: "operator.write",
+      missingScope: "operator.admin",
     });
+  });
+
+  it("keeps every backup and restore write from a write-scoped operator", () => {
+    for (const method of [
+      "backup.export.start",
+      "backup.export.delete",
+      "backup.export.rerun",
+      "backup.import.create",
+      "backup.import.preview",
+      "backup.import.apply",
+      "backup.import.cancel",
+    ]) {
+      expect(authorizeOperatorScopesForMethod(method, ["operator.read", "operator.write"])).toEqual({
+        allowed: false,
+        missingScope: "operator.admin",
+      });
+      expect(authorizeOperatorScopesForMethod(method, ["operator.admin"])).toEqual({ allowed: true });
+    }
   });
 
   it("allows project reads while project mutations retain the plugin write default", () => {
