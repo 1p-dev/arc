@@ -36,6 +36,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { getTaggedLogger } from "../../../logging/tagged-log.js";
 import { readProjectSkillNotesAt, readProjectSkillsConfig } from "../../../projects/skills-store.js";
 import { loadSkill } from "../../../sessions/session-skill-state.js";
 import { readAgentToolAllowlistDetailed } from "../../tools/policy/allowlist.js";
@@ -594,6 +595,14 @@ export function createSkillsLoadTool(
         } => r.hit !== null,
       );
       const misses = resolved.filter((r) => r.hit === null).map((r) => r.name);
+      if (misses.length > 0) {
+        // The reply below tells the model; this line tells the operator, in
+        // the same shape as a force-load miss, so both are counted (#899).
+        getTaggedLogger("skills").warn(
+          { evt: "skill-load-miss", agent: agentId ?? "", missing: misses.join(","), source: "skills_load" },
+          "skills_load found no skill by these names",
+        );
+      }
 
       // Persistent mode: pin every successful hit into SessionEntry.loadedSkills
       // so SKILL.md content is rebuilt into the system prompt on every future

@@ -19,6 +19,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolveEasyManagedSkillsDir } from "../../canon/paths.js";
+import { getTaggedLogger } from "../../logging/tagged-log.js";
 import { readProjectSkillsConfig } from "../../projects/skills-store.js";
 import { getLoadedSkills } from "../../sessions/session-skill-state.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
@@ -147,6 +148,40 @@ export function resetWorkspaceSkillsCacheForTest(): void {
   workspaceSkillsCache.clear();
 }
 
+// The last set of force-loaded names each agent could not resolve, as
+// reported. Same `Symbol.for` slot reasoning as the cache above: the plugin
+// graph and the runtime graph must share it, or each warns once of its own.
+const LOAD_MISSES_KEY = Symbol.for("easy.agents.skills.force-load-misses");
+const reportedLoadMisses = resolveGlobalSingleton(LOAD_MISSES_KEY, () => new Map<string, string>());
+
+/**
+ * A force-loaded skill that does not resolve is left out of the prompt, and
+ * the agent runs without it. Say so once, as one structured warning naming the
+ * agent and the names (#899): the prompt is rebuilt every turn, so the line is
+ * written when an agent's set of misses changes, not on every turn, and again
+ * if it recurs after being fixed.
+ */
+export function reportForceLoadMisses(agentId: string, missing: readonly string[]): void {
+  const key = [...new Set(missing)].sort().join(",");
+  if (!key) {
+    reportedLoadMisses.delete(agentId);
+    return;
+  }
+  if (reportedLoadMisses.get(agentId) === key) {
+    return;
+  }
+  reportedLoadMisses.set(agentId, key);
+  getTaggedLogger("skills").warn(
+    { evt: "skill-load-miss", agent: agentId, missing: key, source: "force-loaded" },
+    "force-loaded skill(s) resolve to nothing and were left out of the prompt",
+  );
+}
+
+/** Forget what was reported. For tests. */
+export function resetForceLoadMissReportsForTest(): void {
+  reportedLoadMisses.clear();
+}
+
 /**
  * Resolve which skills go into each tier for a given agent.
  *
@@ -263,6 +298,7 @@ export async function resolveSkillVisibilityFromInputs(
   // over universal -- matches the resolution order used by skills_load
   // and searchSkills.
   const forceLoaded: ResolvedSkillVisibility["forceLoaded"] = [];
+  const missing: string[] = [];
   for (const name of forceLoadedNames) {
     const resolved = await resolveSkillWithContext(name, resolutionContext);
     if (resolved) {
@@ -272,8 +308,11 @@ export async function resolveSkillVisibilityFromInputs(
         path: resolved.skillFile,
         promptScope: promptScopeForResolvedSource(resolved.source),
       });
+    } else {
+      missing.push(name);
     }
   }
+  reportForceLoadMisses(agentId, missing);
 
   // Resolve hinted: get metadata from search index
   const hinted: ResolvedSkillVisibility["hinted"] = [];
