@@ -287,13 +287,15 @@ class InPlaceReader {
     }
   }
 
+  /** The pending group an entry belongs to: its two-directory prefix, its one-directory prefix, or itself. */
   private groupOfEntry(name: string): string | null {
-    for (const group of this.pendingByGroup.keys()) {
-      if (name === group || (group.endsWith("/") && name.startsWith(group))) {
-        return group;
-      }
-    }
-    return null;
+    const segments = name.split("/");
+    const candidates = [
+      ...(segments.length > 2 ? [`${segments[0]}/${segments[1]}/`] : []),
+      ...(segments.length > 1 ? [`${segments[0]}/`] : []),
+      name,
+    ];
+    return candidates.find((candidate) => this.pendingByGroup.has(candidate)) ?? null;
   }
 
   /** Make an entity's files readable from the staging dir. */

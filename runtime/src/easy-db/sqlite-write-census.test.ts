@@ -416,7 +416,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "memory/manager-sync-ops.ts": { store: "memory-store.db", route: "sync" },
   "memory/memory-schema.ts": { store: "memory-store.db", route: "sync" },
 
-  // ---- orchestration.db (51) ----
+  // ---- orchestration.db (52) ----
   "agents/registry/create.ts": { store: "orchestration.db", route: "sync" },
   "agents/registry/delete.ts": { store: "orchestration.db", route: "sync" },
   "agents/tags/store.ts": { store: "orchestration.db", route: "sync" },
@@ -426,6 +426,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "backup/apply-knowledge.ts": { store: "orchestration.db", route: "sync" },
   "backup/audit.ts": { store: "orchestration.db", route: "sync" },
   "backup/import-run.ts": { store: "orchestration.db", route: "sync" },
+  "backup/prepared-set.ts": { store: "orchestration.db", route: "sync" },
   "backup/registry.ts": { store: "orchestration.db", route: "sync" },
   "channels/flow-conversation-locks.ts": { store: "orchestration.db", route: "sync" },
   "channels/operator/registry.ts": { store: "orchestration.db", route: "sync" },

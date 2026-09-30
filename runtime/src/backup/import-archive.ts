@@ -125,17 +125,13 @@ export async function openStagedPartZip(path: string, importId: string): Promise
   });
 }
 
-/** Every file entry of an open zip by name, read from its central directory. Duplicate names are refused. */
+/** Every file entry of an open zip by name, read from its central directory. */
 export async function indexZipEntries(zipfile: yauzl.ZipFile): Promise<Map<string, yauzl.Entry>> {
   return await new Promise<Map<string, yauzl.Entry>>((resolveIndex, reject) => {
     const entries = new Map<string, yauzl.Entry>();
     const onEntry = (entry: yauzl.Entry): void => {
+      // A name written twice reads as its last copy, as extracting the part did.
       if (!entry.fileName.endsWith("/")) {
-        if (entries.has(entry.fileName)) {
-          cleanup();
-          reject(new Error(`duplicate archive entry: ${entry.fileName}`));
-          return;
-        }
         entries.set(entry.fileName, entry);
       }
       zipfile.readEntry();
@@ -268,10 +264,26 @@ interface OpenPart {
  * unless a caller asks. Close it when done.
  */
 export class StagedArchive {
+  /** Entry names under each one- and two-directory prefix (`agents/`, `agents/<id>/`), so a group is found without a scan. */
+  private readonly byPrefix = new Map<string, string[]>();
+
   private constructor(
     private readonly parts: Map<number, OpenPart>,
     private readonly index: Map<string, { part: OpenPart; entry: yauzl.Entry }>,
-  ) {}
+  ) {
+    for (const name of index.keys()) {
+      const segments = name.split("/");
+      for (let depth = 1; depth <= Math.min(2, segments.length - 1); depth++) {
+        const prefix = `${segments.slice(0, depth).join("/")}/`;
+        const names = this.byPrefix.get(prefix);
+        if (names) {
+          names.push(name);
+        } else {
+          this.byPrefix.set(prefix, [name]);
+        }
+      }
+    }
+  }
 
   /**
    * Open these parts. Every part's `part.json`, when it has one, must name this
@@ -306,9 +318,8 @@ export class StagedArchive {
           if (name === PART_HEADER_ENTRY) {
             continue;
           }
-          if (index.has(name)) {
-            throw new Error(`duplicate archive entry across parts: ${name}`);
-          }
+          // Parts are opened in order, so a name in two parts reads as its
+          // copy in the later one, as extracting every part in order did.
           index.set(name, { part, entry });
         }
       }
@@ -333,13 +344,17 @@ export class StagedArchive {
 
   /** Entry names equal to `prefix` or under it (`prefix` ending in `/`); every name when empty. */
   entries(prefix = ""): string[] {
-    const names: string[] = [];
-    for (const name of this.index.keys()) {
-      if (prefix === "" || name === prefix || (prefix.endsWith("/") && name.startsWith(prefix))) {
-        names.push(name);
-      }
+    if (prefix === "") {
+      return [...this.index.keys()];
     }
-    return names;
+    if (!prefix.endsWith("/")) {
+      return this.index.has(prefix) ? [prefix] : [];
+    }
+    const indexed = this.byPrefix.get(prefix);
+    if (indexed || prefix.split("/").length <= 3) {
+      return [...(indexed ?? [])];
+    }
+    return [...this.index.keys()].filter((name) => name.startsWith(prefix));
   }
 
   /** The parts that hold entries under `prefix`. */

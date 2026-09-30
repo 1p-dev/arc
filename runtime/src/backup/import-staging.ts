@@ -241,7 +241,11 @@ export async function noteIncomingUpload(
 /** Forget an upload (finished, cancelled or stale) and delete its partial file. */
 export async function forgetIncomingUpload(importId: string, uploadId: string): Promise<void> {
   await withImportLock(importId, async () => {
-    const stagingDir = importStagingDir(importId);
+    // Never recreate a staging directory a cancel already deleted.
+    const stagingDir = join(dataDir(), "backups", "imports", importId);
+    if (!existsSync(stagingDir)) {
+      return;
+    }
     rmSync(join(stagingDir, ".incoming", `${uploadId}.part`), { force: true });
     const index = readIndex(stagingDir);
     if (index.incoming[uploadId]) {
