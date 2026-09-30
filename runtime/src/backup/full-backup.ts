@@ -37,10 +37,13 @@ import {
 /** How long prepared parts stay downloadable. */
 const BACKUP_TTL_MS = 24 * 60 * 60 * 1000;
 
+/** Why a backup could not start: the code `backup.export.start` and `backup.move.issue` answer. */
+export type BackupStartRefusalCode = "invalid_scope" | "wont_fit" | "too_many_files" | PassphraseRefusalCode;
+
 /** A backup that could not start, with the code the RPC answers. */
 export class BackupStartError extends Error {
   constructor(
-    readonly code: "invalid_scope" | "wont_fit" | "too_many_files" | PassphraseRefusalCode,
+    readonly code: BackupStartRefusalCode,
     message: string,
   ) {
     super(message);

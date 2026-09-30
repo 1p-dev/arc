@@ -52,6 +52,12 @@ const COVERAGE: ReadonlyArray<{ type: string; skill: SkillName }> = [
   { type: "RestoreAccessStoreKind", skill: "backup-restore" },
 ];
 
+/** Where a backup's start refuses (`backup.export.start`, and `backup.move.issue`, which prepares one). */
+const FULL_BACKUP = path.join(here, "full-backup.ts");
+
+/** The bound a backup's entries meet, as `manifest.ts` declares it. */
+const MANIFEST = path.join(here, "manifest.ts");
+
 /** The move's pull, whose confirmation step (`backup.pull.confirm`) refuses with the blockers its preflight finds. */
 const PULL_TARGET = path.join(here, "move", "target.ts");
 
@@ -189,6 +195,18 @@ describe("the backup skills word every code the contracts can report", () => {
     expect(codes).toEqual(expect.arrayContaining(["too_new", "wont_fit", "not_fresh", "passphrase_required"]));
     const text = readSkill("backup-move");
     expect(codes.filter((code) => !text.includes(`\`${code}\``))).toEqual([]);
+  });
+
+  it("explains every code a backup's start refuses with, and the entry bound as it is", () => {
+    const codes = unionMembers(FULL_BACKUP, "BackupStartRefusalCode");
+    expect(codes).toEqual(expect.arrayContaining(["invalid_scope", "wont_fit", "too_many_files"]));
+    const text = readSkill("ui-backups");
+    expect(codes.filter((code) => !text.includes(`\`${code}\``))).toEqual([]);
+    const bound = /export const MAX_ARCHIVE_ENTRIES = ([\d_]+);/.exec(readFileSync(MANIFEST, "utf8"))?.[1];
+    expect(bound, "MAX_ARCHIVE_ENTRIES in manifest.ts").toBeDefined();
+    const words = new Intl.NumberFormat("en-GB").format(Number(bound?.replaceAll("_", "")));
+    expect(text).toContain(`more than ${words} files`);
+    expect(readSkill("backup-move")).toContain(`more than ${words} files`);
   });
 
   it("reads a union through an import, so a type widened elsewhere is still covered", () => {

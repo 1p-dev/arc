@@ -22,6 +22,7 @@ Backup tab (`/admin/backups`), **Move to another Easy**, shown first, then **Get
 - **One hour, one instance.** It must be used within an hour, and the first instance to pull claims it; nobody else can use it after that. Once claimed, each part stays available to that instance for up to 12 hours, so a slow or interrupted pull still finishes.
 - **It is a key.** Anyone holding it within its hour can pull the backup; an encrypted one stays unreadable without the passphrase. It goes straight from one instance's page to the other's. If it went anywhere else, **Revoke** it and issue a new one.
 - **A move needs this instance to have a public HTTPS address.** Without one, which is usual when self-hosted, Move is not offered and the tab says to download the backup instead: **Download backup**, then restore from files.
+- **Getting a code prepares the backup first**, so it can be refused for the same reasons as **Download backup**, before any code exists: `too_many_files` (more than 500,000 files and items, with the folders holding the most named) and `wont_fit` (not enough free space). The `ui-backups` skill has each fix.
 
 The move's state, which the `backup_status` tool reports as the backup's `move.state`:
 

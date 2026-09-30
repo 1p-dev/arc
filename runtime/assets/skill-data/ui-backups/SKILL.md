@@ -1,7 +1,7 @@
 ---
 name: ui-backups
 description: "The Backups page (/admin/backups): Backup and Restore tabs for the whole instance (Move to another Easy, Download backup, Pull from another Easy, drop files) and a ... menu of per-type sections, Import chosen items and the audit log. Load when the operator asks about this page."
-tags: [backups, backup, restore, export, import, move, pull, get-a-move-code, download, download-all, include-secrets, passphrase, weak-passphrase, protect-with-a-passphrase, warnings, estimate, parts, manifest, last-backup, choose-files, project-bundle, projects, agents, skills, flows-jobs, workspaces, memory-spaces, scheduled-tasks, contacts, chats, import-chosen-items, merge, keep, overwrite, audit-log, informational]
+tags: [backups, backup, restore, export, import, move, pull, get-a-move-code, download, download-all, include-secrets, passphrase, weak-passphrase, too-many-files, protect-with-a-passphrase, warnings, estimate, parts, manifest, last-backup, choose-files, project-bundle, projects, agents, skills, flows-jobs, workspaces, memory-spaces, scheduled-tasks, contacts, chats, import-chosen-items, merge, keep, overwrite, audit-log, informational]
 parent: ui-admin
 metadata:
   easy:
@@ -27,6 +27,7 @@ Under **Back up everything**: the estimate ("About 4.2 GB in 9 parts") and when 
   - Keep every part and the manifest together, named as downloaded: an encrypted part is recognised only by its name.
   - If even two parts do not fit, the tab says so before starting, with the space needed and free.
   - Expired links: "The links of the last backup have expired", and **Prepare a new backup**.
+- **When a backup cannot start**, nothing is written and the tab says why. `too_many_files`: the backup would hold more than 500,000 files and items, the most a restore reads; the message gives the count and the five folders holding the most files (usually a `node_modules` or build folder in a workspace). Help the operator clear what can be rebuilt (a `node_modules` folder comes back with an install), then try again; a full backup never leaves files out by itself. `wont_fit`: not enough free space, with the space needed and free. `invalid_scope`: the request named something a backup cannot hold; start again from the tab. The passphrase refusals are above.
 - **Warnings.** "N files looked like they contain a password or key; they were included as they are", with **Show the files**. These are the operator's own files, uploads or chats, carried on purpose and flagged, never blocked; say what the files are and let the operator decide whether that matters for where they keep the backup. A key found in the instance's own settings is different: the backup fails and names where it was. The `backup_status` tool counts the warnings as `warningCount`.
 
 A backup's `status` in the `backup_status` tool is `building`, `ready`, `failed` or `expired` (its 24 hours passed and the files are gone: prepare it again). While it is prepared it is `packing`, `waitingForDownload` (preparing two at a time, and waiting for a part to be downloaded or moved), `finishing`, then `done` or `failed`. Each part is `preparing`, `ready`, `downloaded`, `moved` or `deleted`.
