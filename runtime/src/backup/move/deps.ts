@@ -14,8 +14,7 @@
  *
  * The shapes below are those functions' own and `productionDeps` binds them;
  * a test replaces any of them with `configureBackupMoveDeps` or passes its own.
- * Lane 2's fresh check is the one seam still answering "cannot say" until it
- * lands.
+ * A code issued with no export prepares lane 1's full backup (`startFullBackup`).
  */
 
 import type { FileHandle } from "node:fs/promises";
@@ -127,10 +126,24 @@ function productionDeps(): BackupMoveDeps {
       openPreparedSetManifest,
       subscribePreparedSet,
       confirmPartDelivered: (exportId, partNumber, via) => confirmPartDelivered(exportId, partNumber, via),
-      // A full backup is prepared by `backup.export.start` (lane 1's `instance` scope, with the
-      // same password proof); the Move panel then issues the code for that export.
-      prepareFullBackup: async () => {
-        throw new BackupMoveUnavailableError("prepareFullBackup");
+      // The same full backup the Backup tab's Download prepares (`startFullBackup`); the
+      // password was checked by `backup.move.issue` before this is called. A refusal keeps
+      // its code (a passphrase missing or too short, a backup that will not fit).
+      async prepareFullBackup({ actor, includeSecrets, passphrase }) {
+        const [{ startFullBackup, BackupStartError }, { MoveSourceError }] = await Promise.all([
+          import("../full-backup.js"),
+          import("./source.js"),
+        ]);
+        try {
+          const { exportId } = await startFullBackup({
+            actor,
+            includeSecrets, // secret-scan-ok: a boolean flag name
+            ...(passphrase !== undefined ? { passphrase } : {}),
+          });
+          return { exportId };
+        } catch (error) {
+          throw error instanceof BackupStartError ? new MoveSourceError(error.code, error.message) : error;
+        }
       },
     },
     staging: {
@@ -184,8 +197,10 @@ function productionDeps(): BackupMoveDeps {
       const { isImportUnlocked } = await import("../import-unlock.js");
       return isImportUnlocked(importId);
     },
-    // Lane 2's fresh check binds here once it is on main; until then a pull cannot say.
-    freshCheck: async () => null,
+    async freshCheck() {
+      const { checkFresh } = await import("../fresh-check.js");
+      return await checkFresh();
+    },
     audit(actor, action, targetId, details) {
       // The audit table stores any action text; lane 1 widens `writeAudit` to AuditActionV7.
       writeAudit(actor, action as AuditAction, targetId, details);

@@ -20,7 +20,7 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
@@ -46,11 +46,22 @@ import {
 import { createImport, getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import { createBackupMove, type BackupMove } from "./consumer.js";
-import type { BackupMoveDeps, PreparedSetEvent } from "./deps.js";
+import { backupMoveDeps, configureBackupMoveDeps, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
 import { createBackupMoveListingHttpHandler } from "./listing-route.js";
 import { MoveSourceError } from "./source.js";
 import { getMove, getPull } from "./store.js";
 import { MovePullError } from "./target.js";
+
+// The production seams' own bindings: lane 1's full backup and lane 2's fresh check.
+const bound = vi.hoisted(() => ({
+  startFullBackup: vi.fn(),
+  checkFresh: vi.fn(async () => ({ fresh: true as const, checkedAt: "2026-09-30T00:00:00.000Z" })),
+}));
+vi.mock("../full-backup.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../full-backup.js")>()),
+  startFullBackup: bound.startFullBackup,
+}));
+vi.mock("../fresh-check.js", () => ({ checkFresh: bound.checkFresh }));
 
 const EXPORT_ID = "exp1";
 const PASSWORD = "correct horse"; // secret-scan-ok: a test password, not a credential
@@ -791,3 +802,39 @@ async function listingOffers(old: Side, secret: string, claim: string, clock: Cl
   const body = (await response.json()) as { offers?: Array<{ offer: { manifestUrl: string } }> };
   return (body.offers ?? []).map((entry) => entry.offer);
 }
+
+describe("the production seams", () => {
+  afterEach(() => {
+    configureBackupMoveDeps(null);
+  });
+
+  it("prepare lane 1's full backup, keep its refusal codes, and read lane 2's fresh check", async () => {
+    configureBackupMoveDeps(null);
+    const deps = backupMoveDeps();
+    const { BackupStartError } = await import("../full-backup.js");
+    bound.startFullBackup.mockResolvedValueOnce({ exportId: "exp-full", mode: "wholeSet" });
+    await expect(
+      deps.preparedSet.prepareFullBackup({
+        actor: "operator-1",
+        includeSecrets: true, // secret-scan-ok: a boolean flag name
+        passphrase: "a long enough passphrase", // secret-scan-ok: a test passphrase
+        reauth: { password: "checked already" }, // secret-scan-ok: a test password
+      }),
+    ).resolves.toEqual({ exportId: "exp-full" });
+    expect(bound.startFullBackup).toHaveBeenCalledWith({
+      actor: "operator-1",
+      includeSecrets: true, // secret-scan-ok: a boolean flag name
+      passphrase: "a long enough passphrase", // secret-scan-ok: a test passphrase
+    });
+    bound.startFullBackup.mockRejectedValueOnce(new BackupStartError("passphrase_required", "Choose a passphrase."));
+    const refused = deps.preparedSet.prepareFullBackup({
+      actor: "operator-1",
+      includeSecrets: true, // secret-scan-ok: a boolean flag name
+      reauth: { password: "checked already" }, // secret-scan-ok: a test password
+    });
+    await expect(refused).rejects.toBeInstanceOf(MoveSourceError);
+    await expect(refused).rejects.toMatchObject({ code: "passphrase_required" });
+    await expect(deps.freshCheck()).resolves.toMatchObject({ fresh: true });
+    expect(bound.checkFresh).toHaveBeenCalledOnce();
+  });
+});
