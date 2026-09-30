@@ -22,16 +22,18 @@ The last part uploads first, so the instance knows what is coming before gigabyt
 
 | What the page shows | Why | What to do |
 |---|---|---|
-| Wrong file | Not a backup part: another zip, one zip holding all the parts, or the manifest alone | Drop the part files themselves; unzip a zip of parts first |
+| Wrong file ("isn't part of an Easy backup") | Not a backup part: another zip, one zip holding all the parts, or the manifest alone | Drop the part files themselves; unzip a zip of parts first |
 | Missing part | Some part numbers have not arrived, and the page names them | Drop those; if they are lost, download them again on the old instance while its links last (24 hours), or prepare a new backup there |
-| Duplicate | The same part twice | Nothing; one copy is used |
+| Duplicate ("already here") | The same part twice | Nothing; one copy is used |
+| Damaged part | A part does not match the backup's checksums | Download that part again on the old instance and drop it again |
 | Two different backups | Parts from two backups | Keep one set; the backup's id is in every part's name |
 | Passphrase needed | The backup is encrypted | The operator types it; a wrong one is refused in about a second, before the upload |
 | Won't fit | Not enough free space, with the numbers | Free space, or ask the provider for more storage |
 | Too new | The backup is from a newer Easy | Update this instance first |
+| Too old | The backup is too old for this Easy to bring up to date | Update the old instance and back it up again, or **Import chosen items** |
 | Instance in use | Not fresh, naming what was found | A new instance, or **Import chosen items** on the same files |
 
-Then it moves through uploading, checking, the preview, restoring, restarting and done, or failed.
+Then it moves through uploading, checking, the preview ("Ready to restore"), restoring, restarting and done, or failed. From **Import chosen items** the preview is the merge review instead.
 
 ## What stops a restore
 
@@ -72,7 +74,7 @@ And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `s
 
 ## The one restart
 
-When the items are applied and the instance's own files are staged, Easy restarts once by itself: "Easy restarts once; this page reconnects by itself." Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Easy's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
+When the items are applied and the instance's own files are staged, Easy restarts once by itself, and the page says so and reconnects on its own. Every chat connection drops for that moment, this one included, so tell the operator before it happens and keep the reply short. The staged files go into place before anything opens, then everything is brought up to this Easy's version. A restart interrupted part-way is finished by the next start. If the page has not come back after several minutes, the `heal` skill is next.
 
 ## Arriving paused, then Go live
 

@@ -39,7 +39,7 @@ Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and 
 
 ## On the new instance
 
-Restore tab (`/admin/backups/restore`), **Pull from another Easy**: paste the code, press **Pull**, confirm the password. Before any data moves it shows what is coming (the source's name, the date, the size, encrypted or not), checks that this instance is fresh, has room and is not older than the backup, and asks for the passphrase when the backup is encrypted. Then the parts arrive, and the page says "You can close this page".
+Restore tab (`/admin/backups/restore`), **Pull from another Easy**: paste the code, press **Pull** and confirm the password. It claims the code and shows what is coming (the source's name, the date, the size, encrypted or not), checks that this instance is fresh, has room and is not older than the backup, and asks for the passphrase when the backup is encrypted, all before any data moves. Once the operator starts the pull the parts arrive, and the page says it can be closed.
 
 The pull's state, which the `backup_status` tool reports as `pullState` on an import whose `source` is `pull`:
 
