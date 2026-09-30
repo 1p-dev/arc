@@ -51,10 +51,16 @@ import {
   type RestoreAccessStore,
   type RestoreHold,
 } from "./full-contracts.js";
-import { StagedArchive, isAgeFile, readMasterManifest, safeStagingPath } from "./import-archive.js";
+import { StagedArchive, isAgeFile, safeStagingPath } from "./import-archive.js";
 import { planImport } from "./import-plan.js";
 import { applyImport, previewImport, type ApplyImportResult } from "./import-run.js";
-import { countStagedParts, importStagingDir, listStagedPartPaths } from "./import-staging.js";
+import {
+  countStagedParts,
+  importExtractDir,
+  importStagingDir,
+  listStagedPartPaths,
+  readMasterManifest,
+} from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import { forgetImportUnlock } from "./import-unlock.js";
 import type { VaultImportSummary } from "./instance-vault.js";
@@ -159,10 +165,10 @@ function deriveSummary(master: MasterManifest, hasInstance: boolean): ManifestSu
   };
 }
 
-function readInstanceBundle(stagingDir: string, master: MasterManifest): InstanceBundle {
+function readInstanceBundle(extractDir: string, master: MasterManifest): InstanceBundle {
   const entity = master.entities.find((candidate) => (candidate.type as string) === INSTANCE_ENTITY_TYPE);
   const path = entity?.path || INSTANCE_ARCHIVE_PATHS.primary;
-  return JSON.parse(readFileSync(safeStagingPath(stagingDir, path), "utf-8")) as InstanceBundle;
+  return JSON.parse(readFileSync(safeStagingPath(extractDir, path), "utf-8")) as InstanceBundle;
 }
 
 /** True when every staged part is an `age` file: read from the parts themselves, never from the manifest. */
@@ -249,7 +255,7 @@ async function freshInstanceBlockers(
   if (!master) {
     throw new Error("master manifest missing");
   }
-  const bundle = readInstanceBundle(stagingDir, master);
+  const bundle = readInstanceBundle(importExtractDir(importId), master);
   const encrypted = await stagedPartsEncrypted(importId);
   const fresh = await checkFresh(options.freshSources);
   const blockers = [

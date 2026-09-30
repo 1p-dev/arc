@@ -16,6 +16,16 @@ import type { ManifestSummaryV7, MasterManifestV7 } from "./full-contracts.js";
 export const BACKUP_SCHEMA_VERSION = 7;
 export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, 6, BACKUP_SCHEMA_VERSION] as const;
 
+/** The most parts a backup may declare or name: 512 GB at the default part size. A restore's staging and a move's listing both hold a backup to it. */
+export const MAX_BACKUP_PARTS = 1000;
+
+/**
+ * The most entries a backup holds across its parts. An export stops before it
+ * writes more, and a restore indexes no more: the restore holds every entry's
+ * name and offsets in memory while it reads the parts in place.
+ */
+export const MAX_ARCHIVE_ENTRIES = 200_000;
+
 /**
  * `instance` selects every entity of every type, project member or not, global
  * types included, plus the singleton `instance` entity: a full backup.

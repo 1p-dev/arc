@@ -14,18 +14,30 @@
 // `safeStagingPath` lives here because it is what makes a read of an untrusted
 // archive safe, and so do the bounds on what a restore reads: how many parts
 // and entries it indexes, how large a manifest it parses, and the space every
-// extraction holds (storage admission) while it writes.
+// extraction holds (storage admission) while it writes. What is extracted goes
+// into its own folder of the staging directory (`EXTRACTED_DIRNAME`), never
+// beside the parts and the staging index, and is written without following a
+// link.
 
-import { createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { constants as fsConstants, closeSync, createWriteStream, openSync } from "node:fs";
 import { open as openFile } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { resolve, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
 import { reserveStorage } from "../infra/storage-admission.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { AGE_FILE_MAGIC, BACKUP_SCHEMA_VERSION_V7, PART_HEADER_ENTRY, type PartHeader } from "./full-contracts.js";
-import { isMasterManifest, type MasterManifest } from "./manifest.js";
+import {
+  AGE_FILE_MAGIC,
+  BACKUP_SCHEMA_VERSION_V7,
+  PART_HEADER_ENTRY,
+  parsePartFileName,
+  type PartHeader,
+} from "./full-contracts.js";
+import { MAX_ARCHIVE_ENTRIES, isMasterManifest, type MasterManifest } from "./manifest.js";
+import { mkdirParentUnderRoot } from "./restore-roots.js";
+
+export { MAX_ARCHIVE_ENTRIES, MAX_BACKUP_PARTS } from "./manifest.js";
 
 /** Resolve a manifest-supplied relative path and confirm it stays in `root`.
  *  Exported for tests (the zip-slip / path-containment guard). */
@@ -41,12 +53,6 @@ export function safeStagingPath(root: string, relPath: string): string {
 // ---------------------------------------------------------------------------
 // Bounds
 // ---------------------------------------------------------------------------
-
-/** The most parts a backup may declare or name: 512 GB at the default part size. */
-export const MAX_BACKUP_PARTS = 1000;
-
-/** The most entries a restore indexes across its parts; each is held in memory while the parts are read in place. */
-export const MAX_ARCHIVE_ENTRIES = 1_000_000;
 
 /** The master manifest lists every entity; generous, and still a bound on what is parsed in memory. */
 export const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
@@ -69,37 +75,28 @@ export function setArchiveEntryLimitForTests(maxEntries: number | null): void {
   archiveLimits().maxEntries = maxEntries ?? MAX_ARCHIVE_ENTRIES;
 }
 
-/** Parse a staged manifest file, refusing one larger than a restore reads. */
-function readManifestFile(path: string): unknown {
-  if (statSync(path).size > MAX_MANIFEST_BYTES) {
-    throw new Error("the backup's manifest is larger than a restore reads");
-  }
-  return JSON.parse(readFileSync(path, "utf-8"));
-}
+/** The staging directory's folder that entries are extracted into, beside the parts and never among them. */
+export const EXTRACTED_DIRNAME = "extracted";
 
 /**
- * The staged master manifest: the prepared-set manifest when it was dropped
- * too (it carries every part's checksum), else `manifest.json` as the staging
- * extracted it from the last part. An encrypted backup's manifest is only ever
- * the one its last part carried, which unlock authenticated: a plaintext
- * sidecar beside `age` files is never read.
+ * Names the staging directory keeps for itself: its index, the uploads in
+ * progress, the folder entries are extracted into, and the parts and
+ * prepared-set manifest (by name, however a browser renamed them). An entry
+ * whose first segment is one of these is never extracted, wherever it would go.
  */
-export function readMasterManifest(stagingDir: string): MasterManifest | null {
-  const names = readdirSync(stagingDir);
-  const encrypted = names.some((name) => name.endsWith(".age"));
-  const sidecars = encrypted ? [] : names.filter((f) => f.endsWith(".master-manifest.json"));
-  if (sidecars.length > 0) {
-    return readManifestFile(join(stagingDir, sidecars[0])) as MasterManifest;
-  }
-  const candidate = join(stagingDir, "manifest.json");
-  if (existsSync(candidate)) {
-    const parsed = readManifestFile(candidate) as MasterManifest;
-    if (isMasterManifest(parsed)) {
-      return parsed;
-    }
-  }
-  return null;
+function isStagingOwnName(segment: string): boolean {
+  return (
+    segment.startsWith(".staging.json") ||
+    segment === ".incoming" ||
+    segment === EXTRACTED_DIRNAME ||
+    parsePartFileName(segment) !== null ||
+    /^export-[0-9a-z]{1,64}\.master-manifest/i.test(segment)
+  );
 }
+
+/** Write flags that never follow a link at the file itself (`O_NOFOLLOW` where the platform has it). */
+const EXTRACT_FILE_FLAGS =
+  fsConstants.O_WRONLY | fsConstants.O_CREAT | fsConstants.O_TRUNC | (fsConstants.O_NOFOLLOW ?? 0);
 
 // ---------------------------------------------------------------------------
 // Opening one staged part
@@ -169,6 +166,22 @@ export async function openStagedPartZip(path: string, importId: string): Promise
   });
 }
 
+/**
+ * What reading an entry needs, and nothing more: its name, flags, method,
+ * sizes and offset. The full central-directory record (raw name, extra fields,
+ * comment) costs several times this, once per entry of the whole backup.
+ */
+function slimEntry(entry: yauzl.Entry): yauzl.Entry {
+  return Object.assign(new yauzl.Entry(), {
+    fileName: entry.fileName,
+    generalPurposeBitFlag: entry.generalPurposeBitFlag,
+    compressionMethod: entry.compressionMethod,
+    compressedSize: entry.compressedSize,
+    uncompressedSize: entry.uncompressedSize,
+    relativeOffsetOfLocalHeader: entry.relativeOffsetOfLocalHeader,
+  });
+}
+
 /** Every file entry of an open zip by name, read from its central directory. Refuses a part listing more entries than a restore reads. */
 export async function indexZipEntries(zipfile: yauzl.ZipFile): Promise<Map<string, yauzl.Entry>> {
   if (zipfile.entryCount > archiveLimits().maxEntries) {
@@ -179,7 +192,7 @@ export async function indexZipEntries(zipfile: yauzl.ZipFile): Promise<Map<strin
     const onEntry = (entry: yauzl.Entry): void => {
       // A name written twice reads as its last copy, as extracting the part did.
       if (!entry.fileName.endsWith("/")) {
-        entries.set(entry.fileName, entry);
+        entries.set(entry.fileName, slimEntry(entry));
       }
       zipfile.readEntry();
     };
@@ -476,7 +489,7 @@ export class StagedArchive {
     return await readZipEntry(part.zipfile, entry, maxBytes);
   }
 
-  /** Write one entry under `destRoot` at its own relative path; the zip-slip guard applies. */
+  /** Write one entry under `destRoot` at its own relative path; the zip-slip guard applies. `destRoot` is the import's extraction folder, never the staging directory itself. */
   async extractTo(name: string, destRoot: string): Promise<string> {
     const [outPath] = await this.extractAll([name], destRoot);
     return outPath;
@@ -494,10 +507,16 @@ export class StagedArchive {
    * need while they are written, under the runtime's storage policy. The
    * declared size is what the reader holds each entry's bytes to, so the sum
    * bounds what lands; a backup that would not fit is refused before a byte is
-   * written.
+   * written. An entry named like one of the staging directory's own files is
+   * refused, and no write follows a link: not a folder on the way, not the file.
    */
   private async extractAll(names: string[], destRoot: string): Promise<string[]> {
-    const outPaths = names.map((name) => safeStagingPath(destRoot, name));
+    const outPaths = names.map((name) => {
+      if (isStagingOwnName(name.split("/")[0] ?? "")) {
+        throw new Error(`archive entry uses a name the restore keeps for itself: ${name}`);
+      }
+      return safeStagingPath(destRoot, name);
+    });
     const declared = names.reduce((sum, name) => sum + this.locate(name).entry.uncompressedSize, 0);
     const admitted = await reserveStorage({
       demands: [{ path: destRoot, peakBytes: declared, label: "the restore's staging area" }],
@@ -507,9 +526,16 @@ export class StagedArchive {
     }
     try {
       for (const [index, name] of names.entries()) {
-        const stream = await this.openStream(name);
-        mkdirSync(dirname(outPaths[index]), { recursive: true });
-        await pipeline(stream, createWriteStream(outPaths[index]));
+        mkdirParentUnderRoot(destRoot, outPaths[index]);
+        const fd = openSync(outPaths[index], EXTRACT_FILE_FLAGS, 0o600);
+        let stream: Readable;
+        try {
+          stream = await this.openStream(name);
+        } catch (err) {
+          closeSync(fd);
+          throw err;
+        }
+        await pipeline(stream, createWriteStream(outPaths[index], { fd }));
       }
     } finally {
       admitted.reservation.release();

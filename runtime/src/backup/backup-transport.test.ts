@@ -58,11 +58,13 @@ const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import(".
 const { resetStorageAdmissionForTests } = await import("../infra/storage-admission.js");
 const { formatPartFileName, PART_HEADER_ENTRY } = await import("./full-contracts.js");
 const {
+  EXTRACTED_DIRNAME,
+  MAX_ARCHIVE_ENTRIES,
   MAX_IN_MEMORY_ENTRY_BYTES,
   MAX_MANIFEST_BYTES,
   StagedArchive,
+  indexZipEntries,
   openStagedPartZip,
-  readMasterManifest,
   setArchiveEntryLimitForTests,
   setEncryptedPartOpener,
   PartLockedError,
@@ -70,6 +72,7 @@ const {
 const { registerBackupGatewayMethods } = await import("./gateway.js");
 const { applyImport, previewImport } = await import("./import-run.js");
 const staging = await import("./import-staging.js");
+const { readMasterManifest } = staging;
 const prepared = await import("./prepared-set.js");
 const registry = await import("./registry.js");
 const { ZipPartWriter } = await import("./zip-stream.js");
@@ -623,10 +626,22 @@ describe("restoring reads the parts in place", () => {
     await staging.stageReceivedPart(rec.id, received(rec.id, part1, "a"), "a.zip");
     await staging.stageReceivedPart(rec.id, received(rec.id, part2, "b"), "b.zip");
     const stagingDir = staging.importStagingDir(rec.id);
-    const at = (relative: string) => fs.existsSync(path.join(stagingDir, relative));
+    // Everything read out of the parts lands in the extraction folder, never beside the parts and the index.
+    const at = (relative: string) => fs.existsSync(path.join(stagingDir, EXTRACTED_DIRNAME, relative));
+    const inStagingRoot = () => fs.readdirSync(stagingDir).toSorted();
 
     const diff = await previewImport(rec.id);
     expect(diff.entities.map((entity) => entity.id)).toEqual(["a", "b"]);
+    expect(inStagingRoot()).toEqual(
+      [
+        ".incoming",
+        ".staging.json",
+        EXTRACTED_DIRNAME,
+        formatPartFileName("inplace1", 1, false),
+        formatPartFileName("inplace1", 2, false),
+        "manifest.json",
+      ].toSorted(),
+    );
     expect(at("skills/a/SKILL.md")).toBe(true);
     expect(at("skills/b/SKILL.md")).toBe(true);
     // Not extracted: the preview does not need them.
@@ -636,7 +651,7 @@ describe("restoring reads the parts in place", () => {
     skillApply.probe = (entity) => ({
       ownFiles: at(`skills/${entity.id}/${entity.id === "a" ? "big.bin" : "extra.txt"}`),
       otherFiles: at(entity.id === "a" ? "skills/b/extra.txt" : "skills/a/big.bin"),
-      part1OnDisk: at(formatPartFileName("inplace1", 1, false)),
+      part1OnDisk: fs.existsSync(path.join(stagingDir, formatPartFileName("inplace1", 1, false))),
     });
     await applyImport(rec.id, { perEntity: {}, missingDeps: "abort" });
 
@@ -650,6 +665,61 @@ describe("restoring reads the parts in place", () => {
     expect(at("skills/b")).toBe(false);
     expect(staging.listImportParts(rec.id).map((part) => part.state)).toEqual(["consumed", "consumed"]);
     expect(registry.getImport(rec.id)?.status).toBe("applied");
+  });
+});
+
+describe("what a restore extracts", () => {
+  it("refuses an entry named like the staging folder's own files, and writes nothing", async () => {
+    const header = { v: 1, exportId: "hostexp", partNumber: 1, createdAt: new Date().toISOString() };
+    const reserved = [
+      ".staging.json",
+      ".incoming/u1.part",
+      formatPartFileName("hostexp", 2, false),
+      "export-hostexp.master-manifest.json",
+      `${EXTRACTED_DIRNAME}/skills/a/SKILL.md`,
+    ];
+    const hostile = await zipOf(path.join(tmp, "hostile.zip"), {
+      [PART_HEADER_ENTRY]: JSON.stringify(header),
+      ...Object.fromEntries(reserved.map((name) => [name, "x"])),
+      "skills/a/SKILL.md": "# a\n",
+    });
+    const archive = await StagedArchive.open("hostile", [{ partNumber: 1, path: hostile }], "hostexp");
+    const dest = path.join(tmp, "dest");
+    fs.mkdirSync(dest);
+    try {
+      for (const name of reserved) {
+        await expect(archive.extractTo(name, dest)).rejects.toThrow(/keeps for itself/);
+      }
+      await expect(archive.extractPrefix("", dest)).rejects.toThrow(/keeps for itself/);
+      expect(fs.readdirSync(dest)).toEqual([]);
+      expect(await archive.extractTo("skills/a/SKILL.md", dest)).toBe(path.join(dest, "skills", "a", "SKILL.md"));
+    } finally {
+      archive.close();
+    }
+  });
+
+  it("never writes through a link, neither a folder on the way nor the file itself", async () => {
+    const [part1] = await writeTwoPartArchive("linkexp", path.join(tmp, "links"));
+    const archive = await StagedArchive.open("links", [{ partNumber: 1, path: part1 }], "linkexp");
+    const outside = path.join(tmp, "outside");
+    fs.mkdirSync(outside);
+    fs.writeFileSync(path.join(outside, "SKILL.md"), "untouched");
+    try {
+      const viaFolder = path.join(tmp, "via-folder");
+      fs.mkdirSync(viaFolder);
+      fs.symlinkSync(outside, path.join(viaFolder, "skills"));
+      await expect(archive.extractTo("skills/a/SKILL.md", viaFolder)).rejects.toThrow(/link/);
+
+      const atFile = path.join(tmp, "at-file");
+      fs.mkdirSync(path.join(atFile, "skills", "a"), { recursive: true });
+      fs.symlinkSync(path.join(outside, "SKILL.md"), path.join(atFile, "skills", "a", "SKILL.md"));
+      await expect(archive.extractTo("skills/a/SKILL.md", atFile)).rejects.toThrow(/ELOOP/);
+
+      expect(fs.readdirSync(outside)).toEqual(["SKILL.md"]);
+      expect(fs.readFileSync(path.join(outside, "SKILL.md"), "utf-8")).toBe("untouched");
+    } finally {
+      archive.close();
+    }
   });
 });
 
@@ -751,6 +821,7 @@ describe("a backup's links", () => {
     expect(text(await tool.execute("call-2", { action: "remove", token }))).toEqual({ removed: false });
     expect((await fetchServed(url)).status).toBe(200);
   });
+
 });
 
 // ---------------------------------------------------------------------------
@@ -886,19 +957,25 @@ describe("an import's kind", () => {
     ).toMatchObject({ ok: false, code: "foreign_part", detail: { expectedExportId: "pullexp" } });
   });
 
-  it("decides which manifest a restore reads: never a plaintext sidecar beside encrypted parts", () => {
-    const dir = path.join(tmp, "manifests");
-    fs.mkdirSync(dir);
+  it("decides which manifest a restore reads from the import's own record, whatever files its folder holds", () => {
     const inPart = { ...masterManifest("sealexp", 1, []), createdBy: { user: "from the authenticated part" } };
-    fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(inPart));
-    fs.writeFileSync(
-      path.join(dir, "export-sealexp.master-manifest.json"),
-      JSON.stringify({ ...inPart, createdBy: { user: "from a plaintext sidecar" } }),
-    );
+    const withBoth = (encrypted: boolean): string => {
+      const dir = staging.importStagingDir(
+        staging.createImportRecord("operator", { exportId: "sealexp", encrypted }).id,
+      );
+      fs.writeFileSync(path.join(dir, "manifest.json"), JSON.stringify(inPart));
+      fs.writeFileSync(
+        path.join(dir, "export-sealexp.master-manifest.json"),
+        JSON.stringify({ ...inPart, createdBy: { user: "from a plaintext sidecar" } }),
+      );
+      return dir;
+    };
     // A plain import reads the sidecar (it carries every part's checksum).
-    expect(readMasterManifest(dir)?.createdBy).toEqual({ user: "from a plaintext sidecar" });
-    fs.writeFileSync(path.join(dir, formatPartFileName("sealexp", 1, true)), "age-encryption.org/v1\n");
-    expect(readMasterManifest(dir)?.createdBy).toEqual({ user: "from the authenticated part" });
+    expect(readMasterManifest(withBoth(false))?.createdBy).toEqual({ user: "from a plaintext sidecar" });
+    // An encrypted one never does, even with no `age` file left beside it (its parts consumed).
+    const sealed = withBoth(true);
+    expect(fs.readdirSync(sealed).some((name) => name.endsWith(".age"))).toBe(false);
+    expect(readMasterManifest(sealed)?.createdBy).toEqual({ user: "from the authenticated part" });
   });
 });
 
@@ -973,6 +1050,80 @@ describe("what a restore reads is bounded", () => {
       ok: false,
       code: "not_a_backup_part",
     });
+  });
+
+  it("indexes at most MAX_ARCHIVE_ENTRIES entries, refusing a part that claims more before reading its directory", async () => {
+    expect(MAX_ARCHIVE_ENTRIES).toBe(200_000);
+    // A zip64 end record claiming one entry more than a restore indexes, and no directory at all.
+    const claiming = (count: number): Buffer => {
+      const record = Buffer.alloc(56);
+      record.writeUInt32LE(0x06064b50, 0);
+      record.writeBigUInt64LE(44n, 4);
+      record.writeUInt16LE(45, 12);
+      record.writeUInt16LE(45, 14);
+      record.writeBigUInt64LE(BigInt(count), 24);
+      record.writeBigUInt64LE(BigInt(count), 32);
+      const locator = Buffer.alloc(20);
+      locator.writeUInt32LE(0x07064b50, 0);
+      locator.writeUInt32LE(1, 16);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0);
+      end.writeUInt16LE(0xffff, 8);
+      end.writeUInt16LE(0xffff, 10);
+      end.writeUInt32LE(0xffffffff, 12);
+      end.writeUInt32LE(0xffffffff, 16);
+      return Buffer.concat([record, locator, end]);
+    };
+    const file = path.join(tmp, "claims.zip");
+    fs.writeFileSync(file, claiming(MAX_ARCHIVE_ENTRIES + 1));
+    const zip = await openStagedPartZip(file, "claims");
+    try {
+      await expect(indexZipEntries(zip)).rejects.toThrow(/lists 200001 entries, more than a restore reads/);
+    } finally {
+      zip.close();
+    }
+  });
+
+  it("keeps only what reading an entry needs in the index, and reads every entry from it", async () => {
+    const [part1] = await writeTwoPartArchive("slimexp", path.join(tmp, "slim"));
+    const zip = await openStagedPartZip(part1, "slim");
+    try {
+      const entries = await indexZipEntries(zip);
+      const entry = entries.get("skills/a/SKILL.md")!;
+      expect(Object.keys(entry).toSorted()).toEqual(
+        [
+          "compressedSize",
+          "compressionMethod",
+          "fileName",
+          "generalPurposeBitFlag",
+          "relativeOffsetOfLocalHeader",
+          "uncompressedSize",
+        ].toSorted(),
+      );
+      const archive = await StagedArchive.open("slim", [{ partNumber: 1, path: part1 }], "slimexp");
+      try {
+        expect((await archive.readBuffer("skills/a/SKILL.md")).toString()).toBe("# a\n");
+        expect((await archive.readBuffer("skills/a/big.bin")).equals(Buffer.alloc(1024, 7))).toBe(true);
+      } finally {
+        archive.close();
+      }
+    } finally {
+      zip.close();
+    }
+  });
+
+  it("stops an export before it writes more entries than a restore reads", async () => {
+    const outDir = path.join(tmp, "capped");
+    fs.mkdirSync(outDir);
+    // part.json and two entries fill three; the fourth is refused, a file before it is opened.
+    const writer = new ZipPartWriter({ outDir, exportId: "cappedexp", compressionLevel: 0, maxEntries: 3 });
+    await writer.append("skills/a/SKILL.md", "# a\n");
+    await writer.append("skills/a/b.md", "# b\n");
+    await expect(writer.append("skills/a/c.md", "# c\n")).rejects.toThrow(/more than 3 entries/);
+    const source = path.join(tmp, "source.txt");
+    fs.writeFileSync(source, "x");
+    await expect(writer.appendFile(source, "skills/a/d.md")).rejects.toThrow(/more than 3 entries/);
+    expect((await writer.close()).map((part) => part.partNumber)).toEqual([1]);
   });
 
   it("refuses to parse a manifest larger than a restore reads", () => {

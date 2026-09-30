@@ -7,8 +7,7 @@ import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/ski
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { getApplier, hasApplier, rewriteSessionKeyAgent } from "./apply.js";
-import { readMasterManifest } from "./import-archive.js";
-import { importStagingDir } from "./import-staging.js";
+import { importStagingDir, readMasterManifest } from "./import-staging.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { discoverTargetFoldSources } from "./import-validate.js";
 import { isMasterManifestV2, parseDepId, type MasterManifestV2 } from "./manifest.js";

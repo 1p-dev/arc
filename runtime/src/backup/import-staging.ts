@@ -20,7 +20,9 @@
 // Parts are renamed into the staging directory, never copied: an upload writes
 // its chunks straight into `.incoming/` beside them, on the same filesystem.
 // Per-part state (bytes, checksum, received / verified / consumed) is kept in
-// `.staging.json` beside the parts.
+// `.staging.json` beside the parts. What a preview or an apply reads out of
+// the parts goes into `extracted/` (`importExtractDir`), never beside the
+// parts and the index.
 
 import { randomUUID } from "node:crypto";
 import {
@@ -49,6 +51,7 @@ import {
   type ImportPartStatus,
 } from "./full-contracts.js";
 import {
+  EXTRACTED_DIRNAME,
   indexZipEntries,
   isAgeFile,
   openStagedPartZip,
@@ -56,7 +59,7 @@ import {
   MAX_BACKUP_PARTS,
   MAX_MANIFEST_BYTES,
 } from "./import-archive.js";
-import type { ManifestPart, MasterManifest } from "./manifest.js";
+import { isMasterManifest, type ManifestPart, type MasterManifest } from "./manifest.js";
 import { sha256File } from "./prepared-set.js";
 import { createImport, getImport, updateImportStatus, type ImportRecord } from "./registry.js";
 
@@ -97,6 +100,13 @@ export function incomingPartPath(importId: string, uploadId: string): string {
   const path = incomingPartPathFor(importId, uploadId);
   mkdirSync(join(importStagingDir(importId), ".incoming"), { recursive: true });
   return path;
+}
+
+/** Where a preview and an apply extract the entries they read from the parts. Created on first use. */
+export function importExtractDir(importId: string): string {
+  const dir = join(importStagingDir(importId), EXTRACTED_DIRNAME);
+  mkdirSync(dir, { recursive: true });
+  return dir;
 }
 
 /**
@@ -295,6 +305,51 @@ async function writeIndex(stagingDir: string, index: StagingIndex): Promise<void
   const temporary = `${target}.tmp-${process.pid}-${randomUUID()}`;
   await writeFile(temporary, JSON.stringify(index), "utf-8");
   await renameAsync(temporary, target);
+}
+
+/** Keep the backup's master manifest beside the parts, as `manifest.json`: written aside and renamed into place. */
+async function writeStagedManifestFile(stagingDir: string, content: string | Buffer): Promise<void> {
+  const target = join(stagingDir, "manifest.json");
+  const temporary = `${target}.tmp-${process.pid}-${randomUUID()}`;
+  await writeFile(temporary, content, { flag: "wx" });
+  await renameAsync(temporary, target);
+}
+
+/** The last part's master manifest, as the preview read it from the parts, kept beside them. */
+export async function writeStagedManifest(importId: string, content: Buffer): Promise<void> {
+  await writeStagedManifestFile(importStagingDir(importId), content);
+}
+
+/** Parse a staged manifest file, refusing one larger than a restore reads. */
+function readManifestFile(path: string): unknown {
+  if (statSync(path).size > MAX_MANIFEST_BYTES) {
+    throw new Error("the backup's manifest is larger than a restore reads");
+  }
+  return JSON.parse(readFileSync(path, "utf-8"));
+}
+
+/**
+ * The staged master manifest: the prepared-set manifest when it was dropped
+ * too (it carries every part's checksum), else `manifest.json` as the staging
+ * kept it from the last part. Which one is decided by the import's own record:
+ * a plaintext prepared-set manifest is read only for an import whose record
+ * says it is not encrypted. An encrypted backup's manifest is only ever the one
+ * its last part carried, which unlock authenticated.
+ */
+export function readMasterManifest(stagingDir: string): MasterManifest | null {
+  const plain = importEncrypted(readIndex(stagingDir)) === false;
+  const sidecars = plain ? readdirSync(stagingDir).filter((f) => f.endsWith(".master-manifest.json")) : [];
+  if (sidecars.length > 0) {
+    return readManifestFile(join(stagingDir, sidecars[0])) as MasterManifest;
+  }
+  const candidate = join(stagingDir, "manifest.json");
+  if (existsSync(candidate)) {
+    const parsed = readManifestFile(candidate) as MasterManifest;
+    if (isMasterManifest(parsed)) {
+      return parsed;
+    }
+  }
+  return null;
 }
 
 /** One staging change at a time per import: parts completing together must not lose each other's record. */
@@ -683,7 +738,7 @@ export async function stageReceivedPart(
     if (found.manifest) {
       // The last part: keep its manifest beside the parts, so the summary is
       // readable before the other parts arrive.
-      await writeFile(join(stagingDir, "manifest.json"), JSON.stringify(found.manifest), "utf-8");
+      await writeStagedManifestFile(stagingDir, JSON.stringify(found.manifest));
       index.partCount = found.manifest.partCount;
     }
     const complete = await settle(importId, rec, index, stagingDir);
@@ -740,7 +795,7 @@ export async function refreshStagedImport(importId: string): Promise<void> {
         try {
           const { manifest } = await readPartIdentity(zip, await indexZipEntries(zip));
           if (manifest) {
-            await writeFile(join(stagingDir, "manifest.json"), JSON.stringify(manifest), "utf-8");
+            await writeStagedManifestFile(stagingDir, JSON.stringify(manifest));
             index.partCount = manifest.partCount;
             break;
           }

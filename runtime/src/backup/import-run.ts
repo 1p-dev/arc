@@ -31,13 +31,21 @@ import { commitPreparedInstanceRestore, type PreparedInstanceRestore } from "./a
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
-import { StagedArchive, readMasterManifest, safeStagingPath } from "./import-archive.js";
+import { MAX_MANIFEST_BYTES, StagedArchive, safeStagingPath } from "./import-archive.js";
 import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
 import { buildPlanForApply } from "./import-plan.js";
-import { countStagedParts, importStagingDir, listStagedPartPaths, markPartsConsumed } from "./import-staging.js";
+import {
+  countStagedParts,
+  importExtractDir,
+  importStagingDir,
+  listStagedPartPaths,
+  markPartsConsumed,
+  readMasterManifest,
+  writeStagedManifest,
+} from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import {
   validateExistingProjectDefaultWorkspaceTargets,
@@ -68,6 +76,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   }
 
   const stagingDir = importStagingDir(importId);
+  const extractDir = importExtractDir(importId);
 
   // Self-heal: if every part is physically present but the status never flipped
   // to "staged" (e.g. parts arrived out of order), promote in place rather than
@@ -91,7 +100,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   //    until the apply reads it.
   // 2. Read the master manifest. Prefer the sidecar file if present
   //    (carries correct part checksums); otherwise read the in-zip copy.
-  const master = await readStagedForPreview(importId, rec.exportId, stagingDir);
+  const master = await readStagedForPreview(importId, rec.exportId, stagingDir, extractDir);
   const partsPresent = countStagedParts(stagingDir);
   if (master.schemaVersion === 1 && master.entities.some((entity) => entity.type === "projects")) {
     throw new Error(
@@ -101,8 +110,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
 
   // 2b. Completeness + integrity: every declared part present, every entity's
   //     primary file present and matching its recorded checksum. Fail closed.
-  validateStagedExport(master, stagingDir, partsPresent);
-  validateProjectAvatarAssets(master, stagingDir);
+  validateStagedExport(master, extractDir, partsPresent);
+  validateProjectAvatarAssets(master, extractDir);
 
   // 3. Validate schema / platform.
   const schemaVersionOk = isSupportedBackupSchemaVersion(master.schemaVersion);
@@ -199,22 +208,23 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   };
 }
 
-/** Open the parts, extract the manifest and the primary files, and return the master manifest. */
+/** Open the parts, keep the manifest beside them, extract the primary files, and return the master manifest. */
 async function readStagedForPreview(
   importId: string,
   exportId: string | null,
   stagingDir: string,
+  extractDir: string,
 ): Promise<MasterManifest> {
   const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), exportId);
   try {
     if (archive.has("manifest.json")) {
-      await archive.extractTo("manifest.json", stagingDir);
+      await writeStagedManifest(importId, await archive.readBuffer("manifest.json", MAX_MANIFEST_BYTES));
     }
     const master = readMasterManifest(stagingDir);
     if (!master) {
       throw new Error("master manifest not found in staged parts");
     }
-    await extractPrimaryFiles(archive, master, stagingDir);
+    await extractPrimaryFiles(archive, master, extractDir);
     return master;
   } finally {
     archive.close();
@@ -223,20 +233,20 @@ async function readStagedForPreview(
 
 /**
  * What the preview's checks read: each entity's primary file and each project
- * avatar, extracted from the parts beside the manifest. Paths come from a
- * possibly hostile manifest; `extractTo` holds them inside the staging dir.
+ * avatar, extracted from the parts into the import's extraction folder. Paths
+ * come from a possibly hostile manifest; `extractTo` holds them inside it.
  */
-async function extractPrimaryFiles(archive: StagedArchive, master: MasterManifest, stagingDir: string): Promise<void> {
+async function extractPrimaryFiles(archive: StagedArchive, master: MasterManifest, extractDir: string): Promise<void> {
   for (const entity of master.entities) {
     if (hasApplier(entity.type) && typeof entity.path === "string" && archive.has(entity.path)) {
-      await archive.extractTo(entity.path, stagingDir);
+      await archive.extractTo(entity.path, extractDir);
     }
   }
   if (isMasterManifestV2(master)) {
     for (const project of master.projects) {
       const path = project.avatarAsset?.path;
       if (typeof path === "string" && archive.has(path)) {
-        await archive.extractTo(path, stagingDir);
+        await archive.extractTo(path, extractDir);
       }
     }
   }
@@ -258,7 +268,7 @@ export function entityArchiveGroup(primaryPath: string): string {
 
 /**
  * Reads the parts in place during an apply. Before an entity's applier runs,
- * its archive group is extracted into the staging dir (unless the applier
+ * its archive group is extracted into the extraction folder (unless the applier
  * reads the archive itself); after it, the group's extracted files are
  * removed, and every part none of whose entries is still needed is deleted.
  */
@@ -270,7 +280,7 @@ class InPlaceReader {
   constructor(
     private readonly importId: string,
     readonly archive: StagedArchive,
-    private readonly stagingDir: string,
+    private readonly extractDir: string,
     work: ManifestEntity[],
   ) {
     for (const entity of work) {
@@ -303,13 +313,13 @@ class InPlaceReader {
     return candidates.find((candidate) => this.pendingByGroup.has(candidate)) ?? null;
   }
 
-  /** Make an entity's files readable from the staging dir. */
+  /** Make an entity's files readable from the extraction folder. */
   async before(entity: ManifestEntity, readsArchive: boolean): Promise<void> {
     const group = entityArchiveGroup(entity.path);
     if (readsArchive || this.materialised.has(group)) {
       return;
     }
-    await this.archive.extractPrefix(group, this.stagingDir);
+    await this.archive.extractPrefix(group, this.extractDir);
     this.materialised.add(group);
   }
 
@@ -323,7 +333,7 @@ class InPlaceReader {
     }
     this.pendingByGroup.delete(group);
     if (this.materialised.delete(group)) {
-      rmSync(safeStagingPath(this.stagingDir, group), { recursive: true, force: true });
+      rmSync(safeStagingPath(this.extractDir, group), { recursive: true, force: true });
     }
     for (const groups of this.pendingGroupsByPart.values()) {
       groups.delete(group);
@@ -417,6 +427,7 @@ export async function applyImport(
   }
 
   const stagingDir = importStagingDir(importId);
+  const extractDir = importExtractDir(importId);
   const master = readMasterManifest(stagingDir);
   if (!master) {
     throw new Error("master manifest missing");
@@ -424,8 +435,8 @@ export async function applyImport(
 
   // Re-validate integrity right before mutating (preview may have been a while
   // ago, and apply is the destructive step).
-  validateStagedExport(master, stagingDir, countStagedParts(stagingDir));
-  validateProjectAvatarAssets(master, stagingDir);
+  validateStagedExport(master, extractDir, countStagedParts(stagingDir));
+  validateProjectAvatarAssets(master, extractDir);
 
   // Honour the missing-dependency policy using the diff computed at preview.
   const diff: EntityDiff[] = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
@@ -544,7 +555,7 @@ export async function applyImport(
           throw new Error("project avatar asset is missing");
         }
         fsUndo.push(
-          await installImportedProjectAvatar(join(stagingDir, source.avatarAsset.path), projectInput.targetId),
+          await installImportedProjectAvatar(join(extractDir, source.avatarAsset.path), projectInput.targetId),
         );
       }
       // Create/map project containers before project-owned filesystem entities.
@@ -588,7 +599,7 @@ export async function applyImport(
     reader = new InPlaceReader(
       importId,
       await StagedArchive.open(importId, listStagedPartPaths(importId), rec.exportId),
-      stagingDir,
+      extractDir,
       work.map((item) => item.entity),
     );
     // Parts holding nothing this apply writes go now.
@@ -598,7 +609,7 @@ export async function applyImport(
       const applier = getApplier(entity.type);
       await reader.before(entity, applier.readsArchive === true);
       const wrote = await applier.apply(entity, {
-        stagingDir,
+        stagingDir: extractDir,
         resolution: chosen,
         includeSecrets: master.flags.includeSecrets,
         entityIdMap: plan?.entityIdMap,
