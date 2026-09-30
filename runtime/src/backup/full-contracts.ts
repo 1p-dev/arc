@@ -415,11 +415,13 @@ export interface CensusEntryBase {
   reason: string;
 }
 
-/** One census entry: exactly one owner per store. `packer` names an existing entity type; `instance` may snapshot a database or filter a table; the rest carry nothing. */
+/** One census entry: exactly one owner per store. `packer` names an existing entity type; `instance` may snapshot a database or filter a table; `projectGraph` is the manifest's project graph; the rest carry nothing. */
 export type CensusEntry = CensusEntryBase &
   (
     | { owner: "packer"; packer: EntityType }
     | { owner: "instance"; snapshot?: boolean; filter?: string }
+    /** Carried by the master manifest's project graph (`captureExportProjectGraph` in scope.ts), not by a packer. */
+    | { owner: "projectGraph" }
     | { owner: "rebuild" }
     | { owner: "keepTarget" }
     | { owner: "leave" }
