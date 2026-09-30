@@ -129,7 +129,7 @@ function deriveSummary(master: MasterManifest, hasInstance: boolean): ManifestSu
   const counts: Partial<Record<EntityTypeV7, number>> = {};
   let restoredBytes = 0;
   for (const entity of master.entities) {
-    counts[entity.type as EntityTypeV7] = (counts[entity.type as EntityTypeV7] ?? 0) + 1;
+    counts[entity.type] = (counts[entity.type] ?? 0) + 1;
     restoredBytes += entity.bytes ?? 0;
   }
   return {

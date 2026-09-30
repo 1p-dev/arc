@@ -111,7 +111,7 @@ async function scopeListing(scope: ExportScopeV7): Promise<{
 // ---------------------------------------------------------------------------
 
 function isFullBackup(record: ExportRecord): boolean {
-  return (record.scope as ExportScopeV7).kind === "instance";
+  return record.scope.kind === "instance";
 }
 
 function toExportListItem(record: ExportRecord): ExportListItem {

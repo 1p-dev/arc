@@ -41,10 +41,10 @@ import type { ExportStatus, ImportStatus } from "./registry.js";
 export const BACKUP_SCHEMA_VERSION_V7 = 7 as const;
 
 /** The scope that selects every entity of every type, project member or not, global types included, plus the `instance` entity. */
-export type InstanceExportScope = { kind: "instance" };
+export type InstanceExportScope = Extract<ExportScope, { kind: "instance" }>;
 
-/** Every export scope from schema 7 on. */
-export type ExportScopeV7 = ExportScope | InstanceExportScope;
+/** Every export scope from schema 7 on: the workbench's own (`manifest.ts`), which carries the `instance` scope. */
+export type ExportScopeV7 = ExportScope;
 
 /** Entity type key of the singleton `instance` entity. */
 export const INSTANCE_ENTITY_TYPE = "instance" as const;
@@ -55,14 +55,14 @@ export const INSTANCE_ENTITY_ID = "instance" as const;
 /** Selection key for the `instance` entity, joining `SELECTION_KEY_BY_TYPE` in `manifest.ts`. */
 export const INSTANCE_SELECTION_KEY = "instance" as const;
 
-/** Every entity type from schema 7 on. */
-export type EntityTypeV7 = EntityType | typeof INSTANCE_ENTITY_TYPE;
+/** Every entity type from schema 7 on: the workbench's own, `instance` included. */
+export type EntityTypeV7 = EntityType;
 
-/** A selection from schema 7 on: the existing keys plus the `instance` singleton. */
-export type SelectionV7 = Selection & { instance?: "all" };
+/** A selection from schema 7 on: the workbench's own, with the `instance` singleton. */
+export type SelectionV7 = Selection;
 
-/** A manifest entity from schema 7 on; only its type widens. */
-export type ManifestEntityV7 = Omit<ManifestEntity, "type"> & { type: EntityTypeV7 };
+/** A manifest entity from schema 7 on: the workbench's own. */
+export type ManifestEntityV7 = ManifestEntity;
 
 /** Readable summary of an archive without walking its entities: what the drop zone, the move listing, the fresh check and the capacity check read. */
 export interface ManifestSummaryV7 {

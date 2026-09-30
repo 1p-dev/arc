@@ -172,17 +172,17 @@ export type ImportWarning = {
 // Schema 7 (full-contracts.ts)
 // ---------------------------------------------------------------------------
 
-export type InstanceExportScope = { kind: "instance" };
+export type InstanceExportScope = Extract<ExportScope, { kind: "instance" }>;
 
-export type ExportScopeV7 = ExportScope | InstanceExportScope;
+export type ExportScopeV7 = ExportScope;
 
 export const INSTANCE_ENTITY_TYPE = "instance" as const;
 
 export const INSTANCE_SELECTION_KEY = "instance" as const;
 
-export type EntityTypeV7 = EntityType | typeof INSTANCE_ENTITY_TYPE;
+export type EntityTypeV7 = EntityType;
 
-export type SelectionV7 = Selection & { instance?: "all" };
+export type SelectionV7 = Selection;
 
 export interface ManifestSummaryV7 {
   sourceRuntimeVersion: string;
