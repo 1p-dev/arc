@@ -5,6 +5,7 @@ import {
   type VaultApprovalEntryEmitters,
 } from "./approval-entries.js";
 import { VaultLeaseStore } from "./leases.js";
+import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
 import type { VaultItemReference } from "./references.js";
 import {
@@ -14,7 +15,7 @@ import {
   type VaultMetadataSearchIndex,
   type VaultSearchMatchField,
 } from "./search-ranking.js";
-import { VaultStore } from "./store.js";
+import { VaultStore, type VaultItemImport, type VaultItemImportResult } from "./store.js";
 import type {
   VaultAccessEvent,
   VaultAccessMode,
@@ -517,6 +518,50 @@ export class VaultService {
     this.#indexItem(item);
     this.#audit(context, "create", "allowed", item.id);
     return item;
+  }
+
+  /**
+   * Every item with its current material and grants, one at a time, for a
+   * secrets-ticked full backup (`backup/instance-vault.ts`). Operator only.
+   * Platform-managed credentials are never yielded: the target keeps its own.
+   * Each item read is audited as `backup_export`. The caller zeroes each
+   * material buffer once it is written, and must not hold on to it.
+   */
+  async *exportItemsForBackup(
+    context: VaultAuthorizationContext,
+  ): AsyncGenerator<{ item: VaultStoredItem; material: Buffer; grants: VaultGrant[] }> {
+    this.#requireOperator(context, "backup_export");
+    await this.#ensureInitialized();
+    const items = (await this.#store.listItems()).filter((item) => !isPlatformManagedVaultItem(item.metadata));
+    for (const item of items) {
+      const material = await this.#store.getMaterial(item.id);
+      this.#audit(context, "backup_export", "allowed", item.id);
+      yield { item, material, grants: this.#store.listGrants(item.id) };
+    }
+  }
+
+  /**
+   * Restores one item from a backup under its source id (`VaultStore.importItem`).
+   * Operator only; audited as `backup_import`, with `exists` or `managed` as
+   * the detail when the item was left alone.
+   */
+  async importItemFromBackup(
+    context: VaultAuthorizationContext,
+    input: VaultItemImport,
+  ): Promise<VaultItemImportResult> {
+    this.#requireOperator(context, "backup_import");
+    await this.#ensureInitialized();
+    const result = await this.#store.importItem({
+      ...input,
+      importedBy: input.importedBy ?? actorFromContext(context),
+    });
+    if (result.status === "imported") {
+      this.#indexItem(result.item);
+      this.#audit(context, "backup_import", "allowed", result.item.id);
+    } else {
+      this.#audit(context, "backup_import", "denied", input.id, result.status);
+    }
+    return result;
   }
 
   async replaceItem(

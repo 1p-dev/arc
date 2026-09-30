@@ -14,6 +14,7 @@ import {
   type VaultRecordContext,
 } from "./crypto.js";
 import type { VaultKeyProvider } from "./key-provider.js";
+import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { isVaultCapabilityId } from "./types.js";
 import type {
   VaultAccessEvent,
@@ -137,6 +138,43 @@ function noteKeptUseBindingPastTimeout(
 export function clearKeptUseBindingNoticesForTests(): void {
   resolveGlobalSingleton(KEPT_BINDING_NOTICES, () => new Set<string>()).clear();
 }
+
+/** One item as a backup restores it: `VaultStore.importItem`'s input. */
+export interface VaultItemImport {
+  /** The source item's id, kept. */
+  id: string;
+  /** Owning project, if any. */
+  projectId?: string;
+  /** Who may change sharing. */
+  accessMode: VaultAccessMode;
+  /** Who created it at the source. */
+  creator: VaultActorRef;
+  /** Usable or disabled, as at the source. */
+  status: "active" | "disabled";
+  /** Searchable, non-secret metadata. */
+  metadata: VaultItemMetadata;
+  /** Current material; the store copies it and zeroes its copy. */
+  material: Uint8Array;
+  /** Expiry in epoch milliseconds, if any. */
+  expiresAt?: number;
+  /** Grants to recreate, same principals and projects. */
+  grants: Array<{
+    principalType: VaultPrincipalType;
+    principalId?: string;
+    projectId?: string;
+    effect: "allow" | "deny";
+    actions: VaultAction[];
+    expiresAt?: number;
+  }>;
+  /** Who the grants are recorded as created by; the backup's operator actor by default. */
+  importedBy?: VaultActorRef;
+}
+
+/** What `importItem` did: restored, left alone because the id is taken, or refused as platform-managed. */
+export type VaultItemImportResult =
+  | { status: "imported"; item: VaultStoredItem }
+  | { status: "exists" }
+  | { status: "managed" };
 
 type VaultStoreOptions = {
   dbPath?: string;
@@ -1151,6 +1189,92 @@ export class VaultStore {
       expiresAt: input.expiresAt,
       metadata,
     };
+  }
+
+  /**
+   * Restores one item from a backup under its source id, so every `vault:{id}`
+   * reference in the restored config resolves unchanged. Unlike `createItem`,
+   * which always mints a new id, the id is the input's. The material is
+   * re-encrypted under this vault's own key and fingerprinted with its own
+   * fingerprint key; the source's key ring never travels. The grants are
+   * written as new grant rows for the same principals and projects.
+   *
+   * Never overwrites: an id this vault already holds, as an item or as a
+   * redirect, is left alone (`exists`). A platform-managed credential is never
+   * written (`managed`): the target keeps its own.
+   */
+  async importItem(input: VaultItemImport): Promise<VaultItemImportResult> {
+    const id = input.id.trim();
+    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/.test(id)) {
+      throw new Error("Vault item ID is invalid");
+    }
+    if (isPlatformManagedVaultItem(input.metadata)) {
+      return { status: "managed" };
+    }
+    if (this.resolveItemId(id)) {
+      return { status: "exists" };
+    }
+    const metadata = normalizeMetadata(input.metadata);
+    const material = this.#validateMaterial(input.material);
+    try {
+      await this.#requireUnlocked();
+      const projectId = input.projectId?.trim() || undefined;
+      if (projectId && projectId.length > 200) {
+        throw new Error("Vault item project ID is too long");
+      }
+      if (input.accessMode !== "owner-managed" && input.accessMode !== "operator-managed") {
+        throw new Error("Vault access mode is invalid");
+      }
+      if (input.status !== "active" && input.status !== "disabled") {
+        throw new Error("Vault item status is invalid");
+      }
+      const creator = normalizeActor(input.creator, projectId);
+      const importedBy = normalizeActor(
+        input.importedBy ?? { principalType: "operator", principalId: "system:backup" },
+      );
+      const fingerprint = await this.fingerprintMaterial(material);
+      const encrypted = await this.#encryptItem(id, 1, metadata, material);
+      const now = this.#now();
+      this.#db.exec("BEGIN IMMEDIATE");
+      try {
+        this.#db
+          .prepare(
+            `INSERT INTO vault_items
+               (id, project_id, access_mode, creator_type, creator_id, creator_project_id, status,
+                current_version, policy_epoch, created_at, updated_at, expires_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1, ?, ?, ?)`,
+          )
+          .run(
+            id,
+            projectId ?? null,
+            input.accessMode,
+            creator.principalType,
+            creator.principalId ?? "",
+            creator.projectId ?? "",
+            input.status,
+            now,
+            now,
+            input.expiresAt ?? null,
+          );
+        this.#insertVersion(id, 1, encrypted, fingerprint, now);
+        for (const grant of input.grants) {
+          const built = this.#buildGrant({ ...grant, itemId: id, createdBy: importedBy });
+          this.#writeGrantRow(built.grant, built.principal);
+        }
+        this.#db.exec("COMMIT");
+      } catch (error) {
+        this.#db.exec("ROLLBACK");
+        throw error;
+      }
+    } finally {
+      material.fill(0);
+    }
+    hardenDatabaseFiles(this.#dbPath);
+    const item = await this.getItem(id);
+    if (!item) {
+      throw new VaultIntegrityError("Imported vault item disappeared");
+    }
+    return { status: "imported", item };
   }
 
   async replaceItem(
