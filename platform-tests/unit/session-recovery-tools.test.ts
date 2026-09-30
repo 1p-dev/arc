@@ -511,6 +511,25 @@ describe("oc_sessions_restore_from_archive", () => {
     expect(nodeFs.existsSync(archive)).toBe(false);
     expect(nodeFs.existsSync(nodePath.join(dir, `${sid}.jsonl`))).toBe(true);
   });
+
+  it("refuses a sessionId that is a path, before anything is renamed", async () => {
+    const key = "agent:main:aa:escape";
+    const escaped = "../escaped-restore";
+    const archive = writeArchive(`${sid}.jsonl.reset.4`, escaped);
+    answer({
+      "sessions.repoint": { key, sessionId: escaped, created: true },
+      "sessions.list": { sessions: [{ key, sessionId: escaped, kind: "direct" }] },
+    });
+
+    expect(await tool.execute("12", { key, archive, sessionId: escaped })).toEqual({
+      status: "error",
+      error: "invalid_session_id",
+      message: `sessionId must be a session id (the JSONL filename), not '${escaped}'.`,
+    });
+    expect(nodeFs.existsSync(archive)).toBe(true);
+    expect(nodeFs.existsSync(nodePath.join(stateDir, "escaped-restore.jsonl"))).toBe(false);
+    expect(gateway.request).not.toHaveBeenCalled();
+  });
 });
 
 describe("oc_sessions_find_reset_stubs", () => {

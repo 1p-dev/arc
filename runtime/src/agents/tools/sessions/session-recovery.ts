@@ -32,7 +32,7 @@
  */
 
 import { sessionIndexBulkUpsert } from "../../../chat-catalog/session-index.js";
-import { resolveStorePath, SessionStore } from "../../../config/sessions.js";
+import { resolveStorePath, SAFE_SESSION_ID_RE, SessionStore } from "../../../config/sessions.js";
 import { withLoopbackGateway, type LoopbackGatewayClient } from "../../../gateway/loopback/client.js";
 import { emitSessionIndexUpdated } from "../../../infra/domain-events/publishers.js";
 import { loadSessionMeta, parseAgentIdFromKey, resolveSessionFile } from "../../../sessions/session-files.js";
@@ -1176,6 +1176,11 @@ export function createSessionsRestoreFromArchiveTool() {
       }
       if (!sessionId) {
         return err("missing_argument", "Pass `sessionId` (the JSONL filename UUID).");
+      }
+      // The restored file is named `<sessionId>.jsonl` beside the archive, so
+      // the id is a session id and never a path.
+      if (!SAFE_SESSION_ID_RE.test(sessionId)) {
+        return err("invalid_session_id", `sessionId must be a session id (the JSONL filename), not '${sessionId}'.`);
       }
       if (getTrashItem("chat", key)) {
         return err(
