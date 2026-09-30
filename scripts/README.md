@@ -36,3 +36,4 @@ Live watcher that auto-converts sessions as they are written. Requires `inotify-
 - Requires `jq` for JSON parsing.
 - Lane worktrees for the plugin migration: `./lane-worktree.sh <lane> create|status|merge|remove`; the script header is its documentation.
 - Tenant boot rehearsal in Docker (does an existing tenant update seamlessly at this commit?): [`boot-matrix/README.md`](boot-matrix/README.md).
+- One unattended live voice call on a tenant, with a PASS / FAIL table (the shakedown's Kubernetes voice call): [`voice-smoke/README.md`](voice-smoke/README.md).
