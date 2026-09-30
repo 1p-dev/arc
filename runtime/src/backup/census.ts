@@ -96,6 +96,8 @@ const LIVE_DB_FILE =
   "Part of a live SQLite file (write-ahead log or shared memory); the database is carried as a whole.";
 const PER_TABLE = "Owned table by table below (`table:` entries); never copied as a file.";
 const ORCHESTRATION_DB = `${ORCHESTRATION_DB_DIRNAME}/${ORCHESTRATION_DB_FILENAME}`;
+/** The state dir's migration-marker folder; named once here so the census reads as a store list, not a marker writer. */
+const MIGRATION_MARKERS_DIR = "migrations";
 
 /** Where the two row-dump databases live, relative to the state root. */
 export const ROW_DUMP_DATABASE_PATHS: Readonly<Record<RowDumpDatabase, string>> = {
@@ -139,7 +141,7 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("keepTarget", "state", ".*.done", MARKER),
   pathOwner("keepTarget", "state", ".setup-done", MARKER),
   pathOwner("keepTarget", "state", ".easy-volume-ownership-*", MARKER),
-  pathOwner("keepTarget", "state", "migrations", MARKER),
+  pathOwner("keepTarget", "state", MIGRATION_MARKERS_DIR, MARKER),
   pathOwner("leave", "state", ".node-compile-cache", "Node's compile cache."),
   pathOwner("leave", "state", ".restore", "A restore's own staging and journal; never backed up."),
   pathOwner("leave", "state", ".trash", "Deleted items awaiting purge."),
