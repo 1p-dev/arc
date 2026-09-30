@@ -1,5 +1,13 @@
 import { useMemo } from "react";
-import { MAX_BACKUP_PASSPHRASE_LENGTH, MIN_BACKUP_PASSPHRASE_LENGTH } from "./backupContracts";
+import {
+  MOVE_REFUSAL_WORDS,
+  PASSPHRASE_REFUSAL_WORDS,
+  PREVIEW_BLOCKER_WORDS,
+  REAUTH_REFUSAL_WORDS,
+  UNLOCK_REFUSAL_WORDS,
+  describeMoveRefusal,
+  wordsFor,
+} from "./backupWords";
 import type { GatewayClient } from "./client";
 import { useGateway } from "./hooks";
 import type {
@@ -32,26 +40,27 @@ import type {
   MoveAvailabilityResponse,
   MoveIssueRequest,
   MoveIssueResponse,
+  MoveRefusal,
+  MoveRefusalDetail,
   MoveRevokeRequest,
   MoveRevokeResponse,
   MoveStatusRequest,
   MoveStatusResponse,
-  PassphraseRefusalCode,
+  PreviewBlocker,
   PullConfirmRequest,
   PullConfirmResponse,
   PullStartRequest,
   PullStartResponse,
   PullStatusRequest,
   PullStatusResponse,
-  ReauthRefusalCode,
   Selection,
   SelectionMode,
-  UnlockRefusalCode,
 } from "./backupContracts";
 
 // Typed wrappers for the backup RPCs. The shapes are the runtime's, mirrored in
 // backupContracts.ts (parity-tested against runtime/src/backup/full-contracts.ts).
 export * from "./backupContracts";
+export * from "./backupWords";
 
 /** A backup RPC the runtime answered with an error. `code` is the runtime's own
  *  error code (`wrong_passphrase`, `invalid_cursor`, ...), for the caller to
@@ -59,12 +68,31 @@ export * from "./backupContracts";
 export class BackupRpcError extends Error {
   readonly code: string;
   readonly method: string;
+  /** The error's structured details as the runtime sent them: a move's `refusalDetail`, a confirmation's `blockers`. */
+  readonly details: Record<string, unknown> | null;
 
-  constructor(method: string, code: string, message: string) {
+  constructor(method: string, code: string, message: string, details: Record<string, unknown> | null = null) {
     super(message);
     this.name = "BackupRpcError";
     this.code = code;
     this.method = method;
+    this.details = details;
+  }
+
+  /** The part a move refusal is about (`part_too_large`), when the runtime named one. */
+  get refusalDetail(): MoveRefusalDetail | null {
+    const detail = this.details?.refusalDetail as Partial<MoveRefusalDetail> | undefined;
+    return detail && typeof detail.partNumber === "number" && typeof detail.bytes === "number"
+      ? { partNumber: detail.partNumber, bytes: detail.bytes }
+      : null;
+  }
+
+  /** What stops a pull's confirmation, when the runtime listed it. */
+  get blockers(): PreviewBlocker[] {
+    const blockers = this.details?.blockers;
+    return Array.isArray(blockers)
+      ? blockers.filter((b): b is PreviewBlocker => Boolean(b) && typeof (b as PreviewBlocker).code === "string")
+      : [];
   }
 }
 
@@ -73,7 +101,13 @@ type RequestClient = Pick<GatewayClient, "request">;
 async function call<T>(gw: RequestClient, method: string, params: object = {}): Promise<T> {
   const res = await gw.request(method, params as Record<string, unknown>);
   if (!res.ok) {
-    throw new BackupRpcError(method, res.error?.code ?? "unknown", res.error?.message || `${method} failed`);
+    const details = (res.error as { details?: unknown } | undefined)?.details;
+    throw new BackupRpcError(
+      method,
+      res.error?.code ?? "unknown",
+      res.error?.message || `${method} failed`,
+      details && typeof details === "object" ? (details as Record<string, unknown>) : null,
+    );
   }
   return res.payload as T;
 }
@@ -152,38 +186,6 @@ export function selectionToWire(
   return { selection, exclude: Object.keys(exclude).length > 0 ? exclude : undefined };
 }
 
-/** The password re-check's refusals, in plain words. Exhaustive over the contract's codes. */
-export const REAUTH_REFUSAL_WORDS: Record<ReauthRefusalCode, string> = {
-  reauth_required: "Enter your password to do this.",
-  reauth_failed: "That password is wrong. Try again.",
-  reauth_locked: "Too many wrong passwords. Wait 15 minutes, then try again.",
-  reauth_unavailable:
-    "This needs your password, but this connection isn't signed in with one. Sign in to the web UI with your password, then try again.",
-};
-
-/** Why a backup passphrase was refused, in plain words. */
-export const PASSPHRASE_REFUSAL_WORDS: Record<PassphraseRefusalCode, string> = {
-  passphrase_required: "Choose a passphrase to encrypt this backup.",
-  weak_passphrase: `That passphrase is too short. Use at least ${MIN_BACKUP_PASSPHRASE_LENGTH} characters.`,
-  passphrase_too_long: `That passphrase is too long. Use at most ${MAX_BACKUP_PASSPHRASE_LENGTH} characters.`,
-};
-
-/** Why `backup.import.unlock` refused, in plain words. */
-export const UNLOCK_REFUSAL_WORDS: Record<UnlockRefusalCode, string> = {
-  invalid_request: "Easy couldn't check the passphrase. Start the restore again.",
-  passphrase_required: "Enter the backup's passphrase.",
-  wrong_passphrase: "That passphrase is wrong. Try again.",
-  too_many_attempts: "Too many wrong passphrases for this backup. Wait 15 minutes, then try again.",
-  not_encrypted: "This backup isn't encrypted, so it needs no passphrase.",
-  no_part: "There's no part of this backup here yet to check the passphrase against. Add the parts first.",
-  integrity: "A part of this backup is damaged, so the passphrase can't be checked. Download that part again.",
-  unsupported: "This backup is encrypted in a way this version of Easy can't open. Update Easy, then try again.",
-};
-
-function wordsFor(table: Record<string, string>, code: string): string | null {
-  return Object.prototype.hasOwnProperty.call(table, code) ? table[code] : null;
-}
-
 /**
  * A backup RPC's failure in words for the operator: the contract's refusal
  * codes in plain language, the runtime's own message otherwise. The same code
@@ -194,6 +196,13 @@ export function describeBackupError(err: unknown): string {
   if (err instanceof BackupRpcError) {
     if (/unknown method/i.test(err.message)) {
       return "Backup isn't available on this runtime. Update Easy, then try again.";
+    }
+    const blockers = err.blockers;
+    if (blockers.length > 0) {
+      return blockers.map((blocker) => PREVIEW_BLOCKER_WORDS[blocker.code] ?? blocker.code).join(" ");
+    }
+    if (Object.prototype.hasOwnProperty.call(MOVE_REFUSAL_WORDS, err.code)) {
+      return describeMoveRefusal(err.code as MoveRefusal, err.refusalDetail);
     }
     const table = err.method === "backup.import.unlock" ? UNLOCK_REFUSAL_WORDS : PASSPHRASE_REFUSAL_WORDS;
     return wordsFor(REAUTH_REFUSAL_WORDS, err.code) ?? wordsFor(table, err.code) ?? err.message;

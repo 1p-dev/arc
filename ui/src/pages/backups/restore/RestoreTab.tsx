@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
 import { formatBytes } from "@/lib/bytes";
-import { describeBackupError, type ImportStatusResponse, type ManifestSummaryV7 } from "@/gateway/backupApi";
+import { describeBackupError, describeMoveRefusal, type ImportStatusResponse, type ManifestSummaryV7 } from "@/gateway/backupApi";
 import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
 import { usePasswordCheck } from "../PasswordCheck";
@@ -394,7 +394,11 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
 
       {phase === "failed" ? (
         <Notice tone="error" title="The restore stopped">
-          <p className="text-sm text-muted-foreground">{state.error ?? server?.error ?? state.pull?.refusal ?? "Something went wrong."}</p>
+          <p className="text-sm text-muted-foreground">
+            {state.error ??
+              server?.error ??
+              (state.pull?.refusal ? describeMoveRefusal(state.pull.refusal, state.pull.refusalDetail) : "Something went wrong.")}
+          </p>
           <StartOver onClick={() => void flow.reset()} />
         </Notice>
       ) : null}

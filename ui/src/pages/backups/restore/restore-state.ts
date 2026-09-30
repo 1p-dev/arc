@@ -22,6 +22,7 @@ import type {
   PullState,
   PullStatusResponse,
 } from "@/gateway/backupApi";
+import { PREVIEW_BLOCKER_WORDS, describeMoveRefusal } from "@/gateway/backupWords";
 
 export type RestorePhase =
   // Restore from files
@@ -693,7 +694,7 @@ export function announcement(state: RestoreState): string {
     case "missingPart":
       return `Still needed: ${partList(missingPartNumbers(state))}.`;
     case "damagedPart":
-      return "A part is damaged. Download it again and drop it here.";
+      return `${PREVIEW_BLOCKER_WORDS.integrity} Then drop it here.`;
     case "uploading": {
       const done = Object.values(state.uploads).filter((u) => u.state === "done").length;
       const total = Object.keys(state.uploads).length;
@@ -704,15 +705,11 @@ export function announcement(state: RestoreState): string {
     case "pullChecking":
       return "Checking the code.";
     case "pullRefused":
-      return "This code can't be used. Ask for a new code on the old instance.";
     case "pullOwnCode":
-      return "This code is from this instance. Paste it on the new instance instead.";
     case "pullUnreachable":
-      return "Can't reach the old instance.";
     case "pullNoPublicAddress":
-      return "The old instance has no public address. Download the backup there instead.";
     case "pullPartTooLarge":
-      return "Part of this backup is too large to move. Download it instead.";
+      return state.pull?.refusal ? describeMoveRefusal(state.pull.refusal, state.pull.refusalDetail) : "";
     case "pullSummary":
       return "The backup was found. Check it, then start the pull.";
     case "pulling":
@@ -720,13 +717,13 @@ export function announcement(state: RestoreState): string {
     case "passphraseNeeded":
       return state.unlock.status === "wrong" ? "That passphrase is wrong." : "This backup is encrypted. Enter its passphrase.";
     case "wontFit":
-      return "This backup won't fit on this instance.";
+      return PREVIEW_BLOCKER_WORDS.wont_fit;
     case "tooNew":
-      return "This backup is from a newer version of Easy. Update this instance first.";
+      return PREVIEW_BLOCKER_WORDS.too_new;
     case "tooOld":
-      return "This backup is too old for this version of Easy.";
+      return PREVIEW_BLOCKER_WORDS.too_old;
     case "instanceInUse":
-      return "A full restore needs a new, empty instance.";
+      return PREVIEW_BLOCKER_WORDS.not_fresh;
     case "checking":
       return "Checking the backup.";
     case "preview":
