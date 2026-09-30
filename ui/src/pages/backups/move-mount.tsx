@@ -63,5 +63,5 @@ export function PullMount(props: PullMountProps): ReactNode {
   return <PullPanel {...props} />;
 }
 
-/** False until lane 6's panels are wired above: the tabs then leave out the empty sections. */
+/** True now lane 6's panels are wired above; while false, the tabs left out the empty sections. */
 export const MOVE_PANELS_WIRED = true;

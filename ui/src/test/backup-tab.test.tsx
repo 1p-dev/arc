@@ -209,10 +209,13 @@ describe("the Backup tab", () => {
     expect(screen.getByRole("button", { name: "Download backup" })).toBeDisabled();
   });
 
-  it("leaves the Move section out until its panel is wired", async () => {
+  it("offers Move to another Easy before the download, now its panel is wired", async () => {
     renderTab();
     await screen.findByRole("button", { name: "Download backup" });
-    expect(screen.queryByRole("heading", { name: /Move to another Easy/ })).not.toBeInTheDocument();
+    const move = screen.getByRole("heading", { name: "Move to another Easy" });
+    const download = screen.getByRole("heading", { name: "Or download backup" });
+    // Move comes first, as the plan orders the two actions.
+    expect(move.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 
