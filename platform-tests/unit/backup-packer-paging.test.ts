@@ -167,8 +167,8 @@ afterEach(() => {
 const PACKED_TYPES = (Object.keys(SELECTION_KEY_BY_TYPE) as EntityType[]).filter((type) => hasPacker(type));
 
 describe("every registered packer pages and counts its own list", () => {
-  it("covers the twelve packers; the legacy Projects type has none", () => {
-    expect(PACKED_TYPES).toHaveLength(12);
+  it("covers the thirteen packers, the instance singleton's included; the legacy Projects type has none", () => {
+    expect(PACKED_TYPES).toHaveLength(13);
     expect(hasPacker("projects")).toBe(false);
   });
 

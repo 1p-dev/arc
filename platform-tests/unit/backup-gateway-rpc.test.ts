@@ -740,7 +740,18 @@ describe("backup.export.rerun", () => {
     });
     registry.markExportReady("exp-1", 1, 10, Date.now() + 3600_000);
 
-    const answer = await call("backup.export.rerun", { exportId: "exp-1" }, { actor: "operator-2" });
+    // The passphrase is never kept, so re-running a secrets-ticked backup asks
+    // for the password and a passphrase again, as a new one does.
+    const noPassword = await call("backup.export.rerun", { exportId: "exp-1" }, { actor: "operator-2" });
+    expect(noPassword.error?.code).toBe("reauth_required");
+    const reauth = { password: "right" }; // secret-scan-ok: a test password
+    const noPassphrase = await call("backup.export.rerun", { exportId: "exp-1", reauth }, { actor: "operator-2" });
+    expect(noPassphrase.error?.code).toBe("passphrase_required");
+    const answer = await call(
+      "backup.export.rerun",
+      { exportId: "exp-1", reauth, passphrase: "a long enough passphrase" }, // secret-scan-ok: a test passphrase
+      { actor: "operator-2" },
+    );
     expect(answer.ok).toBe(true);
     const newId = (answer.payload as { exportId: string }).exportId;
     expect(newId).not.toBe("exp-1");
@@ -753,8 +764,8 @@ describe("backup.export.rerun", () => {
       includeWorkspaceFiles: true,
       includeSecrets: true,
     });
-    // The re-run is attributed to whoever asked for it, not the original actor.
-    expect(rerun?.createdBy).toBe("operator-2");
+    // The re-run is attributed to whoever proved the password, not the original actor.
+    expect(rerun?.createdBy).toBe("operator-9");
     // The original survives.
     expect(registry.getExport("exp-1")).not.toBeNull();
   });
