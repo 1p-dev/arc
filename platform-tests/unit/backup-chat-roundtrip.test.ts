@@ -28,6 +28,7 @@ import {
   onPartUploaded,
   previewImport,
 } from "../../runtime/src/backup/import.js";
+import { extractStagedArchive } from "../helpers/backup-archive.js";
 import { chatPacker, portableChatRuntime } from "../../runtime/src/backup/pack.js";
 import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
 import type { ChatBundle } from "../../runtime/src/backup/pack-chats.js";
@@ -151,7 +152,6 @@ function runExport(includeSecrets: boolean): Promise<ExportRecord> {
       flags: { includeDependencies: false, includeWorkspaceFiles: false, includeSecrets },
       actor: "tester",
       platformVersion: "test",
-      onPartFinalized: async ({ filename }) => ({ serveToken: `token-${filename}` }), // secret-scan-ok
       onComplete: (record) => {
         if (record.status === "ready") {
           resolve(record);
@@ -163,7 +163,7 @@ function runExport(includeSecrets: boolean): Promise<ExportRecord> {
   });
 }
 
-/** Copy the parts in and extract them, which is what `previewImport` does. */
+/** Copy the parts in and count them in, as an upload does. */
 async function stageExport(record: ExportRecord): Promise<{ importId: string; staging: string }> {
   const exportDir = nodePath.join(dataDir(), "backups", "exports", record.id);
   const importRecord = createImportRecord("tester");
@@ -221,6 +221,8 @@ describe("chat export and import", () => {
     const record = await runExport(true);
     const { importId, staging } = await stageExport(record);
     await previewImport(importId);
+    // The preview reads the parts in place; extract them to inspect the archive.
+    await extractStagedArchive(importId, staging);
     const { bundle, dir } = bundleFrom(staging);
 
     expect(bundle.sessionKey).toBe(SESSION_KEY);
@@ -266,6 +268,8 @@ describe("chat export and import", () => {
     const record = await runExport(false);
     const { importId, staging } = await stageExport(record);
     await previewImport(importId);
+    // The preview reads the parts in place; extract them to inspect the archive.
+    await extractStagedArchive(importId, staging);
     const { bundle, dir } = bundleFrom(staging);
     const packed = nodeFs.readFileSync(nodePath.join(dir, "transcript.jsonl"), "utf-8");
 

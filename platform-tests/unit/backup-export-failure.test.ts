@@ -75,7 +75,6 @@ describe("an export whose directory vanishes while it builds", () => {
         flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
         actor: "tester",
         platformVersion: "test",
-        onPartFinalized: async ({ filename }) => ({ serveToken: `tok-${filename}` }), // secret-scan-ok (test fixture)
         onComplete: (rec) => completed.push(rec),
       });
       // `startExport` returns at the build's first await, after it created the export's
@@ -107,7 +106,6 @@ describe("an export whose directory vanishes while it builds", () => {
       flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
       actor: "tester",
       platformVersion: "test",
-      onPartFinalized: async ({ filename }) => ({ serveToken: `tok-${filename}` }), // secret-scan-ok (test fixture)
     });
     const rec = await waitForExport(exportId);
     expect(rec.status, rec.error ?? "no error").toBe("ready");

@@ -341,25 +341,33 @@ describe("backup.export.status", () => {
     expect(answer.error?.code).toBe("not_found");
   });
 
-  it("returns the record plus the six part fields the UI reads", async () => {
+  it("returns the prepared set's status, the record, and each part's state and link", async () => {
     seedReadyExport("exp-1");
     const answer = await call("backup.export.status", { exportId: "exp-1" });
     expect(answer.ok).toBe(true);
     const payload = answer.payload as {
       export: { id: string; status: string };
+      exportId: string;
+      status: string;
+      mode: string;
+      phase: string;
       parts: Record<string, unknown>[];
     };
     expect(payload.export.id).toBe("exp-1");
     expect(payload.export.status).toBe("ready");
+    expect(payload).toMatchObject({ exportId: "exp-1", status: "ready", mode: "wholeSet", phase: "done" });
     expect(payload.parts).toHaveLength(1);
     expect(Object.keys(payload.parts[0]).sort()).toEqual([
       "bytes",
+      "downloadUrl",
       "filename",
       "partNumber",
       "serveToken",
       "sha256",
+      "state",
     ]);
-    expect(payload.parts[0].serveToken).toBe("stored-token");
+    // The seeded part has no file on disk: nothing to download.
+    expect(payload.parts[0]).toMatchObject({ state: "deleted", downloadUrl: null, serveToken: "" });
   });
 });
 
@@ -516,9 +524,19 @@ describe("backup.import.create / status / cancel", () => {
       type: "backup-import",
       importId: payload.importId,
     });
+    expect(typeof (payload as { freeBytes?: unknown }).freeBytes).toBe("number");
     const rec = registry.getImport(payload.importId);
     expect(rec?.createdBy).toBe("operator-3");
     expect(rec?.status).toBe("uploading");
+  });
+
+  it("refuses before anything moves when the parts will not fit, and creates nothing", async () => {
+    const answer = await call("backup.import.create", { expectedBytes: 10 ** 15 });
+    expect(answer.ok).toBe(false);
+    expect(answer.error?.code).toBe("insufficient_storage");
+    expect(answer.error?.message).toContain(String(10 ** 15));
+    // No import record: creating one audits `import.upload`.
+    expect(listAudit(100, 0, { action: "import.upload" })).toHaveLength(0);
   });
 
   it("answers not_found on status for an unknown import", async () => {
@@ -543,10 +561,16 @@ describe("backup.import.create / status / cancel", () => {
     const created = await call("backup.import.create");
     const id = (created.payload as { importId: string }).importId;
 
+    const stagingDir = nodePath.join(tmpDir, "nested", "backups", "imports", id);
+    nodeFs.mkdirSync(stagingDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(stagingDir, "export-abc-part-001.zip"), "part");
+
     const answer = await call("backup.import.cancel", { importId: id }, { actor: "operator-4" });
     expect(answer.ok).toBe(true);
     expect(answer.payload).toEqual({ ok: true });
     expect(registry.getImport(id)?.status).toBe("cancelled");
+    // A cancelled restore's parts are deleted, not left on the volume.
+    expect(nodeFs.existsSync(stagingDir)).toBe(false);
 
     const audit = listAudit(100, 0, { action: "import.cancel" });
     expect(audit).toHaveLength(1);
@@ -700,8 +724,11 @@ describe("the download token an export part is served through", () => {
     expect(serveFilePath.mock.calls.length).toBeGreaterThan(0);
 
     for (const callArgs of serveFilePath.mock.calls) {
-      const options = callArgs[1];
-      expect(options.contentType).toBe("application/zip");
+      const options = callArgs[1] as ServeFileOptions & { filename: string };
+      // The parts, and the prepared-set manifest offered as the set's last link.
+      expect(options.contentType).toBe(
+        options.filename.endsWith(".master-manifest.json") ? "application/json" : "application/zip",
+      );
       expect(options.ttlMinutes).toBe(24 * 60);
       expect(options.maxTtlMinutes).toBe(24 * 60);
       // Runtime-created: the part goes when its serve ends (#856).

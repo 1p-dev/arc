@@ -54,7 +54,6 @@ function runProjectsExport(): Promise<ExportRecord> {
       },
       actor: "tester",
       platformVersion: "test",
-      onPartFinalized: async ({ filename }) => ({ serveToken: `token-${filename}` }), // secret-scan-ok
       onComplete: (record) => {
         if (record.status === "ready") resolve(record);
         else reject(new Error(record.error ?? "Projects export failed"));

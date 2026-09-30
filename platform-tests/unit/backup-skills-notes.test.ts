@@ -92,7 +92,6 @@ function runExport(selection: Selection): Promise<ExportRecord> {
         },
         actor: "tester",
         platformVersion: "test",
-        onPartFinalized: async ({ filename }) => ({ serveToken: `tok-${filename}` }), // secret-scan-ok (test fixture)
         onComplete: (rec) =>
           rec.status === "ready" ? resolve(rec) : reject(new Error(rec.error || "export failed")),
       });

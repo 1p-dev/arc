@@ -14,6 +14,7 @@ import {
   onPartUploaded,
   previewImport,
 } from "../../runtime/src/backup/import.js";
+import { extractStagedArchive } from "../helpers/backup-archive.js";
 import type { Selection } from "../../runtime/src/backup/manifest.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
 import { DEFAULT_PROJECT_ID, linkEntity } from "easy/plugin-sdk/projects";
@@ -103,7 +104,6 @@ function runExport(selection: Selection): Promise<ExportRecord> {
         },
         actor: "tester",
         platformVersion: "test",
-        onPartFinalized: async ({ filename }) => ({ serveToken: `tok-${filename}` }), // secret-scan-ok (test fixture)
         onComplete: (rec) =>
           rec.status === "ready" ? resolve(rec) : reject(new Error(rec.error || "export failed")),
       });
@@ -126,9 +126,11 @@ describe("agent export -> import round trip", () => {
       await onPartUploaded(imp.id, nodePath.join(staging, f), f);
     }
 
-    // Preview extracts the archive. Assert layout + that the secret was redacted
-    // and that skills/ is NOT inside the workspace tree (packed separately).
+    // Assert the archive's layout, and that the secret was redacted and
+    // skills/ is NOT inside the workspace tree (packed separately). The
+    // preview reads the parts in place, so the test extracts them to look.
     await previewImport(imp.id);
+    await extractStagedArchive(imp.id, staging);
     const cfgInArchive = nodeFs.readFileSync(
       nodePath.join(staging, "agents", "alice", "config.json"),
       "utf-8",

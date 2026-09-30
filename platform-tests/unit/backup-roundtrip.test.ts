@@ -26,6 +26,7 @@ import {
   planImport,
   applyImport,
 } from "../../runtime/src/backup/import.js";
+import { extractStagedArchive } from "../helpers/backup-archive.js";
 import {
   assertPortableFlowSourceRoot,
   flowArchiveSegment,
@@ -120,7 +121,6 @@ function runExport(): Promise<ExportRecord> {
         },
         actor: "tester",
         platformVersion: "test",
-        onPartFinalized: async ({ filename }) => ({ serveToken: `tok-${filename}` }), // secret-scan-ok (test fixture)
         onComplete: (rec) => {
           if (rec.status === "ready") resolve(rec);
           else reject(new Error(rec.error || "export failed"));
@@ -288,19 +288,22 @@ describe("backup export -> import round trip (workspace + flow)", () => {
 
     // --- Preview: everything reads as "new" against the wiped state ---
     const diff = await previewImport(imp.id);
+    // The preview reads the parts in place; extract them to inspect the archive.
+    const archiveDir = nodePath.join(tmpDir, "archive");
+    await extractStagedArchive(imp.id, archiveDir);
     expect(diff.entities.find((e) => e.type === "flow")?.action).toBe("new");
     expect(diff.entities.find((e) => e.type === "workspace")?.action).toBe("new");
     expect(diff.entities.some((e) => e.action === "missing_dep")).toBe(false);
     const exportedWorkspace = JSON.parse(
       nodeFs.readFileSync(
-        nodePath.join(staging, "workspaces", "ws_1", "metadata.json"),
+        nodePath.join(archiveDir, "workspaces", "ws_1", "metadata.json"),
         "utf-8",
       ),
     ) as Record<string, unknown>;
     expect(exportedWorkspace).not.toHaveProperty("localPath");
     expect(JSON.stringify(exportedWorkspace)).not.toContain(wsDir);
     const exportedFlowPath = nodePath.join(
-      staging,
+      archiveDir,
       "flows",
       flowArchiveSegment("ws_1::urgent-request-routing"),
       "flow.json",
@@ -309,7 +312,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       nodeFs.readFileSync(exportedFlowPath, "utf-8"),
     ) as Record<string, unknown>;
     const exportedBuildPath = nodePath.join(
-      staging,
+      archiveDir,
       "flows",
       flowArchiveSegment("ws_1::urgent-request-routing"),
       "build.json",
@@ -431,7 +434,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       acceptance,
     });
     const portableBuildPath = nodePath.join(
-      staging,
+      archiveDir,
       "flows",
       flowArchiveSegment("ws_1::urgent-request-routing"),
       "build.json",
@@ -444,7 +447,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     nodeFs.writeFileSync(portableBuildPath, JSON.stringify(portableBuild), "utf-8");
     await flowApplier.apply(
       { id: "ws_1::urgent-request-routing" } as never,
-      { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+      { stagingDir: archiveDir, resolution: "overwrite", includeSecrets: false },
     );
     const importedAboveHighSourceRevision = getLatestSuccessfulFlowBuild({
       workspaceId: "ws_1",
@@ -465,7 +468,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     nodeFs.writeFileSync(portableBuildPath, JSON.stringify(portableBuild), "utf-8");
     await flowApplier.apply(
       { id: "ws_1::urgent-request-routing" } as never,
-      { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+      { stagingDir: archiveDir, resolution: "overwrite", includeSecrets: false },
     );
     const importedAboveLowSourceRevision = getLatestSuccessfulFlowBuild({
       workspaceId: "ws_1",
@@ -543,7 +546,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       await expect(
         flowApplier.apply(
           { id: "ws_1::urgent-request-routing" } as never,
-          { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+          { stagingDir: archiveDir, resolution: "overwrite", includeSecrets: false },
         ),
       ).rejects.toThrow(/must cover every restored declaration/i);
       expect(
@@ -560,7 +563,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     await expect(
       flowApplier.apply(
         { id: "ws_1::urgent-request-routing" } as never,
-        { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+        { stagingDir: archiveDir, resolution: "overwrite", includeSecrets: false },
       ),
     ).resolves.toBe(true);
     expect(
@@ -580,7 +583,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       flowApplier.apply(
         { id: "ws_1::urgent-request-routing" } as never,
         {
-          stagingDir: staging,
+          stagingDir: archiveDir,
           resolution: "overwrite",
           includeSecrets: false,
           targetId: "ws_2::urgent-request-routing",
@@ -616,7 +619,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
       await expect(
         flowApplier.apply(
           { id: "ws_1::urgent-request-routing" } as never,
-          { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+          { stagingDir: archiveDir, resolution: "overwrite", includeSecrets: false },
         ),
       ).rejects.toThrow(expectedError);
       expect(nodeFs.readdirSync(artifactRoot).sort()).toEqual(artifactDirsBefore);
@@ -658,14 +661,14 @@ describe("backup export -> import round trip (workspace + flow)", () => {
 
     nodeFs.writeFileSync(exportedBuildPath, originalPortableBuildText, "utf-8");
     nodeFs.writeFileSync(
-      nodePath.join(staging, "flows", flowArchiveSegment("ws_1::urgent-request-routing"), "artifact", "flowdown.mjs"),
+      nodePath.join(archiveDir, "flows", flowArchiveSegment("ws_1::urgent-request-routing"), "artifact", "flowdown.mjs"),
       "console.log('tampered-after-preview');\n",
       "utf-8",
     );
     await expect(
       flowApplier.apply(
         { id: "ws_1::urgent-request-routing" } as never,
-        { stagingDir: staging, resolution: "overwrite", includeSecrets: false },
+        { stagingDir: archiveDir, resolution: "overwrite", includeSecrets: false },
       ),
     ).rejects.toThrow(/bytes changed after acceptance/i);
     expect(nodeFs.readdirSync(artifactRoot).sort()).toEqual(artifactDirsBefore);
@@ -723,6 +726,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     nodeFs.rmSync(wsDir, { recursive: true, force: true });
     removeFlowBuildArtifactDirectory(acceptedArtifact.cwd!);
     await previewImport(imp.id);
+    await extractStagedArchive(imp.id, staging);
 
     const flowBase = nodePath.join(
       staging,

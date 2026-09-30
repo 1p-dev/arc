@@ -25,6 +25,7 @@ import {
   startBackupTtlCleaner,
   stopBackupTtlCleaner,
 } from "../../runtime/src/backup/ttl-cleaner.js";
+import { beginPreparedSet, discardPreparedSet } from "../../runtime/src/backup/prepared-set.js";
 
 let tmpDir: string;
 
@@ -144,9 +145,8 @@ describe("backup TTL cleaner", () => {
     expect(getExport("exp-live")?.status).toBe("ready");
   });
 
-  it("ignores an export that never became ready, even with a past TTL", async () => {
-    // `building` and `failed` exports are not swept: listExpiredExports only
-    // selects status='ready'. A building export's directory is being written to.
+  it("leaves an export this process is still building alone", async () => {
+    // A building export's directory is being written to.
     createExport({
       id: "exp-building",
       createdBy: "operator-1",
@@ -154,6 +154,7 @@ describe("backup TTL cleaner", () => {
       scope: { kind: "global" },
       flags: FLAGS,
     });
+    beginPreparedSet({ exportId: "exp-building", mode: "wholeSet", encrypted: false });
     const outDir = nodePath.join(dataDir(), "backups", "exports", "exp-building");
     nodeFs.mkdirSync(outDir, { recursive: true });
     nodeFs.writeFileSync(nodePath.join(outDir, "part1.zip"), "x");
@@ -162,6 +163,32 @@ describe("backup TTL cleaner", () => {
 
     expect(nodeFs.existsSync(outDir)).toBe(true);
     expect(getExport("exp-building")?.status).toBe("building");
+    discardPreparedSet("exp-building");
+  });
+
+  it("fails an export a restart cut off, and deletes its parts", async () => {
+    // Still `building` with no run in this process: its writer died with the
+    // old process, so the set can never complete. It used to stay `building`
+    // for good, its parts on the volume.
+    createExport({
+      id: "exp-orphan",
+      createdBy: "operator-1",
+      selection: {},
+      scope: { kind: "global" },
+      flags: FLAGS,
+    });
+    const outDir = nodePath.join(dataDir(), "backups", "exports", "exp-orphan");
+    nodeFs.mkdirSync(outDir, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(outDir, "part1.zip"), "x");
+
+    await sweepOnce();
+
+    expect(nodeFs.existsSync(outDir)).toBe(false);
+    expect(getExport("exp-orphan")).toMatchObject({
+      status: "failed",
+      error: "the backup was interrupted by a restart before it finished",
+    });
+    expect(listAudit(100, 0, { action: "export.failed" }).map((entry) => entry.targetId)).toEqual(["exp-orphan"]);
   });
 
   it("is idempotent across repeated starts: one timer, one sweep of a given export", async () => {

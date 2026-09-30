@@ -98,7 +98,7 @@ describe("ZipPartWriter", () => {
     try {
       const outDir = nodePath.join(tmpDir, "vanishing");
       nodeFs.mkdirSync(outDir);
-      const w = new ZipPartWriter({ outDir, exportId: "exp-gone" });
+      const w = new ZipPartWriter({ outDir, exportId: "expgone" });
       nodeFs.rmSync(outDir, { recursive: true });
 
       const steps = (async () => {
