@@ -24,6 +24,7 @@
 
 import { a2aDownloadCaps } from "../../a2a/files/transfer-contract.js";
 import { A2aOutboundBlockedError, createA2aGuardedFetch, type A2aOutboundCaps } from "../../a2a/outbound-fetch.js";
+import { compareEasyVersions } from "../../config/version.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import {
   TransferFetchRefusal,
@@ -35,22 +36,27 @@ import {
   type TransferStatus,
 } from "../../instance-transfer/index.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
+import { VERSION } from "../../version.js";
 import {
   MOVE_LISTING_ROUTE_PREFIX,
   decodeMoveCode,
   moveTargetSidePeerId,
   moveTransferPurpose,
   parseMoveTransferPurpose,
+  type FreshCheckResult,
   type ImportPartStatus,
+  type ImportPreviewSummary,
   type MoveListing,
   type MoveRefusal,
   type MoveRefusalDetail,
   type MoveSetRef,
+  type PreviewBlocker,
   type PullStartRequest,
   type PullStartResponse,
   type PullState,
   type PullStatusResponse,
 } from "../full-contracts.js";
+import { getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import type { BackupMoveDeps } from "./deps.js";
 import { parsePullDestination, pullDestination } from "./handles.js";
@@ -146,9 +152,32 @@ export class MovePullError extends Error {
     readonly code: string,
     message: string,
     readonly detail: MoveRefusalDetail | null = null,
+    /** Every check that failed, when `confirm` is refused by the checks. */
+    readonly blockers: PreviewBlocker[] = [],
   ) {
     super(message);
     this.name = "MovePullError";
+  }
+}
+
+/** Whether the import this pull feeds was cancelled (`backup.import.cancel`). */
+function importCancelled(importId: string): boolean {
+  return getImport(importId)?.status === "cancelled";
+}
+
+/** A log-grade sentence for a check that stops a pull; the UI words each code. */
+function blockerMessage(code: PreviewBlocker["code"]): string {
+  switch (code) {
+    case "too_new":
+      return "This backup is from a newer version of Easy. Update this instance first.";
+    case "wont_fit":
+      return "This instance has not got room for this backup.";
+    case "not_fresh":
+      return "A full restore needs a new, empty instance.";
+    case "passphrase_required":
+      return "Enter the backup's passphrase first.";
+    default:
+      return "This backup cannot be restored here.";
   }
 }
 
@@ -188,7 +217,16 @@ export class MovePuller {
     if (!importId || !getPull(importId)) {
       return { ok: false, reason: "destination_unavailable" };
     }
-    return await this.ctx.deps().staging.admitStagingBytes(importId, bytes);
+    const admitted = await this.ctx.deps().staging.admitStagingBytes(importId, bytes);
+    if (!admitted.ok) {
+      return { ok: false, reason: "storage_refused" };
+    }
+    return {
+      release: admitted.reservation.release,
+      // A recheck never reserves; with no demands it measures the ones admitted.
+      revalidate: async () =>
+        (await admitted.reservation.revalidate()).ok ? { ok: true } : { ok: false, reason: "storage_refused" },
+    };
   }
 
   /** `publish`: a verified part into the import's staging, counted in by lane 3. */
@@ -202,7 +240,13 @@ export class MovePuller {
       return { ok: false, reason: "destination_unavailable" };
     }
     const staged = await this.ctx.deps().staging.stageReceivedPart(importId, p.tempPath, p.relativePath);
-    return staged.ok ? { publishedRef: staged.filename } : staged;
+    if (staged.ok) {
+      return { publishedRef: staged.filename };
+    }
+    // A closed import will take nothing more; a part that is not this backup's, or fails the
+    // prepared set's own digest, will not become one by being sent again. Both end the pull.
+    log.warn(`evt=backup_pull_stage_refused import=${importId} code=${staged.code}`);
+    return { ok: false, reason: staged.code === "import_closed" ? "destination_unavailable" : "invalid_manifest" };
   }
 
   /** Inbound events: settle the pull from the component's rows at once rather than on the next tick. */
@@ -271,15 +315,105 @@ export class MovePuller {
       throw new MovePullError(answer.refusal, refusalMessage(answer.refusal), answer.detail);
     }
     const { importId } = await deps.staging.createPullImport(actor);
-    putPull({ ...provisional, importId, state: "waitingForParts" });
+    // Nothing moves yet: the operator sees the summary and the checks first (`confirm`).
+    putPull({ ...provisional, importId, state: "awaitingConfirmation" });
     updatePull(importId, { listing: answer.listing }, now);
+    return { importId, summary: answer.listing.summary, encrypted: answer.listing.encrypted };
+  }
+
+  /**
+   * The operator has seen the summary: the parts may move. Only from
+   * `awaitingConfirmation`, and only while the checks pass: a pull never
+   * moves, and never consumes a rolling window's parts, into an instance that
+   * would then refuse the restore. Confirming a pull that is already moving
+   * changes nothing.
+   */
+  async confirm(importId: string): Promise<{ confirmed: true }> {
     const pull = getPull(importId);
-    if (pull) {
-      this.acceptOffers(pull, answer.listing);
-      this.settle(pull, answer.listing);
+    if (!pull) {
+      throw new MovePullError("not_found", "There is no pull for that import.");
+    }
+    if (pull.state !== "awaitingConfirmation") {
+      if (pull.state === "refused" || pull.state === "failed") {
+        throw new MovePullError(pull.refusal ?? "failed", "This pull has stopped; paste a new code to start again.");
+      }
+      return { confirmed: true };
+    }
+    if (importCancelled(importId)) {
+      this.end(pull, { state: "failed" });
+      throw new MovePullError("cancelled", "This restore was cancelled.");
+    }
+    const preflight = await this.preflight(pull);
+    if (preflight.blockers.length > 0) {
+      const [first] = preflight.blockers;
+      throw new MovePullError(first.code, blockerMessage(first.code), null, preflight.blockers);
+    }
+    updatePull(importId, { state: "waitingForParts" }, this.ctx.now());
+    const moving = getPull(importId);
+    if (moving?.listing) {
+      this.acceptOffers(moving, moving.listing);
+      this.settle(moving, moving.listing);
     }
     this.ctx.onActivity();
-    return { importId, summary: answer.listing.summary, encrypted: answer.listing.encrypted };
+    return { confirmed: true };
+  }
+
+  /**
+   * The checks a pull runs on the listing's summary and first `age` header
+   * before any part moves: version, space, fresh (for a full restore) and
+   * passphrase (for an encrypted backup). Also what `backup.import.status`
+   * shows as the import's preview while the pull awaits confirmation
+   * (`pullPreview`).
+   */
+  async preflight(pull: PullRecord): Promise<{ fresh: FreshCheckResult | null; blockers: PreviewBlocker[] }> {
+    const listing = pull.listing;
+    if (!listing) {
+      return { fresh: null, blockers: [] };
+    }
+    const deps = this.ctx.deps();
+    const { summary } = listing;
+    const blockers: PreviewBlocker[] = [];
+    if ((compareEasyVersions(summary.sourceRuntimeVersion, VERSION) ?? 0) > 0) {
+      blockers.push({
+        code: "too_new",
+        detail: { sourceRuntimeVersion: summary.sourceRuntimeVersion, runtimeVersion: VERSION },
+      });
+    }
+    // The parts land beside the data they restore, so the peak is both.
+    const partBytes = listing.offers.reduce((sum, entry) => sum + (entry.offer.totalBytes ?? 0), 0);
+    const bytesNeeded = summary.restoredBytes + partBytes;
+    const fits = await deps.staging.checkImportFits(bytesNeeded);
+    if (!fits.ok) {
+      blockers.push({ code: "wont_fit", detail: { bytesNeeded, freeBytes: await deps.staging.stagingFreeBytes() } });
+    }
+    const fresh = summary.hasInstanceEntity ? await deps.freshCheck() : null;
+    if (fresh && !fresh.fresh) {
+      blockers.push({ code: "not_fresh", detail: { findings: fresh.findings } });
+    }
+    if (listing.encrypted && !deps.isImportUnlocked(pull.importId)) {
+      blockers.push({ code: "passphrase_required", detail: null });
+    }
+    return { fresh, blockers };
+  }
+
+  /** The import's preview while its pull awaits confirmation: the listing's summary and the checks. Null otherwise. */
+  async preview(importId: string): Promise<ImportPreviewSummary | null> {
+    const pull = getPull(importId);
+    if (!pull?.listing || pull.state !== "awaitingConfirmation") {
+      return null;
+    }
+    const { fresh, blockers } = await this.preflight(pull);
+    return {
+      summary: pull.listing.summary,
+      fullRestore: pull.listing.summary.hasInstanceEntity,
+      fresh,
+      blockers,
+      // Counted by the real preview, once the parts are here.
+      counts: { new: 0, collision: 0, missingDep: 0 },
+      projectMappings: [],
+      requiresTargetProject: false,
+      projects: [],
+    };
   }
 
   status(importId: string): PullStatusResponse | null {
@@ -321,17 +455,17 @@ export class MovePuller {
   }
 
   private async poll(pull: PullRecord): Promise<void> {
+    if (importCancelled(pull.importId)) {
+      // Cancelled through `backup.import.cancel`: stop fetching, and say so on the pull.
+      this.end(pull, { state: "failed" });
+      return;
+    }
     const answer = await this.fetchListing(pull);
     const now = this.ctx.now();
     if (!answer.ok) {
       const unreachableTooLong = answer.retryable && now - pull.updatedAt > PULL_GIVES_UP_AFTER_MS;
       if (!answer.retryable || unreachableTooLong) {
-        updatePull(pull.importId, { state: "refused", refusal: answer.refusal, refusalDetail: answer.detail }, now);
-        for (const status of this.setStatuses(pull).values()) {
-          if (status.state === "offered" || status.state === "fetching") {
-            void this.ctx.shared()?.component.cancel(status.setId);
-          }
-        }
+        this.end(pull, { state: "refused", refusal: answer.refusal, refusalDetail: answer.detail });
       }
       // Unreachable for now: the pull stays open and the next tick asks again.
       return;
@@ -390,20 +524,11 @@ export class MovePuller {
     );
     if (failed) {
       // One part cannot arrive, so the backup cannot be restored: stop fetching the rest.
-      for (const status of statuses.values()) {
-        if (status.state === "offered" || status.state === "fetching") {
-          void shared.component.cancel(status.setId);
-        }
-      }
       const [part, status] = failed;
       const refusal = refusalForFailure(failureReason(status));
       const detail =
         refusal === "part_too_large" && part !== "manifest" ? { partNumber: part, bytes: status.bytesTotal } : null;
-      updatePull(
-        pull.importId,
-        refusal ? { state: "refused", refusal, refusalDetail: detail } : { state: "failed" },
-        now,
-      );
+      this.end(pull, refusal ? { state: "refused", refusal, refusalDetail: detail } : { state: "failed" });
       return;
     }
     const partsListed = listing.offers.length;
@@ -419,6 +544,28 @@ export class MovePuller {
     }
     if (state !== pull.state) {
       updatePull(pull.importId, { state }, now);
+    }
+  }
+
+  /**
+   * The pull ends: record why, stop every set still fetching, and close the
+   * import it was feeding, so no restore waits for parts that will not come.
+   */
+  private end(
+    pull: PullRecord,
+    outcome: { state: "failed" } | { state: "refused"; refusal: MoveRefusal; refusalDetail: MoveRefusalDetail | null },
+  ): void {
+    updatePull(pull.importId, outcome, this.ctx.now());
+    for (const status of this.setStatuses(pull).values()) {
+      if (status.state === "offered" || status.state === "fetching") {
+        void this.ctx.shared()?.component.cancel(status.setId);
+      }
+    }
+    const record = getImport(pull.importId);
+    if (record?.status === "uploading") {
+      updateImportStatus(pull.importId, "failed", {
+        error: outcome.state === "refused" ? `pull refused: ${outcome.refusal}` : "pull failed",
+      });
     }
   }
 

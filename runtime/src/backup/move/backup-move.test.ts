@@ -30,6 +30,7 @@ import { migrateEasyDb } from "../../easy-db/schema.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import { composeInstanceTransferPorts } from "../../instance-transfer-host/dispatch.js";
 import { createInstanceTransfer, LIMITS, type InstanceTransferPorts } from "../../instance-transfer/index.js";
+import { VERSION } from "../../version.js";
 import {
   MOVE_CODE_PREFIX,
   MOVE_CODE_TTL_MS,
@@ -42,6 +43,7 @@ import {
   type ManifestSummaryV7,
   type PreparedPartStatus,
 } from "../full-contracts.js";
+import { createImport, getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import { createBackupMove, type BackupMove } from "./consumer.js";
 import type { BackupMoveDeps, PreparedSetEvent } from "./deps.js";
@@ -53,7 +55,8 @@ import { MovePullError } from "./target.js";
 const EXPORT_ID = "exp1";
 const PASSWORD = "correct horse"; // secret-scan-ok: a test password, not a credential
 const SUMMARY: ManifestSummaryV7 = {
-  sourceRuntimeVersion: "0.3.300",
+  // This runtime's own version, so no test meets the version check unless it asks to.
+  sourceRuntimeVersion: VERSION,
   sourceInstanceLabel: "Old",
   counts: { agent: 2, chat: 5 },
   restoredBytes: 1234,
@@ -81,7 +84,12 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
  */
 async function fakePreparedSet(
   contents: Buffer[],
-  options: { rolling?: boolean; oversizePart?: number; encrypted?: boolean } = {},
+  options: {
+    rolling?: boolean;
+    oversizePart?: number;
+    encrypted?: boolean;
+    summary?: Partial<ManifestSummaryV7>;
+  } = {},
 ) {
   const encrypted = options.encrypted === true;
   const dir = await tempDir("move-source-parts-");
@@ -102,14 +110,19 @@ async function fakePreparedSet(
       downloadUrl: null,
     });
     for (const listener of listeners) {
-      listener({ type: "partReady", exportId: EXPORT_ID, partNumber: n });
+      listener({ kind: "partReady", exportId: EXPORT_ID, part: { ...parts[parts.length - 1] } });
     }
   };
   const finish = async () => {
     await fsp.writeFile(path.join(dir, formatPreparedSetManifestFileName(EXPORT_ID, encrypted)), '{"manifest":true}');
     done = true;
     for (const listener of listeners) {
-      listener({ type: "complete", exportId: EXPORT_ID });
+      listener({
+        kind: "complete",
+        exportId: EXPORT_ID,
+        partCount: parts.length,
+        mode: options.rolling ? "rollingWindow" : "wholeSet",
+      });
     }
   };
   if (options.rolling) {
@@ -146,7 +159,7 @@ async function fakePreparedSet(
             skipped: [],
             error: null,
           },
-    preparedSetSummary: (exportId) => (exportId === EXPORT_ID ? SUMMARY : null),
+    preparedSetSummary: (exportId) => (exportId === EXPORT_ID ? { ...SUMMARY, ...options.summary } : null),
     openPreparedPart: (_exportId, n) => open(formatPartFileName(EXPORT_ID, n, encrypted)),
     openPreparedSetManifest: () => open(formatPreparedSetManifestFileName(EXPORT_ID, encrypted)),
     subscribePreparedSet: (listener) => {
@@ -175,13 +188,22 @@ async function fakePreparedSet(
 }
 
 /** Lane 3's import staging, faked: a verified part is renamed into the import's folder. */
-async function fakeStaging() {
+async function fakeStaging(room: { bytes: number } = { bytes: Number.MAX_SAFE_INTEGER }) {
   const dir = await tempDir("move-target-staging-");
   const staged: string[] = [];
   let next = 0;
   const staging: BackupMoveDeps["staging"] = {
-    createPullImport: async () => ({ importId: `imp${++next}` }),
-    admitStagingBytes: async () => ({ release: () => {}, revalidate: async () => ({ ok: true }) }),
+    async createPullImport(actor) {
+      const importId = `imp${++next}`;
+      createImport(importId, actor);
+      return { importId };
+    },
+    admitStagingBytes: async () => ({
+      ok: true,
+      reservation: { release: () => {}, revalidate: async () => ({ ok: true }) },
+    }),
+    checkImportFits: async (bytes) => (bytes <= room.bytes ? { ok: true } : { ok: false, detail: "no room" }),
+    stagingFreeBytes: async () => room.bytes,
     async stageReceivedPart(importId, tempPath, nameHint) {
       await fsp.mkdir(path.join(dir, importId), { recursive: true });
       await fsp.rename(tempPath, path.join(dir, importId, nameHint));
@@ -223,6 +245,8 @@ async function startSide(
         : { ok: false, code: "reauth_failed", message: "wrong password" },
     actorOf: () => "operator",
     readAgeHeaderBase64: deps.readAgeHeaderBase64 ?? (async () => null),
+    isImportUnlocked: deps.isImportUnlocked ?? (() => false),
+    freshCheck: deps.freshCheck ?? (async () => ({ fresh: true, checkedAt: new Date().toISOString() })),
     audit: (_actor, action, _target, details) => audit.push({ action, details }),
   };
   let side: Side | undefined;
@@ -398,6 +422,7 @@ describe("pulling", () => {
       claimedByPeerId: next.peerId,
       claimedByLabel: new URL(next.origin).host,
     });
+    expect(await next.move.puller.confirm("imp1")).toEqual({ confirmed: true });
 
     await until("the pull to finish", () => next.move.puller.status("imp1")?.state === "pulled", next.move.tick);
     for (const [index, bytes] of contents.entries()) {
@@ -439,6 +464,7 @@ describe("pulling", () => {
     const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const { importId } = await next.move.puller.start({ code, reauth }, null);
     expect(prepared.onDisk()).toEqual([formatPartFileName(EXPORT_ID, 1, false)]);
+    await next.move.puller.confirm(importId);
 
     await until("the pull to finish", () => next.move.puller.status(importId)?.state === "pulled", next.move.tick);
     expect(prepared.confirmed).toEqual([1, 2, 3]);
@@ -467,12 +493,20 @@ describe("pulling", () => {
       return bytes.toString("base64");
     };
     const old = await startSide("old", { preparedSet: prepared.preparedSet, readAgeHeaderBase64 }, clock);
-    const next = await startSide("new", { staging: target.staging }, clock);
+    let unlocked = false;
+    const next = await startSide("new", { staging: target.staging, isImportUnlocked: () => unlocked }, clock);
 
     const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const started = await next.move.puller.start({ code, reauth }, null);
     expect(started.encrypted).toBe(true);
     expect(getPull(started.importId)?.listing?.ageHeaderBase64).toBe(header.toString("base64"));
+
+    // Not a byte moves before the passphrase checks against that header (lane 4's unlock).
+    await expect(next.move.puller.confirm(started.importId)).rejects.toMatchObject({
+      code: "passphrase_required",
+    });
+    unlocked = true;
+    await next.move.puller.confirm(started.importId);
 
     await until(
       "the pull to finish",
@@ -485,6 +519,78 @@ describe("pulling", () => {
     expect(getPull(started.importId)?.listing?.ageHeaderBase64).toBe(header.toString("base64"));
     expect(target.staged).toContain(formatPartFileName(EXPORT_ID, 1, true));
     expect(target.staged).toContain(formatPreparedSetManifestFileName(EXPORT_ID, true));
+  });
+
+  it("moves nothing, and consumes no part of a rolling window, until the operator confirms", async () => {
+    const clock = { now: Date.now() };
+    const prepared = await fakePreparedSet([Buffer.from("part one"), Buffer.from("part two")], { rolling: true });
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide("new", {}, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+
+    for (let tick = 0; tick < 5; tick++) {
+      await next.move.tick();
+      await old.move.source.offerReady(EXPORT_ID);
+    }
+    expect(next.move.puller.status(importId)).toMatchObject({ state: "awaitingConfirmation", parts: [] });
+    expect(prepared.confirmed).toEqual([]);
+    expect(prepared.onDisk()).toEqual([formatPartFileName(EXPORT_ID, 1, false)]);
+    expect((await next.move.puller.preview(importId))?.blockers).toEqual([]);
+
+    await next.move.puller.confirm(importId);
+    await until("the pull to finish", () => next.move.puller.status(importId)?.state === "pulled", next.move.tick);
+    expect(prepared.confirmed).toEqual([1, 2]);
+  });
+
+  it("will not confirm while the version, space or fresh check fails, and shows them as the import's blockers", async () => {
+    const clock = { now: Date.now() };
+    const prepared = await fakePreparedSet([Buffer.from("one")], { summary: { sourceRuntimeVersion: "999.0.0" } });
+    const target = await fakeStaging({ bytes: 10 });
+    const findings = [
+      { area: { kind: "entity" as const, entityType: "chat" as const }, count: 12, examples: ["Plans"] },
+    ];
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide(
+      "new",
+      { staging: target.staging, freshCheck: async () => ({ fresh: false as const, checkedAt: "now", findings }) },
+      clock,
+    );
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+
+    const preview = await next.move.puller.preview(importId);
+    expect(preview).toMatchObject({ summary: { sourceRuntimeVersion: "999.0.0" }, fullRestore: true });
+    expect(preview?.blockers.map((blocker) => blocker.code)).toEqual(["too_new", "wont_fit", "not_fresh"]);
+    expect(preview?.blockers[2]?.detail).toEqual({ findings });
+    const refused = await next.move.puller.confirm(importId).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(MovePullError);
+    expect(refused).toMatchObject({ code: "too_new" });
+    expect((refused as MovePullError).blockers.map((blocker) => blocker.code)).toEqual([
+      "too_new",
+      "wont_fit",
+      "not_fresh",
+    ]);
+    expect(next.move.puller.status(importId)?.state).toBe("awaitingConfirmation");
+    expect(prepared.confirmed).toEqual([]);
+  });
+
+  it("ends the pull when its import is cancelled", async () => {
+    const clock = { now: Date.now() };
+    const prepared = await fakePreparedSet([Buffer.from("one"), Buffer.from("two")], { rolling: true });
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide("new", {}, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    await next.move.puller.confirm(importId);
+
+    updateImportStatus(importId, "cancelled");
+    await next.move.tick();
+    expect(next.move.puller.status(importId)?.state).toBe("failed");
+    expect(getImport(importId)?.status).toBe("cancelled");
+    // A pull that has ended stays ended.
+    await next.move.tick();
+    expect(next.move.puller.status(importId)?.state).toBe("failed");
   });
 
   it("refuses this instance's own code as a self transfer, on both ends", async () => {
@@ -589,6 +695,8 @@ describe("authority on the transfer route", () => {
       throw new Error(decoded.error);
     }
     const { importId } = await next.move.puller.start({ code, reauth }, null);
+    // Confirmed while the listing it holds has no offers yet, so nothing is fetched on its own.
+    await next.move.puller.confirm(importId);
     const pull = getPull(importId);
     if (!pull) {
       throw new Error("no pull row");
@@ -652,6 +760,7 @@ describe("authority on the transfer route", () => {
     const next = await startSide("new", {}, clock);
     const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const { importId } = await next.move.puller.start({ code, reauth }, null);
+    await next.move.puller.confirm(importId);
 
     await until("the refusal", () => next.move.puller.status(importId)?.state === "refused", next.move.tick);
     expect(next.move.puller.status(importId)).toMatchObject({

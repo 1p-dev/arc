@@ -236,21 +236,20 @@ export function findPull(sourcePeerId: string, exportId: string): PullRecord | n
   );
 }
 
-const ACTIVE_PULL_STATES: readonly PullState[] = ["claiming", "waitingForParts", "pulling"];
+/** Pulls whose parts are moving or about to: the ones the timer asks the old instance about. */
+const MOVING_PULL_STATES: readonly PullState[] = ["claiming", "waitingForParts", "pulling"];
+/** Pulls that have not ended: moving, or claimed and waiting for the operator to confirm. */
+const OPEN_PULL_STATES: readonly PullState[] = [...MOVING_PULL_STATES, "awaitingConfirmation"];
 
 export function listActivePulls(): PullRecord[] {
   return (
     getDb()
       .prepare(
-        `SELECT * FROM backup_pulls WHERE state IN (${ACTIVE_PULL_STATES.map(() => "?").join(", ")})
+        `SELECT * FROM backup_pulls WHERE state IN (${MOVING_PULL_STATES.map(() => "?").join(", ")})
           ORDER BY createdAt LIMIT 50`,
       )
-      .all(...ACTIVE_PULL_STATES) as PullRow[]
+      .all(...MOVING_PULL_STATES) as PullRow[]
   ).flatMap((row) => toPull(row) ?? []);
-}
-
-export function isActivePullState(state: PullState): boolean {
-  return ACTIVE_PULL_STATES.includes(state);
 }
 
 /**
@@ -285,11 +284,11 @@ export function updatePull(
     sets.push("listingJson = ?");
     params.push(JSON.stringify(patch.listing));
   }
-  params.push(importId, ...ACTIVE_PULL_STATES);
+  params.push(importId, ...OPEN_PULL_STATES);
   getDb()
     .prepare(
       `UPDATE backup_pulls SET ${sets.join(", ")}
-        WHERE importId = ? AND state IN (${ACTIVE_PULL_STATES.map(() => "?").join(", ")})`,
+        WHERE importId = ? AND state IN (${OPEN_PULL_STATES.map(() => "?").join(", ")})`,
     )
     .run(...params);
 }

@@ -179,10 +179,10 @@ export class MoveSource {
     }
     const move = getMove(ref.exportId);
     if (ref.part !== "manifest") {
-      void this.ctx
-        .deps()
-        .preparedSet.confirmPartDelivered(ref.exportId, ref.part)
-        .catch(() => log.warn(`evt=backup_move_confirm_failed export=${ref.exportId} part=${ref.part}`));
+      const part = ref.part;
+      void Promise.resolve()
+        .then(() => this.ctx.deps().preparedSet.confirmPartDelivered(ref.exportId, part, "move"))
+        .catch(() => log.warn(`evt=backup_move_confirm_failed export=${ref.exportId} part=${part}`));
     }
     this.ctx.deps().audit(move?.createdBy ?? "system", "move.part", ref.exportId, { part: ref.part });
     // The window may have room for the next part now.
@@ -191,7 +191,7 @@ export class MoveSource {
 
   /** Lane 3's prepared-set events: offer a part the moment it is ready, if a claimed move wants it. */
   onPreparedSetEvent(event: PreparedSetEvent): void {
-    if (event.type === "partReady" || event.type === "complete") {
+    if (event.kind === "partReady" || event.kind === "complete") {
       void this.offerReady(event.exportId);
     }
   }

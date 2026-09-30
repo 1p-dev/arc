@@ -1,7 +1,7 @@
 /**
  * The move's RPCs: on the old instance `backup.move.availability`, `.issue`,
- * `.revoke` and `.status`; on the new instance `backup.pull.start` and
- * `backup.pull.status`. Registered by `registerBackupGatewayMethods`.
+ * `.revoke` and `.status`; on the new instance `backup.pull.start`,
+ * `backup.pull.confirm` (the parts move only after it) and `backup.pull.status`. Registered by `registerBackupGatewayMethods`.
  *
  * Issuing a code and starting a pull ask for the password again (lane 4's
  * re-check, handed the handler's `client`, whose signed-in user becomes the
@@ -13,7 +13,14 @@
  */
 
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import type { MoveIssueRequest, MoveRefusalDetail, PullStartRequest, ReauthProof } from "../full-contracts.js";
+import type {
+  MoveIssueRequest,
+  MoveRefusalDetail,
+  PullConfirmRequest,
+  PullConfirmResponse,
+  PullStartRequest,
+  ReauthProof,
+} from "../full-contracts.js";
 import { backupMove } from "./consumer.js";
 import { MoveSourceError } from "./source.js";
 import { MovePullError } from "./target.js";
@@ -30,10 +37,13 @@ type MoveGatewayApi = {
 function refuse(respond: Respond, error: unknown): void {
   if (error instanceof MoveSourceError || error instanceof MovePullError) {
     const detail: MoveRefusalDetail | null = error.detail;
+    const blockers = error instanceof MovePullError ? error.blockers : [];
     respond(false, undefined, {
       code: error.code,
       message: error.message,
-      ...(detail ? { details: { refusalDetail: detail } } : {}),
+      ...(detail || blockers.length > 0
+        ? { details: { ...(detail ? { refusalDetail: detail } : {}), ...(blockers.length > 0 ? { blockers } : {}) } }
+        : {}),
     });
     return;
   }
@@ -93,6 +103,16 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
     };
     try {
       respond(true, await backupMove().puller.start(request, client));
+    } catch (error) {
+      refuse(respond, error);
+    }
+  });
+
+  api.registerGatewayMethod("backup.pull.confirm", async ({ params, respond }) => {
+    const request: PullConfirmRequest = { importId: textFromUnknown(params?.importId ?? "") };
+    try {
+      const confirmed: PullConfirmResponse = await backupMove().puller.confirm(request.importId);
+      respond(true, confirmed);
     } catch (error) {
       refuse(respond, error);
     }

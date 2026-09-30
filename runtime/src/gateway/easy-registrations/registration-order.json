@@ -167,6 +167,7 @@
     "backup.move.revoke",
     "backup.move.status",
     "backup.pull.start",
+    "backup.pull.confirm",
     "backup.pull.status"
   ],
   "hooks": [

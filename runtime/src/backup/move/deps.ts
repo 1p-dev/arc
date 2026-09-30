@@ -6,25 +6,29 @@
  * summary, the events that say a part is ready, and `confirmPartDelivered`,
  * which lets the rolling window delete a part once its move receipt confirms
  * it. The NEW instance lands parts in lane 3's import staging
- * (`stageReceivedPart`, `admitStagingBytes`). Issuing a code and pulling ask
- * for the password again through lane 4's `verifyReauthProof`, and lane 4
- * owns reading an encrypted part's `age` header.
+ * (`import-staging.ts`: `admitStagingBytes`, `stageReceivedPart`, and
+ * `checkImportFits` and `stagingFreeBytes` for the space check before any part
+ * moves). Lane 4 owns the password re-check (`verifyReauthProof`), the signed-in
+ * user behind a client, reading an encrypted part's `age` header and whether an
+ * import is unlocked; lane 2 owns the fresh check.
  *
- * The move is built against this interface so it compiles and is tested while
- * those lanes are in flight; `configureBackupMoveDeps` is called with the real
- * functions once they are on main (`deps.production.ts`). Until then every
- * seam refuses as unavailable, which the RPCs say in plain words, except the
- * two that exist today: the audit log and creating an import record.
+ * The shapes below are those functions' own, so binding is a pass-through
+ * (`configureBackupMoveDeps`, called with the real functions once they are on
+ * main). Until then every seam refuses as unavailable or answers "unknown",
+ * except the two that exist today: the audit log and creating an import record.
  */
 
 import type { FileHandle } from "node:fs/promises";
-import type { TransferRefusal, TransferReservation } from "../../instance-transfer/index.js";
+import type { StorageAdmissionResult } from "../../infra/storage-admission.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { writeAudit, type AuditAction } from "../audit.js";
 import type {
   AuditActionV7,
   ExportStatusResponse,
+  FreshCheckResult,
   ManifestSummaryV7,
+  PreparedPartStatus,
+  PreparedSetMode,
   ReauthProof,
   ReauthRefusalCode,
 } from "../full-contracts.js";
@@ -32,12 +36,12 @@ import type {
 /** A prepared file opened read-only. The handle passes to the transfer component, which always closes it. */
 export type OpenedPreparedFile = { handle: FileHandle; filename: string; bytes: number; sha256: string };
 
-/** What the prepared set says as it goes. */
+/** Lane 3's prepared-set events (`subscribePreparedSet`). They do not survive a restart. */
 export type PreparedSetEvent =
-  | { type: "partReady"; exportId: string; partNumber: number }
-  | { type: "complete"; exportId: string }
-  | { type: "partDelivered"; exportId: string; partNumber: number }
-  | { type: "failed"; exportId: string };
+  | { kind: "partReady"; exportId: string; part: PreparedPartStatus }
+  | { kind: "complete"; exportId: string; partCount: number; mode: PreparedSetMode }
+  | { kind: "partDelivered"; exportId: string; partNumber: number; via: "download" | "move" }
+  | { kind: "failed"; exportId: string; error: string };
 
 export type BackupMovePreparedSet = {
   /** The export's persisted state in the `backup.export.status` shape, or null when there is no such export. */
@@ -48,7 +52,7 @@ export type BackupMovePreparedSet = {
   openPreparedSetManifest(exportId: string): Promise<OpenedPreparedFile | null>;
   subscribePreparedSet(listener: (event: PreparedSetEvent) => void): () => void;
   /** A part's move receipt confirmed it: the rolling window may delete it and free the writer. */
-  confirmPartDelivered(exportId: string, partNumber: number): Promise<void>;
+  confirmPartDelivered(exportId: string, partNumber: number, via: "move"): void | Promise<void>;
   /** Start preparing a full backup to move, when `backup.move.issue` names no export. */
   prepareFullBackup(p: {
     actor: string;
@@ -58,20 +62,23 @@ export type BackupMovePreparedSet = {
   }): Promise<{ exportId: string }>;
 };
 
+/** Lane 3's answer for a received file (`stageReceivedPart`). */
+export type StageReceivedResult = { ok: true; filename: string } | { ok: false; code: string; message: string };
+
 export type BackupMovePullStaging = {
   /** A new import whose parts arrive by pull. */
   createPullImport(actor: string): Promise<{ importId: string }>;
-  /** Reserve staging space for a part before any byte of it moves. */
-  admitStagingBytes(importId: string, bytes: number): Promise<TransferReservation | TransferRefusal>;
+  /** Hold staging space for a part before any byte of it moves. */
+  admitStagingBytes(importId: string, bytes: number): Promise<StorageAdmissionResult>;
   /** Identify a verified part, check its export id, rename it into staging and count it in. */
-  stageReceivedPart(
-    importId: string,
-    tempPath: string,
-    nameHint: string,
-  ): Promise<{ ok: true; filename: string } | TransferRefusal>;
+  stageReceivedPart(importId: string, receivedPath: string, nameHint: string): Promise<StageReceivedResult>;
+  /** Whether a restore of this many bytes would fit, before anything is created. */
+  checkImportFits(bytes: number): Promise<{ ok: true } | { ok: false; detail: string }>;
+  /** Free bytes where imports are staged, null when it cannot be measured. */
+  stagingFreeBytes(): Promise<number | null>;
 };
 
-/** The password re-check's answer: who proved it, or why not (a `ReauthRefusalCode`) in a sentence for a log. */
+/** The password re-check's answer: who proved it, or why not in a sentence for a log. */
 export type BackupMoveReauthResult =
   | { ok: true; userId: string }
   | { ok: false; code: ReauthRefusalCode; message: string };
@@ -85,6 +92,10 @@ export type BackupMoveDeps = {
   actorOf(client: unknown): string;
   /** Lane 4's reading of the `age` header at the start of an encrypted part, base64, or null when there is none. */
   readAgeHeaderBase64(handle: FileHandle): Promise<string | null>;
+  /** Lane 4: whether the import's passphrase has been checked (`backup.import.unlock`). */
+  isImportUnlocked(importId: string): boolean;
+  /** Lane 2's fresh check of this instance, or null when it cannot say yet. */
+  freshCheck(): Promise<FreshCheckResult | null>;
   audit(actor: string, action: AuditActionV7, targetId: string, details?: Record<string, unknown>): void;
 };
 
@@ -108,7 +119,7 @@ function defaultDeps(): BackupMoveDeps {
       openPreparedPart: async () => null,
       openPreparedSetManifest: async () => null,
       subscribePreparedSet: () => () => {},
-      confirmPartDelivered: async () => {},
+      confirmPartDelivered: () => {},
       prepareFullBackup: unavailable("prepareFullBackup"),
     },
     staging: {
@@ -117,8 +128,10 @@ function defaultDeps(): BackupMoveDeps {
         const { createImportRecord } = await import("../import-staging.js");
         return { importId: createImportRecord(actor).id };
       },
-      admitStagingBytes: async () => ({ ok: false, reason: "unavailable" }),
-      stageReceivedPart: async () => ({ ok: false, reason: "unavailable" }),
+      admitStagingBytes: async () => ({ ok: false, reason: "capacity_unreadable", detail: "not bound" }),
+      stageReceivedPart: async () => ({ ok: false, code: "import_closed", message: "not bound" }),
+      checkImportFits: async () => ({ ok: true }),
+      stagingFreeBytes: async () => null,
     },
     verifyReauth: async () => ({
       ok: false,
@@ -127,6 +140,8 @@ function defaultDeps(): BackupMoveDeps {
     }),
     actorOf: () => "unknown",
     readAgeHeaderBase64: async () => null,
+    isImportUnlocked: () => false,
+    freshCheck: async () => null,
     audit(actor, action, targetId, details) {
       // The audit table stores any action text; lane 1 widens `writeAudit` to AuditActionV7.
       writeAudit(actor, action as AuditAction, targetId, details);
@@ -146,7 +161,7 @@ export function backupMoveDeps(): BackupMoveDeps {
   return state.deps;
 }
 
-/** Bind the real seams (production, once lanes 3 and 4 are on main) or a test's. Omitted parts keep what is bound. */
+/** Bind the real seams (production, once lanes 2 to 4 are on main) or a test's. Omitted parts keep what is bound. */
 export function configureBackupMoveDeps(deps: Partial<BackupMoveDeps> | null): void {
   slot().deps = deps ? { ...backupMoveDeps(), ...deps } : null;
 }

@@ -866,6 +866,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.move.issue",
     "backup.move.revoke",
     "backup.pull.start",
+    "backup.pull.confirm",
     "channels.logout",
     "agents.create",
     "agents.update",
