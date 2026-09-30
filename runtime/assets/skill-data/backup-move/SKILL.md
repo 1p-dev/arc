@@ -46,6 +46,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 | State | Means |
 |---|---|
 | `claiming` | Checking the code with the old instance and claiming it |
+| `awaitingConfirmation` | Claimed, with the summary and the checks shown; nothing moves until the operator presses **Start pulling**, which the checks (fresh, room, version, passphrase) must pass first |
 | `waitingForParts` | The old instance is still preparing, and offers each part when it is ready |
 | `pulling` | Parts arriving |
 | `pulled` | Every part is here, and the restore takes over (the `backup-restore` skill) |
