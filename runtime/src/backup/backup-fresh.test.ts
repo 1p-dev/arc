@@ -58,6 +58,8 @@ function newTenant(): {
       agent: BUILT_IN_AGENTS.map((id) => ({ id, name: id })),
       workspace: [...workspaces.keys()].map((id) => ({ id, name: id })),
       memorySystem: ["main-mem", "coordinator-mem", "general-mem"].map((id) => ({ id, name: id })),
+      // The orchestration schema seeds the Main list on every instance.
+      contactList: [{ id: "list_main", name: "Main" }],
     },
     workspaces,
     projects: [{ id: DEFAULT_PROJECT_ID, name: "Default" }],
@@ -144,6 +146,14 @@ describe("checkFresh", () => {
     world.candidates.agent = [...(world.candidates.agent ?? []), { id: "eira", name: "Eira" }];
     expect(findings(await check(world))).toEqual([
       { area: { kind: "entity", entityType: "agent" }, count: 1, examples: ["Eira"] },
+    ]);
+  });
+
+  it("finds a contact list beyond Main", async () => {
+    const world = newTenant();
+    world.candidates.contactList = [...(world.candidates.contactList ?? []), { id: "clist_1", name: "Guests" }];
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "entity", entityType: "contactList" }, count: 1, examples: ["Guests"] },
     ]);
   });
 
@@ -354,6 +364,11 @@ describe("isBootDefault", () => {
   it("matches a Memory Space by slug, which is its entity id", () => {
     expect(isBootDefault("memorySystem", { id: "main-mem", name: "Main" }, facts)).toBe(true);
     expect(isBootDefault("memorySystem", { id: "eira-mem", name: "Eira" }, facts)).toBe(false);
+  });
+
+  it("matches the Main contact list the schema seeds, and no other list", () => {
+    expect(isBootDefault("contactList", { id: "list_main", name: "Main" }, facts)).toBe(true);
+    expect(isBootDefault("contactList", { id: "clist_1", name: "Main" }, facts)).toBe(false);
   });
 });
 

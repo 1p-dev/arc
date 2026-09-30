@@ -18,6 +18,7 @@ import {
   CENSUS,
   CENSUS_BOOT_DEFAULTS,
   CENSUS_BY_KEY,
+  bootDefaultKey,
   censusConfigEntry,
   censusHasEntriesBelow,
   censusTableEntry,
@@ -353,6 +354,20 @@ describe("the census owns every table of the row-dump databases", () => {
     },
   );
 
+  it("names as a boot default every row a new orchestration.db seeds where a packer lists", () => {
+    // The fresh check calls an instance in use for anything beyond the boot
+    // defaults, so a schema seed missing here makes every instance not fresh.
+    const db = getOrchestrationDb();
+    const ids = (table: string, column = "id") =>
+      (db.prepare(`SELECT ${column} AS id FROM ${table}`).all() as Array<{ id: string }>).map((row) => row.id);
+    expect(ids("contact_lists").filter((id) => bootDefaultKey("contactList", id) === null)).toEqual([]);
+    expect(ids("contact_lists")).toContain("list_main");
+    expect(ids("memory_systems", "slug").filter((id) => bootDefaultKey("memorySystem", id) === null)).toEqual([]);
+    for (const table of ["workspaces", "jobs", "flow_providers"]) {
+      expect(ids(table), table).toEqual([]);
+    }
+  });
+
   it("keeps the hosted-site registry secret: a site's id is its access link", () => {
     expect(ownerOf(["state"], "site-mounts.json")).toMatchObject({ owner: "instance", secret: true });
   });
@@ -432,6 +447,18 @@ describe("the most specific census entry decides", () => {
 });
 
 describe("boot defaults", () => {
+  it("key one boot default the same on two instances, whatever id each gave it", () => {
+    const general = (id: string) => bootDefaultKey("workspace", id, { slug: id, agentId: "general", kind: "agent" });
+    expect(general("ws_on_alpha")).toBe("workspace:ownerAgent:general");
+    expect(general("ws_on_beta")).toBe(general("ws_on_alpha"));
+    expect(bootDefaultKey("workspace", "ws_x", { slug: "default", agentId: null, kind: "workspace" })).toBe(
+      "workspace:slug:default",
+    );
+    // An agent's Workspace that is not its own is no boot default, nor is an operator's.
+    expect(bootDefaultKey("workspace", "ws_y", { slug: "notes", agentId: "general", kind: "workspace" })).toBeNull();
+    expect(bootDefaultKey("agent", "eira")).toBeNull();
+  });
+
   it("name agents, their workspaces and the core Memory Spaces", () => {
     const agents = CENSUS_BOOT_DEFAULTS.filter((item) => item.entityType === "agent").map((item) => item.id);
     expect(agents).toEqual(expect.arrayContaining(["main", "general", "coordinator", "engram", "passthrough"]));
@@ -440,6 +467,7 @@ describe("boot defaults", () => {
         expect.objectContaining({ entityType: "workspace", by: "slug", id: "default" }),
         expect.objectContaining({ entityType: "workspace", by: "ownerAgent", id: "main" }),
         expect.objectContaining({ entityType: "memorySystem", by: "slug", id: "main-mem" }),
+        expect.objectContaining({ entityType: "contactList", by: "id", id: "list_main" }),
       ]),
     );
     for (const item of CENSUS_BOOT_DEFAULTS) {

@@ -40,7 +40,7 @@ import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
 import type { VaultItemMetadata } from "../vault/types.js";
-import { CENSUS_BOOT_DEFAULTS } from "./census.js";
+import { bootDefaultKey, type WorkspaceFacts } from "./census.js";
 import { censusKey, type FreshCheckFinding, type FreshCheckResult } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
 import type { ListedEntity } from "./pack-types.js";
@@ -102,12 +102,7 @@ const RUNTIME_SERVICE_KEY_NAMES = new Set([HISTORY_READ_SERVICE_KEY_NAME]);
 
 const MAX_EXAMPLES = 3;
 
-/** What a Workspace candidate is matched by, besides its id. */
-export interface WorkspaceFacts {
-  slug: string | null;
-  agentId: string | null;
-  kind: string | null;
-}
+export type { WorkspaceFacts } from "./census.js";
 
 /** Where the check reads. Every reader has a default over the live stores; tests pass their own world. */
 export interface FreshCheckSources {
@@ -142,43 +137,13 @@ export interface FreshCheckSources {
 
 const log = getTaggedLogger("backup-restore");
 
-function patternMatches(pattern: string, value: string | null | undefined): boolean {
-  if (!value) {
-    return false;
-  }
-  if (!pattern.includes("*")) {
-    return pattern === value;
-  }
-  const escaped = pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
-  return new RegExp(`^${escaped.join(".*")}$`).test(value);
-}
-
 /** True when a candidate is one of the census's boot defaults, matched by the field the default names. */
 export function isBootDefault(
   type: EntityType,
   candidate: ListedEntity,
   workspaceFacts: Map<string, WorkspaceFacts>,
 ): boolean {
-  return CENSUS_BOOT_DEFAULTS.some((entry) => {
-    if (entry.entityType !== type) {
-      return false;
-    }
-    switch (entry.by) {
-      case "id":
-        return patternMatches(entry.id, candidate.id);
-      case "slug":
-        // A Memory Space's entity id is its slug; a Workspace's slug is on its row.
-        return patternMatches(
-          entry.id,
-          type === "workspace" ? (workspaceFacts.get(candidate.id)?.slug ?? null) : candidate.id,
-        );
-      case "ownerAgent": {
-        const facts = type === "workspace" ? workspaceFacts.get(candidate.id) : undefined;
-        return facts?.kind === "agent" && patternMatches(entry.id, facts.agentId);
-      }
-    }
-    return false;
-  });
+  return bootDefaultKey(type, candidate.id, type === "workspace" ? workspaceFacts.get(candidate.id) : null) !== null;
 }
 
 function finding(area: FreshCheckFinding["area"], names: string[]): FreshCheckFinding {

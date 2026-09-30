@@ -33,6 +33,7 @@
 
 import { BUILTIN_PROFILES } from "../agents/registry/builtin-profiles.js";
 import { ORCHESTRATION_DB_DIRNAME, ORCHESTRATION_DB_FILENAME } from "../easy-db/orchestration-store-path.js";
+import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
 import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
@@ -665,7 +666,64 @@ export const CENSUS_BOOT_DEFAULTS: readonly CensusBootDefault[] = [
       reason: `The workspace of ${identity.ownerAgent}'s core memory.`,
     },
   ]),
+  {
+    entityType: "contactList",
+    by: "id",
+    id: MAIN_CONTACT_LIST_ID,
+    reason: "The Main contact list, which the orchestration schema seeds on every instance.",
+  },
 ];
+
+/** What a Workspace is matched by against the boot defaults, besides its id: its row's slug, owning agent and kind. */
+export interface WorkspaceFacts {
+  slug: string | null;
+  agentId: string | null;
+  kind: string | null;
+}
+
+function bootDefaultMatches(pattern: string, value: string | null | undefined): boolean {
+  if (!value) {
+    return false;
+  }
+  if (!pattern.includes("*")) {
+    return pattern === value;
+  }
+  const escaped = pattern.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"));
+  return new RegExp(`^${escaped.join(".*")}$`).test(value);
+}
+
+/**
+ * Which boot default an entity is, as a key naming the default and the value
+ * it matched (`workspace:ownerAgent:general`), or null when it is none. Two
+ * instances' entities with one key are the same boot default: the fresh check
+ * reads this to call an instance fresh, and an import to map the source's
+ * boot default onto the target's own rather than make a second one beside it.
+ * `workspace` is the Workspace's row facts; only a Workspace needs them.
+ */
+export function bootDefaultKey(type: EntityType, id: string, workspace?: WorkspaceFacts | null): string | null {
+  for (const entry of CENSUS_BOOT_DEFAULTS) {
+    if (entry.entityType !== type) {
+      continue;
+    }
+    let value: string | null | undefined;
+    switch (entry.by) {
+      case "id":
+        value = id;
+        break;
+      case "slug":
+        // A Memory Space's entity id is its slug; a Workspace's slug is on its row.
+        value = type === "workspace" ? (workspace?.slug ?? null) : id;
+        break;
+      case "ownerAgent":
+        value = type === "workspace" && workspace?.kind === "agent" ? workspace.agentId : null;
+        break;
+    }
+    if (bootDefaultMatches(entry.id, value)) {
+      return `${type}:${entry.by}:${value}`;
+    }
+  }
+  return null;
+}
 
 // ---------------------------------------------------------------------------
 // Lookups
