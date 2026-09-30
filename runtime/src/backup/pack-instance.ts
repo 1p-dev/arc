@@ -65,6 +65,7 @@ import { packVaultForBackup } from "./instance-vault.js";
 import type { ManifestEntity } from "./manifest.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, PackContext } from "./pack-types.js";
+import { pageFromListed } from "./paging.js";
 import { SECRET_SENTINEL, isSecretReference, redactSecretValues } from "./redact.js";
 import { sha256Buffer } from "./zip-stream.js";
 
@@ -588,6 +589,13 @@ export const instancePacker: EntityPacker = {
       return [];
     }
     return [{ id: INSTANCE_ENTITY_ID, name: INSTANCE_ENTITY_NAME }];
+  },
+  // The singleton: one candidate, whatever the scope's projects.
+  listPage(request) {
+    return pageFromListed([{ id: INSTANCE_ENTITY_ID, name: INSTANCE_ENTITY_NAME }], request);
+  },
+  count() {
+    return 1;
   },
   deps() {
     return [];

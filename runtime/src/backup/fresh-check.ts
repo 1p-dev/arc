@@ -193,8 +193,8 @@ export async function checkFresh(
 function defaultSources(): FreshCheckSources {
   return {
     listCandidates: async (type, projectIds) => {
-      const { listEntityCandidates } = await import("./pack.js");
-      return await listEntityCandidates(type, { projectIds });
+      const { getPacker, hasPacker } = await import("./pack.js");
+      return hasPacker(type) ? await getPacker(type).list("all", { projectIds }) : [];
     },
     workspaceFacts: () => {
       const rows = getOrchestrationDb().prepare("SELECT id, slug, agentId, kind FROM workspaces").all() as Array<{

@@ -44,6 +44,7 @@ import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./sche
 import {
   captureExportProjectGraph,
   eligibleIdsByEntityType,
+  scopeEligibleIds,
   validateExportScope,
   type ExportProjectGraph,
 } from "./scope.js";
@@ -258,9 +259,11 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
       if (!selectionKey) {
         throw new Error(`unknown backup entity type: ${type}`);
       }
-      validateExportScope(scope, { [selectionKey]: "all" } as Selection);
+      const typeSelection = { [selectionKey]: "all" } as Selection;
+      validateExportScope(scope, typeSelection);
       const graph = captureExportProjectGraph(scope);
-      const eligible = scope.kind === "global" ? undefined : eligibleIdsByEntityType(graph)[type as EntityType];
+      // Global types and the whole-instance scope list every item; a project scope its members.
+      const eligible = scopeEligibleIds(scope, typeSelection, graph)?.[type as EntityType];
       const page: ExportCandidatesResponse = await getPacker(type as EntityType).listPage(
         {
           cursor: params?.cursor as string | undefined,

@@ -26,7 +26,7 @@ import { SELECTION_KEY_BY_TYPE, type EntityType, type ExportFlags, type Selectio
 import { walkFilesAsync } from "./pack-files.js";
 import { physicalRoots, resolveInstanceRoots } from "./pack-instance.js";
 import { yieldTick } from "./pack-types.js";
-import { listEntityCandidates } from "./pack.js";
+import { getPacker, hasPacker } from "./pack.js";
 import { planPreparedSet, type PreparedSetPlan } from "./prepared-set.js";
 import { captureExportProjectGraph, exportSelectionFor, scopeEligibleIds, validateExportScope } from "./scope.js";
 
@@ -67,9 +67,7 @@ export async function countSelection(
       counts[type] = value.length;
       continue;
     }
-    const items = await listEntityCandidates(type, { projectIds });
-    const allowed = eligible?.[type];
-    counts[type] = allowed ? items.filter((item) => allowed.has(item.id)).length : items.length;
+    counts[type] = hasPacker(type) ? await getPacker(type).count({ projectIds, eligible: eligible?.[type] }) : 0;
   }
   return counts;
 }
