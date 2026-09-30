@@ -8,7 +8,7 @@
 // cover -- not something to do inside a split. The DISCRETE version readers
 // are in import-legacy-shapes.ts.
 
-import { readdirSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { getContextSourceResourceSourceIds } from "../context-sources/service.js";
 import { addProjectFoldSource } from "../context-sources/store.js";
@@ -29,13 +29,13 @@ import {
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
-import { extractAllToDir, readMasterManifest } from "./import-archive.js";
+import { StagedArchive, readMasterManifest, safeStagingPath } from "./import-archive.js";
 import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
 import { buildPlanForApply } from "./import-plan.js";
-import { countStagedParts, importStagingDir } from "./import-staging.js";
+import { countStagedParts, importStagingDir, listStagedPartPaths, markPartsConsumed } from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import {
   validateExistingProjectDefaultWorkspaceTargets,
@@ -45,8 +45,15 @@ import {
   validateResolutionProjectIds,
   validateStagedExport,
 } from "./import-validate.js";
-import { isMasterManifestV2, isSupportedBackupSchemaVersion, parseDepId, type EntityType } from "./manifest.js";
-import { proposeProjectMappings } from "./planner.js";
+import {
+  isMasterManifestV2,
+  isSupportedBackupSchemaVersion,
+  parseDepId,
+  type EntityType,
+  type ManifestEntity,
+  type MasterManifest,
+} from "./manifest.js";
+import { proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 
@@ -74,20 +81,13 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     throw new Error(`import not staged: ${status}`);
   }
 
-  // 1. Extract all zip parts into the staging dir.
-  const partFiles = readdirSync(stagingDir)
-    .filter((f) => f.startsWith("export-") && f.endsWith(".zip"))
-    .toSorted();
-  for (const f of partFiles) {
-    await extractAllToDir(join(stagingDir, f), stagingDir);
-  }
-
+  // 1. Read the parts in place. Only the manifest and each entity's primary
+  //    file are extracted, for the checks below; the rest stays in the parts
+  //    until the apply reads it.
   // 2. Read the master manifest. Prefer the sidecar file if present
   //    (carries correct part checksums); otherwise read the in-zip copy.
-  const master = readMasterManifest(stagingDir);
-  if (!master) {
-    throw new Error("master manifest not found in staged parts");
-  }
+  const master = await readStagedForPreview(importId, rec.exportId, stagingDir);
+  const partsPresent = countStagedParts(stagingDir);
   if (master.schemaVersion === 1 && master.entities.some((entity) => entity.type === "projects")) {
     throw new Error(
       "legacy Projects-table snapshots cannot be applied through project-aware import; use a V2 Project bundle",
@@ -96,7 +96,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
 
   // 2b. Completeness + integrity: every declared part present, every entity's
   //     primary file present and matching its recorded checksum. Fail closed.
-  validateStagedExport(master, stagingDir, partFiles.length);
+  validateStagedExport(master, stagingDir, partsPresent);
   validateProjectAvatarAssets(master, stagingDir);
 
   // 3. Validate schema / platform.
@@ -192,6 +192,156 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     requiresTargetProject,
     projects: isMasterManifestV2(master) ? master.projects : [],
   };
+}
+
+/** Open the parts, extract the manifest and the primary files, and return the master manifest. */
+async function readStagedForPreview(
+  importId: string,
+  exportId: string | null,
+  stagingDir: string,
+): Promise<MasterManifest> {
+  const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), exportId);
+  try {
+    if (archive.has("manifest.json")) {
+      await archive.extractTo("manifest.json", stagingDir);
+    }
+    const master = readMasterManifest(stagingDir);
+    if (!master) {
+      throw new Error("master manifest not found in staged parts");
+    }
+    await extractPrimaryFiles(archive, master, stagingDir);
+    return master;
+  } finally {
+    archive.close();
+  }
+}
+
+/**
+ * What the preview's checks read: each entity's primary file and each project
+ * avatar, extracted from the parts beside the manifest. Paths come from a
+ * possibly hostile manifest; `extractTo` holds them inside the staging dir.
+ */
+async function extractPrimaryFiles(archive: StagedArchive, master: MasterManifest, stagingDir: string): Promise<void> {
+  for (const entity of master.entities) {
+    if (hasApplier(entity.type) && typeof entity.path === "string" && archive.has(entity.path)) {
+      await archive.extractTo(entity.path, stagingDir);
+    }
+  }
+  if (isMasterManifestV2(master)) {
+    for (const project of master.projects) {
+      const path = project.avatarAsset?.path;
+      if (typeof path === "string" && archive.has(path)) {
+        await archive.extractTo(path, stagingDir);
+      }
+    }
+  }
+}
+
+/**
+ * The archive directory an entity's files live under: its primary file's first
+ * two directories (`agents/<id>/`, `chats/<segment>/`, `projectSkills/<project>/`),
+ * or its only directory for a flat one (`flowProviders/`, `instance/`). Every
+ * packer writes an entity's supporting files beside its primary file.
+ */
+export function entityArchiveGroup(primaryPath: string): string {
+  const segments = primaryPath.split("/");
+  if (segments.length <= 1) {
+    return primaryPath;
+  }
+  return `${segments.slice(0, Math.min(2, segments.length - 1)).join("/")}/`;
+}
+
+/**
+ * Reads the parts in place during an apply. Before an entity's applier runs,
+ * its archive group is extracted into the staging dir (unless the applier
+ * reads the archive itself); after it, the group's extracted files are
+ * removed, and every part none of whose entries is still needed is deleted.
+ */
+class InPlaceReader {
+  private readonly pendingByGroup = new Map<string, number>();
+  private readonly pendingGroupsByPart = new Map<number, Set<string>>();
+  private readonly materialised = new Set<string>();
+
+  constructor(
+    private readonly importId: string,
+    readonly archive: StagedArchive,
+    private readonly stagingDir: string,
+    work: ManifestEntity[],
+  ) {
+    for (const entity of work) {
+      const group = entityArchiveGroup(entity.path);
+      this.pendingByGroup.set(group, (this.pendingByGroup.get(group) ?? 0) + 1);
+    }
+    for (const [name, partNumber] of archive.entryParts()) {
+      const group = this.groupOfEntry(name);
+      if (group) {
+        const groups = this.pendingGroupsByPart.get(partNumber) ?? new Set<string>();
+        groups.add(group);
+        this.pendingGroupsByPart.set(partNumber, groups);
+      }
+    }
+    for (const partNumber of archive.partNumbers) {
+      if (!this.pendingGroupsByPart.has(partNumber)) {
+        this.pendingGroupsByPart.set(partNumber, new Set());
+      }
+    }
+  }
+
+  private groupOfEntry(name: string): string | null {
+    for (const group of this.pendingByGroup.keys()) {
+      if (name === group || (group.endsWith("/") && name.startsWith(group))) {
+        return group;
+      }
+    }
+    return null;
+  }
+
+  /** Make an entity's files readable from the staging dir. */
+  async before(entity: ManifestEntity, readsArchive: boolean): Promise<void> {
+    const group = entityArchiveGroup(entity.path);
+    if (readsArchive || this.materialised.has(group)) {
+      return;
+    }
+    await this.archive.extractPrefix(group, this.stagingDir);
+    this.materialised.add(group);
+  }
+
+  /** The entity is applied (or refused): release its group, and delete the parts nothing else needs. */
+  async after(entity: ManifestEntity): Promise<void> {
+    const group = entityArchiveGroup(entity.path);
+    const left = (this.pendingByGroup.get(group) ?? 1) - 1;
+    if (left > 0) {
+      this.pendingByGroup.set(group, left);
+      return;
+    }
+    this.pendingByGroup.delete(group);
+    if (this.materialised.delete(group)) {
+      rmSync(safeStagingPath(this.stagingDir, group), { recursive: true, force: true });
+    }
+    for (const groups of this.pendingGroupsByPart.values()) {
+      groups.delete(group);
+    }
+    await this.releaseConsumedParts();
+  }
+
+  /** Delete every part whose entries are all applied, staged or not needed. */
+  async releaseConsumedParts(): Promise<void> {
+    const consumed: number[] = [];
+    for (const [partNumber, groups] of this.pendingGroupsByPart) {
+      if (groups.size === 0) {
+        this.archive.closePart(partNumber);
+        consumed.push(partNumber);
+      }
+    }
+    for (const partNumber of consumed) {
+      this.pendingGroupsByPart.delete(partNumber);
+    }
+    await markPartsConsumed(this.importId, consumed);
+  }
+
+  close(): void {
+    this.archive.close();
+  }
 }
 
 /** Apply the import using the supplied per-entity resolution. */
@@ -347,6 +497,7 @@ export async function applyImport(
 
   let applied = 0;
   let skipped = 0;
+  let reader: InPlaceReader | null = null;
   const v1Memberships: Array<{
     targetProjectId: string;
     entityType: NonNullable<(typeof PROJECT_TYPE_BY_ENTITY_TYPE)[EntityType]>;
@@ -383,6 +534,8 @@ export async function applyImport(
         })
       : master.entities;
     const plannedByKey = new Map(plan?.entities.map((entity) => [entity.sourceKey, entity]) ?? []);
+    const work: Array<{ entity: ManifestEntity; key: string; planned: ImportPlan["entities"][number] | undefined }> =
+      [];
     for (const entity of entitiesToApply) {
       const key = `${entity.type}:${entity.id}`;
       const planned = plan ? plannedByKey.get(key) : undefined;
@@ -400,8 +553,20 @@ export async function applyImport(
         skipped++;
         continue;
       }
+      work.push({ entity, key, planned });
+    }
+    reader = new InPlaceReader(
+      importId,
+      await StagedArchive.open(importId, listStagedPartPaths(importId), rec.exportId),
+      stagingDir,
+      work.map((item) => item.entity),
+    );
+    // Parts holding nothing this apply writes go now.
+    await reader.releaseConsumedParts();
+    for (const { entity, key, planned } of work) {
       const chosen = plan ? "overwrite" : (resolution.perEntity[key] ?? "overwrite");
       const applier = getApplier(entity.type);
+      await reader.before(entity, applier.readsArchive === true);
       const wrote = await applier.apply(entity, {
         stagingDir,
         resolution: chosen,
@@ -411,7 +576,9 @@ export async function applyImport(
         targetId: planned?.targetId,
         fsUndo,
         fsCleanup,
+        ...(applier.readsArchive ? { archive: reader.archive } : {}),
       });
+      await reader.after(entity);
       if (wrote) {
         applied++;
       } else {
@@ -515,6 +682,7 @@ export async function applyImport(
         );
       }
     }
+    reader?.close();
     const msg = err instanceof Error ? err.message : String(err);
     const needsAttention = compensationErrors.length > 0;
     updateImportStatus(importId, needsAttention ? "needs_attention" : "failed", {
@@ -525,6 +693,12 @@ export async function applyImport(
       ...(needsAttention ? { compensationErrors } : {}),
     });
     throw err;
+  }
+
+  // Committed: every part has been read, so none is needed any more.
+  if (reader) {
+    reader.close();
+    await markPartsConsumed(importId, reader.archive.partNumbers);
   }
 
   // Committed — drop filesystem snapshot backups.

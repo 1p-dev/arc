@@ -37,6 +37,7 @@ export const ORCHESTRATION_TABLES = [
   "backup_export_parts",
   "backup_exports",
   "backup_imports",
+  "backup_prepared_sets",
   "contact_channels",
   "contact_handles",
   "contact_lists",

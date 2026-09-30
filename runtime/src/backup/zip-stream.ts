@@ -1,27 +1,54 @@
 // Streaming zip writer that produces multiple parts, each bounded by a byte
-// threshold (default 10 MB). Entries are appended one at a time; when the
-// current part exceeds the threshold it is finalized and a new part begins.
+// threshold (default 512 MB). Entries are appended one at a time; when the
+// current part reaches the threshold it is finalized and a new part begins.
 //
-// Parts can slightly exceed the threshold (by up to one entry). The caller
-// is responsible for pathological single-entry-larger-than-threshold cases
-// — a large file just lives in its own oversized part.
+// Every part starts with `part.json` (the contract's `PART_HEADER_ENTRY`),
+// stored uncompressed, so a part names its export and number whatever it was
+// renamed to. A file that would carry the open part past the threshold starts a
+// new part, so a file larger than a part gets a part of its own and every other
+// part stays near the threshold. In-memory entries (small JSON) never rotate
+// early, so the master manifest always lands in the part the export counted.
+//
+// The writer is the one place a part's bytes are written: `encryption` wraps
+// the output stream (lane 4's `age`), `beforeOpenPart` lets the prepared set
+// hold the writer while a rolling window is full, and `onPartFinalized` hands
+// each part over as soon as it is on disk.
 
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, statSync } from "node:fs";
+import { createReadStream, createWriteStream, rmSync, statSync } from "node:fs";
 import type { WriteStream } from "node:fs";
 import { join } from "node:path";
+import type { Duplex } from "node:stream";
 import archiver from "archiver";
 import type { Archiver } from "archiver";
+import { BACKUP_SCHEMA_VERSION_V7, PART_HEADER_ENTRY, formatPartFileName, type PartHeader } from "./full-contracts.js";
+import { DEFAULT_PART_BYTES, sha256File } from "./prepared-set.js";
+
+export { sha256File };
+
+/** Wraps each part's byte stream; lane 4's `PartEncryption` fits it structurally. */
+export interface PartStreamEncryption {
+  /** A fresh stream per part: zip bytes in, the file's bytes out. */
+  createEncryptStream(): Promise<Duplex> | Duplex;
+}
 
 export interface ZipPartWriterOptions {
   /** Directory where part files will be written. Must already exist. */
   outDir: string;
-  /** exportId used to name parts (`export-<id>-part-NNN.zip`). */
+  /** exportId used to name parts (`export-<id>-part-NNN.zip`, `.zip.age` when encrypted). */
   exportId: string;
-  /** Soft byte threshold per part (default 10 MB). */
+  /** Soft byte threshold per part (default 512 MB). */
   partBytesThreshold?: number;
   /** Deflate compression level 0-9. Default 6. */
   compressionLevel?: number;
+  /** ISO time the export started, written into every `part.json`. Defaults to construction time. */
+  createdAt?: string;
+  /** Encrypts every part; parts are then named `.zip.age`. */
+  encryption?: PartStreamEncryption;
+  /** Awaited before a new part is opened: the rolling window holds the writer here while it is full. */
+  beforeOpenPart?: (partNumber: number) => Promise<void>;
+  /** Awaited once a part is finalised and hashed, before the next entry is written. */
+  onPartFinalized?: (part: WrittenPart) => Promise<void>;
 }
 
 export interface WrittenPart {
@@ -32,19 +59,20 @@ export interface WrittenPart {
   sha256: string;
 }
 
-// Parts exist only to stay under the chunked-upload size cap on re-import
-// (http-handler MAX_UPLOAD_FILE_SIZE ~1 GB); the writer streams to disk, so part
-// size is NOT a memory bound. A 10 MB cap fragmented real exports into dozens of
-// files (one operator hit 113), each needing its own browser download. Keep
-// parts well under the upload cap so a typical export is a single file and only
-// genuinely multi-hundred-MB exports split.
-const DEFAULT_THRESHOLD = 512 * 1024 * 1024;
+// The part size is the prepared set's (`DEFAULT_PART_BYTES`); the writer
+// streams to disk, so part size is NOT a memory bound. A 10 MB cap fragmented
+// real exports into dozens of files (one operator hit 113), each needing its own
+// browser download.
 
 export class ZipPartWriter {
   private readonly outDir: string;
   private readonly exportId: string;
   private readonly threshold: number;
   private readonly compressionLevel: number;
+  private readonly createdAt: string;
+  private readonly encryption: PartStreamEncryption | undefined;
+  private readonly beforeOpenPart: ((partNumber: number) => Promise<void>) | undefined;
+  private readonly onPartFinalized: ((part: WrittenPart) => Promise<void>) | undefined;
 
   private currentPart = 0;
   private archive: Archiver | null = null;
@@ -76,8 +104,17 @@ export class ZipPartWriter {
   constructor(options: ZipPartWriterOptions) {
     this.outDir = options.outDir;
     this.exportId = options.exportId;
-    this.threshold = options.partBytesThreshold ?? DEFAULT_THRESHOLD;
+    this.threshold = options.partBytesThreshold ?? DEFAULT_PART_BYTES;
     this.compressionLevel = options.compressionLevel ?? 6;
+    this.createdAt = options.createdAt ?? new Date().toISOString();
+    this.encryption = options.encryption;
+    this.beforeOpenPart = options.beforeOpenPart;
+    this.onPartFinalized = options.onPartFinalized;
+  }
+
+  /** True when parts are wrapped by `encryption` (and named `.zip.age`). */
+  get encrypted(): boolean {
+    return this.encryption !== undefined;
   }
 
   /** Currently open part number (1-indexed), or 0 if no part is open. */
@@ -110,10 +147,16 @@ export class ZipPartWriter {
     await this.rolloverIfNeeded();
   }
 
-  /** Append a file from disk as `name` in the zip (streaming). */
+  /**
+   * Append a file from disk as `name` in the zip (streaming). A file that would
+   * carry a part holding other entries past the threshold starts a new part.
+   */
   async appendFile(sourcePath: string, name: string): Promise<void> {
-    await this.ensurePartOpen();
     const size = statSync(sourcePath).size;
+    if (this.archive && this.currentHasEntries && this.currentAppendedBytes + size > this.threshold) {
+      await this.finalizeCurrent();
+    }
+    await this.ensurePartOpen();
     await this.appendEntry(createReadStream(sourcePath), name);
     this.currentHasEntries = true;
     this.currentAppendedBytes += size;
@@ -127,7 +170,11 @@ export class ZipPartWriter {
    * next `entry` event always corresponds to this source — giving real
    * backpressure (one open file descriptor at a time) and bounding memory.
    */
-  private appendEntry(source: Buffer | string | NodeJS.ReadableStream, name: string): Promise<void> {
+  private appendEntry(
+    source: Buffer | string | NodeJS.ReadableStream,
+    name: string,
+    options: { store?: boolean } = {},
+  ): Promise<void> {
     const archive = this.archive!;
     return this.untilPartFails(
       new Promise<void>((resolve, reject) => {
@@ -150,7 +197,7 @@ export class ZipPartWriter {
         archive.on("entry", onEntry);
         archive.on("error", onError);
         // archiver's append() accepts Buffer | string | Readable.
-        archive.append(source as Buffer, { name });
+        archive.append(source as Buffer, { name, ...(options.store ? { store: true } : {}) });
       }),
     );
   }
@@ -176,7 +223,7 @@ export class ZipPartWriter {
     if (this.archive && this.currentHasEntries) {
       await this.finalizeCurrent();
     } else if (this.archive) {
-      // Empty part — discard it.
+      // Empty part (only its header) — discard it, file and number both.
       await new Promise<void>((resolve, reject) => {
         this.archive!.on("end", () => resolve());
         this.archive!.on("error", reject);
@@ -184,6 +231,9 @@ export class ZipPartWriter {
       }).catch(() => {
         // best-effort cleanup
       });
+      this.out?.destroy();
+      rmSync(this.currentPath, { force: true });
+      this.currentPart -= 1;
       this.archive = null;
       this.out = null;
       this.partFailed = null;
@@ -211,8 +261,14 @@ export class ZipPartWriter {
     if (this.archive) {
       return;
     }
-    this.currentPart += 1;
-    this.currentFilename = partFilename(this.exportId, this.currentPart);
+    const partNumber = this.currentPart + 1;
+    if (this.beforeOpenPart) {
+      await this.beforeOpenPart(partNumber);
+      this.throwIfFailed();
+    }
+    const encoder = this.encryption ? await this.encryption.createEncryptStream() : null;
+    this.currentPart = partNumber;
+    this.currentFilename = formatPartFileName(this.exportId, partNumber, this.encryption !== undefined);
     this.currentPath = join(this.outDir, this.currentFilename);
     const out = createWriteStream(this.currentPath);
     const archive = archiver("zip", {
@@ -223,21 +279,42 @@ export class ZipPartWriter {
         if (!this.failure) {
           this.failure = err;
           // Stop compressing into an output that can no longer take it.
-          archive.unpipe(out);
+          if (encoder) {
+            archive.unpipe(encoder);
+            encoder.unpipe(out);
+          } else {
+            archive.unpipe(out);
+          }
           archive.abort();
         }
         reject(this.failure);
       };
       out.on("error", fail);
       archive.on("error", fail);
+      encoder?.on("error", fail);
     });
     // Observed through `untilPartFails` and `throwIfFailed`, never left unhandled.
     this.partFailed.catch(() => undefined);
-    archive.pipe(out);
+    if (encoder) {
+      archive.pipe(encoder).pipe(out);
+    } else {
+      archive.pipe(out);
+    }
     this.out = out;
     this.archive = archive;
     this.currentHasEntries = false;
     this.currentAppendedBytes = 0;
+    // The part header comes first and stored, so it sits in the file's first
+    // bytes; it is not content, so it neither counts towards the threshold nor
+    // keeps an otherwise empty part.
+    const header: PartHeader = {
+      v: 1,
+      schemaVersion: BACKUP_SCHEMA_VERSION_V7,
+      exportId: this.exportId,
+      partNumber,
+      createdAt: this.createdAt,
+    };
+    await this.appendEntry(JSON.stringify(header), PART_HEADER_ENTRY, { store: true });
   }
 
   private async rolloverIfNeeded(): Promise<void> {
@@ -271,35 +348,19 @@ export class ZipPartWriter {
 
     const stat = statSync(path);
     const sha256 = await sha256File(path);
-
-    this.parts.push({
-      partNumber,
-      filename,
-      path,
-      bytes: stat.size,
-      sha256,
-    });
+    const written: WrittenPart = { partNumber, filename, path, bytes: stat.size, sha256 };
+    this.parts.push(written);
 
     this.archive = null;
     this.out = null;
     this.partFailed = null;
     this.currentHasEntries = false;
     this.currentAppendedBytes = 0;
-  }
-}
 
-export function partFilename(exportId: string, partNumber: number): string {
-  const padded = String(partNumber).padStart(3, "0");
-  return `export-${exportId}-part-${padded}.zip`;
-}
-
-export async function sha256File(path: string): Promise<string> {
-  const hash = createHash("sha256");
-  const stream = createReadStream(path);
-  for await (const chunk of stream) {
-    hash.update(chunk as Buffer);
+    if (this.onPartFinalized) {
+      await this.onPartFinalized(written);
+    }
   }
-  return hash.digest("hex");
 }
 
 export function sha256Buffer(data: Buffer | string): string {

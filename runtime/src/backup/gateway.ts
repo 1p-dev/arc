@@ -4,11 +4,11 @@
 //   import { registerBackupGatewayMethods } from "./src/backup/gateway.js";
 //   registerBackupGatewayMethods(api, { platformVersion });
 
-import { serveFilePath } from "../agents/tools/serve-file.js";
 import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAudit, type AuditAction } from "./audit.js";
 import { writeAudit } from "./audit.js";
+import type { ImportCreateRequest, ImportCreateResponse } from "./full-contracts.js";
 import type { ImportResolution } from "./import.js";
 import {
   SELECTION_KEY_BY_TYPE,
@@ -17,8 +17,12 @@ import {
   type ExportScope,
   type Selection,
 } from "./manifest.js";
-import { deleteExport, getExport, listExports, listExportParts, getImport } from "./registry.js";
-import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
+import { discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
+import { deleteExport, getExport, listExports, getImport } from "./registry.js";
+import {
+  configureScheduledTaskAdapter,
+  type ScheduledTaskAdapter,
+} from "./scheduled-task-adapter.js";
 import {
   captureExportProjectGraph,
   eligibleIdsByEntityType,
@@ -60,83 +64,69 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // Export
   // -------------------------------------------------------------------------
 
-  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, context }) => {
-    const { startExport } = await loadBackupRuntime();
-    configureBackupRuntime(context);
-    const actor = connection?.principal?.id ?? "unknown";
-    const selection = (params?.selection ?? {}) as Selection;
-    const scope = params?.scope as ExportScope | undefined;
-    if (!scope) {
-      respond(false, undefined, { code: "scope_required", message: "export scope is required" });
-      return;
-    }
-    const flags = (params?.flags as ExportFlags | undefined) ?? {
-      includeDependencies: true,
-      includeWorkspaceFiles: false,
-      includeSecrets: false,
-    };
-    try {
-      validateExportScope(scope, selection);
-      const graph = captureExportProjectGraph(scope);
-      if (scope.kind !== "global") {
-        validateSelectionAgainstProjectGraph(selection, graph);
+  api.registerGatewayMethod(
+    "backup.export.start",
+    async ({ params, respond, connection, context }) => {
+      const { startExport } = await loadBackupRuntime();
+      configureBackupRuntime(context);
+      const actor = connection?.principal?.id ?? "unknown";
+      const selection = (params?.selection ?? {}) as Selection;
+      const scope = params?.scope as ExportScope | undefined;
+      if (!scope) {
+        respond(false, undefined, { code: "scope_required", message: "export scope is required" });
+        return;
       }
-    } catch (err) {
-      respond(false, undefined, {
-        code: "invalid_scope",
-        message: err instanceof Error ? err.message : String(err),
-      });
-      return;
-    }
-    const exportId = startExport({
-      selection,
-      scope,
-      flags,
-      actor,
-      platformVersion,
-      ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
-      onPartFinalized: async ({ path, filename, bytes }) => {
-        const served = serveFilePath(path, {
-          filename,
-          contentType: "application/zip",
-          ttlMinutes: BACKUP_TTL_HOURS * 60,
-          maxTtlMinutes: BACKUP_TTL_HOURS * 60,
-          // The export part was written for this download and goes with it.
-          ownsFile: true,
-          servedFor: "backup export",
+      const flags = (params?.flags as ExportFlags | undefined) ?? {
+        includeDependencies: true,
+        includeWorkspaceFiles: false,
+        includeSecrets: false,
+      };
+      try {
+        validateExportScope(scope, selection);
+        const graph = captureExportProjectGraph(scope);
+        if (scope.kind !== "global") {
+          validateSelectionAgainstProjectGraph(selection, graph);
+        }
+      } catch (err) {
+        respond(false, undefined, {
+          code: "invalid_scope",
+          message: err instanceof Error ? err.message : String(err),
         });
-        void bytes;
-        return { serveToken: served.token };
-      },
-    });
-    respond(true, { exportId });
-  });
+        return;
+      }
+      const exportId = startExport({
+        selection,
+        scope,
+        flags,
+        actor,
+        platformVersion,
+        ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
+      });
+      respond(true, { exportId });
+    },
+  );
 
+  // The prepared set as the contract's `ExportStatusResponse` (mode, phase,
+  // progress, every part with its state and live link, the manifest's link),
+  // plus the record and each part's serve token for the Backups page until it
+  // reads `downloadUrl`. `skipped` is what the export deliberately left out: an
+  // operator looking at a finished export should see it is not a complete
+  // picture without opening the audit tab.
   api.registerGatewayMethod("backup.export.status", async ({ params, respond }) => {
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
-    if (!rec) {
+    const status = rec ? await preparedSetStatus(id) : null;
+    if (!rec || !status) {
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;
     }
-    const parts = listExportParts(id).map((p) => ({
-      partNumber: p.partNumber,
-      filename: p.filename,
-      sha256: p.sha256,
-      bytes: p.bytes,
-      serveToken: p.serveToken,
-    }));
-    // What the export deliberately left out, read back from the ledger entry
-    // the run wrote. An operator looking at a finished export should be able to
-    // see it is not a complete picture without opening the audit tab: an empty
-    // skill directory is skipped now rather than aborting the whole export, and
-    // a silent skip in a BACKUP is the wrong kind of quiet.
-    const ready = listAudit(1, 0, { action: "export.ready", targetId: id })[0];
-    const skipped = ready?.details?.skipped;
     respond(true, {
+      ...status,
       export: rec,
-      parts,
-      ...(Array.isArray(skipped) && skipped.length > 0 ? { skipped } : {}),
+      parts: status.parts.map((part) => ({
+        ...part,
+        serveToken: part.downloadUrl ? (part.downloadUrl.split("/")[2] ?? "") : "", // secret-scan-ok: a link id, not a credential
+      })),
     });
   });
 
@@ -184,57 +174,82 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;
     }
+    // Withdraw the links and delete the parts, then the rows: a deleted export
+    // must not stay downloadable, nor leave its parts on the volume.
+    discardPreparedSet(id);
     deleteExport(id);
     const actor = connection?.principal?.id ?? "unknown";
     writeAudit(actor, "export.delete", id);
     respond(true, { ok: true });
   });
 
-  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, context }) => {
-    const { startExport } = await loadBackupRuntime();
-    configureBackupRuntime(context);
-    const id = textFromUnknown(params?.exportId ?? "");
-    const rec = getExport(id);
-    if (!rec) {
-      respond(false, undefined, { code: "not_found", message: "export not found" });
-      return;
-    }
-    const actor = connection?.principal?.id ?? "unknown";
-    const newId = startExport({
-      selection: rec.selection,
-      scope: rec.scope,
-      flags: rec.flags,
-      actor,
-      platformVersion,
-      ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
-      onPartFinalized: async ({ path, filename }) => {
-        const served = serveFilePath(path, {
-          filename,
-          contentType: "application/zip",
-          ttlMinutes: BACKUP_TTL_HOURS * 60,
-          maxTtlMinutes: BACKUP_TTL_HOURS * 60,
-          // The export part was written for this download and goes with it.
-          ownsFile: true,
-          servedFor: "backup export",
-        });
-        return { serveToken: served.token };
-      },
-    });
-    respond(true, { exportId: newId });
-  });
+  api.registerGatewayMethod(
+    "backup.export.rerun",
+    async ({ params, respond, connection, context }) => {
+      const { startExport } = await loadBackupRuntime();
+      configureBackupRuntime(context);
+      const id = textFromUnknown(params?.exportId ?? "");
+      const rec = getExport(id);
+      if (!rec) {
+        respond(false, undefined, { code: "not_found", message: "export not found" });
+        return;
+      }
+      const actor = connection?.principal?.id ?? "unknown";
+      const newId = startExport({
+        selection: rec.selection,
+        scope: rec.scope,
+        flags: rec.flags,
+        actor,
+        platformVersion,
+        ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
+      });
+      respond(true, { exportId: newId });
+    },
+  );
 
   // -------------------------------------------------------------------------
   // Import
   // -------------------------------------------------------------------------
 
-  api.registerGatewayMethod("backup.import.create", async ({ respond, connection }) => {
-    const { createImportRecord } = await loadBackupRuntime();
+  // `expectedBytes` (the sum of the parts about to be sent) lets the server
+  // refuse before anything moves, under the same storage policy each part's
+  // upload is admitted by; `freeBytes` is what the staging area has now.
+  api.registerGatewayMethod("backup.import.create", async ({ params, respond, connection }) => {
+    const { checkImportFits, createImportRecord, stagingFreeBytes } = await loadBackupRuntime();
+    const request = (params ?? {}) as ImportCreateRequest;
+    const expectedBytes =
+      typeof request.expectedBytes === "number" ? request.expectedBytes : undefined;
+    if (
+      expectedBytes !== undefined &&
+      (!Number.isSafeInteger(expectedBytes) || expectedBytes < 0)
+    ) {
+      respond(false, undefined, {
+        code: "invalid_request",
+        message: "expectedBytes must be a byte count",
+      });
+      return;
+    }
+    if (expectedBytes !== undefined) {
+      const fits = await checkImportFits(expectedBytes);
+      if (!fits.ok) {
+        const freeBytes = await stagingFreeBytes();
+        respond(false, undefined, {
+          code: "insufficient_storage",
+          message: `This backup needs ${expectedBytes} bytes to upload and ${freeBytes ?? "an unknown number of"} bytes are free: ${fits.detail}`,
+        });
+        return;
+      }
+    }
     const actor = connection?.principal?.id ?? "unknown";
     const rec = createImportRecord(actor);
-    respond(true, {
+    const response: ImportCreateResponse & {
+      uploadTarget: { type: "backup-import"; importId: string };
+    } = {
       importId: rec.id,
       uploadTarget: { type: "backup-import", importId: rec.id },
-    });
+      freeBytes: (await stagingFreeBytes()) ?? 0,
+    };
+    respond(true, response);
   });
 
   api.registerGatewayMethod("backup.import.status", async ({ params, respond }) => {
@@ -244,7 +259,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "import not found" });
       return;
     }
-    respond(true, { import: rec });
+    const { listImportParts } = await loadBackupRuntime();
+    respond(true, { import: rec, parts: listImportParts(id) });
   });
 
   api.registerGatewayMethod("backup.import.preview", async ({ params, respond, context }) => {
@@ -306,8 +322,18 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "import not found" });
       return;
     }
+    if (rec.status === "applying") {
+      respond(false, undefined, {
+        code: "import_busy",
+        message: "the restore is being applied; wait for it to finish",
+      });
+      return;
+    }
     const { updateImportStatus } = await import("./registry.js");
     updateImportStatus(id, "cancelled");
+    // A cancelled restore's parts are gigabytes nobody will read.
+    const { discardImportStaging } = await loadBackupRuntime();
+    discardImportStaging(id);
     const actor = connection?.principal?.id ?? "unknown";
     writeAudit(actor, "import.cancel", id);
     respond(true, { ok: true });

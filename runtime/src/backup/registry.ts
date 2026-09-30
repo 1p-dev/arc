@@ -1,6 +1,7 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import type { PreparedPartState } from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
@@ -39,6 +40,8 @@ export interface ExportPartRecord {
   sha256: string;
   bytes: number;
   serveToken: string;
+  /** Where the part is in its life; rows from before the prepared set read `ready`. */
+  state: PreparedPartState;
 }
 
 export interface ImportRecord {
@@ -178,6 +181,7 @@ export function deleteExport(id: string): void {
   db.exec("BEGIN");
   try {
     db.prepare(`DELETE FROM backup_export_parts WHERE exportId = ?`).run(...sqlParams(id));
+    db.prepare(`DELETE FROM backup_prepared_sets WHERE exportId = ?`).run(...sqlParams(id));
     db.prepare(`DELETE FROM backup_exports WHERE id = ?`).run(...sqlParams(id));
     db.exec("COMMIT");
   } catch (err) {
@@ -201,13 +205,57 @@ export function listExpiredExports(now = Date.now()): ExportRecord[] {
 // Export parts
 // ---------------------------------------------------------------------------
 
-export function addExportPart(part: ExportPartRecord): void {
+export function addExportPart(part: Omit<ExportPartRecord, "state"> & { state?: PreparedPartState }): void {
   const db = getDb();
   db.prepare(
     `INSERT INTO backup_export_parts
-       (exportId, partNumber, filename, sha256, bytes, serveToken)
-     VALUES (?, ?, ?, ?, ?, ?)`,
-  ).run(...sqlParams(part.exportId, part.partNumber, part.filename, part.sha256, part.bytes, part.serveToken));
+       (exportId, partNumber, filename, sha256, bytes, serveToken, state)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    ...sqlParams(
+      part.exportId,
+      part.partNumber,
+      part.filename,
+      part.sha256,
+      part.bytes,
+      part.serveToken,
+      part.state ?? "ready",
+    ),
+  );
+}
+
+/** Move a part along its life, or give it a new link. */
+export function updateExportPart(
+  exportId: string,
+  partNumber: number,
+  patch: Partial<Pick<ExportPartRecord, "state" | "serveToken">>,
+): void {
+  const db = getDb();
+  if (patch.state !== undefined) {
+    db.prepare(`UPDATE backup_export_parts SET state = ? WHERE exportId = ? AND partNumber = ?`).run(
+      ...sqlParams(patch.state, exportId, partNumber),
+    );
+  }
+  if (patch.serveToken !== undefined) {
+    db.prepare(`UPDATE backup_export_parts SET serveToken = ? WHERE exportId = ? AND partNumber = ?`).run(
+      ...sqlParams(patch.serveToken, exportId, partNumber),
+    );
+  }
+}
+
+export function getExportPart(exportId: string, partNumber: number): ExportPartRecord | null {
+  const db = getDb();
+  const row = db
+    .prepare(`SELECT * FROM backup_export_parts WHERE exportId = ? AND partNumber = ?`)
+    .get(...sqlParams(exportId, partNumber)) as ExportPartRecord | undefined;
+  return row ?? null;
+}
+
+/** Exports still building: a restart ends their run, and the reaper fails them. */
+export function listBuildingExports(): ExportRecord[] {
+  const db = getDb();
+  const rows = db.prepare(`SELECT * FROM backup_exports WHERE status = 'building'`).all() as unknown as ExportRow[];
+  return rows.map(rowToExport);
 }
 
 export function listExportParts(exportId: string): ExportPartRecord[] {

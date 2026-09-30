@@ -57,16 +57,47 @@ const SIGNED_URL_MAX_FUTURE_SECONDS = SIGNED_URL_WINDOW_SECONDS * 2 + 300;
 const UPLOAD_TMP_DIR = resolve(resolveManagedEasyTmpDir(), "workspace-uploads");
 const UPLOAD_STALE_MS = 24 * 60 * 60 * 1000;
 const UPLOAD_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** A workspace upload's cap. Backup parts are admitted by free space instead (`backup/import-staging.ts`). */
 const MAX_UPLOAD_FILE_SIZE = 1_000_000_000;
 const MAX_UPLOAD_CHUNK_BYTES = 8 * 1024 * 1024;
 
-// Backup-import upload allowlists. importId is an exportId-shaped token; the
-// filenames are exactly what runtime/src/backup/export.ts produces. Anything
-// else (path separators, traversal, unexpected extensions) is rejected so an
-// authenticated client cannot write outside the import staging directory.
+// Backup-import uploads. importId is an exportId-shaped token and feeds the
+// staging path. The file name is only a hint: a part is identified by its own
+// `part.json` (or, encrypted, by its name parsed tolerantly), and staged under
+// its canonical name, so a renamed download still restores. The hint is never
+// a path: anything with a separator or a control character is refused.
 const BACKUP_IMPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
-const BACKUP_PART_FILE_RE = /^export-[0-9a-z]+-part-\d{3,}\.zip$/i;
-const BACKUP_SIDECAR_FILE_RE = /^export-[0-9a-z]+\.master-manifest\.json$/i;
+const BACKUP_NAME_HINT_MAX = 255;
+
+function isBackupNameHint(name: string): boolean {
+  return (
+    name.length > 0 &&
+    name.length <= BACKUP_NAME_HINT_MAX &&
+    basename(name) === name &&
+    !name.includes("/") &&
+    !name.includes("\\") &&
+    !hasControlCharacter(name) &&
+    name !== "." &&
+    name !== ".."
+  );
+}
+
+function hasControlCharacter(text: string): boolean {
+  for (let index = 0; index < text.length; index++) {
+    if (text.charCodeAt(index) < 0x20) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Space each backup part holds while it uploads; released when it is staged, cancelled or goes stale. In process: a restart re-admits on the next chunk. */
+const backupUploadReservations = new Map<string, { release: () => void }>();
+
+function releaseBackupUploadReservation(uploadId: string): void {
+  backupUploadReservations.get(uploadId)?.release();
+  backupUploadReservations.delete(uploadId);
+}
 
 const WORKSPACE_MIME: Record<string, string> = {
   ".mp3": "audio/mpeg",
@@ -401,6 +432,8 @@ interface UploadSessionMeta {
   kind?: "workspace" | "backup-import";
   /** For kind="backup-import": the import session this part belongs to. */
   importId?: string;
+  /** For kind="backup-import": where the chunks are written, inside the import's staging directory. */
+  dataPath?: string;
   /** Durable receipt retained after a workspace upload has been committed. */
   completed?: WorkspaceUploadCompletionReceipt;
 }
@@ -438,6 +471,11 @@ function uploadDataPath(uploadId: string): string {
   return uploadSessionPath(uploadId, ".part");
 }
 
+/** Where this session's bytes are: a backup part's in its import's staging, a workspace file's in the upload temp dir. */
+function sessionDataPath(meta: UploadSessionMeta): string {
+  return meta.kind === "backup-import" && meta.dataPath ? meta.dataPath : uploadDataPath(meta.uploadId);
+}
+
 async function cleanupStaleUploadSessions(): Promise<void> {
   await mkdir(UPLOAD_TMP_DIR, { recursive: true });
   const now = Date.now();
@@ -459,7 +497,7 @@ async function cleanupStaleUploadSessions(): Promise<void> {
         }
         const updatedAt = new Date(meta.updatedAt).getTime();
         if (Number.isNaN(updatedAt) || now - updatedAt > UPLOAD_STALE_MS) {
-          await removeUploadSession(uploadId);
+          await removeUploadSession(uploadId, meta);
         }
       });
     }),
@@ -488,11 +526,18 @@ async function writeUploadMeta(meta: UploadSessionMeta): Promise<void> {
   }
 }
 
-async function removeUploadSession(uploadId: string): Promise<void> {
+async function removeUploadSession(uploadId: string, known?: UploadSessionMeta | null): Promise<void> {
+  const meta = known ?? (await readUploadMeta(uploadId));
   await Promise.allSettled([
     rm(uploadMetaPath(uploadId), { force: true }),
     rm(uploadDataPath(uploadId), { force: true }),
+    ...(meta?.dataPath ? [rm(meta.dataPath, { force: true })] : []),
   ]);
+  releaseBackupUploadReservation(uploadId);
+  if (meta?.kind === "backup-import" && meta.importId) {
+    const { forgetIncomingUpload } = await import("../../backup/import-staging.js");
+    await forgetIncomingUpload(meta.importId, uploadId).catch(() => undefined);
+  }
 }
 
 const uploadSessionLocks = new Map<string, Promise<void>>();
@@ -520,7 +565,7 @@ async function reconcileUploadData(meta: UploadSessionMeta): Promise<void> {
     await rm(uploadDataPath(meta.uploadId), { force: true });
     return;
   }
-  const dataPath = uploadDataPath(meta.uploadId);
+  const dataPath = sessionDataPath(meta);
   let dataStat;
   try {
     dataStat = await lstat(dataPath);
@@ -1168,19 +1213,13 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
       const totalBytes = typeof body.totalBytes === "number" ? body.totalBytes : Number(body.totalBytes);
       const overwrite = body.overwrite === true;
 
-      if (!Number.isFinite(totalBytes) || totalBytes < 0) {
+      if (!Number.isSafeInteger(totalBytes) || totalBytes < 0) {
         json(res, 400, { error: "invalid_request", message: "Missing or invalid totalBytes" });
         return;
       }
-      if (totalBytes > MAX_UPLOAD_FILE_SIZE) {
-        json(res, 413, {
-          error: "workspace_upload_too_large",
-          message: "workspace_upload_too_large",
-        });
-        return;
-      }
 
-      // Backup-import target: upload zip parts into a staging directory.
+      // Backup-import target: upload a part straight into the import's staging
+      // directory, admitted by free space rather than a size cap.
       const target = body.target as { type?: string; importId?: string; filename?: string } | undefined;
       if (target && target.type === "backup-import") {
         const importId = typeof target.importId === "string" ? target.importId : "";
@@ -1189,25 +1228,44 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           json(res, 400, { error: "invalid_request", message: "Missing importId or filename" });
           return;
         }
-        // Allowlist both identifiers: they are attacker-controlled and feed
-        // filesystem paths (importStagingDir(importId) and the staged part
-        // file). Only accept the exact shapes the exporter produces and reject
-        // anything with path separators or traversal.
-        const safeName = basename(filename);
-        if (
-          !BACKUP_IMPORT_ID_RE.test(importId) ||
-          safeName !== filename ||
-          !(BACKUP_PART_FILE_RE.test(safeName) || BACKUP_SIDECAR_FILE_RE.test(safeName))
-        ) {
+        // The import id feeds the staging path; the name is only a hint and
+        // never a path.
+        if (!BACKUP_IMPORT_ID_RE.test(importId) || !isBackupNameHint(filename)) {
           json(res, 400, { error: "invalid_request", message: "Invalid backup import target" });
           return;
         }
+        const { getImport } = await import("../../backup/registry.js");
+        const importRecord = getImport(importId);
+        if (!importRecord) {
+          json(res, 404, { error: "not_found", message: "Import not found" });
+          return;
+        }
+        if (importRecord.status !== "uploading" && importRecord.status !== "staged") {
+          json(res, 409, {
+            error: "import_closed",
+            message: `This restore is ${importRecord.status}; start a new one to add files`,
+          });
+          return;
+        }
+        const staging = await import("../../backup/import-staging.js");
         const uploadId = randomUUID();
+        const admitted = await staging.admitStagingBytes(importId, totalBytes);
+        if (!admitted.ok) {
+          const freeBytes = await staging.stagingFreeBytes();
+          json(res, 507, {
+            error: "insufficient_storage",
+            message: `This part needs ${totalBytes} bytes and ${freeBytes ?? "an unknown number of"} bytes are free: ${admitted.detail}`,
+            neededBytes: totalBytes,
+            freeBytes,
+          });
+          return;
+        }
+        backupUploadReservations.set(uploadId, admitted.reservation);
         const nowIso = new Date().toISOString();
         const meta: UploadSessionMeta = {
           uploadId,
           workspaceId: "",
-          path: safeName,
+          path: filename,
           totalBytes,
           overwrite: true,
           receivedBytes: 0,
@@ -1215,10 +1273,25 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           updatedAt: nowIso,
           kind: "backup-import",
           importId,
+          dataPath: staging.incomingPartPath(importId, uploadId),
         };
-        await writeUploadMeta(meta);
-        await writeFile(uploadDataPath(uploadId), Buffer.alloc(0));
+        try {
+          await writeUploadMeta(meta);
+          await writeFile(meta.dataPath!, Buffer.alloc(0));
+          await staging.noteIncomingUpload(importId, uploadId, filename, totalBytes);
+        } catch (error) {
+          await removeUploadSession(uploadId, meta);
+          throw error;
+        }
         json(res, 200, { uploadId, receivedBytes: 0, totalBytes });
+        return;
+      }
+
+      if (totalBytes > MAX_UPLOAD_FILE_SIZE) {
+        json(res, 413, {
+          error: "workspace_upload_too_large",
+          message: "workspace_upload_too_large",
+        });
         return;
       }
 
@@ -1315,13 +1388,29 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
           return;
         }
 
+        if (meta.kind === "backup-import" && meta.importId && !backupUploadReservations.has(uploadId)) {
+          // A restart dropped this part's reservation: hold what is still to come.
+          const { admitStagingBytes } = await import("../../backup/import-staging.js");
+          const admitted = await admitStagingBytes(meta.importId, meta.totalBytes - meta.receivedBytes);
+          if (!admitted.ok) {
+            json(res, 507, {
+              error: "insufficient_storage",
+              message: admitted.detail,
+              receivedBytes: meta.receivedBytes,
+              totalBytes: meta.totalBytes,
+            });
+            return;
+          }
+          backupUploadReservations.set(uploadId, admitted.reservation);
+        }
+
         const chunk = await readRequestBody(req, MAX_UPLOAD_CHUNK_BYTES);
         if (meta.receivedBytes + chunk.length > meta.totalBytes) {
           json(res, 400, { error: "invalid_request", message: "Chunk exceeds declared upload size" });
           return;
         }
 
-        await appendFile(uploadDataPath(uploadId), chunk);
+        await appendFile(sessionDataPath(meta), chunk);
         meta.receivedBytes += chunk.length;
         meta.updatedAt = new Date().toISOString();
         await writeUploadMeta(meta);
@@ -1373,34 +1462,40 @@ async function handleWorkspaceUpload(req: IncomingMessage, res: ServerResponse, 
             });
             return;
           }
-          const { importStagingDir, onPartUploaded } = await import("../../backup/import.js");
-          const stagingDir = importStagingDir(meta.importId);
-          // Backstop the /start allowlist: re-derive the basename and confirm the
-          // resolved destination stays inside the staging dir before writing.
-          const safeName = basename(meta.path);
-          const destPath = resolve(stagingDir, safeName);
-          const rootPrefix = `${resolve(stagingDir)}${sep}`;
-          if (destPath !== resolve(stagingDir) && !destPath.startsWith(rootPrefix)) {
-            await removeUploadSession(uploadId);
-            json(res, 400, { error: "invalid_request", message: "Invalid backup part path" });
-            return;
-          }
-          const { copyFile } = await import("node:fs/promises");
-          await copyFile(uploadDataPath(uploadId), destPath);
-          await removeUploadSession(uploadId);
-          // onPartUploaded counts staged parts idempotently and promotes the
-          // import to "staged" once all parts have arrived; await it so the 200
-          // reflects the final state and a manifest-read failure surfaces.
+          // The chunks are already in the staging directory: the part is
+          // identified by its own contents and renamed into place, never
+          // copied. Counting in is idempotent per part and promotes the import
+          // to "staged" once every part is in; awaited, so the answer reflects
+          // the final state and a refusal names its reason.
+          const { stageReceivedPart } = await import("../../backup/import-staging.js");
+          let staged: Awaited<ReturnType<typeof stageReceivedPart>>;
           try {
-            await onPartUploaded(meta.importId, destPath, safeName);
+            staged = await stageReceivedPart(meta.importId, sessionDataPath(meta), meta.path);
           } catch (err) {
+            await removeUploadSession(uploadId, meta);
             json(res, 500, {
               error: "import_part_failed",
               message: err instanceof Error ? err.message : String(err),
             });
             return;
           }
-          json(res, 200, { ok: true, importId: meta.importId, filename: safeName });
+          await removeUploadSession(uploadId, meta);
+          if (!staged.ok) {
+            json(res, staged.code === "foreign_part" || staged.code === "import_closed" ? 409 : 422, {
+              error: staged.code,
+              message: staged.message,
+              ...(staged.detail ? { detail: staged.detail } : {}),
+            });
+            return;
+          }
+          json(res, 200, {
+            ok: true,
+            importId: meta.importId,
+            filename: staged.filename,
+            kind: staged.kind,
+            ...(staged.kind === "part" ? { partNumber: staged.partNumber } : {}),
+            complete: staged.complete,
+          });
           return;
         }
 

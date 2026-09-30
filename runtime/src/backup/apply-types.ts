@@ -2,13 +2,20 @@
 //
 // What every applier is handed and what every applier is.
 
+import type { StagedArchive } from "./import-archive.js";
 import type { EntityType, ManifestEntity } from "./manifest.js";
 
 export type CollisionResolution = "overwrite" | "skip";
 
 export interface ApplyContext {
-  /** Directory containing the extracted zip contents (merged from all parts). */
+  /**
+   * Directory holding this entity's extracted files, at their archive paths.
+   * The apply extracts each entity's files from the parts just before its
+   * applier runs and removes them after (`import-run.ts`).
+   */
   stagingDir: string;
+  /** The staged parts, read in place; given only to an applier that sets `readsArchive`. */
+  archive?: StagedArchive;
   /** Resolution chosen by the user for this entity id. */
   resolution: CollisionResolution;
   /** Whether secret fields were included in the export. */
@@ -32,6 +39,12 @@ export interface ApplyContext {
 
 export interface EntityApplier {
   readonly type: EntityType;
+  /**
+   * True when the applier streams its entries from `ctx.archive` itself, so
+   * nothing is extracted for it first (the `instance` entity: gigabytes that
+   * go straight to their own staging).
+   */
+  readonly readsArchive?: boolean;
   /** True if an entity with this id already exists in live state. */
   exists(id: string): boolean;
   /** Restore the entity from staging. Returns true on write, false on skip. */

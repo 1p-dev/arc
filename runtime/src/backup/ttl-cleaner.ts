@@ -1,15 +1,23 @@
 // Periodic cleaner for expired backup exports.
 //
-// Runs every 5 minutes. For each export whose TTL has passed, deletes its
-// part files from disk, marks the export as expired, and leaves the audit
-// log + registry rows in place for historical reference.
+// Runs every 5 minutes. For each export whose TTL has passed, withdraws its
+// links, deletes its part files from disk, marks the export as expired, and
+// leaves the audit log + registry rows in place for historical reference.
+//
+// It also ends exports that can no longer finish: one still `building` with no
+// run in this process was cut off by a restart (its writer is gone, so its set
+// can never complete), and the cleaner's first pass runs at boot.
 
-import { rmSync } from "node:fs";
-import { join } from "node:path";
-import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
-import { deleteExport, listExpiredExports, listExportParts, markExportExpired } from "./registry.js";
+import { discardPreparedSet, hasLivePreparedSetRun } from "./prepared-set.js";
+import {
+  listBuildingExports,
+  listExpiredExports,
+  listExportParts,
+  markExportExpired,
+  markExportFailed,
+} from "./registry.js";
 
 const CLEANER_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -64,19 +72,24 @@ async function runOnce(): Promise<void> {
   const expired = listExpiredExports();
   for (const exp of expired) {
     const parts = listExportParts(exp.id);
-    const outDir = join(dataDir(), "backups", "exports", exp.id);
-    try {
-      rmSync(outDir, { recursive: true, force: true });
-    } catch {
-      // best-effort
-    }
+    discardPreparedSet(exp.id);
     markExportExpired(exp.id);
     writeAudit("system", "export.expired", exp.id, {
       partCount: parts.length,
     });
   }
-  // Also drop rows for exports that were explicitly deleted via the UI but
-  // whose files may still linger — not needed here because deleteExport()
-  // removes rows synchronously. Kept as a future extension point.
-  void deleteExport;
+  for (const exp of listBuildingExports()) {
+    if (hasLivePreparedSetRun(exp.id)) {
+      continue;
+    }
+    const error = "the backup was interrupted by a restart before it finished";
+    markExportFailed(exp.id, error);
+    discardPreparedSet(exp.id);
+    writeAudit("system", "export.failed", exp.id, { error });
+  }
+}
+
+/** Tests: one sweep, awaited. */
+export async function runBackupTtlCleanerOnceForTests(): Promise<void> {
+  await runOnce();
 }

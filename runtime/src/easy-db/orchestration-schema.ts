@@ -382,6 +382,23 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_backup_export_parts_exportId ON backup_export_parts(exportId);
 
+    -- How an export is prepared for download or a move (backup/prepared-set.ts):
+    -- whole set or rolling window, where it is, and its manifest's link.
+    CREATE TABLE IF NOT EXISTS backup_prepared_sets (
+      exportId            TEXT PRIMARY KEY,
+      mode                TEXT NOT NULL,
+      encrypted           INTEGER NOT NULL DEFAULT 0,
+      phase               TEXT NOT NULL,
+      entitiesDone        INTEGER NOT NULL DEFAULT 0,
+      entitiesTotal       INTEGER NOT NULL DEFAULT 0,
+      deadlineAt          INTEGER NOT NULL,
+      summaryJson         TEXT,
+      manifestFilename    TEXT,
+      manifestBytes       INTEGER,
+      manifestSha256      TEXT,
+      manifestServeToken  TEXT
+    );
+
     CREATE TABLE IF NOT EXISTS backup_imports (
       id              TEXT PRIMARY KEY,
       createdAt       INTEGER NOT NULL,
@@ -897,6 +914,7 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     `INTEGER NOT NULL DEFAULT ${MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES}`,
   );
   migrateAddColumn(db, "backup_exports", "scopeJson", "TEXT");
+  migrateAddColumn(db, "backup_export_parts", "state", "TEXT NOT NULL DEFAULT 'ready'");
   migrateAddColumn(
     db,
     "memory_systems",

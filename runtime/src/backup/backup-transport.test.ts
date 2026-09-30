@@ -1,0 +1,611 @@
+/**
+ * The prepared backup and its transport (plan: planning/backup-restore/
+ * full-export-import.md, "Transport"): whole set or rolling window chosen by
+ * free space, parts offered as they are finalised and deleted once delivered,
+ * resumable downloads by `Range`, parts identified by their own `part.json`
+ * whatever they were renamed to, foreign and tampered parts refused, and a
+ * restore that reads the parts in place and deletes each once consumed.
+ */
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { PassThrough } from "node:stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ApplyContext } from "./apply-types.js";
+import type { ManifestEntity } from "./manifest.js";
+
+// host_site mounts share the /__files__ namespace and are asked first; none
+// exists here, so the handler falls through to the served file.
+vi.mock("../agents/tools/host-site.js", () => ({
+  tryServeMountedSite: async () => false,
+  tryServeMountedSitePost: async () => false,
+}));
+
+// A stand-in `skill` applier that records what the staging directory holds
+// when it runs: the apply must have extracted this entity's files, and only
+// its own.
+const skillApply = vi.hoisted(() => ({
+  seen: [] as Array<{ id: string; check: Record<string, boolean>; archive: boolean }>,
+  probe: null as null | ((entity: ManifestEntity, ctx: ApplyContext) => Record<string, boolean>),
+}));
+vi.mock("./apply.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./apply.js")>();
+  const applier = {
+    type: "skill" as const,
+    exists: () => false,
+    async apply(entity: ManifestEntity, ctx: ApplyContext): Promise<boolean> {
+      skillApply.seen.push({
+        id: entity.id,
+        check: skillApply.probe ? skillApply.probe(entity, ctx) : {},
+        archive: ctx.archive !== undefined,
+      });
+      return true;
+    },
+  };
+  return {
+    ...actual,
+    hasApplier: (type: string) => type === "skill" || actual.hasApplier(type as never),
+    getApplier: (type: string) => (type === "skill" ? applier : actual.getApplier(type as never)),
+  };
+});
+
+const { serveFileHttpHandler, serveFilePath } = await import("../agents/tools/serve-file.js");
+const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../easy-db/orchestration-store.js");
+const { resetStorageAdmissionForTests } = await import("../infra/storage-admission.js");
+const { formatPartFileName, PART_HEADER_ENTRY } = await import("./full-contracts.js");
+const { openStagedPartZip, setEncryptedPartOpener, PartLockedError } = await import("./import-archive.js");
+const { applyImport, previewImport } = await import("./import-run.js");
+const staging = await import("./import-staging.js");
+const prepared = await import("./prepared-set.js");
+const registry = await import("./registry.js");
+const { ZipPartWriter } = await import("./zip-stream.js");
+
+const GiB = 1024 * 1024 * 1024;
+let tmp: string;
+
+function resetServeFileState(): void {
+  const g = globalThis as Record<string, unknown>;
+  delete g.__serveFileStore;
+}
+
+beforeEach(() => {
+  tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "backup-transport-")));
+  setOrchestrationDbPathForTests(path.join(tmp, "data", "orchestration.db"));
+  prepared.setPreparedSetDeliveryGraceForTests(0);
+  resetServeFileState();
+  skillApply.seen = [];
+  skillApply.probe = null;
+});
+
+afterEach(() => {
+  closeOrchestrationDb();
+  setOrchestrationDbPathForTests(null);
+  prepared.setPreparedSetDeliveryGraceForTests(null);
+  setEncryptedPartOpener(null);
+  resetStorageAdmissionForTests();
+  resetServeFileState();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+const FLAGS = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
+
+function seedExport(id: string): void {
+  registry.createExport({ id, createdBy: "operator", selection: {}, scope: { kind: "global" }, flags: FLAGS });
+}
+
+/** GET or HEAD through the real `/__files__` handler; status, headers and body. */
+async function fetchServed(
+  url: string,
+  headers: Record<string, string> = {},
+  method = "GET",
+): Promise<{ status: number; headers: Record<string, unknown>; body: Buffer }> {
+  const res = new PassThrough() as PassThrough & {
+    writeHead: (status: number, headers?: Record<string, unknown>) => void;
+    statusCode: number;
+    sentHeaders: Record<string, unknown>;
+  };
+  res.statusCode = 0;
+  res.sentHeaders = {};
+  res.writeHead = (status: number, sent?: Record<string, unknown>) => {
+    res.statusCode = status;
+    res.sentHeaders = sent ?? {};
+  };
+  const chunks: Buffer[] = [];
+  res.on("data", (chunk: Buffer) => chunks.push(chunk));
+  const ended = new Promise<void>((resolve) => res.on("finish", () => resolve()));
+  await serveFileHttpHandler({ method, url, headers }, res);
+  await ended;
+  return { status: res.statusCode, headers: res.sentHeaders, body: Buffer.concat(chunks) };
+}
+
+/** A schema 1 master manifest: the simplest archive the importer reads, with `skill` entities. */
+function masterManifest(exportId: string, partCount: number, entities: ManifestEntity[]): Record<string, unknown> {
+  return {
+    schemaVersion: 1,
+    exportId,
+    partNumber: 1,
+    partCount,
+    platformVersion: "test",
+    createdAt: new Date().toISOString(),
+    createdBy: { user: "operator" },
+    selection: { skills: "all" },
+    flags: FLAGS,
+    entities,
+    parts: [],
+  };
+}
+
+function sha256(data: Buffer | string): string {
+  return createHash("sha256").update(data).digest("hex");
+}
+
+function skillEntity(id: string, partNumber: number, body: string): ManifestEntity {
+  return {
+    type: "skill",
+    id,
+    name: id,
+    path: `skills/${id}/SKILL.md`,
+    sha256: sha256(body),
+    bytes: Buffer.byteLength(body),
+    deps: [],
+    partNumber,
+  };
+}
+
+/**
+ * Two parts: part 1 holds skill `a` (its SKILL.md and a 1 KiB file), part 2
+ * holds skill `b` and the master manifest.
+ */
+async function writeTwoPartArchive(exportId: string, outDir: string): Promise<string[]> {
+  fs.mkdirSync(outDir, { recursive: true });
+  const writer = new ZipPartWriter({ outDir, exportId, partBytesThreshold: 1024, compressionLevel: 0 });
+  await writer.append("skills/a/SKILL.md", "# a\n");
+  await writer.append("skills/a/big.bin", Buffer.alloc(1024, 7));
+  await writer.append("skills/b/SKILL.md", "# b\n");
+  await writer.append("skills/b/extra.txt", "extra\n");
+  await writer.append(
+    "manifest.json",
+    JSON.stringify(masterManifest(exportId, 2, [skillEntity("a", 1, "# a\n"), skillEntity("b", 2, "# b\n")])),
+  );
+  const parts = await writer.close();
+  expect(parts.map((part) => part.partNumber)).toEqual([1, 2]);
+  return parts.map((part) => part.path);
+}
+
+/** Copy a file where an upload would have left it, under a name of the browser's choosing. */
+function received(importId: string, from: string, uploadName: string): string {
+  const target = staging.incomingPartPath(importId, `${uploadName.replace(/[^a-z0-9]/gi, "")}${Math.random()}`);
+  fs.copyFileSync(from, target);
+  return target;
+}
+
+// ---------------------------------------------------------------------------
+// Parts
+// ---------------------------------------------------------------------------
+
+describe("every part starts with part.json", () => {
+  it("is the first entry, stored uncompressed, naming the export and the part", async () => {
+    const outDir = path.join(tmp, "parts");
+    const paths = await writeTwoPartArchive("exphdr", outDir);
+    for (const [index, partPath] of paths.entries()) {
+      const bytes = fs.readFileSync(partPath);
+      // Local file header: signature, then the method at 8, name length at 26, extra length at 28.
+      expect(bytes.readUInt32LE(0)).toBe(0x04034b50);
+      expect(bytes.readUInt16LE(8)).toBe(0);
+      const nameLength = bytes.readUInt16LE(26);
+      const extraLength = bytes.readUInt16LE(28);
+      expect(bytes.subarray(30, 30 + nameLength).toString("utf-8")).toBe(PART_HEADER_ENTRY);
+      const size = bytes.readUInt32LE(18);
+      const start = 30 + nameLength + extraLength;
+      const header = JSON.parse(bytes.subarray(start, start + size).toString("utf-8")) as Record<string, unknown>;
+      expect(header).toMatchObject({ v: 1, exportId: "exphdr", partNumber: index + 1 });
+    }
+  });
+
+  it("gives a file larger than a part a part of its own", async () => {
+    const outDir = path.join(tmp, "big");
+    fs.mkdirSync(outDir);
+    const big = path.join(tmp, "big.bin");
+    fs.writeFileSync(big, Buffer.alloc(4096, 1));
+    const writer = new ZipPartWriter({ outDir, exportId: "expbig", partBytesThreshold: 1024, compressionLevel: 0 });
+    await writer.append("small.txt", "small");
+    await writer.appendFile(big, "big.bin");
+    await writer.append("after.txt", "after");
+    const parts = await writer.close();
+    // small.txt alone, big.bin alone (over the threshold, so closed at once), after.txt.
+    expect(parts).toHaveLength(3);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Whole set or rolling window
+// ---------------------------------------------------------------------------
+
+describe("choosing how a backup is prepared", () => {
+  const statfs = (freeBytes: number) => async () => ({ totalBytes: 100 * GiB, freeBytes });
+
+  it("prepares the whole set when there is room for every part", async () => {
+    const plan = await prepared.planPreparedSet({ archiveBytes: 1 * GiB, statfs: statfs(50 * GiB) });
+    expect(plan).toMatchObject({ ok: true, mode: "wholeSet" });
+    if (plan.ok) {
+      plan.reservation.release();
+    }
+  });
+
+  it("prepares a rolling window when only two parts fit", async () => {
+    const plan = await prepared.planPreparedSet({ archiveBytes: 10 * GiB, statfs: statfs(5 * GiB) });
+    expect(plan).toMatchObject({ ok: true, mode: "rollingWindow" });
+    if (plan.ok) {
+      plan.reservation.release();
+    }
+  });
+
+  it("refuses before starting, with the numbers, when even two parts do not fit", async () => {
+    const plan = await prepared.planPreparedSet({ archiveBytes: 10 * GiB, statfs: statfs(2.5 * GiB) });
+    expect(plan).toMatchObject({
+      ok: false,
+      reason: "wont_fit",
+      neededBytes: 2 * prepared.DEFAULT_PART_BYTES,
+      freeBytes: 2.5 * GiB,
+    });
+  });
+});
+
+describe("the rolling window", () => {
+  it("waits while two parts are on disk, and deletes a part once it is downloaded in full or moved", async () => {
+    const exportId = "rolling1";
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "rollingWindow", encrypted: false });
+    const outDir = prepared.preparedSetDir(exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId,
+      partBytesThreshold: 1024,
+      compressionLevel: 0,
+      beforeOpenPart: () => prepared.waitForWindowSlot(exportId),
+      onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+    });
+    await writer.append("one.bin", Buffer.alloc(1024, 1));
+    await writer.append("two.bin", Buffer.alloc(1024, 2));
+
+    // Two parts wait on disk: the third does not start.
+    let thirdWritten = false;
+    const third = writer.append("three.bin", Buffer.alloc(16, 3)).then(() => {
+      thirdWritten = true;
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(thirdWritten).toBe(false);
+    const waiting = await prepared.preparedSetStatus(exportId);
+    expect(waiting?.mode).toBe("rollingWindow");
+    expect(waiting?.phase).toBe("waitingForDownload");
+    expect(waiting?.parts.map((part) => part.state)).toEqual(["ready", "ready"]);
+
+    // Part 1 is downloaded in full: it goes, and the writer carries on.
+    const part1 = waiting!.parts[0];
+    const download = await fetchServed(part1.downloadUrl!);
+    expect(download.status).toBe(200);
+    expect(download.body.length).toBe(part1.bytes);
+    await third;
+    expect(thirdWritten).toBe(true);
+    expect(fs.existsSync(path.join(outDir, part1.filename))).toBe(false);
+
+    // Part 2 is confirmed by a move receipt.
+    prepared.confirmPartDelivered(exportId, 2);
+    expect(fs.existsSync(path.join(outDir, formatPartFileName(exportId, 2, false)))).toBe(false);
+    await writer.close();
+
+    const after = await prepared.preparedSetStatus(exportId);
+    expect(after?.parts.map((part) => [part.partNumber, part.state, part.downloadUrl === null])).toEqual([
+      [1, "downloaded", true],
+      [2, "moved", true],
+      [3, "ready", false],
+    ]);
+    expect(await prepared.openPreparedPart(exportId, 1)).toBeNull();
+    const open3 = await prepared.openPreparedPart(exportId, 3);
+    expect(open3?.filename).toBe(formatPartFileName(exportId, 3, false));
+    await open3?.handle.close();
+  });
+});
+
+describe("the whole set", () => {
+  it("offers every part only when the set is complete, and keeps a part after it is downloaded", async () => {
+    const exportId = "whole1";
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted: false });
+    const outDir = prepared.preparedSetDir(exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const events: string[] = [];
+    const unsubscribe = prepared.subscribePreparedSet((event) => {
+      if (event.exportId === exportId) {
+        events.push(event.kind);
+      }
+    });
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId,
+      partBytesThreshold: 1024,
+      compressionLevel: 0,
+      onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+    });
+    await writer.append("one.bin", Buffer.alloc(1024, 1));
+    await writer.append("two.bin", Buffer.alloc(16, 2));
+    const parts = await writer.close();
+
+    const preparing = await prepared.preparedSetStatus(exportId);
+    expect(preparing?.parts.map((part) => [part.state, part.bytes, part.downloadUrl])).toEqual([
+      ["preparing", null, null],
+      ["preparing", null, null],
+    ]);
+
+    await prepared.finishPreparedSet({
+      exportId,
+      manifest: { ...masterManifest(exportId, 2, []), parts: parts.map(({ path: _p, ...rest }) => rest) },
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    });
+    unsubscribe();
+    expect(events).toEqual(["partReady", "partReady", "complete"]);
+
+    const ready = await prepared.preparedSetStatus(exportId);
+    expect(ready?.phase).toBe("done");
+    expect(ready?.manifestUrl).toMatch(/master-manifest\.json$/);
+    const download = await fetchServed(ready!.parts[0].downloadUrl!);
+    expect(download.status).toBe(200);
+    expect(fs.existsSync(parts[0].path)).toBe(true);
+    const after = await prepared.preparedSetStatus(exportId);
+    expect(after?.parts[0].state).toBe("downloaded");
+    expect(after?.parts[0].downloadUrl).not.toBeNull();
+
+    const manifest = await fetchServed(ready!.manifestUrl!);
+    const parsed = JSON.parse(manifest.body.toString("utf-8")) as {
+      parts: Array<{ sha256: string }>;
+      preparedSet: unknown;
+    };
+    expect(parsed.parts.map((part) => part.sha256)).toEqual(parts.map((part) => part.sha256));
+    expect(parsed.preparedSet).toEqual({ mode: "wholeSet", encrypted: false });
+  });
+
+  it("keeps its links after a restart, under the same token", async () => {
+    const exportId = "whole2";
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted: false });
+    const outDir = prepared.preparedSetDir(exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId,
+      onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+    });
+    await writer.append("one.txt", "one");
+    const parts = await writer.close();
+    await prepared.finishPreparedSet({
+      exportId,
+      manifest: { ...masterManifest(exportId, 1, []), parts: parts.map(({ path: _p, ...rest }) => rest) },
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    });
+    registry.markExportReady(exportId, 1, parts[0].bytes, Date.now() + 60 * 60 * 1000);
+    const before = (await prepared.preparedSetStatus(exportId))!.parts[0].downloadUrl;
+
+    resetServeFileState(); // the serve store is memory: a restart empties it
+
+    const after = (await prepared.preparedSetStatus(exportId))!.parts[0].downloadUrl;
+    expect(after).toBe(before);
+    expect((await fetchServed(after!)).status).toBe(200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Resumable downloads
+// ---------------------------------------------------------------------------
+
+describe("serve-file ranges", () => {
+  it("resumes a broken download by Range with If-Range, and counts it downloaded only once every byte went", async () => {
+    const file = path.join(tmp, "part.zip");
+    const bytes = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 251));
+    fs.writeFileSync(file, bytes);
+    let servedInFull = 0;
+    const served = serveFilePath(file, {
+      filename: "part.zip",
+      ttlMinutes: 10,
+      etag: sha256(bytes),
+      disposition: "attachment",
+      onServedInFull: () => {
+        servedInFull += 1;
+      },
+    });
+    const url = `/__files__/${served.token}/part.zip`;
+
+    const head = await fetchServed(url, {}, "HEAD");
+    expect(head.status).toBe(200);
+    expect(head.headers["Accept-Ranges"]).toBe("bytes");
+    const etag = head.headers.ETag as string;
+    expect(etag).toBe(`"${sha256(bytes)}"`);
+    expect(head.headers["Content-Disposition"]).toBe('attachment; filename="part.zip"');
+    expect(head.body.length).toBe(0);
+
+    // The first attempt got 400 bytes before the network broke.
+    const first = await fetchServed(url, { range: "bytes=0-399" });
+    expect(first.status).toBe(206);
+    expect(first.headers["Content-Range"]).toBe("bytes 0-399/1000");
+    expect(first.body.equals(bytes.subarray(0, 400))).toBe(true);
+    expect(servedInFull).toBe(0);
+
+    const resumed = await fetchServed(url, { range: "bytes=400-", "if-range": etag });
+    expect(resumed.status).toBe(206);
+    expect(resumed.headers["Content-Range"]).toBe("bytes 400-999/1000");
+    expect(Buffer.concat([first.body, resumed.body]).equals(bytes)).toBe(true);
+    expect(servedInFull).toBe(1);
+
+    // A validator that no longer matches gets the whole file, never a range of another one.
+    const stale = await fetchServed(url, { range: "bytes=400-", "if-range": '"something-else"' });
+    expect(stale.status).toBe(200);
+    expect(stale.body.equals(bytes)).toBe(true);
+
+    const beyond = await fetchServed(url, { range: "bytes=1000-" });
+    expect(beyond.status).toBe(416);
+    expect(beyond.headers["Content-Range"]).toBe("bytes */1000");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Staging
+// ---------------------------------------------------------------------------
+
+describe("staging a part", () => {
+  it("identifies renamed parts by part.json, in any order, and learns the part count from the last one", async () => {
+    const [part1, part2] = await writeTwoPartArchive("stageexp1", path.join(tmp, "src"));
+    const rec = staging.createImportRecord("operator");
+
+    // The last part first, under a browser's duplicate name: the manifest is known early.
+    const last = await staging.stageReceivedPart(rec.id, received(rec.id, part2, "x"), "Backup (2).zip");
+    expect(last).toMatchObject({ ok: true, kind: "part", partNumber: 2, complete: false });
+    expect(registry.getImport(rec.id)).toMatchObject({ status: "uploading", partCount: 2, exportId: "stageexp1" });
+    expect(staging.listImportParts(rec.id).map((part) => [part.partNumber, part.state])).toEqual([
+      [1, "waiting"],
+      [2, "received"],
+    ]);
+
+    const first = await staging.stageReceivedPart(rec.id, received(rec.id, part1, "y"), "download.zip");
+    expect(first).toMatchObject({ ok: true, partNumber: 1, complete: true });
+    expect(registry.getImport(rec.id)?.status).toBe("staged");
+    const stagingDir = staging.importStagingDir(rec.id);
+    expect(fs.existsSync(path.join(stagingDir, formatPartFileName("stageexp1", 1, false)))).toBe(true);
+    expect(fs.existsSync(path.join(stagingDir, formatPartFileName("stageexp1", 2, false)))).toBe(true);
+    expect(fs.readdirSync(path.join(stagingDir, ".incoming"))).toEqual([]);
+  });
+
+  it("refuses a part from another backup and a file that is not a part", async () => {
+    const [part1] = await writeTwoPartArchive("stageexp2", path.join(tmp, "a"));
+    const [foreign] = await writeTwoPartArchive("otherexp", path.join(tmp, "b"));
+    const rec = staging.createImportRecord("operator");
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, part1, "p"), "p.zip")).toMatchObject({ ok: true });
+
+    const foreignPath = received(rec.id, foreign, "q");
+    const refused = await staging.stageReceivedPart(rec.id, foreignPath, formatPartFileName("stageexp2", 2, false));
+    expect(refused).toMatchObject({
+      ok: false,
+      code: "foreign_part",
+      detail: { expectedExportId: "stageexp2", foundExportId: "otherexp" },
+    });
+    expect(fs.existsSync(foreignPath)).toBe(false);
+
+    const junk = staging.incomingPartPath(rec.id, "junk");
+    fs.writeFileSync(junk, "not a zip at all");
+    expect(await staging.stageReceivedPart(rec.id, junk, "notes.txt")).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+    expect(staging.countStagedParts(staging.importStagingDir(rec.id))).toBe(1);
+  });
+
+  it("checks each part's SHA-256 against the prepared-set manifest", async () => {
+    const [part1, part2] = await writeTwoPartArchive("shaexp", path.join(tmp, "good"));
+    // Same export id, same part number, different bytes: a valid zip that is not this backup's part 1.
+    const tamperedDir = path.join(tmp, "tampered");
+    fs.mkdirSync(tamperedDir);
+    const writer = new ZipPartWriter({ outDir: tamperedDir, exportId: "shaexp", compressionLevel: 0 });
+    await writer.append("skills/a/SKILL.md", "# tampered\n");
+    const [tampered] = await writer.close();
+
+    const sidecar = path.join(tmp, "export-shaexp.master-manifest.json");
+    fs.writeFileSync(
+      sidecar,
+      JSON.stringify({
+        ...masterManifest("shaexp", 2, []),
+        parts: [part1, part2].map((file, index) => ({
+          partNumber: index + 1,
+          filename: path.basename(file),
+          sha256: sha256(fs.readFileSync(file)),
+          bytes: fs.statSync(file).size,
+        })),
+      }),
+    );
+    const rec = staging.createImportRecord("operator");
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, sidecar, "m"), "manifest.json")).toMatchObject({
+      ok: true,
+      kind: "manifest",
+    });
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, tampered.path, "t"), "t.zip")).toMatchObject({
+      ok: false,
+      code: "integrity",
+      detail: { partNumber: 1 },
+    });
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, part1, "g"), "g.zip")).toMatchObject({ ok: true });
+    expect(staging.listImportParts(rec.id).map((part) => [part.partNumber, part.state])).toEqual([
+      [1, "verified"],
+      [2, "waiting"],
+    ]);
+  });
+
+  it("stages an encrypted part by its name until unlock, and opens it only through the registered opener", async () => {
+    const rec = staging.createImportRecord("operator");
+    const agePart = staging.incomingPartPath(rec.id, "age1");
+    fs.writeFileSync(agePart, "age-encryption.org/v1\n-> scrypt salt 18\nbody\n");
+    expect(await staging.stageReceivedPart(rec.id, agePart, "export-ageexp-part-001 (1).zip.age")).toMatchObject({
+      ok: true,
+      partNumber: 1,
+      filename: formatPartFileName("ageexp", 1, true),
+    });
+    const unnamed = staging.incomingPartPath(rec.id, "age2");
+    fs.writeFileSync(unnamed, "age-encryption.org/v1\n-> scrypt salt 18\nbody\n");
+    expect(await staging.stageReceivedPart(rec.id, unnamed, "renamed.bin")).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+
+    const staged = path.join(staging.importStagingDir(rec.id), formatPartFileName("ageexp", 1, true));
+    await expect(openStagedPartZip(staged, rec.id)).rejects.toBeInstanceOf(PartLockedError);
+    const opener = vi.fn(async () => {
+      throw new Error("opened by the age opener");
+    });
+    setEncryptedPartOpener(opener);
+    await expect(openStagedPartZip(staged, rec.id)).rejects.toThrow("opened by the age opener");
+    expect(opener).toHaveBeenCalledWith(staged, rec.id);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Restoring in place
+// ---------------------------------------------------------------------------
+
+describe("restoring reads the parts in place", () => {
+  it("extracts only primary files to preview, one entity's files to apply it, and deletes each part once consumed", async () => {
+    const [part1, part2] = await writeTwoPartArchive("inplace1", path.join(tmp, "src"));
+    const rec = staging.createImportRecord("operator");
+    await staging.stageReceivedPart(rec.id, received(rec.id, part1, "a"), "a.zip");
+    await staging.stageReceivedPart(rec.id, received(rec.id, part2, "b"), "b.zip");
+    const stagingDir = staging.importStagingDir(rec.id);
+    const at = (relative: string) => fs.existsSync(path.join(stagingDir, relative));
+
+    const diff = await previewImport(rec.id);
+    expect(diff.entities.map((entity) => entity.id)).toEqual(["a", "b"]);
+    expect(at("skills/a/SKILL.md")).toBe(true);
+    expect(at("skills/b/SKILL.md")).toBe(true);
+    // Not extracted: the preview does not need them.
+    expect(at("skills/a/big.bin")).toBe(false);
+    expect(at("skills/b/extra.txt")).toBe(false);
+
+    skillApply.probe = (entity) => ({
+      ownFiles: at(`skills/${entity.id}/${entity.id === "a" ? "big.bin" : "extra.txt"}`),
+      otherFiles: at(entity.id === "a" ? "skills/b/extra.txt" : "skills/a/big.bin"),
+      part1OnDisk: at(formatPartFileName("inplace1", 1, false)),
+    });
+    await applyImport(rec.id, { perEntity: {}, missingDeps: "abort" });
+
+    expect(skillApply.seen).toEqual([
+      { id: "a", check: { ownFiles: true, otherFiles: false, part1OnDisk: true }, archive: false },
+      // Part 1 held only skill `a`: gone before `b` is applied.
+      { id: "b", check: { ownFiles: true, otherFiles: false, part1OnDisk: false }, archive: false },
+    ]);
+    expect(staging.countStagedParts(stagingDir)).toBe(0);
+    expect(at("skills/a")).toBe(false);
+    expect(at("skills/b")).toBe(false);
+    expect(staging.listImportParts(rec.id).map((part) => part.state)).toEqual(["consumed", "consumed"]);
+    expect(registry.getImport(rec.id)?.status).toBe("applied");
+  });
+});
