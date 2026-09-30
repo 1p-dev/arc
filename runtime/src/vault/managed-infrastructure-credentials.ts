@@ -6,11 +6,12 @@ import {
 } from "../agents/auth-profiles.js";
 import { updateAuthProfileStoreWithLock } from "../agents/auth-profiles/store.js";
 import { EASY_VOICE_PROFILE_ID, EASY_VOICE_PROVIDER_ID } from "../canon/easy-voice.js";
+import { MANAGED_GROQ_ENV_NAME, MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "./managed-items.js";
 import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import type { VaultAuthorizationContext, VaultGrant, VaultItemMetadata, VaultStoredItem } from "./types.js";
 
-export const MANAGED_GROQ_ENV_NAME = "GROQ_API_KEY";
+export { MANAGED_GROQ_ENV_NAME };
 export const MANAGED_GROQ_SOURCE_ID = `managed-infrastructure-env:${MANAGED_GROQ_ENV_NAME}`;
 /**
  * The profile the platform key is linked as: Easy Provider's, never a `groq`
@@ -124,7 +125,7 @@ function managedGroqMetadata(previous: VaultItemMetadata | undefined, now: numbe
       MANAGED_GROQ_PROFILE_ID,
     ]),
     provenance: {
-      sourceType: "managed-infrastructure-env",
+      sourceType: MANAGED_INFRASTRUCTURE_SOURCE_TYPE,
       sourceId: MANAGED_GROQ_SOURCE_ID,
       sourceName: MANAGED_GROQ_ENV_NAME,
       provider: "groq",

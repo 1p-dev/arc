@@ -1,3 +1,6 @@
 * text=auto eol=lf
 CLAUDE.md -text
 src/gateway/server-methods/CLAUDE.md -text
+# The C2SP/CCTV age test vectors: exact bytes, CRLF cases included, never
+# normalised or diffed as text (backup-encryption.test.ts).
+test/fixtures/age-cctv/** binary
