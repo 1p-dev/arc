@@ -147,9 +147,12 @@ export function formatPartFileName(exportId: string, partNumber: number, encrypt
   return `export-${exportId}-part-${String(partNumber).padStart(3, "0")}.zip${encrypted ? ".age" : ""}`;
 }
 
-/** Reads a part file name tolerantly: a browser's ` (1)` or `-1` suffix before the extension is ignored. Returns null for anything else. */
+/** Reads a part file name tolerantly: a browser's ` (1)`, `(1)` or `-1` duplicate marker is ignored before `.zip`, or between `.zip` and `.age` (Chrome, Edge and Firefox number a re-download before the last extension). Returns null for anything else. */
 export function parsePartFileName(name: string): PartFileName | null {
-  const match = /^export-([0-9a-z]{1,64})-part-(\d{3,})(?:\s*\(\d+\)|-\d+)?\.zip(\.age)?$/i.exec(name.trim());
+  const match =
+    /^export-([0-9a-z]{1,64})-part-(\d{3,})(?:\s*\(\d+\)|-\d+)?\.zip(?:(?:\s*\(\d+\)|-\d+)?(\.age))?$/i.exec(
+      name.trim(),
+    );
   if (!match) {
     return null;
   }

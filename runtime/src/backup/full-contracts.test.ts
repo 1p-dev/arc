@@ -82,6 +82,11 @@ describe("part and archive names", () => {
       partNumber: 2,
       encrypted: false,
     });
+    // Chrome and Edge number a re-download before the last extension, Firefox without the space.
+    for (const name of ["export-exp123-part-002.zip (1).age", "export-exp123-part-002.zip(1).age"]) {
+      expect(parsePartFileName(name)).toEqual({ exportId: "exp123", partNumber: 2, encrypted: true });
+    }
+    expect(parsePartFileName("export-exp123-part-002.zip (1)")).toBeNull();
     expect(parsePartFileName("holiday.zip")).toBeNull();
     expect(parsePartFileName("export-exp123-part-000.zip")).toBeNull();
     expect(formatPreparedSetManifestFileName("exp123", true)).toBe("export-exp123.master-manifest.json.age");
