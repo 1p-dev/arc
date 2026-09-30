@@ -83,6 +83,20 @@ export function readRestoreState(rec: ImportRecord): ImportRestoreState {
   }
 }
 
+/** Where an import may still hold things down: waiting for its restart, or restored (whole or with steps to look at), which Go live releases. */
+const HOLDING_STATUSES: ReadonlySet<string> = new Set(["awaiting_restart", "applied", "needs_attention"]);
+
+/**
+ * The hold an import still keeps down, or null: one recorded and not yet
+ * released, on an import Go live can release (after its restart, if it is
+ * still waiting for it). While there is one, the import may not be cancelled,
+ * and the hold marker it owns stays.
+ */
+export function unreleasedHold(rec: ImportRecord): RestoreHold | null {
+  const hold = readRestoreState(rec).hold;
+  return hold && !hold.releasedAt && HOLDING_STATUSES.has(rec.status) ? hold : null;
+}
+
 /** Read-modify-write of an import's restore state; returns the state written. */
 export function patchRestoreState(
   importId: string,

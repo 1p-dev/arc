@@ -179,8 +179,11 @@ export function bundleCensusProblems(bundle: InstanceBundle, roots: RestoreRootD
     }
   }
   for (const key of Array.isArray(bundle.configKeys) ? bundle.configKeys : []) {
-    if (typeof key !== "string" || isPrototypeKey(key) || censusConfigEntry(key)?.owner !== "instance") {
+    const entry = typeof key === "string" && !isPrototypeKey(key) ? censusConfigEntry(key) : undefined;
+    if (entry?.owner !== "instance") {
       problems.push(`config: ${String(key)} is not a config key the census carries`);
+    } else if (entry.secret && !includesSecrets) {
+      problems.push(`config: ${String(key)} is secret, and the backup says secrets were not included`);
     }
   }
   if (bundle.vault && !includesSecrets) {

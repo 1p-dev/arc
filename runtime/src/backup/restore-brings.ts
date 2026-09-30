@@ -1,12 +1,14 @@
 // What a full restore brings that runs code or grants access, for the preview.
 //
-// A full restore puts the source's plugins, hooks, hosted apps, MCP servers,
-// exec permission mode, API keys and A2A pairings on this instance. The
-// preview lists each one the archive holds and how it arrives: paused until Go
-// live, live, or not restored (an API key arrives revoked, to be reissued; an
-// A2A pairing stays behind unless this instance serves the source's A2A
-// origin), so the operator sees what they are about to run before they run
-// it. The Restore tab words each line (`backupWords.ts`).
+// A full restore puts the source's plugins (installed ones and those in a
+// Workspace's own plugin folder), hooks, hosted apps, MCP servers, exec
+// permission mode, API keys, A2A pairings and secret providers that run a
+// program on this instance. The preview lists each one the archive holds and
+// how it arrives: paused until Go live, live, or not restored (an API key
+// arrives revoked, to be reissued; an A2A pairing stays behind unless this
+// instance serves the source's A2A origin), so the operator sees what they
+// are about to run before they run it. The Restore tab words each line
+// (`backupWords.ts`).
 //
 // Plan: planning/backup-restore/full-export-import.md ("Arrive paused, then Go live").
 
@@ -57,10 +59,26 @@ function dumpedRows(bundle: InstanceBundle, database: string, table: string): nu
   return bundle.rows.find((dump) => dump.database === database && dump.table === table)?.rowCount ?? 0;
 }
 
+/** Where the archive keeps a Workspace's own plugins: `workspaces/<id>/files/.openclaw/extensions/<name>/...`. */
+const WORKSPACE_PLUGIN_ENTRY = /^workspaces\/[^/]+\/files\/\.openclaw\/extensions\/([^/]+)/;
+
+/** The plugins in restored Workspaces' own plugin folders, by name, from the archive's entry names. */
+export function workspacePluginNames(entryNames: readonly string[]): string[] {
+  const names = new Set<string>();
+  for (const name of entryNames) {
+    const match = WORKSPACE_PLUGIN_ENTRY.exec(name);
+    if (match) {
+      names.add(match[1]);
+    }
+  }
+  return [...names].toSorted();
+}
+
 /**
  * The executable and access-granting stores a bundle brings. `config` is the
  * archive's `instance/config.json`, `siteMounts` and `execApprovals` the
- * carried files, each null when the archive has none.
+ * carried files, each null when the archive has none; `workspacePlugins` the
+ * plugins in restored Workspaces' own plugin folders.
  */
 export function describeRestoreBrings(input: {
   bundle: InstanceBundle;
@@ -69,9 +87,11 @@ export function describeRestoreBrings(input: {
   siteMounts: unknown;
   execApprovals: unknown;
   a2aSameOrigin: boolean;
+  workspacePlugins?: readonly string[];
 }): RestoreAccessStore[] {
   const { bundle } = input;
   const code = installedCode(bundle, input.roots);
+  const plugins = [...new Set([...code.plugins, ...(input.workspacePlugins ?? [])])].toSorted();
   const config = isRecord(input.config) ? input.config : {};
   const hooks = isRecord(config.hooks) ? config.hooks : {};
   const hookSwitches = [
@@ -87,13 +107,21 @@ export function describeRestoreBrings(input: {
   const defaults = isRecord(input.execApprovals) ? input.execApprovals.defaults : undefined;
   const mode = isRecord(defaults) && typeof defaults.mode === "string" ? defaults.mode : null;
   const peers = dumpedRows(bundle, "easy.db", "a2a_peers");
+  // Only a config the bundle carries `secrets` in: without secrets it never does.
+  const providerBlock = bundle.configKeys.includes("secrets") && isRecord(config.secrets) ? config.secrets : {};
+  const secretProviders = isRecord(providerBlock.providers)
+    ? Object.entries(providerBlock.providers).flatMap(([name, provider]) =>
+        isRecord(provider) && provider.source === "exec" ? [name] : [],
+      )
+    : [];
   return [
-    ...store("plugins", code.plugins, "paused"),
+    ...store("plugins", plugins, "paused"),
     ...store("hooks", [...code.hooks, ...hookSwitches], "paused"),
     ...store("hostedApps", apps, "paused"),
     ...store("mcpServers", mcp, "live"),
     ...(mode ? store("execPermissionMode", [mode], "live") : []),
     ...store("apiKeys", [], "notRestored", dumpedRows(bundle, "easy.db", "api_keys")),
-    ...store("a2aPairings", [], input.a2aSameOrigin ? "live" : "notRestored", peers),
+    ...store("a2aPairings", [], input.a2aSameOrigin ? "paused" : "notRestored", peers),
+    ...store("secretProviders", secretProviders, "paused"),
   ];
 }

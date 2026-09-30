@@ -32,6 +32,7 @@ import {
   type InstanceBundle,
   type PendingRestoreJournal,
 } from "./full-contracts.js";
+import { registerBackupGatewayMethods } from "./gateway.js";
 import {
   INSTANCE_ENTITY_KEY,
   planImportV7,
@@ -593,6 +594,18 @@ describe("what a full restore may write", () => {
     expect(detail).toContain("state:vault.db");
   });
 
+  it("refuses the secrets config key from a backup without secrets: a secret provider can run a program", async () => {
+    const id = await previewed({
+      config: {
+        ui: { theme: "dark" },
+        secrets: { providers: { "vault-cli": { source: "exec", command: "/usr/local/bin/vault-cli" } } },
+      },
+    });
+    const preview = (await buildImportStatusResponse(getImport(id)!)).preview!;
+    expect(preview.blockers.map((blocker) => blocker.code)).toEqual(["integrity"]);
+    expect(JSON.stringify(preview.blockers[0].detail)).toContain("config: secrets is secret");
+  });
+
   it("refuses a bundle that says it carries secrets from parts that are not encrypted", async () => {
     const id = await previewed({
       editBundle: (bundle) => {
@@ -625,6 +638,18 @@ describe("what a full restore brings, and how it arrives", () => {
     mcp: { servers: { search: { command: "search-server" } } },
   };
 
+  it("lists at most 200 of the stores the source left behind, and counts them all", async () => {
+    const id = await previewed({
+      editBundle: (bundle) => {
+        bundle.unclassified = Array.from({ length: 250 }, (_, index) => `state:store-${index}`);
+      },
+    });
+    const preview = (await buildImportStatusResponse(getImport(id)!)).preview!;
+    expect(preview.leftBehind).toHaveLength(200);
+    expect(preview.leftBehind[0]).toBe("state:store-0");
+    expect(preview.leftBehindCount).toBe(250);
+  });
+
   it("lists the plugins, hooks and MCP servers, what the source left behind, and that the parts are not encrypted", async () => {
     const id = await previewed({
       config,
@@ -637,6 +662,7 @@ describe("what a full restore brings, and how it arrives", () => {
     expect(preview.blockers).toEqual([]);
     expect(preview.summary.encrypted).toBe(false);
     expect(preview.leftBehind).toEqual(["state:mystery-store", "config:mystery"]);
+    expect(preview.leftBehindCount).toBe(2);
     expect(preview.brings).toEqual([
       { kind: "plugins", count: 1, examples: ["acme-tools"], arrival: "paused" },
       { kind: "hooks", count: 2, examples: ["hooks.enabled", "hooks.internal.enabled"], arrival: "paused" },
@@ -776,6 +802,136 @@ describe("safe writes and the rebuilds after the restart", () => {
     await reconcileRestoreAfterBoot();
     expect(getImport(rec.id)?.status).toBe("failed");
     expect(existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH))).toBe(false);
+  });
+});
+
+describe("the hold marker is always released", () => {
+  /** An import that restored and holds one scheduled task until Go live. */
+  function heldImport(status: "applied" | "awaiting_restart" | "needs_attention" | "failed"): string {
+    const rec = createImportRecord("operator");
+    updateImportStatus(rec.id, status);
+    patchRestoreState(rec.id, {
+      hold: {
+        importId: rec.id,
+        createdAt: "2026-09-30T12:00:00.000Z",
+        releasedAt: null,
+        items: [{ kind: "scheduledTask", id: "task-1" }],
+      },
+    });
+    return rec.id;
+  }
+
+  function writeMarker(importId: string | null): void {
+    mkdirSync(join(stateDir(), ".restore"), { recursive: true });
+    writeFileSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH), JSON.stringify(importId ? { importId } : {}));
+  }
+
+  const marker = () => existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH));
+
+  it("removes the marker again when the journal cannot be written, and keeps only what the appliers held", async () => {
+    const id = await previewed();
+    const plan = planImportV7(id, everything);
+    // The journal's temporary file cannot be created, after the marker was written.
+    mkdirSync(join(stateDir(), `${PENDING_RESTORE_JOURNAL_PATH}.tmp-${process.pid}`), { recursive: true });
+    const requestRestart = vi.fn(async () => "restarting" as const);
+    await startApply(
+      id,
+      { resolution: everything, planDigest: plan.planDigest },
+      { requestRestart, now: at, checks: previewOptions() },
+    );
+    await settledBackgroundWork(id);
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.status).toBe("needs_attention");
+    expect(status.error).toContain("the restore could not be scheduled");
+    expect(requestRestart).not.toHaveBeenCalled();
+    expect(marker()).toBe(false);
+    expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+    expect(existsSync(join(stateDir(), restoreStagingDir(id)))).toBe(false);
+    // The scheduled task was applied, held, and waits for Go live; the channel
+    // account named a staged config that never arrives.
+    expect(status.hold?.items).toEqual([{ kind: "scheduledTask", id: "task-1" }]);
+    expect(jobs.get("task-1")?.enabled).toBe(false);
+
+    const live = await goLive(id, "operator", { startChannels: async () => {} }, at);
+    expect(live.enabled).toEqual([{ kind: "scheduledTask", id: "task-1" }]);
+    expect(jobs.get("task-1")?.enabled).toBe(true);
+  });
+
+  it("clears at boot a marker whose import is gone, failed or released, or that names none", async () => {
+    for (const setup of [
+      () => writeMarker(null),
+      () => writeMarker("gone1"),
+      () => writeMarker(heldImport("failed")),
+      () => {
+        const id = heldImport("applied");
+        patchRestoreState(id, (state) => ({
+          ...state,
+          hold: state.hold ? { ...state.hold, releasedAt: "2026-09-30T13:00:00.000Z" } : null,
+        }));
+        writeMarker(id);
+      },
+    ]) {
+      setup();
+      await reconcileRestoreAfterBoot();
+      expect(marker()).toBe(false);
+    }
+  });
+
+  it("keeps a marker its import's hold still owns, and one whose journal is still pending", async () => {
+    writeMarker(heldImport("applied"));
+    await reconcileRestoreAfterBoot();
+    expect(marker()).toBe(true);
+
+    writeMarker("gone2");
+    writeFileSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH), "{}");
+    await reconcileRestoreAfterBoot();
+    expect(marker()).toBe(true);
+  });
+
+  it("lets Go live release a restore whose restart left no outcome", async () => {
+    const id = heldImport("awaiting_restart");
+    writeMarker(id);
+    await reconcileRestoreAfterBoot();
+    expect(getImport(id)?.status).toBe("needs_attention");
+    expect(marker()).toBe(true);
+    const live = await goLive(id, "operator", { startChannels: async () => {} }, at);
+    expect(live.failed).toEqual([]);
+    expect(marker()).toBe(false);
+  });
+
+  it("fails the import and clears its marker when the boot step could not read the journal", async () => {
+    const id = heldImport("awaiting_restart");
+    writeMarker(id);
+    writeFileSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH), "not json");
+    const outcome = await applyPendingRestore({ runtimeVersion: VERSION, log: quiet });
+    expect(outcome?.refused).toBe("invalid_journal");
+    await reconcileRestoreAfterBoot();
+    expect(getImport(id)?.status).toBe("failed");
+    expect(marker()).toBe(false);
+  });
+
+  it("refuses to cancel an import that still holds anything, until Go live", async () => {
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const cancel = async (importId: string) => {
+      const respond = vi.fn();
+      await handlers.get("backup.import.cancel")!({ params: { importId }, respond, client: { connect: {} } });
+      return respond.mock.calls[0];
+    };
+    for (const status of ["applied", "needs_attention", "awaiting_restart"] as const) {
+      const id = heldImport(status);
+      const answer = await cancel(id);
+      expect(answer?.[0], status).toBe(false);
+      expect(answer?.[2]).toMatchObject({ code: "hold_unreleased" });
+      expect(getImport(id)?.status).toBe(status);
+    }
+    const id = heldImport("needs_attention");
+    await goLive(id, "operator", { startChannels: async () => {} }, at);
+    expect((await cancel(id))?.[0]).toBe(true);
+    expect(getImport(id)?.status).toBe("cancelled");
   });
 });
 

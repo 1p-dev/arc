@@ -351,6 +351,14 @@ describe("the census owns every table of the row-dump databases", () => {
     },
   );
 
+  it("keeps the hosted-site registry secret: a site's id is its access link", () => {
+    expect(ownerOf(["state"], "site-mounts.json")).toMatchObject({ owner: "instance", secret: true });
+  });
+
+  it("keeps the secrets config key secret: a secret provider can run a program on the target", () => {
+    expect(censusConfigEntry("secrets")).toMatchObject({ owner: "instance", secret: true });
+  });
+
   it("keeps the webhook tables secret: a path-mode name or a registration without a signing secret is a credential", () => {
     for (const table of ["webhook_endpoints", "webhook_registrations"]) {
       expect(censusTableEntry("orchestration.db", table), table).toMatchObject({ owner: "instance", secret: true });
@@ -559,6 +567,26 @@ describe("a restore writes only what the census gives the instance part", () => 
       k8s,
     );
     expect(problems).toHaveLength(3);
+  });
+
+  it("refuses the secrets config key and the hosted-site registry when the backup says secrets were not included", () => {
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.configKeys.push("secrets");
+        value.files.push(file("state", "site-mounts.json", true));
+      }),
+      k8s,
+    );
+    expect(problems).toEqual([
+      expect.stringContaining("site-mounts.json is a secret store"),
+      "config: secrets is secret, and the backup says secrets were not included",
+    ]);
+    const ticked = bundle((value) => {
+      value.includesSecrets = true;
+      value.configKeys.push("secrets");
+      value.files.push(file("state", "site-mounts.json", true));
+    });
+    expect(bundleCensusProblems(ticked, k8s)).toEqual([]);
   });
 
   it("refuses config keys the census keeps or that reach a prototype", () => {

@@ -16,22 +16,38 @@
 //   hooks              `hooks.enabled` and `hooks.internal.enabled` in the
 //                      staged config (this file)
 //   plugins, hooks     installed ones kept aside beside the staging
-//   (installed code)   (`heldCodeStagingDir`) and put in place at Go live
-//   hosted apps        the hold marker: no app autostarts while it exists
+//   (installed code)   (`heldCodeStagingDir`) and put in place at Go live;
+//                      a Workspace's own plugin folder is kept aside the same
+//                      way, by the Workspace applier (`holdWorkspacePlugins`)
+//   hosted apps        the hold marker: no app starts while it exists
+//   secret providers   the hold marker: no provider runs a program while it
+//                      exists (secrets/resolve.ts), so the settings that use
+//                      one stay off until Go live restarts Easy
 //   webhooks           the staged `webhook_endpoints` rows (this file)
 //   API keys           the staged `api_keys` rows arrive revoked, listed to
 //                      reissue: the store has no paused state (this file)
+//   A2A grants         the staged `a2a_grants` rows arrive pending (this file)
 //   phone lines        the staged phone-lines.db snapshot (voice line store)
 //   scheduled tasks    live, by the scheduled-task applier (ctx.hold)
 //   flow triggers      live, by the flow applier (ctx.hold)
 //
+// A staged row is judged as the target's table will store it: SQLite turns
+// `'1'`, `1.0` and `true` into 1 in an INTEGER column, and a column the row
+// leaves out takes its default, so the hold reads each value through SQLite's
+// own conversion (`asStoredIntegers`) rather than comparing the archive's JSON.
+//
 // Plan: planning/backup-restore/full-export-import.md ("Arrive paused, then Go live").
 
+import { cpSync, existsSync, readdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { setAccountEnabledInConfigSection } from "../channels/plugins/config-helpers.js";
 import type { EasyConfig } from "../config/config.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
+import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_ACCOUNT_ID } from "../routing/session-key.js";
-import { restoreStagingDir, type HeldItem } from "./full-contracts.js";
+import { toSqlValue } from "./boot-restore.js";
+import { isSafeRelativePath, restoreStagingDir, type HeldItem } from "./full-contracts.js";
+import { assertNoSymlinkBelow, resolveUnderRoot } from "./restore-roots.js";
 
 /** Collects what the appliers of one full restore disabled. Present on `ApplyContext.hold` only for a full restore. */
 export class RestoreHoldCollector {
@@ -124,26 +140,153 @@ export function holdChannelAccountsInConfig(config: Record<string, unknown>): He
 }
 
 /**
- * Disables every enabled, unrevoked webhook endpoint among staged
- * `webhook_endpoints` rows, in place, and returns what it held.
+ * Values as an INTEGER column stores them, by SQLite's own conversion on a
+ * scratch table: `'1'`, `' 1'`, `1.0` and `true` are all 1 there, `'yes'`
+ * stays text. A value the row leaves out stays `undefined`, for the caller to
+ * read as the column's default.
+ */
+export function asStoredIntegers(values: readonly unknown[]): unknown[] {
+  if (values.length === 0) {
+    return [];
+  }
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(":memory:");
+  try {
+    db.exec("CREATE TABLE v (i INTEGER PRIMARY KEY, x INTEGER)");
+    const insert = db.prepare("INSERT INTO v (i, x) VALUES (?, ?)");
+    values.forEach((value, index) => {
+      insert.run(index, toSqlValue(value));
+    });
+    const stored = new Map(
+      (db.prepare("SELECT i, x FROM v").all() as Array<{ i: number; x: unknown }>).map((row) => [row.i, row.x]),
+    );
+    return values.map((value, index) => (value === undefined ? undefined : stored.get(index)));
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * Writes every staged `webhook_endpoints` row disabled, in place, and returns
+ * the endpoints that were live at the source: enabled (a left-out `enabled`
+ * is the column's default, on) and not revoked, as the table stores them.
+ * Nothing from the archive arrives able to take a call.
  */
 export function holdWebhookRows(rows: Array<Record<string, unknown>>): HeldItem[] {
+  const enabled = asStoredIntegers(rows.map((row) => row.enabled));
+  const revokedAt = asStoredIntegers(rows.map((row) => row.revokedAt));
+  const held: HeldItem[] = [];
+  rows.forEach((row, index) => {
+    const live =
+      (enabled[index] === undefined || enabled[index] === 1) &&
+      (revokedAt[index] === undefined || revokedAt[index] === null);
+    row.enabled = 0;
+    if (live && typeof row.id === "string") {
+      held.push({ kind: "webhook", id: row.id });
+    }
+  });
+  return held;
+}
+
+/**
+ * Staged `a2a_peers` rows without the source's own identity: a row stays
+ * only when its `is_self`, as the table stores it, is 0 (or left out, the
+ * column's default). This instance keeps its own identity row.
+ */
+export function withoutSelfPeerRows(rows: Array<Record<string, unknown>>): Array<Record<string, unknown>> {
+  const isSelf = asStoredIntegers(rows.map((row) => row.is_self));
+  return rows.filter((_row, index) => isSelf[index] === undefined || isSelf[index] === 0);
+}
+
+/**
+ * Every staged `a2a_grants` row that was active arrives pending, in place,
+ * so no paired instance is let in before Go live; returns the grants to make
+ * active again. `state` is a checked text column, so only the exact string
+ * `active` authorises anything there.
+ */
+export function holdA2aGrantRows(rows: Array<Record<string, unknown>>): HeldItem[] {
   const held: HeldItem[] = [];
   for (const row of rows) {
-    const enabled = row.enabled === 1 || row.enabled === true;
-    const revoked = row.revokedAt !== null && row.revokedAt !== undefined;
-    if (enabled && !revoked && typeof row.id === "string") {
-      row.enabled = 0;
-      held.push({ kind: "webhook", id: row.id });
+    if (row.state === "active") {
+      row.state = "pending";
+      if (typeof row.grant_id === "string") {
+        held.push({ kind: "a2aGrant", grantId: row.grant_id });
+      }
     }
   }
   return held;
+}
+
+/**
+ * The secret providers a staged config brings that run a program
+ * (`secrets.providers.<name>` with source `exec`). None runs while the hold
+ * marker is there; Go live restarts Easy so the references to them resolve.
+ */
+export function heldSecretProviders(config: Record<string, unknown>): HeldItem[] {
+  const providerBlock = config.secrets;
+  const providers = isRecord(providerBlock) && isRecord(providerBlock.providers) ? providerBlock.providers : {};
+  return Object.entries(providers)
+    .filter(([, provider]) => isRecord(provider) && provider.source === "exec")
+    .map(([name]): HeldItem => ({ kind: "secretProvider", name }));
 }
 
 /** Where a full restore keeps installed plugins and hooks until Go live, relative to the root they land under. */
 export function heldCodeStagingDir(importId: string): string {
   // `-` is not in an import id, so this never collides with another import's staging.
   return `${restoreStagingDir(importId)}-held`;
+}
+
+/** A Workspace's own plugin folder, relative to the Workspace: plugins load from the default agent's Workspace (plugins/roots.ts). */
+export const WORKSPACE_PLUGINS_DIR = ".openclaw/extensions";
+
+/** One path segment a restore may use as a folder name. */
+export function isSafeSegment(name: string): boolean {
+  return isSafeRelativePath(name) && !name.includes("/");
+}
+
+/**
+ * Where a full restore keeps one Workspace's plugins until Go live, relative
+ * to the config home (where Workspaces live): `<held>/workspaces/<id>/<name>`.
+ */
+export function heldWorkspacePluginDir(importId: string, workspaceId: string, name?: string): string {
+  if (!isSafeSegment(workspaceId) || (name !== undefined && !isSafeSegment(name))) {
+    throw new Error(`unsafe Workspace plugin path: ${workspaceId}/${name ?? ""}`);
+  }
+  return `${heldCodeStagingDir(importId)}/workspaces/${workspaceId}${name === undefined ? "" : `/${name}`}`;
+}
+
+/**
+ * Keeps a restored Workspace's own plugins aside until Go live: moves every
+ * entry of `<filesDir>/.openclaw/extensions` (the Workspace's extracted files)
+ * under the config home's held staging, so the Workspace is merged without
+ * them, and returns what it held. A plugin there loads at boot from the
+ * default agent's Workspace, so it runs code exactly as an installed one does.
+ */
+export function holdWorkspacePlugins(params: {
+  importId: string;
+  workspaceId: string;
+  filesDir: string;
+  home: string;
+}): HeldItem[] {
+  const source = join(params.filesDir, WORKSPACE_PLUGINS_DIR);
+  if (!existsSync(source)) {
+    return [];
+  }
+  const held: HeldItem[] = [];
+  for (const name of readdirSync(source).toSorted()) {
+    const destination = resolveUnderRoot(
+      params.home,
+      heldWorkspacePluginDir(params.importId, params.workspaceId, name),
+    );
+    assertNoSymlinkBelow(params.home, destination);
+    rmSync(destination, { recursive: true, force: true });
+    // The extracted files sit on the state root, the held copy on the config
+    // home: two mounts on a Kubernetes tenant, so a copy, not a rename.
+    cpSync(join(source, name), destination, { recursive: true, dereference: false, verbatimSymlinks: true });
+    held.push({ kind: "installedCode", store: "plugins", name, workspaceId: params.workspaceId });
+  }
+  rmSync(source, { recursive: true, force: true });
+  return held;
 }
 
 /**

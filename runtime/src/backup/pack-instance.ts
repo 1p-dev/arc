@@ -146,6 +146,8 @@ function setAtPath(target: unknown, segments: readonly string[], value: unknown)
 export async function readCarriedConfig(includeSecrets: boolean): Promise<{
   config: Record<string, unknown>;
   unclassifiedKeys: string[];
+  /** Secret keys left out because secrets are not included. */
+  omittedKeys: string[];
 }> {
   const path = resolveEasyConfigPath();
   let parsed: unknown;
@@ -153,7 +155,7 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
     parsed = JSON5.parse(await readFile(path, "utf-8"));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-      return { config: {}, unclassifiedKeys: [] };
+      return { config: {}, unclassifiedKeys: [], omittedKeys: [] };
     }
     throw new Error(`backup: cannot read the live config: ${error instanceof Error ? error.message : String(error)}`, {
       cause: error,
@@ -161,11 +163,12 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
   }
   const resolved = resolveConfigIncludes(parsed, path);
   if (!isPlainObject(resolved)) {
-    return { config: {}, unclassifiedKeys: [] };
+    return { config: {}, unclassifiedKeys: [], omittedKeys: [] };
   }
   const portable = withoutInstanceBoundConfig(resolved) as Record<string, unknown>;
   const config: Record<string, unknown> = {};
   const unclassifiedKeys: string[] = [];
+  const omittedKeys: string[] = [];
   for (const [key, value] of Object.entries(portable)) {
     const entry = censusConfigEntry(key);
     if (!entry) {
@@ -173,9 +176,16 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
       unclassifiedKeys.push(key);
       continue;
     }
-    if (entry.owner === "instance") {
-      config[key] = value;
+    if (entry.owner !== "instance") {
+      continue;
     }
+    if (entry.secret && !includeSecrets) {
+      // A secret key (`secrets`: providers that can run a program) travels
+      // only with secrets; the target keeps its own.
+      omittedKeys.push(key);
+      continue;
+    }
+    config[key] = value;
   }
   if (isPlainObject(config.agents)) {
     // The agent packer writes `agents.list`; the boot merge never touches it.
@@ -183,7 +193,7 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
     config.agents = rest;
   }
   if (includeSecrets) {
-    return { config, unclassifiedKeys };
+    return { config, unclassifiedKeys, omittedKeys };
   }
   // The registry knows every secret path by name; a plain value there goes,
   // a reference stays. Then key names catch what the registry does not list.
@@ -192,7 +202,7 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
       setAtPath(config, target.pathSegments, SECRET_SENTINEL);
     }
   }
-  return { config: redactSecretValues(config, { topLevelSections: true }), unclassifiedKeys };
+  return { config: redactSecretValues(config, { topLevelSections: true }), unclassifiedKeys, omittedKeys };
 }
 
 /** The canonical auth store without material: every profile's key, token and OAuth material redacted, references kept. */
@@ -562,9 +572,12 @@ export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
   };
   const state: PackState = { ctx, bundle, omittedStores: new Set() };
 
-  const { config, unclassifiedKeys } = await readCarriedConfig(ctx.includeSecrets);
+  const { config, unclassifiedKeys, omittedKeys } = await readCarriedConfig(ctx.includeSecrets);
   bundle.configKeys = Object.keys(config).toSorted();
   bundle.unclassified.push(...unclassifiedKeys.map((key) => `config:${key}`));
+  for (const key of omittedKeys) {
+    state.omittedStores.add(censusKey({ kind: "configKey", key }));
+  }
   await ctx.writer.append(INSTANCE_ARCHIVE_PATHS.config, `${JSON.stringify(config, null, 2)}\n`);
 
   for (const root of physical) {

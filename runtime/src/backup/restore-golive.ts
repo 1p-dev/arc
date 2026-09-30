@@ -4,26 +4,36 @@
 // instances on one bot, session or mailbox fight, and a rotating OAuth refresh
 // token dies on whichever refreshes second. `backup.import.golive` enables the
 // items the hold record lists (restore-hold.ts), each only if it is still in
-// the state the hold left it in, so a second press, or a retry after a partial
-// failure, changes nothing already live.
+// the state the hold left it in, so a second press changes nothing.
 //
-// Then, when everything was released, it removes the hold marker and starts
-// what the marker kept down: every channel account (including the ones no
-// config switch could hold) and the hosted apps. Installed plugins and hooks
-// kept aside are put in place first; they, and internal hooks, load only at
-// boot, so Go live then restarts Easy and says so (`restarting`). Hooks with
-// no token (a backup without secrets) stay off, and the checklist says why:
-// turning them on would stop the gateway starting.
+// Then it removes the hold marker and starts what the marker kept down: every
+// channel account (including the ones no config switch could hold) and the
+// hosted apps; secret providers that run a program may run again. It always
+// does, and lists whatever could not be switched on (`failed`): a hold that
+// only a full success released would stay down for good behind one item that
+// keeps failing. Installed plugins and hooks kept aside are put in place
+// first, each beside what is already installed; one whose folder is already
+// taken here is listed and left out, never overwritten. They, internal hooks
+// and secret providers take effect only at start, so Go live then restarts
+// Easy and says so (`restarting`). Hooks with no token (a backup without
+// secrets) stay off, and the checklist says why: turning them on would stop
+// the gateway starting.
 //
 // Plan: planning/backup-restore/full-export-import.md ("Arrive paused, then Go live").
 
-import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { writeAudit } from "./audit.js";
 import type { FinishChecklistItem, HeldItem, ImportGoLiveResponse } from "./full-contracts.js";
 import { RestoreRequestError } from "./import-background.js";
 import { getImport, updateImportStatus } from "./registry.js";
-import { heldCodeStagingDir, setChannelAccountsEnabled } from "./restore-hold.js";
+import {
+  WORKSPACE_PLUGINS_DIR,
+  heldCodeStagingDir,
+  heldWorkspacePluginDir,
+  isSafeSegment,
+  setChannelAccountsEnabled,
+} from "./restore-hold.js";
 import {
   RESTORE_HOLD_MARKER_PATH,
   assertNoSymlinkBelow,
@@ -53,6 +63,10 @@ export interface GoLiveDeps {
   startHostedApps: () => Promise<void>;
   /** Restarts Easy so held plugins and internal hooks load. */
   requestRestart: (importId: string) => Promise<void>;
+  /** Makes a held A2A grant active again, if it is still pending; true when it is active. */
+  enableA2aGrant: (grantId: string) => Promise<boolean>;
+  /** A restored Workspace's folder, where its own plugins go back; null when the Workspace is gone. */
+  workspaceDir: (workspaceId: string) => Promise<string | null>;
 }
 
 /** Hook switches as Go live turns them on: `hooks.enabled` only where a hooks token resolves. */
@@ -141,35 +155,88 @@ const liveDeps: GoLiveDeps = {
     const { scheduleGatewaySigusr1Restart } = await import("../infra/restart.js");
     scheduleGatewaySigusr1Restart({ delayMs: 3_000, reason: `backup go live ${importId}` });
   },
+  enableA2aGrant: async (grantId) => {
+    const { activateA2aGrant } = await import("../a2a/store/grants.js");
+    return (await activateA2aGrant(grantId)) !== null;
+  },
+  workspaceDir: async (workspaceId) => {
+    const { getOrchestrationDb } = await import("../easy-db/orchestration-store.js");
+    const row = getOrchestrationDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as
+      | { localPath: string | null }
+      | undefined;
+    return typeof row?.localPath === "string" && row.localPath ? row.localPath : null;
+  },
 };
 
+/** Moves a kept-aside folder into place; across two mounts (a Workspace outside the config home) it is copied. */
+function moveIntoPlace(from: string, to: string): void {
+  mkdirSync(dirname(to), { recursive: true });
+  try {
+    renameSync(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EXDEV") {
+      throw error;
+    }
+    cpSync(from, to, { recursive: true, verbatimSymlinks: true, errorOnExist: true, force: false });
+    rmSync(from, { recursive: true, force: true });
+  }
+}
+
 /**
- * Puts one kept-aside plugin or hook folder in place under the config dir.
- * Already in place (a retry after a partial Go live) is done; anything else
- * already there is a failure, never overwritten.
+ * Puts one kept-aside plugin or hook folder in place: an installed one under
+ * the config dir, merged into the `extensions/` or `hooks/` folder already
+ * there; a Workspace's own plugin under that Workspace's plugin folder. A
+ * plugin or hook of the same name already installed here is never
+ * overwritten: that one is refused, and the others still go in.
  */
-function placeHeldCode(
+async function placeHeldCode(
   importId: string,
   item: Extract<HeldItem, { kind: "installedCode" }>,
   roots: RestoreRootDirs,
-): void {
-  const dir = rootDir(roots.cfg, roots);
-  const storeDir = item.store === "plugins" ? "extensions" : "hooks";
-  const from = resolveUnderRoot(dir, `${heldCodeStagingDir(importId)}/${storeDir}/${item.name}`);
-  const to = resolveUnderRoot(dir, `${storeDir}/${item.name}`);
-  assertNoSymlinkBelow(dir, from);
-  assertNoSymlinkBelow(dir, to);
-  if (!existsSync(from)) {
-    if (existsSync(to)) {
-      return;
+  workspaceDir: GoLiveDeps["workspaceDir"],
+): Promise<void> {
+  let from: string;
+  let to: string;
+  let label: string;
+  if (item.workspaceId !== undefined) {
+    if (!isSafeSegment(item.name)) {
+      throw new Error(`unsafe plugin name ${item.name}`);
     }
+    from = resolveUnderRoot(roots.home, heldWorkspacePluginDir(importId, item.workspaceId, item.name));
+    assertNoSymlinkBelow(roots.home, from);
+    const dir = await workspaceDir(item.workspaceId);
+    if (!dir) {
+      throw new Error(`the Workspace ${item.workspaceId} is gone`);
+    }
+    to = resolveUnderRoot(dir, `${WORKSPACE_PLUGINS_DIR}/${item.name}`);
+    assertNoSymlinkBelow(dir, to);
+    label = `${WORKSPACE_PLUGINS_DIR}/${item.name}`;
+  } else {
+    const dir = rootDir(roots.cfg, roots);
+    const storeDir = item.store === "plugins" ? "extensions" : "hooks";
+    from = resolveUnderRoot(dir, `${heldCodeStagingDir(importId)}/${storeDir}/${item.name}`);
+    to = resolveUnderRoot(dir, `${storeDir}/${item.name}`);
+    assertNoSymlinkBelow(dir, from);
+    assertNoSymlinkBelow(dir, to);
+    label = `${storeDir}/${item.name}`;
+  }
+  if (!existsSync(from)) {
     throw new Error("the kept-aside copy is missing");
   }
   if (existsSync(to)) {
-    throw new Error(`${storeDir}/${item.name} already exists here`);
+    throw new Error(`${label} already exists here, so the restored one was left out`);
   }
-  mkdirSync(dirname(to), { recursive: true });
-  renameSync(from, to);
+  moveIntoPlace(from, to);
+}
+
+/** True when the hold marker names another import, whose hold Go live here must leave in place. */
+function markerNamesAnotherImport(markerPath: string, importId: string): boolean {
+  try {
+    const owner = (JSON.parse(readFileSync(markerPath, "utf-8")) as { importId?: unknown } | null)?.importId;
+    return typeof owner === "string" && owner !== importId;
+  } catch {
+    return false;
+  }
 }
 
 /** `backup.import.golive`: enables the held items of a restored import. */
@@ -271,8 +338,8 @@ export async function goLive(
         });
         break;
       case "installedCode":
-        await attempt(`${item.store} ${item.name}`, async () => {
-          placeHeldCode(importId, item, roots);
+        await attempt(`${item.store === "plugins" ? "plugin" : "hook"} ${item.name}`, async () => {
+          await placeHeldCode(importId, item, roots, use.workspaceDir);
           enabled.push(item);
           needsRestart = true;
         });
@@ -280,6 +347,18 @@ export async function goLive(
       case "hostedApp":
         // Started with the rest once the marker goes, below.
         enabled.push(item);
+        break;
+      case "secretProvider":
+        // Runs again once the marker goes; the settings that use it resolve at start.
+        enabled.push(item);
+        needsRestart = true;
+        break;
+      case "a2aGrant":
+        await attempt(`A2A pairing ${item.grantId}`, async () => {
+          if (await use.enableA2aGrant(item.grantId)) {
+            enabled.push(item);
+          }
+        });
         break;
     }
   }
@@ -294,43 +373,49 @@ export async function goLive(
     });
   }
 
-  // Only once everything is released does the marker go, and with it what it
-  // kept down: every channel account and the hosted apps.
-  let restarting = false;
-  if (failures.length === 0) {
-    rmSync(resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH), { force: true });
-    for (const dir of new Set([roots.state, roots.home])) {
+  // The marker goes whatever failed, and with it what it kept down: every
+  // channel account, the hosted apps and the secret providers. What could not
+  // be switched on is listed; the kept-aside copies nobody could place go too.
+  const markerPath = resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH);
+  if (!markerNamesAnotherImport(markerPath, importId)) {
+    rmSync(markerPath, { force: true });
+  }
+  for (const dir of new Set([roots.state, roots.home])) {
+    await attempt("tidying up", async () => {
       rmSync(resolveUnderRoot(dir, heldCodeStagingDir(importId)), { recursive: true, force: true });
-    }
-    await attempt("channels", async () => {
-      await use.startChannels();
     });
-    if (hold.items.some((item) => item.kind === "hostedApp")) {
-      await attempt("hosted apps", async () => {
-        await use.startHostedApps();
-      });
-    }
-    if (needsRestart) {
-      await attempt("restart", async () => {
-        await use.requestRestart(importId);
-        restarting = true;
-      });
-    }
+  }
+  await attempt("channels", async () => {
+    await use.startChannels();
+  });
+  if (hold.items.some((item) => item.kind === "hostedApp")) {
+    await attempt("hosted apps", async () => {
+      await use.startHostedApps();
+    });
+  }
+  let restarting = false;
+  if (needsRestart) {
+    await attempt("restart", async () => {
+      await use.requestRestart(importId);
+      restarting = true;
+    });
   }
 
-  const releasedAt = failures.length === 0 ? now().toISOString() : null;
+  const releasedAt = now().toISOString();
   patchRestoreState(importId, (current) => ({
     ...current,
     hold: current.hold ? { ...current.hold, releasedAt } : current.hold,
     checklist: [
-      ...current.checklist.map((item) => (item.kind === "goLive" ? { ...item, done: releasedAt !== null } : item)),
+      ...current.checklist.map((item) => (item.kind === "goLive" ? { ...item, done: true } : item)),
       ...checklistAdditions.filter(
         (addition) => !current.checklist.some((item) => item.kind === addition.kind && item.label === addition.label),
       ),
     ],
   }));
   if (failures.length > 0) {
-    updateImportStatus(importId, rec.status, { error: `Go live could not enable everything: ${failures.join("; ")}` });
+    updateImportStatus(importId, rec.status, {
+      error: `Go live could not switch on everything: ${failures.join("; ")}`,
+    });
   } else if (rec.error && rec.status === "applied") {
     updateImportStatus(importId, "applied", { error: null });
   }

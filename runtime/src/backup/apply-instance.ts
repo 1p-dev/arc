@@ -64,11 +64,14 @@ import { importVaultItems, readVaultItemsJsonl, type VaultImportSummary } from "
 import { HELD_CODE_STORES, bundleCensusProblems, isPrototypeKey, resolveRestorableFile } from "./restore-census.js";
 import {
   heldCodeStagingDir,
+  heldSecretProviders,
+  holdA2aGrantRows,
   holdApiKeyRows,
   holdChannelAccountsInConfig,
   holdHooksInConfig,
   holdWebhookRows,
   sameA2aOrigin,
+  withoutSelfPeerRows,
 } from "./restore-hold.js";
 import {
   RESTORE_HOLD_MARKER_PATH,
@@ -465,6 +468,7 @@ export const instanceApplier: EntityApplier = {
       }
       held.push(...holdChannelAccountsInConfig(config));
       held.push(...holdHooksInConfig(config));
+      held.push(...heldSecretProviders(config));
       const from = `${stagingRel}/config.json`;
       writeStagedFile(roots.state, resolveUnderRoot(roots.state, from), `${JSON.stringify(config, null, 2)}\n`);
       steps.push({ kind: "mergeConfig", from, keys: Object.keys(config) });
@@ -501,10 +505,12 @@ export const instanceApplier: EntityApplier = {
         writeRows(staged, keys.rows);
       } else if (dump.database === "easy.db" && dump.table === "a2a_peers") {
         // Never the source's own identity: this instance keeps its own.
-        writeRows(
-          staged,
-          (await readRows()).filter((row) => row.is_self !== 1 && row.is_self !== true),
-        );
+        writeRows(staged, withoutSelfPeerRows(await readRows()));
+      } else if (dump.database === "easy.db" && dump.table === "a2a_grants") {
+        // A paired instance is let in only after Go live.
+        const rows = await readRows();
+        held.push(...holdA2aGrantRows(rows));
+        writeRows(staged, rows);
       } else {
         await copyVerified(archive, dump.archivePath, roots.state, staged, dump.sha256);
       }
@@ -540,15 +546,26 @@ export function peekPreparedInstanceRestore(importId: string): PreparedInstanceR
   return preparedByImport.get(importId) ?? null;
 }
 
+/** What the hold marker records: the import whose hold it is, so a boot can tell a marker no hold owns. */
+export interface RestoreHoldMarker {
+  importId: string;
+  createdAt: string;
+}
+
 /**
- * After the import's transaction committed: writes the pending-restore
- * journal the boot step reads, and returns what the staging held. Null when
- * the import staged no instance part.
+ * After the import's transaction committed: records the hold (`recordHold`,
+ * before anything else, so the marker always has a hold to answer to), then
+ * writes the hold marker and the pending-restore journal the boot step reads,
+ * and returns what the staging held. Null when the import staged no instance
+ * part. If the marker or the journal cannot be written, the marker is removed
+ * again with the staged files, so a restore that will not happen holds
+ * nothing down; whatever `recordHold` recorded is the caller's to settle.
  */
 export function commitPreparedInstanceRestore(params: {
   importId: string;
   exportId: string;
   now?: () => Date;
+  recordHold?: (prepared: PreparedInstanceRestore) => void;
 }): PreparedInstanceRestore | null {
   const prepared = preparedByImport.get(params.importId);
   if (!prepared) {
@@ -565,15 +582,25 @@ export function commitPreparedInstanceRestore(params: {
     steps: prepared.steps,
   };
   const roots = resolveRestoreRoots();
-  // The hold first: from here until Go live no channel account starts and no
-  // hosted app autostarts, whatever the restored config says.
-  writeFileDurably(
-    resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH),
-    `${JSON.stringify({ importId: params.importId, createdAt: journal.createdAt })}\n`,
-  );
-  writeFileDurably(
-    resolveUnderRoot(roots.state, PENDING_RESTORE_JOURNAL_PATH),
-    `${JSON.stringify(journal, null, 2)}\n`,
-  );
+  params.recordHold?.(prepared);
+  const markerPath = resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH);
+  const journalPath = resolveUnderRoot(roots.state, PENDING_RESTORE_JOURNAL_PATH);
+  try {
+    // The hold first: from here until Go live no channel account starts and no
+    // hosted app autostarts, whatever the restored config says.
+    const marker: RestoreHoldMarker = { importId: params.importId, createdAt: journal.createdAt };
+    writeFileDurably(markerPath, `${JSON.stringify(marker)}\n`);
+    writeFileDurably(journalPath, `${JSON.stringify(journal, null, 2)}\n`);
+  } catch (error) {
+    for (const path of [journalPath, markerPath]) {
+      rmSync(path, { force: true });
+    }
+    // Only the instance part's own staging: plugins kept aside stay for Go
+    // live, which the recorded hold still lists.
+    for (const dir of new Set([roots.state, roots.home])) {
+      rmSync(resolveUnderRoot(dir, restoreStagingDir(params.importId)), { recursive: true, force: true });
+    }
+    throw error;
+  }
   return prepared;
 }

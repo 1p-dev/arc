@@ -22,6 +22,7 @@ import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
+import { PENDING_RESTORE_JOURNAL_PATH } from "./full-contracts.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
 import {
@@ -30,7 +31,7 @@ import {
   resolveUnderRoot,
   type RestoreRootDirs,
 } from "./restore-roots.js";
-import { patchRestoreState } from "./restore-state.js";
+import { patchRestoreState, unreleasedHold } from "./restore-state.js";
 
 const log = getTaggedLogger("backup-restore");
 
@@ -149,21 +150,82 @@ export function restoredFoldTargets(resolutionJson: string | null): { workspaces
   };
 }
 
+/** The import the hold marker names, or null when there is no marker or it names none. */
+function holdMarkerImportId(roots: RestoreRootDirs): string | null {
+  try {
+    const marker = JSON.parse(readFileSync(resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH), "utf-8")) as {
+      importId?: unknown;
+    };
+    return typeof marker?.importId === "string" && marker.importId ? marker.importId : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Removes a hold marker no unreleased hold owns. The marker keeps every
+ * channel and hosted app down until Go live removes it, so one left by a
+ * failure or a crash between writing it and recording the restore's outcome
+ * would keep them down for good. It names its import: the marker stays while
+ * that import's hold waits for Go live, or while a journal is still pending
+ * (the next boot finishes it), and goes otherwise. An import whose restart
+ * finished without recording an outcome is marked needs_attention first, so
+ * Go live can release it.
+ */
+export function settleHoldMarker(roots: RestoreRootDirs = resolveRestoreRoots()): void {
+  const markerPath = resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH);
+  if (!existsSync(markerPath) || existsSync(resolveUnderRoot(roots.state, PENDING_RESTORE_JOURNAL_PATH))) {
+    return;
+  }
+  const importId = holdMarkerImportId(roots);
+  let rec = importId ? getImport(importId) : null;
+  if (rec?.status === "awaiting_restart" && unreleasedHold(rec)) {
+    updateImportStatus(rec.id, "needs_attention", {
+      error: "Easy restarted, but the restore's outcome was not recorded. Check what came across, then go live.",
+    });
+    patchRestoreState(rec.id, { phase: "done" });
+    writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", error: "outcome not recorded" });
+    rec = getImport(rec.id);
+  }
+  if (!rec || !unreleasedHold(rec)) {
+    rmSync(markerPath, { force: true });
+    log.warn({ evt: "restore-hold-marker-cleared", importId }, "removed a hold marker no unreleased hold owns");
+  }
+}
+
 /**
  * Records the boot step's outcome on its import, then starts the rebuilds in
- * the background. Best-effort: nothing here may fail a boot.
+ * the background, and removes a hold marker nothing owns. Best-effort:
+ * nothing here may fail a boot.
  */
 export async function reconcileRestoreAfterBoot(
   deps: Partial<ReconcileDeps> = {},
   roots: RestoreRootDirs = resolveRestoreRoots(),
 ): Promise<{ importId: string; rebuilds: Promise<void> } | null> {
   settleInterruptedImports();
+  try {
+    return await reconcileOutcome(deps, roots);
+  } finally {
+    try {
+      settleHoldMarker(roots);
+    } catch (error) {
+      log.warn({ evt: "restore-hold-marker-settle-failed", error: String(error) }, "could not settle the hold marker");
+    }
+  }
+}
+
+async function reconcileOutcome(
+  deps: Partial<ReconcileDeps>,
+  roots: RestoreRootDirs,
+): Promise<{ importId: string; rebuilds: Promise<void> } | null> {
   const found = readOutcome(roots);
   if (!found) {
     return null;
   }
   const { path, outcome } = found;
-  const rec = outcome.importId ? getImport(outcome.importId) : null;
+  // A journal too damaged to read names no import; the marker still does.
+  const importId = outcome.importId || (outcome.refused ? holdMarkerImportId(roots) : null);
+  const rec = importId ? getImport(importId) : null;
   rmSync(path, { force: true });
   if (!rec) {
     log.warn({ evt: "restore-outcome-orphan", importId: outcome.importId }, "restore outcome names no import");

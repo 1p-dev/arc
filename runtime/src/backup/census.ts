@@ -88,8 +88,13 @@ function table(database: RowDumpDatabase, name: string, owner: TableOwner, reaso
   }
 }
 
-function configKey(key: string, owner: "instance" | "keepTarget" | "leave", reason: Reason): CensusEntry {
-  return { store: { kind: "configKey", key }, owner, secret: false, reason };
+function configKey(
+  key: string,
+  owner: "instance" | "keepTarget" | "leave",
+  reason: Reason,
+  options: { secret?: boolean } = {},
+): CensusEntry {
+  return { store: { kind: "configKey", key }, owner, secret: options.secret ?? false, reason }; // secret-scan-ok: a flag or field name, not a credential
 }
 
 const MARKER = "A boot or migration marker of this instance; the target's own boot decides it.";
@@ -239,7 +244,12 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("state", "plugin-state.json", "Per-agent tool settings."),
   carry("state", "dynamic-tools", "Agent-built tools."),
   carry("state", "tool-secrets.json", "Dynamic tool secrets awaiting import into the vault.", { secret: true }),
-  carry("state", "site-mounts.json", "Hosted sites; paths are rewritten to the target's roots on restore."),
+  carry(
+    "state",
+    "site-mounts.json",
+    "Hosted sites; each site's id is its access link, so it travels only with secrets. Paths are rewritten to the target's roots on restore.",
+    { secret: true },
+  ),
   carry("state", "canvas", "Hosted canvas pages."),
 
   // -------------------------------------------------------------------------
@@ -578,7 +588,12 @@ export const CENSUS: readonly CensusEntry[] = [
   configKey("browser", "instance", "Browser settings; instance-bound paths stay on the target."),
   configKey("hooks", "instance", "Hook settings; secret values redacted unless ticked."),
   configKey("env", "instance", "Environment values; redacted unless ticked."),
-  configKey("secrets", "instance", "Secret providers and references."),
+  configKey(
+    "secrets",
+    "instance",
+    "Secret providers and references; carried only with secrets, because a provider can run a program on the target.",
+    { secret: true },
+  ),
   configKey("skills", "instance", "Skill settings."),
   configKey("memory", "instance", "Memory settings."),
   configKey("mcp", "instance", "MCP servers; secret values redacted unless ticked."),

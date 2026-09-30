@@ -26,7 +26,8 @@ vi.mock("../flowdown/store/trigger-registry.js", async (importOriginal) => ({
     setFlowTriggerState(params),
 }));
 
-const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../easy-db/orchestration-store.js");
+const { closeOrchestrationDb, getOrchestrationDb, setOrchestrationDbPathForTests } =
+  await import("../easy-db/orchestration-store.js");
 const { restoreFlowTriggerStates } = await import("./apply-flows.js");
 const { scheduledTaskApplier } = await import("./apply-knowledge.js");
 const { flowArchiveSegment } = await import("./pack.js");
@@ -34,15 +35,23 @@ const { createImport, getImport, updateImportStatus } = await import("./registry
 const { goLive } = await import("./restore-golive.js");
 const {
   RestoreHoldCollector,
+  asStoredIntegers,
   heldCodeStagingDir,
+  heldSecretProviders,
+  heldWorkspacePluginDir,
+  holdA2aGrantRows,
   holdApiKeyRows,
   holdChannelAccountsInConfig,
   holdHooksInConfig,
   holdWebhookRows,
+  holdWorkspacePlugins,
   listConfiguredChannelAccounts,
   sameA2aOrigin,
   setChannelAccountsEnabled,
+  withoutSelfPeerRows,
 } = await import("./restore-hold.js");
+const { RESTORE_HOLD_APP_ERROR, launchApp, restartApp } = await import("../agents/tools/host-app/supervisor.js");
+const { describeRestoreBrings, workspacePluginNames } = await import("./restore-brings.js");
 const { keepTargetPlatformProfiles, prepareRestoredSiteMounts } = await import("./apply-instance.js");
 const { RESTORE_HOLD_MARKER_PATH, isRestoreHoldActive } = await import("./restore-roots.js");
 const { HISTORY_READ_SERVICE_KEY_NAME } = await import("../gateway/api-keys-store.js");
@@ -105,14 +114,275 @@ describe("channel accounts in the staged config", () => {
 });
 
 describe("webhook endpoints in the staged rows", () => {
-  it("disables enabled, unrevoked endpoints and nothing else", () => {
+  it("holds the enabled, unrevoked endpoints and writes every row disabled", () => {
     const rows: Array<Record<string, unknown>> = [
       { id: "w1", enabled: 1, revokedAt: null },
       { id: "w2", enabled: 0, revokedAt: null },
       { id: "w3", enabled: 1, revokedAt: 5 },
     ];
     expect(holdWebhookRows(rows)).toEqual([{ kind: "webhook", id: "w1" }]);
-    expect(rows.map((row) => row.enabled)).toEqual([0, 0, 1]);
+    expect(rows.map((row) => row.enabled)).toEqual([0, 0, 0]);
+  });
+
+  it("judges each value as the table stores it: text and real ones, true, and a left-out enabled are all on", () => {
+    const rows: Array<Record<string, unknown>> = [
+      { id: "text", enabled: "1", revokedAt: null },
+      { id: "spaced", enabled: " 1 ", revokedAt: null },
+      { id: "real", enabled: 1.0, revokedAt: null },
+      { id: "realText", enabled: "1.0" },
+      { id: "bool", enabled: true },
+      { id: "default" },
+      { id: "word", enabled: "yes" },
+      { id: "two", enabled: 2 },
+      { id: "revokedText", enabled: 1, revokedAt: "5" },
+      { id: "revokedWord", enabled: 1, revokedAt: "later" },
+    ];
+    expect(holdWebhookRows(rows).map((item) => (item.kind === "webhook" ? item.id : ""))).toEqual([
+      "text",
+      "spaced",
+      "real",
+      "realText",
+      "bool",
+      "default",
+    ]);
+    // Nothing arrives able to take a call, whatever the archive wrote.
+    expect(rows.every((row) => row.enabled === 0)).toBe(true);
+  });
+
+  it("stores what SQLite stores for an INTEGER column", () => {
+    expect(asStoredIntegers(["1", 1.0, "1.0", true, false, "yes", null, undefined, 2.5])).toEqual([
+      1,
+      1,
+      1,
+      1,
+      0,
+      "yes",
+      null,
+      undefined,
+      2.5,
+    ]);
+  });
+});
+
+describe("A2A rows in the staging", () => {
+  it("never brings the source's own identity, however the archive writes is_self", () => {
+    const rows: Array<Record<string, unknown>> = [
+      { peer_id: "paired", is_self: 0 },
+      { peer_id: "default-column" },
+      { peer_id: "self", is_self: 1 },
+      { peer_id: "self-text", is_self: "1" },
+      { peer_id: "self-real", is_self: 1.0 },
+      { peer_id: "self-bool", is_self: true },
+      { peer_id: "self-real-text", is_self: " 1.0 " },
+    ];
+    expect(withoutSelfPeerRows(rows).map((row) => row.peer_id)).toEqual(["paired", "default-column"]);
+  });
+
+  it("brings every active grant pending, to be made active at Go live, and leaves the rest as they were", () => {
+    const rows: Array<Record<string, unknown>> = [
+      { grant_id: "g-active", state: "active" },
+      { grant_id: "g-pending", state: "pending" },
+      { grant_id: "g-revoked", state: "revoked" },
+      { grant_id: 7, state: "active" },
+    ];
+    expect(holdA2aGrantRows(rows)).toEqual([{ kind: "a2aGrant", grantId: "g-active" }]);
+    expect(rows.map((row) => row.state)).toEqual(["pending", "pending", "revoked", "pending"]);
+  });
+
+  it("lists pairings as paused until Go live when they travel, and as staying behind when they do not", () => {
+    const bundle = {
+      bundleVersion: 1,
+      sourceRuntimeVersion: "0.3.280",
+      sourceRoots: { state: "/s", home: "/h", cfg: "state" },
+      includesSecrets: true,
+      configKeys: [],
+      files: [],
+      databases: [],
+      rows: [{ database: "easy.db", table: "a2a_peers", rowCount: 2 }],
+      vault: null,
+      omitted: { vaultItems: [], secretStores: [] },
+      unclassified: [],
+      sourceA2aOrigin: "https://a.example",
+    } as unknown as Parameters<typeof describeRestoreBrings>[0]["bundle"];
+    const roots = { state: tmp, home: tmp, cfg: "state" as const };
+    const brings = (a2aSameOrigin: boolean) =>
+      describeRestoreBrings({ bundle, roots, config: {}, siteMounts: null, execApprovals: null, a2aSameOrigin });
+    expect(brings(true)).toEqual([{ kind: "a2aPairings", count: 2, examples: [], arrival: "paused" }]);
+    expect(brings(false)).toEqual([{ kind: "a2aPairings", count: 2, examples: [], arrival: "notRestored" }]);
+  });
+});
+
+describe("secret providers that run a program", () => {
+  const config = {
+    secrets: {
+      providers: {
+        "vault-cli": { source: "exec", command: "/usr/local/bin/vault-cli" },
+        env: { source: "env" },
+        mounted: { source: "file", path: "/run/secrets/app.json" },
+      },
+    },
+  };
+
+  it("are held, and only those", () => {
+    expect(heldSecretProviders(config)).toEqual([{ kind: "secretProvider", name: "vault-cli" }]);
+    expect(heldSecretProviders({})).toEqual([]);
+  });
+
+  it("are listed in what the restore brings only when the bundle carries the secrets key", () => {
+    const bundle = (configKeys: string[]) =>
+      ({
+        bundleVersion: 1,
+        sourceRuntimeVersion: "0.3.280",
+        sourceRoots: { state: "/s", home: "/h", cfg: "state" },
+        includesSecrets: true,
+        configKeys,
+        files: [],
+        databases: [],
+        rows: [],
+        vault: null,
+        omitted: { vaultItems: [], secretStores: [] },
+        unclassified: [],
+        sourceA2aOrigin: null,
+      }) as unknown as Parameters<typeof describeRestoreBrings>[0]["bundle"];
+    const roots = { state: tmp, home: tmp, cfg: "state" as const };
+    const brings = (configKeys: string[]) =>
+      describeRestoreBrings({
+        bundle: bundle(configKeys),
+        roots,
+        config,
+        siteMounts: null,
+        execApprovals: null,
+        a2aSameOrigin: false,
+      });
+    expect(brings(["secrets"])).toEqual([
+      { kind: "secretProviders", count: 1, examples: ["vault-cli"], arrival: "paused" },
+    ]);
+    expect(brings([])).toEqual([]);
+  });
+});
+
+describe("a Workspace's own plugins", () => {
+  it("are kept aside from the Workspace's files until Go live, and listed", () => {
+    const filesDir = join(tmp, "staging/workspaces/ws-1/files");
+    mkdirSync(join(filesDir, ".openclaw/extensions/acme/lib"), { recursive: true });
+    writeFileSync(join(filesDir, ".openclaw/extensions/acme/lib/index.js"), "code\n");
+    writeFileSync(join(filesDir, ".openclaw/extensions/loose.js"), "code\n");
+    writeFileSync(join(filesDir, "notes.md"), "notes\n");
+    const home = join(tmp, "home");
+    mkdirSync(home);
+    expect(holdWorkspacePlugins({ importId: "imp1", workspaceId: "ws-1", filesDir, home })).toEqual([
+      { kind: "installedCode", store: "plugins", name: "acme", workspaceId: "ws-1" },
+      { kind: "installedCode", store: "plugins", name: "loose.js", workspaceId: "ws-1" },
+    ]);
+    // Gone from what the Workspace applier merges; the rest of its files stay.
+    expect(existsSync(join(filesDir, ".openclaw/extensions"))).toBe(false);
+    expect(existsSync(join(filesDir, "notes.md"))).toBe(true);
+    expect(readFileSync(join(home, heldWorkspacePluginDir("imp1", "ws-1", "acme"), "lib/index.js"), "utf-8")).toBe(
+      "code\n",
+    );
+    expect(() => heldWorkspacePluginDir("imp1", "../ws")).toThrow("unsafe");
+  });
+
+  it("are kept aside by the Workspace applier under a full restore, and a failed apply removes the kept copy", async () => {
+    const { workspaceApplier } = await import("./apply-entities.js");
+    const { resolveEasyConfigHome } = await import("../canon/paths.js");
+    const saved = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_HOME: process.env.EASY_HOME };
+    process.env.EASY_STATE_DIR = join(tmp, "state");
+    process.env.EASY_HOME = join(tmp, "home");
+    try {
+      const stagingDir = join(tmp, "import");
+      const files = join(stagingDir, "workspaces/ws-1/files");
+      mkdirSync(join(files, ".openclaw/extensions/acme"), { recursive: true });
+      writeFileSync(join(files, ".openclaw/extensions/acme/index.js"), "code\n");
+      writeFileSync(join(files, "notes.md"), "notes\n");
+      writeFileSync(
+        join(stagingDir, "workspaces/ws-1/metadata.json"),
+        JSON.stringify({ id: "ws-1", slug: "shop", name: "Shop", agentId: null, createdAt: "x", updatedAt: "x" }),
+      );
+      const hold = new RestoreHoldCollector();
+      const fsUndo: Array<() => void | Promise<void>> = [];
+      const entity = { type: "workspace", id: "ws-1", name: "Shop", path: "workspaces/ws-1/metadata.json" };
+      await workspaceApplier.apply(
+        entity as never,
+        {
+          stagingDir,
+          resolution: "overwrite",
+          includeSecrets: true,
+          hold,
+          importId: "imp1",
+          fsUndo,
+          fsCleanup: [],
+        } as never,
+      );
+      expect(hold.items).toEqual([{ kind: "installedCode", store: "plugins", name: "acme", workspaceId: "ws-1" }]);
+      const row = getOrchestrationDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get("ws-1") as {
+        localPath: string;
+      };
+      expect(readFileSync(join(row.localPath, "notes.md"), "utf-8")).toBe("notes\n");
+      expect(existsSync(join(row.localPath, ".openclaw/extensions/acme"))).toBe(false);
+      const kept = join(resolveEasyConfigHome(), heldWorkspacePluginDir("imp1", "ws-1", "acme"), "index.js");
+      expect(readFileSync(kept, "utf-8")).toBe("code\n");
+      for (const undo of fsUndo.toReversed()) {
+        await undo();
+      }
+      expect(existsSync(kept)).toBe(false);
+    } finally {
+      for (const [key, value] of Object.entries(saved)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
+
+  it("are listed in what the restore brings, by name, from the archive's entries", () => {
+    expect(
+      workspacePluginNames([
+        "workspaces/ws-1/metadata.json",
+        "workspaces/ws-1/files/.openclaw/extensions/acme/index.js",
+        "workspaces/ws-1/files/.openclaw/extensions/acme/package.json",
+        "workspaces/ws-2/files/.openclaw/extensions/beta/index.js",
+        "workspaces/ws-2/files/notes/.openclaw/extensions/not-a-plugin/index.js",
+      ]),
+    ).toEqual(["acme", "beta"]);
+  });
+});
+
+describe("hosted apps while a restored instance waits for Go live", () => {
+  it("never start or restart, whatever asks", async () => {
+    const saved = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = tmp;
+    mkdirSync(join(tmp, ".restore"), { recursive: true });
+    writeFileSync(join(tmp, RESTORE_HOLD_MARKER_PATH), "{}\n");
+    try {
+      const spawn = vi.fn();
+      const persistAppState = vi.fn(async () => {});
+      const deps = {
+        spawn,
+        resolveCwd: async () => tmp,
+        persistAppState,
+        notifyOwner: async () => {},
+        now: () => 1,
+        random: () => 0,
+      };
+      const mount = {
+        id: "app-1",
+        workspaceId: "ws-1",
+        app: { argv: ["node", "server.js"], autostart: true, respawn: { maxRetries: 1, windowMs: 1 } },
+      };
+      expect(await launchApp(mount as never, deps as never)).toEqual({ error: RESTORE_HOLD_APP_ERROR });
+      expect(await restartApp(mount as never, deps as never)).toEqual({ error: RESTORE_HOLD_APP_ERROR });
+      expect(spawn).not.toHaveBeenCalled();
+      expect(persistAppState).not.toHaveBeenCalled();
+    } finally {
+      if (saved === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = saved;
+      }
+    }
   });
 });
 
@@ -395,6 +665,8 @@ describe("Go live", () => {
           calls.started.push("restart");
         },
         enableHooks: async (flags: ReadonlyArray<"enabled" | "internal.enabled">) => [...flags],
+        enableA2aGrant: async () => true,
+        workspaceDir: async () => null,
         ...overrides,
       },
     };
@@ -430,28 +702,28 @@ describe("Go live", () => {
     expect(calls.webhooks).toEqual(["w1"]);
   });
 
-  it("removes the marker and starts every channel only once everything is released", async () => {
+  it("removes the marker and starts every channel even when something could not be switched on, and lists it", async () => {
     const id = restoredImport();
     writeMarker();
-    let failWebhook = true;
     const { deps: goLiveDeps, calls } = deps({
       enableWebhook: async () => {
-        if (failWebhook) {
-          throw new Error("store busy");
-        }
-        return true;
+        throw new Error("store busy");
       },
     });
-    await goLive(id, "operator", goLiveDeps);
-    // Something is still held, so nothing the marker keeps down starts yet.
-    expect(isRestoreHoldActive({ state: tmp })).toBe(true);
-    expect(calls.started).toEqual([]);
-
-    failWebhook = false;
-    const second = await goLive(id, "operator", goLiveDeps);
-    expect(second.restarting).toBe(false);
+    const answer = await goLive(id, "operator", goLiveDeps, () => new Date("2026-09-30T13:00:00.000Z"));
+    // A hold released only by a full success would stay down for good behind one failing item.
     expect(isRestoreHoldActive({ state: tmp })).toBe(false);
     expect(calls.started).toEqual(["channels"]);
+    expect(answer.failed).toEqual(["webhook w1: store busy"]);
+    expect(answer.enabled.map((item) => item.kind)).not.toContain("webhook");
+    const state = readRestoreState(getImport(id)!);
+    expect(state.hold?.releasedAt).toBe("2026-09-30T13:00:00.000Z");
+    expect(state.checklist[0].done).toBe(true);
+    expect(getImport(id)?.error).toContain("webhook w1: store busy");
+    expect(getImport(id)?.status).toBe("applied");
+
+    // Released: a second press changes nothing.
+    expect(await goLive(id, "operator", goLiveDeps)).toEqual({ enabled: [], failed: [], restarting: false });
   });
 
   it("releases a restore that finished with steps to look at, keeping its status", async () => {
@@ -500,7 +772,7 @@ describe("Go live", () => {
     expect(calls.started).toEqual(["channels", "apps", "restart"]);
   });
 
-  it("never overwrites a plugin already installed here, and keeps the hold", async () => {
+  it("puts plugins in beside those already installed, never over one of the same name, and still goes live", async () => {
     const id = "golive3";
     createImport(id, "operator");
     updateImportStatus(id, "applied");
@@ -509,23 +781,111 @@ describe("Go live", () => {
         importId: id,
         createdAt: "2026-09-30T10:00:00.000Z",
         releasedAt: null,
-        items: [{ kind: "installedCode", store: "plugins", name: "acme" }],
+        items: [
+          { kind: "installedCode", store: "plugins", name: "acme" },
+          { kind: "installedCode", store: "plugins", name: "beta" },
+        ],
       },
       checklist: [],
     });
     writeMarker();
-    mkdirSync(join(tmp, heldCodeStagingDir(id), "extensions/acme"), { recursive: true });
+    for (const name of ["acme", "beta"]) {
+      mkdirSync(join(tmp, heldCodeStagingDir(id), "extensions", name), { recursive: true });
+      writeFileSync(join(tmp, heldCodeStagingDir(id), "extensions", name, "index.js"), "restored\n");
+    }
+    // This instance's own extensions folder, with a plugin of the same name as one restored.
     mkdirSync(join(tmp, "extensions/acme"), { recursive: true });
     writeFileSync(join(tmp, "extensions/acme/index.js"), "mine\n");
+    mkdirSync(join(tmp, "extensions/bundled"), { recursive: true });
     const answer = await goLive(id, "operator", deps().deps);
     expect(answer).toEqual({
-      enabled: [],
-      failed: [expect.stringContaining("already exists here")],
-      restarting: false,
+      enabled: [{ kind: "installedCode", store: "plugins", name: "beta" }],
+      failed: ["plugin acme: extensions/acme already exists here, so the restored one was left out"],
+      restarting: true,
     });
     expect(readFileSync(join(tmp, "extensions/acme/index.js"), "utf-8")).toBe("mine\n");
+    expect(readFileSync(join(tmp, "extensions/beta/index.js"), "utf-8")).toBe("restored\n");
+    expect(existsSync(join(tmp, "extensions/bundled"))).toBe(true);
     expect(getImport(id)?.error).toContain("already exists here");
-    expect(isRestoreHoldActive({ state: tmp })).toBe(true);
+    expect(isRestoreHoldActive({ state: tmp })).toBe(false);
+    expect(existsSync(join(tmp, heldCodeStagingDir(id)))).toBe(false);
+  });
+
+  it("puts a Workspace's own plugin back in its Workspace's plugin folder", async () => {
+    const id = "golive5";
+    createImport(id, "operator");
+    updateImportStatus(id, "applied");
+    patchRestoreState(id, {
+      hold: {
+        importId: id,
+        createdAt: "2026-09-30T10:00:00.000Z",
+        releasedAt: null,
+        items: [
+          { kind: "installedCode", store: "plugins", name: "acme", workspaceId: "ws-1" },
+          { kind: "installedCode", store: "plugins", name: "orphan", workspaceId: "ws-gone" },
+        ],
+      },
+      checklist: [],
+    });
+    writeMarker();
+    for (const [workspaceId, name] of [
+      ["ws-1", "acme"],
+      ["ws-gone", "orphan"],
+    ]) {
+      mkdirSync(join(tmp, heldWorkspacePluginDir(id, workspaceId, name)), { recursive: true });
+      writeFileSync(join(tmp, heldWorkspacePluginDir(id, workspaceId, name), "index.js"), "code\n");
+    }
+    const workspace = join(tmp, "workspaces/ws-1");
+    mkdirSync(workspace, { recursive: true });
+    const answer = await goLive(
+      id,
+      "operator",
+      deps({ workspaceDir: async (workspaceId: string) => (workspaceId === "ws-1" ? workspace : null) }).deps,
+    );
+    expect(answer.enabled).toEqual([{ kind: "installedCode", store: "plugins", name: "acme", workspaceId: "ws-1" }]);
+    expect(answer.failed).toEqual(["plugin orphan: the Workspace ws-gone is gone"]);
+    expect(answer.restarting).toBe(true);
+    expect(readFileSync(join(workspace, ".openclaw/extensions/acme/index.js"), "utf-8")).toBe("code\n");
+    expect(existsSync(join(tmp, heldCodeStagingDir(id)))).toBe(false);
+  });
+
+  it("lets secret providers run again and restarts so their settings resolve; makes held A2A grants active", async () => {
+    const id = "golive6";
+    createImport(id, "operator");
+    updateImportStatus(id, "applied");
+    patchRestoreState(id, {
+      hold: {
+        importId: id,
+        createdAt: "2026-09-30T10:00:00.000Z",
+        releasedAt: null,
+        items: [
+          { kind: "secretProvider", name: "vault-cli" },
+          { kind: "a2aGrant", grantId: "g-1" },
+          { kind: "a2aGrant", grantId: "g-revoked" },
+        ],
+      },
+      checklist: [],
+    });
+    writeMarker();
+    const granted: string[] = [];
+    const { deps: goLiveDeps, calls } = deps({
+      enableA2aGrant: async (grantId: string) => {
+        granted.push(grantId);
+        return grantId !== "g-revoked";
+      },
+    });
+    const answer = await goLive(id, "operator", goLiveDeps);
+    expect(answer).toEqual({
+      enabled: [
+        { kind: "secretProvider", name: "vault-cli" },
+        { kind: "a2aGrant", grantId: "g-1" },
+      ],
+      failed: [],
+      restarting: true,
+    });
+    expect(granted).toEqual(["g-1", "g-revoked"]);
+    expect(calls.started).toEqual(["channels", "restart"]);
+    expect(isRestoreHoldActive({ state: tmp })).toBe(false);
   });
 
   it("leaves hooks off when no token came across, says why, and still goes live", async () => {
@@ -548,27 +908,40 @@ describe("Go live", () => {
     expect(state.checklist.map((item) => item.kind)).toEqual(["webhookUrl"]);
   });
 
-  it("keeps the hold open when something could not be enabled, and a retry finishes it", async () => {
+  it("leaves a marker that names another import's hold in place", async () => {
     const id = restoredImport();
-    let failWebhook = true;
-    const { deps: goLiveDeps } = deps({
-      enableWebhook: async () => {
-        if (failWebhook) {
-          throw new Error("store busy");
-        }
-        return true;
-      },
-    });
-    const first = await goLive(id, "operator", goLiveDeps);
-    expect(first.enabled.map((item) => item.kind)).not.toContain("webhook");
-    expect(readRestoreState(getImport(id)!).hold?.releasedAt).toBeNull();
-    expect(getImport(id)?.error).toContain("store busy");
-
-    failWebhook = false;
-    const second = await goLive(id, "operator", goLiveDeps);
-    expect(second.enabled.map((item) => item.kind)).toContain("webhook");
+    mkdirSync(join(tmp, ".restore"), { recursive: true });
+    writeFileSync(join(tmp, RESTORE_HOLD_MARKER_PATH), JSON.stringify({ importId: "another1" }));
+    await goLive(id, "operator", deps().deps);
+    expect(isRestoreHoldActive({ state: tmp })).toBe(true);
     expect(readRestoreState(getImport(id)!).hold?.releasedAt).not.toBeNull();
-    expect(getImport(id)?.error).toBeNull();
+  });
+
+  it("releases a restore that finished with steps to look at even when every item fails, keeping its status", async () => {
+    const id = restoredImport();
+    updateImportStatus(id, "needs_attention", { error: "a step failed" });
+    writeMarker();
+    const failing = async () => {
+      throw new Error("down");
+    };
+    const answer = await goLive(
+      id,
+      "operator",
+      deps({
+        enableChannelAccounts: failing,
+        enableFlowTriggers: failing,
+        enableWebhook: failing,
+        releasePhoneLines: failing,
+        scheduledTasks: () => {
+          throw new Error("down");
+        },
+      }).deps,
+    );
+    expect(answer.enabled).toEqual([]);
+    expect(answer.failed).toHaveLength(5);
+    expect(isRestoreHoldActive({ state: tmp })).toBe(false);
+    expect(readRestoreState(getImport(id)!).hold?.releasedAt).not.toBeNull();
+    expect(getImport(id)?.status).toBe("needs_attention");
   });
 
   it("refuses before the restart has finished the restore", async () => {

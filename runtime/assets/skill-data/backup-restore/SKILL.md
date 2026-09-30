@@ -63,16 +63,16 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 
 | Kind | What it is | How it arrives |
 |---|---|---|
-| `plugins` | Plugins installed on the old instance | Kept aside, put in place at Go live, which restarts Easy so they load |
+| `plugins` | Plugins installed on the old instance, and plugins in a Workspace's own plugin folder | Kept aside, put in place at Go live, which restarts Easy so they load |
 | `hooks` | Hooks installed on the old instance, and its hook switches (incoming hooks, event hooks) | Installed hooks as plugins; the switches arrive off and Go live turns them on |
 | `hostedApps` | Apps the old instance hosted | They do not start until Go live; each one's public address stays with the old instance (the checklist says which) |
 | `mcpServers` | MCP servers in the settings | Live |
 | `execPermissionMode` | The permission mode for running commands | Live; check it is the mode the operator wants here |
 | `apiKeys` | API keys, including coding-harness keys (only with secrets) | Revoked: a key from a backup never opens this instance. Issue new ones afterwards |
-| `a2aPairings` | Connections to agents on other instances | Live only when this instance has the old one's address; otherwise they stay behind, to pair again |
+| `a2aPairings` | Connections to agents on other instances | Paused until Go live when this instance has the old one's address; otherwise they stay behind, to pair again |
 | `secretProviders` | Secret providers that run a program on this instance to fetch a secret (only with secrets) | Not run until Go live, which restarts Easy so the settings that use them come on |
 
-- **Left behind at the old instance**: stores the old instance had that Easy does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
+- **Left behind at the old instance**: stores the old instance had that Easy does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`, at most 200 by name; `preview.leftBehindCount` counts them all). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
 
 ## The passphrase when restoring
 
@@ -103,7 +103,7 @@ The `backup_status` tool reports each import's `status`:
 | `awaiting_restart` | The items are in and the instance's own files are staged; Easy restarts once |
 | `applied` | Done |
 | `failed` | Stopped, with the reason in `error`; nothing half-applied stays. It cannot be tried again from the same upload, because its parts were used up: fix the cause (usually a blocker above), then upload the backup again, or pull it again with a new code |
-| `needs_attention` | Stopped, and undoing what was applied did not finish cleanly. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill |
+| `needs_attention` | Stopped with something to look at: undoing what was applied did not finish cleanly, some of the instance's own files could not be put in place at the restart, or the restart could not be scheduled. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill. What did come across is still paused, so the page offers **Go live** here too, and **Start over** only once it is live: the instance refuses to cancel a restore that still holds anything, because nothing else would switch it back on |
 | `cancelled` | The operator cancelled it |
 
 And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `stagingInstance`, `restarting`, `reconciling` (recording the outcome, reconnecting search), `done`.
@@ -114,11 +114,13 @@ When the items are applied and the instance's own files are staged, Easy restart
 
 ## Arriving paused, then Go live
 
-Messaging channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, hosted apps and installed plugins and hooks arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel (not even a bot whose token is only in the environment), fires no schedule, takes no webhook or hook call and starts no hosted app: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. The Done screen lists them by kind and says "Stop the old instance first, then press Go live" (the `backup-move` skill says why). **Go live** switches on exactly what was on at the source, nothing more, then starts every channel and hosted app. It is the operator's button.
+Messaging channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, hosted apps, installed plugins and hooks, A2A pairings and secret providers that run a program arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel (not even a bot whose token is only in the environment), fires no schedule, takes no webhook or hook call, starts no hosted app (not even when an agent asks), lets no paired instance in and runs no secret provider's program, so settings that take their key from one stay off: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. The Done screen lists them by kind and says "Stop the old instance first, then press Go live" (the `backup-move` skill says why). **Go live** switches on exactly what was on at the source, nothing more, then starts every channel and hosted app. It is the operator's button.
 
 What the hold records, by `kind`: `channelAccount`, `scheduledTask`, `flowTrigger`, `webhook`, `phoneLine`, `hooks` (the incoming-hooks and event-hooks switches), `hostedApp`, `installedCode` (a plugin or hook kept aside until Go live, including a plugin from a Workspace's own plugin folder), `secretProvider` (a secret provider that runs a program) and `a2aGrant` (a connection to an agent on another instance, pending until Go live).
 
-When the restore brought plugins, hooks or event hooks, Go live answers `restarting` and the page says "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Easy starting.
+Go live always releases the hold, even when something could not be switched on: it lists those (`failed` in its answer, and the import's `error`), and the operator switches them on by hand. A restored plugin whose name is already installed here is one of them: the one here is kept, never overwritten.
+
+When the restore brought plugins, hooks, event hooks or secret providers that run a program, Go live answers `restarting` and the page says "Easy restarts once when you go live, so the restored plugins and hooks load. This page reconnects by itself." Every chat connection drops for that moment, as at the restore's own restart. Hooks from a backup without secrets have no token, so they stay off after Go live, with a checklist line: turning them on without one would stop Easy starting.
 
 A channel still silent after Go live needs its account reconnected, which the checklist names.
 

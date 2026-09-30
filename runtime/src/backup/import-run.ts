@@ -401,6 +401,11 @@ export interface ApplyImportOptions {
   onProgress?: (entitiesDone: number) => void;
   /** Who applied (the password's owner), for the audit; the import's creator otherwise. */
   actor?: string;
+  /**
+   * A full restore's hold, recorded once its instance part is staged and
+   * before the hold marker is written, so a marker never outlives its record.
+   */
+  recordHold?: (prepared: PreparedInstanceRestore) => void;
 }
 
 export async function applyImport(
@@ -757,7 +762,11 @@ export async function applyImport(
   // now, after the commit, so a failed apply never leaves a pending restore.
   let instanceRestore: PreparedInstanceRestore | null;
   try {
-    instanceRestore = commitPreparedInstanceRestore({ importId, exportId: master.exportId });
+    instanceRestore = commitPreparedInstanceRestore({
+      importId,
+      exportId: master.exportId,
+      ...(options.recordHold ? { recordHold: options.recordHold } : {}),
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     updateImportStatus(importId, "needs_attention", { error: `the restore could not be scheduled: ${msg}` });

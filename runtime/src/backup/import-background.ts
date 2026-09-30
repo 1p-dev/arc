@@ -31,6 +31,7 @@ import { readFileSync } from "node:fs";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { VERSION } from "../version.js";
+import type { PreparedInstanceRestore } from "./apply-instance.js";
 import { writeAudit } from "./audit.js";
 import { checkFresh, type FreshCheckSources } from "./fresh-check.js";
 import {
@@ -49,7 +50,6 @@ import {
   type ManifestSummaryV7,
   type PreviewBlocker,
   type RestoreAccessStore,
-  type RestoreHold,
 } from "./full-contracts.js";
 import { StagedArchive, isAgeFile, safeStagingPath } from "./import-archive.js";
 import { planImport } from "./import-plan.js";
@@ -68,7 +68,7 @@ import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, type MasterManifest } from "./manifes
 import { expandImportResolution } from "./paging.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, updateImportStatus, type ImportRecord } from "./registry.js";
-import { BRINGS_FILES, describeRestoreBrings } from "./restore-brings.js";
+import { BRINGS_FILES, describeRestoreBrings, workspacePluginNames } from "./restore-brings.js";
 import { bundleCensusProblems } from "./restore-census.js";
 import { RestoreHoldCollector, sameA2aOrigin } from "./restore-hold.js";
 import { requestRestoreRestart } from "./restore-restart.js";
@@ -96,6 +96,11 @@ export class RestoreRequestError extends Error {
 // ---------------------------------------------------------------------------
 
 const NEWEST_SUPPORTED_SCHEMA = Math.max(...SUPPORTED_BACKUP_SCHEMA_VERSIONS);
+
+/** The most left-behind stores a preview names; the rest are counted (`leftBehindCount`). */
+export const MAX_LEFT_BEHIND_LISTED = 200;
+/** The longest left-behind name a preview keeps, in characters. */
+const MAX_LEFT_BEHIND_NAME = 512;
 
 /** A blocker that only stops the `instance` part: Import chosen items without it may still proceed. */
 function instanceOnly(blocker: PreviewBlocker): boolean {
@@ -235,6 +240,7 @@ async function readRestoreBrings(
       siteMounts: await readArchivedJson(archive, archivePathOf(BRINGS_FILES.siteMounts)),
       execApprovals: await readArchivedJson(archive, archivePathOf(BRINGS_FILES.execApprovals)),
       a2aSameOrigin: sameA2aOrigin(bundle.sourceA2aOrigin, resolveA2aExpectedOrigin()),
+      workspacePlugins: workspacePluginNames(archive.entries("workspaces/")),
     });
   } finally {
     archive.close();
@@ -296,6 +302,7 @@ export async function buildPreviewSummary(
   let fresh: FreshCheckResult | null = null;
   let brings: RestoreAccessStore[] = [];
   let leftBehind: string[] = [];
+  let leftBehindCount = 0;
   let encrypted: boolean;
   if (fullRestore) {
     const checked = await freshInstanceBlockers(importId, options);
@@ -303,9 +310,12 @@ export async function buildPreviewSummary(
     encrypted = checked.encrypted;
     blockers.push(...checked.blockers);
     const bundle = checked.bundle;
-    leftBehind = Array.isArray(bundle.unclassified)
+    const unclassified = Array.isArray(bundle.unclassified)
       ? bundle.unclassified.filter((item): item is string => typeof item === "string")
       : [];
+    // Kept on the import and sent on every poll: a few hundred names, and the count.
+    leftBehind = unclassified.slice(0, MAX_LEFT_BEHIND_LISTED).map((item) => item.slice(0, MAX_LEFT_BEHIND_NAME));
+    leftBehindCount = unclassified.length;
     if (!blockers.some((blocker) => blocker.code === "integrity")) {
       brings = await readRestoreBrings(importId, master.exportId ?? null, bundle, resolveRestoreRoots());
     }
@@ -327,7 +337,7 @@ export async function buildPreviewSummary(
     projects: diff.projects,
     brings,
     leftBehind,
-    leftBehindCount: leftBehind.length,
+    leftBehindCount,
   };
 }
 
@@ -528,6 +538,9 @@ const WEBHOOK_STORES: ReadonlySet<string> = new Set([
   censusKey({ kind: "table", database: "orchestration.db", table: "webhook_registrations" }),
 ]);
 
+/** Census key of the hosted-site registry, whose site ids are access links: it stays behind without secrets. */
+const HOSTED_SITES_STORE = censusKey({ kind: "path", root: "state", path: "site-mounts.json" });
+
 /** What the Finish setting up checklist starts with after a full restore. */
 export function buildFinishChecklist(params: {
   importId: string;
@@ -599,7 +612,16 @@ export function buildFinishChecklist(params: {
         detail: null,
       });
     }
-    if (omitted.some((key) => !API_KEY_STORES.has(key) && !WEBHOOK_STORES.has(key))) {
+    if (omitted.includes(HOSTED_SITES_STORE)) {
+      items.push({
+        kind: "customDomain",
+        label: "Host your sites and apps again",
+        link: null,
+        done: false,
+        detail: "A hosted site's link lets anyone in, so hosted sites travel only in a backup with secrets.",
+      });
+    }
+    if (omitted.some((key) => !API_KEY_STORES.has(key) && !WEBHOOK_STORES.has(key) && key !== HOSTED_SITES_STORE)) {
       items.push({
         kind: "reconnectAccount",
         label: "Reconnect provider accounts",
@@ -696,6 +718,26 @@ export async function startApply(
     : diff.length;
   patchRestoreState(importId, { phase: "applying", progress: { entitiesDone: 0, entitiesTotal: total } });
   const hold = fullRestore ? new RestoreHoldCollector() : undefined;
+  // Set once the transaction committed and the instance part is staged: from
+  // then on what the appliers held is live, whatever happens to the restart.
+  const staging: { staged: PreparedInstanceRestore | null } = { staged: null };
+  const recordHold = (staged: PreparedInstanceRestore): void => {
+    staging.staged = staged;
+    const held = [...(hold?.items ?? []), ...staged.held];
+    patchRestoreState(importId, {
+      hold: { importId, createdAt: now().toISOString(), items: held, releasedAt: null },
+      checklist: buildFinishChecklist({
+        importId,
+        held,
+        includesSecrets: staged.includesSecrets, // secret-scan-ok: a flag field, not a credential
+        omitted: staged.omitted,
+        vaultSkipped: staged.vaultSkipped,
+        revokedApiKeys: staged.revokedApiKeys, // secret-scan-ok: key names, not credentials
+        a2aLeftBehind: staged.a2aLeftBehind,
+        hostedAppAddresses: staged.hostedAppAddresses,
+      }),
+    });
+  };
   runInBackground(importId, async () => {
     let result: ApplyImportResult;
     try {
@@ -704,6 +746,7 @@ export async function startApply(
         { ...resolution, ...(plan ? { expectedPlan: plan } : {}) },
         {
           hold,
+          recordHold,
           ...(request.actor ? { actor: request.actor } : {}),
           onProgress: (entitiesDone) => {
             patchRestoreState(importId, { progress: { entitiesDone, entitiesTotal: total } });
@@ -712,6 +755,9 @@ export async function startApply(
       );
     } catch (error) {
       // applyImport already recorded failed or needs_attention and rolled back.
+      if (staging.staged) {
+        keepLiveHoldOnly(importId, hold?.items ?? [], staging.staged, now);
+      }
       patchRestoreState(importId, { phase: "done" });
       throw error;
     } finally {
@@ -724,23 +770,34 @@ export async function startApply(
       patchRestoreState(importId, { phase: "done" });
       return;
     }
-    const held = [...(hold?.items ?? []), ...staged.held];
-    const restoreHold: RestoreHold = { importId, createdAt: now().toISOString(), items: held, releasedAt: null };
-    patchRestoreState(importId, {
-      phase: "restarting",
-      hold: restoreHold,
-      checklist: buildFinishChecklist({
-        importId,
-        held,
-        includesSecrets: staged.includesSecrets, // secret-scan-ok: a flag field, not a credential
-        omitted: staged.omitted,
-        vaultSkipped: staged.vaultSkipped,
-        revokedApiKeys: staged.revokedApiKeys, // secret-scan-ok: key names, not credentials
-        a2aLeftBehind: staged.a2aLeftBehind,
-        hostedAppAddresses: staged.hostedAppAddresses,
-      }),
-    });
+    patchRestoreState(importId, { phase: "restarting" });
     const mode = await (options.requestRestart ?? requestRestoreRestart)(importId);
-    writeAudit(request.actor ?? rec.createdBy, "import.restart", importId, { held: held.length, mode });
+    const held = (hold?.items.length ?? 0) + staged.held.length;
+    writeAudit(request.actor ?? rec.createdBy, "import.restart", importId, { held, mode });
   });
+}
+
+/**
+ * A full restore whose instance part was staged but could not be scheduled
+ * (applyImport has marked it needs_attention and removed the marker): what the
+ * appliers held is live and still waits for Go live, and so do the plugins and
+ * hooks kept aside; the rest of the hold named stores that never arrive.
+ * Best-effort: the import already says what went wrong.
+ */
+function keepLiveHoldOnly(
+  importId: string,
+  applierHeld: readonly HeldItem[],
+  staged: PreparedInstanceRestore,
+  now: () => Date,
+): void {
+  const items = [...applierHeld, ...staged.held.filter((item) => item.kind === "installedCode")];
+  try {
+    patchRestoreState(importId, (state) => ({
+      ...state,
+      hold: items.length > 0 ? { importId, createdAt: now().toISOString(), items, releasedAt: null } : null,
+      checklist: items.length > 0 ? state.checklist.filter((item) => item.kind === "goLive") : [],
+    }));
+  } catch (error) {
+    log.warn({ evt: "restore-hold-settle-failed", importId, error: String(error) }, "could not settle the hold");
+  }
 }

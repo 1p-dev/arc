@@ -431,6 +431,19 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       });
       return;
     }
+    // A restore that still holds things down is released only by Go live:
+    // cancelled, nothing could ever release its hold.
+    const { unreleasedHold } = await import("./restore-state.js");
+    if (rec.status === "awaiting_restart" || unreleasedHold(rec)) {
+      respond(false, undefined, {
+        code: "hold_unreleased",
+        message:
+          rec.status === "awaiting_restart"
+            ? "The restore finishes when Easy restarts; wait for it, then press Go live."
+            : "This restore keeps channels, schedules and other items switched off until Go live. Press Go live first.",
+      });
+      return;
+    }
     const { updateImportStatus } = await import("./registry.js");
     updateImportStatus(id, "cancelled");
     // A pull feeding it ends too, awaiting confirmation or moving, and forgets the code's key.

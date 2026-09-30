@@ -100,6 +100,10 @@ const SHAPELESS_CANARIES = {
   legacyMatrixCrypto: "legacyMatrixCryptoPickleQ7",
   webhookPathName: "Tq8vXk2LmZ0pRw5sYb3nHc",
   webhookOneShotName: "Hn4cWp9ZrT1vKx6mQs2yLd",
+  /** A hosted site's id is its access link. */
+  hostedSiteId: "5d0c7f3e9a1b4c2d8e6f0a1b2c3d4e5f",
+  /** A secret provider's program, which the target would run. */
+  secretProviderCommand: "/opt/tools/secretProviderCommandQ9",
 } as const;
 
 /** Never carried, ticked or not: `gateway.*` is instance-bound. */
@@ -196,6 +200,15 @@ function seedInstance(): void {
     },
     env: { vars: { EXTRA: CANARIES.envVar } },
     logging: { level: "info" },
+    secrets: { providers: { "vault-cli": { source: "exec", command: SHAPELESS_CANARIES.secretProviderCommand } } },
+  });
+  writeJson(path.join(state, "site-mounts.json"), {
+    [SHAPELESS_CANARIES.hostedSiteId]: {
+      id: SHAPELESS_CANARIES.hostedSiteId,
+      workspaceId: "w1",
+      dirPath: "",
+      createdAt: 1,
+    },
   });
   writeJson(path.join(state, "dynamic-tools", "weather.json"), { name: "weather", apiKey: CANARIES.dynamicTool }); // secret-scan-ok: a test canary, not a credential
   writeJson(path.join(state, "site-settings.json"), { siteName: "Acme" });
@@ -374,9 +387,13 @@ describe("the instance packer without secrets", () => {
         censusKey({ kind: "table", database: "orchestration.db", table: "oauth_sessions" }),
         censusKey({ kind: "table", database: "orchestration.db", table: "webhook_endpoints" }),
         censusKey({ kind: "table", database: "orchestration.db", table: "webhook_registrations" }),
+        censusKey({ kind: "path", root: "state", path: "site-mounts.json" }),
+        censusKey({ kind: "configKey", key: "secrets" }),
       ]),
     );
     expect(bundle.files.every((file) => !file.secret)).toBe(true);
+    expect(bundle.files.map((file) => file.path)).not.toContain("site-mounts.json");
+    expect(bundle.configKeys).not.toContain("secrets");
   });
 
   it("keeps allow-lists, vault references, settings and rows, none of them secrets", async () => {
@@ -517,6 +534,11 @@ describe("the instance packer with secrets", () => {
     expect(peers).not.toContain('"peer-self"');
     const dotEnv = bundle.files.find((file) => file.path === ".env");
     expect(dotEnv).toMatchObject({ secret: true, archivePath: "instance/secrets/files/state/.env" });
+    expect(bundle.configKeys).toContain("secrets");
+    expect(bundle.files.find((file) => file.path === "site-mounts.json")).toMatchObject({
+      secret: true,
+      archivePath: "instance/secrets/files/state/site-mounts.json",
+    });
   });
 });
 

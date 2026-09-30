@@ -3,7 +3,7 @@
 // Jobs, Workspaces and agents: the appliers that write database rows and a
 // file tree together.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
@@ -11,8 +11,10 @@ import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { mappedId, mergeDirWithUndo, portableWorkspacePath, readJsonFromStaging } from "./apply-fs.js";
-import type { EntityApplier } from "./apply-types.js";
+import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { restoreRedacted } from "./redact.js";
+import { heldWorkspacePluginDir, holdWorkspacePlugins } from "./restore-hold.js";
+import { resolveRestoreRoots, resolveUnderRoot } from "./restore-roots.js";
 
 // ---------------------------------------------------------------------------
 // Job applier
@@ -152,11 +154,30 @@ export const workspaceApplier: EntityApplier = {
     const filesDir = join(ctx.stagingDir, "workspaces", entity.id, "files");
     const localPath = meta.localPath as string | undefined;
     if (localPath && existsSync(filesDir)) {
+      if (ctx.hold) {
+        // A full restore: the Workspace's own plugins run code at boot, so
+        // they wait for Go live like installed ones (restore-hold.ts).
+        holdRestoredWorkspacePlugins(ctx, targetId, filesDir);
+      }
       mergeDirWithUndo(ctx, localPath, filesDir);
     }
     return true;
   },
 };
+
+/** Keeps a restored Workspace's own plugins aside until Go live, and undoes that with the rest of a failed apply. */
+function holdRestoredWorkspacePlugins(ctx: ApplyContext, workspaceId: string, filesDir: string): void {
+  if (!ctx.importId || !ctx.hold) {
+    throw new Error("a full restore's Workspace needs its import to keep its plugins aside");
+  }
+  const { home } = resolveRestoreRoots();
+  const importId = ctx.importId;
+  const heldDir = resolveUnderRoot(home, heldWorkspacePluginDir(importId, workspaceId));
+  ctx.fsUndo?.push(() => {
+    rmSync(heldDir, { recursive: true, force: true });
+  });
+  ctx.hold.addAll(holdWorkspacePlugins({ importId, workspaceId, filesDir, home }));
+}
 
 // ---------------------------------------------------------------------------
 // Agent applier
