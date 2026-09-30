@@ -7,8 +7,9 @@
  *   - `onEvent` and `mayServe` by the set's purpose kind;
  *   - `signedFetch` by the peer id's namespace (`move:`, `code:`);
  *   - `openSource` by the source reference's prefix, and `admitStorage`,
- *     `findExisting` and `publish` by the destination handle's prefix, both of
- *     which the consumer wrote itself when it offered or accepted;
+ *     `findExisting`, `tempRootFor` and `publish` by the destination handle's
+ *     prefix, both of which the consumer wrote itself when it offered or
+ *     accepted;
  *   - `verifyRequest` by the consumer's own authentication on the request,
  *     since nothing else about a request names its owner before it is verified.
  *
@@ -93,6 +94,13 @@ export function composeInstanceTransferPorts(
       return owner ? ((await owner.ports.findExisting?.(p)) ?? null) : primaryFind(p);
     };
   }
+  // Always present, since consumers are read at call time. A primary destination gets the
+  // primary's own answer: none for A2A, so its partials stay in the component's temp root.
+  const primaryTempRootFor = primary.tempRootFor?.bind(primary);
+  composed.tempRootFor = (destination) => {
+    const owner = byHandle(consumers, destination);
+    return owner ? owner.ports.tempRootFor?.(destination) : primaryTempRootFor?.(destination);
+  };
   if (primary.now) {
     composed.now = primary.now;
   }

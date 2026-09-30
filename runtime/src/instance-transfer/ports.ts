@@ -35,6 +35,8 @@ export type InstanceTransferPorts = {
     sha256: string;
     length: number;
   }): Promise<{ publishedRef: string } | null>;
+  /** Where a set received into `destination` keeps its partial files, when not the component's temp root: a private directory the consumer owns. */
+  tempRootFor?(destination: string): string | undefined;
   onEvent(e: TransferEvent): void | Promise<void>;
   now?: () => number;
 };

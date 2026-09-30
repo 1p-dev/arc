@@ -136,6 +136,7 @@ export function createBackupMove(
       mayServe: async (q) => source.mayServe(q),
       openSource: (sourceRef) => source.openSource(sourceRef),
       admitStorage: (bytes, destination) => puller.admitStorage(bytes, destination),
+      tempRootFor: (destination) => puller.tempRootFor(destination),
       publish: (p) => puller.publish(p),
       // SYNCHRONOUS AND NEVER THROWS, as the component asks of an observer.
       onEvent: (event) => {

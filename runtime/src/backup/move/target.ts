@@ -342,6 +342,12 @@ export class MovePuller {
     };
   }
 
+  /** `tempRootFor`: a part being pulled is written inside its import's staging, never in the temp folder agents share. */
+  tempRootFor(destination: string): string | undefined {
+    const importId = parsePullDestination(destination);
+    return importId ? this.ctx.deps().staging.pullPartialsDir(importId) : undefined;
+  }
+
   /** `publish`: a verified part into the import's staging, counted in by lane 3. */
   async publish(p: {
     tempPath: string;

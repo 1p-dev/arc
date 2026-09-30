@@ -215,10 +215,12 @@ async function fakePreparedSet(
   return { preparedSet, confirmed, dir, onDisk: () => fs.readdirSync(dir).filter((name) => name.includes("-part-")) };
 }
 
-/** Lane 3's import staging, faked: a verified part is renamed into the import's folder. */
+/** Lane 3's import staging, faked: a part downloads into the import's own folder and is renamed beside it. */
 async function fakeStaging(room: { bytes: number } = { bytes: Number.MAX_SAFE_INTEGER }) {
   const dir = await tempDir("move-target-staging-");
   const staged: string[] = [];
+  /** Where each verified part was when it was handed over. */
+  const receivedFrom: string[] = [];
   let next = 0;
   const staging: BackupMoveDeps["staging"] = {
     async createPullImport(actor) {
@@ -234,18 +236,26 @@ async function fakeStaging(room: { bytes: number } = { bytes: Number.MAX_SAFE_IN
     stagingFreeBytes: async () => room.bytes,
     async stageReceivedPart(importId, tempPath, nameHint) {
       await fsp.mkdir(path.join(dir, importId), { recursive: true });
+      receivedFrom.push(tempPath);
       await fsp.rename(tempPath, path.join(dir, importId, nameHint));
       staged.push(nameHint);
       return { ok: true, filename: nameHint };
     },
+    pullPartialsDir(importId) {
+      const partials = path.join(dir, importId, ".incoming");
+      fs.mkdirSync(partials, { recursive: true, mode: 0o700 });
+      return partials;
+    },
   };
-  return { staging, staged, dir };
+  return { staging, staged, receivedFrom, dir };
 }
 
 type Side = {
   name: string;
   origin: string;
   peerId: string;
+  /** The component's own temp root, where A2A's partials go. */
+  tempRoot: string;
   move: BackupMove;
   shared: SharedInstanceTransfer;
   audit: Array<{ action: AuditActionV7; details: Record<string, unknown> | undefined }>;
@@ -322,6 +332,7 @@ async function startSide(
     name,
     origin,
     peerId,
+    tempRoot,
     move,
     audit,
     shared: {
@@ -476,6 +487,12 @@ describe("pulling", () => {
       [2, "received"],
       [3, "received"],
     ]);
+    // Every part downloaded inside its import's staging, never in the temp folder the component shares with A2A.
+    expect(target.receivedFrom).toHaveLength(contents.length + 1);
+    for (const from of target.receivedFrom) {
+      expect(path.dirname(from)).toBe(fs.realpathSync(path.join(target.dir, "imp1", ".incoming")));
+    }
+    expect(fs.readdirSync(next.tempRoot)).toEqual([]);
 
     // The old instance hears each receipt and tells the prepared set.
     await until(

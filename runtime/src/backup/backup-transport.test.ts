@@ -668,6 +668,18 @@ describe("restoring reads the parts in place", () => {
   });
 });
 
+describe("a pull's parts while they download", () => {
+  it("are written inside the import's staging, in a folder made private, which is never made again once discarded", () => {
+    const rec = staging.createImportRecord("operator");
+    const dir = staging.pullPartialsDir(rec.id);
+    expect(dir).toBe(path.join(staging.importStagingDir(rec.id), ".incoming"));
+    expect(fs.statSync(dir).mode & 0o777).toBe(0o700);
+    staging.discardImportStaging(rec.id);
+    expect(staging.pullPartialsDir(rec.id)).toBe(dir);
+    expect(fs.existsSync(path.dirname(dir))).toBe(false);
+  });
+});
+
 describe("what a restore extracts", () => {
   it("refuses an entry named like the staging folder's own files, and writes nothing", async () => {
     const header = { v: 1, exportId: "hostexp", partNumber: 1, createdAt: new Date().toISOString() };

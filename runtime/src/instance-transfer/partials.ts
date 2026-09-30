@@ -11,11 +11,15 @@ export class Partials {
   constructor(
     private readonly peerId: string,
     private readonly override?: string,
+    /** A set's own root, when its consumer keeps its partials apart; the temp root otherwise. */
+    private readonly rootOf?: (setId: string) => string | undefined,
   ) {
     this.prefix = `xfer-${digest(peerId)}-`;
   }
-  root(): string {
-    const root = this.override ?? resolveManagedEasyTmpDir();
+  /** The temp root, or the set's own root when it has one. Only the temp root is reaped. */
+  root(setId?: string): string {
+    const root =
+      (setId === undefined ? undefined : this.rootOf?.(setId)) ?? this.override ?? resolveManagedEasyTmpDir();
     const stat = fs.lstatSync(root);
     if (!stat.isDirectory() || stat.isSymbolicLink() || (stat.mode & 0o022) !== 0) {
       throw new Error("unsafe_temp_root");
@@ -23,7 +27,7 @@ export class Partials {
     return fs.realpathSync(root);
   }
   path(setId: string, index: number): string {
-    return path.join(this.root(), `${this.prefix}${setId}-${index}.part`);
+    return path.join(this.root(setId), `${this.prefix}${setId}-${index}.part`);
   }
   claim(file: string): (() => void) | null {
     const active = locks();
@@ -48,7 +52,10 @@ export class Partials {
     return stat.size;
   }
   async remove(setId: string, index: number): Promise<void> {
-    await fsp.unlink(this.path(setId, index)).catch(() => {});
+    // A set's own root may be gone with its consumer's destination: nothing is left to remove.
+    await Promise.resolve()
+      .then(() => fsp.unlink(this.path(setId, index)))
+      .catch(() => {});
   }
   async reap(now: number, pending: Set<string> | ((setId: string) => boolean)): Promise<void> {
     if (!Number.isFinite(now)) {

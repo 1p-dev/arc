@@ -8,7 +8,7 @@
  * it. The NEW instance lands parts in lane 3's import staging
  * (`import-staging.ts`: `admitStagingBytes`, `stageReceivedPart`, and
  * `checkImportFits` and `stagingFreeBytes` for the space check before any part
- * moves). Lane 4 owns the password re-check (`verifyReauthProof`), the signed-in
+ * moves), and downloads each into the import's own folder (`pullPartialsDir`). Lane 4 owns the password re-check (`verifyReauthProof`), the signed-in
  * user behind a client, reading an encrypted part's `age` header and whether an
  * import is unlocked; lane 2 owns the fresh check.
  *
@@ -29,6 +29,7 @@ import type {
   ReauthProof,
   ReauthRefusalCode,
 } from "../full-contracts.js";
+import { pullPartialsDir } from "../import-staging-dir.js";
 import {
   confirmPartDelivered,
   openPreparedPart,
@@ -78,6 +79,8 @@ export type BackupMovePullStaging = {
   checkImportFits(bytes: number): Promise<{ ok: true } | { ok: false; detail: string }>;
   /** Free bytes where imports are staged, null when it cannot be measured. */
   stagingFreeBytes(): Promise<number | null>;
+  /** Where a part being pulled into this import is written until it is verified: inside the import's staging, never a shared temp folder. */
+  pullPartialsDir(importId: string): string;
 };
 
 /** The password re-check's answer: who proved it, or why not in a sentence for a log. */
@@ -168,6 +171,8 @@ function productionDeps(): BackupMoveDeps {
         const { stagingFreeBytes } = await import("../import-staging.js");
         return await stagingFreeBytes();
       },
+      // Light, and asked synchronously by the transfer component before any part byte moves.
+      pullPartialsDir,
     },
     async verifyReauth(proof, client) {
       const { verifyReauthProof, REAUTH_REFUSAL_MESSAGES } = await import("../reauth.js");

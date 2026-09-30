@@ -116,6 +116,8 @@ describe("with no consumer registered", () => {
     const publish = { tempPath: "/t", relativePath: "a.txt", destination: A2A_DESTINATION };
     expect(await composed.publish(publish)).toEqual({ publishedRef: "primary-ref" });
     expect(ports.publish).toHaveBeenCalledWith(publish);
+    // A2A keeps no partials folder of its own: the component's temp root, as before.
+    expect(composed.tempRootFor?.(A2A_DESTINATION)).toBeUndefined();
     const find = { destination: A2A_DESTINATION, relativePath: "a.txt", sha256: "0".repeat(64), length: 1 };
     expect(await composed.findExisting?.(find)).toEqual({ publishedRef: "primary-existing" });
     expect(ports.findExisting).toHaveBeenCalledWith(find);
@@ -176,6 +178,15 @@ describe("with the move registered beside A2A", () => {
       }),
     ).toBeNull();
     expect(primary.findExisting).not.toHaveBeenCalled();
+    // Where partials go: the move's destinations in the move's own folder, A2A's in the component's temp root.
+    const moveWithRoot = moveConsumer({ tempRootFor: vi.fn(() => "/move/partials") });
+    resetInstanceTransferConsumersForTests();
+    registerInstanceTransferConsumer(moveWithRoot.consumer);
+    expect(composed.tempRootFor?.("backup-move:import:imp1")).toBe("/move/partials");
+    expect(composed.tempRootFor?.(A2A_DESTINATION)).toBeUndefined();
+    expect(moveWithRoot.ports.tempRootFor).toHaveBeenCalledTimes(1);
+    resetInstanceTransferConsumersForTests();
+    registerInstanceTransferConsumer(consumer);
 
     // Events: the purpose decides.
     void composed.onEvent(event(MOVE_PURPOSE));

@@ -18,8 +18,9 @@
 // `MAX_BACKUP_PARTS` parts.
 //
 // Parts are renamed into the staging directory, never copied: an upload writes
-// its chunks straight into `.incoming/` beside them, on the same filesystem.
-// Per-part state (bytes, checksum, received / verified / consumed) is kept in
+// its chunks straight into `.incoming/` beside them, on the same filesystem,
+// and so does a pull (`pullPartialsDir`, `import-staging-dir.ts`). Per-part
+// state (bytes, checksum, received / verified / consumed) is kept in
 // `.staging.json` beside the parts. What a preview or an apply reads out of
 // the parts goes into `extracted/` (`importExtractDir`), never beside the
 // parts and the index.
@@ -59,23 +60,15 @@ import {
   MAX_BACKUP_PARTS,
   MAX_MANIFEST_BYTES,
 } from "./import-archive.js";
+import { IMPORT_ID_RE, importStagingPath as stagingPath } from "./import-staging-dir.js";
 import { isMasterManifest, type ManifestPart, type MasterManifest } from "./manifest.js";
 import { sha256File } from "./prepared-set.js";
 import { createImport, getImport, updateImportStatus, type ImportRecord } from "./registry.js";
 
-/** An import id: it names a staging directory, so it is never anything but letters and digits. */
-export const IMPORT_ID_RE = /^[0-9a-z]{1,64}$/i;
+export { IMPORT_ID_RE, pullPartialsDir } from "./import-staging-dir.js";
 
 /** An upload id as it names a file in `.incoming/`: never a path. */
 const INCOMING_UPLOAD_ID_RE = /^[0-9a-z][0-9a-z._-]{0,127}$/i;
-
-/** An import's staging directory, without creating it. Throws for an id that is not an import id. */
-function stagingPath(importId: string): string {
-  if (!IMPORT_ID_RE.test(importId)) {
-    throw new Error("invalid import id");
-  }
-  return join(dataDir(), "backups", "imports", importId);
-}
 
 export function importStagingDir(importId: string): string {
   const dir = stagingPath(importId);

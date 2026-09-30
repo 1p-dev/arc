@@ -40,7 +40,7 @@ export type InstanceTransferConsumerPorts = Pick<
   InstanceTransferPorts,
   "verifyRequest" | "signedFetch" | "mayServe" | "openSource" | "admitStorage" | "publish" | "onEvent"
 > &
-  Partial<Pick<InstanceTransferPorts, "findExisting">>;
+  Partial<Pick<InstanceTransferPorts, "findExisting" | "tempRootFor">>;
 
 export type InstanceTransferConsumer = {
   /** Stable name, one registration per name. */

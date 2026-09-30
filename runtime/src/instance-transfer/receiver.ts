@@ -124,7 +124,7 @@ export class Receiver {
           throw new TransferError(safeReason(admitted.reason));
         }
         destinationReservation = admitted;
-        const stagingRoot = this.partials.root();
+        const stagingRoot = this.partials.root(row.setId);
         const temp = await reserveStorage({
           demands: [
             {

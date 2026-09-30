@@ -37,7 +37,10 @@ function samePurpose(a: TransferPurpose, b: TransferPurpose): boolean {
 export function createInstanceTransfer(ports: InstanceTransferPorts, options: InstanceTransferOptions = {}) {
   const now = ports.now ?? Date.now;
   const store = new TransferStore(options.db, now);
-  const partials = new Partials(ports.localPeerId(), options.tempRoot);
+  const partials = new Partials(ports.localPeerId(), options.tempRoot, (setId) => {
+    const destination = ports.tempRootFor ? store.get(setId)?.destination : undefined;
+    return destination ? ports.tempRootFor?.(destination) : undefined;
+  });
   const receiver = new Receiver(ports, store, partials);
   const running = runningFor(store.db);
   const passes = resolveGlobalSingleton<WeakMap<DatabaseSync, Promise<void>>>(
