@@ -9,7 +9,8 @@
  * `backup_pulls` is the NEW instance's side: one row per import that pulls,
  * holding what the pasted code carried (origin, the old instance's peer id, the
  * export id, the derived key) and this instance's claim token, so a pull
- * resumes after a restart without the code being pasted again.
+ * resumes after a restart without the code being pasted again. Once a pull has
+ * ended and its sets need them no more, the key and the token are blanked.
  *
  * Both hold a key that authorises a transfer, so the census leaves both behind.
  */
@@ -250,6 +251,32 @@ export function listActivePulls(): PullRecord[] {
       )
       .all(...MOVING_PULL_STATES) as PullRow[]
   ).flatMap((row) => toPull(row) ?? []);
+}
+
+/** Pulls that have ended: they never move again. */
+const ENDED_PULL_STATES: readonly PullState[] = ["pulled", "refused", "failed"];
+
+/** Ended pulls that still hold the code's derived key or their claim token. */
+export function listEndedPullsHoldingKeys(): PullRecord[] {
+  return (
+    getDb()
+      .prepare(
+        `SELECT * FROM backup_pulls
+          WHERE state IN (${ENDED_PULL_STATES.map(() => "?").join(", ")}) AND (signingKey != '' OR claim != '')
+          ORDER BY updatedAt LIMIT 50`,
+      )
+      .all(...ENDED_PULL_STATES) as PullRow[]
+  ).flatMap((row) => toPull(row) ?? []);
+}
+
+/** Blank an ended pull's derived key and claim token; an open pull keeps both. */
+export function forgetPullKeys(importId: string): void {
+  getDb()
+    .prepare(
+      `UPDATE backup_pulls SET signingKey = '', claim = ''
+        WHERE importId = ? AND state IN (${ENDED_PULL_STATES.map(() => "?").join(", ")})`,
+    )
+    .run(importId, ...ENDED_PULL_STATES);
 }
 
 /**

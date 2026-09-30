@@ -36,6 +36,9 @@ import {
   MOVE_CODE_TTL_MS,
   MOVE_LISTING_ROUTE_PREFIX,
   decodeMoveCode,
+  encodeMoveCode,
+  moveTargetSidePeerId,
+  moveTransferPurpose,
   formatPartFileName,
   formatPreparedSetManifestFileName,
   type AuditActionV7,
@@ -47,10 +50,10 @@ import { createImport, getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import { createBackupMove, type BackupMove } from "./consumer.js";
 import { backupMoveDeps, configureBackupMoveDeps, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
-import { createBackupMoveListingHttpHandler } from "./listing-route.js";
 import { MoveSourceError } from "./errors.js";
-import { getMove, getPull } from "./store.js";
-import { MovePullError } from "./target.js";
+import { createBackupMoveListingHttpHandler } from "./listing-route.js";
+import { MOVE_SENDING_HORIZON_MS, getMove, getPull } from "./store.js";
+import { MOVE_PULL_MAX_OPEN_SETS, MovePullError } from "./target.js";
 
 // The production seams' own bindings: lane 1's full backup and lane 2's fresh check.
 const bound = vi.hoisted(() => ({
@@ -341,8 +344,13 @@ async function startSide(
   return side;
 }
 
-async function until(what: string, condition: () => boolean | Promise<boolean>, tick?: () => Promise<void>) {
-  const deadline = Date.now() + 20_000;
+async function until(
+  what: string,
+  condition: () => boolean | Promise<boolean>,
+  tick?: () => Promise<void>,
+  ms = 20_000,
+) {
+  const deadline = Date.now() + ms;
   while (!(await condition())) {
     if (Date.now() > deadline) {
       throw new Error(`timed out waiting for ${what}`);
@@ -442,6 +450,7 @@ describe("pulling", () => {
 
     const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const started = await next.move.puller.start({ code, reauth }, null);
+    const claim = getPull("imp1")?.claim ?? "";
     expect(started).toEqual({
       importId: "imp1",
       summary: SUMMARY,
@@ -481,6 +490,87 @@ describe("pulling", () => {
     expect(old.audit.map((entry) => entry.action)).toEqual(
       expect.arrayContaining(["move.issue", "move.claim", "move.part"]),
     );
+
+    // Done: the old instance serves none of it again, even to the claimed code with its claim.
+    const decoded = decodeMoveCode(code, { allowLoopbackHttp: true });
+    if (!decoded.ok) {
+      throw new Error(decoded.error);
+    }
+    const secret = decoded.fields.secret; // secret-scan-ok: the test's own freshly issued code
+    const [offer] = await listingOffers(old, secret, claim, clock);
+    const fileUrl = new URL("f/0", offer.manifestUrl).toString();
+    await until("serving to end", async () => (await signedFileGet(fileUrl, secret, claim, clock)).status === 403);
+    expect((await old.move.source.status(EXPORT_ID))?.state).toBe("done");
+
+    // And the new instance forgets the code's key and its claim once no receipt still needs them.
+    await until(
+      "the key to be forgotten",
+      () => getPull("imp1")?.signingKey === "" && getPull("imp1")?.claim === "",
+      next.move.tick,
+    );
+    expect(next.move.puller.status("imp1")?.state).toBe("pulled");
+    expect(next.move.puller.needsTicks()).toBe(false);
+  });
+
+  it("completes a backup of more than 200 parts, whose sets pass one listing of the component", async () => {
+    const clock = { now: Date.now() };
+    const contents = Array.from({ length: 201 }, (_, index) => Buffer.from(`part ${index + 1}`));
+    const prepared = await fakePreparedSet(contents);
+    const target = await fakeStaging();
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide("new", { staging: target.staging }, clock);
+
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    await next.move.puller.confirm(importId);
+    await until(
+      "the pull to finish",
+      () => next.move.puller.status(importId)?.state === "pulled",
+      next.move.tick,
+      100_000,
+    );
+    expect(getPull(importId)?.listing?.offers).toHaveLength(201);
+    expect(target.staged).toHaveLength(202);
+    await until(
+      "every receipt",
+      async () => (await old.move.source.status(EXPORT_ID))?.state === "done",
+      next.move.tick,
+      100_000,
+    );
+    expect(await old.move.source.status(EXPORT_ID)).toMatchObject({ partsConfirmed: 201, partsTotal: 201 });
+  });
+
+  it("keeps at most a few of a pull's sets open at once, and still moves every part", async () => {
+    const clock = { now: Date.now() };
+    const contents = Array.from({ length: 10 }, (_, index) => Buffer.from(`part ${index + 1}`));
+    const prepared = await fakePreparedSet(contents);
+    const target = await fakeStaging();
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide("new", { staging: target.staging }, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    // Every part offered on the old instance before the new one asks, and nothing asks on its own.
+    next.move.stop();
+    await old.move.source.offerReady(EXPORT_ID);
+    await next.move.puller.confirm(importId);
+    await next.move.puller.pollAll();
+    const inbound = () => next.shared.component.list({ direction: "inbound", summary: true });
+    await until("the first accepts", () => inbound().length >= MOVE_PULL_MAX_OPEN_SETS);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // Ten parts and a manifest listed; one pass takes only as many as may be open at once.
+    expect(getPull(importId)?.listing?.offers).toHaveLength(10);
+    expect(inbound()).toHaveLength(MOVE_PULL_MAX_OPEN_SETS);
+
+    await until(
+      "the pull to finish",
+      () => next.move.puller.status(importId)?.state === "pulled",
+      async () => {
+        const open = inbound().filter((set) => set.state === "offered" || set.state === "fetching");
+        expect(open.length).toBeLessThanOrEqual(MOVE_PULL_MAX_OPEN_SETS);
+        await next.move.tick();
+      },
+    );
+    expect(target.staged).toHaveLength(11);
   });
 
   it("follows a rolling window: each receipt deletes its part, and only then is the next one written", async () => {
@@ -676,6 +766,11 @@ describe("pulling", () => {
     await expect(second.move.puller.start({ code: fresh.code, reauth }, null)).rejects.toMatchObject({
       code: "already_claimed",
     });
+    // A second holder of the code learns only that it was claimed, not that it was later revoked.
+    await old.move.source.revoke(EXPORT_ID, "operator");
+    await expect(second.move.puller.start({ code: fresh.code, reauth }, null)).rejects.toMatchObject({
+      code: "already_claimed",
+    });
     // The superseded code no longer authenticates at all.
     await expect(second.move.puller.start({ code: late.code, reauth }, null)).rejects.toMatchObject({
       code: "invalid_code",
@@ -691,6 +786,244 @@ describe("pulling", () => {
     expect(refused).toMatchObject({ code: "invalid_code" });
   });
 });
+
+/** An old instance that answers the listing route with whatever a test hands it, and nothing else. */
+async function fakeOldInstance(listing: (origin: string) => unknown) {
+  let origin = "";
+  const server: Server = createServer((req, res) => {
+    if (!req.url?.startsWith(MOVE_LISTING_ROUTE_PREFIX)) {
+      res.writeHead(404).end();
+      return;
+    }
+    res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(listing(origin)));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  const sourcePeerId = "fake-old-peer";
+  const code = encodeMoveCode(
+    { origin, sourcePeerId, exportId: EXPORT_ID, secret: newMoveToken() }, // secret-scan-ok: a random test secret
+    { allowLoopbackHttp: true },
+  );
+  return { origin, code, sourcePeerId };
+}
+
+const setIdFor = (n: number) => n.toString(16).padStart(64, "0");
+function offerFrom(origin: string, n: number, over: Record<string, unknown> = {}) {
+  const setId = setIdFor(n);
+  return {
+    v: 1,
+    setId,
+    manifestUrl: `${origin}/__files__/xfer_${setId}/manifest`,
+    manifestSha256: "a".repeat(64),
+    fileCount: 1,
+    totalBytes: 10,
+    ...over,
+  };
+}
+function listingFrom(origin: string, over: Record<string, unknown> = {}) {
+  return {
+    v: 1,
+    exportId: EXPORT_ID,
+    mode: "wholeSet",
+    complete: false,
+    encrypted: false,
+    ageHeaderBase64: null,
+    summary: SUMMARY,
+    offers: [{ part: 1, offer: offerFrom(origin, 1) }],
+    manifestOffer: null,
+    ...over,
+  };
+}
+
+describe("what the old instance's listing may say", () => {
+  it("keeps only the checked fields of a sound listing", async () => {
+    const old = await fakeOldInstance((origin) =>
+      listingFrom(origin, {
+        extra: "dropped",
+        summary: { ...SUMMARY, extra: { nested: true } },
+        offers: [{ part: 1, offer: { ...offerFrom(origin, 1), extra: "dropped" }, extra: "dropped" }],
+      }),
+    );
+    const next = await startSide("new", {}, { now: Date.now() });
+    const started = await next.move.puller.start({ code: old.code, reauth }, null);
+    expect(started.summary).toEqual(SUMMARY);
+    expect(started.sourceHost).toBe(new URL(old.origin).host);
+    const listing = getPull(started.importId)?.listing;
+    expect(Object.keys(listing ?? {}).toSorted()).toEqual(
+      [
+        "v",
+        "exportId",
+        "mode",
+        "complete",
+        "encrypted",
+        "ageHeaderBase64",
+        "summary",
+        "offers",
+        "manifestOffer",
+      ].toSorted(),
+    );
+    expect(listing?.offers).toEqual([{ part: 1, offer: offerFrom(old.origin, 1) }]);
+  });
+
+  it.each([
+    [
+      "a set of more than one file",
+      (o: string) => ({ offers: [{ part: 1, offer: offerFrom(o, 1, { fileCount: 2 }) }] }),
+    ],
+    [
+      "one set id for two parts",
+      (o: string) => ({
+        offers: [
+          { part: 1, offer: offerFrom(o, 1) },
+          { part: 2, offer: offerFrom(o, 1) },
+        ],
+      }),
+    ],
+    ["the manifest under a part's set id", (o: string) => ({ manifestOffer: offerFrom(o, 1) })],
+    [
+      "an offer that fails the component's own check",
+      (o: string) => ({ offers: [{ part: 1, offer: offerFrom(o, 1, { v: 2 }) }] }),
+    ],
+    ["a part on another origin", () => ({ offers: [{ part: 1, offer: offerFrom("http://127.0.0.2:9", 1) }] })],
+    [
+      "a part over the transfer ceiling",
+      (o: string) => ({ offers: [{ part: 1, offer: offerFrom(o, 1, { totalBytes: LIMITS.fileBytes + 1 }) }] }),
+    ],
+    ["a version that is not text", () => ({ summary: { ...SUMMARY, sourceRuntimeVersion: { toString: "x" } } })],
+    ["a label with control characters", () => ({ summary: { ...SUMMARY, sourceInstanceLabel: "Old\u0007" } })],
+    ["counts under strange names", () => ({ summary: { ...SUMMARY, counts: { "__proto__ ": 1 } } })],
+    ["restored bytes that are not a count", () => ({ summary: { ...SUMMARY, restoredBytes: "1234" } })],
+    ["an age header that is not base64", () => ({ ageHeaderBase64: "<script>" })],
+  ])("refuses %s before anything is claimed here", async (_what, change) => {
+    const old = await fakeOldInstance((origin) => listingFrom(origin, change(origin)));
+    const next = await startSide("new", {}, { now: Date.now() });
+    await expect(next.move.puller.start({ code: old.code, reauth }, null)).rejects.toMatchObject({
+      code: "unreachable",
+    });
+    expect(getImport("imp1")).toBeNull();
+  });
+
+  it("reads and cancels only its own sets, whatever set ids the listing names", async () => {
+    let offers: unknown[] = [];
+    const old = await fakeOldInstance((origin) => {
+      if (offers.length === 0) {
+        offers = [{ part: 1, offer: offerFrom(origin, 1) }];
+      }
+      return listingFrom(origin, { offers });
+    });
+    const next = await startSide("new", {}, { now: Date.now() });
+    // A set of this instance's that is nothing to do with the move: another consumer's, from another peer.
+    const foreign = await next.shared.component.accept({
+      fromPeerId: "someone-else",
+      offer: offerFrom(old.origin, 1),
+      purpose: { kind: "test", ref: "not-a-move" },
+      destination: "elsewhere",
+    });
+    expect(foreign.ok).toBe(true);
+    const { importId } = await next.move.puller.start({ code: old.code, reauth }, null);
+    await next.move.puller.confirm(importId);
+    await next.move.tick();
+    // The listing's part 1 names that set: it is not the pull's, so part 1 has not started.
+    expect(next.move.puller.status(importId)?.parts).toEqual([
+      { partNumber: 1, bytesDone: 0, bytes: 10, state: "waiting" },
+    ]);
+    // Ending the pull cancels its own sets and leaves the other one alone.
+    updateImportStatus(importId, "cancelled");
+    await next.move.tick();
+    expect(next.move.puller.status(importId)?.state).toBe("failed");
+    expect(next.shared.component.status(setIdFor(1))?.state).not.toBe("cancelled");
+    expect(next.shared.component.status(setIdFor(1))?.purpose).toEqual({ kind: "test", ref: "not-a-move" });
+  });
+});
+
+describe("how long a claimed code serves", () => {
+  it("stops serving, and says expired, once the move is older than its sending horizon", async () => {
+    const clock = { now: Date.now() };
+    const { preparedSet } = await fakePreparedSet([Buffer.from("one")]);
+    const old = await startSide("old", { preparedSet }, clock);
+    const next = await startSide("new", {}, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const decoded = decodeMoveCode(code, { allowLoopbackHttp: true });
+    if (!decoded.ok) {
+      throw new Error(decoded.error);
+    }
+    const secret = decoded.fields.secret; // secret-scan-ok: the test's own freshly issued code
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    const claim = getPull(importId)?.claim ?? "";
+    next.move.stop();
+    await until("the part's offer", async () => {
+      await old.move.source.offerReady(EXPORT_ID);
+      return (await listingOffers(old, secret, claim, clock)).length > 0;
+    });
+    const [offer] = await listingOffers(old, secret, claim, clock);
+    const fileUrl = new URL("f/0", offer.manifestUrl).toString();
+    expect((await signedFileGet(fileUrl, secret, claim, clock)).status).toBe(200);
+
+    clock.now += MOVE_SENDING_HORIZON_MS;
+    const purpose = moveTransferPurpose({ exportId: EXPORT_ID, part: 1 });
+    expect(old.move.source.mayServe({ peerId: `code:${getMove(EXPORT_ID)?.keyId}`, purpose })).toBe(false);
+    expect((await signedFileGet(fileUrl, secret, claim, clock)).status).toBe(403);
+    const url = `${old.origin}${MOVE_LISTING_ROUTE_PREFIX}${EXPORT_ID}`;
+    const listing = await fetch(url, {
+      headers: signMoveRequest({
+        key: moveSigningKey(secret),
+        keyId: moveKeyId(secret),
+        method: "GET",
+        url,
+        claim,
+        now: clock.now,
+      }),
+    });
+    expect(listing.status).toBe(410);
+    expect(await listing.json()).toEqual({ error: "expired" });
+    expect((await old.move.source.status(EXPORT_ID))?.state).toBe("expired");
+  });
+
+  it("forgets a refused pull's key once its sets are settled", async () => {
+    const clock = { now: Date.now() };
+    const { preparedSet } = await fakePreparedSet([Buffer.from("one"), Buffer.from("two")], { rolling: true });
+    const old = await startSide("old", { preparedSet }, clock);
+    const next = await startSide("new", {}, clock);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+    await next.move.puller.confirm(importId);
+    await old.move.source.offerReady(EXPORT_ID);
+    await next.move.tick();
+    const setId = getPull(importId)?.listing?.offers[0]?.offer.setId;
+    expect(setId).toMatch(/^[a-f0-9]{64}$/);
+    await until("part 1 to be taken", () => next.shared.component.status(setId ?? "") !== null, next.move.tick);
+    await old.move.source.revoke(EXPORT_ID, "operator");
+    await until("the refusal", () => next.move.puller.status(importId)?.state === "refused", next.move.tick);
+    await until(
+      "the key to be forgotten",
+      () => getPull(importId)?.signingKey === "" && getPull(importId)?.claim === "",
+      next.move.tick,
+    );
+    expect(next.move.puller.status(importId)).toMatchObject({ state: "refused", refusal: "revoked" });
+    // A forgotten key signs nothing more.
+    await expect(
+      next.move.puller.signedFetch(moveTargetSidePeerId(old.peerId), `${old.origin}/__files__/xfer_${setId}/manifest`, {
+        method: "GET",
+        signal: AbortSignal.timeout(1000),
+        redirect: "error",
+      }),
+    ).rejects.toMatchObject({ reason: "unauthorized" });
+  });
+});
+
+async function signedFileGet(url: string, secret: string, claim: string, clock: Clock): Promise<Response> {
+  return await fetch(url, {
+    headers: signMoveRequest({
+      key: moveSigningKey(secret),
+      keyId: moveKeyId(secret),
+      method: "GET",
+      url,
+      claim,
+      now: clock.now,
+    }),
+  });
+}
 
 describe("authority on the transfer route", () => {
   /** A signed request to the old instance's transfer route, as the new instance would make it. */

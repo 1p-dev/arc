@@ -19,8 +19,11 @@
  *
  * WHO MAY BE SERVED, asked on every request: the holder of this export's
  * current code (`code:<key id>`), with the claim token the first puller
- * presented, while the code is not revoked and the move not refused. A revoked
- * code stops the next range of a part already moving.
+ * presented, while the code is not revoked, the move not refused and not
+ * older than `MOVE_SENDING_HORIZON_MS`. Revoking the code revokes its sets in
+ * the component, which also cuts a part still streaming. A move whose every
+ * part and manifest are confirmed has its sets revoked the same way: nothing
+ * is served after done.
  */
 
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
@@ -65,6 +68,7 @@ import { BackupMoveUnavailableError, type BackupMoveDeps, type PreparedSetEvent 
 import { MoveSourceError } from "./errors.js";
 import { moveSourceRef, parseMoveSourceRef } from "./handles.js";
 import {
+  MOVE_SENDING_HORIZON_MS,
   claimMove,
   getMove,
   getMoveByKeyId,
@@ -90,6 +94,9 @@ export type MoveListingAnswer =
   | { status: number; body: { error: string; detail?: MoveRefusalDetail } };
 
 const peerOf = (move: Pick<MoveRecord, "keyId">) => `code:${move.keyId}`;
+/** Whether a move is past the time it may still send anything, claimed or not. */
+const pastSendingHorizon = (move: Pick<MoveRecord, "createdAt">, now: number) =>
+  now >= move.createdAt + MOVE_SENDING_HORIZON_MS;
 const PART_ON_DISK = new Set(["ready", "downloaded"]);
 const LIVE_SET_STATES = new Set(["offered", "fetching", "arrived"]);
 
@@ -141,7 +148,8 @@ export class MoveSource {
       q.peerId === peerOf(move) &&
       move.claimDigest !== null &&
       move.revokedAt === null &&
-      move.refusal === null,
+      move.refusal === null &&
+      !pastSendingHorizon(move, this.ctx.now()),
     );
   }
 
@@ -173,8 +181,28 @@ export class MoveSource {
         .catch(() => log.warn(`evt=backup_move_confirm_failed export=${ref.exportId} part=${part}`));
     }
     this.ctx.deps().audit(move?.createdBy ?? "system", "move.part", ref.exportId, { part: ref.part });
-    // The window may have room for the next part now.
-    void this.offerReady(ref.exportId);
+    // The window may have room for the next part now; or everything is here, and serving ends.
+    void this.offerReady(ref.exportId).then(() => this.closeIfDone(ref.exportId));
+  }
+
+  /** A move whose every part and manifest are confirmed serves nothing more: its sets are revoked in the component. */
+  private async closeIfDone(exportId: string): Promise<void> {
+    try {
+      const move = getMove(exportId);
+      const shared = this.ctx.shared();
+      if (!move || !shared) {
+        return;
+      }
+      // A set of this code still offered or fetching means not done, without reading every part's set.
+      if (shared.component.list({ peerId: peerOf(move), direction: "outbound", active: true, summary: true }).length) {
+        return;
+      }
+      if ((await this.status(exportId))?.state === "done") {
+        await shared.component.revoke({ peerId: peerOf(move) });
+      }
+    } catch {
+      log.warn(`evt=backup_move_close_failed export=${exportId}`);
+    }
   }
 
   /** Lane 3's prepared-set events: offer a part the moment it is ready, if a claimed move wants it. */
@@ -289,7 +317,7 @@ export class MoveSource {
       return null;
     }
     const prepared = await this.ctx.deps().preparedSet.preparedSetStatus(exportId);
-    const sets = this.outboundSets(move, exportId);
+    const sets = this.outboundSets(move, exportId, prepared?.parts ?? []);
     const parts: MovePartStatus[] = (prepared?.parts ?? []).map((part) => {
       const set = sets.get(part.partNumber);
       return {
@@ -335,6 +363,11 @@ export class MoveSource {
     if (!shared) {
       return { status: 503, body: { error: "unavailable" } };
     }
+    const digest = moveClaimDigest(request.claim);
+    // A second holder of the code learns only that it was claimed, never how the move stands.
+    if (move.claimDigest !== null && move.claimDigest !== digest) {
+      return { status: 409, body: { error: "already_claimed" } };
+    }
     if (move.revokedAt !== null) {
       return { status: 403, body: { error: "revoked" } };
     }
@@ -345,7 +378,9 @@ export class MoveSource {
       };
     }
     const now = this.ctx.now();
-    const digest = moveClaimDigest(request.claim);
+    if (pastSendingHorizon(move, now)) {
+      return { status: 410, body: { error: "expired" } };
+    }
     if (move.claimDigest === null) {
       if (move.expiresAt <= now) {
         return { status: 410, body: { error: "expired" } };
@@ -376,8 +411,6 @@ export class MoveSource {
         peerId: request.puller.peerId,
         label: request.puller.label,
       });
-    } else if (move.claimDigest !== digest) {
-      return { status: 409, body: { error: "already_claimed" } };
     }
     const { preparedSet } = this.ctx.deps();
     const prepared = await preparedSet.preparedSetStatus(exportId);
@@ -388,7 +421,7 @@ export class MoveSource {
     // Offering hashes each part, so it runs behind this answer; the puller asks again.
     void this.offerReady(exportId);
     const claimed = getMove(exportId) ?? move;
-    const sets = this.outboundSets(claimed, exportId);
+    const sets = this.outboundSets(claimed, exportId, prepared.parts);
     const offers: MoveListing["offers"] = [];
     for (const [part, set] of sets) {
       if (part !== "manifest" && set.offer) {
@@ -443,14 +476,21 @@ export class MoveSource {
   private async offerNow(exportId: string): Promise<void> {
     const move = getMove(exportId);
     const shared = this.ctx.shared();
-    if (!move || !shared || !move.claimDigest || move.revokedAt !== null || move.refusal) {
+    if (
+      !move ||
+      !shared ||
+      !move.claimDigest ||
+      move.revokedAt !== null ||
+      move.refusal ||
+      pastSendingHorizon(move, this.ctx.now())
+    ) {
       return;
     }
     const prepared = await this.ctx.deps().preparedSet.preparedSetStatus(exportId);
     if (!prepared) {
       return;
     }
-    const sets = this.outboundSets(move, exportId);
+    const sets = this.outboundSets(move, exportId, prepared.parts);
     // A part with no set, or whose set failed on the way (the receipt said so, or it ran out of
     // time), is offered (again) while it is on disk; a live or arrived set is left alone.
     const needsOffer = (part: number | "manifest") => {
@@ -510,24 +550,38 @@ export class MoveSource {
     log.warn(`evt=backup_move_refused export=${move.exportId} reason=part_too_large part=${detail.partNumber}`);
   }
 
-  /** This move's newest live set per part (and the manifest), from the component's own rows. */
+  /**
+   * This move's newest set per part (and the manifest), from the component's
+   * own rows. Each part is looked up by its own purpose: one listing of the
+   * peer's sets stops at the component's 200, which a backup of 200 parts
+   * would pass.
+   */
   private outboundSets(
     move: MoveRecord,
     exportId: string,
+    parts: ReadonlyArray<{ partNumber: number }>,
   ): Map<number | "manifest", { state: string; offer: TransferOffer | undefined }> {
     const shared = this.ctx.shared();
     const sets = new Map<number | "manifest", { state: string; offer: TransferOffer | undefined }>();
     if (!shared) {
       return sets;
     }
-    // Newest first, and a part is only ever offered again once its set has gone, so the newest is the one.
-    for (const set of shared.component.list({ peerId: peerOf(move), direction: "outbound", summary: true })) {
-      const ref = parseMoveTransferPurpose(set.purpose);
-      if (!ref || ref.exportId !== exportId || sets.has(ref.part)) {
-        continue;
+    const refs: MoveSetRef[] = [
+      ...parts.map((part) => ({ exportId, part: part.partNumber })),
+      { exportId, part: "manifest" },
+    ];
+    for (const ref of refs) {
+      // Newest first, and a part is only ever offered again once its set has gone, so the newest is the one.
+      const [set] = shared.component.list({
+        purpose: moveTransferPurpose(ref),
+        peerId: peerOf(move),
+        direction: "outbound",
+        summary: true,
+      });
+      if (set) {
+        // A failed, revoked or expired set is reported, and its offer is no longer one to take.
+        sets.set(ref.part, { state: set.state, offer: LIVE_SET_STATES.has(set.state) ? set.offer : undefined });
       }
-      // A failed, revoked or expired set is reported, and its offer is no longer one to take.
-      sets.set(ref.part, { state: set.state, offer: LIVE_SET_STATES.has(set.state) ? set.offer : undefined });
     }
     return sets;
   }
@@ -585,6 +639,9 @@ function sourceState(
   const confirmed = parts.filter((part) => part.state === "confirmed").length;
   if (partsTotal !== null && confirmed === partsTotal && manifestConfirmed) {
     return "done";
+  }
+  if (pastSendingHorizon(move, now)) {
+    return "expired";
   }
   return confirmed > 0 || parts.some((part) => part.state === "sending") ? "sending" : "waiting";
 }

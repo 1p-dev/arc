@@ -20,6 +20,18 @@
  *
  * THE OLD INSTANCE IS `move:<its peer id>` here, a namespace no A2A peer id
  * can collide with.
+ *
+ * WHAT THE OLD INSTANCE SAYS IS CHECKED, NOT TRUSTED. A listing is rebuilt
+ * from its checked fields: the summary within bounds, and every offer through
+ * the component's own `parseOffer`, one file each, a unique set id, and a
+ * manifest URL on the code's origin. A pull reads, settles and cancels only
+ * sets whose purpose names its own export and whose peer is `move:<the old
+ * instance's peer id>`, and has at most `MOVE_PULL_MAX_OPEN_SETS` of them open
+ * at once, counted from the component's rows as A2A counts a peer's.
+ *
+ * THE KEY IS FORGOTTEN once a pull has ended and none of its sets still needs
+ * it (a receipt still owed to the old instance is signed with it): the row's
+ * derived key and claim token are blanked.
  */
 
 import { a2aDownloadCaps } from "../../a2a/files/transfer-contract.js";
@@ -27,9 +39,12 @@ import { A2aOutboundBlockedError, createA2aGuardedFetch, type A2aOutboundCaps } 
 import { compareEasyVersions } from "../../config/version.js";
 import type { SharedInstanceTransfer } from "../../instance-transfer-host/consumers.js";
 import {
+  LIMITS,
   TransferFetchRefusal,
+  parseOffer,
   type TransferEvent,
   type TransferFetchInit,
+  type TransferOffer,
   type TransferRefusal,
   type TransferRefusalToken,
   type TransferReservation,
@@ -46,6 +61,7 @@ import {
   type FreshCheckResult,
   type ImportPartStatus,
   type ImportPreviewSummary,
+  type ManifestSummaryV7,
   type MoveListing,
   type MoveRefusal,
   type MoveRefusalDetail,
@@ -57,11 +73,21 @@ import {
   type PullStatusResponse,
 } from "../full-contracts.js";
 import { forgetImportUnlock } from "../import-unlock.js";
+import { isManifestSummary } from "../manifest.js";
 import { getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import type { BackupMoveDeps } from "./deps.js";
 import { parsePullDestination, pullDestination } from "./handles.js";
-import { findPull, getPull, listActivePulls, putPull, updatePull, type PullRecord } from "./store.js";
+import {
+  findPull,
+  forgetPullKeys,
+  getPull,
+  listActivePulls,
+  listEndedPullsHoldingKeys,
+  putPull,
+  updatePull,
+  type PullRecord,
+} from "./store.js";
 
 const log = createSubsystemLogger("backup-move");
 
@@ -73,6 +99,15 @@ const TRANSFER_JSON_CAPS: A2aOutboundCaps = { totalMs: 60_000, maxBytes: 16 * 10
 export const PULL_GIVES_UP_AFTER_MS = 2 * 60 * 60 * 1000;
 /** Parts a listing may name; a real backup has a few dozen. */
 const MAX_LISTED_PARTS = 2_000;
+/** Sets one pull may have open (offered or fetching) at once; each is one part of up to a gigabyte. */
+export const MOVE_PULL_MAX_OPEN_SETS = 4;
+/** Bounds on the listing's summary, which the Restore tab and the checks read. */
+const SUMMARY_VERSION = /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/;
+const SUMMARY_COUNT_KEY = /^[A-Za-z]{1,32}$/;
+const SUMMARY_MAX_COUNT_KEYS = 64;
+const SUMMARY_MAX_LABEL_LENGTH = 256;
+/** The age header's own read ceiling is 64 KiB; its base64 fits in this, as `backup.import.unlock` accepts. */
+const MAX_AGE_HEADER_BASE64 = 128 * 1024;
 
 const SET_ID_IN_PATH = /^\/__files__\/xfer_([a-f0-9]{64})\//;
 
@@ -112,40 +147,116 @@ function capsFor(init: TransferFetchInit): A2aOutboundCaps {
   return Number.isSafeInteger(remaining) && remaining > 0 ? a2aDownloadCaps(remaining) : TRANSFER_JSON_CAPS;
 }
 
-function validListing(value: unknown, exportId: string): MoveListing | null {
-  const listing = value as MoveListing | null;
+/** The listing's summary rebuilt from its checked fields, or null when any is out of shape or bounds. */
+function validSummary(value: unknown): ManifestSummaryV7 | null {
+  if (!isManifestSummary(value)) {
+    return null;
+  }
+  const counts = Object.entries(value.counts);
+  const label = value.sourceInstanceLabel;
   if (
-    !listing ||
-    typeof listing !== "object" ||
+    !SUMMARY_VERSION.test(value.sourceRuntimeVersion) ||
+    (label !== null && (label.length > SUMMARY_MAX_LABEL_LENGTH || /\p{Cc}/u.test(label))) ||
+    counts.length > SUMMARY_MAX_COUNT_KEYS ||
+    counts.some(([key]) => !SUMMARY_COUNT_KEY.test(key))
+  ) {
+    return null;
+  }
+  return {
+    sourceRuntimeVersion: value.sourceRuntimeVersion,
+    sourceInstanceLabel: label,
+    counts: Object.fromEntries(counts) as ManifestSummaryV7["counts"],
+    restoredBytes: value.restoredBytes,
+    hasInstanceEntity: value.hasInstanceEntity,
+    includesSecrets: value.includesSecrets, // secret-scan-ok: a boolean flag name
+    encrypted: value.encrypted,
+  };
+}
+
+/** One set of the move: the component's own offer check, one file within the part ceiling, served from the code's origin. */
+function validSetOffer(value: unknown, origin: string, allowLoopbackHttp: boolean): TransferOffer | null {
+  const offer = parseOffer(value, allowLoopbackHttp);
+  return offer &&
+    offer.fileCount === 1 &&
+    offer.totalBytes <= LIMITS.fileBytes &&
+    new URL(offer.manifestUrl).origin === origin
+    ? offer
+    : null;
+}
+
+/** The listing rebuilt from its checked fields only, or null when anything in it is out of shape. */
+function validListing(
+  value: unknown,
+  pull: Pick<PullRecord, "exportId" | "origin">,
+  allowLoopbackHttp: boolean,
+): MoveListing | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+  const listing = value as Record<string, unknown>;
+  const { mode, complete, encrypted, ageHeaderBase64 } = listing;
+  if (
     listing.v !== 1 ||
-    listing.exportId !== exportId ||
-    (listing.mode !== "wholeSet" && listing.mode !== "rollingWindow") ||
-    typeof listing.complete !== "boolean" ||
-    typeof listing.encrypted !== "boolean" ||
-    (listing.ageHeaderBase64 !== null && typeof listing.ageHeaderBase64 !== "string") ||
-    !listing.summary ||
-    typeof listing.summary !== "object" ||
+    listing.exportId !== pull.exportId ||
+    (mode !== "wholeSet" && mode !== "rollingWindow") ||
+    typeof complete !== "boolean" ||
+    typeof encrypted !== "boolean" ||
+    (ageHeaderBase64 !== null &&
+      (typeof ageHeaderBase64 !== "string" ||
+        ageHeaderBase64.length > MAX_AGE_HEADER_BASE64 ||
+        !/^[A-Za-z0-9+/]*={0,2}$/.test(ageHeaderBase64))) ||
     !Array.isArray(listing.offers) ||
     listing.offers.length > MAX_LISTED_PARTS
   ) {
     return null;
   }
+  const summary = validSummary(listing.summary);
+  if (!summary) {
+    return null;
+  }
   const parts = new Set<number>();
-  for (const entry of listing.offers) {
+  const setIds = new Set<string>();
+  const offers: MoveListing["offers"] = [];
+  for (const entry of listing.offers as unknown[]) {
+    const { part, offer: raw } = (entry && typeof entry === "object" ? entry : {}) as {
+      part?: unknown;
+      offer?: unknown;
+    };
     if (
-      !entry ||
-      !Number.isSafeInteger(entry.part) ||
-      entry.part < 1 ||
-      entry.part > MAX_LISTED_PARTS ||
-      parts.has(entry.part) ||
-      !entry.offer ||
-      typeof entry.offer !== "object"
+      typeof part !== "number" ||
+      !Number.isSafeInteger(part) ||
+      part < 1 ||
+      part > MAX_LISTED_PARTS ||
+      parts.has(part)
     ) {
       return null;
     }
-    parts.add(entry.part);
+    const offer = validSetOffer(raw, pull.origin, allowLoopbackHttp);
+    if (!offer || setIds.has(offer.setId)) {
+      return null;
+    }
+    parts.add(part);
+    setIds.add(offer.setId);
+    offers.push({ part, offer });
   }
-  return listing;
+  let manifestOffer: TransferOffer | null = null;
+  if (listing.manifestOffer !== null) {
+    manifestOffer = validSetOffer(listing.manifestOffer, pull.origin, allowLoopbackHttp);
+    if (!manifestOffer || setIds.has(manifestOffer.setId)) {
+      return null;
+    }
+  }
+  return {
+    v: 1,
+    exportId: pull.exportId,
+    mode,
+    complete,
+    encrypted,
+    ageHeaderBase64,
+    summary,
+    offers,
+    manifestOffer,
+  };
 }
 
 export class MovePullError extends Error {
@@ -184,6 +295,8 @@ function blockerMessage(code: PreviewBlocker["code"]): string {
 
 export class MovePuller {
   private polling: Promise<void> | null = null;
+  /** Sets whose `accept` is still running, with the pull they are for: counted as open before their row exists. */
+  private readonly accepting = new Map<string, string>();
 
   constructor(private readonly ctx: MovePullContext) {}
 
@@ -203,7 +316,7 @@ export class MovePuller {
     const purpose = setId ? this.ctx.shared()?.component.status(setId)?.purpose : undefined;
     const ref = purpose ? parseMoveTransferPurpose(purpose) : null;
     const pull = ref ? this.pullFor(peerId, ref.exportId) : null;
-    if (!pull) {
+    if (!pull?.signingKey || !pull.claim) {
       throw new TransferFetchRefusal("unauthorized");
     }
     if (target.origin !== pull.origin) {
@@ -444,7 +557,12 @@ export class MovePuller {
     return listActivePulls().length > 0;
   }
 
-  /** Ask every open pull's listing again, accept what is new and settle. One pass at a time; never throws. */
+  /** Whether the timer still has work here: an open pull, or an ended one whose key is not forgotten yet. */
+  needsTicks(): boolean {
+    return this.hasActivePulls() || listEndedPullsHoldingKeys().length > 0;
+  }
+
+  /** Ask every open pull's listing again, accept what is new and settle, then forget spent keys. One pass at a time; never throws. */
   pollAll(): Promise<void> {
     this.polling ??= (async () => {
       for (const pull of listActivePulls()) {
@@ -453,6 +571,11 @@ export class MovePuller {
         } catch {
           log.warn(`evt=backup_pull_poll_failed import=${pull.importId}`);
         }
+      }
+      try {
+        this.forgetSpentKeys();
+      } catch {
+        log.warn("evt=backup_pull_forget_failed");
       }
     })().finally(() => {
       this.polling = null;
@@ -488,15 +611,22 @@ export class MovePuller {
     }
     const fromPeerId = moveTargetSidePeerId(pull.sourcePeerId);
     const destination = pullDestination(pull.importId);
-    const entries: Array<{ part: number | "manifest"; offer: unknown }> = [...listing.offers];
+    const entries: Array<{ part: number | "manifest"; offer: TransferOffer }> = [...listing.offers];
     if (listing.manifestOffer) {
       entries.push({ part: "manifest", offer: listing.manifestOffer });
     }
+    let open = this.openSets(pull);
     for (const entry of entries) {
-      const setId = (entry.offer as { setId?: unknown }).setId;
-      if (typeof setId === "string" && shared.component.status(setId)) {
+      const { setId } = entry.offer;
+      if (this.accepting.has(setId) || shared.component.status(setId)) {
         continue;
       }
+      if (open >= MOVE_PULL_MAX_OPEN_SETS) {
+        // The rest wait for a later listing, once a part here has arrived.
+        break;
+      }
+      open++;
+      this.accepting.set(setId, pull.importId);
       void shared.component
         .accept({
           fromPeerId,
@@ -504,13 +634,68 @@ export class MovePuller {
           purpose: moveTransferPurpose(setRef(pull.exportId, entry.part)),
           destination,
         })
-        .then((accepted) => {
-          if (!accepted.ok) {
-            log.warn(
-              `evt=backup_pull_offer_refused import=${pull.importId} part=${entry.part} reason=${accepted.reason}`,
-            );
-          }
-        });
+        .then(
+          (accepted) => {
+            if (!accepted.ok) {
+              log.warn(
+                `evt=backup_pull_offer_refused import=${pull.importId} part=${entry.part} reason=${accepted.reason}`,
+              );
+            }
+          },
+          () => log.warn(`evt=backup_pull_offer_refused import=${pull.importId} part=${entry.part}`),
+        )
+        .finally(() => this.accepting.delete(setId));
+    }
+  }
+
+  /** This pull's sets that are offered or fetching, from the component's rows as A2A counts a peer's, and those being accepted. */
+  private openSets(pull: PullRecord): number {
+    const open = new Set<string>();
+    const shared = this.ctx.shared();
+    for (const set of shared?.component.list({
+      peerId: moveTargetSidePeerId(pull.sourcePeerId),
+      direction: "inbound",
+      active: true,
+      summary: true,
+    }) ?? []) {
+      if (
+        (set.state === "offered" || set.state === "fetching") &&
+        parseMoveTransferPurpose(set.purpose)?.exportId === pull.exportId
+      ) {
+        open.add(set.setId);
+      }
+    }
+    for (const [setId, importId] of this.accepting) {
+      if (importId === pull.importId) {
+        open.add(setId);
+      }
+    }
+    return open.size;
+  }
+
+  /**
+   * Blank the derived key and claim token of every ended pull none of whose
+   * sets still needs them: nothing offered or fetching, and no receipt still
+   * owed to the old instance.
+   */
+  forgetSpentKeys(): void {
+    const shared = this.ctx.shared();
+    if (!shared) {
+      return;
+    }
+    for (const pull of listEndedPullsHoldingKeys()) {
+      // The component's own "active": retryable receiving work, or a receipt with attempts left.
+      const stillNeeded = shared.component
+        .list({
+          peerId: moveTargetSidePeerId(pull.sourcePeerId),
+          direction: "inbound",
+          active: true,
+          summary: true,
+        })
+        .some((set) => parseMoveTransferPurpose(set.purpose)?.exportId === pull.exportId);
+      if (!stillNeeded) {
+        forgetPullKeys(pull.importId);
+      }
     }
   }
 
@@ -583,15 +768,19 @@ export class MovePuller {
     if (!shared || !pull.listing) {
       return statuses;
     }
-    const entries: Array<{ part: number | "manifest"; setId: unknown }> = pull.listing.offers.map((entry) => ({
+    const entries: Array<{ part: number | "manifest"; setId: string }> = pull.listing.offers.map((entry) => ({
       part: entry.part,
-      setId: (entry.offer as { setId?: unknown }).setId,
+      setId: entry.offer.setId,
     }));
     if (pull.listing.manifestOffer) {
       entries.push({ part: "manifest", setId: pull.listing.manifestOffer.setId });
     }
+    const peerId = moveTargetSidePeerId(pull.sourcePeerId);
     for (const entry of entries) {
-      const status = typeof entry.setId === "string" ? shared.component.status(entry.setId) : null;
+      // Only this pull's own set: that part's purpose, from the old instance, whatever id the listing named.
+      const status = shared.component
+        .list({ purpose: moveTransferPurpose(setRef(pull.exportId, entry.part)), peerId, direction: "inbound" })
+        .find((set) => set.setId === entry.setId);
       if (status) {
         statuses.set(entry.part, status);
       }
@@ -663,7 +852,7 @@ export class MovePuller {
       return { ok: false, refusal: "unreachable", detail: null, retryable: true };
     }
     if (response.status === 200) {
-      const listing = validListing(body, pull.exportId);
+      const listing = validListing(body, pull, this.ctx.shared()?.allowLoopbackHttp === true);
       return listing ? { ok: true, listing } : { ok: false, refusal: "unreachable", detail: null, retryable: false };
     }
     const error = (body as { error?: unknown } | null)?.error;

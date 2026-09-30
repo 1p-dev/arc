@@ -13,8 +13,9 @@
  * for parts that are not offered yet. So while a pull is open, or a move set is
  * still active, this calls `touch()` (never awaited, as the component
  * requires) and asks every open pull's listing, every few seconds, and stops
- * when nothing is left. It is armed by a pull starting, by any move event, and
- * at boot when a pull was open when the process stopped.
+ * when nothing is left, an ended pull whose key is not yet forgotten included.
+ * It is armed by a pull starting, by any move event, and at boot when a pull
+ * was open, or still held a key, when the process stopped.
  */
 
 import type { IncomingMessage } from "node:http";
@@ -115,7 +116,7 @@ export function createBackupMove(
     }
     timer = setInterval(() => {
       void tick().finally(() => {
-        if (!puller.hasActivePulls() && !moveSetsActive()) {
+        if (!puller.needsTicks() && !moveSetsActive()) {
           stop();
         }
       });
@@ -155,7 +156,7 @@ export function createBackupMove(
       unsubscribe = deps().preparedSet.subscribePreparedSet((event) => source.onPreparedSetEvent(event));
       // Events from before a restart are gone: offer what is ready, and resume every open pull.
       source.offerAllLive();
-      if (puller.hasActivePulls()) {
+      if (puller.needsTicks()) {
         arm();
       }
     },

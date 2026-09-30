@@ -2,6 +2,8 @@
 export { createInstanceTransfer } from "./component.js";
 export { registerInstanceTransferHandler, dispatchInstanceTransfer } from "./registration.js";
 export { LIMITS, TransferFetchRefusal } from "./contract.js";
+/** The component's own offer check, for a consumer that carries offers in a message of its own. */
+export { parseOffer } from "./validation.js";
 export type {
   TransferOffer,
   TransferPurpose,
