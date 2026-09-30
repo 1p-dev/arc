@@ -111,16 +111,17 @@ Setting things up is normally done by asking the assistant rather than by callin
 |---|---|---|---|---|
 | `backup.audit.list` | `operator.read` |  | `backup/gateway.ts` |  |
 | `backup.export.candidates` | `operator.write` |  | `backup/gateway.ts` | Enumerate selectable items of a type for the export pickers (agents, shared skills, system notes, jobs, flows, flow providers). |
-| `backup.export.delete` | `operator.write` |  | `backup/gateway.ts` |  |
+| `backup.export.delete` | `operator.admin` |  | `backup/gateway.ts` |  |
+| `backup.export.estimate` | `operator.write` |  | `backup/gateway.ts` | Size a backup before it starts: counts, bytes, parts, free space and the preparation mode. |
 | `backup.export.list` | `operator.read` |  | `backup/gateway.ts` |  |
-| `backup.export.rerun` | `operator.write` |  | `backup/gateway.ts` |  |
-| `backup.export.start` | `operator.write` |  | `backup/gateway.ts` |  |
+| `backup.export.rerun` | `operator.admin` |  | `backup/gateway.ts` |  |
+| `backup.export.start` | `operator.admin` |  | `backup/gateway.ts` |  |
 | `backup.export.status` | `operator.read` |  | `backup/gateway.ts` |  |
-| `backup.import.apply` | `operator.write` |  | `backup/gateway.ts` |  |
-| `backup.import.cancel` | `operator.write` |  | `backup/gateway.ts` |  |
-| `backup.import.create` | `operator.write` |  | `backup/gateway.ts` |  |
+| `backup.import.apply` | `operator.admin` |  | `backup/gateway.ts` |  |
+| `backup.import.cancel` | `operator.admin` |  | `backup/gateway.ts` |  |
+| `backup.import.create` | `operator.admin` |  | `backup/gateway.ts` |  |
 | `backup.import.plan` | `operator.write` |  | `backup/gateway.ts` |  |
-| `backup.import.preview` | `operator.write` |  | `backup/gateway.ts` |  |
+| `backup.import.preview` | `operator.admin` |  | `backup/gateway.ts` |  |
 | `backup.import.status` | `operator.read` |  | `backup/gateway.ts` |  |
 
 ## `browser`

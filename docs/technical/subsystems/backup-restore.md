@@ -31,7 +31,7 @@ If even two parts do not fit, the export is refused before it starts, with the b
 
 | Field | What it holds |
 |---|---|
-| `schemaVersion` | 6 at this commit; versions 1 to 6 are readable. |
+| `schemaVersion` | 7 at this commit; versions 1 to 7 are readable. Schema 7 is schema 6 plus the `instance` scope and entity and a `summary` (counts, restored bytes, whether the archive carries the `instance` entity, secrets and encryption), which readers use without walking `entities`. |
 | `exportId`, `partCount`, `platformVersion`, `createdAt`, `createdBy`, `selection`, `flags`, `scope` | Provenance and exactly what was asked for, so a re-run reproduces it. |
 | `entities[]` | Per entity: `type`, `id`, `name`, `path` in the zip, `sha256`, `bytes`, `deps[]` as type-prefixed ids, `partNumber`, `logicalKey` and `addedBy`. |
 | `projects[]`, `memberships[]`, `globalLinks[]` | The project graph, including `defaultWorkspaceSourceId` (V6) and membership access of `use` or `manage` (V5). |
@@ -42,7 +42,7 @@ Both export and import run project ids through `validateManifestProjectIds`, whi
 
 ## Scope, selection and counts
 
-Scope and content are separate choices. `ExportScope` is one project, all projects, or global, and `validateExportScope` (`runtime/src/backup/scope.ts`) enforces the rules: shared skills and system notes require global scope, every other type requires a project scope, flow providers arrive only as flow dependencies, and a legacy whole-Projects snapshot cannot be created. Candidate enumeration and export start validate against one authoritative project graph snapshot, so a stale or crafted request cannot widen its scope.
+Scope and content are separate choices. `ExportScope` is one project, all projects, global, or the whole instance, and `validateExportScope` (`runtime/src/backup/scope.ts`) enforces the rules: shared skills and system notes require global scope, every other type requires a project scope, flow providers arrive only as flow dependencies, and a legacy whole-Projects snapshot cannot be created. The `instance` scope is the exception that makes a full backup: it selects every type (`instanceScopeSelection`), project member or not, global types and flow providers included, keeps every project in the manifest, and is the only scope that may select the singleton `instance` entity. Candidate enumeration and export start validate against one authoritative project graph snapshot, so a stale or crafted request cannot widen its scope.
 
 Each tick box on the Project Bundle tab shows a count from `backup.export.candidates` for that entity type, filtered to the ids eligible under the current scope.
 
@@ -66,6 +66,8 @@ An entity that packs to nothing is skipped whatever the flags say, and the Proje
 
 With `includeSecrets` off, `isSecretPath` (`runtime/src/backup/pack-files.ts`) filters whole files by name (`.env*`, `credentials`, `*.pem`, `*.key`, `id_rsa`, `.npmrc`, `.netrc` and similar), and `redactSecrets` (`runtime/src/backup/redact.ts`) replaces the value of any secret-named key inside structured payloads with the sentinel `__REDACTED__`. On import `restoreRedacted` puts the live target value back or drops the key, so a merge never overwrites a working credential with a placeholder.
 
+Then a token scan (`runtime/src/backup/token-scan.ts`) reads every text entry the writer appends for a credential's own shape, using the logs' dictionary (`TOKEN_SHAPE_PATTERNS` in `runtime/src/logging/redact.ts`). A hit in a system store, anything under `instance/`, fails the export naming the entry. A hit in the customer's own content (workspace files, uploads, transcripts after redaction, and every entry of a selective export) is carried and listed as a warning (`ExportWarning`), in the `export.ready` audit entry and on `backup.export.status`.
+
 ## Encrypted parts, unlock and the password re-check
 
 A secrets-ticked full backup writes every part as its own [age](https://age-encryption.org/v1) file with the passphrase (scrypt) recipient: `export-<id>-part-001.zip.age`, work factor 18, 64 KiB authenticated chunks. Nothing in a part, entry names included, reads without the passphrase, and the open-source `age` tool opens any part with the same passphrase (`age -d`). The format is implemented over `node:crypto` in `runtime/src/backup/part-encryption.ts` (the `age-encryption` package runs its ciphers on the main thread at about a ninth of the speed) and pinned by the C2SP/CCTV age test vectors in `runtime/test/fixtures/age-cctv/`. An encrypted part is read in place: `openAgePart` gives yauzl a random-access reader that authenticates each chunk before releasing it, so plaintext never touches disk, and a truncated, extended or altered part is refused.
@@ -73,6 +75,14 @@ A secrets-ticked full backup writes every part as its own [age](https://age-encr
 `backup.import.unlock` (`runtime/src/backup/import-unlock.ts`, `operator.admin`) checks a passphrase against one part's header, a staged part's or the move listing's before any part arrives. A wrong one is refused after one scrypt run, about a second, and ten wrong ones lock that import for 15 minutes. A right one is held in memory for that import only and zeroed when the import is cancelled, forgotten or a day old; it is never written, logged, audited or returned, and a restart asks for it again.
 
 A secrets-ticked backup, issuing a move code and every restore carry a `ReauthProof`: the operator's password, checked on the server by `verifyReauthProof` (`runtime/src/backup/reauth.ts`) against the user signed in on the requesting browser device. Nothing is kept, so a proof is single use, five wrong passwords lock that user out for 15 minutes, and a connection with no signed-in user behind it is refused (`reauth_unavailable`).
+
+## The full backup: the census and the `instance` entity
+
+A full backup carries everything no other packer does as one singleton entity, `instance`, packed last by `runtime/src/backup/pack-instance.ts`. What it carries is decided by the census (`runtime/src/backup/census.ts`): one entry per store, naming exactly one owner (a packer, the manifest's project graph, `instance`, `rebuild`, `keepTarget` or `leave`) and whether it is secret. `census.test.ts` enumerates every top-level entry of the three data roots in each boot-matrix fixture and in a freshly booted tenant (`census-fresh-tree.json`), every entry under `state/agents/<id>/`, every database the SQLite write census knows, every table of `easy.db` and `orchestration.db`, and every top-level config key, and fails when one has no owner. Adding a store is one census line.
+
+The entity's primary file, `instance/instance.json`, is the `InstanceBundle`: the carried config keys (`instance/config.json`, includes resolved, `${VAR}` and vault references kept, never an instance-bound path from `runtime/src/canon/instance-bound-config.ts` and never `agents.list`), every carried file under `instance/files/<root>/`, consistent `backup()` snapshots of the databases no packer reads by row (`instance/databases/`, taken off the event loop by `runtime/src/easy-db/sqlite-snapshot.ts`), JSON-lines row dumps of the census's tables (`instance/rows/`), and what was left out. A top-level entry the census does not name is carried and listed as `unclassified`. With secrets off, secret stores are omitted and named, JSON and database values are redacted with vault references kept (`redactSecretValues`), and database text holding a credential's shape is masked; with secrets on, secret stores travel under `instance/secrets/`. The vault's items travel only through the vault's own export (`runtime/src/backup/instance-vault.ts`), never as a file.
+
+`backup.export.estimate` sizes a backup before it starts, from the same census walk (`runtime/src/backup/estimate.ts`).
 
 ## What never travels
 
@@ -118,7 +128,7 @@ Export parts live under `backups/exports/<exportId>` in the runtime's orchestrat
 
 ## The RPC surface
 
-The page calls thirteen methods, registered by `registerBackupGatewayMethods` in `runtime/src/backup/gateway.ts`: `backup.export.start`, `backup.export.status`, `backup.export.list`, `backup.export.candidates`, `backup.export.delete`, `backup.export.rerun`, `backup.import.create`, `backup.import.status`, `backup.import.preview`, `backup.import.plan`, `backup.import.apply`, `backup.import.cancel`, `backup.audit.list`. Parameters and responses are on the reference page.
+The page calls fourteen methods, registered by `registerBackupGatewayMethods` in `runtime/src/backup/gateway.ts`: `backup.export.start`, `backup.export.estimate`, `backup.export.status`, `backup.export.list`, `backup.export.candidates`, `backup.export.delete`, `backup.export.rerun`, `backup.import.create`, `backup.import.status`, `backup.import.preview`, `backup.import.plan`, `backup.import.apply`, `backup.import.cancel`, `backup.audit.list`. Every method that writes (export start, delete and rerun; import create, preview, apply and cancel) needs `operator.admin`, because a backup can carry every secret and a restore replaces the stores. Parameters and responses are on the reference page.
 
 ## Related
 
