@@ -10,6 +10,7 @@ import {
 } from "../easy-db/orchestration-store.js";
 import { createProject } from "../projects/store.js";
 import { captureEnv } from "../test-utils/env.js";
+import { listAudit } from "./audit.js";
 import { startExport } from "./export.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
 import { extractAllToDir } from "./import-archive.js";
@@ -98,13 +99,19 @@ function seedSharedSkill(): string {
   return "greeter";
 }
 
-function runInstanceExport(): Promise<{ record: ExportRecord; parts: string[] }> {
+function runInstanceExport(
+  options: { includeWorkspaceFiles?: boolean } = {},
+): Promise<{ record: ExportRecord; parts: string[] }> {
   const parts: string[] = [];
   return new Promise((resolve, reject) => {
     startExport({
       selection: instanceScopeSelection(),
       scope: { kind: "instance" },
-      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+      flags: {
+        includeDependencies: true,
+        includeWorkspaceFiles: options.includeWorkspaceFiles ?? false,
+        includeSecrets: false,
+      },
       actor: "tester",
       platformVersion: "test",
       onPartFinalized: async ({ path: partPath, filename }) => {
@@ -187,5 +194,18 @@ describe("the instance scope", () => {
     expect(master.summary.restoredBytes).toBeGreaterThan(0);
     expect(fs.existsSync(path.join(dir, "instance", "instance.json"))).toBe(true);
     expect(fs.existsSync(path.join(dir, "instance", "config.json"))).toBe(true);
+  });
+
+  it("carries a credential-shaped string in the customer's own file with a warning, never a failure", async () => {
+    const workspaceId = seedUnlinkedWorkspace();
+    const localPath = path.join(root, "unlinked-workspace");
+    fs.writeFileSync(path.join(localPath, "notes.md"), "deploy key: sk-customerA1b2C3d4E5f6G7h8\n"); // secret-scan-ok: a test canary, not a credential
+    const { record } = await runInstanceExport({ includeWorkspaceFiles: true });
+    expect(record.status).toBe("ready");
+    const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
+    expect(ready?.details?.warningCount).toBe(1);
+    expect(ready?.details?.warnings).toEqual([
+      { kind: "tokenShape", archivePath: expect.stringContaining(`workspaces/${workspaceId}/`) },
+    ]);
   });
 });

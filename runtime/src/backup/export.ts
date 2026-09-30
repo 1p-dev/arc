@@ -332,6 +332,9 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     entityCount: entities.length,
     skippedCount: skipped.length,
     ...(skipped.length > 0 ? { skipped } : {}),
+    // Credential-shaped strings in the customer's own content, carried anyway
+    // (token-scan.ts); `backup.export.status` reads them back from here.
+    ...(writer.warningCount > 0 ? { warnings: writer.warnings, warningCount: writer.warningCount } : {}),
   });
 
   if (options.onComplete) {

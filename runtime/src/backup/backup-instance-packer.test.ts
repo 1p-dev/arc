@@ -10,7 +10,7 @@ import {
   setOrchestrationDbPathForTests,
 } from "../easy-db/orchestration-store.js";
 import { captureEnv } from "../test-utils/env.js";
-import { censusKey, INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
+import { censusKey, EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, type InstanceBundle } from "./full-contracts.js";
 import { extractAllToDir } from "./import-archive.js";
 import { packInstance } from "./pack-instance.js";
 import { SECRET_SENTINEL } from "./redact.js";
@@ -382,6 +382,38 @@ describe("the instance packer with secrets", () => {
 });
 
 describe("the token scan", () => {
+  it("fails on a system store and warns on the customer's own content", async () => {
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "warn", scanForTokenShapes: true });
+    const leak = `pasted: ${canary("content")}\n`;
+    await writer.append("workspaces/ws-1/files/notes.md", leak);
+    await writer.append("chats/c-1/uploads/key.txt", leak);
+    await writer.append("workspaces/ws-1/files/clean.md", "nothing to see\n");
+    expect(writer.warnings).toEqual([
+      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/notes.md" },
+      { kind: "tokenShape", archivePath: "chats/c-1/uploads/key.txt" },
+    ]);
+    expect(writer.warningCount).toBe(2);
+    await expect(writer.append("instance/files/state/telegram/notes.txt", leak)).rejects.toThrow(TokenShapeError);
+    await writer.close().catch(() => undefined);
+  });
+
+  it("lists at most a hundred warnings and counts them all", async () => {
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "many", scanForTokenShapes: true });
+    for (let index = 0; index < 150; index += 1) {
+      await writer.append(`workspaces/ws-1/files/key-${index}.txt`, canary(`n${index}`));
+    }
+    expect(writer.warnings).toHaveLength(EXPORT_WARNINGS_LISTED);
+    expect(writer.warningCount).toBe(150);
+    await writer.close();
+  });
+
+  it("scans nothing when secrets are included", async () => {
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "ticked", scanForTokenShapes: false });
+    await writer.append("instance/files/state/.env", `KEY=${canary("ticked")}`); // secret-scan-ok: a test canary, not a credential
+    expect(writer.warningCount).toBe(0);
+    await writer.close();
+  });
+
   it("finds a credential's shape and leaves identifiers that only start like one", () => {
     expect(hasTokenShape(`key=${canary("x")}`)).toBe(true);
     expect(hasTokenShape("ghp_abcdefghij1234567890abcd")).toBe(true);
