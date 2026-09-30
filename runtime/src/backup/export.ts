@@ -11,7 +11,12 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readProjectAvatarImage } from "../projects/avatars.js";
 import { writeAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
-import type { ManifestSummaryV7, MasterManifestV7, PreparedSetMode } from "./full-contracts.js";
+import {
+  INSTANCE_ENTITY_TYPE,
+  type ManifestSummaryV7,
+  type MasterManifestV7,
+  type PreparedSetMode,
+} from "./full-contracts.js";
 import { buildManifestSummary } from "./manifest-summary.js";
 import {
   BACKUP_SCHEMA_VERSION,
@@ -230,8 +235,11 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
         skipped.push({ type: resolvedEntity.type, id: resolvedEntity.id, reason });
         continue;
       }
+      // The `instance` entity is never skipped: a full backup without it is not
+      // a full backup, and its token scan must fail the export, not vanish.
       if (
         options.flags.skipOnError &&
+        resolvedEntity.type !== INSTANCE_ENTITY_TYPE &&
         !requiredDefaultWorkspaceKeys.has(`${resolvedEntity.type}:${resolvedEntity.id}`)
       ) {
         skipped.push({ type: resolvedEntity.type, id: resolvedEntity.id, reason });

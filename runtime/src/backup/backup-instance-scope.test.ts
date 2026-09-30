@@ -100,7 +100,7 @@ function seedSharedSkill(): string {
 }
 
 function runInstanceExport(
-  options: { includeWorkspaceFiles?: boolean } = {},
+  options: { includeWorkspaceFiles?: boolean; skipOnError?: boolean } = {},
 ): Promise<{ record: ExportRecord; parts: string[] }> {
   const parts: string[] = [];
   return new Promise((resolve, reject) => {
@@ -111,6 +111,7 @@ function runInstanceExport(
         includeDependencies: true,
         includeWorkspaceFiles: options.includeWorkspaceFiles ?? false,
         includeSecrets: false,
+        ...(options.skipOnError ? { skipOnError: true } : {}),
       },
       actor: "tester",
       platformVersion: "test",
@@ -207,5 +208,11 @@ describe("the instance scope", () => {
     expect(ready?.details?.warnings).toEqual([
       { kind: "tokenShape", archivePath: expect.stringContaining(`workspaces/${workspaceId}/`) },
     ]);
+  });
+
+  it("fails, even when failures may be skipped, when a system store holds a credential", async () => {
+    fs.mkdirSync(path.join(state, "telegram"), { recursive: true });
+    fs.writeFileSync(path.join(state, "telegram", "notes.txt"), "sk-systemstoreA1b2C3d4E5f6G7h8\n"); // secret-scan-ok: a test canary, not a credential
+    await expect(runInstanceExport({ skipOnError: true })).rejects.toThrow("instance/files/state/telegram/notes.txt");
   });
 });

@@ -17,7 +17,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createWriteStream } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { compactSqliteFile } from "../easy-db/sqlite-snapshot.js";
 import { redactSensitiveText } from "../logging/redact.js";
 import { yieldTick } from "./pack-types.js";
@@ -135,6 +135,7 @@ export async function redactDatabaseCopy(path: string): Promise<void> {
       const page = db.prepare(
         `SELECT rowid AS "__backup_rowid", ${selectList} FROM ${quotedTable} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
       );
+      const updateByColumn = new Map<string, StatementSync>();
       let after = Number.MIN_SAFE_INTEGER;
       for (;;) {
         const rows = page.all(after, PAGE_ROWS) as Array<Record<string, unknown>>;
@@ -157,10 +158,14 @@ export async function redactDatabaseCopy(path: string): Promise<void> {
           db.exec("BEGIN");
           try {
             for (const update of updates) {
-              db.prepare(`UPDATE ${quotedTable} SET ${quoteIdentifier(update.column)} = ? WHERE rowid = ?`).run(
-                update.value as string,
-                update.rowid,
-              );
+              let statement = updateByColumn.get(update.column);
+              if (!statement) {
+                statement = db.prepare(
+                  `UPDATE ${quotedTable} SET ${quoteIdentifier(update.column)} = ? WHERE rowid = ?`,
+                );
+                updateByColumn.set(update.column, statement);
+              }
+              statement.run(update.value as string, update.rowid);
             }
             db.exec("COMMIT");
           } catch (error) {
