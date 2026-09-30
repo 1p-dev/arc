@@ -10,9 +10,22 @@ Every tab is a route. Project Bundle sits at `/admin/backups`, the rest at `/adm
 
 ## The bundle format
 
-An export is one or more zip parts written by `ZipPartWriter` (`runtime/src/backup/zip-stream.ts`), named `export-<exportId>-part-NNN.zip`, deflated at level 6 and rolled over at a soft threshold of 512 MB. Parts are not a memory bound, because the writer streams to disk: they exist to stay under the chunked-upload cap that applies on re-import, so a typical export is one file.
+An export is one or more zip parts written by `ZipPartWriter` (`runtime/src/backup/zip-stream.ts`), named `export-<exportId>-part-NNN.zip` (`.zip.age` when encrypted), deflated at level 6 and rolled over at 512 MB. A file that would carry a part past that starts a part of its own. Parts are not a memory bound, because the writer streams to disk: they bound what one download, upload or move holds at once, so a typical export is one file.
 
-Entities are appended one at a time and the master manifest last, so it lands in the final part while its own `partNumber` field reads 1. Its in-zip `parts[]` array is empty, because per-part checksums are unknowable before the zips are finalised; a sidecar `export-<exportId>.master-manifest.json` carries the real ones for external tooling.
+Every part starts with `part.json`, stored uncompressed: the export id, the part number and when the export started. A part therefore says what it is whatever it was renamed to, and a restore identifies it by that rather than by its file name.
+
+Entities are appended one at a time and the master manifest last, so it lands in the final part while its own `partNumber` field reads 1. Its in-zip `parts[]` array is empty, because per-part checksums are unknowable before the zips are finalised; the prepared-set manifest `export-<exportId>.master-manifest.json`, offered as the set's last download, carries every part's size and SHA-256.
+
+## The prepared set
+
+`runtime/src/backup/prepared-set.ts` turns an export's parts into downloads and move sources, in one of two modes chosen by free space before the export starts (`planPreparedSet`, through the storage admission policy in `runtime/src/infra/storage-admission.ts`):
+
+| Mode | When | How |
+|---|---|---|
+| Whole set | Every part fits | All parts are written first, then offered at once; they live for 24 hours. |
+| Rolling window | Only two parts fit | Each part is offered as soon as it is finalised, the writer waits while two parts sit on disk, and a part is deleted once it has been downloaded in full or a move receipt confirms it (`confirmPartDelivered`). |
+
+If even two parts do not fit, the export is refused before it starts, with the bytes needed and free. The state lives in `backup_prepared_sets` and a `state` per part row (`preparing`, `ready`, `downloaded`, `moved`, `deleted`), so `backup.export.status`, the move adapter (`openPreparedPart`, `openPreparedSetManifest`, `subscribePreparedSet`) and a restarted runtime all read the same thing. Links are served by `/__files__/<token>/<name>` with `Range`, a strong ETag (the part's SHA-256) and `If-Range`, so a broken download resumes; after a restart a link is re-served under its stored token. An export still building when the runtime restarts cannot finish, and the cleaner marks it failed and deletes its parts.
 
 `MasterManifest` (`runtime/src/backup/manifest.ts`) carries:
 
@@ -68,20 +81,21 @@ With `includeSecrets` off, `isSecretPath` (`runtime/src/backup/pack-files.ts`) f
 
 ## The import pipeline
 
-1. `backup.import.create` returns an `importId` and an upload target of `{ type: "backup-import", importId }`. Parts are then uploaded over HTTP into a staging directory.
-2. `onPartUploaded` recounts the parts physically present, learns `exportId` and `partCount` from the manifest-bearing part, and promotes the import to `staged` once every declared part has arrived. Because the master manifest is in the last part, promotion cannot depend on arrival order.
-3. **Preview changes** calls `backup.import.preview`. It extracts every part, refuses a legacy V1 whole-Projects snapshot, and runs `validateStagedExport`: every declared part present, every entity file present and matching its SHA-256. Paths come from an untrusted manifest, so `safeStagingPath` containment-checks each one before any read.
+1. `backup.import.create` returns an `importId`, an upload target of `{ type: "backup-import", importId }` and the staging area's free bytes; given `expectedBytes`, it refuses before anything moves when the parts will not fit. Parts are then uploaded over HTTP, each admitted by free space rather than a size cap, with its chunks written straight into the import's staging directory (`.incoming/`).
+2. `stageReceivedPart` (`runtime/src/backup/import-staging.ts`) identifies each finished file by its `part.json`, or an encrypted one by its name until unlock, whatever the browser called it. The first part fixes the export id and a part from any other backup is refused; when the prepared-set manifest is dropped too, every part is checked against its SHA-256. The part is renamed into place under its canonical name, and the import is promoted to `staged` once every declared part is in. The last part carries the master manifest and the Restore tab uploads it first, so the part count is known before the rest move; arrival order never matters.
+3. **Preview changes** calls `backup.import.preview`. It reads the parts in place (`StagedArchive`, `runtime/src/backup/import-archive.ts`), extracting only the manifest and each entity's primary file, refuses a legacy V1 whole-Projects snapshot, and runs `validateStagedExport`: every declared part present, every entity file present and matching its SHA-256. Paths come from an untrusted manifest, so `safeStagingPath` containment-checks each one before any read.
 4. The returned `ImportDiff` marks each entity `new`, `collision` or `missing_dep` and carries the project mapping proposals: source Default maps to target Default, exact ids map automatically, same-name matches ask for confirmation, and unmatched projects propose creation. A V1 archive with project-linked resources sets `requiresTargetProject`, and the operator picks one target.
 5. Every collision defaults to `skip` in the UI, which the planner turns into a `keep`. New items are created regardless, overwriting is an explicit per-item opt-in, and a kept item joins a project only when the operator ticks it.
 6. **Review exact plan** calls `backup.import.plan`. The runtime, not the browser, generates the immutable plan: ordered entity operations (`create`, `overwrite`, `keep`, `skip`), the project and entity id maps, membership and global-link writes, default-workspace assignments, knowledge-source connections and warnings, one of which can block apply. Connections are matched by durable identity, never recreated, and a `fold_source_missing` or `fold_source_ambiguous` warning names what will be skipped.
 7. **Apply Import** calls `backup.import.apply` with the reviewed plan as `expectedPlan`, and apply rejects drift from it.
 8. Apply runs inside one database transaction, collecting filesystem undo closures as it goes. Project containers are created first, resources next, and memberships, global links, default workspaces and Fold source connections last. On failure the transaction rolls back, the undo closures run in reverse and the project graph is restored; if compensation fails, the import is marked `needs_attention` rather than `failed`.
+9. Apply reads the parts in place too: each entity's files (everything under its primary file's first two directories) are extracted just before its applier runs and removed after, and a part is deleted as soon as nothing in it is still needed, so peak disk is about the restored data plus the parts not yet consumed. An applier that sets `readsArchive` gets the parts themselves as `ctx.archive` and nothing is extracted for it. A failed apply cannot be retried from the same upload, because consumed parts are gone.
 
 ## Audit log and retention
 
 Every step writes to an append-only `backup_audit` table through `writeAudit` (`runtime/src/backup/audit.ts`): `export.start`, `export.ready`, `export.failed`, `export.download`, `export.delete`, `export.expired`, `import.upload`, `import.staged`, `import.preview`, `import.apply`, `import.cancel`, `import.needs_attention`, `import.failed`. Each row holds a timestamp, actor, action, target id and a JSON details blob, rendered by the Audit Log tab (`/admin/backups/audit`) with a Details link.
 
-Export parts live under `backups/exports/<exportId>` in the runtime's orchestration data directory, served through tokened URLs with a default time to live of 24 hours. A cleaner runs every five minutes, deletes the files of expired exports, marks the record expired and writes `export.expired`, leaving the registry and audit rows in place. **Re-run** builds a fresh archive from the stored selection under a new export id.
+Export parts live under `backups/exports/<exportId>` in the runtime's orchestration data directory, served through tokened URLs with a default time to live of 24 hours. A cleaner runs every five minutes, deletes the files of expired exports, marks the record expired and writes `export.expired`, leaving the registry and audit rows in place. Deleting an export withdraws its links and deletes its parts at once, and cancelling an import deletes its staging directory. **Re-run** builds a fresh archive from the stored selection under a new export id.
 
 ## The CLI
 
