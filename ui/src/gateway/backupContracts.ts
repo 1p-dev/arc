@@ -579,6 +579,8 @@ export interface ImportStatusResponse {
   hold: RestoreHold | null;
   checklist: FinishChecklistItem[];
   error: string | null;
+  /** For a pull: the old instance's host from the pasted code's origin, which the code proves. Absent for an upload. */
+  sourceHost?: string;
 }
 
 export interface ImportPreviewRequest {

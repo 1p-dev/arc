@@ -994,6 +994,8 @@ export interface ImportStatusResponse {
   checklist: FinishChecklistItem[];
   /** Plain failure reason. */
   error: string | null;
+  /** For a pull: the old instance's host, with its port when not the default (`new URL(origin).host` of the pasted code's origin, kept on the pull's row), which the code proves. Absent for an upload. The Restore tab shows this for a pull, never the summary's self-reported `sourceInstanceLabel`. */
+  sourceHost?: string;
 }
 
 /** `backup.import.preview` request; the preview now runs in the background and lands in `backup.import.status`. */
