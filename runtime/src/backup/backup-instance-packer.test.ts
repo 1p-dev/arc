@@ -19,9 +19,16 @@ import {
   type InstanceBundle,
 } from "./full-contracts.js";
 import { StagedArchive } from "./import-archive.js";
+import { isSecretPath } from "./pack-files.js";
 import { packInstance } from "./pack-instance.js";
 import { SECRET_SENTINEL } from "./redact.js";
-import { assertFileHasNoTokenShape, hasTokenShape, ObservedZipPartWriter, TokenShapeError } from "./token-scan.js";
+import {
+  assertFileHasNoTokenShape,
+  hasTokenShape,
+  maskTokenShapesInText,
+  ObservedZipPartWriter,
+  TokenShapeError,
+} from "./token-scan.js";
 
 // The vault's own export is tested where it lives (backup-vault-import.test.ts).
 // Here the packer's call into it is observed: these parts are not encrypted,
@@ -82,6 +89,17 @@ const CANARIES = {
   teamChatPost: canary("teamchatpost"),
 } as const;
 
+/**
+ * Secrets the token scan cannot see: a binary key store, and webhook names
+ * that are their own credential (random, with no credential's prefix). Only
+ * the census keeps them out, by naming their stores secret.
+ */
+const SHAPELESS_CANARIES = {
+  legacyMatrixCrypto: "legacyMatrixCryptoPickleQ7",
+  webhookPathName: "Tq8vXk2LmZ0pRw5sYb3nHc",
+  webhookOneShotName: "Hn4cWp9ZrT1vKx6mQs2yLd",
+} as const;
+
 /** Never carried, ticked or not: `gateway.*` is instance-bound. */
 const GATEWAY_CANARY = canary("gatewaytoken");
 
@@ -136,6 +154,11 @@ function seedInstance(): void {
     CANARIES.matrixCrypto,
   );
   writeJson(path.join(state, "matrix", "accounts", "a", "server__user", "hash", "bot-storage.json"), { sync: "s1" });
+  // The crypto store from before per-account storage: binary, so the scan skips it.
+  write(
+    path.join(state, "matrix", "crypto", "store.db"),
+    Buffer.concat([Buffer.from([0, 1, 2]), Buffer.from(SHAPELESS_CANARIES.legacyMatrixCrypto)]),
+  );
   write(path.join(state, "browser", "work", "user-data", "Cookies"), CANARIES.browser);
   writeJson(path.join(home, "credentials", "legacy.json"), { token: CANARIES.homeCredentials }); // secret-scan-ok: a test canary, not a credential
 
@@ -207,6 +230,15 @@ function seedInstance(): void {
   getOrchestrationDb()
     .prepare("INSERT INTO webhook_endpoints (id, name, kind, source, auth, createdAt) VALUES (?, ?, ?, ?, ?, ?)")
     .run("hook-1", "Inbound", "flow", "operator", JSON.stringify({ mode: "hmac", secret: CANARIES.webhookSecret }), 1); // secret-scan-ok: a test canary, not a credential
+  // A path-mode endpoint and a registration without a signing secret: the name is the credential.
+  getOrchestrationDb()
+    .prepare("INSERT INTO webhook_endpoints (id, name, kind, source, auth, createdAt) VALUES (?, ?, ?, ?, ?, ?)")
+    .run("hook-2", SHAPELESS_CANARIES.webhookPathName, "agent_turn", "agent", JSON.stringify({ mode: "path" }), 1);
+  getOrchestrationDb()
+    .prepare(
+      "INSERT INTO webhook_registrations (name, runId, correlationId, oneShot, signingSecret, expiresAt, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .run(SHAPELESS_CANARIES.webhookOneShotName, "run-1", "corr-1", 1, null, 2, 1);
   getOrchestrationDb().prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)").run("main", "Sales");
 }
 
@@ -218,10 +250,21 @@ interface PackedArchive {
   warnings: ExportWarning[];
 }
 
+/**
+ * The export's writer as a passphrase makes it (`encrypted`), writing parts the
+ * test reads without one. The packer carries secrets only on such a writer; the
+ * encryption itself is tested in backup-encryption.test.ts.
+ */
+class EncryptedFlagWriter extends ObservedZipPartWriter {
+  override get encrypted(): boolean {
+    return true;
+  }
+}
+
 async function pack(includeSecrets: boolean): Promise<PackedArchive> {
   const outDir = path.join(root, `out-${includeSecrets ? "ticked" : "unticked"}`);
   fs.mkdirSync(outDir, { recursive: true });
-  const writer = new ObservedZipPartWriter({
+  const writer = new (includeSecrets ? EncryptedFlagWriter : ObservedZipPartWriter)({
     outDir,
     exportId: includeSecrets ? "ticked" : "unticked",
     scanForTokenShapes: !includeSecrets,
@@ -292,7 +335,7 @@ afterEach(() => {
 describe("the instance packer without secrets", () => {
   it("carries no canary anywhere, in any part, as text or inside a database", async () => {
     const { entries } = await pack(false);
-    for (const [name, value] of Object.entries({ ...CANARIES, gateway: GATEWAY_CANARY })) {
+    for (const [name, value] of Object.entries({ ...CANARIES, ...SHAPELESS_CANARIES, gateway: GATEWAY_CANARY })) {
       expect(entriesHolding(entries, value), name).toEqual([]);
     }
   });
@@ -313,11 +356,14 @@ describe("the instance packer without secrets", () => {
         censusKey({ kind: "path", root: "state", path: "gws" }),
         censusKey({ kind: "path", root: "state", path: "rclone" }),
         censusKey({ kind: "path", root: "state", path: "matrix/accounts/*/*/*/crypto*" }),
+        censusKey({ kind: "path", root: "state", path: "matrix/crypto*" }),
         censusKey({ kind: "path", root: "cfg", path: "browser/*/user-data" }),
         censusKey({ kind: "path", root: "home", path: "credentials" }),
         censusKey({ kind: "path", root: "state", path: "vault.db" }),
         censusKey({ kind: "table", database: "easy.db", table: "api_keys" }),
         censusKey({ kind: "table", database: "orchestration.db", table: "oauth_sessions" }),
+        censusKey({ kind: "table", database: "orchestration.db", table: "webhook_endpoints" }),
+        censusKey({ kind: "table", database: "orchestration.db", table: "webhook_registrations" }),
       ]),
     );
     expect(bundle.files.every((file) => !file.secret)).toBe(true);
@@ -364,15 +410,11 @@ describe("the instance packer without secrets", () => {
     expect(config.logging).toEqual({ level: "info" });
     expect(bundle.configKeys).toEqual(["agents", "channels", "env", "logging", "models"]);
 
-    expect(bundle.rows.map((row) => `${row.database}:${row.table}`)).toEqual(
-      expect.arrayContaining([
-        "easy.db:ui_preferences",
-        "orchestration.db:agent_tags",
-        "orchestration.db:webhook_endpoints",
-      ]),
-    );
-    const hooks = entries.get("instance/rows/orchestration.db/webhook_endpoints.jsonl")!.toString("utf8").trim();
-    expect(JSON.parse(JSON.parse(hooks).auth)).toEqual({ mode: "hmac", secret: SECRET_SENTINEL });
+    const rows = bundle.rows.map((row) => `${row.database}:${row.table}`);
+    expect(rows).toEqual(expect.arrayContaining(["easy.db:ui_preferences", "orchestration.db:agent_tags"]));
+    // Webhook names can be credentials: both tables stay behind without the tick.
+    expect(rows).not.toContain("orchestration.db:webhook_endpoints");
+    expect(rows).not.toContain("orchestration.db:webhook_registrations");
     expect(bundle.databases.map((database) => database.path).toSorted()).toEqual(["phone-lines.db", "team-chat.db"]);
     const teamChat = bundle.databases.find((database) => database.path === "team-chat.db")!;
     expect(entries.get(teamChat.archivePath)?.subarray(0, 15).toString("latin1")).toBe("SQLite format 3");
@@ -416,11 +458,31 @@ describe("the instance packer without secrets", () => {
 });
 
 describe("the instance packer with secrets", () => {
+  it("refuses a writer that does not encrypt, before writing anything", async () => {
+    vaultCalls.length = 0;
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "plain", scanForTokenShapes: false });
+    const append = vi.spyOn(writer, "append");
+    const appendFile = vi.spyOn(writer, "appendFile");
+    await expect(
+      packInstance({ writer, includeSecrets: true, includeWorkspaceFiles: false, includeAgentSkills: false }),
+    ).rejects.toThrow("secrets travel only in an encrypted backup");
+    expect(append).not.toHaveBeenCalled();
+    expect(appendFile).not.toHaveBeenCalled();
+    expect(vaultCalls).toEqual([]);
+    await writer.close().catch(() => undefined);
+  });
+
   it("carries every canary, secret stores under instance/secrets, and never the gateway's own", async () => {
     const { bundle, entries } = await pack(true);
-    for (const [name, value] of Object.entries(CANARIES)) {
+    for (const [name, value] of Object.entries({ ...CANARIES, ...SHAPELESS_CANARIES })) {
       expect(entriesHolding(entries, value).length, name).toBeGreaterThan(0);
     }
+    expect(entriesHolding(entries, SHAPELESS_CANARIES.webhookPathName)).toEqual([
+      "instance/secrets/rows/orchestration.db/webhook_endpoints.jsonl",
+    ]);
+    expect(entriesHolding(entries, SHAPELESS_CANARIES.legacyMatrixCrypto)).toEqual([
+      "instance/secrets/files/state/matrix/crypto/store.db",
+    ]);
     expect(entriesHolding(entries, GATEWAY_CANARY)).toEqual([]);
     expect(bundle.includesSecrets).toBe(true);
     expect(bundle.omitted.secretStores).toEqual([]);
@@ -475,6 +537,70 @@ describe("the token scan", () => {
     expect(hasTokenShape("masked sk-abc123…wxyz in a log")).toBe(false);
     expect(hasTokenShape("-----BEGIN RSA PRIVATE KEY-----\n…redacted…\n-----END RSA PRIVATE KEY-----")).toBe(false); // secret-scan-ok: a fake PEM block the scan must recognise
     expect(hasTokenShape(SECRET_SENTINEL)).toBe(false);
+  });
+
+  it("finds the shapes the logs' dictionary does not hold, and masks each of them", () => {
+    // Built from pieces, so no whole token sits in the source.
+    const body = "A1b2C3d4E5f6G7h8J9k0L1m2N3p4Q5r6S7t8";
+    const shapes = {
+      githubOAuth: ["gho", body].join("_"),
+      githubApp: ["ghs", body].join("_"),
+      googleAccess: ["ya29", body].join("."),
+      googleRefresh: ["1", "", `0${body}`].join("/"),
+      stripeLive: ["sk", "live", body].join("_"),
+      ageIdentity: ["AGE", "SECRET", "KEY", `1${body.toUpperCase()}${body.toUpperCase()}`].join("-"),
+      slackWebhook: `https://hooks.slack.com/services/T0${body.slice(0, 8)}/B0${body.slice(0, 8)}/${body}`, // secret-scan-ok: a fake webhook URL built from pieces, which the scan must recognise
+      discordWebhook: `https://discord.com/api/webhooks/123456789012/${body}`,
+    };
+    for (const [name, value] of Object.entries(shapes)) {
+      expect(hasTokenShape(`seen in a file: ${value} (end)`), name).toBe(true);
+      const masked = maskTokenShapesInText(`seen in a file: ${value} (end)`);
+      expect(masked, name).not.toContain(body);
+      expect(hasTokenShape(masked), name).toBe(false);
+    }
+    // Words that only start like one are not credentials.
+    expect(hasTokenShape("the gho_path_to_nowhere option")).toBe(false);
+    expect(hasTokenShape("see hooks.slack.com/services for the docs")).toBe(false);
+  });
+
+  it("masks those shapes in a row it carries, lists the store, and fails nothing", async () => {
+    const slack = ["https://hooks.slack.com/services", "T0A1b2C3d4", "B0E5f6G7h8", "x9Y8z7W6v5U4t3S2r1Q0p9O8"].join(
+      "/",
+    );
+    getOrchestrationDb().prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)").run("main", `alerts ${slack}`);
+    const { entries, warnings } = await pack(false);
+    expect(entriesHolding(entries, "x9Y8z7W6v5U4t3S2r1Q0p9O8")).toEqual([]);
+    expect(warnings.map((warning) => warning.archivePath)).toContain(
+      rowDumpArchivePath("orchestration.db", "agent_tags", false),
+    );
+  });
+
+  it("keeps credential files out by name, in the formats the scan reads and the binaries it skips", () => {
+    for (const file of [
+      "home/.pgpass",
+      "notes/.pypirc",
+      "ops/.s3cfg",
+      "ops/.boto",
+      "site/.htpasswd",
+      "sync/rclone.conf",
+      "cluster/kubeconfig",
+      "home/.kube/config",
+      "home/.docker/config.json",
+      "home/.config/gh/hosts.yml",
+      "home/.ssh/id_ecdsa",
+      "certs/client.p12",
+      "certs/client.pfx",
+      "android/release.jks",
+      "android/release.keystore",
+      "vault/passwords.kdbx",
+      "putty/server.ppk",
+      "matrix/recovery-key.json",
+    ]) {
+      expect(isSecretPath(file), file).toBe(true);
+    }
+    for (const file of ["ansible/hosts.yml", "app/config.json", "app/settings.toml", "app/setup.ini", "app/kube.md"]) {
+      expect(isSecretPath(file), file).toBe(false);
+    }
   });
 
   it("fails on a private key in a system store, and neither fails nor warns on a certificate or public key", async () => {

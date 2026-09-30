@@ -29,10 +29,27 @@
 // it is the logs' own redacted form: a certificate or a public key is not a
 // secret, so the scan reads a filtered view of the dictionary, whose own PEM
 // entry masks any label in the logs (ruled 2026-09-30).
+//
+// The scan's view also adds shapes the logs' dictionary does not hold
+// (`SCAN_ONLY_TOKEN_SHAPES`): GitHub OAuth, user and app tokens, Google OAuth
+// access and refresh tokens, Stripe live keys, age identities, and Slack and
+// Discord webhook URLs, whose path is the credential.
+//
+// What the scan does not do: it reads every text entry whatever its format, so
+// YAML, INI and TOML files are scanned for these shapes, but only JSON is
+// redacted by key name; and it skips binary entries (a NUL in the first bytes).
+// The credential files that come in those formats, binary key stores included,
+// are kept out by name instead (`isSecretPath` in `pack-files.ts`), and the
+// stores that hold them by the census.
 
 import { createReadStream } from "node:fs";
 import { StringDecoder } from "node:string_decoder";
-import { isMaskedToken, TOKEN_SHAPE_PATTERNS } from "../logging/redact.js";
+import {
+  getDefaultRedactPatterns,
+  isMaskedToken,
+  redactSensitiveText,
+  TOKEN_SHAPE_PATTERNS,
+} from "../logging/redact.js";
 import { EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, type ExportWarning } from "./full-contracts.js";
 import { ZipPartWriter, type ZipPartWriterOptions } from "./zip-stream.js";
 
@@ -68,16 +85,37 @@ export class TokenShapeError extends Error {
  */
 const PRIVATE_KEY_PEM_BLOCK = String.raw`-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----[\s\S]+?-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----`;
 
+/**
+ * Credential shapes the scan looks for beyond the logs' dictionary. The token
+ * is the last group, as in the dictionary, so a mask is recognised and an
+ * identifier that only starts like one (no digit) is not a hit.
+ */
+const SCAN_ONLY_TOKEN_SHAPES: readonly string[] = [
+  // GitHub OAuth, user-to-server, server-to-server and refresh tokens.
+  String.raw`\b(gh[ousr]_[A-Za-z0-9]{20,})\b`,
+  // Google OAuth access tokens and refresh tokens.
+  String.raw`\b(ya29\.[A-Za-z0-9_-]{20,})`,
+  String.raw`\b(1//0[A-Za-z0-9_-]{20,})`,
+  // Stripe live secret and restricted keys.
+  String.raw`\b((?:sk|rk)_live_[A-Za-z0-9]{16,})\b`,
+  // An age identity (a private key).
+  String.raw`\b(AGE-SECRET-KEY-1[0-9A-Z]{50,})\b`,
+  // Webhook URLs whose path is the credential.
+  String.raw`hooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9_/-]{20,})`,
+  String.raw`discord(?:app)?\.com/api/webhooks/(\d{5,}/[A-Za-z0-9_-]{20,})`,
+];
+
 let compiledPatterns: RegExp[] | null = null;
 
 /**
  * The shared dictionary, compiled with the flags the logs use, with its PEM
- * entry (any label) narrowed to a private key's block.
+ * entry (any label) narrowed to a private key's block, plus the scan's own shapes.
  */
 function tokenShapePatterns(): RegExp[] {
   compiledPatterns ??= [
     ...TOKEN_SHAPE_PATTERNS.filter((source) => !source.startsWith("-----BEGIN ")),
     PRIVATE_KEY_PEM_BLOCK,
+    ...SCAN_ONLY_TOKEN_SHAPES,
   ].map((source) => new RegExp(source, "gi"));
   return compiledPatterns;
 }
@@ -116,6 +154,18 @@ export function hasTokenShape(text: string): boolean {
     }
   }
   return false;
+}
+
+let maskPatterns: string[] | null = null;
+
+/**
+ * `text` with every credential shape the scan knows masked the way the logs
+ * mask theirs: the logs' own patterns, plus the scan's own shapes. For values a
+ * packer carries masked rather than refused (database rows and snapshots).
+ */
+export function maskTokenShapesInText(text: string): string {
+  maskPatterns ??= [...getDefaultRedactPatterns(), ...SCAN_ONLY_TOKEN_SHAPES];
+  return redactSensitiveText(text, { mode: "tools", patterns: maskPatterns });
 }
 
 /** A NUL byte near the start marks an entry as binary, which the scan skips. */

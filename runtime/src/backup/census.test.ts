@@ -343,6 +343,12 @@ describe("the census owns every table of the row-dump databases", () => {
     },
   );
 
+  it("keeps the webhook tables secret: a path-mode name or a registration without a signing secret is a credential", () => {
+    for (const table of ["webhook_endpoints", "webhook_registrations"]) {
+      expect(censusTableEntry("orchestration.db", table), table).toMatchObject({ owner: "instance", secret: true });
+    }
+  });
+
   it("filters contacts to those whose list is gone, and the filter is valid SQL", () => {
     const db = getOrchestrationDb();
     for (const table of ["contacts", "contact_channels"]) {
@@ -366,6 +372,24 @@ describe("the most specific census entry decides", () => {
       secret: true,
     });
     expect(ownerOf(["state"], "credentials/gateway-cli-token")?.owner).toBe("keepTarget");
+  });
+
+  it("keeps every Matrix key store secret, per account and from before per-account storage", () => {
+    const account = "matrix/accounts/default/server__user/tokenhash";
+    for (const store of [
+      `${account}/crypto/store.db`,
+      `${account}/crypto-idb-snapshot.json`,
+      `${account}/recovery-key.json`,
+      "matrix/crypto",
+      "matrix/crypto/store.db",
+      "matrix/crypto-idb-snapshot.json",
+    ]) {
+      expect(ownerOf(["state"], store), store).toMatchObject({ owner: "instance", secret: true });
+    }
+    // Sync state is not a key.
+    for (const store of [`${account}/bot-storage.json`, "matrix/bot-storage.json"]) {
+      expect(ownerOf(["state"], store), store).toMatchObject({ owner: "instance", secret: false });
+    }
   });
 
   it("splits the scheduler's folder between the task packer, the instance and nothing", () => {

@@ -83,6 +83,35 @@ export async function* walkFilesAsync(
   }
 }
 
+/**
+ * Credential files known by name. Many are INI, TOML or YAML, which only the
+ * token scan reads (it redacts nothing but JSON by key), and some are binary
+ * key stores, which the scan skips; so they are kept out by name instead.
+ */
+const SECRET_FILE_NAMES = new Set([
+  "id_rsa",
+  "id_dsa",
+  "id_ecdsa",
+  "id_ed25519",
+  ".npmrc",
+  ".git-credentials",
+  ".netrc",
+  "_netrc",
+  ".pgpass",
+  ".pypirc",
+  ".s3cfg",
+  ".boto",
+  ".htpasswd",
+  ".dockercfg",
+  "rclone.conf",
+  "kubeconfig",
+  "recovery-key.json",
+]);
+/** Key stores and private keys by extension; the binary ones are not scanned. */
+const SECRET_FILE_EXTENSIONS = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk"];
+/** Credential files whose name is only secret in their tool's own folder. */
+const SECRET_FILE_PATHS = [".docker/config.json", ".kube/config", "gh/hosts.yml"];
+
 export function isSecretPath(relPath: string): boolean {
   const lower = relPath.toLowerCase();
   const base = lower.split("/").pop() ?? lower;
@@ -93,12 +122,8 @@ export function isSecretPath(relPath: string): boolean {
     lower.includes("/.credentials") ||
     lower.endsWith("credentials.json") ||
     lower.endsWith("secrets.json") ||
-    lower.endsWith(".pem") ||
-    lower.endsWith(".key") ||
-    base === "id_rsa" ||
-    base === "id_ed25519" ||
-    base === ".npmrc" ||
-    base === ".git-credentials" ||
-    base === ".netrc"
+    SECRET_FILE_NAMES.has(base) ||
+    SECRET_FILE_EXTENSIONS.some((extension) => base.endsWith(extension)) ||
+    SECRET_FILE_PATHS.some((path) => lower === path || lower.endsWith(`/${path}`))
   );
 }

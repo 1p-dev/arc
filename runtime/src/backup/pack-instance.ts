@@ -26,7 +26,8 @@
 // behind; database values are redacted and masked (`instance-databases.ts`);
 // and the export's token scan (`token-scan.ts`) refuses anything that still
 // looks like a credential. With it, everything travels as it is, secret stores
-// under `instance/secrets/`, inside an encrypted archive.
+// under `instance/secrets/`, inside an encrypted archive: the packer refuses
+// "Include secrets" on a writer that does not encrypt.
 
 import { createHash } from "node:crypto";
 import { createReadStream, realpathSync } from "node:fs";
@@ -532,6 +533,12 @@ async function packRowDumps(state: PackState, tempDir: string): Promise<void> {
 
 /** Packs the `instance` entity. */
 export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
+  // Secrets travel only inside an encrypted archive. The export refuses a
+  // secrets-ticked backup without a passphrase before it starts; this refuses
+  // again here, before anything is written, whoever calls the packer.
+  if (ctx.includeSecrets && !ctx.writer.encrypted) {
+    throw new Error("backup: secrets travel only in an encrypted backup; this one has no passphrase");
+  }
   const roots = resolveInstanceRoots();
   const physical = physicalRoots(roots);
   const cfgDir = canonicalDir(roots.cfg);

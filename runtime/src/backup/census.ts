@@ -242,6 +242,12 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("state", "discord", "Discord thread bindings and picker preferences."),
   carry("state", "matrix", "Matrix bot storage."),
   carry("state", "matrix/accounts/*/*/*/crypto*", "The Matrix end-to-end crypto store.", { secret: true }),
+  carry("state", "matrix/accounts/*/*/*/recovery-key.json", "The Matrix secret-storage recovery key.", {
+    secret: true,
+  }),
+  carry("state", "matrix/crypto*", "The Matrix crypto store and its snapshot from before per-account storage.", {
+    secret: true,
+  }),
   carry("state", "nostr", "Nostr relay state."),
   carry("state", "nextcloud-talk", "Nextcloud Talk replay guard."),
   carry("state", "email-channel", "Email channel state."),
@@ -484,14 +490,14 @@ export const CENSUS: readonly CensusEntry[] = [
   table(
     "orchestration.db",
     "webhook_endpoints",
-    { owner: "instance" },
-    "Webhook endpoints; secret-named columns are redacted unless secrets are ticked, and endpoints arrive paused.",
+    { owner: "instance", secret: true },
+    "Webhook endpoints: a path-mode endpoint's name is its whole credential, so the table is secret; endpoints arrive paused.",
   ),
   table(
     "orchestration.db",
     "webhook_registrations",
-    { owner: "instance" },
-    "Webhook registrations; secret columns redacted unless ticked.",
+    { owner: "instance", secret: true },
+    "Webhook registrations: a registration without a signing secret is authorised by its name alone, so the table is secret.",
   ),
   table(
     "orchestration.db",

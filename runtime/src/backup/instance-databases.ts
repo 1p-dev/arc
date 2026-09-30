@@ -11,7 +11,7 @@
 // way a chat transcript is (`pack-chats.ts`): a text value under a
 // secret-named column becomes the sentinel, JSON in a text value has its
 // secret-named values redacted, and a text value holding a credential's shape
-// is masked by the logs' own redaction. References that name a secret without
+// is masked the way the logs mask one, over every shape the token scan knows. References that name a secret without
 // holding it (a vault item, a `${VAR}`) are kept.
 
 import { createHash } from "node:crypto";
@@ -19,10 +19,9 @@ import { once } from "node:events";
 import { createWriteStream } from "node:fs";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { compactSqliteFile } from "../easy-db/sqlite-snapshot.js";
-import { redactSensitiveText } from "../logging/redact.js";
 import { yieldTick } from "./pack-types.js";
 import { isSecretKey, isSecretReference, redactSecretValues, SECRET_SENTINEL } from "./redact.js";
-import { hasTokenShape } from "./token-scan.js";
+import { hasTokenShape, maskTokenShapesInText } from "./token-scan.js";
 
 /** Rows read per page before yielding to the event loop. */
 const PAGE_ROWS = 500;
@@ -86,7 +85,7 @@ function maskText(value: string, tally?: MaskTally): string {
   if (tally) {
     tally.masked += 1;
   }
-  return redactSensitiveText(value, { mode: "tools" });
+  return maskTokenShapesInText(value);
 }
 
 function maskTokenShapes(value: unknown, tally?: MaskTally): unknown {
