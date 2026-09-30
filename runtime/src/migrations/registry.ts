@@ -7,6 +7,7 @@ import { migration as execPermissionModes } from "./2026-09-24-exec-permission-m
 import { migration as operatorNotesFromMainUserMd } from "./2026-09-24-operator-notes-from-main-user-md.js";
 import { migration as xaiSetupDefaultApi } from "./2026-09-25-xai-setup-default-api.js";
 import { migration as agentSkillReferences } from "./2026-09-30-agent-skill-references.js";
+import { migration as memorySpaceWorkspaceGapResume } from "./2026-09-30-memory-space-workspace-gap-resume.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -29,4 +30,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   execPermissionModes,
   xaiSetupDefaultApi,
   agentSkillReferences,
+  memorySpaceWorkspaceGapResume,
 ];
