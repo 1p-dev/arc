@@ -490,6 +490,15 @@ export function createSaveMemoryTool(workspaceDir?: string, context: WorkspaceCa
               "Pass `target_slug` OR `skill`, not both. Memory-system writes don't use the skill route.",
             );
           }
+          // The notes are written under the skill's own folder, which the name
+          // is joined onto: a name is one folder name, never a path.
+          // oxlint-disable-next-line no-control-regex -- a NUL or separator in a skill name is what this refuses.
+          if (skillName === "." || skillName === ".." || /[\\/\0]/.test(skillName)) {
+            return err(
+              "invalid_skill_name",
+              `skill must be a skill's name, such as 'website-builder', not a path ('${skillName}').`,
+            );
+          }
           const notesEdit = typeof params.notes === "string" ? params.notes : undefined;
           if (notesEdit !== undefined && lessonRaw) {
             return err(
