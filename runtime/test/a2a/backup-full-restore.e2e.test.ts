@@ -211,13 +211,17 @@ describe("a full backup restored into a fresh instance by download and drop", ()
 
     // Seed alpha: an agent of the operator's own and a scheduled task that runs.
     await alphaClient.request("agents.create", { name: agentId, workspace: easyWorkspaceDir(agentId, pair.alpha.env) });
+    // The task names an agent both instances have. Without an agent id, cron
+    // targets the default agent, `main`, which a tenant gets from its deploy
+    // config (ops/deploy/easy.json) and this harness's config never lists.
     const task = await alphaClient.request<{ id: string }>("cron.add", {
       name: "Restore e2e morning summary",
       enabled: true,
+      agentId: "general",
       schedule: { kind: "every", everyMs: 3_600_000 },
-      sessionTarget: "main",
+      sessionTarget: "isolated",
       wakeMode: "next-sentry",
-      payload: { kind: "systemEvent", text: "hello" },
+      payload: { kind: "agentTurn", message: "hello" },
     });
     taskId = task.id;
     files = await backUpAndDownload(pair.alpha, alphaClient);
