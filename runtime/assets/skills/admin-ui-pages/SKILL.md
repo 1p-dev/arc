@@ -33,8 +33,9 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/user` | User | A link to the operator's contact card (their name, line, picture, timezone and notes for agents), plus the browser-local light/dark theme. Was `/admin/branding/user`, which still redirects here. |
 | `/admin/usage` | Usage: Overview | Token and cost usage across providers, agents and sessions, with time-range filtering. Where the spend is going. |
 | `/admin/usage/calls` | Usage: API calls | One row per call external apps made through the LLM endpoints, newest first: model, prompt size and excerpt, tokens, cost, duration and outcome. Filter by key, model or outcome. Recent calls only; the daily spend totals are permanent. |
-| `/admin/backups` | Backups | Export and import projects or selected resources, with dependency planning, connection mapping, merge-by-default apply and an audit log. `/admin/backups` is the Project Bundle tab. |
-| `/admin/backups/<tab>` | Backups: one tab | `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import`, `audit`. |
+| `/admin/backups` | Backups: Backup | Back up the whole instance: **Move to another Easy** by code, or **Download backup**, with **Include secrets** and its passphrase. The "..." menu opens the per-type sections. |
+| `/admin/backups/restore` | Backups: Restore | **Pull from another Easy** with a move code, or restore from files on the drop zone; `?import=<id>` opens one import at its current state. |
+| `/admin/backups/<section>` | Backups: one "..." section | `projects` (the Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import` (Import chosen items, the merge into an instance in use) and `audit` (the audit log). |
 
 ## Models
 

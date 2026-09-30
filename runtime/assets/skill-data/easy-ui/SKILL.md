@@ -54,7 +54,7 @@ Admin owns everything you configure or supervise about the installation. It is a
 | **Branding** | `/admin/branding` | Installation identity (name, description, display logo, app icon) and colours: what everyone sees. The Advanced and Development toggles, Flush Caches, Restart Runtime and component versions are on **Runtime**, not here. |
 | **User** | `/admin/user` | A link to the operator's contact card in Contacts, where their name, line and picture are edited, plus the browser-local light/dark theme. Was a tab on Branding; the old `/admin/branding/user` redirects here. |
 | **Usage** | `/admin/usage` | Token and cost usage, broken down by model and by agent, over rolling windows (Today, last 7 / 30 / 90 days, all time). Its **API calls** tab (`/admin/usage/calls`) lists the individual calls external apps made through the LLM endpoints. Use to answer "where is the spend going?". |
-| **Backups** | `/admin/backups` | Export and import projects or selected resources, each kind on its own tab. |
+| **Backups** | `/admin/backups` | Back up, move or restore the whole instance: the **Backup** tab (Move to another Easy, Download backup) and the **Restore** tab (`/admin/backups/restore`: Pull from another Easy, or drop the files), with per-type sections, Import chosen items and the audit log in its "..." menu. |
 
 **Models**
 

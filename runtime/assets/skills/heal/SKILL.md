@@ -28,6 +28,7 @@ Identify the affected surface, preserve the evidence, and use the narrowest reco
 | Project membership, Knowledge, project search scope or default agents | `heal-projects` |
 | A Workspace or Memory Space that refuses editing, moving or deletion, or reports that manage access is required | `heal-projects` |
 | Engram sleep, queue, health check, cooldown or Memory Space consolidation | `heal-engram` |
+| A restore refused, stuck, failed or still paused, or channels silent after a restore or a move | `backup-restore` |
 | Fold search, indexing or API | `fold-api` |
 | Flow trigger or provider | `flow-router` |
 | A paired computer (Easy Rider) that will not connect, refuses, or lost a permission | `rider-router`, then its `easy-rider-troubleshoot` |

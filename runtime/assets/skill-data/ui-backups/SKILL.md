@@ -1,7 +1,7 @@
 ---
 name: ui-backups
-description: "The Backups page (/admin/backups): the Export and Import workbench that moves project bundles or selected resources between instances as zip archives. Load when the operator asks how to back up, export, import, restore or move a project or chats; there is no agent tool, the operator drives it."
-tags: [backups, backup, export, import, zip, archive, bundle, project-bundle, migrate, move, restore, memory-spaces, contacts, scheduled-tasks, global-skills, merge, planning, audit-log, chats, project-aware, informational]
+description: "The Backups page (/admin/backups): Backup and Restore tabs for the whole instance (Move to another Easy, Download backup, Pull from another Easy, drop files) and a ... menu of per-type sections, Import chosen items and the audit log. Load when the operator asks about this page."
+tags: [backups, backup, restore, export, import, move, pull, download, download-all, include-secrets, passphrase, protect-with-a-passphrase, estimate, parts, manifest, last-backup, project-bundle, projects, agents, skills, flows-jobs, workspaces, memory-spaces, scheduled-tasks, contacts, chats, import-chosen-items, merge, keep, overwrite, audit-log, informational]
 parent: ui-admin
 metadata:
   easy:
@@ -9,49 +9,76 @@ metadata:
 disable-model-invocation: true
 ---
 
-# Backups -- Export / Import (/admin/backups)
+# Backups (/admin/backups)
 
-Where the operator moves a coherent project, selected project resources or global skills in and out of the instance as zip archives. Project-linked tabs default to the project selected in the global header, but the operator can choose another project or All projects without changing the global selection. Talk about "exporting and importing your project and its resources", not snapshots, graphs or manifests.
+Two tabs and a "..." menu. **Backup** (`/admin/backups`) prepares one backup of the whole instance; **Restore** (`/admin/backups/restore`) brings one in. The "..." menu beside the tabs (a sheet on a phone) opens the finer sections, each its own route. Both tabs work on a phone, with a note on size.
 
-The project model itself -- what a project groups, why jobs and scheduled tasks each belong to exactly one project, how membership and the Default fallback behave, and why the global UI project is not the same as a chat's project -- belongs to the `projects` skill; send anyone who needs that depth there rather than re-teaching scope on this page. When Projects is turned off for the instance there is effectively one Default Project, so the scope picker and Project Bundle just reflect that; export and import otherwise behave exactly as described.
+Which way fits a request, and the rules that cut across every way (fresh, secrets, the passphrase, storage, what agents may do), are in the `backup-router` skill. Moving by code is the `backup-move` skill; the Restore tab's states and everything after a restore are the `backup-restore` skill.
 
-Each tab is a route: `/admin/backups/<tab>` (`agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats`, `import`, `audit`), with Project Bundle at `/admin/backups`. Link an operator straight to the tab they need.
+## Backup tab
 
-## What each tab does
+- An estimate ("About 4.2 GB in 9 parts") and a **Last backup** line.
+- **Include secrets** reveals the passphrase, its confirmation, a strength meter and "If you lose this passphrase, the backup cannot be opened". With it off, **Protect with a passphrase** is offered instead.
+- **Move to another Easy**, first: prepares the backup and shows the move code (the `backup-move` skill).
+- **Download backup**: prepares the same backup as links, one per part and the manifest last.
+  - With room for the whole backup: "Preparing your backup: part 4 of about 9", then "Your backup is ready: 9 parts, 4.3 GB. The links work for 24 hours." Each link shows its size, and a tick once downloaded. **Download all** downloads each link in turn through the browser.
+  - Without room: "This instance hasn't room to keep the whole backup, so it prepares two parts at a time." The page stays open meanwhile; each link appears when its part is ready and goes once it is downloaded, and **Download all** follows them.
+  - A broken download resumes where it stopped. Keep every part and the manifest together, named as downloaded.
+  - If even two parts do not fit, the tab refuses before starting and gives the numbers.
 
-- **Project Bundle**: choose one project or All projects, then export its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists through their normal exporters. Workspace files, private agent skills and secrets remain explicit options, and chats are an option that starts off because conversations and their uploads dominate size.
-- **Agents**: pick agents within a project scope. Configuration always travels; private skills, workspace files and secrets are options.
-- **Workspaces**: export workspace records and optionally their working files. Memory Spaces are not workspace exports.
-- **Memory Spaces**: export registered systems with their contracts, settings, access rules and durable content. Their required workspace definitions are added automatically. Fold credentials never travel. A project Knowledge connection to a standalone Fold source is restored only when the target has one unambiguous matching local source.
-- **Flows & Jobs**: choose project flows and jobs. Required workspaces, agents and flow providers are added as dependencies.
-- **Scheduled Tasks**: export durable task definitions without instance delivery accounts or next-run timing state. A task needing a delivery account is restored disabled until reconnected.
-- **Contacts**: export a whole contact list with its contacts and channel addresses. Provider credentials and channel account authentication do not travel.
-- **Chats**: export whole conversations. A chat travels with its transcript, the files uploaded into it, its title, its project and the agent and subagent runs it is linked to. Its channel origin does not: a chat that arrived over a messaging channel restores as a web chat, because provider accounts stay target-owned. A chat that already exists on the target is kept, never overwritten -- to replace one, move it to Trash first and then import.
-- **Skills**: the only global export surface. It contains the shared skill library and the operator's notes on built-in skills, with no project selector.
-- **Import**: upload every archive part, choose a logical subset, map source projects and compatible dependencies, resolve clashes, review the exact server-generated plan, including project links and knowledge-source connections, then apply it.
-- **Audit log**: a record of every export and import. A Details link opens the full entry.
+A backup's `status` in the `backup_status` tool is `building`, `ready`, `failed` or `expired` (its 24 hours passed and the files are gone: prepare it again). While it is prepared it is `packing`, `waitingForDownload` (preparing two at a time, and waiting for a part to be downloaded or moved), `finishing`, then `done` or `failed`. Each part is `preparing`, `ready`, `downloaded`, `moved` or `deleted`.
 
-## The parts operators get wrong (explain these)
+## Restore tab
 
-- **Project scope and resource choice are separate.** Choosing a project limits which resources are eligible; the operator still chooses which resource types and individual items to include. All projects keeps shared resources once while retaining each selected membership.
-- **There are three kinds of skill, and only two travel.** The shared library exports globally on Skills. An agent's private skills travel only with that agent when selected. Built-in skills never travel; only matching system notes do.
-- **Import keeps existing items by default.** New items are created, clashes keep the target copy unless overwrite is chosen, and keeping an existing item does not silently add it to a project. Required dependencies are added to the plan, mapped to a compatible live target or shown as blockers. Fake placeholders and generic Clone choices are not offered.
-- **Project mapping happens before writes.** Source Default always maps to target Default. Exact IDs map automatically, same-name matches require confirmation, and unmatched projects propose creation. Project memberships are written last, after the resources exist.
-- **Paths and credentials are target-owned.** Imported workspaces and Memory Spaces receive safe target paths. Secrets only leave when explicitly included; Fold tokens, provider credentials and delivery account authentication never travel.
-- **Standalone Fold sources are matched, not recreated.** Import restores a project's knowledge-source connection only when the archived source has one clear local match by durable identity or safe legacy identity. Missing or ambiguous matches are skipped and named in the reviewed plan; the operator reconnects the intended target source afterwards.
-- **Every declared archive part is still required.** Partial import selects logical resources from a complete archive. Private download links expire, and multipart exports must be fully uploaded before preview.
-- **An older archive asks for one target project.** An archive exported before project scope existed carries no project graph, so import places all of its project-linked resources into a single target project you pick. A legacy whole-Projects snapshot from that era is not replayed through the plan; import flags it as a legacy archive instead of overwriting your projects.
+**Pull from another Easy** first: a paste field and **Pull**. Below it, **Restore from files**: the drop zone with **Choose files**. Both lead to the same preview, restore, restart and **Go live**, and `?import=<id>` on this route opens one import at its current state.
+
+## What a backup of everything carries
+
+Everything of the operator's: projects, agents with their workspaces, files and skills, shared skills, chats with their uploads, jobs, flows, Memory Spaces, scheduled tasks and contact lists; and the instance itself: settings, branding, UI preferences, usage history, messaging channel set-up and allow-lists, webhooks, phone lines, hosted sites, plugins and scheduled task history. With **Include secrets**, also connected accounts and logins, API keys and vault items; without, vault items are listed by name for the checklist.
+
+What stays with each instance: its paired browsers and computers, its own address and network settings, the vault's encryption keys and the credentials the platform manages. Search indexes are rebuilt, not carried. Programs installed on the instance are listed on the checklist, not copied. A chat that came in over a messaging channel arrives as a web chat. Links bound to the old address (connections to agents on other instances, webhook URLs, sign-in return addresses, hosted-site addresses) come across only when the new instance keeps the same address; otherwise they appear on the checklist.
+
+## The "..." menu
+
+| Section | Route | For |
+|---|---|---|
+| Projects | `/admin/backups/projects` | One project or all, with its agents, workspaces, Memory Spaces, flows, jobs, scheduled tasks and contact lists; chats are an option that starts off |
+| Agents | `/admin/backups/agents` | Chosen agents; private skills, workspace files and secrets are options |
+| Skills | `/admin/backups/skills` | The shared skill library and the operator's notes on built-in skills; the one section without a project |
+| Flows and Jobs | `/admin/backups/flows-jobs` | Chosen flows and jobs, with the workspaces, agents and flow providers they need |
+| Workspaces | `/admin/backups/workspaces` | Workspace records, optionally with their files |
+| Memory Spaces | `/admin/backups/memory-spaces` | Memory Spaces with their settings, access rules and content; Fold credentials never travel |
+| Scheduled Tasks | `/admin/backups/scheduled-tasks` | Task definitions; one needing a delivery account arrives disabled until reconnected |
+| Contacts | `/admin/backups/contacts` | Whole contact lists with their contacts and channel addresses |
+| Chats | `/admin/backups/chats` | Whole conversations with their uploads, title, project and linked runs |
+| Import chosen items | `/admin/backups/import` | Bring chosen items from any backup into this instance, in use or not |
+| Audit log | `/admin/backups/audit` | Every backup, move, restore and Go live, with a Details link |
+
+Lists page in as they scroll and search on the server; select all selects everything that matches, however many.
+
+## Import chosen items (explain these)
+
+- **Project scope and resource choice are separate.** Choosing a project limits which resources are eligible; the operator still chooses the types and items. All projects keeps shared resources once while keeping each membership.
+- **Three kinds of skill, two travel.** The shared library travels from Skills. An agent's private skills travel only with that agent when selected. Built-in skills never travel; only the operator's notes on them do.
+- **It keeps what is here by default.** New items are created, a clash keeps the copy here unless overwrite is chosen, and keeping an existing item does not add it to a project. Required dependencies join the plan, map to a compatible item here, or show as blockers.
+- **Projects are mapped before anything is written.** Source Default maps to Default here, exact ids map automatically, same-name matches ask, and unmatched projects propose creation (or an existing project chosen instead). Memberships are written last.
+- **Paths and credentials belong to this instance.** Imported workspaces and Memory Spaces get safe paths here. Fold tokens, provider credentials and delivery account sign-ins never travel.
+- **Fold sources are matched, not recreated.** A project's knowledge-source connection is restored only when the source has one clear match here; a missing or ambiguous one is named in the plan, and the operator reconnects it afterwards.
+- **Every part is still needed**, even to import a few items.
+- **An archive from before projects asks for one target project**, and places all its project-linked items there.
 
 ## Coverage
 
-Informational: there is no tool to export or import for the operator. The work is in the browser: selecting scope and content, downloading the archive, uploading every part, reviewing the immutable plan and confirming apply. Explain what travels, what remains target-owned and why an item needs repair after import, then point the operator to the relevant tab.
+Informational, with one read-only tool. The operator presses every button on this page, behind their password; the `backup_status` tool shows backups, moves and imports with links to the exact place. Explain, then point them at the tab or section they need.
 
 ## Related places
 
-Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Agents](/agents)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
+Common destinations from here, with the routes to build links from -- the route is the link target, shown to the operator only as a readable label (`[Providers](/admin/providers)`, never the bare path). Or use the `page.navigate` panel command when they ask to be taken there:
 
-- Agents -- `/agents`
-- Skills -- `/admin/skills`
-- Workspaces -- `/workspaces`
+- Providers -- `/admin/providers`
+- Messaging -- `/admin/channels`
+- Vault -- `/admin/vault`
+- Storage on Resources -- `/admin/resources#disk`
+- Fold -- `/admin/fold`
 
 The `web-ui-pages` skill is the authority for any route not listed here -- never guess one.

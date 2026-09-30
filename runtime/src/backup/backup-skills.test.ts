@@ -1,0 +1,214 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import ts from "typescript";
+import { describe, expect, it } from "vitest";
+import { BACKUP_STATUS_TOOL_NAME, restoreImportLink } from "./status-tool.js";
+
+/**
+ * The agents' backup skills against the contracts' closed code lists.
+ *
+ * Every blocker, refusal, checklist kind and state the Backups page and the
+ * `backup_status` tool can report is a union in `full-contracts.ts`. An agent
+ * reads those codes and has to turn each into plain words and a fix, which it
+ * can only do from the skills. So each code must appear, in backticks, in the
+ * skill that owns its area: a code added to a union without guidance fails
+ * here, rather than reaching an operator as an unexplained word.
+ *
+ * The unions are read from the source with the TypeScript parser, following a
+ * member that names another type into the file it is imported from, so the
+ * test needs no list of codes of its own.
+ */
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const CONTRACTS = path.join(here, "full-contracts.ts");
+const ASSETS = path.resolve(here, "../../assets");
+
+const SKILL_FILES = {
+  "backup-router": "skills/backup-router/SKILL.md",
+  "backup-move": "skill-data/backup-move/SKILL.md",
+  "backup-restore": "skill-data/backup-restore/SKILL.md",
+  "ui-backups": "skill-data/ui-backups/SKILL.md",
+} as const;
+type SkillName = keyof typeof SKILL_FILES;
+
+/** Which skill words which union. */
+const COVERAGE: ReadonlyArray<{ type: string; skill: SkillName }> = [
+  { type: "PreviewBlockerCode", skill: "backup-restore" },
+  { type: "FinishChecklistKind", skill: "backup-restore" },
+  { type: "ImportStatusV7", skill: "backup-restore" },
+  { type: "ImportPhase", skill: "backup-restore" },
+  { type: "MoveRefusal", skill: "backup-move" },
+  { type: "MoveCodeError", skill: "backup-move" },
+  { type: "MoveSourceState", skill: "backup-move" },
+  { type: "MovePartState", skill: "backup-move" },
+  { type: "PullState", skill: "backup-move" },
+  { type: "ExportStatus", skill: "ui-backups" },
+  { type: "ExportPhase", skill: "ui-backups" },
+  { type: "PreparedPartState", skill: "ui-backups" },
+];
+
+/**
+ * Error codes the backup RPCs return outside the contracts' unions. Add one
+ * here when an RPC gains it: the password re-check refuses a connection with
+ * no signed-in user (a token-only or command-line client) with this code.
+ */
+const RPC_ERROR_CODES: ReadonlyArray<{ code: string; skill: SkillName }> = [
+  { code: "reauth_unavailable", skill: "backup-router" },
+];
+
+function readSkill(name: SkillName): string {
+  return readFileSync(path.join(ASSETS, SKILL_FILES[name]), "utf8");
+}
+
+function frontmatter(text: string): Record<string, string> {
+  const block = /^---\n([\s\S]*?)\n---/.exec(text.replace(/\r\n/g, "\n"))?.[1] ?? "";
+  const fields: Record<string, string> = {};
+  for (const line of block.split("\n")) {
+    const match = /^([a-z-]+):\s*(.*)$/i.exec(line);
+    if (match) {
+      fields[match[1]] = match[2].replace(/^"|"$/g, "");
+    }
+  }
+  return fields;
+}
+
+const parsed = new Map<string, ts.SourceFile>();
+function sourceFile(file: string): ts.SourceFile {
+  let source = parsed.get(file);
+  if (!source) {
+    source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
+    parsed.set(file, source);
+  }
+  return source;
+}
+
+/** The module a type name is imported from in `file`, and its name there. */
+function importedFrom(file: string, name: string): { file: string; name: string } | null {
+  for (const statement of sourceFile(file).statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) {
+      continue;
+    }
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) {
+      continue;
+    }
+    for (const element of bindings.elements) {
+      if (element.name.text === name) {
+        const target = path.resolve(path.dirname(file), statement.moduleSpecifier.text).replace(/\.js$/, ".ts");
+        return { file: target, name: (element.propertyName ?? element.name).text };
+      }
+    }
+  }
+  return null;
+}
+
+/** Every string literal a type alias's union can take, following named members to their declarations. */
+function unionMembers(file: string, typeName: string): string[] {
+  const alias = sourceFile(file).statements.find(
+    (statement): statement is ts.TypeAliasDeclaration =>
+      ts.isTypeAliasDeclaration(statement) && statement.name.text === typeName,
+  );
+  if (!alias) {
+    const imported = importedFrom(file, typeName);
+    if (!imported) {
+      throw new Error(`${typeName} is neither declared in nor imported by ${path.basename(file)}`);
+    }
+    return unionMembers(imported.file, imported.name);
+  }
+  const members: string[] = [];
+  const visit = (node: ts.TypeNode): void => {
+    if (ts.isUnionTypeNode(node)) {
+      node.types.forEach(visit);
+    } else if (ts.isParenthesizedTypeNode(node)) {
+      visit(node.type);
+    } else if (ts.isLiteralTypeNode(node) && ts.isStringLiteral(node.literal)) {
+      members.push(node.literal.text);
+    } else if (ts.isTypeReferenceNode(node) && ts.isIdentifier(node.typeName) && !node.typeArguments) {
+      members.push(...unionMembers(file, node.typeName.text));
+    } else {
+      throw new Error(`${typeName} has a member this test cannot read: ${node.getText()}`);
+    }
+  };
+  visit(alias.type);
+  return members;
+}
+
+describe("the backup skills word every code the contracts can report", () => {
+  for (const { type, skill } of COVERAGE) {
+    it(`${skill} explains every ${type}`, () => {
+      const members = unionMembers(CONTRACTS, type);
+      expect(members.length, type).toBeGreaterThan(1);
+      const text = readSkill(skill);
+      const missing = members.filter((member) => !text.includes(`\`${member}\``));
+      expect(missing, `${type} members with no guidance in ${skill}`).toEqual([]);
+    });
+  }
+
+  it("explains the RPC error codes outside the unions", () => {
+    for (const { code, skill } of RPC_ERROR_CODES) {
+      expect(readSkill(skill), code).toContain(`\`${code}\``);
+    }
+  });
+
+  it("reads a union through an import, so a type widened elsewhere is still covered", () => {
+    // ImportStatusV7 = ImportStatus (registry.ts) | two members of its own.
+    expect(unionMembers(CONTRACTS, "ImportStatusV7")).toEqual(
+      expect.arrayContaining(["uploading", "needs_attention", "previewing", "awaiting_restart"]),
+    );
+  });
+});
+
+describe("the backup skill family", () => {
+  it("has one searchable router and hidden children behind it", () => {
+    const router = frontmatter(readSkill("backup-router"));
+    expect(router.name).toBe("backup-router");
+    expect(router.tier).toBe("deferred");
+    expect(router.parent).toBeUndefined();
+    for (const child of ["backup-move", "backup-restore"] as const) {
+      const fields = frontmatter(readSkill(child));
+      expect(fields.name, child).toBe(child);
+      expect(fields.parent, child).toBe("backup-router");
+    }
+    expect(frontmatter(readSkill("ui-backups")).parent).toBe("ui-admin");
+  });
+
+  it("routes to every child and names the read-only tool", () => {
+    const router = readSkill("backup-router");
+    for (const name of ["backup-move", "backup-restore", "ui-backups"]) {
+      expect(router, name).toContain(`\`${name}\``);
+    }
+    expect(router).toContain(`\`${BACKUP_STATUS_TOOL_NAME}\` tool`);
+    expect(readSkill("ui-backups")).toContain("`backup-router` skill");
+  });
+
+  it("keeps the router a map", () => {
+    expect(readSkill("backup-router").split("\n").length).toBeLessThan(80);
+  });
+
+  it("says plainly which steps stay with the operator", () => {
+    const allowed = /## What you may do\n([\s\S]*?)\n## /.exec(readSkill("backup-router"))?.[1] ?? "";
+    for (const step of ["Starting a backup", "move code", "passphrase", "restoring", "**Go live**"]) {
+      expect(allowed, step).toContain(step);
+    }
+    expect(allowed).toContain("the operator's own");
+  });
+
+  it("gives the same import link the tool gives", () => {
+    expect(restoreImportLink("abc123")).toBe("/admin/backups/restore?import=abc123");
+    for (const skill of ["backup-restore", "ui-backups"] as const) {
+      expect(readSkill(skill), skill).toContain("/admin/backups/restore");
+    }
+    expect(readSkill("backup-restore")).toContain("`/admin/backups/restore?import=<id>`");
+  });
+
+  it("is reachable from the Admin router, the sitemap and heal", () => {
+    const backupsRow = (file: string) =>
+      readFileSync(path.join(ASSETS, file), "utf8")
+        .split("\n")
+        .find((line) => line.startsWith("| Backups (`/admin/backups`)"));
+    expect(backupsRow("skill-data/ui-admin/SKILL.md")).toContain("`backup-router`");
+    expect(backupsRow("skills/ui-assistant-sitemap/SKILL.md")).toContain("`backup-router`");
+    expect(readFileSync(path.join(ASSETS, "skills/heal/SKILL.md"), "utf8")).toContain("| `backup-restore` |");
+  });
+});
