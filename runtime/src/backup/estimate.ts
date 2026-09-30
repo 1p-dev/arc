@@ -10,7 +10,7 @@
 // It is an estimate: a workspace whose files live outside the config home is
 // not seen, and compression is assumed rather than measured.
 
-import { lstat, readdir, stat, statfs } from "node:fs/promises";
+import { lstat, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { censusHasEntriesBelow, resolveCensusPathOwner, ROW_DUMP_DATABASE_PATHS } from "./census.js";
 import {
@@ -27,17 +27,11 @@ import { walkFilesAsync } from "./pack-files.js";
 import { physicalRoots, resolveInstanceRoots } from "./pack-instance.js";
 import { yieldTick } from "./pack-types.js";
 import { listEntityCandidates } from "./pack.js";
+import { planPreparedSet, type PreparedSetPlan } from "./prepared-set.js";
 import { captureExportProjectGraph, exportSelectionFor, scopeEligibleIds, validateExportScope } from "./scope.js";
 
 /** Archive bytes per restored byte assumed by the estimate: deflate on a typical mix of text, JSON and databases. */
 export const ESTIMATED_COMPRESSION_RATIO = 0.6;
-
-/**
- * Parts of the prepared set, for the part count. The prepared set owns this
- * number (lane 3's `DEFAULT_PART_BYTES` in `prepared-set.ts`); this copy goes
- * when that lands on main.
- */
-export const ESTIMATE_PART_BYTES = 512 * 1024 * 1024;
 
 /** How the prepared set would hold an archive of a given size: lane 3's `planPreparedSet`, adapted. */
 export type PreparedSetPlanner = (archiveBytes: number) => Promise<{
@@ -208,18 +202,28 @@ export async function estimateExport(
 }
 
 /**
- * The prepared set's rule, read from free space where the parts are prepared:
- * the whole set when it fits, else a rolling window of two parts, else no.
- * Lane 3's `planPreparedSet` (`prepared-set.ts`) owns this rule and replaces
- * this planner when it lands on main.
+ * The prepared set's own rule (`planPreparedSet`, `prepared-set.ts`): the whole
+ * set when it fits, else a rolling window of two parts, else no. The plan holds
+ * the space it will need; `keep` takes a plan that fits, reservation and all,
+ * and without it the reservation is released at once, because an estimate
+ * holds nothing.
  */
-export function freeSpacePlanner(dir: string, partBytes: number): PreparedSetPlanner {
+export function preparedSetPlanner(keep?: (plan: Extract<PreparedSetPlan, { ok: true }>) => void): PreparedSetPlanner {
   return async (archiveBytes) => {
-    const info = await statfs(dir);
-    const freeBytes = Number(info.bavail) * Number(info.bsize);
-    if (archiveBytes <= freeBytes) {
-      return { mode: "wholeSet", fits: true, freeBytes };
+    const plan = await planPreparedSet({ archiveBytes });
+    if (plan.ok) {
+      if (keep) {
+        keep(plan);
+      } else {
+        plan.reservation.release();
+      }
+      return { mode: plan.mode, fits: true, freeBytes: plan.freeBytes ?? 0 };
     }
-    return { mode: "rollingWindow", fits: 2 * partBytes <= freeBytes, freeBytes };
+    // What was tried last: the rolling window when the whole set could not fit.
+    return {
+      mode: plan.neededBytes < archiveBytes ? "rollingWindow" : "wholeSet",
+      fits: false,
+      freeBytes: plan.freeBytes ?? 0,
+    };
   };
 }

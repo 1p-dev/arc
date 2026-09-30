@@ -17,9 +17,10 @@ import { startExport } from "./export.js";
 import { startFullBackup } from "./full-backup.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
-import { extractAllToDir } from "./import-archive.js";
+import { StagedArchive } from "./import-archive.js";
 import { isMasterManifestV7, SELECTION_KEY_BY_TYPE, SUPPORTED_BACKUP_SCHEMA_VERSIONS } from "./manifest.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
+import { preparedSetDir } from "./prepared-set.js";
 import { getExport, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -31,6 +32,19 @@ import {
   validateExportScope,
   validateSelectionExclusions,
 } from "./scope.js";
+
+// The password re-check reads the user signed in on a browser device; these
+// tests stand one in for the right password and keep the real refusals.
+vi.mock("./reauth.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./reauth.js")>();
+  return {
+    ...actual,
+    verifyReauthProof: async (params: Parameters<typeof actual.verifyReauthProof>[0]) =>
+      (params.proof as { password?: string } | undefined)?.password === "right" // secret-scan-ok: a test password
+        ? { ok: true as const, userId: "tester" }
+        : await actual.verifyReauthProof(params),
+  };
+});
 
 // The `instance` scope is "everything": every type, project member or not,
 // global types included, plus the `instance` singleton, in one archive. The
@@ -81,6 +95,17 @@ afterEach(() => {
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+/** Every entry of one part under `dir`, read in place the way the import reads it (`StagedArchive`). */
+async function extractAllToDir(partPath: string, dir: string): Promise<void> {
+  const partNumber = Number(/-part-(\d+)\.zip$/.exec(partPath)?.[1] ?? "1");
+  const archive = await StagedArchive.open("test", [{ partNumber, path: partPath }], null);
+  try {
+    await archive.extractPrefix("", dir);
+  } finally {
+    archive.close();
+  }
+}
+
 /** A workspace no project links: invisible to every project scope. */
 function seedUnlinkedWorkspace(id = "ws-unlinked"): string {
   const localPath = path.join(root, id === "ws-unlinked" ? "unlinked-workspace" : id);
@@ -106,7 +131,6 @@ function seedSharedSkill(): string {
 function runInstanceExport(
   options: { includeWorkspaceFiles?: boolean; skipOnError?: boolean; exclude?: Record<string, string[]> } = {},
 ): Promise<{ record: ExportRecord; parts: string[] }> {
-  const parts: string[] = [];
   return new Promise((resolve, reject) => {
     startExport({
       selection: instanceScopeSelection(),
@@ -120,12 +144,15 @@ function runInstanceExport(
       },
       actor: "tester",
       platformVersion: "test",
-      onPartFinalized: async ({ path: partPath, filename }) => {
-        parts.push(partPath);
-        return { serveToken: `tok-${filename}` }; // secret-scan-ok: a test serve token, not a credential
-      },
       onComplete: (record) => {
         if (record.status === "ready") {
+          // A whole set keeps every part in the prepared set's directory.
+          const dir = preparedSetDir(record.id);
+          const parts = fs
+            .readdirSync(dir)
+            .filter((name) => /-part-\d+\.zip$/.test(name))
+            .toSorted()
+            .map((name) => path.join(dir, name));
           resolve({ record, parts });
         } else {
           reject(new Error(record.error ?? "export failed"));
@@ -344,6 +371,22 @@ describe("a project scope, an exclusion and the full backup", () => {
     expect(start?.details?.flags).toMatchObject({ includeAgentSkills: true, includeWorkspaceFiles: true });
   });
 
+  it("encrypts a backup with a passphrase, and refuses secrets without one", async () => {
+    seedUnlinkedWorkspace();
+    await expect(startFullBackup({ actor: "tester", includeSecrets: true })).rejects.toMatchObject({
+      code: "passphrase_required",
+    });
+    await expect(
+      startFullBackup({ actor: "tester", includeSecrets: false, passphrase: "short" }),
+    ).rejects.toMatchObject({ code: "weak_passphrase" });
+    const passphrase = "correct horse battery staple"; // secret-scan-ok: a test passphrase
+    const started = await startFullBackup({ actor: "tester", includeSecrets: false, passphrase });
+    await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("ready"), { timeout: 30_000 });
+    const names = fs.readdirSync(preparedSetDir(started.exportId));
+    expect(names.some((name) => name.endsWith("-part-001.zip.age"))).toBe(true);
+    expect(names.some((name) => /-part-\d+\.zip$/.test(name))).toBe(false);
+  });
+
   it("answers backup.export.start with the export and its mode, and refuses a bad scope by code", async () => {
     const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
     registerBackupGatewayMethods(
@@ -358,7 +401,12 @@ describe("a project scope, an exclusion and the full backup", () => {
         });
       });
     const flags = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
-    const started = await call({ scope: { kind: "instance" }, flags });
+    // A full backup asks for the password again.
+    expect(await call({ scope: { kind: "instance" }, flags })).toMatchObject({
+      ok: false,
+      error: { code: "reauth_required" },
+    });
+    const started = await call({ scope: { kind: "instance" }, flags, reauth: { password: "right" } }); // secret-scan-ok: a test password
     expect(started.ok).toBe(true);
     expect(started.payload).toMatchObject({ exportId: expect.any(String), mode: "wholeSet" });
     await vi.waitFor(
@@ -367,7 +415,12 @@ describe("a project scope, an exclusion and the full backup", () => {
     );
     const refused = await call({ scope: { kind: "global" }, selection: { agents: "all" }, flags });
     expect(refused).toMatchObject({ ok: false, error: { code: "invalid_scope" } });
-    const badExclude = await call({ scope: { kind: "instance" }, exclude: { instance: ["instance"] }, flags });
+    const badExclude = await call({
+      scope: { kind: "instance" },
+      exclude: { instance: ["instance"] },
+      flags,
+      reauth: { password: "right" }, // secret-scan-ok: a test password
+    });
     expect(badExclude).toMatchObject({ ok: false, error: { code: "invalid_scope" } });
   });
 });

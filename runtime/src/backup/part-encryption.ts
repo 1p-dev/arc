@@ -95,6 +95,13 @@ export class AgeError extends Error {
 // The passphrase
 // ---------------------------------------------------------------------------
 
+/** Plain wording of each passphrase refusal, for the RPC error message. */
+export const PASSPHRASE_REFUSAL_MESSAGES: Record<PassphraseRefusalCode, string> = {
+  passphrase_required: "Choose a passphrase to encrypt this backup.",
+  weak_passphrase: `That passphrase is too short. Use at least ${MIN_BACKUP_PASSPHRASE_LENGTH} characters.`,
+  passphrase_too_long: `That passphrase is too long. Use at most ${MAX_BACKUP_PASSPHRASE_LENGTH} characters.`,
+};
+
 /**
  * Checks a passphrase from a request against the contract's bounds
  * (`MIN_BACKUP_PASSPHRASE_LENGTH`, `MAX_BACKUP_PASSPHRASE_LENGTH`), both in

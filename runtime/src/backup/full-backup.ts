@@ -10,12 +10,18 @@
 // The password re-check comes before either is called (the RPC handler's, or
 // lane 6's); nothing here asks for it.
 
-import { serveFilePath } from "../agents/tools/serve-file.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
-import { ESTIMATE_PART_BYTES, estimateExport, freeSpacePlanner } from "./estimate.js";
-import { backupsDir, startExport } from "./export.js";
-import type { ExportStartResponse } from "./full-contracts.js";
+import { estimateExport, preparedSetPlanner } from "./estimate.js";
+import { startExport } from "./export.js";
+import type { ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
+import {
+  BackupPassphrase,
+  PASSPHRASE_REFUSAL_MESSAGES,
+  checkBackupPassphrase,
+  passphrasePartEncryption,
+} from "./part-encryption.js";
+import { DEFAULT_PART_BYTES, type PreparedSetPlan } from "./prepared-set.js";
 import {
   captureExportProjectGraph,
   exportSelectionFor,
@@ -31,7 +37,7 @@ const BACKUP_TTL_MS = 24 * 60 * 60 * 1000;
 /** A backup that could not start, with the code the RPC answers. */
 export class BackupStartError extends Error {
   constructor(
-    readonly code: "invalid_scope" | "wont_fit",
+    readonly code: "invalid_scope" | "wont_fit" | PassphraseRefusalCode,
     message: string,
   ) {
     super(message);
@@ -48,7 +54,7 @@ export interface StartBackupParams {
   /** Ids left out of an `"all"` key; the stored selection keeps `"all"`. */
   exclude?: SelectionExclusions;
   flags: ExportFlags;
-  /** Encrypts the parts; lane 4 wires it (mandatory when secrets are included). */
+  /** Encrypts every part with `age`; mandatory when secrets are included, optional otherwise. */
   passphrase?: string;
   /** The build that writes the archive; this process's own by default. */
   platformVersion?: string;
@@ -57,20 +63,6 @@ export interface StartBackupParams {
 function formatBytes(bytes: number): string {
   const gib = bytes / 1024 ** 3;
   return gib >= 1 ? `${gib.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
-}
-
-/** Registers a finished part for download (the prepared set replaces this when lane 3 lands). */
-async function servePart({ path, filename }: { path: string; filename: string }): Promise<{ serveToken: string }> {
-  const served = serveFilePath(path, {
-    filename,
-    contentType: "application/zip",
-    ttlMinutes: BACKUP_TTL_MS / 60_000,
-    maxTtlMinutes: BACKUP_TTL_MS / 60_000,
-    // The export part was written for this download and goes with it.
-    ownsFile: true,
-    servedFor: "backup export",
-  });
-  return { serveToken: served.token }; // secret-scan-ok: a field name, not a credential
 }
 
 /** Starts one backup. Throws `BackupStartError` for a request it refuses. */
@@ -85,34 +77,61 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
     throw new BackupStartError("invalid_scope", error instanceof Error ? error.message : String(error));
   }
 
-  // INTEGRATION (lanes 3 and 4): `planPreparedSet({ archiveBytes })` replaces
-  // this planner and its reservation goes to `startExport`; the passphrase is
-  // checked (`checkBackupPassphrase`), wrapped (`BackupPassphrase.from`) and
-  // becomes `encryption: passphrasePartEncryption(passphrase)`, disposed in
-  // `onComplete`; and `summary` (with `encrypted`) goes to `startExport`.
+  // A backup with secrets is always encrypted; without, a passphrase is the
+  // operator's choice. Either way it meets the contract's bounds.
+  if (flags.includeSecrets && params.passphrase === undefined) {
+    throw new BackupStartError("passphrase_required", PASSPHRASE_REFUSAL_MESSAGES.passphrase_required);
+  }
+  if (params.passphrase !== undefined) {
+    const checked = checkBackupPassphrase(params.passphrase);
+    if (!checked.ok) {
+      throw new BackupStartError(checked.problem, PASSPHRASE_REFUSAL_MESSAGES[checked.problem]);
+    }
+  }
+
+  // The prepared set's own plan sizes it and holds its space until the export ends.
+  const held: { plan?: Extract<PreparedSetPlan, { ok: true }> } = {};
   const { response: estimate, summary } = await estimateExport(
     { scope, selection, flags },
-    { plan: freeSpacePlanner(backupsDir(), ESTIMATE_PART_BYTES), partBytes: ESTIMATE_PART_BYTES },
+    {
+      plan: preparedSetPlanner((plan) => {
+        held.plan = plan;
+      }),
+      partBytes: DEFAULT_PART_BYTES,
+    },
   );
-  if (!estimate.fits) {
+  const plan = held.plan;
+  if (!estimate.fits || !plan) {
     throw new BackupStartError(
       "wont_fit",
       `This backup needs about ${formatBytes(estimate.archiveBytes)} and this instance has ${formatBytes(estimate.freeBytes)} free.`,
     );
   }
-  void summary;
+  const reservation = plan.reservation;
 
-  const exportId = startExport({
-    selection,
-    ...(params.exclude ? { exclude: params.exclude } : {}),
-    scope,
-    flags,
-    actor: params.actor,
-    platformVersion: params.platformVersion ?? getEasyBuildInfo().commit,
-    ttlMs: BACKUP_TTL_MS,
-    onPartFinalized: servePart,
-  });
-  return { exportId, mode: estimate.mode };
+  // The passphrase lives as bytes for this export only, zeroed when it ends.
+  const passphrase = params.passphrase !== undefined ? BackupPassphrase.from(params.passphrase) : undefined;
+  try {
+    const exportId = startExport({
+      selection,
+      ...(params.exclude ? { exclude: params.exclude } : {}),
+      scope,
+      flags,
+      actor: params.actor,
+      platformVersion: params.platformVersion ?? getEasyBuildInfo().commit,
+      ttlMs: BACKUP_TTL_MS,
+      preparedSetMode: plan.mode,
+      storageReservation: reservation,
+      ...(passphrase ? { encryption: passphrasePartEncryption(passphrase) } : {}),
+      summary: { ...summary, encrypted: passphrase !== undefined },
+      onComplete: () => passphrase?.dispose(),
+    });
+    return { exportId, mode: plan.mode };
+  } catch (error) {
+    passphrase?.dispose();
+    reservation.release();
+    throw error;
+  }
 }
 
 /** What a full backup carries besides every entity: workspace files and each agent's own skills. */

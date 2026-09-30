@@ -24,8 +24,8 @@ import {
   type ExportScope,
   type Selection,
 } from "./manifest.js";
-import { discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
-import type { ReauthClient } from "./reauth.js";
+import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
+import { REAUTH_REFUSAL_MESSAGES, verifyReauthProof, type ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import { captureExportProjectGraph, scopeEligibleIds, validateExportScope, type SelectionExclusions } from "./scope.js";
@@ -48,8 +48,6 @@ export interface BackupGatewayOptions {
   platformVersion: string;
 }
 
-const BACKUP_TTL_HOURS = 24;
-
 // Export and import load on a handler's first call: see `gateway.runtime.ts`.
 const loadBackupRuntime = createLazyRuntimeModule(() => import("./gateway.runtime.js"));
 
@@ -59,6 +57,11 @@ function configureBackupRuntime(context?: { cron?: ScheduledTaskAdapter }): void
   }
 }
 
+/** A backup that carries secrets, or the whole instance, asks for the password again (`ExportStartRequest.reauth`). */
+function needsReauth(scope: ExportScope, flags: ExportFlags): boolean {
+  return flags.includeSecrets || scope.kind === "instance";
+}
+
 export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGatewayOptions): void {
   const { platformVersion } = options;
 
@@ -66,9 +69,9 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // Export
   // -------------------------------------------------------------------------
 
-  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, context }) => {
+  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, client, context }) => {
     configureBackupRuntime(context);
-    const actor = connection?.principal?.id ?? "unknown";
+    let actor = connection?.principal?.id ?? "unknown";
     const scope = params?.scope as ExportScope | undefined;
     if (!scope) {
       respond(false, undefined, { code: "scope_required", message: "export scope is required" });
@@ -79,9 +82,15 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       includeWorkspaceFiles: false,
       includeSecrets: false,
     };
-    // INTEGRATION (lane 4): the password re-check (`verifyReauthProof` with the
-    // handler's `client`) comes first when secrets are ticked or the scope is
-    // `instance`, and the audit actor is `signedInUserId(client)`.
+    // A backup that carries secrets, or everything, asks for the password again.
+    if (needsReauth(scope, flags)) {
+      const reauth = await verifyReauthProof({ proof: params?.reauth, client });
+      if (!reauth.ok) {
+        respond(false, undefined, { code: reauth.refusal, message: REAUTH_REFUSAL_MESSAGES[reauth.refusal] });
+        return;
+      }
+      actor = reauth.userId;
+    }
     const { startBackup, BackupStartError } = await import("./full-backup.js");
     try {
       const response: ExportStartResponse = await startBackup({
@@ -117,13 +126,10 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       includeSecrets: false,
     };
     try {
-      const [{ estimateExport, freeSpacePlanner, ESTIMATE_PART_BYTES }, { backupsDir }] = await Promise.all([
-        import("./estimate.js"),
-        import("./export.js"),
-      ]);
+      const { estimateExport, preparedSetPlanner } = await import("./estimate.js");
       const { response } = await estimateExport(
         { scope, selection: params?.selection as ExportEstimateRequest["selection"], flags },
-        { plan: freeSpacePlanner(backupsDir(), ESTIMATE_PART_BYTES), partBytes: ESTIMATE_PART_BYTES },
+        { plan: preparedSetPlanner(), partBytes: DEFAULT_PART_BYTES },
       );
       const payload: ExportEstimateResponse = response;
       respond(true, payload);
@@ -214,8 +220,9 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     respond(true, { ok: true });
   });
 
-  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, context }) => {
-    const { startExport } = await loadBackupRuntime();
+  // A re-run takes the same path and the same checks as a new backup: the
+  // passphrase is never kept, so a re-run of an encrypted one asks for it again.
+  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, client, context }) => {
     configureBackupRuntime(context);
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
@@ -223,17 +230,33 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;
     }
-    const actor = connection?.principal?.id ?? "unknown";
-    const newId = startExport({
-      selection: rec.selection,
-      ...(rec.exclude ? { exclude: rec.exclude } : {}),
-      scope: rec.scope,
-      flags: rec.flags,
-      actor,
-      platformVersion,
-      ttlMs: BACKUP_TTL_HOURS * 60 * 60 * 1000,
-    });
-    respond(true, { exportId: newId });
+    let actor = connection?.principal?.id ?? "unknown";
+    if (needsReauth(rec.scope, rec.flags)) {
+      const reauth = await verifyReauthProof({ proof: params?.reauth, client });
+      if (!reauth.ok) {
+        respond(false, undefined, { code: reauth.refusal, message: REAUTH_REFUSAL_MESSAGES[reauth.refusal] });
+        return;
+      }
+      actor = reauth.userId;
+    }
+    const { startBackup, BackupStartError } = await import("./full-backup.js");
+    try {
+      const response: ExportStartResponse = await startBackup({
+        actor,
+        scope: rec.scope,
+        selection: rec.selection,
+        ...(rec.exclude ? { exclude: rec.exclude } : {}),
+        flags: rec.flags,
+        platformVersion,
+        ...(typeof params?.passphrase === "string" ? { passphrase: params.passphrase } : {}),
+      });
+      respond(true, response);
+    } catch (err) {
+      respond(false, undefined, {
+        code: err instanceof BackupStartError ? err.code : "start_failed",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
   });
 
   // -------------------------------------------------------------------------
