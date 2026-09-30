@@ -4,6 +4,7 @@
 //   import { registerBackupGatewayMethods } from "./src/backup/gateway.js";
 //   registerBackupGatewayMethods(api, { platformVersion });
 
+import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { writeAudit } from "./audit.js";
@@ -42,7 +43,7 @@ export interface GatewayApi {
       respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => void;
       connection?: { principal?: { id?: string } };
       /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
-      client?: ReauthClient | null;
+      client?: (ReauthClient & { connect?: { scopes?: unknown } | null }) | null;
       context?: { cron?: ScheduledTaskAdapter };
     }) => void | Promise<void>,
   ) => void;
@@ -71,6 +72,16 @@ function actorOf(
   connection: { principal?: { id?: string } } | undefined,
 ): string {
   return signedInUserId(client) ?? connection?.principal?.id ?? "unknown";
+}
+
+/**
+ * True when the requesting connection holds `operator.admin`. A backup's
+ * download links are the whole of its parts' protection, so only such a
+ * caller is given them; `backup.export.status` itself is a read.
+ */
+function holdsAdmin(client: { connect?: { scopes?: unknown } | null } | null | undefined): boolean {
+  const scopes = client?.connect?.scopes;
+  return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
 }
 
 /** A backup that carries secrets, or the whole instance, asks for the password again (`ExportStartRequest.reauth`). */
@@ -158,15 +169,16 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   });
 
   // The prepared set as the contract's `ExportStatusResponse` (mode, phase,
-  // progress, every part with its state and live link, the manifest's link),
-  // plus the record and each part's serve token for the Backups page until it
-  // reads `downloadUrl`. `skipped` is what the export deliberately left out: an
+  // progress, every part with its state, the links), plus the record and each
+  // part's serve token. `skipped` is what the export deliberately left out: an
   // operator looking at a finished export should see it is not a complete
-  // picture without opening the audit tab.
-  api.registerGatewayMethod("backup.export.status", async ({ params, respond }) => {
+  // picture without opening the audit tab. The links (`downloadUrl`,
+  // `manifestUrl`, `serveToken`) go only to an `operator.admin` caller; any
+  // other caller reads them as null and empty, and its read serves no link.
+  api.registerGatewayMethod("backup.export.status", async ({ params, respond, client }) => {
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
-    const status = rec ? await preparedSetStatus(id) : null;
+    const status = rec ? await preparedSetStatus(id, { links: holdsAdmin(client) }) : null;
     if (!rec || !status) {
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;

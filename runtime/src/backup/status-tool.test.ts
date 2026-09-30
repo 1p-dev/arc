@@ -429,30 +429,11 @@ describe("backup_status: the lanes' read paths", () => {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  function part(partNumber: number, downloadUrl: string | null) {
-    return {
-      partNumber,
-      filename: `export-exp1-part-00${partNumber}.zip`,
-      bytes: 1,
-      sha256: null,
-      state: "ready" as const,
-      downloadUrl,
-    };
-  }
-
   const paths: BackupStatusReadPaths = {
     preparedSetStatus: async (exportId) =>
       exportId === "exp1"
-        ? {
-            mode: "rollingWindow",
-            parts: [
-              part(1, null),
-              part(2, `/__files__/${SERVE_TOKEN}/p2.zip`),
-              part(3, `/__files__/${SERVE_TOKEN}/p3.zip`),
-            ],
-            warningCount: 4,
-          }
-        : { mode: "wholeSet", parts: [], warningCount: 0 },
+        ? { mode: "rollingWindow", partsOffered: 2, warningCount: 4 }
+        : { mode: "wholeSet", partsOffered: 0, warningCount: 0 },
     moveStatus: async (exportId) =>
       exportId === "exp1" ? { state: "sending", expiresAt: "2026-09-30T11:00:00.000Z" } : null,
     pullStatus: async () => ({ state: "awaitingConfirmation", refusal: null }),

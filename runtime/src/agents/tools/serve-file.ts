@@ -68,6 +68,8 @@ interface ServedFile {
   servedRanges: Array<[number, number]>;
   /** True once `onServedInFull` has fired. */
   servedInFull: boolean;
+  /** Called on every GET of the file, before its bytes are sent (a rolling backup learns the next part was asked for). */
+  onRequested?: () => void;
   /**
    * The agent that asked for this serve. The tool's `list` and `remove` see
    * only the calling agent's own entries. A serve the runtime made for itself
@@ -156,6 +158,8 @@ export function serveFilePath(
     disposition?: "inline" | "attachment";
     /** Called once when every byte has been sent (a rolling backup deletes the part). */
     onServedInFull?: () => void;
+    /** Called on every GET of the file (a rolling backup keeps the previous part until the next is asked for). */
+    onRequested?: () => void;
     /** The agent the serve belongs to; omitted for a serve the runtime owns. */
     ownerAgentId?: string;
   },
@@ -184,6 +188,7 @@ export function serveFilePath(
     ...(opts?.onServedInFull ? { onServedInFull: opts.onServedInFull } : {}),
     servedRanges: [],
     servedInFull: false,
+    ...(opts?.onRequested ? { onRequested: opts.onRequested } : {}),
     ...(opts?.ownerAgentId ? { ownerAgentId: opts.ownerAgentId } : {}),
   };
   store.set(token, entry);
@@ -492,6 +497,11 @@ export async function serveFileHttpHandler(req: any, res: any) {
   if (method === "HEAD") {
     res.end();
     return;
+  }
+  try {
+    entry.onRequested?.();
+  } catch (error) {
+    log.warn(`serve_file: requested callback failed: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (length === 0) {
     res.end();

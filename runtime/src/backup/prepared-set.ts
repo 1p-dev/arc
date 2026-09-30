@@ -8,8 +8,14 @@
 //                  live for the export's TTL (24 hours), as exports always have.
 //   rollingWindow  each part is offered as soon as it is finalised, the writer
 //                  waits while ROLLING_WINDOW_PARTS parts sit on disk, and a part
-//                  is deleted once it has been downloaded in full or a move
-//                  receipt confirms it (`confirmPartDelivered`).
+//                  is deleted once a move receipt confirms it, or once it has
+//                  been downloaded in full, the next item has been asked for
+//                  and a few minutes have passed (`confirmPartDelivered`).
+//
+// Every link is a serve the runtime owns (no `ownerAgentId`), so no agent's
+// `serve_file` lists or removes it. Links are served and returned only to an
+// `operator.admin` caller (`preparedSetStatus({ links: true })`); every other
+// reader sees the parts' states and no link.
 //
 // What a caller reads comes from the database (`backup_prepared_sets`, the part
 // rows' `state`), never from this process's memory, so a restart, a second
@@ -84,8 +90,16 @@ export const DEFAULT_PART_BYTES = 512 * 1024 * 1024;
 /** How long a prepared backup lives: its links, and the rolling window's wait for a download. */
 export const PREPARED_SET_TTL_MS = 24 * 60 * 60 * 1000;
 
-/** A rolling window keeps a delivered part this long before deleting it, so a download's last range can be retried. */
+/** A rolling window keeps a part a move receipt confirmed this long before deleting it. */
 const DEFAULT_DELIVERY_GRACE_MS = 30_000;
+
+/**
+ * A rolling window keeps a part downloaded in full at least this long, and
+ * until the next item (the next part, or the manifest after the last part) is
+ * asked for: "served in full" means sent, not saved, and a download that broke
+ * near its end is retried within minutes.
+ */
+const DEFAULT_DOWNLOAD_GRACE_MS = 3 * 60_000;
 
 /** Progress is written to the database at most this often. */
 const PROGRESS_WRITE_INTERVAL_MS = 1_000;
@@ -290,17 +304,91 @@ function runs(): Map<string, PreparedSetRun> {
 
 interface PreparedSetSettings {
   deliveryGraceMs: number;
+  downloadGraceMs: number;
 }
 
 function settings(): PreparedSetSettings {
   return resolveGlobalSingleton<PreparedSetSettings>(Symbol.for("easy.backup.prepared-set.settings"), () => ({
     deliveryGraceMs: DEFAULT_DELIVERY_GRACE_MS,
+    downloadGraceMs: DEFAULT_DOWNLOAD_GRACE_MS,
   }));
 }
 
-/** Tests: how long a rolling window keeps a delivered part. */
-export function setPreparedSetDeliveryGraceForTests(ms: number | null): void {
+/** Tests: how long a rolling window keeps a moved part, and a downloaded one (the same unless given). */
+export function setPreparedSetDeliveryGraceForTests(ms: number | null, downloadMs?: number | null): void {
   settings().deliveryGraceMs = ms ?? DEFAULT_DELIVERY_GRACE_MS;
+  settings().downloadGraceMs = (downloadMs === undefined ? ms : downloadMs) ?? DEFAULT_DOWNLOAD_GRACE_MS;
+}
+
+/** A downloaded rolling-window part waiting to be deleted: after its grace, and once the next item was asked for. */
+interface WaitingRelease {
+  graceOver: boolean;
+  release: () => void;
+  timer: ReturnType<typeof setTimeout> | null;
+}
+
+/** What a rolling window's downloads have asked for, in memory: part numbers requested, the manifest, and parts waiting to go. */
+interface RollingDownloads {
+  requested: Set<number>;
+  manifestRequested: boolean;
+  waiting: Map<number, WaitingRelease>;
+}
+
+function rollingDownloads(exportId: string): RollingDownloads {
+  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("easy.backup.prepared-set.rolling-downloads"));
+  let state = all.get(exportId);
+  if (!state) {
+    state = { requested: new Set(), manifestRequested: false, waiting: new Map() };
+    all.set(exportId, state);
+  }
+  return state;
+}
+
+function forgetRollingDownloads(exportId: string): void {
+  const all = resolveGlobalMap<string, RollingDownloads>(Symbol.for("easy.backup.prepared-set.rolling-downloads"));
+  for (const waiting of all.get(exportId)?.waiting.values() ?? []) {
+    if (waiting.timer) {
+      clearTimeout(waiting.timer);
+    }
+  }
+  all.delete(exportId);
+}
+
+/** True once the item after this part has been asked for: the next part, or the manifest after the last part. */
+function nextItemRequested(exportId: string, partNumber: number, state: RollingDownloads): boolean {
+  if (state.requested.has(partNumber + 1)) {
+    return true;
+  }
+  if (!state.manifestRequested || getSetRow(exportId)?.phase !== "done") {
+    return false;
+  }
+  const last = Math.max(0, ...listExportParts(exportId).map((part) => part.partNumber));
+  return partNumber === last;
+}
+
+/** Delete a waiting part once both hold: its grace is over and the next item was asked for. */
+function releaseIfDue(exportId: string, partNumber: number): void {
+  const state = rollingDownloads(exportId);
+  const waiting = state.waiting.get(partNumber);
+  if (!waiting?.graceOver || !nextItemRequested(exportId, partNumber, state)) {
+    return;
+  }
+  state.waiting.delete(partNumber);
+  waiting.release();
+}
+
+/** A GET of a rolling window's part or manifest link: the item before it may now go. */
+function noteRequested(exportId: string, item: number | "manifest"): void {
+  const state = rollingDownloads(exportId);
+  if (item === "manifest") {
+    state.manifestRequested = true;
+    for (const partNumber of state.waiting.keys()) {
+      releaseIfDue(exportId, partNumber);
+    }
+    return;
+  }
+  state.requested.add(item);
+  releaseIfDue(exportId, item - 1);
 }
 
 /** True while this process is still writing the export's parts. */
@@ -411,13 +499,39 @@ function servePart(params: {
     contentType: params.encrypted ? "application/octet-stream" : "application/zip",
     ttlMinutes: minutes,
     maxTtlMinutes: minutes,
-    // The part was written for this backup and goes with it.
+    // The part was written for this backup and goes with it. No owner: no agent lists or ends this link.
     ownsFile: true,
     servedFor: "backup export",
     disposition: "attachment",
     etag: params.sha256,
     ...(params.token ? { token: params.token } : {}), // secret-scan-ok: a link id, not a credential
     onServedInFull: () => confirmPartDelivered(params.exportId, params.partNumber, "download"),
+    onRequested: () => noteRequested(params.exportId, params.partNumber),
+  });
+  return served.token;
+}
+
+function serveManifest(params: {
+  exportId: string;
+  path: string;
+  filename: string;
+  encrypted: boolean;
+  expiresAt: number;
+  sha256: string | null;
+  token?: string | null;
+}): string {
+  const minutes = linkTtlMinutes(params.expiresAt);
+  const served = serveFilePath(params.path, {
+    filename: params.filename,
+    contentType: params.encrypted ? "application/octet-stream" : "application/json",
+    ttlMinutes: minutes,
+    maxTtlMinutes: minutes,
+    ownsFile: true,
+    servedFor: "backup export",
+    disposition: "attachment",
+    ...(params.sha256 ? { etag: params.sha256 } : {}),
+    ...(params.token ? { token: params.token } : {}), // secret-scan-ok: a link id, not a credential
+    onRequested: () => noteRequested(params.exportId, "manifest"),
   });
   return served.token;
 }
@@ -513,15 +627,13 @@ export async function finishPreparedSet(params: {
   }
   const manifestBytes = statSync(manifestPath).size;
   const manifestSha256 = await sha256File(manifestPath);
-  const manifestServe = serveFilePath(manifestPath, {
+  const manifestLink = serveManifest({
+    exportId,
+    path: manifestPath,
     filename: manifestFilename,
-    contentType: encrypted ? "application/octet-stream" : "application/json",
-    ttlMinutes: linkTtlMinutes(params.expiresAt),
-    maxTtlMinutes: linkTtlMinutes(params.expiresAt),
-    ownsFile: true,
-    servedFor: "backup export",
-    disposition: "attachment",
-    etag: manifestSha256,
+    encrypted,
+    expiresAt: params.expiresAt,
+    sha256: manifestSha256,
   });
 
   const parts = listExportParts(exportId);
@@ -560,7 +672,7 @@ export async function finishPreparedSet(params: {
     manifestFilename,
     manifestBytes,
     manifestSha256,
-    manifestServeToken: manifestServe.token, // secret-scan-ok: a link id, not a credential
+    manifestServeToken: manifestLink, // secret-scan-ok: a link id, not a credential
     ...(summary && typeof summary === "object" ? { summaryJson: JSON.stringify(summary) } : {}),
   });
   runs().delete(exportId);
@@ -586,6 +698,7 @@ export function discardPreparedSet(exportId: string): void {
     }
     runs().delete(exportId);
   }
+  forgetRollingDownloads(exportId);
   for (const part of listExportParts(exportId)) {
     if (part.serveToken) {
       removeServedFile(part.serveToken);
@@ -612,8 +725,10 @@ export function discardPreparedSet(exportId: string): void {
 /**
  * A part reached its destination: downloaded in full (serve-file reports it) or
  * confirmed by a move receipt (the move adapter calls this). In a rolling
- * window the part is deleted after a short grace and the writer may open the
- * next one; in a whole set the part stays until the set expires.
+ * window a moved part is deleted after a short grace, and a downloaded one once
+ * the next item has been asked for and a few minutes have passed, whichever is
+ * later; then the writer may open the next part. In a whole set the part stays
+ * until the set expires.
  */
 export function confirmPartDelivered(exportId: string, partNumber: number, via: "download" | "move" = "move"): void {
   const part = getExportPart(exportId, partNumber);
@@ -646,6 +761,28 @@ export function confirmPartDelivered(exportId: string, partNumber: number, via: 
       }
     }
   };
+  if (via === "download") {
+    const waiting: WaitingRelease = { graceOver: false, release, timer: null };
+    rollingDownloads(exportId).waiting.set(partNumber, waiting);
+    const grace = settings().downloadGraceMs;
+    if (grace <= 0) {
+      waiting.graceOver = true;
+    } else {
+      waiting.timer = setTimeout(() => {
+        waiting.graceOver = true;
+        waiting.timer = null;
+        releaseIfDue(exportId, partNumber);
+      }, grace);
+      waiting.timer.unref?.();
+    }
+    releaseIfDue(exportId, partNumber);
+    return;
+  }
+  const waitingDownload = rollingDownloads(exportId).waiting.get(partNumber);
+  if (waitingDownload?.timer) {
+    clearTimeout(waitingDownload.timer);
+  }
+  rollingDownloads(exportId).waiting.delete(partNumber);
   const grace = settings().deliveryGraceMs;
   if (grace <= 0) {
     release();
@@ -715,21 +852,19 @@ function ensureManifestLink(record: ExportRecord, set: PreparedSetRow): string |
   if (expiresAt === null || expiresAt <= Date.now() || !existsSync(path)) {
     return null;
   }
-  const served = serveFilePath(path, {
+  const link = serveManifest({
+    exportId: record.id,
+    path,
     filename: set.manifestFilename,
-    contentType: set.encrypted === 1 ? "application/octet-stream" : "application/json",
-    ttlMinutes: linkTtlMinutes(expiresAt),
-    maxTtlMinutes: linkTtlMinutes(expiresAt),
-    ownsFile: true,
-    servedFor: "backup export",
-    disposition: "attachment",
-    ...(set.manifestSha256 ? { etag: set.manifestSha256 } : {}),
-    ...(set.manifestServeToken ? { token: set.manifestServeToken } : {}), // secret-scan-ok: a link id, not a credential
+    encrypted: set.encrypted === 1,
+    expiresAt,
+    sha256: set.manifestSha256,
+    token: set.manifestServeToken, // secret-scan-ok: a link id, not a credential
   });
-  if (served.token !== set.manifestServeToken) {
-    updateSetRow(record.id, { manifestServeToken: served.token }); // secret-scan-ok: a link id, not a credential
+  if (link !== set.manifestServeToken) {
+    updateSetRow(record.id, { manifestServeToken: link }); // secret-scan-ok: a link id, not a credential
   }
-  return served.token;
+  return link;
 }
 
 function phaseOf(record: ExportRecord, set: PreparedSetRow | null): ExportPhase {
@@ -742,13 +877,48 @@ function phaseOf(record: ExportRecord, set: PreparedSetRow | null): ExportPhase 
   return record.status === "building" ? "packing" : "done";
 }
 
+/** What a reader of the prepared set may be given. */
+export interface PreparedSetStatusOptions {
+  /**
+   * Serve the download links and return them. Only for an `operator.admin`
+   * caller (`backup.export.status`): a link is the whole of a part's
+   * protection. Without it every `downloadUrl` and `manifestUrl` is null and
+   * no link is served again after a restart.
+   */
+  links?: boolean;
+}
+
 /**
  * The export's prepared state as `backup.export.status` returns it: mode,
- * phase, progress, every part with its state and live link, the manifest's
- * link once the set is complete. Read from the database; links are re-served
- * after a restart. Null for an unknown export.
+ * phase, progress, every part with its state, and, with `links`, each part's
+ * live link and the manifest's once the set is complete (re-served after a
+ * restart). Read from the database. Null for an unknown export.
  */
-export async function preparedSetStatus(exportId: string): Promise<ExportStatusResponse | null> {
+export async function preparedSetStatus(
+  exportId: string,
+  options: PreparedSetStatusOptions = {},
+): Promise<ExportStatusResponse | null> {
+  return (await readPreparedSet(exportId, options.links === true))?.status ?? null;
+}
+
+/**
+ * The prepared set without any link: its mode, how many parts are on offer
+ * now, and its warning count. For readers that must never see or serve a link
+ * (the `backup_status` agent tool). Null for an unknown export.
+ */
+export async function preparedSetOverview(
+  exportId: string,
+): Promise<{ mode: PreparedSetMode; partsOffered: number; warningCount: number } | null> {
+  const read = await readPreparedSet(exportId, false);
+  return read
+    ? { mode: read.status.mode, partsOffered: read.partsOffered, warningCount: read.status.warningCount }
+    : null;
+}
+
+async function readPreparedSet(
+  exportId: string,
+  links: boolean,
+): Promise<{ status: ExportStatusResponse; partsOffered: number } | null> {
   const record = getExport(exportId);
   if (!record) {
     return null;
@@ -756,6 +926,8 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
   const set = getSetRow(exportId);
   const outDir = preparedSetDir(exportId);
   const live = record.status === "building" || record.status === "ready";
+  const expiresAt = linksExpireAt(record, set);
+  let partsOffered = 0;
   const parts: PreparedPartStatus[] = listExportParts(exportId).map((part) => {
     const path = join(outDir, part.filename);
     const onDisk = existsSync(path);
@@ -766,7 +938,10 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
       state = "deleted";
     }
     const offered = live && onDisk && state !== "preparing" && state !== "deleted";
-    const token = offered ? ensurePartLink(record, set, part, path) : null;
+    if (offered && expiresAt !== null && expiresAt > Date.now()) {
+      partsOffered += 1;
+    }
+    const token = offered && links ? ensurePartLink(record, set, part, path) : null;
     const known = state !== "preparing";
     return {
       partNumber: part.partNumber,
@@ -777,8 +952,7 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
       downloadUrl: token ? downloadUrl(token, part.filename) : null,
     };
   });
-  const manifestToken = set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
-  const expiresAt = linksExpireAt(record, set);
+  const manifestToken = links && set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
   // What the run recorded when it finished: what it left out, and the
   // credential-shaped strings it carried anyway (lane 1's token scan).
   const ready = listAudit(1, 0, { action: "export.ready", targetId: exportId })[0];
@@ -789,7 +963,7 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
     ? (ready.details.warnings as ExportWarning[]).slice(0, EXPORT_WARNINGS_LISTED)
     : [];
   const warningCount = typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : warnings.length;
-  return {
+  const status: ExportStatusResponse = {
     exportId,
     status: record.status,
     mode: set?.mode ?? "wholeSet",
@@ -803,6 +977,7 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
     warningCount,
     error: record.error,
   };
+  return { status, partsOffered };
 }
 
 /** True when the export's parts are encrypted; false for an export with no prepared set (before this round). */

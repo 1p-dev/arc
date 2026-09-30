@@ -107,8 +107,13 @@ function iso(epochMs: number | null | undefined): string {
  * one the Backups page reads through; swapped in tests.
  */
 export interface BackupStatusReadPaths {
-  /** The prepared set's mode, parts and warnings (`backup.export.status`), or null for an unknown export. */
-  preparedSetStatus(exportId: string): Promise<Pick<ExportStatusResponse, "mode" | "parts" | "warningCount"> | null>;
+  /**
+   * The prepared set's mode, how many parts are on offer and its warnings, or null for an unknown
+   * export. Read without any link: an agent never sees one, and its read serves none.
+   */
+  preparedSetStatus(
+    exportId: string,
+  ): Promise<(Pick<ExportStatusResponse, "mode" | "warningCount"> & { partsOffered: number }) | null>;
   /** A move's state on this, the old, instance, or null when no code was issued for the export. */
   moveStatus(exportId: string): Promise<Pick<MoveStatusResponse, "state" | "expiresAt"> | null>;
   /** A pull's state on this, the new, instance, or null when the import is not a pull. */
@@ -120,8 +125,8 @@ export interface BackupStatusReadPaths {
 /** The real read paths. The prepared set loads on first use; the move loads only for an export with a code. */
 export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
   async preparedSetStatus(exportId) {
-    const { preparedSetStatus } = await import("./prepared-set.js");
-    return await preparedSetStatus(exportId);
+    const { preparedSetOverview } = await import("./prepared-set.js");
+    return await preparedSetOverview(exportId);
   },
   async moveStatus(exportId) {
     if (!getMove(exportId)) {
@@ -166,7 +171,7 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
     mode: prepared?.mode ?? null,
     // A part is on offer while its link works; a part that is still being prepared, was
     // downloaded in a rolling window, or expired has none.
-    partsReady: prepared ? prepared.parts.filter((part) => part.downloadUrl !== null).length : 0,
+    partsReady: prepared?.partsOffered ?? 0,
     warningCount: prepared?.warningCount ?? 0,
     move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
   };

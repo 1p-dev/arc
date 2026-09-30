@@ -50,11 +50,13 @@ vi.mock("./apply.js", async (importOriginal) => {
   };
 });
 
-const { serveFileHttpHandler, serveFilePath } = await import("../agents/tools/serve-file.js");
+const { createServeFileTool, getServedFile, serveFileHttpHandler, serveFilePath } =
+  await import("../agents/tools/serve-file.js");
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../easy-db/orchestration-store.js");
 const { resetStorageAdmissionForTests } = await import("../infra/storage-admission.js");
 const { formatPartFileName, PART_HEADER_ENTRY } = await import("./full-contracts.js");
 const { openStagedPartZip, setEncryptedPartOpener, PartLockedError } = await import("./import-archive.js");
+const { registerBackupGatewayMethods } = await import("./gateway.js");
 const { applyImport, previewImport } = await import("./import-run.js");
 const staging = await import("./import-staging.js");
 const prepared = await import("./prepared-set.js");
@@ -286,11 +288,13 @@ describe("the rolling window", () => {
     expect(waiting?.phase).toBe("waitingForDownload");
     expect(waiting?.parts.map((part) => part.state)).toEqual(["ready", "ready"]);
 
-    // Part 1 is downloaded in full: it goes, and the writer carries on.
-    const part1 = waiting!.parts[0];
+    // Part 1 is downloaded in full and part 2 asked for: part 1 goes, and the writer carries on.
+    const linked = (await prepared.preparedSetStatus(exportId, { links: true }))!;
+    const part1 = linked.parts[0];
     const download = await fetchServed(part1.downloadUrl!);
     expect(download.status).toBe(200);
     expect(download.body.length).toBe(part1.bytes);
+    expect((await fetchServed(linked.parts[1].downloadUrl!, { range: "bytes=0-0" })).status).toBe(206);
     await third;
     expect(thirdWritten).toBe(true);
     expect(fs.existsSync(path.join(outDir, part1.filename))).toBe(false);
@@ -300,7 +304,7 @@ describe("the rolling window", () => {
     expect(fs.existsSync(path.join(outDir, formatPartFileName(exportId, 2, false)))).toBe(false);
     await writer.close();
 
-    const after = await prepared.preparedSetStatus(exportId);
+    const after = await prepared.preparedSetStatus(exportId, { links: true });
     expect(after?.parts.map((part) => [part.partNumber, part.state, part.downloadUrl === null])).toEqual([
       [1, "downloaded", true],
       [2, "moved", true],
@@ -351,14 +355,14 @@ describe("the whole set", () => {
     unsubscribe();
     expect(events).toEqual(["partReady", "partReady", "complete"]);
 
-    const ready = await prepared.preparedSetStatus(exportId);
+    const ready = await prepared.preparedSetStatus(exportId, { links: true });
     expect(ready?.phase).toBe("done");
     expect(ready).toMatchObject({ warnings: [], warningCount: 0, skipped: [] });
     expect(ready?.manifestUrl).toMatch(/master-manifest\.json$/);
     const download = await fetchServed(ready!.parts[0].downloadUrl!);
     expect(download.status).toBe(200);
     expect(fs.existsSync(parts[0].path)).toBe(true);
-    const after = await prepared.preparedSetStatus(exportId);
+    const after = await prepared.preparedSetStatus(exportId, { links: true });
     expect(after?.parts[0].state).toBe("downloaded");
     expect(after?.parts[0].downloadUrl).not.toBeNull();
 
@@ -390,11 +394,11 @@ describe("the whole set", () => {
       expiresAt: Date.now() + 60 * 60 * 1000,
     });
     registry.markExportReady(exportId, 1, parts[0].bytes, Date.now() + 60 * 60 * 1000);
-    const before = (await prepared.preparedSetStatus(exportId))!.parts[0].downloadUrl;
+    const before = (await prepared.preparedSetStatus(exportId, { links: true }))!.parts[0].downloadUrl;
 
     resetServeFileState(); // the serve store is memory: a restart empties it
 
-    const after = (await prepared.preparedSetStatus(exportId))!.parts[0].downloadUrl;
+    const after = (await prepared.preparedSetStatus(exportId, { links: true }))!.parts[0].downloadUrl;
     expect(after).toBe(before);
     expect((await fetchServed(after!)).status).toBe(200);
   });
@@ -633,5 +637,158 @@ describe("restoring reads the parts in place", () => {
     expect(at("skills/b")).toBe(false);
     expect(staging.listImportParts(rec.id).map((part) => part.state)).toEqual(["consumed", "consumed"]);
     expect(registry.getImport(rec.id)?.status).toBe("applied");
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Who may see and end a backup's links
+// ---------------------------------------------------------------------------
+
+/** A whole set of one part and its manifest, complete and ready. */
+async function readyWholeSet(exportId: string): Promise<void> {
+  seedExport(exportId);
+  prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted: false });
+  const outDir = prepared.preparedSetDir(exportId);
+  fs.mkdirSync(outDir, { recursive: true });
+  const writer = new ZipPartWriter({
+    outDir,
+    exportId,
+    onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+  });
+  await writer.append("one.txt", "one");
+  const parts = await writer.close();
+  await prepared.finishPreparedSet({
+    exportId,
+    manifest: { ...masterManifest(exportId, 1, []), parts: parts.map(({ path: _p, ...rest }) => rest) },
+    expiresAt: Date.now() + 60 * 60 * 1000,
+  });
+  registry.markExportReady(exportId, 1, parts[0].bytes, Date.now() + 60 * 60 * 1000);
+}
+
+describe("a backup's links", () => {
+  it("are served and returned only when asked for: a read without them serves none, even after a restart", async () => {
+    const exportId = "links1";
+    await readyWholeSet(exportId);
+    const storedToken = registry.getExportPart(exportId, 1)!.serveToken; // secret-scan-ok: a link id, not a credential
+    resetServeFileState(); // a restart: the serve store is memory
+
+    const plain = await prepared.preparedSetStatus(exportId);
+    expect(plain?.parts.map((part) => [part.state, part.downloadUrl])).toEqual([["ready", null]]);
+    expect(plain?.manifestUrl).toBeNull();
+    expect(getServedFile(storedToken)).toBeUndefined();
+    expect(await prepared.preparedSetOverview(exportId)).toEqual({
+      mode: "wholeSet",
+      partsOffered: 1,
+      warningCount: 0,
+    });
+    expect(getServedFile(storedToken)).toBeUndefined();
+
+    const linked = await prepared.preparedSetStatus(exportId, { links: true });
+    expect(linked?.parts[0].downloadUrl).toBe(`/__files__/${storedToken}/${linked?.parts[0].filename}`);
+    expect(linked?.manifestUrl).not.toBeNull();
+    expect((await fetchServed(linked!.parts[0].downloadUrl!)).status).toBe(200);
+  });
+
+  it("go to an operator.admin caller of backup.export.status and to no other", async () => {
+    const exportId = "links2";
+    await readyWholeSet(exportId);
+    type Handler = (ctx: Record<string, unknown>) => Promise<void> | void;
+    const handlers = new Map<string, Handler>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as unknown as Handler) },
+      { platformVersion: "test" },
+    );
+    const status = async (scopes: string[]) => {
+      let payload: Record<string, unknown> | undefined;
+      await handlers.get("backup.export.status")!({
+        params: { exportId },
+        respond: (_ok: boolean, answer: Record<string, unknown>) => {
+          payload = answer;
+        },
+        client: { connect: { scopes } },
+      });
+      return payload as {
+        manifestUrl: string | null;
+        parts: Array<{ downloadUrl: string | null; serveToken: string }>;
+      };
+    };
+
+    for (const scopes of [["operator.read"], ["operator.read", "operator.write"]]) {
+      const reader = await status(scopes);
+      expect(reader.parts.map((part) => [part.downloadUrl, part.serveToken])).toEqual([[null, ""]]);
+      expect(reader.manifestUrl).toBeNull();
+    }
+    const admin = await status(["operator.admin"]);
+    expect(admin.parts[0].downloadUrl).toMatch(/^\/__files__\/[0-9a-f]{32}\//);
+    expect(admin.parts[0].serveToken).toMatch(/^[0-9a-f]{32}$/);
+    expect(admin.manifestUrl).toMatch(/master-manifest\.json$/);
+  });
+
+  it("are never listed or ended by an agent's serve_file", async () => {
+    const exportId = "links3";
+    await readyWholeSet(exportId);
+    const url = (await prepared.preparedSetStatus(exportId, { links: true }))!.parts[0].downloadUrl!;
+    const token = url.split("/")[2];
+    const tool = createServeFileTool({ agentId: "agent-1" });
+    const text = (result: { content: Array<{ text: string }> }) =>
+      JSON.parse(result.content[0].text) as Record<string, unknown>;
+
+    const listed = text(await tool.execute("call-1", { action: "list" })) as { files: Array<{ token: string }> };
+    expect(listed.files.map((file) => file.token)).not.toContain(token);
+    expect(text(await tool.execute("call-2", { action: "remove", token }))).toEqual({ removed: false });
+    expect((await fetchServed(url)).status).toBe(200);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// The rolling window keeps a downloaded part a while
+// ---------------------------------------------------------------------------
+
+describe("a rolling window's downloaded part", () => {
+  it("stays until the next part is asked for and its grace has passed, whichever is later", async () => {
+    const exportId = "rolling2";
+    const graceMs = 150;
+    prepared.setPreparedSetDeliveryGraceForTests(0, graceMs);
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "rollingWindow", encrypted: false });
+    const outDir = prepared.preparedSetDir(exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId,
+      partBytesThreshold: 1024,
+      compressionLevel: 0,
+      beforeOpenPart: () => prepared.waitForWindowSlot(exportId),
+      onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+    });
+    await writer.append("one.bin", Buffer.alloc(1024, 1));
+    await writer.append("two.bin", Buffer.alloc(1024, 2));
+    let thirdWritten = false;
+    const third = writer.append("three.bin", Buffer.alloc(16, 3)).then(() => {
+      thirdWritten = true;
+    });
+    const onDisk = (partNumber: number) =>
+      fs.existsSync(path.join(outDir, formatPartFileName(exportId, partNumber, false)));
+    const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const links = (await prepared.preparedSetStatus(exportId, { links: true }))!.parts.map((part) => part.downloadUrl!);
+
+    // Sent in full, and the grace passes, but nothing asked for part 2: part 1 stays.
+    expect((await fetchServed(links[0])).status).toBe(200);
+    await sleep(graceMs * 2);
+    expect(onDisk(1)).toBe(true);
+    expect(thirdWritten).toBe(false);
+    // Part 2 is asked for: part 1 goes and the writer carries on.
+    expect((await fetchServed(links[1], { range: "bytes=0-0" })).status).toBe(206);
+    expect(onDisk(1)).toBe(false);
+    await third;
+    await writer.close();
+
+    // Part 3 asked for at once after part 2 went in full: part 2 stays until its grace has passed.
+    const part3 = (await prepared.preparedSetStatus(exportId, { links: true }))!.parts[2].downloadUrl!;
+    expect((await fetchServed(links[1])).status).toBe(200);
+    expect((await fetchServed(part3, { range: "bytes=0-0" })).status).toBe(206);
+    expect(onDisk(2)).toBe(true);
+    await sleep(graceMs * 2);
+    expect(onDisk(2)).toBe(false);
   });
 });
