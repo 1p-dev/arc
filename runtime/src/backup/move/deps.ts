@@ -7,7 +7,8 @@
  * which lets the rolling window delete a part once its move receipt confirms
  * it. The NEW instance lands parts in lane 3's import staging
  * (`stageReceivedPart`, `admitStagingBytes`). Issuing a code and pulling ask
- * for the password again through lane 4's `verifyReauthProof`.
+ * for the password again through lane 4's `verifyReauthProof`, and lane 4
+ * owns reading an encrypted part's `age` header.
  *
  * The move is built against this interface so it compiles and is tested while
  * those lanes are in flight; `configureBackupMoveDeps` is called with the real
@@ -18,8 +19,15 @@
 
 import type { FileHandle } from "node:fs/promises";
 import type { TransferRefusal, TransferReservation } from "../../instance-transfer/index.js";
+import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { writeAudit, type AuditAction } from "../audit.js";
-import type { AuditActionV7, ExportStatusResponse, ManifestSummaryV7, ReauthProof } from "../full-contracts.js";
+import type {
+  AuditActionV7,
+  ExportStatusResponse,
+  ManifestSummaryV7,
+  ReauthProof,
+  ReauthRefusalCode,
+} from "../full-contracts.js";
 
 /** A prepared file opened read-only. The handle passes to the transfer component, which always closes it. */
 export type OpenedPreparedFile = { handle: FileHandle; filename: string; bytes: number; sha256: string };
@@ -63,13 +71,20 @@ export type BackupMovePullStaging = {
   ): Promise<{ ok: true; filename: string } | TransferRefusal>;
 };
 
-export type BackupMoveReauthResult = { ok: true } | { ok: false; code: string; message: string };
+/** The password re-check's answer: who proved it, or why not (a `ReauthRefusalCode`) in a sentence for a log. */
+export type BackupMoveReauthResult =
+  | { ok: true; userId: string }
+  | { ok: false; code: ReauthRefusalCode; message: string };
 
 export type BackupMoveDeps = {
   preparedSet: BackupMovePreparedSet;
   staging: BackupMovePullStaging;
-  /** The password re-check; fails closed for a client that cannot be asked. */
+  /** Lane 4's `verifyReauthProof({ proof, client })`, handed the RPC handler's `client`; fails closed. */
   verifyReauth(proof: unknown, client: unknown): Promise<BackupMoveReauthResult>;
+  /** The signed-in user behind an RPC's `client`, for the audit log. */
+  actorOf(client: unknown): string;
+  /** Lane 4's reading of the `age` header at the start of an encrypted part, base64, or null when there is none. */
+  readAgeHeaderBase64(handle: FileHandle): Promise<string | null>;
   audit(actor: string, action: AuditActionV7, targetId: string, details?: Record<string, unknown>): void;
 };
 
@@ -110,6 +125,8 @@ function defaultDeps(): BackupMoveDeps {
       code: "reauth_unavailable",
       message: "The password check is not available on this instance yet.",
     }),
+    actorOf: () => "unknown",
+    readAgeHeaderBase64: async () => null,
     audit(actor, action, targetId, details) {
       // The audit table stores any action text; lane 1 widens `writeAudit` to AuditActionV7.
       writeAudit(actor, action as AuditAction, targetId, details);
@@ -117,15 +134,19 @@ function defaultDeps(): BackupMoveDeps {
   };
 }
 
-let current: BackupMoveDeps | null = null;
+// One slot per process, across the plugin loader's second graph of the backup domain
+// (`backup-state.plugin-graph.test.ts` says why): whichever graph binds, both read it.
+const slot = () =>
+  resolveGlobalSingleton<{ deps: BackupMoveDeps | null }>(Symbol.for("easy.backup-move.deps"), () => ({ deps: null }));
 
 /** The move's seams as bound now. */
 export function backupMoveDeps(): BackupMoveDeps {
-  current ??= defaultDeps();
-  return current;
+  const state = slot();
+  state.deps ??= defaultDeps();
+  return state.deps;
 }
 
 /** Bind the real seams (production, once lanes 3 and 4 are on main) or a test's. Omitted parts keep what is bound. */
 export function configureBackupMoveDeps(deps: Partial<BackupMoveDeps> | null): void {
-  current = deps ? { ...backupMoveDeps(), ...deps } : null;
+  slot().deps = deps ? { ...backupMoveDeps(), ...deps } : null;
 }

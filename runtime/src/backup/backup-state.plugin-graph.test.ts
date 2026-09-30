@@ -245,10 +245,9 @@ describe("backup state across the plugin loader's second graph", () => {
     const adapterBox = slot<ScheduledTaskAdapterSlot>(ADAPTER_SLOT, "the scheduled-task adapter");
     expect(timerBox.timer).not.toBeNull();
     expect(adapterBox.adapter).toBe(cron);
-    // Fifteen names (`backup.import.unlock` and `backup.export.estimate`
-    // joined the thirteen), not sixty: a registrar that appended per pass
-    // would still "work" here and be wrong.
-    expect(handlers.size).toBe(15);
+    // Twenty-one names (fifteen, and the move's six), not eighty-four: a
+    // registrar that appended per pass would still "work" here and be wrong.
+    expect(handlers.size).toBe(21);
 
     stopBackupTtlCleaner();
     configureScheduledTaskAdapter(null);

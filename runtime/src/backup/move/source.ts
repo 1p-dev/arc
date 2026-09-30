@@ -62,7 +62,7 @@ import {
   type VerifiedMoveRequest,
 } from "./auth.js";
 import { BackupMoveUnavailableError, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
-import { moveSourceRef, parseMoveSourceRef, readAgeHeaderBase64 } from "./handles.js";
+import { moveSourceRef, parseMoveSourceRef } from "./handles.js";
 import {
   claimMove,
   getMove,
@@ -211,12 +211,13 @@ export class MoveSource {
     };
   }
 
-  async issue(request: MoveIssueRequest, actor: string, client: unknown): Promise<MoveIssueResponse> {
+  async issue(request: MoveIssueRequest, client: unknown): Promise<MoveIssueResponse> {
     const deps = this.ctx.deps();
     const reauth = await deps.verifyReauth(request.reauth, client);
     if (!reauth.ok) {
       throw new MoveSourceError(reauth.code, reauth.message);
     }
+    const actor = reauth.userId;
     const shared = this.ctx.shared();
     if (!shared) {
       throw new MoveSourceError("unavailable", "Moving is not available yet: this instance is still starting.");
@@ -277,6 +278,11 @@ export class MoveSource {
     });
     deps.audit(actor, "move.issue", exportId, { expiresAt: new Date(expiresAt).toISOString() });
     return { exportId, code, expiresAt: new Date(expiresAt).toISOString() };
+  }
+
+  /** Who is behind an RPC's client, for the audit log. */
+  actorOf(client: unknown): string {
+    return this.ctx.deps().actorOf(client);
   }
 
   async revoke(exportId: string, actor: string): Promise<void> {
@@ -547,7 +553,7 @@ export class MoveSource {
       return null;
     }
     try {
-      const header = await readAgeHeaderBase64(opened.handle);
+      const header = await this.ctx.deps().readAgeHeaderBase64(opened.handle);
       if (header) {
         setMoveAgeHeader(move.exportId, header);
       }

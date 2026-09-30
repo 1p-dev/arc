@@ -4,7 +4,8 @@
  * `backup.pull.status`. Registered by `registerBackupGatewayMethods`.
  *
  * Issuing a code and starting a pull ask for the password again (lane 4's
- * re-check) and need `operator.admin` (`gateway/method-scopes.ts`); reading a
+ * re-check, handed the handler's `client`, whose signed-in user becomes the
+ * audit actor) and need `operator.admin` (`gateway/method-scopes.ts`); reading a
  * status or the availability is `operator.read`. A refusal answers with its
  * `MoveRefusal` as the error code, the part it is about in `details`, and a
  * sentence for a log; the UI and the `backup-move` skill word each code. A code
@@ -22,12 +23,7 @@ type Respond = (ok: boolean, payload?: unknown, error?: { code: string; message:
 type MoveGatewayApi = {
   registerGatewayMethod: (
     name: string,
-    handler: (ctx: {
-      params?: Record<string, unknown>;
-      respond: Respond;
-      client?: unknown;
-      connection?: { principal?: { id?: string } };
-    }) => void | Promise<void>,
+    handler: (ctx: { params?: Record<string, unknown>; respond: Respond; client?: unknown }) => void | Promise<void>,
   ) => void;
 };
 
@@ -57,7 +53,7 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
     respond(true, backupMove().source.availability());
   });
 
-  api.registerGatewayMethod("backup.move.issue", async ({ params, respond, client, connection }) => {
+  api.registerGatewayMethod("backup.move.issue", async ({ params, respond, client }) => {
     const request: MoveIssueRequest = {
       ...(typeof params?.exportId === "string" ? { exportId: params.exportId } : {}),
       ...(typeof params?.includeSecrets === "boolean" ? { includeSecrets: params.includeSecrets } : {}), // secret-scan-ok: a boolean flag name
@@ -65,15 +61,16 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
       reauth: reauthFrom(params?.reauth),
     };
     try {
-      respond(true, await backupMove().source.issue(request, connection?.principal?.id ?? "unknown", client));
+      respond(true, await backupMove().source.issue(request, client));
     } catch (error) {
       refuse(respond, error);
     }
   });
 
-  api.registerGatewayMethod("backup.move.revoke", async ({ params, respond, connection }) => {
+  api.registerGatewayMethod("backup.move.revoke", async ({ params, respond, client }) => {
     try {
-      await backupMove().source.revoke(textFromUnknown(params?.exportId ?? ""), connection?.principal?.id ?? "unknown");
+      const move = backupMove();
+      await move.source.revoke(textFromUnknown(params?.exportId ?? ""), move.source.actorOf(client));
       respond(true, { revoked: true });
     } catch (error) {
       refuse(respond, error);
@@ -89,13 +86,13 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
     }
   });
 
-  api.registerGatewayMethod("backup.pull.start", async ({ params, respond, client, connection }) => {
+  api.registerGatewayMethod("backup.pull.start", async ({ params, respond, client }) => {
     const request: PullStartRequest = {
       code: typeof params?.code === "string" ? params.code : "",
       reauth: reauthFrom(params?.reauth),
     };
     try {
-      respond(true, await backupMove().puller.start(request, connection?.principal?.id ?? "unknown", client));
+      respond(true, await backupMove().puller.start(request, client));
     } catch (error) {
       refuse(respond, error);
     }

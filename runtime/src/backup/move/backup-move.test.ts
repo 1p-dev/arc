@@ -79,14 +79,18 @@ const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex
  * the `backup.export.status` shape, and `confirmPartDelivered` doing what the
  * rolling window does (delete the part, then write the next).
  */
-async function fakePreparedSet(contents: Buffer[], options: { rolling?: boolean; oversizePart?: number } = {}) {
+async function fakePreparedSet(
+  contents: Buffer[],
+  options: { rolling?: boolean; oversizePart?: number; encrypted?: boolean } = {},
+) {
+  const encrypted = options.encrypted === true;
   const dir = await tempDir("move-source-parts-");
   const listeners = new Set<(event: PreparedSetEvent) => void>();
   const parts: PreparedPartStatus[] = [];
   const confirmed: number[] = [];
   let done = false;
   const write = async (n: number) => {
-    const filename = formatPartFileName(EXPORT_ID, n, false);
+    const filename = formatPartFileName(EXPORT_ID, n, encrypted);
     await fsp.writeFile(path.join(dir, filename), contents[n - 1]);
     const reported = options.oversizePart === n ? LIMITS.fileBytes + 1 : contents[n - 1].length;
     parts.push({
@@ -102,7 +106,7 @@ async function fakePreparedSet(contents: Buffer[], options: { rolling?: boolean;
     }
   };
   const finish = async () => {
-    await fsp.writeFile(path.join(dir, formatPreparedSetManifestFileName(EXPORT_ID, false)), '{"manifest":true}');
+    await fsp.writeFile(path.join(dir, formatPreparedSetManifestFileName(EXPORT_ID, encrypted)), '{"manifest":true}');
     done = true;
     for (const listener of listeners) {
       listener({ type: "complete", exportId: EXPORT_ID });
@@ -143,8 +147,8 @@ async function fakePreparedSet(contents: Buffer[], options: { rolling?: boolean;
             error: null,
           },
     preparedSetSummary: (exportId) => (exportId === EXPORT_ID ? SUMMARY : null),
-    openPreparedPart: (_exportId, n) => open(formatPartFileName(EXPORT_ID, n, false)),
-    openPreparedSetManifest: () => open(formatPreparedSetManifestFileName(EXPORT_ID, false)),
+    openPreparedPart: (_exportId, n) => open(formatPartFileName(EXPORT_ID, n, encrypted)),
+    openPreparedSetManifest: () => open(formatPreparedSetManifestFileName(EXPORT_ID, encrypted)),
     subscribePreparedSet: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -215,8 +219,10 @@ async function startSide(
     staging: deps.staging ?? (await fakeStaging()).staging,
     verifyReauth: async (proof) =>
       (proof as { password?: string } | undefined)?.password === PASSWORD
-        ? { ok: true }
-        : { ok: false, code: "wrong_password", message: "wrong password" },
+        ? { ok: true, userId: "operator" }
+        : { ok: false, code: "reauth_failed", message: "wrong password" },
+    actorOf: () => "operator",
+    readAgeHeaderBase64: deps.readAgeHeaderBase64 ?? (async () => null),
     audit: (_actor, action, _target, details) => audit.push({ action, details }),
   };
   let side: Side | undefined;
@@ -319,7 +325,7 @@ describe("issuing a code", () => {
     const { preparedSet } = await fakePreparedSet([Buffer.from("one")]);
     const old = await startSide("old", { preparedSet }, clock);
 
-    const issued = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
+    const issued = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     expect(issued.code.startsWith(MOVE_CODE_PREFIX)).toBe(true);
     expect(issued.expiresAt).toBe(new Date(clock.now + MOVE_CODE_TTL_MS).toISOString());
     const decoded = decodeMoveCode(issued.code, { allowLoopbackHttp: true });
@@ -342,8 +348,8 @@ describe("issuing a code", () => {
     const { preparedSet } = await fakePreparedSet([Buffer.from("one")]);
     const old = await startSide("old", { preparedSet }, { now: Date.now() });
     await expect(
-      old.move.source.issue({ exportId: EXPORT_ID, reauth: { password: "nope" } }, "operator", null),
-    ).rejects.toMatchObject({ code: "wrong_password" });
+      old.move.source.issue({ exportId: EXPORT_ID, reauth: { password: "nope" } }, null),
+    ).rejects.toMatchObject({ code: "reauth_failed" });
     expect(getMove(EXPORT_ID)).toBeNull();
   });
 
@@ -355,7 +361,7 @@ describe("issuing a code", () => {
       refusal: "no_public_address",
       maxPartBytes: LIMITS.fileBytes,
     });
-    await expect(old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null)).rejects.toMatchObject({
+    await expect(old.move.source.issue({ exportId: EXPORT_ID, reauth }, null)).rejects.toMatchObject({
       code: "no_public_address",
     });
   });
@@ -364,7 +370,7 @@ describe("issuing a code", () => {
     const { preparedSet } = await fakePreparedSet([Buffer.from("one"), Buffer.from("two")], { oversizePart: 2 });
     const old = await startSide("old", { preparedSet }, { now: Date.now() });
     const refused = await old.move.source
-      .issue({ exportId: EXPORT_ID, reauth }, "operator", null)
+      .issue({ exportId: EXPORT_ID, reauth }, null)
       .then(() => null)
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(MoveSourceError);
@@ -385,8 +391,8 @@ describe("pulling", () => {
     const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
     const next = await startSide("new", { staging: target.staging }, clock);
 
-    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
-    const started = await next.move.puller.start({ code, reauth }, "operator", null);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const started = await next.move.puller.start({ code, reauth }, null);
     expect(started).toEqual({ importId: "imp1", summary: SUMMARY, encrypted: false });
     expect(getMove(EXPORT_ID)).toMatchObject({
       claimedByPeerId: next.peerId,
@@ -430,8 +436,8 @@ describe("pulling", () => {
     const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
     const next = await startSide("new", { staging: target.staging }, clock);
 
-    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
-    const { importId } = await next.move.puller.start({ code, reauth }, "operator", null);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
     expect(prepared.onDisk()).toEqual([formatPartFileName(EXPORT_ID, 1, false)]);
 
     await until("the pull to finish", () => next.move.puller.status(importId)?.state === "pulled", next.move.tick);
@@ -448,13 +454,46 @@ describe("pulling", () => {
     );
   });
 
+  it("carries an encrypted backup's first age header in the listing, kept once part 1 has moved", async () => {
+    const clock = { now: Date.now() };
+    const header = Buffer.from("age-encryption.org/v1\n-> scrypt salt 18\nbody\n--- mac\n");
+    const contents = [Buffer.concat([header, Buffer.from("ciphertext one")]), Buffer.from("ciphertext two")];
+    const prepared = await fakePreparedSet(contents, { rolling: true, encrypted: true });
+    const target = await fakeStaging();
+    // Lane 4 owns reading the header; its seam is handed the part's open descriptor.
+    const readAgeHeaderBase64 = async (handle: fsp.FileHandle) => {
+      const bytes = Buffer.alloc(header.length);
+      await handle.read(bytes, 0, bytes.length, 0);
+      return bytes.toString("base64");
+    };
+    const old = await startSide("old", { preparedSet: prepared.preparedSet, readAgeHeaderBase64 }, clock);
+    const next = await startSide("new", { staging: target.staging }, clock);
+
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const started = await next.move.puller.start({ code, reauth }, null);
+    expect(started.encrypted).toBe(true);
+    expect(getPull(started.importId)?.listing?.ageHeaderBase64).toBe(header.toString("base64"));
+
+    await until(
+      "the pull to finish",
+      () => next.move.puller.status(started.importId)?.state === "pulled",
+      next.move.tick,
+    );
+    // Part 1 is gone from the old instance, and its header is still what the listing says.
+    expect(prepared.onDisk()).toEqual([]);
+    expect(getMove(EXPORT_ID)?.ageHeader).toBe(header.toString("base64"));
+    expect(getPull(started.importId)?.listing?.ageHeaderBase64).toBe(header.toString("base64"));
+    expect(target.staged).toContain(formatPartFileName(EXPORT_ID, 1, true));
+    expect(target.staged).toContain(formatPreparedSetManifestFileName(EXPORT_ID, true));
+  });
+
   it("refuses this instance's own code as a self transfer, on both ends", async () => {
     const clock = { now: Date.now() };
     const { preparedSet } = await fakePreparedSet([Buffer.from("one")]);
     const old = await startSide("old", { preparedSet }, clock);
-    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
 
-    await expect(old.move.puller.start({ code, reauth }, "operator", null)).rejects.toMatchObject({
+    await expect(old.move.puller.start({ code, reauth }, null)).rejects.toMatchObject({
       code: "own_code",
     });
     expect(getMove(EXPORT_ID)?.claimDigest).toBeNull();
@@ -488,20 +527,20 @@ describe("pulling", () => {
     const first = await startSide("first", {}, clock);
     const second = await startSide("second", {}, clock);
 
-    const late = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
+    const late = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     clock.now += MOVE_CODE_TTL_MS + 1;
-    await expect(first.move.puller.start({ code: late.code, reauth }, "operator", null)).rejects.toMatchObject({
+    await expect(first.move.puller.start({ code: late.code, reauth }, null)).rejects.toMatchObject({
       code: "expired",
     });
     expect((await old.move.source.status(EXPORT_ID))?.state).toBe("expired");
 
-    const fresh = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
-    await first.move.puller.start({ code: fresh.code, reauth }, "operator", null);
-    await expect(second.move.puller.start({ code: fresh.code, reauth }, "operator", null)).rejects.toMatchObject({
+    const fresh = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    await first.move.puller.start({ code: fresh.code, reauth }, null);
+    await expect(second.move.puller.start({ code: fresh.code, reauth }, null)).rejects.toMatchObject({
       code: "already_claimed",
     });
     // The superseded code no longer authenticates at all.
-    await expect(second.move.puller.start({ code: late.code, reauth }, "operator", null)).rejects.toMatchObject({
+    await expect(second.move.puller.start({ code: late.code, reauth }, null)).rejects.toMatchObject({
       code: "invalid_code",
     });
   });
@@ -509,7 +548,7 @@ describe("pulling", () => {
   it("refuses what is not a move code before anything is claimed", async () => {
     const next = await startSide("new", {}, { now: Date.now() });
     const refused = await next.move.puller
-      .start({ code: "easy-move-1.garbage", reauth }, "operator", null)
+      .start({ code: "easy-move-1.garbage", reauth }, null)
       .catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(MovePullError);
     expect(refused).toMatchObject({ code: "invalid_code" });
@@ -544,12 +583,12 @@ describe("authority on the transfer route", () => {
     const { preparedSet } = await fakePreparedSet([bytes]);
     const old = await startSide("old", { preparedSet }, clock);
     const next = await startSide("new", {}, clock);
-    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const decoded = decodeMoveCode(code, { allowLoopbackHttp: true });
     if (!decoded.ok) {
       throw new Error(decoded.error);
     }
-    const { importId } = await next.move.puller.start({ code, reauth }, "operator", null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
     const pull = getPull(importId);
     if (!pull) {
       throw new Error("no pull row");
@@ -611,8 +650,8 @@ describe("authority on the transfer route", () => {
     });
     const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
     const next = await startSide("new", {}, clock);
-    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, "operator", null);
-    const { importId } = await next.move.puller.start({ code, reauth }, "operator", null);
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
 
     await until("the refusal", () => next.move.puller.status(importId)?.state === "refused", next.move.tick);
     expect(next.move.puller.status(importId)).toMatchObject({

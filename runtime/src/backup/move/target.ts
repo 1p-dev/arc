@@ -225,12 +225,13 @@ export class MovePuller {
   // The RPCs
   // -------------------------------------------------------------------------
 
-  async start(request: PullStartRequest, actor: string, client: unknown): Promise<PullStartResponse> {
+  async start(request: PullStartRequest, client: unknown): Promise<PullStartResponse> {
     const deps = this.ctx.deps();
     const reauth = await deps.verifyReauth(request.reauth, client);
     if (!reauth.ok) {
       throw new MovePullError(reauth.code, reauth.message);
     }
+    const actor = reauth.userId;
     const shared = this.ctx.shared();
     if (!shared) {
       throw new MovePullError("unavailable", "Pulling is not available yet: this instance is still starting.");
