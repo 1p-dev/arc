@@ -90,6 +90,8 @@ export interface MasterManifestV7 extends Omit<MasterManifestV6, "schemaVersion"
   scope: ExportScopeV7;
   /** Selection the export ran with. */
   selection: SelectionV7;
+  /** Ids left out of an `"all"` key; the selection keeps `"all"`. */
+  exclude?: NonNullable<ExportStartRequest["exclude"]>;
   /** Every packed entity, the `instance` singleton included. */
   entities: ManifestEntityV7[];
   /** Summary for readers that must not walk `entities`. */
@@ -800,6 +802,8 @@ export interface ExportListItem {
   section: ExportSection | null;
   /** What was selected, for the row's summary. */
   selection: SelectionV7;
+  /** Ids left out of an `"all"` key, so a row can say "All agents but 2". */
+  exclude?: NonNullable<ExportStartRequest["exclude"]>;
   /** ISO expiry of the prepared parts, null when none or already gone. */
   expiresAt: string | null;
   /** Plain failure message for a failed export; never carries a secret, path or token. */
