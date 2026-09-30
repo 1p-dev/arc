@@ -38,6 +38,8 @@ import {
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
 import { writeFileAtomic } from "../../infra/atomic-write.js";
+import { openFileWithinRoot } from "../../infra/fs-safe.js";
+import { isPathInside } from "../../infra/path-guards.js";
 import { createEasyAdminClientFromEnv } from "../../platform/easy-admin/client.js";
 import { requireWorkspaceBasePathAccess, type WorkspaceCallerContext } from "../../workspaces/access.js";
 import { workspaceGet } from "../../workspaces/manager.js";
@@ -432,6 +434,49 @@ function guessMime(filename: string): string {
 }
 
 /**
+ * A mount's `dirPath` names a directory inside its workspace: empty for the
+ * workspace root, otherwise relative, with no `..` segment and no drive or
+ * leading slash. A registry entry that says anything else serves nothing.
+ */
+function isContainedMountDirPath(dirPath: unknown): dirPath is string {
+  if (typeof dirPath !== "string") {
+    return false;
+  }
+  if (dirPath === "") {
+    return true;
+  }
+  if (
+    dirPath.includes("\0") ||
+    dirPath.includes("\\") ||
+    /^[A-Za-z]:/.test(dirPath) ||
+    path.posix.isAbsolute(dirPath)
+  ) {
+    return false;
+  }
+  return !path.posix.normalize(dirPath).split("/").includes("..");
+}
+
+/**
+ * The real directory a mount serves, or undefined when it is not inside its
+ * workspace. `dirPath` must pass `isContainedMountDirPath`, and the directory
+ * it names, links followed, must still be inside the workspace's real root: a
+ * link in the workspace that leads out of it is refused, at mount time and on
+ * every request.
+ */
+async function resolveMountRoot(workspaceRoot: string, dirPath: unknown): Promise<string | undefined> {
+  if (!isContainedMountDirPath(dirPath)) {
+    return undefined;
+  }
+  try {
+    const workspaceReal = await fs.realpath(workspaceRoot);
+    const rootReal = await fs.realpath(path.resolve(workspaceRoot, dirPath || "."));
+    return isPathInside(workspaceReal, rootReal) ? rootReal : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * Dispatch hook called from serve_file's HTTP handler. If the token is a site
  * mount, serve the requested sub-path and return true. If not a site mount,
  * return false so the caller can fall through to ephemeral-file logic.
@@ -468,7 +513,12 @@ export async function tryServeMountedSite(
     return true;
   }
 
-  const root = path.resolve(ws.localPath, mount.dirPath || ".");
+  const root = await resolveMountRoot(ws.localPath, mount.dirPath);
+  if (!root) {
+    res.writeHead(403, { "Content-Type": "text/plain" });
+    res.end("mount is not inside its workspace");
+    return true;
+  }
   let rel = decodeURIComponent(restRaw).replace(/^\/+/, "");
   if (!rel || rel.endsWith("/")) {
     rel = path.posix.join(rel, "index.html");
@@ -495,7 +545,7 @@ export async function tryServeMountedSite(
 
   const target = path.resolve(root, rel);
 
-  if (!target.startsWith(root + path.sep) && target !== root) {
+  if (!isPathInside(root, target)) {
     res.writeHead(400, { "Content-Type": "text/plain" });
     res.end("bad path");
     return true;
@@ -512,9 +562,19 @@ export async function tryServeMountedSite(
         return true;
       }
       servedPath = path.resolve(target, "index.html");
-      data = await fs.readFile(servedPath);
-    } else {
-      data = await fs.readFile(target);
+    }
+    // Opened inside the mount's real root: a file that is a link, or whose
+    // real path leads out of the mount, is not served. Hardlinks are served
+    // as before (package managers link installed files).
+    const opened = await openFileWithinRoot({
+      rootDir: root,
+      relativePath: path.relative(root, servedPath),
+      rejectHardlinks: false,
+    });
+    try {
+      data = await opened.handle.readFile();
+    } finally {
+      await opened.handle.close().catch(() => {});
     }
   } catch {
     res.writeHead(404, { "Content-Type": "text/plain" });
@@ -1117,6 +1177,9 @@ export function createHostSiteTool(ctx: WorkspaceCallerContext = {}) {
               }
             } catch {
               return fail("dir_not_found", `Directory does not exist: ${dirPath || "(root)"}`);
+            }
+            if (!(await resolveMountRoot(ws.localPath, dirPath))) {
+              return fail("bad_dir_path", "dirPath leads outside the workspace through a link");
             }
 
             const id = crypto.randomBytes(16).toString("hex");
