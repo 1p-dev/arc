@@ -48,10 +48,12 @@ import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singl
 import { listAudit } from "./audit.js";
 import {
   BACKUP_SCHEMA_VERSION_V7,
+  EXPORT_WARNINGS_LISTED,
   ROLLING_WINDOW_PARTS,
   formatPreparedSetManifestFileName,
   type ExportPhase,
   type ExportStatusResponse,
+  type ExportWarning,
   type ManifestSummaryV7,
   type PreparedPartState,
   type PreparedPartStatus,
@@ -777,10 +779,16 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
   });
   const manifestToken = set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
   const expiresAt = linksExpireAt(record, set);
+  // What the run recorded when it finished: what it left out, and the
+  // credential-shaped strings it carried anyway (lane 1's token scan).
   const ready = listAudit(1, 0, { action: "export.ready", targetId: exportId })[0];
   const skipped = Array.isArray(ready?.details?.skipped)
     ? (ready.details.skipped as ExportStatusResponse["skipped"])
     : [];
+  const warnings = Array.isArray(ready?.details?.warnings)
+    ? (ready.details.warnings as ExportWarning[]).slice(0, EXPORT_WARNINGS_LISTED)
+    : [];
+  const warningCount = typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : warnings.length;
   return {
     exportId,
     status: record.status,
@@ -791,6 +799,8 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
     manifestUrl: manifestToken && set?.manifestFilename ? downloadUrl(manifestToken, set.manifestFilename) : null,
     expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
     skipped,
+    warnings,
+    warningCount,
     error: record.error,
   };
 }

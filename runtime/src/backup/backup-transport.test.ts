@@ -353,6 +353,7 @@ describe("the whole set", () => {
 
     const ready = await prepared.preparedSetStatus(exportId);
     expect(ready?.phase).toBe("done");
+    expect(ready).toMatchObject({ warnings: [], warningCount: 0, skipped: [] });
     expect(ready?.manifestUrl).toMatch(/master-manifest\.json$/);
     const download = await fetchServed(ready!.parts[0].downloadUrl!);
     expect(download.status).toBe(200);
@@ -402,6 +403,26 @@ describe("the whole set", () => {
 // ---------------------------------------------------------------------------
 // Resumable downloads
 // ---------------------------------------------------------------------------
+
+describe("the export status", () => {
+  it("reads the skipped entities and the token-scan warnings the run recorded", async () => {
+    const exportId = "warned1";
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted: false });
+    const { writeAudit } = await import("./audit.js");
+    writeAudit("operator", "export.ready", exportId, {
+      skipped: [{ type: "skill", id: "empty", reason: "no files" }],
+      warnings: [{ kind: "tokenShape", archivePath: "workspaces/w/files/notes.md" }],
+      warningCount: 3,
+    });
+    const status = await prepared.preparedSetStatus(exportId);
+    expect(status).toMatchObject({
+      skipped: [{ type: "skill", id: "empty", reason: "no files" }],
+      warnings: [{ kind: "tokenShape", archivePath: "workspaces/w/files/notes.md" }],
+      warningCount: 3,
+    });
+  });
+});
 
 describe("serve-file ranges", () => {
   it("resumes a broken download by Range with If-Range, and counts it downloaded only once every byte went", async () => {
