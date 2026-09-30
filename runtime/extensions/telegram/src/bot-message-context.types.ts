@@ -18,6 +18,11 @@ export type TelegramMediaRef = {
 export type TelegramMessageContextOptions = {
   forceWasMentioned?: boolean;
   messageIdOverride?: string;
+  /**
+   * A button press rather than a message: the id of the message whose button
+   * was pressed. The message text is then the button's value.
+   */
+  pressedMessageId?: string;
   receivedAtMs?: number;
   ingressBuffer?: "inbound-debounce" | "text-fragment";
 };

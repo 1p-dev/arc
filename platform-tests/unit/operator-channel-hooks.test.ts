@@ -70,10 +70,12 @@ vi.mock("../../runtime/src/channels/flow-conversation-locks.js", async (importOr
 import { closeOrchestrationDb as closeDb, setOrchestrationDbPathForTests as setDbPathForTests } from "../../runtime/src/easy-db/orchestration-store.js";
 import {
   askOperator,
+  cancelOperatorRequest,
   clearOperatorChannelAdapters,
   getOperatorRequest,
   notifyOperator,
   registerOperatorChannelAdapter,
+  respondToOperatorRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
   timeoutPastDeadline,
@@ -89,6 +91,11 @@ import {
   configureExecApprovalChat,
   presentExecApprovalInChat,
 } from "../../runtime/src/infra/exec-approval-chat.js";
+import {
+  clearCoreInteractiveHandlersForTests,
+  dispatchPluginInteractiveHandler,
+  hasPluginInteractiveHandler,
+} from "../../runtime/src/plugins/interactive.js";
 
 type HookEntry = { handler: (event: unknown, ctx?: unknown) => unknown; opts?: { priority?: number } };
 
@@ -170,6 +177,7 @@ afterEach(() => {
   setOperatorConfigReader(null);
   setOperatorOutboundSender(null);
   clearOperatorChannelAdapters();
+  clearCoreInteractiveHandlersForTests();
   try {
     nodeFs.rmSync(nodePath.dirname(tmpDb), { recursive: true, force: true });
   } catch {
@@ -182,6 +190,12 @@ describe("the hooks the operator channel installs (C1, C2)", () => {
     expect(Object.keys(hooks).toSorted()).toEqual(["inbound_claim", "message_received"]);
     expect(hooks.inbound_claim.opts).toEqual({ priority: 100 });
     expect(hooks.message_received.opts).toEqual({ priority: 100 });
+  });
+
+  it("takes the question buttons' presses on Telegram, and only those", () => {
+    expect(hasPluginInteractiveHandler("telegram", "opr:op_abc_123:0")).toBe(true);
+    expect(hasPluginInteractiveHandler("telegram", "triage_yes")).toBe(false);
+    expect(hasPluginInteractiveHandler("discord", "opr:op_abc_123:0")).toBe(false);
   });
 });
 
@@ -662,12 +676,8 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     return `agent:main:${channel}:direct:c-1`;
   }
 
-  beforeEach(() => {
-    delivered = [];
-    appended = [];
-    sends = 0;
-    lastMessageId = "";
-    uninstall = installOperatorChatBridge({
+  function installBridge(): () => void {
+    return installOperatorChatBridge({
       appendPassive: async (params) => {
         appended.push(params);
       },
@@ -676,6 +686,14 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       },
       chatTitle: (sessionKey) => (sessionKey === ASKING_CHAT ? "Release checklist" : undefined),
     });
+  }
+
+  beforeEach(() => {
+    delivered = [];
+    appended = [];
+    sends = 0;
+    lastMessageId = "";
+    uninstall = installBridge();
     mocks.readOperatorChannelConfig.mockReturnValue({
       channels: { telegram: [{ chat_id: "c-1" }], fakechan: [{ to: "c-1" }] },
     });
@@ -944,6 +962,200 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     await reply("fakechan", { content: "2", sessionKey: conversationOf("fakechan") });
 
     expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "Hold" });
+  });
+
+  /** A button press, as the channel hands it on: the button's value, marked as a press. */
+  async function press(channel: string, value: string, pressedMessageId: string): Promise<{ handled: boolean }> {
+    return (await hooks.inbound_claim.handler(
+      {
+        channel,
+        content: value,
+        conversationId: "c-1",
+        senderId: "op-1",
+        messageId: freshMessageId(),
+        metadata: { pressedMessageId },
+      },
+      { channelId: channel, conversationId: "c-1", sessionKey: conversationOf(channel) },
+    )) as { handled: boolean };
+  }
+
+  /** A press on Telegram, as its callback handler dispatches it, with the press's own answer recorded. */
+  async function telegramPress(value: string) {
+    const acknowledge = vi.fn(async (_params?: { text?: string }) => {});
+    const result = await dispatchPluginInteractiveHandler({
+      channel: "telegram",
+      data: value,
+      callbackId: freshMessageId(),
+      ctx: {
+        accountId: "default",
+        callbackId: "cbq",
+        conversationId: "c-1",
+        senderId: "op-1",
+        isGroup: false,
+        isForum: false,
+        auth: { isAuthorizedSender: true },
+        callbackMessage: { messageId: 501, chatId: "c-1" },
+      },
+      respond: {
+        reply: vi.fn(async () => {}),
+        editMessage: vi.fn(async () => {}),
+        editButtons: vi.fn(async () => {}),
+        clearButtons: vi.fn(async () => {}),
+        deleteMessage: vi.fn(async () => {}),
+        acknowledge,
+      },
+    });
+    const notices = acknowledge.mock.calls.map(([params]) => params?.text).filter(Boolean);
+    return { result, notices };
+  }
+
+  // mai, 2026-09-30: an agent's email-triage message carried its own buttons
+  // ("Mark read" = `triage_yes`), and one free-text question was open. The
+  // press came in as an inbound whose text was `triage_yes`, the sole-pending
+  // rule took it for the typed answer to the open question, and the question
+  // was answered "triage_yes".
+  describe("a button press answers only the question it names (mai, 2026-09-30)", () => {
+    it("a press on another message's own button answers no open question", async () => {
+      const open = await askOperator({
+        question: "Publish the release now?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+
+      const result = await press("telegram", "triage_yes", "501");
+
+      // Still reaches the conversation, as a press always did; it answers nothing.
+      expect(result).toEqual({ handled: false });
+      expect(getOperatorRequest(open.requestId)).toMatchObject({ status: "pending" });
+      expect(delivered).toEqual([]);
+      expect(appended.filter((entry) => entry.data.event === "routed")).toEqual([]);
+    });
+
+    it("with two questions open, a button on the older one answers the older one only", async () => {
+      const older = await askOperator({
+        question: "Mark the email read?",
+        options: ["Mark read", "Leave unread"],
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+      const newer = await askOperator({
+        question: "Publish the release now?",
+        source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-2" },
+        channels: ["telegram"],
+      });
+
+      const { result, notices } = await telegramPress(`opr:${older.requestId}:0`);
+
+      expect(result).toMatchObject({ matched: true, handled: true });
+      expect(getOperatorRequest(older.requestId)).toMatchObject({
+        status: "answered",
+        answer: "Mark read",
+        answeredVia: "telegram",
+      });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+      expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
+      expect(notices).toEqual([]);
+    });
+
+    it("a press on a question already answered is refused with a notice, and answers nothing else", async () => {
+      const older = await askOperator({
+        question: "Mark the email read?",
+        options: ["Mark read", "Leave unread"],
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+      const newer = await askOperator({
+        question: "Publish the release now?",
+        source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-2" },
+        channels: ["telegram"],
+      });
+      await respondToOperatorRequest({ requestId: older.requestId, answer: "Leave unread", via: "in-app" });
+      delivered.length = 0;
+
+      const { result, notices } = await telegramPress(`opr:${older.requestId}:0`);
+
+      expect(result).toMatchObject({ matched: true, handled: true });
+      expect(notices).toEqual(["✅ Leave unread"]);
+      expect(getOperatorRequest(older.requestId)).toMatchObject({ answer: "Leave unread", answeredVia: "in-app" });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+      expect(delivered).toEqual([]);
+    });
+
+    it("a press on a question that closed, or that is gone, says it closed", async () => {
+      const closed = await askOperator({
+        question: "Mark the email read?",
+        options: ["Mark read", "Leave unread"],
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+      await cancelOperatorRequest({ requestId: closed.requestId, reason: "withdrawn" });
+
+      expect((await telegramPress(`opr:${closed.requestId}:0`)).notices).toEqual(["⌛"]);
+      expect((await telegramPress("opr:op_gone_0000:0")).notices).toEqual(["⌛"]);
+      expect(getOperatorRequest(closed.requestId)?.status).toBe("cancelled");
+      expect(delivered).toEqual([]);
+    });
+
+    // The press's chat is the asking chat when the channel conversation's own
+    // agent asked. After a restart nothing waits inline any more, so the answer
+    // has to be handed back to it; a press is not a turn there.
+    for (const via of ["telegram", "fakechan"] as const) {
+      it(`${via}: a restart between asking and pressing loses neither the question nor the answer`, async () => {
+        const own = conversationOf(via);
+        const asked = await askOperator({
+          question: "Mark the email read?",
+          options: ["Mark read", "Leave unread"],
+          source: { kind: "agent", agentId: "main", sessionKey: own },
+          channels: [via],
+        });
+
+        // The gateway restarts: every in-memory registration goes with the
+        // process, the store stays, and boot registers everything afresh.
+        uninstall();
+        closeDb();
+        clearOperatorChannelAdapters();
+        clearCoreInteractiveHandlersForTests();
+        setOperatorOutboundSender(null);
+        setOperatorConfigReader(null);
+        setDbPathForTests(tmpDb);
+        hooks = install();
+        uninstall = installBridge();
+
+        if (via === "telegram") {
+          expect((await telegramPress(`opr:${asked.requestId}:1`)).notices).toEqual([]);
+        } else {
+          expect(await press(via, `opr:${asked.requestId}:1`, "m-1")).toEqual({ handled: true });
+        }
+
+        expect(getOperatorRequest(asked.requestId)).toMatchObject({ status: "answered", answer: "Leave unread" });
+        expect(delivered.map((turn) => turn.sessionKey)).toEqual([own]);
+        expect(delivered[0].input.text).toContain("Answer: Leave unread");
+      });
+    }
+
+    it("free text answers the question it replies to, and a reply to anything else answers nothing", async () => {
+      const older = await askOperator({
+        question: "Mark the email read?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["telegram"],
+      });
+      const olderMessageId = lastMessageId;
+      const newer = await askOperator({
+        question: "Publish the release now?",
+        source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-2" },
+        channels: ["telegram"],
+      });
+
+      await reply("telegram", { content: "yes", replyTo: olderMessageId, sessionKey: conversationOf("telegram") });
+      expect(getOperatorRequest(older.requestId)).toMatchObject({ status: "answered", answer: "yes" });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+
+      // One question open now, and a reply to some other message: it is about
+      // that message, so it stays ordinary chat rather than answering this one.
+      await reply("telegram", { content: "no", replyTo: "501", sessionKey: conversationOf("telegram") });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+      expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
+    });
   });
 
   it("hands the choices to the channel send as buttons", async () => {

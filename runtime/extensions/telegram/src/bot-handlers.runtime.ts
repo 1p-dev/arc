@@ -21,7 +21,7 @@ import {
   parsePluginBindingApprovalCustomId,
   resolvePluginConversationBindingApproval,
 } from "easy/plugin-sdk/conversation-runtime";
-import { dispatchPluginInteractiveHandler } from "easy/plugin-sdk/plugin-runtime";
+import { dispatchPluginInteractiveHandler, hasPluginInteractiveHandler } from "easy/plugin-sdk/plugin-runtime";
 import { resolveQueueSettings } from "easy/plugin-sdk/reply-runtime";
 import { resolveAgentRoute } from "easy/plugin-sdk/routing";
 import { resolveThreadSessionKeys } from "easy/plugin-sdk/routing";
@@ -1102,14 +1102,29 @@ export const registerTelegramHandlers = ({
     }
     const answerCallbackQuery =
       typeof (ctx as { answerCallbackQuery?: unknown }).answerCallbackQuery === "function"
-        ? () => ctx.answerCallbackQuery()
-        : () => bot.api.answerCallbackQuery(callback.id);
-    // Answer immediately to prevent Telegram from retrying while we process
-    await withTelegramApiErrorLogging({
-      operation: "answerCallbackQuery",
-      runtime,
-      fn: answerCallbackQuery,
-    }).catch(() => {});
+        ? (text?: string) => (text ? ctx.answerCallbackQuery({ text }) : ctx.answerCallbackQuery())
+        : (text?: string) =>
+            text ? bot.api.answerCallbackQuery(callback.id, { text }) : bot.api.answerCallbackQuery(callback.id);
+    // A press is answered exactly once, and a notice can only ride on that one
+    // answer. A press for a namespace a plugin registered waits for its
+    // handler, which may answer it with a notice (the operator channel says a
+    // question was already answered or has closed); every other press is
+    // answered at once, before any work, so its spinner stops.
+    let pressAnswered = false;
+    const answerPress = async (text?: string) => {
+      if (pressAnswered) {
+        return;
+      }
+      pressAnswered = true;
+      await withTelegramApiErrorLogging({
+        operation: "answerCallbackQuery",
+        runtime,
+        fn: () => answerCallbackQuery(text),
+      }).catch(() => {});
+    };
+    if (!hasPluginInteractiveHandler("telegram", callback.data ?? "")) {
+      await answerPress();
+    }
     try {
       const data = (callback.data ?? "").trim();
       const callbackMessage = callback.message;
@@ -1283,8 +1298,12 @@ export const registerTelegramHandlers = ({
           deleteMessage: async () => {
             await deleteCallbackMessage();
           },
+          acknowledge: async (params) => {
+            await answerPress(params?.text?.trim().slice(0, 200) || undefined);
+          },
         },
       });
+      await answerPress();
       if (pluginCallback.handled) {
         return;
       }
@@ -1533,9 +1552,14 @@ export const registerTelegramHandlers = ({
       await processMessage(buildSyntheticContext(ctx, syntheticMessage), [], storeAllowFrom, {
         forceWasMentioned: true,
         messageIdOverride: callback.id,
+        // The text is the button's value, not something the operator wrote:
+        // said so, so that nothing downstream takes it for a typed answer.
+        pressedMessageId: String(callbackMessage.message_id),
       });
     } catch (err) {
       runtime.error?.(danger(`callback handler failed: ${String(err)}`));
+    } finally {
+      await answerPress();
     }
   });
 

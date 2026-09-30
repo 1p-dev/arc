@@ -6,7 +6,8 @@
  * quirks of its platform (Telegram native Reply, email reply-to, etc.)
  * behind a common interface so the central plugin doesn't
  * have to special-case anything.
- * The rule order is exact Reply > sole pending > give up.
+ * The rule order is exact Reply > sole pending > give up. A reply to a message
+ * that is not one of ours never falls through to sole pending.
  */
 
 import type { OperatorChannelTarget, OperatorRequest } from "../registry.js";
@@ -111,10 +112,15 @@ export interface OperatorChannelReturnAdapter {
    * decide whether the event is a reply to one of OUR pending requests.
    *
    * Standard rule order (implement in the adapter as appropriate):
-   *   1. Quote-reply / thread match -- replyToMessageId on our outbound
-   *   2. Sole-pending fallback -- exactly one pending on this
-   *      channel+conversationId within a short window (default 1h)
+   *   1. Quote-reply / thread match -- replyToMessageId on our outbound.
+   *      A reply to any other message is about that message: give up.
+   *   2. Sole-pending fallback -- a message that replies to nothing, with
+   *      exactly one pending on this channel+conversationId within a short
+   *      window (default 1h)
    *   3. Give up -- return { matched: false }
+   *
+   * A button press never reaches an adapter: its text is the button's value,
+   * not an answer (the operator channel's inbound hook keeps it away).
    *
    * Adapters are free to skip rules that don't apply to their channel.
    */

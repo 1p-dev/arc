@@ -341,7 +341,30 @@ describe("createTelegramBot", () => {
     expect(replySpy).toHaveBeenCalledTimes(1);
     const payload = replySpy.mock.calls[0][0];
     expect(payload.Body).toContain("cmd:option_a");
-    expect(answerCallbackQuerySpy).toHaveBeenCalledWith("cbq-1");
+    // Said to be a press on message 10, so nothing downstream takes the
+    // button's value for words the operator typed (mai, 2026-09-30).
+    expect(payload.PressedMessageId).toBe("10");
+    expect(answerCallbackQuerySpy.mock.calls).toEqual([["cbq-1"]]);
+  });
+
+  it("does not mark a typed message as a button press", async () => {
+    createTelegramBot({ token: "tok" });
+    const handler = getOnHandler("message") as (ctx: Record<string, unknown>) => Promise<void>;
+
+    await handler({
+      message: {
+        chat: { id: 1234, type: "private" },
+        from: { first_name: "Ada", username: "ada_bot" },
+        text: "cmd:option_a",
+        date: 1736380800,
+        message_id: 14,
+      },
+      me: { username: "openclaw_bot" },
+      getFile: async () => ({ download: async () => new Uint8Array() }),
+    });
+
+    expect(replySpy).toHaveBeenCalledTimes(1);
+    expect(replySpy.mock.calls[0][0].PressedMessageId).toBeUndefined();
   });
   it("reloads callback model routing bindings without recreating the bot", async () => {
     const buildModelsProviderDataMock = telegramBotDepsForTest.buildModelsProviderData as unknown as ReturnType<

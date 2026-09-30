@@ -3,8 +3,11 @@
  *   - sync config reader from the resolved state dir's operator.json
  *   - outbound sender via Easy's session-aware channel runtime
  *   - the per-channel return adapters
+ *   - the Telegram handler for choice buttons, which can answer a press on a
+ *     closed question with a notice
  *   - inbound_claim hook -- matching replies update the request registry but
- *     remain normal conversation unless an active flow owns the chat
+ *     remain normal conversation unless an active flow owns the chat; a button
+ *     press is never taken for a reply
  *   - message_received hook -- the flow-bridge safety net
  *   - timeout sweep on a 60s timer
  *
@@ -26,13 +29,14 @@
 
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { answerExecApprovalChoice } from "../../infra/exec-approval-chat.js";
-import type { EasyPluginApi } from "../../plugins/types.js";
+import { registerCoreInteractiveHandler } from "../../plugins/interactive.js";
+import type { EasyPluginApi, PluginInteractiveTelegramHandlerContext } from "../../plugins/types.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import { createConversationReplyAdapter } from "./adapters/conversation.js";
 import { inAppAdapter } from "./adapters/in-app.js";
 import { createTelegramAdapter } from "./adapters/telegram.js";
-import { parseOperatorChoiceValue, resolveOperatorChoiceAnswer } from "./choices.js";
+import { OPERATOR_CHOICE_PREFIX, parseOperatorChoiceValue, resolveOperatorChoiceAnswer } from "./choices.js";
 import {
   getOperatorChannelAdapter as opGetAdapter,
   getOperatorRequest as opGetRequest,
@@ -44,8 +48,9 @@ import {
   setOperatorOutboundSender,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
+  type OperatorRequest,
 } from "./registry.js";
-import { markOperatorReplyRouted, relayOperatorReplyToChat } from "./request-entries.js";
+import { markOperatorReplyRouted, operatorRequestClosedMark, relayOperatorReplyToChat } from "./request-entries.js";
 import { readOperatorChannelConfig } from "./store.js";
 
 export function setupOperatorChannel(api: EasyPluginApi): void {
@@ -119,6 +124,37 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     }),
   );
 
+  // -- Telegram choice buttons -------------------------------------------
+  // On Telegram a press is answered by the press itself, so a press on a
+  // question that has closed says so there, in the notice over the chat,
+  // instead of doing nothing in silence. The press still answers only the
+  // question its value names. Every other channel's press comes through
+  // inbound_claim below, as the button's value.
+  registerCoreInteractiveHandler(api.id, {
+    channel: "telegram",
+    namespace: OPERATOR_CHOICE_PREFIX,
+    handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
+      const choice = parseOperatorChoiceValue(ctx.callback.data);
+      if (!choice) {
+        return { handled: true };
+      }
+      const outcome = await answerOperatorChoice({
+        api,
+        channel: "telegram",
+        choice,
+        conversationId: ctx.conversationId,
+        accountId: ctx.accountId,
+        senderId: ctx.senderId,
+      });
+      if (outcome.kind === "closed") {
+        await ctx.respond.acknowledge?.({
+          text: operatorRequestClosedMark(outcome.request, TELEGRAM_NOTICE_ANSWER_LIMIT),
+        });
+      }
+      return { handled: true };
+    },
+  });
+
   // -- inbound_claim hook (observer + flow ownership) ---------------------
   // Easy runs this synchronously for every inbound conversation. A
   // matching operator reply updates the waiting request, but deliberately
@@ -154,9 +190,10 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
           return { handled: true };
         }
 
-        // A pressed choice button, on any channel: it arrives as an inbound
-        // whose text is the button's value. It answers the question and is
-        // claimed, because a button press is not something to say to the
+        // A pressed choice button, on a channel whose presses arrive as an
+        // inbound whose text is the button's value (Telegram's go to the
+        // handler above). It answers the question it names and is claimed,
+        // because a button press is not something to say to the
         // conversation's agent.
         const choice = parseOperatorChoiceValue(typeof event.content === "string" ? event.content : undefined);
         if (choice) {
@@ -164,20 +201,35 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
             api,
             channel,
             choice,
-            event,
-            replySessionKey,
+            conversationId: typeof event.conversationId === "string" ? event.conversationId : "",
+            accountId: typeof event.accountId === "string" ? event.accountId : undefined,
+            senderId: typeof event.senderId === "string" ? event.senderId : undefined,
           });
           return { handled: true };
         }
 
-        const adapter =
-          opGetAdapter(channel) ??
-          createConversationReplyAdapter({
-            channel,
-            log: {
-              info: (message) => api.logger.info(`[operator-channel/${channel}] ${message}`),
-            },
-          });
+        // Any other button press: its text is the button's value (an agent's
+        // own buttons on its own message), never words the operator wrote, so
+        // it answers no question, however many are open. It goes on to the
+        // conversation as before. On mai (2026-09-30) a press on an email
+        // triage message was taken as the typed answer to the one open
+        // question, an unrelated one.
+        const pressedMessageId =
+          typeof event?.metadata?.pressedMessageId === "string" ? event.metadata.pressedMessageId : undefined;
+        if (pressedMessageId) {
+          api.logger.info(
+            `[operator-channel] a ${channel} button press on message ${pressedMessageId} answers no question; continuing normal ${channel} conversation`,
+          );
+        }
+        const adapter = pressedMessageId
+          ? null
+          : (opGetAdapter(channel) ??
+            createConversationReplyAdapter({
+              channel,
+              log: {
+                info: (message) => api.logger.info(`[operator-channel/${channel}] ${message}`),
+              },
+            }));
         if (adapter?.enabled()) {
           const result = await adapter.onInbound({
             channel,
@@ -405,33 +457,54 @@ async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, 
   }
 }
 
+/** Telegram shows at most 200 characters over the chat; the mark and a space take two. */
+const TELEGRAM_NOTICE_ANSWER_LIMIT = 190;
+
+type OperatorChoicePress =
+  /** The press answered the question its value names. */
+  | { kind: "answered"; request: OperatorRequest }
+  /** Not the operator's conversation, or not one of that question's choices. */
+  | { kind: "ignored" }
+  /** The question it names was answered already, has closed, or is gone. */
+  | { kind: "closed"; request: OperatorRequest | null };
+
 /**
- * Answer a question from a pressed choice button. Only the operator's own
- * configured conversation may answer, only a pending question with that many
- * choices is answered, and a press on anything else (a question already
- * answered, one from before a restart the store no longer has) changes
- * nothing. The press itself is claimed either way.
+ * Answer a question from a pressed choice button: exactly the question the
+ * button's value names, and only while it is pending. Only the operator's own
+ * configured conversation may answer. A press on a question that is no longer
+ * open changes nothing and says so to the caller, which tells the operator
+ * where the channel can. The request and its choices are rows in the store, so
+ * a press after a restart finds its question like any other.
+ *
+ * The press is not a turn in the chat it came from, so that chat is not
+ * recorded as where the answer was made: an asker in that same chat still
+ * gets the answer back.
  */
 async function answerOperatorChoice(params: {
   api: EasyPluginApi;
   channel: string;
   choice: { requestId: string; index: number };
-  event: any;
-  replySessionKey: string | undefined;
-}): Promise<void> {
-  const { api, channel, choice, event } = params;
-  const conversationId = typeof event?.conversationId === "string" ? event.conversationId : "";
-  const accountId = typeof event?.accountId === "string" ? event.accountId : undefined;
+  conversationId: string;
+  accountId: string | undefined;
+  senderId: string | undefined;
+}): Promise<OperatorChoicePress> {
+  const { api, channel, choice, conversationId, accountId } = params;
   if (!conversationId || !opIsConfiguredTarget({ channel, accountId, conversationId })) {
     api.logger.warn(
       `[operator-channel] ignored a choice for request=${choice.requestId} from an unconfigured ${channel} conversation`,
     );
-    return;
+    return { kind: "ignored" };
   }
   const request = opGetRequest(choice.requestId);
-  const option = request?.options?.[choice.index];
-  if (!request || request.status !== "pending" || option === undefined) {
-    return;
+  if (!request || request.status !== "pending") {
+    api.logger.info(
+      `[operator-channel] a ${channel} choice for request=${choice.requestId} (${request?.status ?? "gone"}) answered nothing`,
+    );
+    return { kind: "closed", request };
+  }
+  const option = request.options?.[choice.index];
+  if (option === undefined) {
+    return { kind: "ignored" };
   }
   const outcome = await opRespondToRequest({
     requestId: request.id,
@@ -439,11 +512,13 @@ async function answerOperatorChoice(params: {
     via: channel,
     from: {
       conversationId,
-      ...(typeof event?.senderId === "string" ? { senderId: event.senderId } : {}),
-      ...(params.replySessionKey ? { sessionKey: params.replySessionKey } : {}),
+      ...(params.senderId ? { senderId: params.senderId } : {}),
     },
   });
-  if (outcome.ok) {
-    api.logger.info(`[operator-channel] answered request=${request.id} from a ${channel} choice button`);
+  if (!outcome.ok) {
+    // Answered from somewhere else in the moment between the read and the write.
+    return { kind: "closed", request: outcome.request ?? opGetRequest(request.id) };
   }
+  api.logger.info(`[operator-channel] answered request=${request.id} from a ${channel} choice button`);
+  return { kind: "answered", request: outcome.request ?? request };
 }

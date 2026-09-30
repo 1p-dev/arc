@@ -49,6 +49,10 @@ export function createConversationReplyAdapter(cfg: ConversationReplyAdapterConf
             senderRef: event.senderId,
           };
         }
+        // A reply to some other message is about that message, not about
+        // whichever question happens to be open: it stays ordinary chat, where
+        // the channel's agent sees the open questions and can ask.
+        return { matched: false };
       }
 
       if (!content.trim()) {

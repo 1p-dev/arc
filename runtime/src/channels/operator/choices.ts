@@ -2,12 +2,15 @@
  * A question's choices (`operator_ask`'s `options`), on every channel.
  *
  * Where the channel renders buttons, each choice is a button whose value names
- * the request and the choice, `opr:<requestId>:<index>`. A press comes back
- * through the channel's ordinary inbound path as a message carrying that value,
- * whichever channel it is, and the operator channel answers the request with
- * the choice's text. Everywhere else the choices are a numbered list, and a
+ * the request and the choice, `opr:<requestId>:<index>`. A press answers that
+ * request, and only while it is pending, with the choice's text. On Telegram
+ * the press reaches the handler the operator channel registers for `opr`,
+ * which can tell the operator over the chat that the question has closed; on
+ * other channels it comes back through the ordinary inbound path as a message
+ * carrying that value. Everywhere else the choices are a numbered list, and a
  * reply of just a number, or of a choice's exact text, picks that choice.
- * Anything else the operator writes is their answer as written.
+ * Anything else the operator writes is their answer as written. A press on
+ * some other button (an agent's own) is never an answer to any question.
  *
  * Pure functions: the registry and the inbound hook share them.
  */

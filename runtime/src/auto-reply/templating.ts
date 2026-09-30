@@ -53,6 +53,12 @@ export type MsgContext = {
   MessageSids?: string[];
   MessageSidFirst?: string;
   MessageSidLast?: string;
+  /**
+   * Set only when this inbound is a button press rather than something the
+   * sender wrote: the id of the message whose button was pressed. The body is
+   * then the button's value, which is never an answer typed by a person.
+   */
+  PressedMessageId?: string;
   ReplyToId?: string;
   /**
    * Root message id for thread reconstruction (used by Feishu for root_id).

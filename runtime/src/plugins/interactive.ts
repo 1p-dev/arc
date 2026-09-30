@@ -10,7 +10,6 @@ import {
 } from "./interactive-dispatch-adapters.js";
 import type {
   PluginInteractiveDiscordHandlerContext,
-  PluginInteractiveButtons,
   PluginInteractiveDiscordHandlerRegistration,
   PluginInteractiveHandlerRegistration,
   PluginInteractiveSlackHandlerContext,
@@ -36,6 +35,13 @@ type InteractiveDispatchResult =
 
 type InteractiveState = {
   interactiveHandlers: Map<string, RegisteredInteractiveHandler>;
+  /**
+   * Namespaces the runtime itself owns (the operator channel's question
+   * buttons, `opr`). The core registrar installs once per process while every
+   * activating plugin build clears the plugin table, so these live apart, and
+   * no plugin can take their namespace.
+   */
+  coreInteractiveHandlers?: Map<string, RegisteredInteractiveHandler>;
   callbackDedupe: ReturnType<typeof createDedupeCache>;
 };
 
@@ -50,6 +56,7 @@ const state = resolveGlobalSingleton<InteractiveState>(PLUGIN_INTERACTIVE_STATE_
 }));
 
 const interactiveHandlers = state.interactiveHandlers;
+const coreInteractiveHandlers = (state.coreInteractiveHandlers ??= new Map<string, RegisteredInteractiveHandler>());
 const callbackDedupe = state.callbackDedupe;
 
 function toRegistryKey(channel: string, namespace: string): string {
@@ -81,7 +88,8 @@ function resolveNamespaceMatch(
 
   const separatorIndex = trimmedData.indexOf(":");
   const namespace = separatorIndex >= 0 ? trimmedData.slice(0, separatorIndex) : normalizeNamespace(trimmedData);
-  const registration = interactiveHandlers.get(toRegistryKey(channel, namespace));
+  const key = toRegistryKey(channel, namespace);
+  const registration = coreInteractiveHandlers.get(key) ?? interactiveHandlers.get(key);
   if (!registration) {
     return null;
   }
@@ -104,6 +112,9 @@ export function registerPluginInteractiveHandler(
     return { ok: false, error: validationError };
   }
   const key = toRegistryKey(registration.channel, namespace);
+  if (coreInteractiveHandlers.has(key)) {
+    return { ok: false, error: `Interactive handler namespace "${namespace}" is the runtime's own` };
+  }
   const existing = interactiveHandlers.get(key);
   if (existing) {
     return {
@@ -111,35 +122,59 @@ export function registerPluginInteractiveHandler(
       error: `Interactive handler namespace "${namespace}" already registered by plugin "${existing.pluginId}"`,
     };
   }
-  if (registration.channel === "telegram") {
-    interactiveHandlers.set(key, {
-      ...registration,
-      namespace,
-      channel: "telegram",
-      pluginId,
-      pluginName: opts?.pluginName,
-      pluginRoot: opts?.pluginRoot,
-    });
-  } else if (registration.channel === "slack") {
-    interactiveHandlers.set(key, {
-      ...registration,
-      namespace,
-      channel: "slack",
-      pluginId,
-      pluginName: opts?.pluginName,
-      pluginRoot: opts?.pluginRoot,
-    });
-  } else {
-    interactiveHandlers.set(key, {
-      ...registration,
-      namespace,
-      channel: "discord",
-      pluginId,
-      pluginName: opts?.pluginName,
-      pluginRoot: opts?.pluginRoot,
-    });
-  }
+  interactiveHandlers.set(key, toRegisteredHandler(pluginId, registration, namespace, opts));
   return { ok: true };
+}
+
+function toRegisteredHandler(
+  pluginId: string,
+  registration: PluginInteractiveHandlerRegistration,
+  namespace: string,
+  opts?: { pluginName?: string; pluginRoot?: string },
+): RegisteredInteractiveHandler {
+  const owner = { namespace, pluginId, pluginName: opts?.pluginName, pluginRoot: opts?.pluginRoot };
+  if (registration.channel === "telegram") {
+    return { ...registration, ...owner, channel: "telegram" };
+  }
+  if (registration.channel === "slack") {
+    return { ...registration, ...owner, channel: "slack" };
+  }
+  return { ...registration, ...owner, channel: "discord" };
+}
+
+/**
+ * Register a namespace the runtime itself owns, from runtime code that has no
+ * plugin api. It survives the plugin table being cleared on a plugin build,
+ * and a repeat (the loader's second module graph, a test's fresh setup)
+ * replaces the earlier registration.
+ */
+export function registerCoreInteractiveHandler(
+  ownerId: string,
+  registration: PluginInteractiveHandlerRegistration,
+): InteractiveRegistrationResult {
+  const namespace = normalizeNamespace(registration.namespace);
+  const validationError = validateNamespace(namespace);
+  if (validationError) {
+    return { ok: false, error: validationError };
+  }
+  coreInteractiveHandlers.set(
+    toRegistryKey(registration.channel, namespace),
+    toRegisteredHandler(ownerId, registration, namespace),
+  );
+  return { ok: true };
+}
+
+export function clearCoreInteractiveHandlersForTests(): void {
+  coreInteractiveHandlers.clear();
+}
+
+/**
+ * Whether a press carrying this value goes to a registered handler. Telegram
+ * asks before answering the press, so that a handler can answer it itself,
+ * with a notice.
+ */
+export function hasPluginInteractiveHandler(channel: string, data: string): boolean {
+  return resolveNamespaceMatch(channel, data) !== null;
 }
 
 export function clearPluginInteractiveHandlers(): void {
@@ -160,13 +195,7 @@ export async function dispatchPluginInteractiveHandler(params: {
   data: string;
   callbackId: string;
   ctx: TelegramInteractiveDispatchContext;
-  respond: {
-    reply: (params: { text: string; buttons?: PluginInteractiveButtons }) => Promise<void>;
-    editMessage: (params: { text: string; buttons?: PluginInteractiveButtons }) => Promise<void>;
-    editButtons: (params: { buttons: PluginInteractiveButtons }) => Promise<void>;
-    clearButtons: () => Promise<void>;
-    deleteMessage: () => Promise<void>;
-  };
+  respond: PluginInteractiveTelegramHandlerContext["respond"];
   onMatched?: () => Promise<void> | void;
 }): Promise<InteractiveDispatchResult>;
 export async function dispatchPluginInteractiveHandler(params: {
@@ -192,13 +221,7 @@ export async function dispatchPluginInteractiveHandler(params: {
   interactionId?: string;
   ctx: TelegramInteractiveDispatchContext | DiscordInteractiveDispatchContext | SlackInteractiveDispatchContext;
   respond:
-    | {
-        reply: (params: { text: string; buttons?: PluginInteractiveButtons }) => Promise<void>;
-        editMessage: (params: { text: string; buttons?: PluginInteractiveButtons }) => Promise<void>;
-        editButtons: (params: { buttons: PluginInteractiveButtons }) => Promise<void>;
-        clearButtons: () => Promise<void>;
-        deleteMessage: () => Promise<void>;
-      }
+    | PluginInteractiveTelegramHandlerContext["respond"]
     | PluginInteractiveDiscordHandlerContext["respond"]
     | PluginInteractiveSlackHandlerContext["respond"];
   onMatched?: () => Promise<void> | void;

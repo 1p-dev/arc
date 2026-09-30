@@ -27,6 +27,8 @@ export type CanonicalInboundMessageHookContext = {
   conversationId?: string;
   messageId?: string;
   replyToMessageId?: string;
+  /** Set only for a button press: the message whose button was pressed. */
+  pressedMessageId?: string;
   senderId?: string;
   senderName?: string;
   senderUsername?: string;
@@ -101,6 +103,7 @@ export function deriveInboundMessageHookContext(
     messageId:
       overrides?.messageId ?? ctx.MessageSidFull ?? ctx.MessageSid ?? ctx.MessageSidFirst ?? ctx.MessageSidLast,
     replyToMessageId: ctx.ReplyToIdFull ?? ctx.ReplyToId,
+    ...(ctx.PressedMessageId ? { pressedMessageId: ctx.PressedMessageId } : {}),
     senderId: ctx.SenderId,
     senderName: ctx.SenderName,
     senderUsername: ctx.SenderUsername,
@@ -277,6 +280,7 @@ export function toPluginInboundClaimEvent(
       channelName: canonical.channelName,
       groupId: canonical.groupId,
       replyToMessageId: canonical.replyToMessageId,
+      ...(canonical.pressedMessageId ? { pressedMessageId: canonical.pressedMessageId } : {}),
     },
   };
 }

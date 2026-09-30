@@ -107,6 +107,24 @@ describe("Telegram operator reply matcher", () => {
     });
   });
 
+  it("leaves a reply to some other message as ordinary conversation, even with one request pending", async () => {
+    await askOperator({
+      question: "approve?",
+      source: { kind: "agent", agentId: "main" },
+    });
+
+    // A reply to a message that is not one of ours is about that message.
+    const result = await createTelegramAdapter().onInbound({
+      channel: "telegram",
+      accountId: "main",
+      conversationId: "5551212",
+      replyToMessageId: "501",
+      content: "yes",
+    });
+
+    expect(result).toEqual({ matched: false });
+  });
+
   it("leaves an ambiguous plain reply as ordinary conversation", async () => {
     await askOperator({
       question: "approve A?",

@@ -1125,6 +1125,13 @@ export type PluginInteractiveTelegramHandlerContext = {
     editButtons: (params: { buttons: PluginInteractiveButtons }) => Promise<void>;
     clearButtons: () => Promise<void>;
     deleteMessage: () => Promise<void>;
+    /**
+     * Answers the press itself, once: stops the button's spinner and, with
+     * `text`, shows it as a short notice over the chat (Telegram's callback
+     * answer, at most 200 characters). A press the handler leaves unanswered
+     * is answered without a notice when the handler returns.
+     */
+    acknowledge?: (params?: { text?: string }) => Promise<void>;
   };
   requestConversationBinding: (
     params?: PluginConversationBindingRequestParams,

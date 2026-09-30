@@ -5,6 +5,7 @@ import {
   buildCanonicalSentMessageHookContext,
   deriveInboundMessageHookContext,
   toPluginInboundClaimContext,
+  toPluginInboundClaimEvent,
   toInternalMessagePreprocessedContext,
   toInternalMessageReceivedContext,
   toInternalMessageSentContext,
@@ -107,6 +108,21 @@ describe("message hook mappers", () => {
       const canonical = deriveInboundMessageHookContext(makeInboundCtx());
       expect(canonical.conversationId).toBe("telegram:chat:456");
     });
+  });
+
+  // A button press arrives as an inbound whose text is the button's value. The
+  // claim hooks must be able to tell it from something a person typed: the
+  // operator channel took a pressed `triage_yes` as the typed answer to an
+  // unrelated open question (mai, 2026-09-30).
+  it("tells the inbound-claim hooks which message's button was pressed, and only for a press", () => {
+    const press = toPluginInboundClaimEvent(
+      deriveInboundMessageHookContext(makeInboundCtx({ BodyForCommands: "triage_yes", PressedMessageId: "501" })),
+    );
+    expect(press.content).toBe("triage_yes");
+    expect(press.metadata).toMatchObject({ pressedMessageId: "501" });
+
+    const typed = toPluginInboundClaimEvent(deriveInboundMessageHookContext(makeInboundCtx()));
+    expect(typed.metadata).not.toHaveProperty("pressedMessageId");
   });
 
   it("supports explicit content/messageId overrides", () => {

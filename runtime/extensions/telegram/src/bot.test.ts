@@ -1475,6 +1475,75 @@ describe("createTelegramBot", () => {
     expect(editMessageTextSpy).toHaveBeenCalledWith(1234, 11, "Handled resume:thread-1", undefined);
     expect(replySpy).not.toHaveBeenCalled();
   });
+
+  // A press is answered once, and a notice rides only on that answer: the
+  // operator channel tells a press on a closed question so over the chat.
+  it("lets a registered namespace answer its own press with a notice, once", async () => {
+    onSpy.mockClear();
+    replySpy.mockClear();
+    answerCallbackQuerySpy.mockClear();
+    const answeredBeforeHandler: number[] = [];
+    registerPluginInteractiveHandler("operator-test", {
+      channel: "telegram",
+      namespace: "opr",
+      handler: async ({ respond }: PluginInteractiveTelegramHandlerContext) => {
+        answeredBeforeHandler.push(answerCallbackQuerySpy.mock.calls.length);
+        await respond.acknowledge?.({ text: "⌛" });
+        await respond.acknowledge?.({ text: "a second answer is never sent" });
+        return { handled: true };
+      },
+    });
+
+    createTelegramBot({
+      token: "tok",
+      config: { channels: { telegram: { dmPolicy: "open", allowFrom: ["*"] } } },
+    });
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
+
+    await callbackHandler({
+      callbackQuery: {
+        id: "cbq-opr-closed",
+        data: "opr:op_abc_123:0",
+        from: { id: 9, first_name: "Ada", username: "ada_bot" },
+        message: { chat: { id: 1234, type: "private" }, date: 1736380800, message_id: 12, text: "Mark it read?" },
+      },
+      me: { username: "openclaw_bot" },
+      getFile: async () => ({ download: async () => new Uint8Array() }),
+    });
+
+    expect(answeredBeforeHandler).toEqual([0]);
+    expect(answerCallbackQuerySpy.mock.calls).toEqual([["cbq-opr-closed", { text: "⌛" }]]);
+    expect(replySpy).not.toHaveBeenCalled();
+  });
+
+  it("answers a registered namespace's press without a notice when its handler gives none", async () => {
+    onSpy.mockClear();
+    answerCallbackQuerySpy.mockClear();
+    registerPluginInteractiveHandler("operator-test", {
+      channel: "telegram",
+      namespace: "opr",
+      handler: async () => ({ handled: true }),
+    });
+
+    createTelegramBot({
+      token: "tok",
+      config: { channels: { telegram: { dmPolicy: "open", allowFrom: ["*"] } } },
+    });
+    const callbackHandler = getOnHandler("callback_query") as (ctx: Record<string, unknown>) => Promise<void>;
+
+    await callbackHandler({
+      callbackQuery: {
+        id: "cbq-opr-open",
+        data: "opr:op_abc_123:1",
+        from: { id: 9, first_name: "Ada", username: "ada_bot" },
+        message: { chat: { id: 1234, type: "private" }, date: 1736380800, message_id: 13, text: "Mark it read?" },
+      },
+      me: { username: "openclaw_bot" },
+      getFile: async () => ({ download: async () => new Uint8Array() }),
+    });
+
+    expect(answerCallbackQuerySpy.mock.calls).toEqual([["cbq-opr-open"]]);
+  });
   it("sets command target session key for dm topic commands", async () => {
     onSpy.mockClear();
     sendMessageSpy.mockClear();

@@ -527,6 +527,18 @@ export async function tellChatOperatorRequestExpired(params: {
   );
 }
 
+const EXPIRED_MARK = "⌛";
+
+/**
+ * How a question that is no longer open ended, in symbols rather than words so
+ * it reads the same in every language: `✅` and its answer, or `⌛` for one
+ * that expired, was withdrawn, or is gone. What a settled message shows, and
+ * what a press on a closed question's button is told.
+ */
+export function operatorRequestClosedMark(request: OperatorRequest | null, answerLimit = MAX_EXCERPT): string {
+  return request?.status === "answered" ? `✅ ${bounded(request.answer, answerLimit)}` : EXPIRED_MARK;
+}
+
 /**
  * Rewrite the messages a settled question was delivered as, where the channel
  * can edit: the question stays, its buttons go, and a mark says how it ended.
@@ -552,7 +564,8 @@ export function settleOperatorRequestMessages(params: {
   const chat = operatorRequestSourceChat(params.request.source);
   const title = chat ? bridge.chatTitle(chat)?.trim() : undefined;
   const destination = title ? `\n↪ “${bounded(title, 80)}”` : "";
-  const mark = params.outcome === "answered" ? `✅ ${bounded(params.request.answer, MAX_EXCERPT)}${destination}` : "⌛";
+  const mark =
+    params.outcome === "answered" ? `${operatorRequestClosedMark(params.request)}${destination}` : EXPIRED_MARK;
   for (const delivery of params.deliveries) {
     const text = `${params.textFor(delivery.channel)}\n\n${mark}`;
     void guarded(bridge, `edit of ${delivery.channel} message ${delivery.messageId}`, () =>
