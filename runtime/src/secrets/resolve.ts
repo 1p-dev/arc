@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { isRestoreHoldActive } from "../backup/restore-hold-marker.js";
 import type { EasyConfig } from "../config/config.js";
 import type {
   ExecSecretProviderConfig,
@@ -732,6 +733,18 @@ async function resolveExecRefs(params: {
       source: "exec",
       provider: params.providerName,
       message: `Exec provider "${params.providerName}" exceeded maxRefsPerProvider (${params.limits.maxRefsPerProvider}).`,
+    });
+  }
+
+  // A restored instance waiting for Go live runs no provider's program: a
+  // full restore can bring providers from another instance, and the
+  // settings that use them stay off until Go live restarts Easy
+  // (backup/restore-hold.ts).
+  if (isRestoreHoldActive()) {
+    throw providerResolutionError({
+      source: "exec",
+      provider: params.providerName,
+      message: `Exec provider "${params.providerName}" does not run until the restored instance goes live.`,
     });
   }
 

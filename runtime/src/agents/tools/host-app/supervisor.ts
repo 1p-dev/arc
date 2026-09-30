@@ -13,6 +13,7 @@
  */
 
 import { spawn as nodeSpawn } from "node:child_process";
+import { isRestoreHoldActive } from "../../../backup/restore-hold-marker.js";
 import {
   buildCleanAgentChildEnvironment,
   prepareAgentChildLaunch,
@@ -125,12 +126,20 @@ function pushLog(entry: RunningApp, chunk: Buffer | string): void {
  * counters from the durable appState so a boot-loop across restarts still
  * counts toward the cap.
  */
+/** Why no app starts while a restored instance waits for Go live (backup/restore-hold.ts). */
+export const RESTORE_HOLD_APP_ERROR = "Easy was restored from a backup and waits for Go live; apps start then.";
+
 export async function launchApp(
   mount: AppMountView,
   deps: SupervisorDeps,
 ): Promise<{ pid?: number } | { error: string }> {
   if (!mount.app) {
     return { error: "not an app mount" };
+  }
+  // Every start goes through here (boot, host-app, restart): none while a
+  // full restore is held, whatever asked.
+  if (isRestoreHoldActive()) {
+    return { error: RESTORE_HOLD_APP_ERROR };
   }
   const cur = running().get(mount.id);
   if (cur && !cur.exited) {
@@ -311,6 +320,9 @@ export async function restartApp(
   mount: AppMountView,
   deps: SupervisorDeps,
 ): Promise<{ pid?: number } | { error: string }> {
+  if (isRestoreHoldActive()) {
+    return { error: RESTORE_HOLD_APP_ERROR };
+  }
   await stopApp(mount.id, deps);
   const fresh: AppMountView = {
     ...mount,

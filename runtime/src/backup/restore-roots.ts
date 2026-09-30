@@ -10,11 +10,12 @@
 //
 // Light on purpose: the boot step imports it before any store opens.
 
-import { closeSync, existsSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { relativeWithin, resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
 import { resolveConfigDir } from "../utils.js";
 import { isSafeRelativePath, type InstanceRoot, type RestoreRoot } from "./full-contracts.js";
+import { RESTORE_DIRNAME } from "./restore-hold-marker.js";
 
 /** The two filesystem roots a restore writes under, and which of them the config dir is. */
 export interface RestoreRootDirs {
@@ -42,8 +43,7 @@ export function rootDir(root: RestoreRoot, roots: RestoreRootDirs): string {
   return root === "state" ? roots.state : roots.home;
 }
 
-/** The directory every restore's staging and journal live in, relative to a root: never backed up, never moved. */
-export const RESTORE_DIRNAME = ".restore";
+export { RESTORE_DIRNAME, RESTORE_HOLD_MARKER_PATH, isRestoreHoldActive } from "./restore-hold-marker.js";
 
 /**
  * Resolves a root-relative path under a root directory, refusing absolute
@@ -98,18 +98,6 @@ export function assertNoSymlinkBelow(dir: string, abs: string): void {
 export function mkdirParentUnderRoot(dir: string, abs: string): void {
   assertNoSymlinkBelow(dir, abs);
   mkdirSync(dirname(abs), { recursive: true });
-}
-
-/**
- * The hold marker, relative to the state root: present from the moment a full
- * restore is staged until Go live, and while it is there no channel account
- * starts and no hosted app autostarts (restore-hold.ts).
- */
-export const RESTORE_HOLD_MARKER_PATH = `${RESTORE_DIRNAME}/hold.json`;
-
-/** True while a restored instance waits for Go live. One `existsSync`: cheap enough for every channel start. */
-export function isRestoreHoldActive(roots: Pick<RestoreRootDirs, "state"> = resolveRestoreRoots()): boolean {
-  return existsSync(join(roots.state, RESTORE_HOLD_MARKER_PATH));
 }
 
 /** Writes a file and its directory entry durably: temp file, fsync, rename, fsync the directory. */

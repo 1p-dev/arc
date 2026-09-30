@@ -277,6 +277,35 @@ describe("secret ref resolver", () => {
     expect(value).toBe("value:openai/api-key");
   });
 
+  itPosix("runs no exec provider while a restored instance waits for Go live", async () => {
+    const stateDir = await createCaseDir("restore-hold");
+    const ran = path.join(stateDir, "ran");
+    const script = path.join(stateDir, "resolver.sh");
+    await writeSecureFile(
+      script,
+      ["#!/bin/sh", `: > '${ran}'`, 'printf \'{"protocolVersion":1,"values":{"openai/api-key":"held"}}\''].join("\n"),
+      0o700,
+    );
+    await fs.mkdir(path.join(stateDir, ".restore"));
+    await fs.writeFile(path.join(stateDir, ".restore", "hold.json"), "{}\n");
+    const previousStateDir = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = stateDir;
+    try {
+      await expect(resolveExecSecret(script)).rejects.toThrow("does not run until the restored instance goes live");
+      await expect(fs.access(ran)).rejects.toThrow();
+      // Go live removes the marker; the provider runs again.
+      await fs.rm(path.join(stateDir, ".restore", "hold.json"));
+      await expect(resolveExecSecret(script)).resolves.toBe("held");
+      await expect(fs.access(ran)).resolves.toBeUndefined();
+    } finally {
+      if (previousStateDir === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = previousStateDir;
+      }
+    }
+  });
+
   itPosix("uses timeoutMs as the default no-output timeout for exec providers", async () => {
     const root = await createCaseDir("exec-delay");
     const scriptPath = path.join(root, "resolver-delay.sh");
