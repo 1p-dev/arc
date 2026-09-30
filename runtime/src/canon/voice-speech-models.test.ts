@@ -247,8 +247,13 @@ describe("one owner", () => {
     expect(constant("ELEVENLABS_STT")).toBe(liveTranscription("elevenlabs").id);
     expect(constant("ELEVENLABS_REPLY_TTS")).toBe(reply("elevenlabs").id);
     expect(constant("OPENAI_STT")).toBe(liveTranscription("openai").id);
-    // The unified realtime path transcribes the caller with the live transcription model.
+    // The unified realtime path transcribes the caller with the live
+    // transcription model: the one the runtime sends as the session's
+    // stt_model, else this default.
     expect(constant("OPENAI_REALTIME_INPUT_TRANSCRIPTION")).toBe(liveTranscription("openai").id);
+    expect(read("services", "voice-bot", "src", "voice_bot", "providers.py")).toContain(
+      "model=openai_realtime_input_transcription_model(session.stt_model),",
+    );
     expect(constant("OPENAI_REALTIME")).toBe(realtimeModel("openai").id);
     // A chained call's server-VAD session takes exactly OpenAI's transcription
     // rows that stream.

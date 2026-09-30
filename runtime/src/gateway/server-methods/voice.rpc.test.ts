@@ -455,15 +455,25 @@ describe("voice.* as core handlers", () => {
     ).resolves.toMatchObject({ ok: true });
     expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ sttModel: liveDefault("openai") }));
 
-    // A streaming OpenAI model that is not the default is kept.
-    const otherLive = realCatalogue
-      .kindRows("transcription", "openai")
-      .find((row) => row.row.realtime && row.id !== liveDefault("openai"));
-    expect(otherLive).toBeDefined();
-    await expect(
-      api.callStart({ sttProvider: "openai", ttsProvider: "openai", sttModel: otherLive?.id }),
-    ).resolves.toMatchObject({ ok: true });
-    expect(startVoiceSession).toHaveBeenLastCalledWith(expect.objectContaining({ sttModel: otherLive?.id }));
+    // A deprecated OpenAI id stored on the agent, or a dated snapshot of it,
+    // listens with the streaming row the catalogue moved it to (#819).
+    const openaiTranscription = bundledCatalogue().providers.find((entry) => entry.id === "openai")?.kinds
+      ?.transcription;
+    const streamingSuccessors = Object.entries(openaiTranscription?.superseded ?? {}).filter(
+      ([, successor]) => openaiTranscription?.models.find((row) => row.id === successor)?.realtime,
+    );
+    expect(streamingSuccessors.length).toBeGreaterThan(0);
+    for (const [deprecated, successor] of streamingSuccessors) {
+      for (const stored of [deprecated, `${deprecated}-2025-03-20`]) {
+        getAgentVoiceConfig.mockReturnValue({ sttProvider: "openai", ttsProvider: "openai", sttModel: stored });
+        await expect(api.callStart({ sttProvider: "openai", ttsProvider: "openai" })).resolves.toMatchObject({
+          ok: true,
+        });
+        expect(startVoiceSession, stored).toHaveBeenLastCalledWith(
+          expect.objectContaining({ sttProvider: "openai", sttModel: successor }),
+        );
+      }
+    }
   });
 
   it("refuses to start when the catalogue names no model for the call", async () => {

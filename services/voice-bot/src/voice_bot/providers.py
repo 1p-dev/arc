@@ -25,7 +25,7 @@ from voice_bot.config import AppConfig
 from voice_bot.failures import validate_voice_session_configuration
 from voice_bot.models import SessionDescriptor
 from voice_bot.speech_models import (
-    OPENAI_REALTIME_INPUT_TRANSCRIPTION,
+    openai_realtime_input_transcription_model,
     openai_realtime_model,
     openai_stt_model,
 )
@@ -473,9 +473,11 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
     )
 
     # Pin the input transcription language so the Realtime model doesn't
-    # auto-detect Dutch / German / etc. on quiet first frames.
+    # auto-detect Dutch / German / etc. on quiet first frames. The model is
+    # the session's live transcription model, the one the runtime chose,
+    # when it serves committed turns (speech_models owns the set).
     transcription = realtime_events.InputAudioTranscription(
-        model=OPENAI_REALTIME_INPUT_TRANSCRIPTION,
+        model=openai_realtime_input_transcription_model(session.stt_model),
         language=language,
     )
 

@@ -335,8 +335,9 @@
   },
   // Speech to text (a kind block). Read 2026-09-24 from developers.openai.com/api/docs: the pricing page, each model's
   // page, the transcription and speech-to-text guides, the realtime transcription and VAD guides, the deprecations
-  // page and the Realtime reference. Both rows stream over the Realtime API's transcription session with server VAD,
-  // which Easy's live paths use (voice-call streaming, and the voice-bot's chained OpenAI transcription).
+  // page and the Realtime reference; the deprecations page, the Realtime client-events reference and the Whisper
+  // migration cookbook read again on 2026-09-30. Easy's live paths (voice-call streaming, and the voice-bot's chained
+  // OpenAI transcription) stream over the Realtime API's transcription session with server VAD.
   //
   // "we notified developers using whisper-1, gpt-4o-transcribe, gpt-4o-mini-transcribe, and gpt-4o-transcribe-diarize
   // of their deprecation and removal from the API on February 26, 2027", replacement "gpt-live-transcribe or
@@ -345,38 +346,28 @@
   // (agency-agent#819).
   "transcription": {
     "models": [
-      // "gpt-4o-mini-transcribe | Transcription | $1.25 | $5.00 | $0.003 / minute" (pricing page; the model page labels
-      // both rates "Audio tokens": the audio in and the transcript out). Released 20 Mar 2025 (changelog); the alias
-      // points at the 2025-12-15 snapshot. The default for files (voice notes, audio attachments) and live calls.
-      //
-      // DEPRECATED: shuts down on 26 Feb 2027 (see above). It stays the default for both jobs until then: at about
-      // $0.003 a minute it is the cheapest, and gpt-transcribe ($0.0045) would cost every call and voice note about
-      // half as much again, which fails the same-or-cheaper rule. The plan: a revision
-      // before 26 Feb 2027 supersedes it to gpt-transcribe and moves both defaults there (agency-agent#819).
-      {
-        "id": "gpt-4o-mini-transcribe",
-        "name": "GPT-4o mini Transcribe",
-        "defaultFor": ["transcription", "realtime-transcription"],
-        "realtime": true,
-        "price": { "audioInput": 1.25, "textOutput": 5 },
-        "releasedAt": "2025-03-20",
-        "tagline": "Low-latency transcription, live or from a file",
-        "docs": "https://developers.openai.com/api/docs/models/gpt-4o-mini-transcribe",
-        // "Feb 26, 2027 | `gpt-4o-mini-transcribe`" (developers.openai.com/api/docs/deprecations; agency-agent#819).
-        "retiresOn": "2027-02-26",
-      },
       // "GPT Transcribe is a speech-to-text model for completed audio files, streamed file transcripts, and committed
       // turns in Realtime sessions over WebSocket" (model page); "Transcription audio duration | Price | $0.0045 |
       // minute"; the file transcription guide's recommended model. Released 28 Jul 2026 (changelog). It takes
-      // `languages`, a list, "instead of the singular language field".
+      // `languages`, a list, "instead of the singular language field", and "the new model returns JSON" (Whisper
+      // migration cookbook), so a request for text, srt or vtt output is not assumed to work.
       //
       // Server VAD and the singular `language`, checked live on mai on 2026-09-24 at 20:13Z (build c9b24cf81, mai's
       // OpenAI voice key, a 2.15 s spoken clip): a Realtime transcription session with turn_detection server_vad
       // gave speech_started, speech_stopped, committed and completed, as gpt-4o-mini-transcribe did; a file request
       // with `language=en` returned the transcript, with `languages` [en] and usage by duration.
+      //
+      // Inside a speech-to-speech session (fast voice, #821) it transcribes the caller: the Realtime reference's
+      // `audio.input.transcription.model` lists "whisper-1, gpt-transcribe, gpt-live-transcribe,
+      // gpt-4o-mini-transcribe, ..." for both session types, and that transcription "runs asynchronously through the
+      // /audio/transcriptions endpoint" on each committed turn, which this model serves (read 2026-09-30).
+      //
+      // The default for files (voice notes, audio attachments) and live calls since revision 179, when
+      // gpt-4o-mini-transcribe was superseded to it (see `superseded`).
       {
         "id": "gpt-transcribe",
         "name": "GPT Transcribe",
+        "defaultFor": ["transcription", "realtime-transcription"],
         "realtime": true,
         "price": { "perMinute": 0.0045 },
         "releasedAt": "2026-07-28",
@@ -385,6 +376,15 @@
       },
     ],
     "superseded": {
+      // Deprecated: removed from the API on 26 Feb 2027 (see above), and its 2025-03-20 snapshot on 20 Jan 2027
+      // ("Jan 20, 2027 | gpt-4o-mini-transcribe-2025-03-20", deprecations page, notice of 2026-07-20). Both dated
+      // snapshots follow this key. "gpt-4o-mini-transcribe | Transcription | $1.25 | $5.00 | $0.003 / minute"
+      // (pricing page, 2026-09-24): gpt-transcribe costs half as much again ($0.0045 a minute), so this move rests on
+      // the withdrawal rule, not the same-or-cheaper one. Of OpenAI's two named replacements it is the one that takes
+      // server VAD (checked on mai, see its row) and serves /audio/transcriptions, so it replaces the old model for
+      // files, live calls and fast voice's caller transcript alike (agency-agent#819). It was the default for files and
+      // live calls until revision 178.
+      "gpt-4o-mini-transcribe": "gpt-transcribe",
       // Deprecated (26 Feb 2027, see above). "gpt-4o-transcribe | Transcription | $2.50 | $10.00 | $0.006 / minute"
       // (pricing page): gpt-transcribe is $0.0045 a minute, newer, and takes server VAD in a live session (checked on
       // mai, see its row).

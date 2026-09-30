@@ -96,6 +96,28 @@ describe("superseded models of the other kinds in the shipped catalogue", () => 
   });
 });
 
+// A default is what every new setting gets, and a job that names no model
+// runs on it. A row with an announced shutdown (`retiresOn`) is on its way
+// out, so it is nobody's default: the revision that learns of the shutdown
+// moves the default to the replacement and supersedes the old id, so saved
+// choices follow it too (#819: the OpenAI transcription default stayed on a
+// model OpenAI removes on 26 Feb 2027).
+describe("defaults in the shipped catalogue", () => {
+  it("never makes a model with an announced shutdown a default, of chat or of any other kind", () => {
+    const retiringDefaults = currentCatalogue().providers.flatMap((provider) => [
+      ...provider.models
+        .filter((row) => row.retiresOn !== undefined && (row.recommended === true || Boolean(row.defaultFor?.length)))
+        .map((row) => `${provider.id}/${row.id} retires on ${row.retiresOn}`),
+      ...MODEL_KINDS.flatMap((kind) =>
+        (provider.kinds?.[kind]?.models ?? [])
+          .filter((row) => row.retiresOn !== undefined && Boolean(row.defaultFor?.length))
+          .map((row) => `${provider.id} ${kind} ${row.id} retires on ${row.retiresOn}`),
+      ),
+    ]);
+    expect(retiringDefaults).toEqual([]);
+  });
+});
+
 describe("curatedSuccessor", () => {
   useFixtureCatalogue();
 

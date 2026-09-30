@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { transcribeOpenAiAudio } from "../../extensions/openai/media-understanding-provider.js";
+import { realCatalogue } from "../../test/helpers/models.js";
 import {
   createAuthCaptureJsonFetch,
   createRequestCaptureJsonFetch,
@@ -42,8 +43,10 @@ describe("transcribeOpenAiAudio", () => {
       fetchFn,
     });
     const { url: seenUrl, init: seenInit } = getRequest();
+    // A blank model takes the catalogue's OpenAI file transcription default.
+    const fileDefault = realCatalogue.kindDefault("transcription", "openai", "transcription").id;
 
-    expect(result.model).toBe("gpt-4o-mini-transcribe");
+    expect(result.model).toBe(fileDefault);
     expect(result.text).toBe("hello");
     expect(seenUrl).toBe("https://api.example.com/v1/audio/transcriptions");
     expect(seenInit?.method).toBe("POST");
@@ -55,7 +58,7 @@ describe("transcribeOpenAiAudio", () => {
 
     const form = seenInit?.body as FormData;
     expect(form).toBeInstanceOf(FormData);
-    expect(form.get("model")).toBe("gpt-4o-mini-transcribe");
+    expect(form.get("model")).toBe(fileDefault);
     expect(form.get("language")).toBe("en");
     expect(form.get("prompt")).toBe("hello");
     const file = form.get("file") as Blob | { type?: string; name?: string } | null;

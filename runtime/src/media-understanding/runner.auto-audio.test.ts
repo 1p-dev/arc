@@ -3,24 +3,20 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { realCatalogue } from "../../test/helpers/models.js";
+import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import type { EasyConfig } from "../config/config.js";
 import { withEnvAsync } from "../test-utils/env.js";
 import { buildProviderRegistry, runCapability } from "./runner.js";
 import { withAudioFixture } from "./runner.test-utils.js";
 
 // The models come from the real catalogue by purpose: each provider's
-// transcription default, and an OpenAI transcription row that is not it.
+// transcription default, and the ids OpenAI's transcription block supersedes.
 const transcriptionDefault = (provider: string) =>
   realCatalogue.kindDefault("transcription", provider, "transcription").id;
-const otherOpenAiTranscriptionModel = () => {
-  const row = realCatalogue
-    .kindRows("transcription", "openai")
-    .find((candidate) => candidate.id !== transcriptionDefault("openai"));
-  if (!row) {
-    throw new Error("the real catalogue has only one OpenAI transcription row");
-  }
-  return row.id;
-};
+const supersededOpenAiTranscriptionModels = () =>
+  Object.entries(
+    bundledCatalogue().providers.find((entry) => entry.id === "openai")?.kinds?.transcription?.superseded ?? {},
+  );
 
 function createOpenAiAudioProvider(
   transcribeAudio: (req: { model?: string }) => Promise<{ text: string; model: string }>,
@@ -106,6 +102,9 @@ describe("runCapability auto audio entries", () => {
   });
 
   it("prefers explicitly configured audio model entries", async () => {
+    // A model the catalogue does not know goes as written, so the entry is
+    // seen to win over the catalogue's default.
+    const configured = "a-transcription-model-the-catalogue-does-not-know";
     let seenModel: string | undefined;
     const result = await runAutoAudioCase({
       transcribeAudio: async (req) => {
@@ -116,7 +115,7 @@ describe("runCapability auto audio entries", () => {
         tools: {
           media: {
             audio: {
-              models: [{ provider: "openai", model: otherOpenAiTranscriptionModel() }],
+              models: [{ provider: "openai", model: configured }],
             },
           },
         },
@@ -124,7 +123,34 @@ describe("runCapability auto audio entries", () => {
     });
 
     expect(result.outputs[0]?.text).toBe("ok");
-    expect(seenModel).toBe(otherOpenAiTranscriptionModel());
+    expect(seenModel).toBe(configured);
+  });
+
+  it("sends a configured model OpenAI has deprecated, or a dated snapshot of it, as the catalogue's successor", async () => {
+    // A saved choice of a model the catalogue has superseded never reaches
+    // OpenAI under its old id, which stops working on the shutdown date (#819).
+    expect(supersededOpenAiTranscriptionModels().length).toBeGreaterThan(0);
+    for (const [dropped, successor] of supersededOpenAiTranscriptionModels()) {
+      for (const configured of [dropped, `${dropped}-2025-03-20`]) {
+        let seenModel: string | undefined;
+        await runAutoAudioCase({
+          transcribeAudio: async (req) => {
+            seenModel = req.model;
+            return { text: "ok", model: req.model ?? "unknown" };
+          },
+          cfgExtra: {
+            tools: {
+              media: {
+                audio: {
+                  models: [{ provider: "openai", model: configured }],
+                },
+              },
+            },
+          },
+        });
+        expect(seenModel, configured).toBe(successor);
+      }
+    }
   });
 
   it("uses mistral when only mistral key is configured", async () => {

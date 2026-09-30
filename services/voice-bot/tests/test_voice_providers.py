@@ -36,8 +36,9 @@ class OpenAISpeechModelTests(unittest.TestCase):
 
     def test_stt_keeps_a_server_vad_model_and_replaces_any_other(self):
         # A server-VAD model that is not the default, so keeping it is visible.
-        other = sorted(speech_models.OPENAI_STT_SERVER_VAD - {speech_models.OPENAI_STT})[0]
-        kept = build_stt_service(openai_session(stt_model=other), app_config())
+        other = "another-server-vad-model"
+        with patch.object(speech_models, "OPENAI_STT_SERVER_VAD", speech_models.OPENAI_STT_SERVER_VAD | {other}):
+            kept = build_stt_service(openai_session(stt_model=other), app_config())
         self.assertEqual(kept._settings.model, other)
         replaced = build_stt_service(openai_session(stt_model="gpt-live-transcribe"), app_config())
         self.assertEqual(replaced._settings.model, speech_models.OPENAI_STT)
@@ -45,6 +46,19 @@ class OpenAISpeechModelTests(unittest.TestCase):
     def test_realtime_defaults_to_the_speech_models_conversation_model(self):
         service = build_realtime_service(openai_session(), app_config())
         self.assertEqual(service._settings.model, speech_models.OPENAI_REALTIME)
+
+    def test_realtime_transcribes_the_caller_with_the_sessions_live_model(self):
+        def input_transcription(service):
+            return service._settings.session_properties.audio.input.transcription.model
+
+        # The runtime's live transcription model, when it serves committed turns.
+        other = "another-committed-turn-model"
+        with patch.object(speech_models, "OPENAI_STT_SERVER_VAD", speech_models.OPENAI_STT_SERVER_VAD | {other}):
+            kept = build_realtime_service(openai_session(stt_model=other), app_config())
+        self.assertEqual(input_transcription(kept), other)
+        # Anything else takes the default.
+        replaced = build_realtime_service(openai_session(stt_model="gpt-live-transcribe"), app_config())
+        self.assertEqual(input_transcription(replaced), speech_models.OPENAI_REALTIME_INPUT_TRANSCRIPTION)
 
 
 class GuardedElevenLabsTTSServiceTests(unittest.IsolatedAsyncioTestCase):
