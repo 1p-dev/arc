@@ -1133,7 +1133,7 @@ describe("authority on the transfer route", () => {
     });
     // The import failed with its pull, and forgot its passphrase.
     expect(getImport(importId)?.status).toBe("failed");
-    expect(forgotten).toContain(importId);
+    await vi.waitFor(() => expect(forgotten).toContain(importId));
     expect(await old.move.source.status(EXPORT_ID)).toMatchObject({
       state: "failed",
       refusal: "part_too_large",

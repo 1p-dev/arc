@@ -72,7 +72,6 @@ import {
   type PullState,
   type PullStatusResponse,
 } from "../full-contracts.js";
-import { forgetImportUnlock } from "../import-unlock.js";
 import { isManifestSummary } from "../manifest.js";
 import { getImport, updateImportStatus } from "../registry.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
@@ -763,8 +762,11 @@ export class MovePuller {
       updateImportStatus(pull.importId, "failed", {
         error: outcome.state === "refused" ? `pull refused: ${outcome.refusal}` : "pull failed",
       });
-      // A failed import needs its passphrase no longer.
-      forgetImportUnlock(pull.importId);
+      // A failed import needs its passphrase no longer. Loaded on use: the
+      // unlock reads staged parts through the zip reader, which the gateway's
+      // eager graph must not carry (gateway/gateway-eager-graph.test.ts).
+      const { importId } = pull;
+      void import("../import-unlock.js").then(({ forgetImportUnlock }) => forgetImportUnlock(importId));
     }
   }
 
