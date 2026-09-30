@@ -8,6 +8,7 @@ import {
   RESTORE_OUTCOME_PATH,
   RESTORE_PROGRESS_TABLE,
   applyPendingRestore,
+  insertRowDump,
   type ApplyPendingRestoreOptions,
   type PendingRestoreOutcome,
 } from "./boot-restore.js";
@@ -352,7 +353,52 @@ describe("applyPendingRestore", () => {
   });
 });
 
+describe("insertRowDump", () => {
+  it("writes a dumped blob as bytes, not as its JSON wrapper", async () => {
+    const db = databases["easy.db"];
+    db.exec("CREATE TABLE blobs (id TEXT PRIMARY KEY, data BLOB)");
+    const dump = join(tmp, "blobs.jsonl");
+    writeFileSync(
+      dump,
+      `${JSON.stringify({ id: "b1", data: { $base64: Buffer.from("hello").toString("base64") } })}\n`,
+    );
+    await insertRowDump(db, IMPORT_ID, 0, "blobs", dump);
+    const row = db.prepare("SELECT data FROM blobs WHERE id = 'b1'").get() as { data: Uint8Array };
+    expect(Buffer.from(row.data).toString()).toBe("hello");
+  });
+});
+
 describe("mergeStagedConfigKeys", () => {
+  it("never writes the redaction sentinel: a redacted value keeps the target's, or is dropped", () => {
+    const live: Record<string, unknown> = {
+      models: { providers: { acme: { apiKey: "target-key" } } },
+      env: { vars: { KEEP: "target" } },
+      tools: { web: { keys: ["target-a"] } },
+    };
+    mergeStagedConfigKeys(
+      live,
+      {
+        models: {
+          providers: {
+            acme: { apiKey: SECRET_SENTINEL, baseUrl: "https://acme.example" }, // secret-scan-ok: test credential plumbing
+            other: { apiKey: SECRET_SENTINEL },
+          },
+        },
+        env: SECRET_SENTINEL,
+        tools: { web: { keys: [SECRET_SENTINEL, SECRET_SENTINEL] }, search: { keys: [SECRET_SENTINEL, "plain"] } },
+        plugins: { entries: { x: { token: SECRET_SENTINEL } } },
+      },
+      ["models", "env", "tools", "plugins"],
+    );
+    expect(live).toEqual({
+      models: { providers: { acme: { apiKey: "target-key", baseUrl: "https://acme.example" }, other: {} } },
+      env: { vars: { KEEP: "target" } },
+      tools: { web: { keys: ["target-a"] }, search: { keys: ["plain"] } },
+      plugins: { entries: { x: {} } },
+    });
+    expect(JSON.stringify(live)).not.toContain(SECRET_SENTINEL);
+  });
+
   it("replaces carried keys, keeps agents.list and instance-bound paths, and ignores keys the archive lacks", () => {
     const live: Record<string, unknown> = {
       gateway: { port: 1 },

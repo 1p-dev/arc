@@ -8,17 +8,48 @@
 //   - every instance-bound path (the canon's list, e.g. `gateway.*`), which
 //     belongs to this instance and never to a backup, even nested inside a
 //     carried key;
-//   - a redacted secret, which keeps the live value where there is one and is
-//     otherwise dropped rather than written as the sentinel.
+//   - a redacted secret (`SECRET_SENTINEL`, wherever it sits: a whole key, a
+//     nested value or an array item), which keeps the live value where there
+//     is one and is otherwise dropped. The sentinel is never written.
 //
 // Idempotent: merging the same staged keys twice gives the same config, which
 // is what lets the boot step repeat the merge after a crash.
 
-import { restoreRedacted } from "./redact.js";
-import { isInstanceBoundConfigPath } from "./restore-deps.js";
+import { isInstanceBoundConfigPath } from "../canon/instance-bound-config.js";
+import { SECRET_SENTINEL } from "./redact.js";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/**
+ * `staged` with every redacted value replaced by the live one, or dropped
+ * (undefined) when the live config has none. An array holding a redacted item
+ * keeps the live array whole, or loses its redacted items when there is none:
+ * matching items by position would pair a secret with the wrong neighbour.
+ */
+export function dropRedactedValues(staged: unknown, live: unknown): unknown {
+  if (staged === SECRET_SENTINEL) {
+    return live === SECRET_SENTINEL ? undefined : live;
+  }
+  if (Array.isArray(staged)) {
+    if (staged.includes(SECRET_SENTINEL)) {
+      return Array.isArray(live) ? live : staged.filter((item) => item !== SECRET_SENTINEL);
+    }
+    return staged.map((item) => dropRedactedValues(item, undefined));
+  }
+  if (!isRecord(staged)) {
+    return staged;
+  }
+  const liveRecord = isRecord(live) ? live : {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(staged)) {
+    const kept = dropRedactedValues(value, liveRecord[key]);
+    if (kept !== undefined) {
+      out[key] = kept;
+    }
+  }
+  return out;
 }
 
 /**
@@ -59,7 +90,7 @@ export function mergeStagedConfigKeys(
     if (isInstanceBoundConfigPath(key) || !(key in staged)) {
       continue;
     }
-    let value = restoreRedacted(staged[key], live[key]);
+    let value = dropRedactedValues(staged[key], live[key]);
     value = keepInstanceBoundPaths(key, value, live[key]);
     if (key === "agents") {
       const liveAgents = isRecord(live.agents) ? live.agents : {};

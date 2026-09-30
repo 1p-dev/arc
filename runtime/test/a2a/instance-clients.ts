@@ -164,3 +164,35 @@ export async function waitForProvisionedAgent(
       'A roster of only ["main"] means the default-id fallback, not a provisioned agent.',
   );
 }
+
+/**
+ * An operator client for a SIGNED-IN browser device: what a password re-check
+ * needs. The instance must boot with a seed user (`EASY_SEED_USERNAME` and
+ * `EASY_SEED_PASSWORD`, the platform's own variables). This signs in through
+ * `POST /api/auth/login` with the device id of the identity the client then
+ * presents on the handshake, exactly as the browser does, so the runtime finds
+ * the user behind the connection by its device.
+ */
+export async function connectSignedInOperator(params: {
+  target: ConnectTarget & { httpUrl: string };
+  token: string;
+  username: string;
+  password: string;
+  label?: string;
+}): Promise<GatewayClient> {
+  const label = params.label ?? "signed-in";
+  const deviceIdentity = loadOrCreateDeviceIdentity(path.join(params.target.homeDir, `client-${label}.json`));
+  const response = await fetch(`${params.target.httpUrl}/api/auth/login`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      username: params.username,
+      password: params.password, // secret-scan-ok: test credential plumbing
+      deviceId: deviceIdentity.deviceId,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`instance "${params.target.name}" refused the sign-in: HTTP ${response.status}`);
+  }
+  return await connectOperatorClient({ target: params.target, token: params.token, label }); // secret-scan-ok: test credential plumbing
+}

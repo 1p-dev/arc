@@ -19,8 +19,8 @@ import type {
   ImportStatusResponse,
   RestoreHold,
 } from "./full-contracts.js";
+import { isPullImport, pullPreview } from "./move/readers.js";
 import { getImport, updateImportRestoreJson, type ImportRecord } from "./registry.js";
-import { isPullImport, pullPreview } from "./restore-deps.js";
 
 /** What a restore keeps beside its import row. */
 export interface ImportRestoreState {

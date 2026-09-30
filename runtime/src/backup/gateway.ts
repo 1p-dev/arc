@@ -34,9 +34,8 @@ import {
 } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
-import { REAUTH_REFUSAL_MESSAGES, verifyReauthProof, type ReauthClient } from "./reauth.js";
+import { REAUTH_REFUSAL_MESSAGES, signedInUserId, verifyReauthProof, type ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
-import { signedInUserId } from "./restore-deps.js";
 import { buildImportStatusResponse } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import { captureExportProjectGraph, scopeEligibleIds, validateExportScope, type SelectionExclusions } from "./scope.js";
@@ -386,15 +385,15 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         );
       }
       // Every restore asks for the password again.
-      const reauth = await verifyReauthProof({ proof: request.reauth, client });
+      const reauth = await verifyReauthProof({ proof: request.reauth, client: client as ReauthClient | undefined });
       if (!reauth.ok) {
-        respond(false, undefined, { code: reauth.code, message: reauth.message });
+        respond(false, undefined, { code: reauth.refusal, message: REAUTH_REFUSAL_MESSAGES[reauth.refusal] });
         return;
       }
       startApply(id, {
         resolution: request.resolution,
         planDigest: request.planDigest,
-        actor: signedInUserId(client),
+        actor: reauth.userId,
       });
       respond(true, { started: true } satisfies ImportApplyResponse);
     } catch (err) {
@@ -411,7 +410,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     const request = (params ?? {}) as Partial<ImportGoLiveRequest>;
     try {
       const { goLive } = await import("./restore-golive.js");
-      const answer = await goLive(textFromUnknown(request.importId ?? ""), signedInUserId(client));
+      const actor = signedInUserId(client as ReauthClient | undefined) ?? "unknown";
+      const answer = await goLive(textFromUnknown(request.importId ?? ""), actor);
       respond(true, answer satisfies ImportGoLiveResponse);
     } catch (err) {
       respond(false, undefined, {

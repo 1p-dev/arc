@@ -45,7 +45,7 @@ import {
   type PendingRestoreStep,
 } from "./full-contracts.js";
 import { safeStagingPath } from "./import-archive.js";
-import { importVaultItems, readVaultItemsJsonl, type SkippedVaultItem } from "./restore-deps.js";
+import { importVaultItems, readVaultItemsJsonl, type VaultImportSummary } from "./instance-vault.js";
 import { holdChannelAccountsInConfig, holdWebhookRows } from "./restore-hold.js";
 import {
   isRestoreInternalPath,
@@ -91,7 +91,7 @@ export interface PreparedInstanceRestore {
   /** What the archive left out because secrets were not ticked. */
   omitted: InstanceBundle["omitted"];
   /** Vault items the vault's own import left out, and why. */
-  vaultSkipped: SkippedVaultItem[];
+  vaultSkipped: VaultImportSummary["skippedItems"];
 }
 
 const preparedByImport = new Map<string, PreparedInstanceRestore>();
@@ -308,7 +308,7 @@ export const instanceApplier: EntityApplier = {
 
     steps.push({ kind: "clearMigrationMarkers", introducedAfter: bundle.sourceRuntimeVersion });
 
-    let vaultSkipped: SkippedVaultItem[] = [];
+    let vaultSkipped: VaultImportSummary["skippedItems"] = [];
     if (bundle.vault) {
       const items = readVaultItemsJsonl(await readVerified(archive, bundle.vault.archivePath, bundle.vault.sha256));
       vaultSkipped = (await importVaultItems(items)).skippedItems;

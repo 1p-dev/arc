@@ -44,10 +44,10 @@ import { planImport } from "./import-plan.js";
 import { applyImport, previewImport, type ApplyImportResult } from "./import-run.js";
 import { countStagedParts, importStagingDir } from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
+import type { VaultImportSummary } from "./instance-vault.js";
 import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, type MasterManifest } from "./manifest.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, updateImportStatus, type ImportRecord } from "./registry.js";
-import type { SkippedVaultItem } from "./restore-deps.js";
 import { RestoreHoldCollector } from "./restore-hold.js";
 import { requestRestoreRestart } from "./restore-restart.js";
 import { patchRestoreState, readRestoreState } from "./restore-state.js";
@@ -390,7 +390,7 @@ export function buildFinishChecklist(params: {
   held: readonly HeldItem[];
   includesSecrets: boolean;
   omitted: InstanceBundle["omitted"];
-  vaultSkipped?: readonly SkippedVaultItem[];
+  vaultSkipped?: readonly VaultImportSummary["skippedItems"][number][];
 }): FinishChecklistItem[] {
   const items: FinishChecklistItem[] = [];
   if (params.held.length > 0) {

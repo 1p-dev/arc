@@ -20,11 +20,12 @@ import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
+import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
 import type { VaultItemMetadata } from "../vault/types.js";
+import { CENSUS_BOOT_DEFAULTS } from "./census.js";
 import { censusKey, type FreshCheckFinding, type FreshCheckResult } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
 import type { ListedEntity } from "./pack-types.js";
-import { CENSUS_BOOT_DEFAULTS, isPlatformManagedVaultItem } from "./restore-deps.js";
 import { listConfiguredChannelAccounts } from "./restore-hold.js";
 
 /** Entity types whose candidate lists the check reads: every type with a packer. */

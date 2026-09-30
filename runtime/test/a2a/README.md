@@ -11,7 +11,7 @@ There is no A2A production code here and no pairing or message assertion. Those 
 | [easy-instance.ts](easy-instance.ts) | `startEasyInstance`, `startEasyInstancePair`. Composes the three below into one handle. |
 | [instance-roots.ts](instance-roots.ts) | Where an instance keeps things: the temp roots, the child's environment, and the canon's answer for the rest. |
 | [instance-process.ts](instance-process.ts) | `spawnGateway`, `stopGateway`, `getFreePort`. Boot, readiness and teardown of one child. |
-| [instance-clients.ts](instance-clients.ts) | `connectOperatorClient`, `tryConnectWithToken`, `waitForProvisionedAgent`. Everything that speaks to a running instance. |
+| [instance-clients.ts](instance-clients.ts) | `connectOperatorClient`, `connectSignedInOperator`, `tryConnectWithToken`, `waitForProvisionedAgent`. Everything that speaks to a running instance; the signed-in client is what a password re-check needs. |
 | [deterministic-peer.ts](deterministic-peer.ts) | `startDeterministicPeer`: the SDK proof's peer as a child process, with `received()` and `stop()`. |
 | [instance-isolation.e2e.test.ts](instance-isolation.e2e.test.ts) | The check that must fail the day the pair starts sharing a root or an auth boundary. |
 | [instance-restart.e2e.test.ts](instance-restart.e2e.test.ts) | An instance goes away and comes back onto its own state, and its neighbour does not notice. |
@@ -23,6 +23,7 @@ There is no A2A production code here and no pairing or message assertion. Those 
 | [file-transfer-restart.e2e.test.ts](file-transfer-restart.e2e.test.ts) | A set survives either instance killed with SIGKILL in the middle of it: the precondition read off the dead (or living) database, `recovered` said once, and no finished file fetched again, counted at a proxy in front of the importer. |
 | [conversation-round-trip.e2e.test.ts](conversation-round-trip.e2e.test.ts) | A person's message reaching an agent on the other instance, and the answer coming back. The file section 02's flip rests on. |
 | [conversation-continuity.e2e.test.ts](conversation-continuity.e2e.test.ts) | The same two chats after either instance restarts, and the truth reaching the person after a revocation. |
+| [backup-full-restore.e2e.test.ts](backup-full-restore.e2e.test.ts) | A full backup of a seeded instance restored into a fresh one by download and drop: preview, apply, the restart that finishes it, Go live, and the refusal of an instance in use. |
 
 ## Running it
 

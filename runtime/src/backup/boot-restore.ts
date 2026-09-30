@@ -396,7 +396,8 @@ function quoteIdent(name: string): string {
   return `"${name}"`;
 }
 
-function toSqlValue(value: unknown): string | number | bigint | null | Uint8Array {
+/** One dumped value as SQLite takes it: the dump writes a BLOB as `{ "$base64": ... }`. */
+export function toSqlValue(value: unknown): string | number | bigint | null | Uint8Array {
   if (value === null || value === undefined) {
     return null;
   }
@@ -405,6 +406,13 @@ function toSqlValue(value: unknown): string | number | bigint | null | Uint8Arra
   }
   if (typeof value === "string" || typeof value === "number" || typeof value === "bigint") {
     return value;
+  }
+  if (
+    typeof value === "object" &&
+    Object.keys(value).length === 1 &&
+    typeof (value as { $base64?: unknown }).$base64 === "string"
+  ) {
+    return new Uint8Array(Buffer.from((value as { $base64: string }).$base64, "base64"));
   }
   return JSON.stringify(value);
 }
