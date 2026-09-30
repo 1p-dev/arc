@@ -562,6 +562,7 @@ describe("pulling", () => {
     const preview = await next.move.puller.preview(importId);
     expect(preview).toMatchObject({ summary: { sourceRuntimeVersion: "999.0.0" }, fullRestore: true });
     expect(preview?.blockers.map((blocker) => blocker.code)).toEqual(["too_new", "wont_fit", "not_fresh"]);
+    expect(preview?.blockers[1]?.detail).toEqual({ neededBytes: expect.any(Number), freeBytes: 10 });
     expect(preview?.blockers[2]?.detail).toEqual({ findings });
     const refused = await next.move.puller.confirm(importId).catch((error: unknown) => error);
     expect(refused).toBeInstanceOf(MovePullError);

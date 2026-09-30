@@ -381,10 +381,10 @@ export class MovePuller {
     }
     // The parts land beside the data they restore, so the peak is both.
     const partBytes = listing.offers.reduce((sum, entry) => sum + (entry.offer.totalBytes ?? 0), 0);
-    const bytesNeeded = summary.restoredBytes + partBytes;
-    const fits = await deps.staging.checkImportFits(bytesNeeded);
+    const neededBytes = summary.restoredBytes + partBytes;
+    const fits = await deps.staging.checkImportFits(neededBytes);
     if (!fits.ok) {
-      blockers.push({ code: "wont_fit", detail: { bytesNeeded, freeBytes: await deps.staging.stagingFreeBytes() } });
+      blockers.push({ code: "wont_fit", detail: { neededBytes, freeBytes: await deps.staging.stagingFreeBytes() } });
     }
     const fresh = summary.hasInstanceEntity ? await deps.freshCheck() : null;
     if (fresh && !fresh.fresh) {
