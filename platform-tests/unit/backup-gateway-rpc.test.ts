@@ -1,4 +1,5 @@
-// Characterisation pins for the fourteen backup.* runtime RPCs (chunk 21; `backup.export.estimate` joined for the full backup round).
+// Characterisation pins for the backup.* runtime RPCs (chunk 21), and the
+// full restore's background preview and apply and Go live (2026-09-30).
 //
 // `backup/gateway.ts` is 312 lines with no test of its own. It is the whole
 // contract the Backups UI talks to: the method names, the refusal codes and
@@ -60,7 +61,7 @@ interface Answer {
   error?: { code: string; message: string };
 }
 
-/** The exact fourteen method names the Backups UI calls. */
+/** The exact method names the Backups UI calls. */
 const ADVERTISED_BACKUP_METHODS = [
   "backup.audit.list",
   "backup.export.candidates",
@@ -73,6 +74,7 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.import.apply",
   "backup.import.cancel",
   "backup.import.create",
+  "backup.import.golive",
   "backup.import.plan",
   "backup.import.preview",
   "backup.import.status",
@@ -189,11 +191,11 @@ async function waitForExport(id: string, timeoutMs = 10_000) {
 }
 
 describe("backup gateway RPC surface", () => {
-  it("registers exactly the fourteen advertised method names", () => {
+  it("registers exactly the advertised method names", () => {
     expect([...handlers.keys()].sort()).toEqual(ADVERTISED_BACKUP_METHODS);
   });
 
-  it("re-registering is safe: the same fourteen names, no more", () => {
+  it("re-registering is safe: the same names, no more", () => {
     // plugin boot calls register() on every pass; a duplicate name would be a
     // silently replaced handler, not an error.
     register();
@@ -545,11 +547,22 @@ describe("backup.import.create / status / cancel", () => {
     expect(answer.error).toEqual({ code: "not_found", message: "import not found" });
   });
 
-  it("returns the import record on status", async () => {
+  it("returns the import's status, phase and restore state on status", async () => {
     const created = await call("backup.import.create");
     const id = (created.payload as { importId: string }).importId;
     const answer = await call("backup.import.status", { importId: id });
-    expect((answer.payload as { import: { id: string } }).import.id).toBe(id);
+    expect(answer.payload).toEqual({
+      importId: id,
+      status: "uploading",
+      phase: "receiving",
+      source: "upload",
+      progress: { entitiesDone: 0, entitiesTotal: 0 },
+      parts: [],
+      preview: null,
+      hold: null,
+      checklist: [],
+      error: null,
+    });
   });
 
   it("answers not_found on cancel for an unknown import, with no audit entry", async () => {
@@ -606,11 +619,11 @@ describe("backup.import.preview / plan / apply refusals", () => {
     expect(answer.error?.code).toBe("apply_failed");
   });
 
-  it("refuses an unknown import id on all three, never throwing past respond", async () => {
-    for (const method of ["backup.import.preview", "backup.import.plan", "backup.import.apply"]) {
+  it("refuses an unknown import id on all four, never throwing past respond", async () => {
+    for (const method of ["backup.import.preview", "backup.import.plan", "backup.import.apply", "backup.import.golive"]) {
       const answer = await call(method, { importId: "nope" });
       expect(answer.ok, method).toBe(false);
-      expect(answer.error?.code, method).toMatch(/^(preview|plan|apply)_failed$/);
+      expect(answer.error?.code, method).toMatch(/^(preview|plan|apply|golive)_failed$/);
     }
   });
 });

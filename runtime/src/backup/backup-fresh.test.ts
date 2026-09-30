@@ -1,0 +1,255 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_PROJECT_ID } from "../projects/types.js";
+import type { VaultItemMetadata } from "../vault/types.js";
+import {
+  FRESH_CHECK_STORE_KEYS,
+  checkFresh,
+  isBootDefault,
+  type FreshCheckSources,
+  type WorkspaceFacts,
+} from "./fresh-check.js";
+import type { FreshCheckResult, ImportResolutionV7 } from "./full-contracts.js";
+import {
+  INSTANCE_ENTITY_KEY,
+  effectiveBlockers,
+  instancePartBlockers,
+  resolveV7Resolution,
+  selectsInstance,
+} from "./import-background.js";
+import type { EntityDiff } from "./import-types.js";
+import type { EntityType } from "./manifest.js";
+import type { ListedEntity } from "./pack-types.js";
+
+// The fresh check (plan: "Fresh, precisely", decision 1 ruled strict): a new
+// tenant is fresh; one chat, agent, project, account, API key or vault item
+// beyond the boot defaults makes it not fresh, says exactly what it found, and
+// the preview then refuses the `instance` part while Import chosen items (the
+// merge without it) still proceeds.
+
+const BUILT_IN_AGENTS = ["main", "general", "passthrough", "flowdown-compiler", "engram", "coordinator"];
+
+/** A world shaped like a tenant that has just booted. */
+function newTenant(): {
+  candidates: Partial<Record<EntityType, ListedEntity[]>>;
+  workspaces: Map<string, WorkspaceFacts>;
+  projects: Array<{ id: string; name: string }>;
+  channels: unknown;
+  providerAccounts: string[];
+  apiKeys: Array<{ name: string; revokedAt: number | null }>;
+  vault: Array<{ title: string; metadata: VaultItemMetadata }>;
+} {
+  const workspaces = new Map<string, WorkspaceFacts>([
+    ["ws_home", { slug: "default", agentId: null, kind: "project" }],
+    ["ws_mem", { slug: "memory-systems", agentId: null, kind: "shared" }],
+    ...BUILT_IN_AGENTS.map((agent) => [`ws_${agent}`, { slug: agent, agentId: agent, kind: "agent" }] as const),
+  ]);
+  return {
+    candidates: {
+      agent: BUILT_IN_AGENTS.map((id) => ({ id, name: id })),
+      workspace: [...workspaces.keys()].map((id) => ({ id, name: id })),
+      memorySystem: ["main-mem", "coordinator-mem", "general-mem"].map((id) => ({ id, name: id })),
+    },
+    workspaces,
+    projects: [{ id: DEFAULT_PROJECT_ID, name: "Default" }],
+    channels: { defaults: { groupPolicy: "allowlist" } },
+    providerAccounts: [],
+    apiKeys: [{ name: "search-indexer history reader", revokedAt: null }],
+    vault: [],
+  };
+}
+
+function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources> {
+  return {
+    listCandidates: async (type) => world.candidates[type] ?? [],
+    workspaceFacts: () => world.workspaces,
+    projects: () => world.projects,
+    channels: () => world.channels,
+    providerAccountIds: async () => world.providerAccounts,
+    apiKeys: () => world.apiKeys,
+    vaultItems: async () => world.vault,
+  };
+}
+
+const at = () => new Date("2026-09-30T12:00:00.000Z");
+
+async function check(world: ReturnType<typeof newTenant>): Promise<FreshCheckResult> {
+  return await checkFresh(sources(world), at);
+}
+
+function findings(result: FreshCheckResult) {
+  return result.fresh ? [] : result.findings;
+}
+
+describe("checkFresh", () => {
+  it("finds a newly booted tenant fresh", async () => {
+    expect(await check(newTenant())).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+  });
+
+  it("finds one chat, and says so with its name", async () => {
+    const world = newTenant();
+    world.candidates.chat = [{ id: "agent:main:aa:1", name: "Quarterly plan" }];
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "entity", entityType: "chat" }, count: 1, examples: ["Quarterly plan"] },
+    ]);
+  });
+
+  it("finds an agent beyond the built-in ones, and only that one", async () => {
+    const world = newTenant();
+    world.candidates.agent = [...(world.candidates.agent ?? []), { id: "eira", name: "Eira" }];
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "entity", entityType: "agent" }, count: 1, examples: ["Eira"] },
+    ]);
+  });
+
+  it("finds a project beyond Default", async () => {
+    const world = newTenant();
+    world.projects.push({ id: "p2", name: "Launch" });
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "entity", entityType: "projects" }, count: 1, examples: ["Launch"] },
+    ]);
+  });
+
+  it("finds a connected channel account and a provider account", async () => {
+    const world = newTenant();
+    world.channels = { telegram: { botToken: "t" }, discord: { accounts: { a: {}, b: { enabled: false } } } };
+    world.providerAccounts = ["anthropic:default"];
+    expect(findings(await check(world))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.channels },
+        count: 3,
+        examples: ["telegram (default)", "discord (a)", "discord (b)"],
+      },
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.providerAccounts },
+        count: 1,
+        examples: ["anthropic:default"],
+      },
+    ]);
+  });
+
+  it("counts API keys beyond the runtime's own service key, and not revoked ones", async () => {
+    const world = newTenant();
+    world.apiKeys.push({ name: "Zapier", revokedAt: null }, { name: "old", revokedAt: 1 });
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.apiKeys }, count: 1, examples: ["Zapier"] },
+    ]);
+  });
+
+  it("finds a vault item the platform does not manage", async () => {
+    const world = newTenant();
+    world.vault.push({
+      title: "Stripe key",
+      metadata: { kind: "api-key", title: "Stripe key", tags: [], aliases: [] },
+    });
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems }, count: 1, examples: ["Stripe key"] },
+    ]);
+  });
+
+  it("keeps at most three examples but counts everything", async () => {
+    const world = newTenant();
+    world.candidates.job = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: `Job ${id}` }));
+    const [finding] = findings(await check(world));
+    expect(finding.count).toBe(5);
+    expect(finding.examples).toEqual(["Job a", "Job b", "Job c"]);
+  });
+});
+
+describe("isBootDefault", () => {
+  const facts = new Map<string, WorkspaceFacts>([
+    ["ws_a", { slug: "eira", agentId: "main", kind: "agent" }],
+    ["ws_b", { slug: "shared", agentId: "main", kind: "project" }],
+  ]);
+
+  it("matches an agent's own Workspace by its owning agent, only when it is an agent Workspace", () => {
+    expect(isBootDefault("workspace", { id: "ws_a", name: "a" }, facts)).toBe(true);
+    expect(isBootDefault("workspace", { id: "ws_b", name: "b" }, facts)).toBe(false);
+  });
+
+  it("matches a Memory Space by slug, which is its entity id", () => {
+    expect(isBootDefault("memorySystem", { id: "main-mem", name: "Main" }, facts)).toBe(true);
+    expect(isBootDefault("memorySystem", { id: "eira-mem", name: "Eira" }, facts)).toBe(false);
+  });
+});
+
+describe("the preview's refusal of the instance part", () => {
+  const notFresh: FreshCheckResult = {
+    fresh: false,
+    checkedAt: "2026-09-30T12:00:00.000Z",
+    findings: [{ area: { kind: "entity", entityType: "chat" }, count: 12, examples: ["a"] }],
+  };
+
+  it("blocks the instance part of an instance in use, but not Import chosen items without it", async () => {
+    const blockers = await instancePartBlockers({
+      sourceRuntimeVersion: "0.3.200",
+      fresh: notFresh,
+      runtimeVersion: "0.3.300",
+      oldestMigrationRelease: "0.3.100",
+    });
+    expect(blockers.map((blocker) => blocker.code)).toEqual(["not_fresh"]);
+    expect(effectiveBlockers(blockers, true)).toHaveLength(1);
+    expect(effectiveBlockers(blockers, false)).toEqual([]);
+  });
+
+  it("refuses a newer instance part and one older than the oldest registered migration, by name", async () => {
+    const fresh: FreshCheckResult = { fresh: true, checkedAt: "x" };
+    const tooNew = await instancePartBlockers({
+      sourceRuntimeVersion: "0.3.301",
+      fresh,
+      runtimeVersion: "0.3.300",
+      oldestMigrationRelease: "0.3.100",
+    });
+    expect(tooNew.map((blocker) => blocker.code)).toEqual(["too_new"]);
+    const tooOld = await instancePartBlockers({
+      sourceRuntimeVersion: "0.3.99",
+      fresh,
+      runtimeVersion: "0.3.300",
+      oldestMigrationRelease: "0.3.100",
+    });
+    expect(tooOld.map((blocker) => blocker.code)).toEqual(["too_old"]);
+    expect(tooOld[0].detail).toMatchObject({ oldestSupported: "0.3.100", sourceRuntimeVersion: "0.3.99" });
+  });
+});
+
+describe("resolveV7Resolution", () => {
+  const diff: EntityDiff[] = [
+    { type: "agent", id: "a1", name: "A1", action: "collision" },
+    { type: "agent", id: "a2", name: "A2", action: "collision" },
+    { type: "chat", id: "c1", name: "C1", action: "new" },
+    { type: "instance" as EntityType, id: "instance", name: "Instance", action: "new" },
+  ];
+  const base: ImportResolutionV7 = {
+    missingDeps: "abort",
+    defaultCollision: "skip",
+    collisionExceptions: { "agent:a2": "overwrite" },
+    selection: { mode: "all", except: [] },
+  };
+
+  it("applies the default collision rule to every collision, with the exceptions", () => {
+    const resolved = resolveV7Resolution(base, diff);
+    expect(resolved.perEntity).toEqual({ "agent:a1": "skip", "agent:a2": "overwrite" });
+    expect(resolved.selectedEntityKeys).toBeUndefined();
+    expect(selectsInstance(resolved, diff)).toBe(true);
+  });
+
+  it("resolves select-all-except on the server, which is how Import chosen items leaves the instance part out", () => {
+    const resolved = resolveV7Resolution({ ...base, selection: { mode: "all", except: [INSTANCE_ENTITY_KEY] } }, diff);
+    expect(resolved.selectedEntityKeys).toEqual(["agent:a1", "agent:a2", "chat:c1"]);
+    expect(selectsInstance(resolved, diff)).toBe(false);
+  });
+
+  it("takes an explicit selection and refuses a key the archive does not have", () => {
+    expect(
+      resolveV7Resolution({ ...base, selection: { mode: "some", ids: ["chat:c1"] } }, diff).selectedEntityKeys,
+    ).toEqual(["chat:c1"]);
+    expect(() => resolveV7Resolution({ ...base, selection: { mode: "some", ids: ["chat:nope"] } }, diff)).toThrow(
+      "selected entity not in the archive",
+    );
+  });
+
+  it("refuses an unknown collision rule", () => {
+    expect(() => resolveV7Resolution({ ...base, defaultCollision: "merge" as "skip" }, diff)).toThrow(
+      "unsupported collision rule",
+    );
+  });
+});

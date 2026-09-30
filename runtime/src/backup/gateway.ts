@@ -322,7 +322,10 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       return;
     }
     const { listImportParts } = await loadBackupRuntime();
-    respond(true, { ...buildImportStatusResponse(rec), parts: listImportParts(id) } satisfies ImportStatusResponse);
+    respond(true, {
+      ...(await buildImportStatusResponse(rec)),
+      parts: listImportParts(id),
+    } satisfies ImportStatusResponse);
   });
 
   // Preview and apply run in the background and return at once: a full

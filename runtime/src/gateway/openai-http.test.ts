@@ -10,7 +10,11 @@ import { createMockPluginRegistry } from "../plugins/hooks.test-helpers.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { closeVaultRuntimeForTests, setVaultRuntimeOptionsForTests } from "../vault/runtime.js";
 import { endVoiceSession, getVoiceSession, startVoiceSession } from "../voice/sessions.js";
-import { writeLegacyPlaintextSecretForTests } from "../voice/telephony/line-store.js";
+import {
+  holdPhoneLineForTests,
+  releasePhoneLineHolds,
+  writeLegacyPlaintextSecretForTests,
+} from "../voice/telephony/line-store.js";
 import { registerPhoneLine } from "../voice/telephony/lines.js";
 import { TELEPHONY_GREETING_TEXT } from "../voice/telephony/resolver.js";
 import { readPhoneLineSecret } from "../voice/telephony/secrets.js";
@@ -2088,6 +2092,23 @@ describe("telephony: a phone line's key on /v1/chat/completions", () => {
     expect(body.error.code).toBe("phone_line_reregister");
     expect(body.error.message).toContain("Remove the line and register it again");
     expect(agentCommand).not.toHaveBeenCalled();
+  });
+
+  it("refuses a line a full restore brought until Go live releases it", async () => {
+    const held = await registerPhoneLine({ agentId: "main", projectId: "project-e2e", provider: "vapi" });
+    const heldKey = (await readPhoneLineSecret(held.line.lineId, held.line.keyVaultItemId))!;
+    holdPhoneLineForTests(held.line.lineId);
+    agentCommand.mockClear();
+    const res = await postChatCompletions(enabledPort, vapiBody(`vapi-${Date.now()}-held`, "+447700900128", ["hi"]), {
+      authorization: `Bearer ${heldKey}`,
+    });
+    expect(res.status).toBe(503);
+    const body = (await res.json()) as { error: { code: string; message: string } };
+    expect(body.error.code).toBe("phone_line_held");
+    expect(agentCommand).not.toHaveBeenCalled();
+    // Go live releases exactly this line; a second release changes nothing.
+    expect(releasePhoneLineHolds([held.line.lineId])).toEqual([held.line.lineId]);
+    expect(releasePhoneLineHolds([held.line.lineId])).toEqual([]);
   });
 
   it("refuses a request that carries no call id", async () => {

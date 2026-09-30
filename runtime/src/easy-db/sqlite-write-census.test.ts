@@ -299,6 +299,13 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       contention: "gateway-only",
       note: "`stampCallTurn` runs on every inbound voice turn, but no non-gateway opener of this file exists in the tree.",
     },
+    {
+      file: "a full restore's staged copy of phone-lines.db",
+      busyTimeoutMs: null,
+      writable: true,
+      contention: "gateway-only",
+      note: "`holdPhoneLinesInStagedStore` opens the restore's staged snapshot, which no process has open, to hold its lines, then closes it.",
+    },
   ],
 };
 
@@ -454,6 +461,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "backup/apply-flows.ts": { store: "orchestration.db", route: "sync" },
   "backup/apply-knowledge.ts": { store: "orchestration.db", route: "sync" },
   "backup/audit.ts": { store: "orchestration.db", route: "sync" },
+  "backup/boot-restore.ts": {
+    store: "easy.db and orchestration.db",
+    route: "sync",
+    note: "The full restore's boot step: row dumps and its progress table, written through the stores' own connections before the gateway serves anything, only when a restore is pending.",
+  },
   "backup/import-run.ts": { store: "orchestration.db", route: "sync" },
   "backup/move/store.ts": { store: "orchestration.db", route: "sync" },
   "backup/prepared-set.ts": { store: "orchestration.db", route: "sync" },

@@ -1,0 +1,383 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { clearEasyMigrationMarkersIntroducedAfter, type EasyMigration } from "../migrations/index.js";
+import {
+  RESTORE_OUTCOME_PATH,
+  RESTORE_PROGRESS_TABLE,
+  applyPendingRestore,
+  type ApplyPendingRestoreOptions,
+  type PendingRestoreOutcome,
+} from "./boot-restore.js";
+import {
+  PENDING_RESTORE_JOURNAL_PATH,
+  restoreStagingDir,
+  type PendingRestoreJournal,
+  type RowDumpDatabase,
+} from "./full-contracts.js";
+import { SECRET_SENTINEL } from "./redact.js";
+import { mergeStagedConfigKeys } from "./restore-config-merge.js";
+import type { RestoreRootDirs } from "./restore-roots.js";
+
+// The boot step of a full restore (plan: "Restore", step 5): staged files and
+// snapshots move into place, config keys merge without touching agents.list or
+// instance-bound paths, row dumps go in by shared columns, the markers of newer
+// migrations are cleared, and a boot killed after any step is finished by the
+// next one.
+
+const IMPORT_ID = "imp1";
+const RUNTIME = "0.3.300";
+const quiet = { info: () => {}, warn: () => {} };
+
+let tmp: string;
+let roots: RestoreRootDirs;
+let databases: Record<RowDumpDatabase, DatabaseSync>;
+let liveConfig: Record<string, unknown>;
+
+function migration(id: string, introducedIn: string): EasyMigration {
+  return { id, introducedIn, kind: "boot-once", run: () => {}, verify: () => true };
+}
+const MIGRATIONS = [
+  migration("2026-08-01-old", "0.3.100"),
+  migration("2026-09-01-same", "0.3.200"),
+  migration("2026-09-20-newer", "0.3.250"),
+];
+
+function write(path: string, content: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, content);
+}
+
+function staged(root: "state" | "home", rel: string): string {
+  return join(root === "state" ? roots.state : roots.home, restoreStagingDir(IMPORT_ID), rel);
+}
+
+function journal(overrides: Partial<PendingRestoreJournal> = {}): PendingRestoreJournal {
+  const base = restoreStagingDir(IMPORT_ID);
+  const source = overrides.sourceRuntimeVersion ?? "0.3.200";
+  return {
+    v: 1,
+    importId: IMPORT_ID,
+    exportId: "exp1",
+    createdAt: "2026-09-30T10:00:00.000Z",
+    sourceRuntimeVersion: source,
+    targetRuntimeVersion: RUNTIME,
+    steps: [
+      { kind: "moveFile", root: "state", from: `${base}/files/state/branding/logo.txt`, to: "branding/logo.txt" },
+      { kind: "moveFile", root: "home", from: `${base}/files/home/exec-approvals.json`, to: "exec-approvals.json" },
+      { kind: "replaceDatabase", root: "state", from: `${base}/databases/state/usage.db`, to: "usage.db" },
+      { kind: "mergeConfig", from: `${base}/config.json`, keys: ["ui", "agents", "gateway", "models"] },
+      {
+        kind: "insertRows",
+        database: "easy.db",
+        table: "ui_preferences",
+        from: `${base}/rows/easy.db/ui_preferences.jsonl`,
+      },
+      {
+        kind: "insertRows",
+        database: "orchestration.db",
+        table: "backup_audit",
+        from: `${base}/rows/orchestration.db/backup_audit.jsonl`,
+      },
+      { kind: "clearMigrationMarkers", introducedAfter: source },
+    ],
+    ...overrides,
+  };
+}
+
+function stage(j: PendingRestoreJournal = journal()): void {
+  write(staged("state", "files/state/branding/logo.txt"), "restored logo");
+  write(staged("home", "files/home/exec-approvals.json"), '{"restored":true}');
+  mkdirSync(dirname(staged("state", "databases/state/usage.db")), { recursive: true });
+  const snapshot = new DatabaseSync(staged("state", "databases/state/usage.db"));
+  snapshot.exec(
+    "CREATE TABLE usage (day TEXT PRIMARY KEY, calls INTEGER); INSERT INTO usage VALUES ('2026-09-29', 42);",
+  );
+  snapshot.close();
+  write(
+    staged("state", "config.json"),
+    JSON.stringify({
+      ui: { theme: "dark" },
+      agents: { defaults: { model: "restored-model" }, list: [{ id: "from-archive" }] },
+      gateway: { auth: { token: "source-token" } }, // secret-scan-ok: test fixture
+      models: { providers: { acme: { apiKey: SECRET_SENTINEL, baseUrl: "https://acme.example" } } }, // secret-scan-ok: test fixture
+    }),
+  );
+  write(
+    staged("state", "rows/easy.db/ui_preferences.jsonl"),
+    [
+      JSON.stringify({ key: "sidebar", value_json: '{"open":false}', updated_at: "2026-09-01", dropped_column: 1 }),
+      JSON.stringify({ key: "density", value_json: '"compact"', updated_at: "2026-09-02" }),
+    ].join("\n") + "\n",
+  );
+  write(
+    staged("state", "rows/orchestration.db/backup_audit.jsonl"),
+    [
+      JSON.stringify({ id: 1, at: 100, actor: "source", action: "export.start", targetId: "e1", detailsJson: null }),
+      JSON.stringify({ id: 2, at: 200, actor: "source", action: "export.ready", targetId: "e1", detailsJson: null }),
+    ].join("\n") + "\n",
+  );
+  write(join(roots.state, PENDING_RESTORE_JOURNAL_PATH), JSON.stringify(j));
+}
+
+function seedLive(): void {
+  write(join(roots.state, "branding/logo.txt"), "fresh logo");
+  // A stale WAL of the file being replaced must not be replayed onto the snapshot.
+  write(join(roots.state, "usage.db-wal"), "stale wal of the database being replaced");
+  databases["easy.db"].exec(`
+    CREATE TABLE easy_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+    CREATE TABLE ui_preferences (key TEXT PRIMARY KEY, value_json TEXT NOT NULL, updated_at TEXT NOT NULL);
+    INSERT INTO ui_preferences VALUES ('sidebar', '{"open":true}', '2026-09-30');
+    INSERT INTO easy_meta VALUES ('easy_migration:2026-08-01-old', 'x');
+    INSERT INTO easy_meta VALUES ('easy_migration:2026-09-01-same', 'x');
+    INSERT INTO easy_meta VALUES ('easy_migration:2026-09-20-newer', 'x');
+  `);
+  databases["orchestration.db"].exec(`
+    CREATE TABLE backup_audit (id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, actor TEXT NOT NULL,
+      action TEXT NOT NULL, targetId TEXT NOT NULL, detailsJson TEXT);
+    INSERT INTO backup_audit (at, actor, action, targetId) VALUES (900, 'target', 'import.apply', 'imp1');
+  `);
+  liveConfig = {
+    gateway: { auth: { token: "target-token" }, port: 18789 }, // secret-scan-ok: test fixture
+    agents: { defaults: { model: "fresh-model" }, list: [{ id: "main" }, { id: "restored-agent" }] },
+    models: { providers: { acme: { apiKey: "target-key" } } },
+  };
+}
+
+function options(extra: Partial<ApplyPendingRestoreOptions> = {}): ApplyPendingRestoreOptions {
+  return {
+    roots,
+    runtimeVersion: RUNTIME,
+    oldestMigrationRelease: async () => "0.3.100",
+    mergeConfig: async (stagedConfig, keys) => mergeStagedConfigKeys(liveConfig, stagedConfig, keys),
+    openDatabase: async (name) => databases[name],
+    clearMarkers: async (db, release) => clearEasyMigrationMarkersIntroducedAfter(db, release, MIGRATIONS),
+    now: () => new Date("2026-09-30T12:00:00.000Z"),
+    log: quiet,
+    ...extra,
+  };
+}
+
+function markers(): string[] {
+  return (databases["easy.db"].prepare("SELECT key FROM easy_meta ORDER BY key").all() as Array<{ key: string }>).map(
+    (row) => row.key,
+  );
+}
+
+function assertFinished(): void {
+  expect(readFileSync(join(roots.state, "branding/logo.txt"), "utf-8")).toBe("restored logo");
+  expect(readFileSync(join(roots.home, "exec-approvals.json"), "utf-8")).toBe('{"restored":true}');
+  expect(existsSync(join(roots.state, "usage.db-wal"))).toBe(false);
+  const usage = new DatabaseSync(join(roots.state, "usage.db"));
+  expect(usage.prepare("SELECT calls FROM usage").get()).toEqual({ calls: 42 });
+  usage.close();
+
+  expect(liveConfig.ui).toEqual({ theme: "dark" });
+  // The agent applier wrote the list live; the archive's list never replaces it.
+  expect(liveConfig.agents).toEqual({
+    defaults: { model: "restored-model" },
+    list: [{ id: "main" }, { id: "restored-agent" }],
+  });
+  // Instance-bound: the target's gateway config stays, the source's never lands.
+  expect(liveConfig.gateway).toEqual({ auth: { token: "target-token" }, port: 18789 }); // secret-scan-ok: test fixture
+  // A redacted secret keeps the live value rather than landing as the sentinel.
+  expect(liveConfig.models).toEqual({ providers: { acme: { apiKey: "target-key", baseUrl: "https://acme.example" } } });
+
+  const prefs = databases["easy.db"].prepare("SELECT key, value_json FROM ui_preferences ORDER BY key").all();
+  expect(prefs).toEqual([
+    { key: "density", value_json: '"compact"' },
+    { key: "sidebar", value_json: '{"open":false}' },
+  ]);
+  const audit = databases["orchestration.db"]
+    .prepare("SELECT actor, action FROM backup_audit ORDER BY at")
+    .all() as Array<{ actor: string; action: string }>;
+  // History rows get new ids and never overwrite the target's own entry.
+  expect(audit).toEqual([
+    { actor: "source", action: "export.start" },
+    { actor: "source", action: "export.ready" },
+    { actor: "target", action: "import.apply" },
+  ]);
+  expect(markers()).toEqual(["easy_migration:2026-08-01-old", "easy_migration:2026-09-01-same"]);
+
+  for (const db of Object.values(databases)) {
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = ?").get(RESTORE_PROGRESS_TABLE)).toBeUndefined();
+  }
+  expect(existsSync(join(roots.state, PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+  expect(existsSync(join(roots.state, restoreStagingDir(IMPORT_ID)))).toBe(false);
+  expect(existsSync(join(roots.home, restoreStagingDir(IMPORT_ID)))).toBe(false);
+}
+
+function outcomeFile(): PendingRestoreOutcome {
+  return JSON.parse(readFileSync(join(roots.state, RESTORE_OUTCOME_PATH), "utf-8")) as PendingRestoreOutcome;
+}
+
+beforeEach(() => {
+  tmp = mkdtempSync(join(tmpdir(), "boot-restore-"));
+  roots = { state: join(tmp, "state"), home: join(tmp, "home"), cfg: "state" };
+  mkdirSync(roots.state, { recursive: true });
+  mkdirSync(roots.home, { recursive: true });
+  databases = {
+    "easy.db": new DatabaseSync(join(tmp, "easy.db")),
+    "orchestration.db": new DatabaseSync(join(tmp, "orchestration.db")),
+  };
+  seedLive();
+});
+
+afterEach(() => {
+  for (const db of Object.values(databases)) {
+    db.close();
+  }
+  rmSync(tmp, { recursive: true, force: true });
+});
+
+describe("applyPendingRestore", () => {
+  it("does nothing, and creates nothing, when no restore is pending", async () => {
+    expect(await applyPendingRestore(options())).toBeNull();
+    expect(existsSync(join(roots.state, ".restore"))).toBe(false);
+  });
+
+  it("moves files and snapshots into place, merges config, inserts rows, clears newer markers and retires the journal", async () => {
+    stage();
+    const outcome = await applyPendingRestore(options());
+    expect(outcome).toMatchObject({ importId: IMPORT_ID, exportId: "exp1", ok: true, refused: null, failedSteps: [] });
+    expect(outcome?.clearedMigrations).toEqual(["2026-09-20-newer"]);
+    assertFinished();
+    expect(outcomeFile()).toEqual(outcome);
+  });
+
+  const stepCount = journal().steps.length;
+  for (let crashAfter = 0; crashAfter < stepCount; crashAfter++) {
+    it(`finishes on the next boot when the boot is killed after step ${crashAfter}`, async () => {
+      stage();
+      const killed = await applyPendingRestore(
+        options({
+          afterStep: (index) => {
+            if (index === crashAfter) {
+              throw new Error("killed");
+            }
+          },
+        }),
+      );
+      // Stopped part-way: no outcome yet, and the journal is still there.
+      expect(killed).toBeNull();
+      expect(existsSync(join(roots.state, PENDING_RESTORE_JOURNAL_PATH))).toBe(true);
+
+      const outcome = await applyPendingRestore(options());
+      expect(outcome?.ok).toBe(true);
+      expect(outcome?.failedSteps).toEqual([]);
+      // Exactly one copy of each row: the step that committed before the kill
+      // is not inserted twice.
+      assertFinished();
+    });
+  }
+
+  it("only tidies up when the boot was killed after every step had run", async () => {
+    stage();
+    const done: PendingRestoreOutcome = {
+      v: 1,
+      importId: IMPORT_ID,
+      exportId: "exp1",
+      ok: true,
+      refused: null,
+      detail: null,
+      failedSteps: [],
+      clearedMigrations: ["2026-09-20-newer"],
+      finishedAt: "2026-09-30T11:00:00.000Z",
+    };
+    write(join(roots.state, `.restore/${IMPORT_ID}.done`), JSON.stringify(done));
+    databases["easy.db"].exec(`CREATE TABLE ${RESTORE_PROGRESS_TABLE} (importId TEXT, step INTEGER, doneAt INTEGER)`);
+    const outcome = await applyPendingRestore(options());
+    expect(outcome).toEqual(done);
+    // Nothing re-ran: the staged file was never moved.
+    expect(readFileSync(join(roots.state, "branding/logo.txt"), "utf-8")).toBe("fresh logo");
+    expect(existsSync(join(roots.state, PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+    expect(existsSync(join(roots.state, `.restore/${IMPORT_ID}.done`))).toBe(false);
+    expect(
+      databases["easy.db"].prepare("SELECT name FROM sqlite_master WHERE name = ?").get(RESTORE_PROGRESS_TABLE),
+    ).toBeUndefined();
+  });
+
+  it("reports a step that fails for good, applies the rest and does not retry forever", async () => {
+    stage();
+    write(staged("state", "rows/easy.db/ui_preferences.jsonl"), "{not json\n");
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.ok).toBe(false);
+    expect(outcome?.failedSteps.map((step) => step.kind)).toEqual(["insertRows"]);
+    expect(readFileSync(join(roots.state, "branding/logo.txt"), "utf-8")).toBe("restored logo");
+    // The failed dump rolled back whole: the target's own row is untouched.
+    expect(databases["easy.db"].prepare("SELECT value_json FROM ui_preferences WHERE key = 'sidebar'").get()).toEqual({
+      value_json: '{"open":true}',
+    });
+    expect(existsSync(join(roots.state, PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+    expect(await applyPendingRestore(options())).toBeNull();
+  });
+
+  const refusals: Array<[PendingRestoreOutcome["refused"], Partial<PendingRestoreJournal>]> = [
+    ["runtime_changed", { targetRuntimeVersion: "0.3.299" }],
+    ["too_new", { sourceRuntimeVersion: "0.3.301" }],
+    ["too_old", { sourceRuntimeVersion: "0.3.99" }],
+  ];
+  it.each(refusals)("refuses a %s journal by name and applies nothing", async (refused, override) => {
+    stage(journal(override));
+    const outcome = await applyPendingRestore(options());
+    expect(outcome).toMatchObject({ ok: false, refused });
+    expect(outcome?.detail).toBeTruthy();
+    expect(readFileSync(join(roots.state, "branding/logo.txt"), "utf-8")).toBe("fresh logo");
+    expect(liveConfig.ui).toBeUndefined();
+    expect(markers()).toHaveLength(3);
+    expect(existsSync(join(roots.state, PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+    expect(existsSync(join(roots.state, ".restore/pending.refused.json"))).toBe(true);
+    expect(existsSync(join(roots.state, restoreStagingDir(IMPORT_ID)))).toBe(false);
+    expect(outcomeFile().refused).toBe(refused);
+  });
+
+  it("accepts an archive from the oldest release a registered migration still carries", async () => {
+    stage(journal({ sourceRuntimeVersion: "0.3.100" }));
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.ok).toBe(true);
+    expect(outcome?.clearedMigrations).toEqual(["2026-09-01-same", "2026-09-20-newer"]);
+  });
+
+  it("refuses a step whose source is outside this restore's staging", async () => {
+    stage(
+      journal({
+        steps: [{ kind: "moveFile", root: "state", from: "branding/logo.txt", to: "stolen.txt" }],
+      }),
+    );
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.failedSteps).toHaveLength(1);
+    expect(existsSync(join(roots.state, "stolen.txt"))).toBe(false);
+  });
+});
+
+describe("mergeStagedConfigKeys", () => {
+  it("replaces carried keys, keeps agents.list and instance-bound paths, and ignores keys the archive lacks", () => {
+    const live: Record<string, unknown> = {
+      gateway: { port: 1 },
+      agents: { list: [{ id: "main" }] },
+      channels: { telegram: { enabled: true } },
+    };
+    mergeStagedConfigKeys(live, { agents: { defaults: { x: 1 } }, gateway: { port: 2 }, tools: { a: 1 } }, [
+      "agents",
+      "gateway",
+      "tools",
+      "channels",
+    ]);
+    expect(live).toEqual({
+      gateway: { port: 1 },
+      agents: { defaults: { x: 1 }, list: [{ id: "main" }] },
+      channels: { telegram: { enabled: true } },
+      tools: { a: 1 },
+    });
+    // Idempotent: the same merge again changes nothing.
+    const again = structuredClone(live);
+    mergeStagedConfigKeys(again, { agents: { defaults: { x: 1 } }, gateway: { port: 2 }, tools: { a: 1 } }, [
+      "agents",
+      "gateway",
+      "tools",
+    ]);
+    expect(again).toEqual(live);
+  });
+});

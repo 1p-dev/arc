@@ -20,6 +20,7 @@ import type {
   RestoreHold,
 } from "./full-contracts.js";
 import { getImport, updateImportRestoreJson, type ImportRecord } from "./registry.js";
+import { isPullImport, pullPreview } from "./restore-deps.js";
 
 /** What a restore keeps beside its import row. */
 export interface ImportRestoreState {
@@ -97,19 +98,24 @@ export function patchRestoreState(
   return next;
 }
 
-/** `backup.import.status`: the import as the Restore tab and the `backup_status` tool read it. */
-export function buildImportStatusResponse(rec: ImportRecord): ImportStatusResponse {
+/**
+ * `backup.import.status`: the import as the Restore tab and the `backup_status`
+ * tool read it. A pull reports its source, and until its first part is staged
+ * its preview is the one built from the old instance's listing.
+ */
+export async function buildImportStatusResponse(rec: ImportRecord): Promise<ImportStatusResponse> {
   const state = readRestoreState(rec);
+  const pull = isPullImport(rec.id);
   return {
     importId: rec.id,
     status: rec.status,
     phase: state.phase,
-    source: state.source,
+    source: pull ? "pull" : state.source,
     progress: state.progress,
     // Per-part receipt belongs to the transport lane (upload and pull); until
     // it records parts, the Restore tab reads its own upload progress.
     parts: [],
-    preview: state.preview,
+    preview: state.preview ?? (pull ? await pullPreview(rec.id) : null),
     hold: state.hold,
     checklist: state.checklist,
     error: rec.error,

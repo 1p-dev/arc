@@ -16,7 +16,12 @@ vi.mock("../daemon/launchd-restart-handoff.js", () => ({
   scheduleDetachedLaunchdRestartHandoff: (...args: unknown[]) => scheduleDetachedLaunchdRestartHandoffMock(...args),
 }));
 
-import { restartGatewayProcessWithFreshPid } from "./process-respawn.js";
+import {
+  canRestartWithFreshProcess,
+  clearFreshProcessRequirementForTests,
+  requireFreshProcessOnRestart,
+  restartGatewayProcessWithFreshPid,
+} from "./process-respawn.js";
 
 const originalArgv = [...process.argv];
 const originalExecArgv = [...process.execArgv];
@@ -246,5 +251,57 @@ describe("restartGatewayProcessWithFreshPid", () => {
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("failed");
     expect(result.detail).toContain("spawn failed");
+  });
+});
+
+describe("a restart that must be a fresh process (a full backup restore)", () => {
+  afterEach(() => {
+    clearFreshProcessRequirementForTests();
+  });
+
+  it("ends the process in a supervised container, where the container restart brings the fresh one", () => {
+    clearSupervisorHints();
+    setPlatform("linux");
+    process.env.EASY_NO_RESPAWN = "1";
+    process.env.KUBERNETES_SERVICE_HOST = "10.0.0.1";
+    // Control: without the requirement a container restart stays in-process.
+    expect(restartGatewayProcessWithFreshPid().mode).toBe("disabled");
+
+    requireFreshProcessOnRestart("backup restore imp1");
+    const result = restartGatewayProcessWithFreshPid();
+    expect(result.mode).toBe("supervised");
+    expect(result.detail).toContain("backup restore imp1");
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("honours the tenant wrapper's EASY_SUPERVISED the same way", () => {
+    clearSupervisorHints();
+    setPlatform("linux");
+    process.env.EASY_NO_RESPAWN = "1";
+    delete process.env.KUBERNETES_SERVICE_HOST;
+    process.env.EASY_SUPERVISED = "1";
+    requireFreshProcessOnRestart("backup restore imp1");
+    expect(restartGatewayProcessWithFreshPid().mode).toBe("supervised");
+  });
+
+  it("cannot get a fresh process for an unsupervised run with respawn disabled, and says so", () => {
+    clearSupervisorHints();
+    setPlatform("linux");
+    process.env.EASY_NO_RESPAWN = "1";
+    delete process.env.KUBERNETES_SERVICE_HOST;
+    delete process.env.EASY_SUPERVISED;
+    requireFreshProcessOnRestart("backup restore imp1");
+    expect(restartGatewayProcessWithFreshPid().mode).toBe("disabled");
+    expect(canRestartWithFreshProcess()).toBe(false);
+  });
+
+  it("can when respawn is allowed or a container supervises the process", () => {
+    clearSupervisorHints();
+    setPlatform("linux");
+    delete process.env.EASY_NO_RESPAWN;
+    expect(canRestartWithFreshProcess()).toBe(true);
+    process.env.EASY_NO_RESPAWN = "1";
+    process.env.KUBERNETES_SERVICE_HOST = "10.0.0.1";
+    expect(canRestartWithFreshProcess()).toBe(true);
   });
 });
