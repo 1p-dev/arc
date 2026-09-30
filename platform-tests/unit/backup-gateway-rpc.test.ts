@@ -1060,6 +1060,7 @@ describe("backup.import.plan / apply with a v7 resolution", () => {
         projects: [],
         brings: [],
         leftBehind: [],
+        leftBehindCount: 0,
       },
     });
     return id;
