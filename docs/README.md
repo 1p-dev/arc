@@ -4,9 +4,9 @@ This directory holds the internal technical documentation only.
 
 ## Customer documentation has moved
 
-The customer-facing documentation now lives in the `easy-one-website` repository under `docs/`, and publishes to https://docs.host.example.com. It is no longer kept here.
+The customer-facing documentation lives in the `agency-agent/host.example.com` repository, under `docs/` on the `ops/site-restructure` branch. A release tag named `site-YYYY-MM-DD.N` publishes it to https://docs.host.example.com. It is no longer kept here.
 
-If you are documenting a feature for customers, edit it in `easy-one-website`. Changes made in this repository will not be published.
+If you are documenting a feature for customers, edit it on that branch of `agency-agent/host.example.com`. Changes made in this repository will not be published.
 
 ## What is still here
 

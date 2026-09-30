@@ -66,7 +66,7 @@ A complete installation runs all of these. The runtime and the web UI ship as tw
 
 ## Documentation
 
-- [Using Easy](https://docs.host.example.com/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `easy-one-website` repository, not this one.
+- [Using Easy](https://docs.host.example.com/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `agency-agent/host.example.com` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
 - [Technical documentation](docs/technical/README.md): architecture, the runtime, each subsystem, Flowdown, the memory stack, generated reference pages, and how to develop, test and operate an installation.
 
 Reference pages are generated from the source tree: [RPC methods](docs/technical/reference/rpc-methods.md), [tools and toolsets](docs/technical/reference/tools.md), [configuration keys](docs/technical/reference/configuration.md), [environment variables](docs/technical/reference/environment.md), [UI routes](docs/technical/reference/ui-routes.md) and [Flowdown lint rules](docs/technical/reference/flowdown-lint-rules.md).
