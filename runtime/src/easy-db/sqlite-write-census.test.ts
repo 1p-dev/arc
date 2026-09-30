@@ -470,6 +470,7 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
   "backup/move/store.ts": { store: "orchestration.db", route: "sync" },
   "backup/prepared-set.ts": { store: "orchestration.db", route: "sync" },
   "backup/registry.ts": { store: "orchestration.db", route: "sync" },
+  "backup/restore-reconcile.ts": { store: "orchestration.db", route: "sync" },
   "channels/flow-conversation-locks.ts": { store: "orchestration.db", route: "sync" },
   "channels/operator/registry.ts": { store: "orchestration.db", route: "sync" },
   "context-sources/service.ts": { store: "orchestration.db", route: "sync" },
