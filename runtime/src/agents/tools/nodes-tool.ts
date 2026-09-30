@@ -13,6 +13,7 @@ import { parseEnvPairs, parseTimeoutMs } from "../../cli/nodes-run.js";
 import { parseScreenRecordPayload, screenRecordTempPath, writeScreenRecordToFile } from "../../cli/nodes-screen.js";
 import { parseDurationMs } from "../../cli/parse-duration.js";
 import type { EasyConfig } from "../../config/config.js";
+import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { recordNodeUse } from "../../infra/node-usage.js";
 import { readRiderModeFromCaps, riderFileReachFromCaps, riderModeLabel } from "../../infra/rider-mode.js";
 import { parsePreparedSystemRunPayload } from "../../infra/system-run-approval-context.js";
@@ -1535,11 +1536,23 @@ export function createNodesTool(options?: {
               throw new Error(recordRefusal);
             }
             const payload = parseScreenRecordPayload(raw?.payload);
-            const filePath =
-              typeof params.outPath === "string" && params.outPath.trim()
-                ? params.outPath.trim()
-                : screenRecordTempPath({ ext: payload.format || "mp4" });
-            const written = await writeScreenRecordToFile(filePath, payload.base64);
+            const outPath = typeof params.outPath === "string" && params.outPath.trim() ? params.outPath.trim() : "";
+            let written: { path: string };
+            if (outPath) {
+              // A path the agent names meets the agent file policy, as the write
+              // tool does: a gateway store is never overwritten with a recording.
+              await createAgentProtectedPathPolicy().writeFile({
+                path: outPath,
+                operation: "write",
+                data: Buffer.from(payload.base64, "base64"),
+              });
+              written = { path: outPath };
+            } else {
+              written = await writeScreenRecordToFile(
+                screenRecordTempPath({ ext: payload.format || "mp4" }),
+                payload.base64,
+              );
+            }
             return {
               content: [{ type: "text", text: `FILE:${written.path}` }],
               details: {

@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const gatewayMocks = vi.hoisted(() => ({
@@ -139,6 +142,40 @@ describe("createNodesTool screen_record duration guardrails", () => {
         }),
       }),
     );
+  });
+
+  it("writes a recording to a path the agent names, but never over a gateway store", async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "nodes-screen-record-")));
+    const previous = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
+    const config = path.join(dir, "state", "openclaw.json");
+    process.env.EASY_STATE_DIR = path.join(dir, "state");
+    process.env.EASY_CONFIG_PATH = config;
+    fs.mkdirSync(path.dirname(config), { recursive: true });
+    fs.writeFileSync(config, "{}");
+    try {
+      gatewayMocks.callGatewayTool.mockResolvedValue({ payload: { ok: true } });
+      const tool = createNodesTool();
+
+      await expect(
+        tool.execute("call-1", { action: "screen_record", node: "macbook", outPath: config }),
+      ).rejects.toThrow("protected gateway path");
+      expect(fs.readFileSync(config, "utf8")).toBe("{}");
+      expect(screenMocks.writeScreenRecordToFile).not.toHaveBeenCalled();
+
+      const out = path.join(dir, "recordings", "demo.mp4");
+      const result = await tool.execute("call-2", { action: "screen_record", node: "macbook", outPath: out });
+      expect(result?.content).toEqual([{ type: "text", text: `FILE:${out}` }]);
+      expect(fs.readFileSync(out, "utf8")).toBe("fake");
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[name];
+        } else {
+          process.env[name] = value;
+        }
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("omits rawCommand when preparing wrapped argv execution", async () => {
