@@ -3,14 +3,19 @@
 // The immutable plan an apply is driven from: what maps to what, which
 // project each entity lands in, and which links follow.
 
+import { readFileSync } from "node:fs";
+import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
+import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "../projects/store.js";
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { getApplier, hasApplier, rewriteSessionKeyAgent } from "./apply.js";
-import { importStagingDir, readMasterManifest } from "./import-staging.js";
+import { bootDefaultKey } from "./census.js";
+import { safeStagingPath } from "./import-archive.js";
+import { importExtractDir, importStagingDir, readMasterManifest } from "./import-staging.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
 import { discoverTargetFoldSources } from "./import-validate.js";
-import { isMasterManifestV2, parseDepId, type MasterManifestV2 } from "./manifest.js";
+import { isMasterManifestV2, parseDepId, type ManifestEntity, type MasterManifestV2 } from "./manifest.js";
 import { splitFlowId } from "./pack.js";
 import { buildImportPlan, proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport } from "./registry.js";
@@ -32,13 +37,89 @@ export function planImport(importId: string, resolution: ImportResolution): Impo
     return null;
   }
   const diff = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
-  return buildPlanForApply(master, diff, resolution);
+  return buildPlanForApply(master, diff, resolution, bootDefaultWorkspaceTargets(master, importExtractDir(importId)));
+}
+
+function textOrNull(value: unknown): string | null {
+  return typeof value === "string" && value ? value : null;
+}
+
+/**
+ * The target's own Workspace for each boot-default Workspace the archive
+ * carries (a built-in agent's own, the default and Memory Spaces homes), keyed
+ * `workspace:<source id>`. Every instance boots with these under ids of its
+ * own, so the source's is the target's by what it is, never a second row
+ * beside it: the rule the fresh check reads (`bootDefaultKey`). A Workspace's
+ * facts come from its metadata, which the preview extracted; one it cannot
+ * read is left to the plan as it is, and so is a Project's default Workspace,
+ * which the Project's own mapping decides (`automaticDefaultWorkspaceMap`).
+ */
+export function bootDefaultWorkspaceTargets(
+  master: {
+    entities: readonly ManifestEntity[];
+    projects?: ReadonlyArray<{ defaultWorkspaceSourceId?: string | null }>;
+  },
+  extractDir: string,
+): Record<string, string> {
+  const projectDefaults = new Set((master.projects ?? []).map((project) => project.defaultWorkspaceSourceId));
+  const rows = getOrchestrationDb()
+    .prepare("SELECT id, slug, agentId, kind FROM workspaces ORDER BY createdAt ASC, id ASC")
+    .all() as Array<{ id: string; slug: string | null; agentId: string | null; kind: string | null }>;
+  const targetByKey = new Map<string, string>();
+  for (const row of rows) {
+    const key = bootDefaultKey("workspace", row.id, row);
+    // The earliest row is the one boot keeps when it finds two (`ensureAgentWorkspaces`).
+    if (key && !targetByKey.has(key)) {
+      targetByKey.set(key, row.id);
+    }
+  }
+  const targets: Record<string, string> = {};
+  for (const entity of master.entities) {
+    if (entity.type !== "workspace" || typeof entity.path !== "string" || projectDefaults.has(entity.id)) {
+      continue;
+    }
+    let metadata: Record<string, unknown>;
+    try {
+      metadata = JSON.parse(readFileSync(safeStagingPath(extractDir, entity.path), "utf-8")) as Record<string, unknown>;
+    } catch {
+      continue;
+    }
+    const key = bootDefaultKey("workspace", entity.id, {
+      slug: textOrNull(metadata.slug),
+      agentId: textOrNull(metadata.agentId),
+      kind: textOrNull(metadata.kind),
+    });
+    const target = key ? targetByKey.get(key) : undefined;
+    if (target) {
+      targets[`workspace:${entity.id}`] = target;
+    }
+  }
+  return targets;
+}
+
+/**
+ * Engram's agent and its own Workspace on the target. Their appliers refuse
+ * every write (apply-entities.ts), so they are the target's, kept whatever the
+ * collision rule says, rather than a refusal that fails the whole import.
+ */
+function isEngramTarget(type: string, targetId: string): boolean {
+  if (type === "agent") {
+    return targetId === ENGRAM_AGENT_ID;
+  }
+  if (type !== "workspace") {
+    return false;
+  }
+  const row = getOrchestrationDb().prepare("SELECT agentId FROM workspaces WHERE id = ?").get(targetId) as
+    | { agentId: string | null }
+    | undefined;
+  return row?.agentId === ENGRAM_AGENT_ID;
 }
 
 export function buildPlanForApply(
   master: MasterManifestV2,
   diff: EntityDiff[],
   resolution: ImportResolution,
+  bootDefaultTargets: Record<string, string> = {},
 ): ImportPlan {
   const proposals = proposeProjectMappings(master.projects, listProjects(), DEFAULT_PROJECT_ID);
   const projectIdMap: Record<string, string> = {};
@@ -87,6 +168,8 @@ export function buildPlanForApply(
   }
   const preservedDefaultWorkspaceKeys = new Set(Object.keys(automaticDefaultWorkspaceMap));
   const requestedMap = {
+    // A boot default is the target's own unless the operator maps it elsewhere.
+    ...bootDefaultTargets,
     ...resolution.entityIdMap,
     // The destination installation owns its Default Project Home. Archive
     // mappings must never redirect or overwrite that Workspace.
@@ -160,6 +243,9 @@ export function buildPlanForApply(
       const hasUnresolvedDependency = missing.some((dependency) => !liveDependencyIdByKey[dependency]);
       if (previewAction === "missing_dep" && hasUnresolvedDependency && resolution.missingDeps === "skip") {
         return [key, { operation: "skip" as const }];
+      }
+      if (existingEntityIdByKey[key] && isEngramTarget(entity.type, targetId)) {
+        return [key, { operation: "keep" as const, targetId, linkToProjects: false }];
       }
       if (existingEntityIdByKey[key]) {
         const overwrite = resolution.perEntity[key] === "overwrite";

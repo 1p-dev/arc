@@ -36,7 +36,7 @@ import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
-import { buildPlanForApply } from "./import-plan.js";
+import { bootDefaultWorkspaceTargets, buildPlanForApply } from "./import-plan.js";
 import {
   countStagedParts,
   importExtractDir,
@@ -126,7 +126,8 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     ),
   );
 
-  // 4. Build diff.
+  // 4. Build diff. A boot-default Workspace is the target's own (the plan maps it).
+  const bootDefaultTargets = bootDefaultWorkspaceTargets(master, extractDir);
   const presentIds = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
   const diff: EntityDiff[] = [];
   for (const entity of master.entities) {
@@ -147,7 +148,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       continue;
     }
     const applier = getApplier(entity.type);
-    let previewTargetId = entity.id;
+    let previewTargetId = bootDefaultTargets[`${entity.type}:${entity.id}`] ?? entity.id;
     if (entity.type === "projectSkill") {
       const source = parseProjectSkillEntityId(entity.id);
       const targetProjectId = previewProjectIdMap[source.projectId];
@@ -466,7 +467,9 @@ export async function applyImport(
   }
 
   const v2Master = isMasterManifestV2(master) ? master : null;
-  const plan = v2Master ? buildPlanForApply(v2Master, diff, resolution) : null;
+  const plan = v2Master
+    ? buildPlanForApply(v2Master, diff, resolution, bootDefaultWorkspaceTargets(v2Master, extractDir))
+    : null;
   const blockingWarnings = plan?.warnings.filter((warning) => warning.blocking) ?? [];
   if (blockingWarnings.length > 0) {
     throw new Error(`import plan has blockers: ${blockingWarnings.map((warning) => warning.code).join(", ")}`);
