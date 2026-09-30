@@ -760,6 +760,19 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
       );
     }
   });
+  // A full restore finished by this boot's first step (backup/boot-restore.ts)
+  // is recorded on its import here, and its Fold and chat search rebuilds
+  // start; imports a restart cut short are settled. Deferred and best-effort.
+  void bootRun("backup:restore-reconcile", async () => {
+    try {
+      const { reconcileRestoreAfterBoot } = await import("../../backup/restore-reconcile.js");
+      await reconcileRestoreAfterBoot();
+    } catch (err) {
+      api.logger?.error?.(
+        `[backup] restore reconcile failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+      );
+    }
+  });
 
   // --- Runtime methods ---
   // All job.* runtime methods + agent.tasks live in src/rpc/job.ts.

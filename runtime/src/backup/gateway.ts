@@ -12,11 +12,19 @@ import type {
   ExportEstimateRequest,
   ExportEstimateResponse,
   ExportStartResponse,
+  ImportApplyRequest,
+  ImportApplyResponse,
   ImportCreateRequest,
   ImportCreateResponse,
+  ImportGoLiveRequest,
+  ImportGoLiveResponse,
+  ImportPlanRequest,
+  ImportPlanResponse,
+  ImportPreviewRequest,
+  ImportPreviewResponse,
+  ImportStatusResponse,
   ImportUnlockResponse,
 } from "./full-contracts.js";
-import type { ImportResolution } from "./import.js";
 import {
   SELECTION_KEY_BY_TYPE,
   type EntityType,
@@ -28,6 +36,8 @@ import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import { REAUTH_REFUSAL_MESSAGES, verifyReauthProof, type ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
+import { signedInUserId } from "./restore-deps.js";
+import { buildImportStatusResponse } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import { captureExportProjectGraph, scopeEligibleIds, validateExportScope, type SelectionExclusions } from "./scope.js";
 
@@ -301,6 +311,9 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     respond(true, response);
   });
 
+  // The Restore tab follows one import through this: phase, progress, the
+  // preview summary with its blockers, the hold and the Finish setting up
+  // checklist (`ImportStatusResponse`).
   api.registerGatewayMethod("backup.import.status", async ({ params, respond }) => {
     const id = textFromUnknown(params?.importId ?? "");
     const rec = getImport(id);
@@ -309,16 +322,19 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       return;
     }
     const { listImportParts } = await loadBackupRuntime();
-    respond(true, { import: rec, parts: listImportParts(id) });
+    respond(true, { ...buildImportStatusResponse(rec), parts: listImportParts(id) } satisfies ImportStatusResponse);
   });
 
+  // Preview and apply run in the background and return at once: a full
+  // backup's take minutes, and the browser gives up on a request after 30
+  // seconds. Progress and the result land in backup.import.status.
   api.registerGatewayMethod("backup.import.preview", async ({ params, respond, context }) => {
-    const { previewImport } = await loadBackupRuntime();
+    const { startPreview } = await loadBackupRuntime();
     configureBackupRuntime(context);
-    const id = textFromUnknown(params?.importId ?? "");
+    const request = (params ?? {}) as Partial<ImportPreviewRequest>;
     try {
-      const diff = await previewImport(id);
-      respond(true, { diff });
+      startPreview(textFromUnknown(request.importId ?? ""));
+      respond(true, { started: true } satisfies ImportPreviewResponse);
     } catch (err) {
       respond(false, undefined, {
         code: "preview_failed",
@@ -327,17 +343,57 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
   });
 
-  api.registerGatewayMethod("backup.import.apply", async ({ params, respond, context }) => {
-    const { applyImport } = await loadBackupRuntime();
+  api.registerGatewayMethod("backup.import.plan", async ({ params, respond, context }) => {
+    const { planImportV7 } = await loadBackupRuntime();
     configureBackupRuntime(context);
-    const id = textFromUnknown(params?.importId ?? "");
-    const resolution = (params?.resolution ?? {
-      perEntity: {},
-      missingDeps: "abort",
-    }) as ImportResolution;
+    const request = (params ?? {}) as Partial<ImportPlanRequest>;
     try {
-      const result = await applyImport(id, resolution);
-      respond(true, result);
+      if (!request.resolution) {
+        throw new Error("a resolution is required");
+      }
+      respond(
+        true,
+        planImportV7(textFromUnknown(request.importId ?? ""), request.resolution) satisfies ImportPlanResponse,
+      );
+    } catch (err) {
+      respond(false, undefined, {
+        code: "plan_failed",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  api.registerGatewayMethod("backup.import.apply", async ({ params, respond, context, client }) => {
+    const { startApply, RestoreRequestError } = await loadBackupRuntime();
+    configureBackupRuntime(context);
+    const request = (params ?? {}) as Partial<ImportApplyRequest>;
+    const id = textFromUnknown(request.importId ?? "");
+    try {
+      const rec = getImport(id);
+      if (!rec) {
+        throw new RestoreRequestError("not_found", "import not found");
+      }
+      if (rec.status !== "previewed") {
+        throw new RestoreRequestError("not_previewed", `import not previewed: ${rec.status}`);
+      }
+      if (!request.resolution || typeof request.planDigest !== "string") {
+        throw new RestoreRequestError(
+          "plan_required",
+          "apply needs the resolution and the digest from backup.import.plan",
+        );
+      }
+      // Every restore asks for the password again.
+      const reauth = await verifyReauthProof({ proof: request.reauth, client });
+      if (!reauth.ok) {
+        respond(false, undefined, { code: reauth.code, message: reauth.message });
+        return;
+      }
+      startApply(id, {
+        resolution: request.resolution,
+        planDigest: request.planDigest,
+        actor: signedInUserId(client),
+      });
+      respond(true, { started: true } satisfies ImportApplyResponse);
     } catch (err) {
       respond(false, undefined, {
         code: "apply_failed",
@@ -346,19 +402,17 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
   });
 
-  api.registerGatewayMethod("backup.import.plan", async ({ params, respond, context }) => {
-    const { planImport } = await loadBackupRuntime();
+  // Go live: enable exactly what a full restore held.
+  api.registerGatewayMethod("backup.import.golive", async ({ params, respond, context, client }) => {
     configureBackupRuntime(context);
-    const id = textFromUnknown(params?.importId ?? "");
-    const resolution = (params?.resolution ?? {
-      perEntity: {},
-      missingDeps: "abort",
-    }) as ImportResolution;
+    const request = (params ?? {}) as Partial<ImportGoLiveRequest>;
     try {
-      respond(true, { plan: planImport(id, resolution) });
+      const { goLive } = await import("./restore-golive.js");
+      const answer = await goLive(textFromUnknown(request.importId ?? ""), signedInUserId(client));
+      respond(true, answer satisfies ImportGoLiveResponse);
     } catch (err) {
       respond(false, undefined, {
-        code: "plan_failed",
+        code: "golive_failed",
         message: err instanceof Error ? err.message : String(err),
       });
     }

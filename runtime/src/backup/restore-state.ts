@@ -1,0 +1,117 @@
+// A restore's own state, kept beside its import row in `backup_imports.restoreJson`.
+//
+// The workbench's import row predates full restore and holds the status, the
+// preview diff and the resolution. A full restore adds a phase, progress, the
+// preview summary with its blockers, the digest of the plan the operator
+// reviewed, the hold and the Finish setting up checklist. Every one of those is
+// a shared contract shape (`full-contracts.ts`); this record only groups them,
+// and it survives the restore's restart because it lives in the target's
+// orchestration store, whose `backup_imports` rows the restore never replaces.
+//
+// Plan: planning/backup-restore/full-export-import.md ("Restore").
+
+import type {
+  FinishChecklistItem,
+  ImportPhase,
+  ImportPreviewSummary,
+  ImportResolutionV7,
+  ImportSource,
+  ImportStatusResponse,
+  RestoreHold,
+} from "./full-contracts.js";
+import { getImport, updateImportRestoreJson, type ImportRecord } from "./registry.js";
+
+/** What a restore keeps beside its import row. */
+export interface ImportRestoreState {
+  /** Record format version. */
+  v: 1;
+  /** Current phase, for the Restore tab's progress line. */
+  phase: ImportPhase;
+  /** Entities applied against the total during apply. */
+  progress: { entitiesDone: number; entitiesTotal: number };
+  /** How the parts arrive; set by whoever creates the import. */
+  source: ImportSource;
+  /** The preview summary once a preview finished. */
+  preview: ImportPreviewSummary | null;
+  /** The plan the operator reviewed, by digest, with the resolution it was built from. */
+  plan: { digest: string; resolution: ImportResolutionV7 } | null;
+  /** The hold of a full restore, until and after Go live. */
+  hold: RestoreHold | null;
+  /** The Finish setting up checklist after a full restore. */
+  checklist: FinishChecklistItem[];
+}
+
+function derivedPhase(status: ImportRecord["status"]): ImportPhase {
+  switch (status) {
+    case "uploading":
+      return "receiving";
+    case "staged":
+      return "checking";
+    case "previewing":
+    case "previewed":
+      return "previewing";
+    case "applying":
+      return "applying";
+    case "awaiting_restart":
+      return "restarting";
+    default:
+      return "done";
+  }
+}
+
+/** The restore state of an import, or a fresh one derived from its status when it has none yet. */
+export function readRestoreState(rec: ImportRecord): ImportRestoreState {
+  const fallback: ImportRestoreState = {
+    v: 1,
+    phase: derivedPhase(rec.status),
+    progress: { entitiesDone: 0, entitiesTotal: 0 },
+    source: "upload",
+    preview: null,
+    plan: null,
+    hold: null,
+    checklist: [],
+  };
+  if (!rec.restoreJson) {
+    return fallback;
+  }
+  try {
+    const parsed = JSON.parse(rec.restoreJson) as Partial<ImportRestoreState>;
+    return parsed && typeof parsed === "object" && parsed.v === 1 ? { ...fallback, ...parsed } : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+/** Read-modify-write of an import's restore state; returns the state written. */
+export function patchRestoreState(
+  importId: string,
+  patch: Partial<Omit<ImportRestoreState, "v">> | ((state: ImportRestoreState) => ImportRestoreState),
+): ImportRestoreState {
+  const rec = getImport(importId);
+  if (!rec) {
+    throw new Error(`import not found: ${importId}`);
+  }
+  const current = readRestoreState(rec);
+  const next = typeof patch === "function" ? patch(current) : { ...current, ...patch, v: 1 as const };
+  updateImportRestoreJson(importId, JSON.stringify(next));
+  return next;
+}
+
+/** `backup.import.status`: the import as the Restore tab and the `backup_status` tool read it. */
+export function buildImportStatusResponse(rec: ImportRecord): ImportStatusResponse {
+  const state = readRestoreState(rec);
+  return {
+    importId: rec.id,
+    status: rec.status,
+    phase: state.phase,
+    source: state.source,
+    progress: state.progress,
+    // Per-part receipt belongs to the transport lane (upload and pull); until
+    // it records parts, the Restore tab reads its own upload progress.
+    parts: [],
+    preview: state.preview,
+    hold: state.hold,
+    checklist: state.checklist,
+    error: rec.error,
+  };
+}

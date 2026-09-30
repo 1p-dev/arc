@@ -29,7 +29,12 @@ import { defaultRuntime } from "../runtime.js";
 import { type InputProvenance, isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { OPENAI_HTTP_SOURCE_CHANNEL } from "../sessions/remote-author.js";
 import { scheduleTelephonyHangup } from "../voice/telephony/exit.js";
-import { getPhoneLineByApiKeyId, needsReregistration, REREGISTER_MESSAGE } from "../voice/telephony/line-store.js";
+import {
+  getPhoneLineByApiKeyId,
+  needsReregistration,
+  PHONE_LINE_HELD_MESSAGE,
+  REREGISTER_MESSAGE,
+} from "../voice/telephony/line-store.js";
 import { recordTelephonyReply, resolveTelephonyTurn, type TelephonyTurn } from "../voice/telephony/resolver.js";
 import { TELEPHONY_TURN_ROUTING } from "../voice/telephony/routing-scope.js";
 import { createSpokenStreamFilter, filterSpokenText } from "../voice/telephony/spoken-stream.js";
@@ -964,6 +969,13 @@ export async function handleOpenAiHttpRequest(
     if (needsReregistration(line)) {
       sendJson(res, 401, {
         error: { message: REREGISTER_MESSAGE, type: "authentication_error", code: "phone_line_reregister" },
+      });
+      return true;
+    }
+    // A line a full restore brought answers nothing until Go live.
+    if (line.heldAt !== undefined) {
+      sendJson(res, 503, {
+        error: { message: PHONE_LINE_HELD_MESSAGE, type: openAiErrorTypeForStatus(503), code: "phone_line_held" },
       });
       return true;
     }

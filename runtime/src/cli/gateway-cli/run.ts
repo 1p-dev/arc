@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Command } from "commander";
 import { readSecretFromFile } from "../../acp/secret-file.js";
+import { applyPendingRestore } from "../../backup/boot-restore.js";
 import type { GatewayAuthMode, GatewayTailscaleMode } from "../../config/config.js";
 import {
   CONFIG_PATH,
@@ -198,6 +199,11 @@ async function runGatewayCommand(opts: GatewayRunOpts) {
   if (devMode) {
     await ensureDevGatewayConfig({ reset: Boolean(opts.reset) });
   }
+
+  // A full backup restore staged before the last restart finishes here, before
+  // the config is read and before any store opens, because it replaces both.
+  // Without a pending restore this is one existsSync; it never throws.
+  await applyPendingRestore();
 
   // Recovery is an async write transaction now. Run it before the first
   // synchronous config read so a corrupt root cannot crash-loop before the

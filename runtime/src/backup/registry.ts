@@ -1,7 +1,7 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import type { ExportStartRequest, PreparedPartState } from "./full-contracts.js";
+import type { ExportStartRequest, ImportStatusV7, PreparedPartState } from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
@@ -50,7 +50,8 @@ export interface ImportRecord {
   id: string;
   createdAt: number;
   createdBy: string;
-  status: ImportStatus;
+  /** The workbench's statuses plus a full restore's `previewing` and `awaiting_restart`. */
+  status: ImportStatusV7;
   exportId: string | null;
   partCount: number | null;
   partsReceived: number;
@@ -58,6 +59,8 @@ export interface ImportRecord {
   diffJson: string | null;
   resolutionJson: string | null;
   error: string | null;
+  /** A restore's own state (phase, preview summary, plan digest, hold, checklist), read through `restore-state.ts`. */
+  restoreJson: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -299,22 +302,37 @@ export function createImport(id: string, createdBy: string): ImportRecord {
     diffJson: null,
     resolutionJson: null,
     error: null,
+    restoreJson: null,
   };
 }
 
 export function getImport(id: string): ImportRecord | null {
   const db = getDb();
   const row = db.prepare(`SELECT * FROM backup_imports WHERE id = ?`).get(...sqlParams(id)) as ImportRecord | undefined;
-  return row ?? null;
+  return row ? { ...row, restoreJson: row.restoreJson ?? null } : null;
+}
+
+/** Imports in any of `statuses`, oldest first: what the boot reconcile settles after a restart. */
+export function listImportsByStatus(statuses: readonly ImportStatusV7[]): ImportRecord[] {
+  if (statuses.length === 0) {
+    return [];
+  }
+  const db = getDb();
+  const rows = db
+    .prepare(
+      `SELECT * FROM backup_imports WHERE status IN (${statuses.map(() => "?").join(", ")}) ORDER BY createdAt ASC`,
+    )
+    .all(...sqlParams(...statuses)) as unknown as ImportRecord[];
+  return rows.map((row) => ({ ...row, restoreJson: row.restoreJson ?? null }));
 }
 
 export function updateImportStatus(
   id: string,
-  status: ImportStatus,
+  status: ImportStatusV7,
   patch: Partial<
     Pick<
       ImportRecord,
-      "exportId" | "partCount" | "partsReceived" | "diffJson" | "resolutionJson" | "error" | "appliedAt"
+      "exportId" | "partCount" | "partsReceived" | "diffJson" | "resolutionJson" | "error" | "appliedAt" | "restoreJson"
     >
   > = {},
 ): void {
@@ -330,6 +348,12 @@ export function updateImportStatus(
   }
   params.push(id);
   db.prepare(`UPDATE backup_imports SET ${sets.join(", ")} WHERE id = ?`).run(...sqlParams(...params));
+}
+
+/** Rewrite a restore's own state without touching the import's status. */
+export function updateImportRestoreJson(id: string, restoreJson: string): void {
+  const db = getDb();
+  db.prepare(`UPDATE backup_imports SET restoreJson = ? WHERE id = ?`).run(...sqlParams(restoreJson, id));
 }
 
 export function incrementImportPartsReceived(id: string): number {

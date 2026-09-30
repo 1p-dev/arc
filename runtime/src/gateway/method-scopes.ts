@@ -859,6 +859,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.create",
     "backup.import.preview",
     "backup.import.apply",
+    "backup.import.golive",
     "backup.import.cancel",
     "backup.import.unlock",
     // The backup move: a code is a key to the whole backup, and a pull ends in a

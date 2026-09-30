@@ -1,0 +1,230 @@
+// After the boot that finished a full restore: settle the import and start the rebuilds.
+//
+// The boot step (boot-restore.ts) runs before any store opens and leaves its
+// outcome in `state/.restore/outcome.json`. Once the runtime is up, this
+// records it on the import and in the audit log, then starts what the restore
+// cannot carry: a Fold re-attach and index for each restored Workspace that
+// was bound at the source and each restored Memory Space (Fold bindings are
+// rebuilt on the target's Fold), and a full chat search reindex.
+//
+// It also settles imports a restart cut short: a background preview or apply
+// cannot survive the process that ran it.
+//
+// Plan: planning/backup-restore/full-export-import.md ("Restore", step 7).
+
+import { existsSync, readFileSync, rmSync } from "node:fs";
+import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
+import { getTaggedLogger } from "../logging/tagged-log.js";
+import { writeAudit } from "./audit.js";
+import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
+import type { ImportPlan } from "./planner.js";
+import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
+import { resolveRestoreRoots, resolveUnderRoot, type RestoreRootDirs } from "./restore-roots.js";
+import { patchRestoreState } from "./restore-state.js";
+
+const log = getTaggedLogger("backup-restore");
+
+/** What the reconcile starts after a restore; each has a live default, and tests pass their own. */
+export interface ReconcileDeps {
+  /** Re-attaches Fold to a restored Workspace bound at the source; resolves when indexing is queued. */
+  attachWorkspaceFold: (workspaceId: string, subdir: string | null) => Promise<void>;
+  /** Attaches Fold to restored Memory Spaces and queues their indexing. */
+  attachMemorySpacesFold: (slugs: string[]) => Promise<void>;
+  /** Starts a full chat search reindex. */
+  reindexChatSearch: () => Promise<void>;
+  /** A restored Workspace's source binding, or null when it had none. */
+  workspaceFoldBinding: (workspaceId: string) => { foldProjectId: string | null; foldSubdir: string | null } | null;
+  /** Whether Fold is configured on this instance at all. */
+  foldConfigured: () => Promise<boolean>;
+}
+
+const liveDeps: ReconcileDeps = {
+  attachWorkspaceFold: async (workspaceId, subdir) => {
+    const { foldAttach } = await import("../knowledge/fold-manager.js");
+    // The row still names the source's Fold project, which does not exist on
+    // this instance's Fold; the attach finds it missing and creates one here.
+    await foldAttach({ workspaceId, ...(subdir ? { subdir } : {}) });
+  },
+  attachMemorySpacesFold: async (slugs) => {
+    const { attachFoldToDiscoveredMemorySystems } = await import("../knowledge/memory-system-manage.js");
+    await attachFoldToDiscoveredMemorySystems(slugs);
+  },
+  reindexChatSearch: async () => {
+    const { triggerSearchIndexerFullReindex } = await import("../search/search-indexer.js");
+    const result = await triggerSearchIndexerFullReindex();
+    // Best-effort: an instance without the search indexer has nothing to
+    // rebuild, and the indexer's own periodic pass catches up otherwise.
+    if (!result.ok && !result.accepted && !result.alreadyRunning) {
+      log.info(
+        { evt: "restore-chat-reindex-not-started", error: result.error ?? "unknown" },
+        "chat search reindex not started",
+      );
+    }
+  },
+  workspaceFoldBinding: (workspaceId) => {
+    const row = getOrchestrationDb()
+      .prepare("SELECT foldProjectId, foldSubdir FROM workspaces WHERE id = ?")
+      .get(workspaceId) as { foldProjectId: string | null; foldSubdir: string | null } | undefined;
+    return row ?? null;
+  },
+  foldConfigured: async () => {
+    const { isFoldConfigured } = await import("../knowledge/fold-client.js");
+    return isFoldConfigured();
+  },
+};
+
+/** Settles imports whose background work a restart cut short. */
+export function settleInterruptedImports(): number {
+  const interrupted = listImportsByStatus(["previewing", "applying"]);
+  for (const rec of interrupted) {
+    if (rec.status === "previewing") {
+      updateImportStatus(rec.id, "staged", { error: "A restart interrupted the preview; preview again." });
+      patchRestoreState(rec.id, { phase: "checking", preview: null });
+    } else {
+      // The transaction rolled back with the process, but files written
+      // outside it may remain, which is what needs_attention says.
+      updateImportStatus(rec.id, "needs_attention", { error: "A restart interrupted the apply." });
+      patchRestoreState(rec.id, { phase: "done" });
+      writeAudit("system", "import.needs_attention", rec.id, { error: "interrupted by a restart" });
+    }
+  }
+  return interrupted.length;
+}
+
+function readOutcome(roots: RestoreRootDirs): { path: string; outcome: PendingRestoreOutcome } | null {
+  const path = resolveUnderRoot(roots.state, RESTORE_OUTCOME_PATH);
+  if (!existsSync(path)) {
+    return null;
+  }
+  try {
+    return { path, outcome: JSON.parse(readFileSync(path, "utf-8")) as PendingRestoreOutcome };
+  } catch {
+    rmSync(path, { force: true });
+    return null;
+  }
+}
+
+/** The restored Workspaces and Memory Spaces of an import, from the plan it applied. */
+export function restoredFoldTargets(resolutionJson: string | null): { workspaces: string[]; memorySpaces: string[] } {
+  if (!resolutionJson) {
+    return { workspaces: [], memorySpaces: [] };
+  }
+  let plan: Partial<ImportPlan>;
+  try {
+    plan = JSON.parse(resolutionJson) as Partial<ImportPlan>;
+  } catch {
+    return { workspaces: [], memorySpaces: [] };
+  }
+  const written = (plan.entities ?? []).filter(
+    (entity) => entity.operation === "create" || entity.operation === "overwrite",
+  );
+  return {
+    workspaces: written.filter((entity) => entity.type === "workspace").map((entity) => entity.targetId),
+    memorySpaces: written.filter((entity) => entity.type === "memorySystem").map((entity) => entity.targetId),
+  };
+}
+
+/**
+ * Records the boot step's outcome on its import, then starts the rebuilds in
+ * the background. Best-effort: nothing here may fail a boot.
+ */
+export async function reconcileRestoreAfterBoot(
+  deps: Partial<ReconcileDeps> = {},
+  roots: RestoreRootDirs = resolveRestoreRoots(),
+): Promise<{ importId: string; rebuilds: Promise<void> } | null> {
+  settleInterruptedImports();
+  const found = readOutcome(roots);
+  if (!found) {
+    return null;
+  }
+  const { path, outcome } = found;
+  const rec = outcome.importId ? getImport(outcome.importId) : null;
+  rmSync(path, { force: true });
+  if (!rec) {
+    log.warn({ evt: "restore-outcome-orphan", importId: outcome.importId }, "restore outcome names no import");
+    return null;
+  }
+  if (outcome.refused) {
+    updateImportStatus(rec.id, "failed", { error: outcome.detail ?? `The restore was refused (${outcome.refused}).` });
+    patchRestoreState(rec.id, { phase: "done" });
+    writeAudit("system", "import.failed", rec.id, { stage: "boot", refused: outcome.refused, detail: outcome.detail });
+    return { importId: rec.id, rebuilds: Promise.resolve() };
+  }
+  if (outcome.ok) {
+    updateImportStatus(rec.id, "applied", { error: null });
+    writeAudit("system", "import.apply", rec.id, {
+      stage: "boot",
+      clearedMigrations: outcome.clearedMigrations,
+    });
+  } else {
+    const failed = outcome.failedSteps.map((step) => `${step.kind} #${step.index}: ${step.error}`).join("; ");
+    updateImportStatus(rec.id, "needs_attention", {
+      error: `Some of the restore could not be put in place: ${failed}`,
+    });
+    writeAudit("system", "import.needs_attention", rec.id, { stage: "boot", failedSteps: outcome.failedSteps });
+  }
+  patchRestoreState(rec.id, { phase: "reconciling" });
+  const rebuilds = startRebuilds(rec.id, rec.resolutionJson, { ...liveDeps, ...deps });
+  return { importId: rec.id, rebuilds };
+}
+
+async function startRebuilds(importId: string, resolutionJson: string | null, deps: ReconcileDeps): Promise<void> {
+  const problems: string[] = [];
+  const targets = restoredFoldTargets(resolutionJson);
+  let attached = 0;
+  try {
+    if (await deps.foldConfigured()) {
+      for (const workspaceId of targets.workspaces) {
+        const binding = deps.workspaceFoldBinding(workspaceId);
+        if (!binding?.foldProjectId) {
+          continue;
+        }
+        try {
+          await deps.attachWorkspaceFold(workspaceId, binding.foldSubdir);
+          attached++;
+        } catch (error) {
+          problems.push(`Workspace ${workspaceId}: ${String(error)}`);
+        }
+      }
+      if (targets.memorySpaces.length > 0) {
+        try {
+          await deps.attachMemorySpacesFold(targets.memorySpaces);
+          attached += targets.memorySpaces.length;
+        } catch (error) {
+          problems.push(`Memory Spaces: ${String(error)}`);
+        }
+      }
+    }
+  } catch (error) {
+    problems.push(`Fold: ${String(error)}`);
+  }
+  try {
+    await deps.reindexChatSearch();
+  } catch (error) {
+    problems.push(`chat search: ${String(error)}`);
+  }
+  if (problems.length > 0) {
+    log.warn(
+      { evt: "restore-rebuild-problems", importId, problems: problems.join(" | ") },
+      "restore rebuilds started with problems",
+    );
+  }
+  patchRestoreState(importId, (state) => ({
+    ...state,
+    phase: "done",
+    checklist: state.checklist.map((item) =>
+      item.kind === "reindexing"
+        ? {
+            ...item,
+            // Started, not finished: Fold and the chat index run for hours on a
+            // large instance and report their own progress.
+            done: problems.length === 0,
+            detail:
+              problems.length === 0
+                ? `Indexing started for ${attached} Fold project(s) and chat search; it runs in the background.`
+                : `Indexing could not start everywhere: ${problems.join("; ")}`,
+          }
+        : item,
+    ),
+  }));
+}

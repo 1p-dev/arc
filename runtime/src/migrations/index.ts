@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { getEasyDb } from "../easy-db/database.js";
 import { isGatewayProcess } from "../infra/gateway-process-context.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { compareSemver } from "../update-gate/semver.js";
 import { easyMigrationMarkerKey } from "./marker-key.js";
 import { EASY_MIGRATIONS } from "./registry.js";
 import type {
@@ -294,4 +295,48 @@ export async function prepareEasyMigrations(
     }
   }
   return prepared;
+}
+
+/**
+ * The oldest release a registered migration was introduced in, or null when
+ * none is registered. A full restore refuses an `instance` part older than
+ * this: a migration its stores need may already have been deleted.
+ */
+export function oldestRegisteredMigrationRelease(
+  migrations: readonly EasyMigration[] = EASY_MIGRATIONS,
+): string | null {
+  let oldest: string | null = null;
+  for (const migration of migrations) {
+    if (oldest === null || compareSemver(migration.introducedIn, oldest) < 0) {
+      oldest = migration.introducedIn;
+    }
+  }
+  return oldest;
+}
+
+/**
+ * Clears the marker of every registered migration introduced after
+ * `release`, so the runner re-checks each against the data a full restore just
+ * put in place (backup/boot-restore.ts). Safe because every migration's
+ * `verify` reads the data and every step is idempotent: a store already in the
+ * target shape is marked again without running. Only the runner's own module
+ * writes markers (`marker-writers.test.ts`), and clearing is a write, so it
+ * lives here. `db` is the caller's `easy.db` connection; returns the ids cleared.
+ */
+export function clearEasyMigrationMarkersIntroducedAfter(
+  db: DatabaseSync,
+  release: string,
+  migrations: readonly EasyMigration[] = EASY_MIGRATIONS,
+): string[] {
+  const cleared: string[] = [];
+  const remove = db.prepare("DELETE FROM easy_meta WHERE key = ?");
+  for (const migration of migrations) {
+    if (compareSemver(migration.introducedIn, release) <= 0) {
+      continue;
+    }
+    if (Number(remove.run(easyMigrationMarkerKey(migration.id)).changes ?? 0) > 0) {
+      cleared.push(migration.id);
+    }
+  }
+  return cleared;
 }

@@ -14,6 +14,7 @@ import {
   markGatewaySigusr1RestartHandled,
   scheduleGatewaySigusr1Restart,
 } from "../../infra/restart.js";
+import { isSupervisedGatewayEnvironment } from "../../infra/supervisor-markers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import {
   getActiveTaskCount,
@@ -30,23 +31,10 @@ const gatewayLog = createSubsystemLogger("gateway");
 
 type GatewayRunSignalAction = "stop" | "restart";
 
-/**
- * Crash-only policy for failed in-process restarts (#416, decided 2026-08-18).
- * Degradable subsystem failures (channels, discovery, tailscale, plugins) are
- * caught inside startup and log-and-continue, so an error that escapes
- * startGatewayServer means the boot could not produce a working runtime:
- * startup has no rollback handle, and a partially-started process serving
- * traffic is the #393/#394 zombie. Under a supervisor (Kubernetes injects
- * KUBERNETES_SERVICE_HOST; the tenant wrapper sets EASY_SUPERVISED=1)
- * the process terminates with one SEVERE log line and lets the supervisor
- * relaunch a clean cold boot — a failure that is deterministic on cold boot
- * would already crash first starts today, so this creates no new crash
- * class; restart-only failures heal on the relaunch. Unsupervised installs
- * keep the stay-alive policy (#35862, macOS TCC).
- */
-export function isSupervisedGatewayEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
-  return Boolean(env.KUBERNETES_SERVICE_HOST) || env.EASY_SUPERVISED === "1";
-}
+// The crash-only policy for failed in-process restarts (#416) and the
+// supervised-environment test it rests on live in `infra/supervisor-markers.ts`,
+// beside the other supervisor facts, so the respawn decision can read it too.
+export { isSupervisedGatewayEnvironment };
 
 export async function runGatewayLoop(params: {
   start: () => Promise<Awaited<ReturnType<typeof startGatewayServer>>>;

@@ -1,6 +1,7 @@
 // Append-only audit log for backup exports and imports.
 
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
+import type { AuditActionV7 } from "./full-contracts.js";
 
 export type AuditAction =
   | "export.start"
@@ -49,7 +50,7 @@ function rowToEntry(row: AuditRow): AuditEntry {
 
 export function writeAudit(
   actor: string,
-  action: AuditAction,
+  action: AuditActionV7,
   targetId: string,
   details?: Record<string, unknown>,
 ): void {
@@ -60,7 +61,11 @@ export function writeAudit(
   ).run(...sqlParams(Date.now(), actor, action, targetId, details ? JSON.stringify(details) : null));
 }
 
-export function listAudit(limit = 100, offset = 0, filter?: { action?: AuditAction; targetId?: string }): AuditEntry[] {
+export function listAudit(
+  limit = 100,
+  offset = 0,
+  filter?: { action?: AuditActionV7; targetId?: string },
+): AuditEntry[] {
   const db = getDb();
   const where: string[] = [];
   const params: unknown[] = [];

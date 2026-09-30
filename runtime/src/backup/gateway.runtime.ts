@@ -8,3 +8,4 @@
 export { startExport } from "./export.js";
 export { applyImport, createImportRecord, planImport, previewImport } from "./import.js";
 export { checkImportFits, discardImportStaging, listImportParts, stagingFreeBytes } from "./import-staging.js";
+export { RestoreRequestError, planImportV7, startApply, startPreview } from "./import-background.js";

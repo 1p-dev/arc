@@ -2,8 +2,10 @@
 //
 // What every applier is handed and what every applier is.
 
+import type { EntityTypeV7 } from "./full-contracts.js";
 import type { StagedArchive } from "./import-archive.js";
-import type { EntityType, ManifestEntity } from "./manifest.js";
+import type { ManifestEntity } from "./manifest.js";
+import type { RestoreHoldCollector } from "./restore-hold.js";
 
 export type CollisionResolution = "overwrite" | "skip";
 
@@ -35,10 +37,19 @@ export interface ApplyContext {
   fsUndo?: Array<() => void | Promise<void>>;
   /** Cleanup closures, run after a successful commit (e.g. drop snapshots). */
   fsCleanup?: Array<() => void | Promise<void>>;
+  /** The import being applied; the `instance` applier stages under it. */
+  importId?: string;
+  /**
+   * Present only for a full restore: the appliers that can start something
+   * (scheduled tasks, flow triggers) write it disabled and record it here, so
+   * Go live enables exactly what was enabled at the source (restore-hold.ts).
+   */
+  hold?: RestoreHoldCollector;
 }
 
 export interface EntityApplier {
-  readonly type: EntityType;
+  /** The entity type it applies; the `instance` singleton's applier included. */
+  readonly type: EntityTypeV7;
   /**
    * True when the applier streams its entries from `ctx.archive` itself, so
    * nothing is extracted for it first (the `instance` entity: gigabytes that

@@ -27,8 +27,10 @@ import {
   setProjectDefaultWorkspace,
 } from "../projects/store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { commitPreparedInstanceRestore, type PreparedInstanceRestore } from "./apply-instance.js";
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
+import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
 import { StagedArchive, readMasterManifest, safeStagingPath } from "./import-archive.js";
 import {
   provisionLegacyImportedProjectDefaults,
@@ -55,6 +57,7 @@ import {
 } from "./manifest.js";
 import { proposeProjectMappings, type ImportPlan } from "./planner.js";
 import { getImport, updateImportStatus } from "./registry.js";
+import type { RestoreHoldCollector } from "./restore-hold.js";
 import { PROJECT_TYPE_BY_ENTITY_TYPE } from "./scope.js";
 
 /** Compute the diff for a staged import. */
@@ -77,7 +80,9 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
       status = "staged";
     }
   }
-  if (status !== "staged" && status !== "previewed") {
+  // `previewing`: the background preview (import-background.ts) marks the
+  // import before it calls this.
+  if (status !== "staged" && status !== "previewed" && status !== "previewing") {
     throw new Error(`import not staged: ${status}`);
   }
 
@@ -371,10 +376,26 @@ export function reportDroppedMemberships(dropped: ProjectGraphDroppedMembership[
   );
 }
 
+/** What an apply did; `instanceRestore` is present when it staged a full restore's `instance` part. */
+export interface ApplyImportResult {
+  applied: number;
+  skipped: number;
+  instanceRestore?: PreparedInstanceRestore;
+}
+
+/** Optional parts of an apply, used by the background apply of a full restore. */
+export interface ApplyImportOptions {
+  /** Present only for a full restore: the appliers record what they hold until Go live. */
+  hold?: RestoreHoldCollector;
+  /** Called after each entity with the number handled so far. */
+  onProgress?: (entitiesDone: number) => void;
+}
+
 export async function applyImport(
   importId: string,
   resolution: ImportResolution,
-): Promise<{ applied: number; skipped: number }> {
+  options: ApplyImportOptions = {},
+): Promise<ApplyImportResult> {
   validateResolutionProjectIds(resolution);
   const rec = getImport(importId);
   if (!rec) {
@@ -529,12 +550,17 @@ export async function applyImport(
       projectGraphApplied = true;
     }
     const entityByKey = new Map(master.entities.map((entity) => [`${entity.type}:${entity.id}`, entity]));
-    const entitiesToApply = plan
+    const inPlanOrder = plan
       ? plan.entities.flatMap((planned) => {
           const entity = entityByKey.get(planned.sourceKey);
           return entity ? [entity] : [];
         })
       : master.entities;
+    // The `instance` part goes last: it stages files for the boot step, and
+    // its vault items follow the entities, as the plan orders a full restore.
+    const isInstance = (entity: (typeof inPlanOrder)[number]) => (entity.type as string) === INSTANCE_ENTITY_TYPE;
+    const entitiesToApply = [...inPlanOrder.filter((entity) => !isInstance(entity)), ...inPlanOrder.filter(isInstance)];
+    let handled = 0;
     const plannedByKey = new Map(plan?.entities.map((entity) => [entity.sourceKey, entity]) ?? []);
     const work: Array<{ entity: ManifestEntity; key: string; planned: ImportPlan["entities"][number] | undefined }> =
       [];
@@ -579,6 +605,8 @@ export async function applyImport(
         fsUndo,
         fsCleanup,
         ...(applier.readsArchive ? { archive: reader.archive } : {}),
+        importId,
+        ...(options.hold ? { hold: options.hold } : {}),
       });
       await reader.after(entity);
       if (wrote) {
@@ -586,6 +614,7 @@ export async function applyImport(
       } else {
         skipped++;
       }
+      options.onProgress?.(++handled);
       if (!plan && resolution.targetProjectId) {
         const projectType = PROJECT_TYPE_BY_ENTITY_TYPE[entity.type];
         if (projectType && (wrote || resolution.linkExistingToProjects?.includes(key))) {
@@ -711,7 +740,18 @@ export async function applyImport(
       // best-effort cleanup
     }
   }
-  updateImportStatus(importId, "applied", { appliedAt: Date.now() });
-  writeAudit(rec.createdBy, "import.apply", importId, { applied, skipped });
-  return { applied, skipped };
+  // A full restore's `instance` part is staged; its journal is written only
+  // now, after the commit, so a failed apply never leaves a pending restore.
+  let instanceRestore: PreparedInstanceRestore | null;
+  try {
+    instanceRestore = commitPreparedInstanceRestore({ importId, exportId: master.exportId });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    updateImportStatus(importId, "needs_attention", { error: `the restore could not be scheduled: ${msg}` });
+    writeAudit(rec.createdBy, "import.needs_attention", importId, { error: msg });
+    throw err;
+  }
+  updateImportStatus(importId, instanceRestore ? "awaiting_restart" : "applied", { appliedAt: Date.now() });
+  writeAudit(rec.createdBy, "import.apply", importId, { applied, skipped, fullRestore: instanceRestore !== null });
+  return { applied, skipped, ...(instanceRestore ? { instanceRestore } : {}) };
 }

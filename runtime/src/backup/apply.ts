@@ -17,6 +17,7 @@
 //   apply-flows.ts      flows and flow providers
 //   apply-knowledge.ts  Memory Spaces, contact lists, scheduled tasks
 //   apply-chats.ts      chats: transcript, session rows, uploads
+//   apply-instance.ts   the `instance` singleton: staged for the boot step
 //
 // The siblings export everything at top level. What is INTERNAL to this domain
 // is internal by absence from the re-export list below, which is pinned name
@@ -25,10 +26,11 @@
 import { chatApplier } from "./apply-chats.js";
 import { agentApplier, jobApplier, workspaceApplier } from "./apply-entities.js";
 import { flowApplier, flowProviderApplier } from "./apply-flows.js";
+import { instanceApplier } from "./apply-instance.js";
 import { contactListApplier, memorySystemApplier, scheduledTaskApplier } from "./apply-knowledge.js";
 import { projectSkillApplier, skillApplier, systemNoteApplier } from "./apply-skills.js";
 import type { EntityApplier } from "./apply-types.js";
-import type { EntityType } from "./manifest.js";
+import { INSTANCE_ENTITY_TYPE, type EntityTypeV7 } from "./full-contracts.js";
 
 export type { ApplyContext, CollisionResolution, EntityApplier } from "./apply-types.js";
 
@@ -51,7 +53,7 @@ export { chatApplier, rewriteSessionKeyAgent } from "./apply-chats.js";
 // Registry
 // ---------------------------------------------------------------------------
 
-const appliers: Record<EntityType, EntityApplier | null> = {
+const appliers: Record<EntityTypeV7, EntityApplier | null> = {
   agent: agentApplier,
   skill: skillApplier, // shared custom skills
   projectSkill: projectSkillApplier,
@@ -65,12 +67,10 @@ const appliers: Record<EntityType, EntityApplier | null> = {
   contactList: contactListApplier,
   chat: chatApplier,
   projects: null,
-  // The `instance` entity's applier is the restore lane's (lane 2): staged, then
-  // put in place by the boot step.
-  instance: null,
+  [INSTANCE_ENTITY_TYPE]: instanceApplier,
 };
 
-export function getApplier(type: EntityType): EntityApplier {
+export function getApplier(type: EntityTypeV7): EntityApplier {
   const applier = appliers[type];
   if (!applier) {
     throw new Error(`applier for entity type '${type}' is not yet implemented`);
@@ -78,6 +78,6 @@ export function getApplier(type: EntityType): EntityApplier {
   return applier;
 }
 
-export function hasApplier(type: EntityType): boolean {
+export function hasApplier(type: EntityTypeV7): boolean {
   return appliers[type] != null;
 }

@@ -237,6 +237,12 @@ export const scheduledTaskApplier: EntityApplier = {
     }
     const job = structuredClone(bundle.job);
     job.id = targetId;
+    // A full restore arrives paused: a task enabled at the source is written
+    // disabled and held until Go live.
+    if (ctx.hold && job.enabled !== false) {
+      job.enabled = false;
+      ctx.hold.add({ kind: "scheduledTask", id: targetId });
+    }
     job.agentId = mappedId(ctx, "agent", job.agentId) ?? undefined;
     if (typeof job.sessionTarget === "string" && job.sessionTarget.startsWith("session:")) {
       const sourceSession = job.sessionTarget.slice("session:".length);

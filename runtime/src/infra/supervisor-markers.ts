@@ -41,3 +41,25 @@ export function detectRespawnSupervisor(
   }
   return null;
 }
+
+/**
+ * Crash-only policy for failed in-process restarts (#416, decided 2026-08-18).
+ * Degradable subsystem failures (channels, discovery, tailscale, plugins) are
+ * caught inside startup and log-and-continue, so an error that escapes
+ * startGatewayServer means the boot could not produce a working runtime:
+ * startup has no rollback handle, and a partially-started process serving
+ * traffic is the #393/#394 zombie. Under a supervisor (Kubernetes injects
+ * KUBERNETES_SERVICE_HOST; the tenant wrapper sets EASY_SUPERVISED=1)
+ * the process terminates with one SEVERE log line and lets the supervisor
+ * relaunch a clean cold boot — a failure that is deterministic on cold boot
+ * would already crash first starts today, so this creates no new crash
+ * class; restart-only failures heal on the relaunch. Unsupervised installs
+ * keep the stay-alive policy (#35862, macOS TCC).
+ *
+ * The same test answers whether ending this process gets a fresh one: in a
+ * tenant container the process relaunches only because its container
+ * restarts (`ops/deploy/start.sh` exits when Node does).
+ */
+export function isSupervisedGatewayEnvironment(env: NodeJS.ProcessEnv = process.env): boolean {
+  return Boolean(env.KUBERNETES_SERVICE_HOST) || env.EASY_SUPERVISED === "1";
+}

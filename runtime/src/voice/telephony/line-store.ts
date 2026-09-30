@@ -23,7 +23,8 @@ const log = createSubsystemLogger("phone-lines-store");
 
 // 2 adds the vault item ids; `webhook_secret` stays only so a pre-vault row can be recognised and refused.
 // 3 adds the flush token. 4 adds the caller-chat policy and the number bindings. 5 adds the provider's end reason on a call.
-const SCHEMA_VERSION = 5;
+// 6 adds `held_at`: a line a full restore brought, paused until Go live.
+const SCHEMA_VERSION = 6;
 
 export const PHONE_LINE_MODES = ["brain", "consult"] as const;
 export type PhoneLineMode = (typeof PHONE_LINE_MODES)[number];
@@ -90,6 +91,12 @@ export type PhoneLineRecord = {
    * value itself is never read back.
    */
   legacyPlaintextSecret: boolean;
+  /**
+   * When a full restore brought this line, paused until the operator presses
+   * Go live (backup/restore-hold.ts). A held line is refused on the auth path,
+   * so the old instance and this one never answer the same number.
+   */
+  heldAt?: number;
   createdAt: number;
   updatedAt: number;
 };
@@ -160,6 +167,7 @@ function migrate(db: DatabaseSync): void {
       webhook_secret        TEXT,
       key_vault_item_id     TEXT,
       webhook_secret_vault_item_id TEXT,
+      held_at               INTEGER,
       created_at            INTEGER NOT NULL,
       updated_at            INTEGER NOT NULL
     );
@@ -214,6 +222,9 @@ function migrate(db: DatabaseSync): void {
   }
   if (current < 5) {
     addColumnIfMissing(db, "calls", "provider_reason", "TEXT");
+  }
+  if (current < 6) {
+    addColumnIfMissing(db, "phone_lines", "held_at", "INTEGER");
   }
   if (current < SCHEMA_VERSION) {
     db.prepare(
@@ -295,6 +306,7 @@ type PhoneLineRow = {
   webhook_secret: string | null;
   key_vault_item_id: string | null;
   webhook_secret_vault_item_id: string | null;
+  held_at: number | null;
   created_at: number;
   updated_at: number;
 };
@@ -361,6 +373,7 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
     ...(row.webhook_secret_vault_item_id ? { webhookSecretVaultItemId: row.webhook_secret_vault_item_id } : {}),
     // The plaintext column is read for its presence only; its value never leaves the store.
     legacyPlaintextSecret: row.webhook_secret !== null,
+    ...(row.held_at !== null && row.held_at !== undefined ? { heldAt: row.held_at } : {}),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -368,7 +381,7 @@ function rowToRecord(row: PhoneLineRow): PhoneLineRecord {
 
 const SELECT_COLUMNS = `line_id, agent_id, name, provider, mode, numbers_json, operator_numbers_json, control_json,
   flush_token, caller_chats, bindings_json, api_key_id, key_prefix, webhook_secret, key_vault_item_id,
-  webhook_secret_vault_item_id, created_at, updated_at`;
+  webhook_secret_vault_item_id, held_at, created_at, updated_at`;
 
 /** Every line, oldest first; a line for one agent when `agentId` is given. Fail-open: empty when the store is unavailable. */
 export function listPhoneLines(filter?: { agentId?: string }): PhoneLineRecord[] {
@@ -493,6 +506,66 @@ export function deletePhoneLine(lineId: string): boolean {
   const s = requireStore();
   const result = stmt(s, `DELETE FROM phone_lines WHERE line_id = ?`).run(lineId);
   return Number(result.changes) > 0;
+}
+
+// ---------------------------------------------------------------------------
+// The restore hold. A full restore stages a snapshot of this store and holds
+// every servable line in the STAGED COPY before the restart puts it in place;
+// Go live releases exactly the lines it held.
+// ---------------------------------------------------------------------------
+
+/** What a caller of a held line is told. */
+export const PHONE_LINE_HELD_MESSAGE =
+  "This line arrived with a restore and is paused until the operator presses Go live on the new instance.";
+
+/**
+ * Holds every servable line in a staged snapshot of this store, at `file`,
+ * which no process has open. Brings the copy's schema up to date first, as the
+ * store would on open. Returns the ids it held; a line already refused
+ * everywhere (registered before its secrets moved to the vault) is left alone.
+ */
+export function holdPhoneLinesInStagedStore(file: string, heldAt: number): string[] {
+  const sqlite = requireNodeSqlite();
+  const db = new sqlite.DatabaseSync(file);
+  try {
+    migrate(db);
+    const rows = db
+      .prepare(
+        `SELECT line_id FROM phone_lines
+          WHERE held_at IS NULL AND webhook_secret IS NULL
+            AND key_vault_item_id IS NOT NULL AND webhook_secret_vault_item_id IS NOT NULL
+          ORDER BY created_at ASC`,
+      )
+      .all() as Array<{ line_id: string }>;
+    const hold = db.prepare(`UPDATE phone_lines SET held_at = ? WHERE line_id = ?`);
+    for (const row of rows) {
+      hold.run(heldAt, row.line_id);
+    }
+    return rows.map((row) => row.line_id);
+  } finally {
+    db.close();
+  }
+}
+
+/** Test-only: hold one line in the live store, as a restore's staged copy would have arrived. */
+export function holdPhoneLineForTests(lineId: string, heldAt: number = Date.now()): void {
+  const s = requireStore();
+  stmt(s, `UPDATE phone_lines SET held_at = ? WHERE line_id = ?`).run(heldAt, lineId);
+}
+
+/** Releases the hold on exactly these lines in the live store; returns the ids it released. */
+export function releasePhoneLineHolds(lineIds: readonly string[]): string[] {
+  const s = requireStore();
+  const released: string[] = [];
+  for (const lineId of lineIds) {
+    const result = stmt(s, `UPDATE phone_lines SET held_at = NULL WHERE line_id = ? AND held_at IS NOT NULL`).run(
+      lineId,
+    );
+    if (Number(result.changes) > 0) {
+      released.push(lineId);
+    }
+  }
+  return released;
 }
 
 // ---------------------------------------------------------------------------

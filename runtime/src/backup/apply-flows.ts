@@ -116,12 +116,14 @@ export async function restoreFlowTriggerStates(params: {
   workspaceId: string;
   flowName: string;
   flowPath: string;
-}): Promise<void> {
+  /** Set for a full restore: triggers that would restore active are held disabled; returns their subscription ids. */
+  hold?: boolean;
+}): Promise<string[]> {
   // The field is additive. Backups created before it existed keep their
   // previous behaviour and do not mutate live trigger-state rows.
   const rows = parsePortableFlowTriggerStates(params.payload);
   if (rows === null) {
-    return;
+    return [];
   }
 
   const flow = (
@@ -152,7 +154,16 @@ export async function restoreFlowTriggerStates(params: {
   db.prepare(`DELETE FROM flow_trigger_state WHERE workspaceId = ? AND flowName = ?`).run(
     ...sqlParams(params.workspaceId, params.flowName),
   );
+  const held: string[] = [];
   for (const { row, subscription } of mapped) {
+    // Provider/account admission belongs to the target instance. A backup is
+    // not activation evidence, so external ingress always restores disabled.
+    const state = row.state === "active" && flowTriggerRequiresStagedActivation(subscription) ? "disabled" : row.state;
+    // A full restore holds every trigger that would otherwise run, until Go live.
+    const holdThis = params.hold === true && state === "active";
+    if (holdThis) {
+      held.push(subscription.id);
+    }
     setFlowTriggerState({
       subscription: {
         ...subscription,
@@ -160,11 +171,10 @@ export async function restoreFlowTriggerStates(params: {
         lastFiredAt: row.lastFiredAt ?? undefined,
         registeredAt: row.registeredAt,
       },
-      // Provider/account admission belongs to the target instance. A backup is
-      // not activation evidence, so external ingress always restores disabled.
-      state: row.state === "active" && flowTriggerRequiresStagedActivation(subscription) ? "disabled" : row.state,
+      state: holdThis ? "disabled" : state,
     });
   }
+  return held;
 }
 
 export const flowApplier: EntityApplier = {
@@ -367,12 +377,16 @@ export const flowApplier: EntityApplier = {
       }
       upsertRow("flow_builds", build);
     }
-    await restoreFlowTriggerStates({
+    const heldTriggers = await restoreFlowTriggerStates({
       payload: meta.triggerStates,
       workspaceId,
       flowName,
       flowPath: newFlowPath,
+      hold: ctx.hold !== undefined,
     });
+    if (ctx.hold && heldTriggers.length > 0) {
+      ctx.hold.add({ kind: "flowTrigger", flowId: targetId, subscriptionIds: heldTriggers });
+    }
     return true;
   },
 };
