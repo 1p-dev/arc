@@ -39,6 +39,7 @@ import {
   startEasyInstancePair,
   waitForProvisionedAgent,
 } from "./easy-instance.js";
+import { waitForResponsiveInstance } from "./harness-provider.js";
 import { connectSignedInOperator } from "./instance-clients.js";
 
 const BOOT_TIMEOUT_MS = 480_000;
@@ -57,6 +58,23 @@ const EVERYTHING: ImportResolutionV7 = {
 };
 
 type CronJob = { id: string; name?: string; enabled?: boolean };
+
+/** How much of each child gateway's stderr a failure carries. */
+const STDERR_TAIL_CHARS = 8_000;
+
+/** Runs a step; if it fails, the failure carries the tail of each child gateway's stderr, where the cause usually is. */
+async function withGatewayLogs<T>(instances: Array<EasyInstance | undefined>, step: () => Promise<T>): Promise<T> {
+  try {
+    return await step();
+  } catch (error) {
+    const tails = instances
+      .filter((instance): instance is EasyInstance => instance !== undefined)
+      .map(
+        (instance) => `--- ${instance.name} stderr (tail) ---\n${instance.stderr.join("").slice(-STDERR_TAIL_CHARS)}`,
+      );
+    throw new Error([error instanceof Error ? error.message : String(error), ...tails].join("\n"), { cause: error });
+  }
+}
 
 async function waitFor<T>(label: string, read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   const deadline = Date.now() + STEP_TIMEOUT_MS;
@@ -197,8 +215,13 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       env: { EASY_SEED_USERNAME: OPERATOR, EASY_SEED_PASSWORD: PASSWORD, EASY_SKIP_CRON: "0" },
       startTimeoutMs: BOOT_TIMEOUT_MS,
     });
-    await waitForProvisionedAgent(pair.alpha);
-    await waitForProvisionedAgent(pair.beta);
+    await withGatewayLogs([pair.alpha, pair.beta], async () => await seedAlpha());
+  }, BOOT_TIMEOUT_MS + STEP_TIMEOUT_MS);
+
+  /** Past the first full boot's restart, sign in on both and seed alpha, then back it up. */
+  async function seedAlpha(): Promise<void> {
+    await Promise.all([waitForProvisionedAgent(pair.alpha), waitForProvisionedAgent(pair.beta)]);
+    await Promise.all([waitForResponsiveInstance(pair.alpha), waitForResponsiveInstance(pair.beta)]);
     const signIn = async (instance: EasyInstance) =>
       await connectSignedInOperator({
         target: instance,
@@ -225,7 +248,13 @@ describe("a full backup restored into a fresh instance by download and drop", ()
     });
     taskId = task.id;
     files = await backUpAndDownload(pair.alpha, alphaClient);
-  }, BOOT_TIMEOUT_MS + STEP_TIMEOUT_MS);
+  }
+
+  /** Every step's failure carries both gateways' stderr. */
+  const logged =
+    (step: () => Promise<void>): (() => Promise<void>) =>
+    async () =>
+      await withGatewayLogs([pair?.alpha, pair?.beta], step);
 
   afterAll(async () => {
     await Promise.allSettled([alphaClient?.stopAndWait(), betaClient?.stopAndWait()]);
@@ -235,7 +264,7 @@ describe("a full backup restored into a fresh instance by download and drop", ()
   it(
     "previews the drop as a full restore into a fresh instance, with nothing blocking",
     { timeout: STEP_TIMEOUT_MS },
-    async () => {
+    logged(async () => {
       importId = await drop(pair.beta, betaClient, files);
       await betaClient.request("backup.import.preview", { importId });
       const status = await waitForImport(betaClient, importId, ["previewed"]);
@@ -243,13 +272,13 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       // A newly booted tenant is fresh: the census's boot defaults and nothing else.
       expect(status.preview?.fresh).toMatchObject({ fresh: true });
       expect(status.preview?.blockers).toEqual([]);
-    },
+    }),
   );
 
   it(
     "applies in the background, stages the instance part and waits for the restart",
     { timeout: STEP_TIMEOUT_MS },
-    async () => {
+    logged(async () => {
       const plan = await betaClient.request<ImportPlanResponse>("backup.import.plan", {
         importId,
         resolution: EVERYTHING,
@@ -265,13 +294,13 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       const status = await waitForImport(betaClient, importId, ["awaiting_restart"]);
       expect(status.status).toBe("awaiting_restart");
       expect(status.hold?.items).toContainEqual({ kind: "scheduledTask", id: taskId });
-    },
+    }),
   );
 
   it(
     "finishes the restore on the restart, with alpha's agent and task on beta and the task paused",
     { timeout: STEP_TIMEOUT_MS },
-    async () => {
+    logged(async () => {
       await betaClient.stopAndWait();
       await pair.beta.restart({ startTimeoutMs: BOOT_TIMEOUT_MS });
       await waitForProvisionedAgent(pair.beta);
@@ -292,25 +321,31 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       expect(agents.agents?.map((agent) => agent.id)).toContain(agentId);
       const task = (await cronJobs(betaClient)).find((job) => job.id === taskId);
       expect(task?.enabled).toBe(false);
-    },
+    }),
   );
 
-  it("enables exactly the held items on Go live", { timeout: STEP_TIMEOUT_MS }, async () => {
-    const answer = await betaClient.request<ImportGoLiveResponse>("backup.import.golive", { importId });
-    expect(answer.enabled).toContainEqual({ kind: "scheduledTask", id: taskId });
-    const task = (await cronJobs(betaClient)).find((job) => job.id === taskId);
-    expect(task?.enabled).toBe(true);
-    const again = await betaClient.request<ImportGoLiveResponse>("backup.import.golive", { importId });
-    expect(again).toEqual({ enabled: [] });
-    const status = await importStatus(betaClient, importId);
-    expect(status.hold?.releasedAt).not.toBeNull();
-    expect(status.checklist.find((item) => item.kind === "goLive")?.done).toBe(true);
-  });
+  it(
+    "enables exactly the held items on Go live",
+    { timeout: STEP_TIMEOUT_MS },
+    logged(async () => {
+      const answer = await betaClient.request<ImportGoLiveResponse>("backup.import.golive", { importId });
+      expect(answer.enabled).toContainEqual({ kind: "scheduledTask", id: taskId });
+      // Alpha has no plugins or hooks of its own, so nothing needs a restart to load.
+      expect(answer.restarting).toBe(false);
+      const task = (await cronJobs(betaClient)).find((job) => job.id === taskId);
+      expect(task?.enabled).toBe(true);
+      const again = await betaClient.request<ImportGoLiveResponse>("backup.import.golive", { importId });
+      expect(again).toEqual({ enabled: [], restarting: false });
+      const status = await importStatus(betaClient, importId);
+      expect(status.hold?.releasedAt).not.toBeNull();
+      expect(status.checklist.find((item) => item.kind === "goLive")?.done).toBe(true);
+    }),
+  );
 
   it(
     "refuses a second full restore now that beta is in use, and merges it with Import chosen items",
     { timeout: STEP_TIMEOUT_MS },
-    async () => {
+    logged(async () => {
       const second = await drop(pair.beta, betaClient, files);
       await betaClient.request("backup.import.preview", { importId: second });
       const status = await waitForImport(betaClient, second, ["previewed"]);
@@ -333,6 +368,6 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       const merged = await waitForImport(betaClient, second, ["applied"]);
       expect(merged.status).toBe("applied");
       expect(merged.hold).toBeNull();
-    },
+    }),
   );
 });
