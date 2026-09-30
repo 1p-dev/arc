@@ -1291,6 +1291,41 @@ export interface MoveStatusResponse {
   partsTotal: number | null;
   /** Why it stopped, when refused or failed. */
   refusal: MoveRefusal | null;
+  /** Each part from the source's view; the prepared-set manifest is not a part and is not listed. */
+  parts: MovePartStatus[];
+  /** The part a refusal is about, such as the part over the size ceiling; null otherwise. */
+  refusalDetail: MoveRefusalDetail | null;
+}
+
+/** A part's state from the source's view during a move. */
+export type MovePartState = "waiting" | "sending" | "confirmed" | "failed";
+
+/** One part of a move from the source's view. */
+export interface MovePartStatus {
+  /** 1-based part number. */
+  partNumber: number;
+  /** Part size, null while not yet prepared. */
+  bytes: number | null;
+  /** State. */
+  state: MovePartState;
+}
+
+/** Names the subject of a refusal, so "part too large" can say which part. */
+export interface MoveRefusalDetail {
+  /** 1-based part number. */
+  partNumber: number;
+  /** Its size in bytes. */
+  bytes: number;
+}
+
+/** `backup.move.availability` response, new (read scope): whether Move can be offered at all, before anything is prepared. */
+export interface MoveAvailabilityResponse {
+  /** True when this instance can serve a move. */
+  available: boolean;
+  /** Why not, when unavailable. */
+  refusal: Extract<MoveRefusal, "no_public_address"> | null;
+  /** The transfer component's per-file ceiling, so the UI can state it without restating the number. */
+  maxPartBytes: number;
 }
 
 /** `backup.pull.start` request, new (new instance): paste the code. */
@@ -1330,6 +1365,8 @@ export interface PullStatusResponse {
   parts: ImportPartStatus[];
   /** Why it stopped, when refused. */
   refusal: MoveRefusal | null;
+  /** The part a refusal is about; null otherwise. */
+  refusalDetail: MoveRefusalDetail | null;
 }
 
 // ---------------------------------------------------------------------------
