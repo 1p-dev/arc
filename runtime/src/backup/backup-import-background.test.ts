@@ -235,6 +235,10 @@ function world(options: { inUse?: boolean } = {}): Partial<FreshCheckSources> {
     installedPlugins: () => [],
     a2aPairings: () => [],
     webhookEndpoints: () => [],
+    phoneLines: () => [],
+    teamChat: () => [],
+    modelRouting: () => [],
+    providerConnections: () => [],
   };
 }
 

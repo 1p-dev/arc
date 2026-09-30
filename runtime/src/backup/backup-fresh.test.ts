@@ -1,11 +1,18 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import type { VaultItemMetadata } from "../vault/types.js";
 import {
   FRESH_CHECK_STORE_KEYS,
+  UNREADABLE_STORE_EXAMPLE,
   checkFresh,
   isBootDefault,
   operatorProviderAccountIds,
+  operatorProviderConnections,
+  operatorRoutingEntries,
   type FreshCheckSources,
   type WorkspaceFacts,
 } from "./fresh-check.js";
@@ -65,6 +72,10 @@ function newTenant(): {
       installedPlugins: [],
       a2aPairings: [],
       webhookEndpoints: [],
+      phoneLines: [],
+      teamChat: [],
+      modelRouting: [],
+      providerConnections: [],
     },
   };
 }
@@ -77,6 +88,10 @@ const LISTED = [
   "installedPlugins",
   "a2aPairings",
   "webhookEndpoints",
+  "phoneLines",
+  "teamChat",
+  "modelRouting",
+  "providerConnections",
 ] as const;
 
 function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources> {
@@ -94,6 +109,10 @@ function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources
     installedPlugins: () => world.listed.installedPlugins,
     a2aPairings: () => world.listed.a2aPairings,
     webhookEndpoints: () => world.listed.webhookEndpoints,
+    phoneLines: () => world.listed.phoneLines,
+    teamChat: () => world.listed.teamChat,
+    modelRouting: () => world.listed.modelRouting,
+    providerConnections: () => world.listed.providerConnections,
   };
 }
 
@@ -173,12 +192,151 @@ describe("checkFresh", () => {
     ]);
   });
 
+  it("finds what the operator keeps in the databases the restore replaces whole", async () => {
+    const world = newTenant();
+    world.listed.phoneLines = ["Front desk"];
+    world.listed.teamChat = ["thread-1"];
+    world.listed.modelRouting = ["rule cheap-first"];
+    world.listed.providerConnections = ["local-ollama"];
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "store", censusKey: "path:state:phone-lines.db" }, count: 1, examples: ["Front desk"] },
+      { area: { kind: "store", censusKey: "path:state:team-chat.db" }, count: 1, examples: ["thread-1"] },
+      { area: { kind: "store", censusKey: "path:state:routing.db" }, count: 1, examples: ["rule cheap-first"] },
+      { area: { kind: "store", censusKey: "path:state:providers.db" }, count: 1, examples: ["local-ollama"] },
+    ]);
+  });
+
+  it("counts a vault or a store it cannot read as holding something: not fresh", async () => {
+    const world = newTenant();
+    const unreadable = async () => {
+      throw new Error("vault locked");
+    };
+    expect(findings(await checkFresh({ ...sources(world), vaultItems: unreadable }, at))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems },
+        count: 1,
+        examples: [UNREADABLE_STORE_EXAMPLE],
+      },
+    ]);
+    const corrupt = () => {
+      throw new Error("file is not a database");
+    };
+    expect(findings(await checkFresh({ ...sources(world), providerConnections: corrupt }, at))).toEqual([
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.providerConnections },
+        count: 1,
+        examples: [UNREADABLE_STORE_EXAMPLE],
+      },
+    ]);
+  });
+
   it("keeps at most three examples but counts everything", async () => {
     const world = newTenant();
     world.candidates.job = ["a", "b", "c", "d", "e"].map((id) => ({ id, name: `Job ${id}` }));
     const [finding] = findings(await check(world));
     expect(finding.count).toBe(5);
     expect(finding.examples).toEqual(["Job a", "Job b", "Job c"]);
+  });
+});
+
+describe("the databases a restore replaces whole", () => {
+  function database(schema: string): { db: DatabaseSync; done: () => void } {
+    const dir = mkdtempSync(join(tmpdir(), "fresh-db-"));
+    mkdirSync(dir, { recursive: true });
+    const db = new DatabaseSync(join(dir, "store.db"));
+    db.exec(schema);
+    return {
+      db,
+      done: () => {
+        db.close();
+        rmSync(dir, { recursive: true, force: true });
+      },
+    };
+  }
+
+  it("finds no routing on a new tenant, and every rule, list, default, provider order and ignored model after", () => {
+    const { db, done } = database(`
+      CREATE TABLE routing_settings (key TEXT PRIMARY KEY, value_json TEXT NOT NULL);
+      CREATE TABLE routing_lists (id TEXT PRIMARY KEY, label TEXT, models_json TEXT NOT NULL, position INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE routing_rules (id TEXT PRIMARY KEY, position INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+        when_json TEXT NOT NULL, role TEXT, use_json TEXT NOT NULL);
+      CREATE TABLE routing_unavailable (model_key TEXT PRIMARY KEY, reason TEXT NOT NULL, catalog_signature TEXT NOT NULL,
+        created_at INTEGER NOT NULL);
+      INSERT INTO routing_settings VALUES ('schema_version', '2');
+      INSERT INTO routing_unavailable VALUES ('gone/model', 'not_in_catalog', 'sig', 1);
+    `);
+    try {
+      expect(operatorRoutingEntries(db)).toEqual([]);
+      db.exec(`
+        INSERT INTO routing_rules VALUES ('cheap-first', 0, 1, '[]', NULL, '{}');
+        INSERT INTO routing_lists VALUES ('main', 'Main', '[]', 0);
+        INSERT INTO routing_settings VALUES ('default', '{"list":"main"}');
+        INSERT INTO routing_settings VALUES ('providerOrder', '["anthropic"]');
+        INSERT INTO routing_unavailable VALUES ('old/model', 'operator_ignored', 'sig', 1);
+      `);
+      expect(operatorRoutingEntries(db)).toEqual([
+        "rule cheap-first",
+        "list Main",
+        "the default models",
+        "the provider order",
+        "ignored old/model",
+      ]);
+    } finally {
+      done();
+    }
+  });
+
+  it("finds the provider connections a person made, never the ones the boot seeded", () => {
+    const { db, done } = database(`
+      CREATE TABLE providers (id TEXT PRIMARY KEY, type TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+        position INTEGER NOT NULL DEFAULT 0, updated_at INTEGER, updated_by TEXT);
+      INSERT INTO providers (id, type, updated_by) VALUES ('anthropic', 'anthropic', 'seed');
+      INSERT INTO providers (id, type, updated_by) VALUES ('xai', 'xai', 'migration');
+      INSERT INTO providers (id, type, updated_by) VALUES ('legacy', 'openai', NULL);
+    `);
+    try {
+      expect(operatorProviderConnections(db)).toEqual([]);
+      db.exec(`
+        INSERT INTO providers (id, type, updated_by) VALUES ('local-ollama', 'ollama', 'operator');
+        INSERT INTO providers (id, type, updated_by) VALUES ('openrouter', 'openrouter', 'connect');
+      `);
+      expect(operatorProviderConnections(db).toSorted()).toEqual(["local-ollama", "openrouter"]);
+    } finally {
+      done();
+    }
+  });
+
+  it("reads each database from the state dir: none when absent, the operator's when present, not fresh when unreadable", async () => {
+    const state = mkdtempSync(join(tmpdir(), "fresh-state-"));
+    const saved = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = state;
+    try {
+      const world = newTenant();
+      // Only the four databases are read from disk here.
+      const { phoneLines: _p, teamChat: _t, modelRouting: _m, providerConnections: _c, ...rest } = sources(world);
+      expect(await checkFresh(rest, at)).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+
+      const lines = new DatabaseSync(join(state, "phone-lines.db"));
+      lines.exec(`CREATE TABLE phone_lines (line_id TEXT PRIMARY KEY, name TEXT);
+        INSERT INTO phone_lines VALUES ('line-1', 'Front desk');`);
+      lines.close();
+      writeFileSync(join(state, "team-chat.db"), "not a database, just bytes long enough to be read as a header....");
+      expect(findings(await checkFresh(rest, at))).toEqual([
+        { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.phoneLines }, count: 1, examples: ["Front desk"] },
+        {
+          area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.teamChat },
+          count: 1,
+          examples: [UNREADABLE_STORE_EXAMPLE],
+        },
+      ]);
+    } finally {
+      if (saved === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = saved;
+      }
+      rmSync(state, { recursive: true, force: true });
+    }
   });
 });
 

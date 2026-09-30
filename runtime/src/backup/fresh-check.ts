@@ -11,16 +11,22 @@
 // runtime's own service key, no vault items beyond platform-managed ones, no
 // hosted sites, agent-built tools, installed hooks or plugins, A2A pairings or
 // webhook endpoints of the operator's (config-declared webhooks follow the
-// config the restore replaces).
+// config the restore replaces), and nothing of the operator's in the
+// databases the restore replaces whole: no phone lines, team chat threads,
+// model routing of their own, or provider connections they made (the ones
+// the boot seeds from the config are not theirs).
 //
 // Strict, as ruled on 2026-09-30 (decision 1), and it says exactly what it
 // found. Usage and logs from before the restore do not count: they are
-// replaced.
+// replaced. A store the check cannot read counts as holding something: a
+// vault it cannot open may hold items the restore would sit beside, so the
+// check fails closed rather than calling the instance fresh.
 //
 // Plan: planning/backup-restore/full-export-import.md ("Restore", "Fresh, precisely").
 
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
 import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
 import { resolveEasyStateDir } from "../canon/paths.js";
@@ -29,6 +35,7 @@ import { getEasyDb } from "../easy-db/database.js";
 import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
+import { requireNodeSqlite } from "../memory/sqlite.js";
 import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
 import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
@@ -67,6 +74,10 @@ export const FRESH_CHECK_STORE_KEYS = {
   installedPlugins: censusKey({ kind: "path", root: "cfg", path: "extensions" }),
   a2aPairings: censusKey({ kind: "table", database: "easy.db", table: "a2a_peers" }),
   webhookEndpoints: censusKey({ kind: "table", database: "orchestration.db", table: "webhook_endpoints" }),
+  phoneLines: censusKey({ kind: "path", root: "state", path: "phone-lines.db" }),
+  teamChat: censusKey({ kind: "path", root: "state", path: "team-chat.db" }),
+  modelRouting: censusKey({ kind: "path", root: "state", path: "routing.db" }),
+  providerConnections: censusKey({ kind: "path", root: "state", path: "providers.db" }),
 } as const;
 
 /** The stores the check reads besides the candidate lists, each answering the names it holds. */
@@ -77,7 +88,14 @@ const LISTED_STORES = [
   "installedPlugins",
   "a2aPairings",
   "webhookEndpoints",
+  "phoneLines",
+  "teamChat",
+  "modelRouting",
+  "providerConnections",
 ] as const satisfies ReadonlyArray<keyof typeof FRESH_CHECK_STORE_KEYS>;
+
+/** What a finding names for a store the check could not read. */
+export const UNREADABLE_STORE_EXAMPLE = "could not be read";
 
 /** The runtime's own service keys, which a new tenant mints for itself. */
 const RUNTIME_SERVICE_KEY_NAMES = new Set([HISTORY_READ_SERVICE_KEY_NAME]);
@@ -112,6 +130,14 @@ export interface FreshCheckSources {
   a2aPairings: () => string[];
   /** Webhook endpoints the operator or a flow made, live; config-declared ones follow the config. */
   webhookEndpoints: () => string[];
+  /** Phone lines (`phone-lines.db`); their call history is a log and does not count. */
+  phoneLines: () => string[];
+  /** Team chat threads (`team-chat.db`). */
+  teamChat: () => string[];
+  /** The operator's model routing (`routing.db`): rules, lists, the default chain, the provider order and ignored models. */
+  modelRouting: () => string[];
+  /** Provider connections the operator made (`providers.db`); the ones the boot seeds from the config are not theirs. */
+  providerConnections: () => string[];
 }
 
 const log = getTaggedLogger("backup-restore");
@@ -216,15 +242,28 @@ export async function checkFresh(
     findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.apiKeys }, apiKeys));
   }
 
-  const vaultItems = (await read.vaultItems())
-    .filter((item) => !isPlatformManagedVaultItem(item.metadata))
-    .map((item) => item.title);
+  let vaultItems: string[];
+  try {
+    vaultItems = (await read.vaultItems())
+      .filter((item) => !isPlatformManagedVaultItem(item.metadata))
+      .map((item) => item.title);
+  } catch (error) {
+    // A vault that cannot be read (locked, say) may hold the operator's items.
+    log.warn({ evt: "fresh-check-vault-unreadable", error: String(error) }, "vault not readable; not fresh");
+    vaultItems = [UNREADABLE_STORE_EXAMPLE];
+  }
   if (vaultItems.length > 0) {
     findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems }, vaultItems));
   }
 
   for (const store of LISTED_STORES) {
-    const names = await read[store]();
+    let names: string[];
+    try {
+      names = await read[store]();
+    } catch (error) {
+      log.warn({ evt: "fresh-check-store-unreadable", store, error: String(error) }, "store not readable; not fresh");
+      names = [UNREADABLE_STORE_EXAMPLE];
+    }
     if (names.length > 0) {
       findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS[store] }, names));
     }
@@ -262,23 +301,17 @@ function defaultSources(): FreshCheckSources {
     },
     apiKeys: () => listApiKeys().map((key) => ({ name: key.name, revokedAt: key.revokedAt })),
     vaultItems: async () => {
+      // A vault that cannot be read throws, and the check counts it as holding something.
       const { getVaultService } = await import("../vault/runtime.js");
-      try {
-        const service = await getVaultService();
-        const items = await service.listItems({
-          principalType: "operator",
-          principalId: "backup-restore",
-          consumer: "backup-restore",
-          purpose: "fresh check before a full restore",
-          operator: true,
-        });
-        return items.map((item) => ({ title: item.metadata.title, metadata: item.metadata }));
-      } catch (error) {
-        // A locked vault holds nothing a restore could collide with, and the
-        // vault half of the restore refuses on its own when it cannot write.
-        log.warn({ evt: "fresh-check-vault-unreadable", error: String(error) }, "vault not readable; counted as empty");
-        return [];
-      }
+      const service = await getVaultService();
+      const items = await service.listItems({
+        principalType: "operator",
+        principalId: "backup-restore",
+        consumer: "backup-restore",
+        purpose: "fresh check before a full restore",
+        operator: true,
+      });
+      return items.map((item) => ({ title: item.metadata.title, metadata: item.metadata }));
     },
     hostedSites: () => {
       let registry: unknown;
@@ -314,7 +347,107 @@ function defaultSources(): FreshCheckSources {
           .prepare("SELECT id, name FROM webhook_endpoints WHERE revokedAt IS NULL AND source <> 'config'")
           .all() as Array<{ id: string; name: string | null }>
       ).map((endpoint) => endpoint.name || endpoint.id),
+    phoneLines: () =>
+      readStateDatabase("phone-lines.db", (db) =>
+        hasTable(db, "phone_lines")
+          ? (
+              db.prepare("SELECT line_id, name FROM phone_lines").all() as Array<{
+                line_id: string;
+                name: string | null;
+              }>
+            ).map((line) => line.name || line.line_id)
+          : [],
+      ),
+    teamChat: () =>
+      readStateDatabase("team-chat.db", (db) =>
+        hasTable(db, "team_chat_threads")
+          ? (db.prepare("SELECT thread_id FROM team_chat_threads").all() as Array<{ thread_id: string }>).map(
+              (thread) => thread.thread_id,
+            )
+          : [],
+      ),
+    modelRouting: () => readStateDatabase("routing.db", operatorRoutingEntries),
+    providerConnections: () => readStateDatabase("providers.db", operatorProviderConnections),
   };
+}
+
+/**
+ * Reads one database the restore replaces whole, straight from its file under
+ * the state dir: none when it does not exist, and a throw when it cannot be
+ * read, which the check counts as holding something.
+ */
+function readStateDatabase(fileName: string, read: (db: DatabaseSync) => string[]): string[] {
+  const path = join(resolveEasyStateDir(), fileName);
+  if (!existsSync(path)) {
+    return [];
+  }
+  const { DatabaseSync } = requireNodeSqlite();
+  const db = new DatabaseSync(path);
+  try {
+    db.exec("PRAGMA query_only = ON");
+    return read(db);
+  } finally {
+    db.close();
+  }
+}
+
+function hasTable(db: DatabaseSync, table: string): boolean {
+  return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
+}
+
+/** The model routing an operator set: a new tenant's `routing.db` holds none of it. */
+export function operatorRoutingEntries(db: DatabaseSync): string[] {
+  const names: string[] = [];
+  if (hasTable(db, "routing_rules")) {
+    for (const rule of db.prepare("SELECT id FROM routing_rules").all() as Array<{ id: string }>) {
+      names.push(`rule ${rule.id}`);
+    }
+  }
+  if (hasTable(db, "routing_lists")) {
+    for (const list of db.prepare("SELECT id, label FROM routing_lists").all() as Array<{
+      id: string;
+      label: string | null;
+    }>) {
+      names.push(`list ${list.label || list.id}`);
+    }
+  }
+  if (hasTable(db, "routing_settings")) {
+    for (const setting of db
+      .prepare("SELECT key FROM routing_settings WHERE key IN ('default', 'providerOrder')")
+      .all() as Array<{ key: string }>) {
+      names.push(setting.key === "default" ? "the default models" : "the provider order");
+    }
+  }
+  if (hasTable(db, "routing_unavailable")) {
+    for (const model of db
+      .prepare("SELECT model_key FROM routing_unavailable WHERE reason = 'operator_ignored'")
+      .all() as Array<{ model_key: string }>) {
+      names.push(`ignored ${model.model_key}`);
+    }
+  }
+  return names;
+}
+
+/**
+ * The provider connections an operator made: every row a person or an import
+ * wrote. The boot's seed from the config and a migration are not theirs; a
+ * row from before the store recorded who wrote it is unknown and not counted.
+ */
+export function operatorProviderConnections(db: DatabaseSync): string[] {
+  if (!hasTable(db, "providers")) {
+    return [];
+  }
+  const columns = new Set(
+    (db.prepare("PRAGMA table_info(providers)").all() as Array<{ name: string }>).map((column) => column.name),
+  );
+  if (!columns.has("updated_by")) {
+    return [];
+  }
+  return (
+    db
+      .prepare("SELECT id FROM providers WHERE updated_by IS NOT NULL AND updated_by NOT IN ('seed', 'migration')")
+      .all() as Array<{ id: string }>
+  ).map((provider) => provider.id);
 }
 
 /** Provider accounts the operator connected: every auth profile but the platform's own infrastructure keys. */
