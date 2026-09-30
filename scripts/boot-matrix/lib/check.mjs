@@ -12,6 +12,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const [, , runDir, ...shapes] = process.argv;
 if (!runDir || shapes.length === 0) {
@@ -491,6 +492,92 @@ function checkFresh() {
  */
 const COMPAT_CONFIG_LINK = "/home/node/.openclaw/openclaw.json";
 
+/**
+ * The backup census's view of a freshly booted tenant. `census.test.ts` gives
+ * every name in runtime/src/backup/census-fresh-tree.json an owner (what a full
+ * backup carries, rebuilds, keeps on the target or leaves); this check keeps
+ * that listing true to a real boot, so a store a new release starts creating
+ * cannot miss the census. `*` in a listed name matches any text.
+ */
+const CENSUS_FRESH_TREE = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "..",
+  "runtime",
+  "src",
+  "backup",
+  "census-fresh-tree.json",
+);
+
+function listedIn(patterns, name) {
+  return (patterns ?? []).some((pattern) => {
+    const source = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*");
+    return new RegExp(`^${source}$`).test(name);
+  });
+}
+
+function checkCensusFreshTree(shape, file) {
+  const snapshot = readJson(shape, file);
+  let listing = null;
+  try {
+    listing = JSON.parse(fs.readFileSync(CENSUS_FRESH_TREE, "utf-8"));
+  } catch {
+    // Reported below.
+  }
+  if (!snapshot || !listing) {
+    record(
+      shape,
+      "census.fresh-tree",
+      "FAIL",
+      `cannot read ${snapshot ? CENSUS_FRESH_TREE : file}`,
+      `${shape}/${file}`,
+    );
+    return;
+  }
+  const lists = {
+    "/data/state": {
+      top: listing.state,
+      agentsDir: listing.stateAgentsDir,
+      agentEntries: listing.stateAgentEntries,
+    },
+    "/home/node/.openclaw": {
+      top: listing.home,
+      agentsDir: [],
+      agentEntries: listing.homeAgentEntries,
+    },
+  };
+  const unnamed = [];
+  for (const [root, rows] of Object.entries(snapshot)) {
+    const list = lists[root];
+    if (!list) continue;
+    for (const [rel, kind] of Object.entries(rows)) {
+      if (rel.startsWith("<")) continue;
+      const segments = rel.split("/");
+      if (segments.length === 1 && !listedIn(list.top, segments[0])) {
+        unnamed.push(`${root}/${rel}`);
+      }
+      if (segments[0] !== "agents") continue;
+      if (segments.length === 2 && kind !== "dir" && !listedIn(list.agentsDir, segments[1])) {
+        unnamed.push(`${root}/${rel}`);
+      }
+      if (segments.length === 3 && !listedIn(list.agentEntries, segments[2])) {
+        unnamed.push(`${root}/agents/<id>/${segments[2]}`);
+      }
+    }
+  }
+  const missing = [...new Set(unnamed)];
+  record(
+    shape,
+    "census.fresh-tree",
+    missing.length === 0 ? "PASS" : "FAIL",
+    missing.length === 0
+      ? "every top-level entry of the booted tree is in runtime/src/backup/census-fresh-tree.json"
+      : `not in runtime/src/backup/census-fresh-tree.json (add each there and give it an owner in census.ts): ${missing.join(", ")}`,
+    `${shape}/${file}`,
+  );
+}
+
 function checkTenantFresh() {
   const shape = "tenant-fresh";
   checkBoot(shape, 1);
@@ -500,6 +587,8 @@ function checkTenantFresh() {
   const probe1 = readJson(shape, "probe-after-boot1.json");
   const probe2 = readJson(shape, "probe-after-boot2.json");
   const probe3 = readJson(shape, "probe-after-boot3.json");
+
+  checkCensusFreshTree(shape, "snapshot-after-boot2.json");
 
   const easyConfig = probe1?.entries?.["/data/state/easy.json"];
   const legacyConfig = probe1?.entries?.["/data/state/openclaw.json"];

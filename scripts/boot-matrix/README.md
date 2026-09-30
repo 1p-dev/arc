@@ -94,6 +94,8 @@ compatibility path still resolves to the live config; no other legacy-named
 entry is created anywhere in either root; zero `[easy-name-split]` and
 `[easyclaw-load-path]` notices; the second boot is a no-op.
 
+One more, for the full backup: every top-level entry the boot creates in either root, and every entry under `agents/<id>/`, must be named in `runtime/src/backup/census-fresh-tree.json` (`census.fresh-tree`), whose names `runtime/src/backup/census.test.ts` gives each an owner. A store a release starts creating fails here until it joins the census.
+
 **The one legacy name a fresh tenant keeps, and why it is right.** The
 state-tree merge links `~/.openclaw/openclaw.json` at the state config once the
 seed exists (`decision=linked-missing-source` in `boot1.log`). That is the
