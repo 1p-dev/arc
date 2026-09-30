@@ -26,6 +26,7 @@ import {
   planImport,
   applyImport,
 } from "../../runtime/src/backup/import.js";
+import { importExtractDir } from "../../runtime/src/backup/import-staging.js";
 import { extractStagedArchive } from "../helpers/backup-archive.js";
 import {
   assertPortableFlowSourceRoot,
@@ -810,7 +811,7 @@ describe("backup export -> import round trip (workspace + flow)", () => {
 
     // Apply re-validates integrity (it does not re-extract): delete an extracted
     // primary entity file and apply must refuse rather than half-apply.
-    nodeFs.rmSync(nodePath.join(staging, "workspaces", "ws_1", "metadata.json"), { force: true });
+    nodeFs.rmSync(nodePath.join(importExtractDir(imp.id), "workspaces", "ws_1", "metadata.json"), { force: true });
     await expect(
       applyImport(imp.id, { perEntity: {}, missingDeps: "abort" }),
     ).rejects.toThrow(/missing entity|checksum/i);

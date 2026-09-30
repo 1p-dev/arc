@@ -54,6 +54,7 @@ import {
   planImport,
   previewImport,
 } from "../../runtime/src/backup/import.js";
+import { importExtractDir } from "../../runtime/src/backup/import-staging.js";
 
 let directory: string;
 let previousStateDir: string | undefined;
@@ -448,7 +449,7 @@ describe("project skill backup schema v6", () => {
     const importId = await stageExport(await runExport(project.id));
     await previewImport(importId);
     writeFileSync(
-      join(importStagingDir(importId), projectSkillArchiveBase(second), "attack.js"),
+      join(importExtractDir(importId), projectSkillArchiveBase(second), "attack.js"),
       'const value = eval("unsafe");\n',
     );
     await deleteProjectSkillPermanently(first);

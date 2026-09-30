@@ -16,6 +16,7 @@ import {
   planImport,
   previewImport,
 } from "../../runtime/src/backup/import.js";
+import { importExtractDir } from "../../runtime/src/backup/import-staging.js";
 import type { MasterManifest } from "../../runtime/src/backup/manifest.js";
 import {
   getMemorySystem,
@@ -276,7 +277,7 @@ describe("Memory Space and contact-list backup", () => {
     expect(diff.entities.map((entity) => entity.type)).toEqual(
       expect.arrayContaining(["workspace", "memorySystem", "contactList"]),
     );
-    expect(nodeFs.existsSync(nodePath.join(staging, "memorySystems"))).toBe(true);
+    expect(nodeFs.existsSync(nodePath.join(importExtractDir(importId), "memorySystems"))).toBe(true);
     const manifest = JSON.parse(
       nodeFs.readFileSync(nodePath.join(staging, "manifest.json"), "utf-8"),
     ) as {
@@ -302,12 +303,12 @@ describe("Memory Space and contact-list backup", () => {
       { entityType: "memory", sourceEntityId: "research", access: "manage" },
     ]);
     expect(nodeFs.readFileSync(
-      nodePath.join(staging, exportedProject!.avatarAsset!.path),
+      nodePath.join(importExtractDir(importId), exportedProject!.avatarAsset!.path),
     )).toEqual(PROJECT_WEBP);
     expect(nodeFs.readFileSync(nodePath.join(staging, "manifest.json"), "utf-8"))
       .not.toContain("FOLD_TOKEN");
     expect(nodeFs.readFileSync(
-      nodePath.join(staging, "contactLists", flowArchiveSegment("list-research"), "bundle.json"),
+      nodePath.join(importExtractDir(importId), "contactLists", flowArchiveSegment("list-research"), "bundle.json"),
       "utf-8",
     )).not.toContain("target-owned-account");
 
@@ -371,10 +372,10 @@ describe("Memory Space and contact-list backup", () => {
 
   it("rejects a V5 Global link when Memory metadata identifies a primary agent space", async () => {
     const record = await runExport();
-    const { importId, staging } = await stageExport(record);
+    const { importId } = await stageExport(record);
     await previewImport(importId);
     const metadataPath = nodePath.join(
-      staging,
+      importExtractDir(importId),
       "memorySystems",
       flowArchiveSegment("research"),
       "metadata.json",
@@ -579,7 +580,7 @@ describe("Memory Space and contact-list backup", () => {
       (project) => project.sourceId === DEFAULT_PROJECT_ID,
     )?.avatarAsset;
     expect(asset).toBeDefined();
-    const avatarPath = nodePath.join(staging, asset!.path);
+    const avatarPath = nodePath.join(importExtractDir(importId), asset!.path);
     const changed = Buffer.from(nodeFs.readFileSync(avatarPath));
     changed[changed.length - 1] ^= 1;
     nodeFs.writeFileSync(avatarPath, changed);

@@ -28,6 +28,7 @@ import {
   onPartUploaded,
   previewImport,
 } from "../../runtime/src/backup/import.js";
+import { importExtractDir } from "../../runtime/src/backup/import-staging.js";
 import { extractStagedArchive } from "../helpers/backup-archive.js";
 import { chatPacker, portableChatRuntime } from "../../runtime/src/backup/pack.js";
 import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
@@ -396,9 +397,9 @@ describe("chat export and import", () => {
 
   it("round-trips with secrets off, the default: usage counters survive and previews are masked", async () => {
     const record = await runExport(false);
-    const { importId, staging } = await stageExport(record);
+    const { importId } = await stageExport(record);
     await previewImport(importId);
-    const { bundle } = bundleFrom(staging);
+    const { bundle } = bundleFrom(importExtractDir(importId));
 
     // Token COUNTS are usage metrics, not secrets. A blanket secret-name sweep
     // reads "inputTokens" as token-bearing and replaces the number with a
@@ -423,9 +424,9 @@ describe("chat export and import", () => {
     updateChat(SESSION_KEY, { lastText: `deploy --api-key ${SECRET_TOKEN}` });
 
     const record = await runExport(false);
-    const { importId, staging } = await stageExport(record);
+    const { importId } = await stageExport(record);
     await previewImport(importId);
-    const { bundle } = bundleFrom(staging);
+    const { bundle } = bundleFrom(importExtractDir(importId));
 
     // The transcript redaction would be pointless if the same string travelled
     // in clear in the row beside it.
@@ -496,9 +497,9 @@ describe("chat export and import", () => {
     nodeFs.rmSync(nodePath.join(workspaceRoot, "uploads", "briefing.txt"), { force: true });
 
     const record = await runExport(true);
-    const { importId, staging } = await stageExport(record);
+    const { importId } = await stageExport(record);
     await previewImport(importId);
-    const { bundle } = bundleFrom(staging);
+    const { bundle } = bundleFrom(importExtractDir(importId));
 
     expect(bundle.attachments).toEqual([
       expect.objectContaining({ path: "uploads/briefing.txt", missing: true }),
