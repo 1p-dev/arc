@@ -298,7 +298,7 @@ const LEGACY_OURS = new Set([
   "job-planner",
   "job-triage",
   "job-worker-fullstack",
-  "trigger-setup", // -> trigger-debugging
+  "trigger-setup", // -> provider-setup (merged, e421d249f)
   "provider-builder", // -> provider-setup
   "flowdown-post-run-review",
   "workspace-guide",
