@@ -39,6 +39,7 @@ import {
   MIN_BACKUP_PASSPHRASE_LENGTH,
   type PassphraseRefusalCode,
 } from "./full-contracts.js";
+import type { PartStreamEncryption } from "./zip-stream.js";
 
 // ---------------------------------------------------------------------------
 // Constants of the format
@@ -540,17 +541,16 @@ export async function checkPassphraseAgainstHeader(
 // Encryption
 // ---------------------------------------------------------------------------
 
-/** What lane 3's part writer asks for: one fresh age stream per file it writes. */
-export interface PartEncryption {
-  /** A new age file: its own file key, salt and scrypt run. Pipe plaintext in, ciphertext out. */
-  createEncryptStream(): Promise<Transform>;
-}
-
-/** Part encryption with a passphrase. The caller disposes the passphrase once the export is done. */
+/**
+ * The part writer's encryption (`ZipPartWriterOptions.encryption`, and
+ * `startExport({ encryption })` for the parts and the prepared-set manifest)
+ * with a passphrase: each stream is a new age file with its own file key, salt
+ * and scrypt run. The caller disposes the passphrase once the export is done.
+ */
 export function passphrasePartEncryption(
   passphrase: BackupPassphrase,
   options: { logN?: number } = {},
-): PartEncryption {
+): PartStreamEncryption {
   const logN = options.logN ?? BACKUP_SCRYPT_LOG_N;
   return { createEncryptStream: () => createAgeEncryptStream(passphrase, { logN }) };
 }

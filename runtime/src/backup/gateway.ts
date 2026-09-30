@@ -340,9 +340,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "import not found" });
       return;
     }
-    const [{ unlockImport, UNLOCK_REFUSAL_MESSAGES }, { importStagingDir }, { signedInUserId }] = await Promise.all([
+    const [{ unlockImport, UNLOCK_REFUSAL_MESSAGES }, { signedInUserId }] = await Promise.all([
       import("./import-unlock.js"),
-      import("./import-staging.js"),
       import("./reauth.js"),
     ]);
     try {
@@ -350,7 +349,6 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         importId: id,
         passphrase: params?.passphrase,
         ageHeaderBase64: params?.ageHeaderBase64,
-        stagingDir: importStagingDir(id),
         actor: signedInUserId(client) ?? connection?.principal?.id ?? "unknown",
       });
       if (outcome.ok) {

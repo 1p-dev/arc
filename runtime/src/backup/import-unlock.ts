@@ -14,13 +14,15 @@
 // entered through one graph must open parts read through the other.
 
 import { createHash } from "node:crypto";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename } from "node:path";
 import type yauzl from "yauzl";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
 import { MAX_BACKUP_PASSPHRASE_LENGTH, parsePartFileName, type UnlockRefusalCode } from "./full-contracts.js";
+import { PartLockedError, setEncryptedPartOpener } from "./import-archive.js";
+import { listStagedPartPaths, refreshStagedImport } from "./import-staging.js";
 import {
   BackupPassphrase,
   checkPassphraseAgainstHeader,
@@ -30,6 +32,8 @@ import {
   type AgeHeader,
   type AgeUnlocker,
 } from "./part-encryption.js";
+
+const log = createSubsystemLogger("backup");
 
 /** How long an unlocked import keeps its passphrase: the life of its staging. */
 export const IMPORT_UNLOCK_TTL_MS = 24 * 60 * 60 * 1000;
@@ -81,20 +85,12 @@ export const UNLOCK_REFUSAL_MESSAGES: Record<UnlockRefusalCode, string> = {
 /** What is staged for an import: an encrypted part to check against, only plain parts, or nothing yet. */
 type StagedParts = { kind: "encrypted"; path: string } | { kind: "plain" } | { kind: "none" };
 
-function findStagedParts(stagingDir: string): StagedParts {
-  let names: string[];
-  try {
-    names = readdirSync(stagingDir);
-  } catch {
-    return { kind: "none" };
-  }
-  const parts = names.map((name) => ({ name, parsed: parsePartFileName(name) })).filter((part) => part.parsed);
-  const encrypted = parts
-    .filter((part) => part.parsed!.encrypted)
-    .map((part) => part.name)
-    .toSorted();
-  if (encrypted.length > 0) {
-    return { kind: "encrypted", path: join(stagingDir, encrypted[0]) };
+/** Reads the import's staged parts through the staging owner's listing (canonical names). */
+function findStagedParts(importId: string): StagedParts {
+  const parts = listStagedPartPaths(importId);
+  const encrypted = parts.find((part) => parsePartFileName(basename(part.path))?.encrypted);
+  if (encrypted) {
+    return { kind: "encrypted", path: encrypted.path };
   }
   return parts.length > 0 ? { kind: "plain" } : { kind: "none" };
 }
@@ -108,8 +104,6 @@ export async function unlockImport(params: {
   importId: string;
   passphrase: unknown;
   ageHeaderBase64?: unknown;
-  /** The import's staging directory, where parts land. */
-  stagingDir: string;
   /** Who unlocked, for the audit. */
   actor: string;
 }): Promise<{ ok: true } | { ok: false; refusal: UnlockRefusalCode }> {
@@ -136,7 +130,7 @@ export async function unlockImport(params: {
     }
     headerBytes = Buffer.from(params.ageHeaderBase64, "base64");
   } else {
-    const staged = findStagedParts(params.stagingDir);
+    const staged = findStagedParts(importId);
     if (staged.kind === "none") {
       return { ok: false, refusal: "no_part" };
     }
@@ -176,6 +170,18 @@ export async function unlockImport(params: {
     timer,
   });
   writeAudit(actor, "import.unlock", importId, { outcome: "unlocked" });
+  // Encrypted parts open through this registry from now on, and the import
+  // reads its manifest from the parts already staged, so it learns its part
+  // count. A part that fails there is the staging's to report; the passphrase
+  // itself was right.
+  setEncryptedPartOpener(openEncryptedStagedPart);
+  try {
+    await refreshStagedImport(importId);
+  } catch (error) {
+    log.warn(
+      `import ${importId} unlocked but not refreshed: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
   return { ok: true };
 }
 
@@ -188,25 +194,15 @@ export function isImportUnlocked(importId: string): boolean {
   return unlocks().has(importId);
 }
 
-/** An encrypted part of an import that holds no passphrase (never unlocked, forgotten, or the process restarted). */
-export class ImportLockedError extends Error {
-  readonly code = "passphrase_required";
-
-  constructor() {
-    super("passphrase_required: this backup is encrypted; enter its passphrase first");
-    this.name = "ImportLockedError";
-  }
-}
-
 /**
- * The unlocker for one import's parts. Throws `ImportLockedError` while the
+ * The unlocker for one import's parts. Throws `PartLockedError` while the
  * import holds no passphrase; the reader checks every header's MAC after.
  */
 export function importPartUnlocker(importId: string): AgeUnlocker {
   return async (header) => {
     const entry = unlocks().get(importId);
     if (!entry) {
-      throw new ImportLockedError();
+      throw new PartLockedError();
     }
     const digest = headerDigest(header);
     const cached = entry.fileKeys.get(digest);
@@ -223,7 +219,7 @@ export function importPartUnlocker(importId: string): AgeUnlocker {
  * Opens one staged encrypted part of an import as a zip, read in place: the
  * opener lane 3's part dispatcher (`openStagedPartZip`) uses for `.age` parts.
  * Lazy and not auto-closed, like its plain parts: the caller closes the zip,
- * which closes the part and zeroes its key. Throws `ImportLockedError` while
+ * which closes the part and zeroes its key. Throws `PartLockedError` while
  * the import is locked.
  */
 export function openEncryptedStagedPart(path: string, importId: string): Promise<yauzl.ZipFile> {

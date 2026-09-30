@@ -39,6 +39,7 @@ import {
   readAgeHeaderBase64,
   type AgeUnlocker,
 } from "./part-encryption.js";
+import { ZipPartWriter } from "./zip-stream.js";
 
 const VECTOR_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../test/fixtures/age-cctv");
 /** Low work factor for speed; the default (18) is exercised once, for the timing. */
@@ -269,6 +270,37 @@ describe("part encryption round trip", () => {
     expect(first.stanzas[0].args[0]).not.toBe(second.stanzas[0].args[0]);
     expect(first.stanzas[0].body.equals(second.stanzas[0].body)).toBe(false);
     expect(outputs[0].equals(outputs[1])).toBe(false);
+  });
+
+  it("the part writer's parts, encrypted with a passphrase, are age files that open in place", async () => {
+    const pass = passphrase();
+    const outDir = fs.mkdtempSync(path.join(tmp, "writer-"));
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId: "abc123",
+      partBytesThreshold: 100_000,
+      encryption: passphrasePartEncryption(pass, FAST),
+    });
+    const first = randomBytes(150_000);
+    const second = randomBytes(80_000);
+    await writer.append("files/state/first.bin", first);
+    await writer.append("files/state/second.bin", second);
+    const parts = await writer.close();
+    expect(parts.map((part) => part.filename)).toEqual([
+      "export-abc123-part-001.zip.age",
+      "export-abc123-part-002.zip.age",
+    ]);
+    const read = new Map<string, Buffer>();
+    for (const part of parts) {
+      const bytes = fs.readFileSync(part.path);
+      expect(isAgeFileStart(bytes)).toBe(true);
+      expect(part.sha256).toBe(sha256(bytes));
+      for (const [name, data] of await readZip(await openAgePart(part.path, passphraseUnlocker(pass)))) {
+        read.set(name, data);
+      }
+    }
+    expect(read.get("files/state/first.bin")!.equals(first)).toBe(true);
+    expect(read.get("files/state/second.bin")!.equals(second)).toBe(true);
   });
 
   it("an encrypted zip part opens in place and reads its entries back", async () => {

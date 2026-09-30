@@ -11,9 +11,9 @@ import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatPartFileName } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
+import { openStagedPartZip, PartLockedError } from "./import-archive.js";
 import {
   forgetImportUnlock,
-  ImportLockedError,
   importPartUnlocker,
   isImportUnlocked,
   openEncryptedStagedPart,
@@ -23,8 +23,23 @@ import { BackupPassphrase, createAgeEncryptStream, readAgeHeaderBase64 } from ".
 
 const writeAudit = vi.hoisted(() => vi.fn());
 vi.mock("./audit.js", () => ({ writeAudit, listAudit: () => [] }));
-const staged = vi.hoisted(() => ({ dir: "" }));
-vi.mock("./import-staging.js", () => ({ importStagingDir: () => staged.dir }));
+// The staging owner (lane 3's import-staging.ts), pointed at this test's folder.
+const staged = vi.hoisted(() => ({ dir: "", refreshStagedImport: vi.fn(async () => undefined) }));
+vi.mock("./import-staging.js", async () => {
+  const { readdirSync } = await import("node:fs");
+  const { join } = await import("node:path");
+  const { formatPartFileName, parsePartFileName } = await import("./full-contracts.js");
+  return {
+    listStagedPartPaths: () =>
+      readdirSync(staged.dir).flatMap((name) => {
+        const parsed = parsePartFileName(name);
+        return parsed && name === formatPartFileName(parsed.exportId, parsed.partNumber, parsed.encrypted)
+          ? [{ partNumber: parsed.partNumber, path: join(staged.dir, name) }]
+          : [];
+      }),
+    refreshStagedImport: staged.refreshStagedImport,
+  };
+});
 vi.mock("./registry.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./registry.js")>()),
   getImport: (id: string) => (id.startsWith("import") ? { id } : undefined),
@@ -57,6 +72,8 @@ describe("unlocking an encrypted import", () => {
     root = mkdtempSync(path.join(tmpdir(), "backup-unlock-"));
     staging = path.join(root, "staging");
     mkdirSync(staging);
+    staged.dir = staging;
+    staged.refreshStagedImport.mockClear();
     counter += 1;
     importId = `import${counter}${Date.now().toString(36)}`;
     writeAudit.mockClear();
@@ -68,16 +85,17 @@ describe("unlocking an encrypted import", () => {
   });
 
   const unlock = (passphrase: unknown, extra: { ageHeaderBase64?: unknown } = {}) =>
-    unlockImport({ importId, passphrase, stagingDir: staging, actor: "operator", ...extra });
+    unlockImport({ importId, passphrase, actor: "operator", ...extra });
 
   it("refuses a wrong passphrase against a staged part and keeps nothing", async () => {
     const part = await writeEncryptedPart(staging, 1);
     await expect(unlock("not the passphrase")).resolves.toEqual({ ok: false, refusal: "wrong_passphrase" });
     expect(isImportUnlocked(importId)).toBe(false);
-    await expect(importPartUnlocker(importId)({} as never)).rejects.toThrow("passphrase_required");
-    // The code lane 3's dispatcher reads, the same as its own locked-part error.
+    await expect(importPartUnlocker(importId)({} as never)).rejects.toMatchObject({ code: "passphrase_required" });
+    // The staging dispatcher's own locked-part error, with its code.
     await expect(openEncryptedStagedPart(part, importId)).rejects.toMatchObject({ code: "passphrase_required" });
-    await expect(openEncryptedStagedPart(part, importId)).rejects.toBeInstanceOf(ImportLockedError);
+    await expect(openEncryptedStagedPart(part, importId)).rejects.toBeInstanceOf(PartLockedError);
+    expect(staged.refreshStagedImport).not.toHaveBeenCalled();
   });
 
   it("holds the right passphrase for this import only, opens its parts in place, and forgets it", async () => {
@@ -86,6 +104,12 @@ describe("unlocking an encrypted import", () => {
     await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: true });
     expect(isImportUnlocked(importId)).toBe(true);
     expect(isImportUnlocked(`${importId}other`)).toBe(false);
+    // The import then reads its manifest from the staged parts.
+    expect(staged.refreshStagedImport).toHaveBeenCalledWith(importId);
+    // Every staged part opens through the staging owner's one dispatcher.
+    const dispatched = await openStagedPartZip(part1, importId);
+    expect(dispatched.autoClose).toBe(false);
+    dispatched.close();
 
     for (const [file, text] of [
       [part1, "part 1"],
@@ -116,7 +140,7 @@ describe("unlocking an encrypted import", () => {
 
     forgetImportUnlock(importId);
     expect(isImportUnlocked(importId)).toBe(false);
-    await expect(openEncryptedStagedPart(part1, importId)).rejects.toThrow("passphrase_required");
+    await expect(openEncryptedStagedPart(part1, importId)).rejects.toMatchObject({ code: "passphrase_required" });
   });
 
   it("checks against the move listing's header before any part has arrived", async () => {
@@ -144,9 +168,10 @@ describe("unlocking an encrypted import", () => {
     await writeEncryptedPart(staging, 1);
     await expect(unlock("")).resolves.toEqual({ ok: false, refusal: "passphrase_required" });
     await expect(unlock(undefined)).resolves.toEqual({ ok: false, refusal: "passphrase_required" });
-    await expect(
-      unlockImport({ importId: "../etc", passphrase: PASSPHRASE, stagingDir: staging, actor: "operator" }),
-    ).resolves.toEqual({ ok: false, refusal: "invalid_request" });
+    await expect(unlockImport({ importId: "../etc", passphrase: PASSPHRASE, actor: "operator" })).resolves.toEqual({
+      ok: false,
+      refusal: "invalid_request",
+    });
     await expect(unlock(PASSPHRASE, { ageHeaderBase64: 42 })).resolves.toEqual({
       ok: false,
       refusal: "invalid_request",
@@ -163,7 +188,6 @@ describe("unlocking an encrypted import", () => {
 
   it("answers backup.import.unlock over the gateway with a code, never the passphrase", async () => {
     await writeEncryptedPart(staging, 1);
-    staged.dir = staging;
     const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
     registerBackupGatewayMethods(
       { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
