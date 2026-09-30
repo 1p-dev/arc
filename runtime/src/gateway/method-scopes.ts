@@ -850,6 +850,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [
+    // Unlocks an encrypted backup import with its passphrase (backup/import-unlock.ts):
+    // the first step of a restore, which is admin territory like every restore.
+    "backup.import.unlock",
     "channels.logout",
     "agents.create",
     "agents.update",

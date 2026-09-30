@@ -15,7 +15,8 @@ export type AuditAction =
   | "import.apply"
   | "import.cancel"
   | "import.needs_attention"
-  | "import.failed";
+  | "import.failed"
+  | "import.unlock";
 
 export interface AuditEntry {
   id: number;

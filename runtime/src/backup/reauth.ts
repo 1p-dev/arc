@@ -1,0 +1,106 @@
+// The password re-check (`ReauthProof`): a secrets-ticked backup, issuing a
+// move code and every restore ask for the operator's password again.
+//
+// The check is the instance's own sign-in, on the server: the gateway
+// connection names its browser device, the auth service names the user signed
+// in on that device (`getUserByDeviceId`), and the password is verified against
+// that user's stored hash (`validateCredentials`, salted scrypt, constant time).
+// The proof is single use and short-lived by construction: it travels with the
+// one request that needs it, is checked at that moment and is never kept, and
+// no token is minted that a later request could replay. The password is never
+// logged, stored, audited or echoed in an error.
+//
+// Fails closed. A connection with no signed-in user behind it (a token-only or
+// CLI client, or an instance without sign-in) cannot prove a password, so it is
+// refused with `reauth_unavailable` rather than let through.
+
+import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
+import { peekProcessEasyAuthService } from "../gateway/easy-auth-process.js";
+import type { EasyAuthService } from "../gateway/easy-auth-service.js";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import type { ReauthProof } from "./full-contracts.js";
+
+/** Wrong passwords allowed per user before the re-check refuses for a while. */
+const MAX_WRONG_PASSWORDS = 5;
+const WRONG_PASSWORD_WINDOW_MS = 15 * 60 * 1000;
+/** Longest password the check accepts, in characters, well above any real one. */
+const MAX_PASSWORD_CHARS = 1024;
+
+/** Why a re-check failed. */
+export type ReauthRefusal = "reauth_required" | "reauth_failed" | "reauth_locked" | "reauth_unavailable";
+
+/** Plain wording of each refusal, for the RPC error message. */
+export const REAUTH_REFUSAL_MESSAGES: Record<ReauthRefusal, string> = {
+  reauth_required: "Enter your password to continue.",
+  reauth_failed: "That password is not right.",
+  reauth_locked: "Too many wrong passwords. Wait 15 minutes and try again.",
+  reauth_unavailable: "This needs a signed-in operator; sign in to Easy in the browser and try again.",
+};
+
+/** The part of a gateway connection the check reads: the browser device it signed in with. */
+export interface ReauthClient {
+  connect?: { device?: { id?: string } | null } | null;
+}
+
+const LIMITER = Symbol.for("easy.backup.reauthLimiter");
+
+function limiter(): AuthRateLimiter {
+  return resolveGlobalSingleton(LIMITER, () =>
+    createAuthRateLimiter({
+      maxAttempts: MAX_WRONG_PASSWORDS,
+      windowMs: WRONG_PASSWORD_WINDOW_MS,
+      lockoutMs: WRONG_PASSWORD_WINDOW_MS,
+      exemptLoopback: false,
+      pruneIntervalMs: 0,
+    }),
+  );
+}
+
+function readProof(proof: unknown): string | null {
+  if (!proof || typeof proof !== "object") {
+    return null;
+  }
+  const password = (proof as Partial<ReauthProof>).password;
+  return typeof password === "string" && password.length > 0 && password.length <= MAX_PASSWORD_CHARS ? password : null;
+}
+
+/**
+ * Checks the password in `proof` against the user signed in on the requesting
+ * connection's device. Resolves to that user's id, or a refusal; never throws
+ * for a wrong or missing password.
+ */
+export async function verifyReauthProof(params: {
+  proof: unknown;
+  client: ReauthClient | null | undefined;
+  /** The auth service; the process's own by default. */
+  service?: EasyAuthService;
+}): Promise<{ ok: true; userId: string } | { ok: false; refusal: ReauthRefusal }> {
+  const password = readProof(params.proof); // secret-scan-ok: reads the request field, holds no credential
+  if (!password) {
+    return { ok: false, refusal: "reauth_required" };
+  }
+  const deviceId = params.client?.connect?.device?.id?.trim();
+  const service = params.service ?? peekProcessEasyAuthService();
+  const user = deviceId && service ? service.getUserByDeviceId(deviceId) : null;
+  if (!service || !user) {
+    return { ok: false, refusal: "reauth_unavailable" };
+  }
+  const subject = { identity: `user:${user.id}` };
+  if (!limiter().check(subject).allowed) {
+    return { ok: false, refusal: "reauth_locked" };
+  }
+  const verified = await service.validateCredentials(user.username, password);
+  if (!verified || verified.id !== user.id) {
+    limiter().recordFailure(subject);
+    return { ok: false, refusal: "reauth_failed" };
+  }
+  limiter().reset(subject);
+  return { ok: true, userId: user.id };
+}
+
+/** Test seam: forget every user's wrong-password count. */
+export function resetReauthLimiterForTests(): void {
+  const store = globalThis as Record<PropertyKey, unknown>;
+  (store[LIMITER] as AuthRateLimiter | undefined)?.dispose();
+  delete store[LIMITER];
+}

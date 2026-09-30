@@ -32,6 +32,7 @@ import { open, type FileHandle } from "node:fs/promises";
 import { Readable, Transform, type TransformCallback } from "node:stream";
 import { inspect } from "node:util";
 import yauzl from "yauzl";
+import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { AGE_FILE_MAGIC } from "./full-contracts.js";
 
 // ---------------------------------------------------------------------------
@@ -170,11 +171,15 @@ export class BackupPassphrase {
 // One scrypt at a time, process-wide. Each run at the backup's work factor takes
 // 256 MiB and most of a second of a libuv thread; several at once would starve
 // the thread pool file reads share, and could push a small pod out of memory.
-let kdfQueue: Promise<unknown> = Promise.resolve();
+// On the global object, because the plugin loader evaluates the backup domain a
+// second time (`backup-state.plugin-graph.test.ts`) and a module-scoped queue
+// would let each graph run its own scrypt beside the other's.
+const KDF_QUEUE = Symbol.for("easy.backup.kdfQueue");
 
 function runSerialised<T>(work: () => Promise<T>): Promise<T> {
-  const run = kdfQueue.then(work, work);
-  kdfQueue = run.catch(() => undefined);
+  const queue = resolveGlobalSingleton(KDF_QUEUE, () => ({ tail: Promise.resolve() as Promise<unknown> }));
+  const run = queue.tail.then(work, work);
+  queue.tail = run.catch(() => undefined);
   return run;
 }
 

@@ -1,0 +1,112 @@
+// The password re-check for a secrets-ticked backup, a move code and every
+// restore (reauth.ts), against a real auth service with a signed-in device.
+
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createEasyAuthService, type EasyAuthService } from "../gateway/easy-auth-service.js";
+import { REAUTH_REFUSAL_MESSAGES, resetReauthLimiterForTests, verifyReauthProof } from "./reauth.js";
+
+const PASSWORD = "operator reauth canary 41"; // secret-scan-ok: test credential
+
+describe("the password re-check", () => {
+  let baseDir: string;
+  let service: EasyAuthService;
+  const signedIn = { connect: { device: { id: "browser-1" } } };
+
+  beforeEach(async () => {
+    resetReauthLimiterForTests();
+    baseDir = mkdtempSync(path.join(tmpdir(), "backup-reauth-"));
+    service = await createEasyAuthService({
+      env: {},
+      seedUsername: "admin",
+      seedPassword: PASSWORD,
+      deviceBootstrapBaseDir: baseDir,
+    });
+    expect(await service.login("admin", PASSWORD, "browser-1")).not.toBeNull();
+  });
+
+  afterEach(() => {
+    resetReauthLimiterForTests();
+    rmSync(baseDir, { recursive: true, force: true });
+  });
+
+  it("passes the password of the user signed in on the requesting device", async () => {
+    await expect(verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service })).resolves.toEqual({
+      ok: true,
+      userId: "seed-user",
+    });
+  });
+
+  it("refuses a wrong or missing password", async () => {
+    await expect(verifyReauthProof({ proof: { password: "not it" }, client: signedIn, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_failed",
+    });
+    for (const proof of [undefined, null, {}, { password: "" }, { password: 42 }, { password: "x".repeat(2000) }]) {
+      await expect(verifyReauthProof({ proof, client: signedIn, service })).resolves.toEqual({
+        ok: false,
+        refusal: "reauth_required",
+      });
+    }
+  });
+
+  it("fails closed when no signed-in user is behind the connection", async () => {
+    const proof = { password: PASSWORD };
+    for (const client of [null, undefined, { connect: {} }, { connect: { device: { id: "" } } }]) {
+      await expect(verifyReauthProof({ proof, client, service })).resolves.toEqual({
+        ok: false,
+        refusal: "reauth_unavailable",
+      });
+    }
+    await expect(
+      verifyReauthProof({ proof, client: { connect: { device: { id: "someone-else" } } }, service }),
+    ).resolves.toEqual({ ok: false, refusal: "reauth_unavailable" });
+    // No auth service in this process: nothing to check against.
+    await expect(verifyReauthProof({ proof, client: signedIn })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_unavailable",
+    });
+  });
+
+  it("locks the user out after five wrong passwords, the right one included", async () => {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await expect(
+        verifyReauthProof({ proof: { password: `guess ${attempt}` }, client: signedIn, service }),
+      ).resolves.toMatchObject({ refusal: "reauth_failed" });
+    }
+    await expect(verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_locked",
+    });
+  });
+
+  it("clears the count on success, so a slip does not add up across days", async () => {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await verifyReauthProof({ proof: { password: "slip" }, client: signedIn, service });
+    }
+    await expect(
+      verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service }),
+    ).resolves.toMatchObject({ ok: true });
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await verifyReauthProof({ proof: { password: "slip" }, client: signedIn, service });
+    }
+    await expect(
+      verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service }),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("keeps nothing: the same proof is checked afresh each time and never echoed", async () => {
+    const spy = vi.spyOn(service, "validateCredentials");
+    await verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service });
+    await verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service });
+    expect(spy).toHaveBeenCalledTimes(2);
+    const results = await Promise.all([
+      verifyReauthProof({ proof: { password: "wrong" }, client: signedIn, service }),
+      verifyReauthProof({ proof: { password: PASSWORD }, client: { connect: {} }, service }),
+    ]);
+    expect(JSON.stringify(results)).not.toContain(PASSWORD);
+    expect(JSON.stringify(REAUTH_REFUSAL_MESSAGES)).not.toMatch(/canary/);
+  });
+});

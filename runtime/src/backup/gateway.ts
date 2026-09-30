@@ -8,7 +8,7 @@ import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAudit, type AuditAction } from "./audit.js";
 import { writeAudit } from "./audit.js";
-import type { ImportCreateRequest, ImportCreateResponse } from "./full-contracts.js";
+import type { ImportCreateRequest, ImportCreateResponse, ImportUnlockResponse } from "./full-contracts.js";
 import type { ImportResolution } from "./import.js";
 import {
   SELECTION_KEY_BY_TYPE,
@@ -321,9 +321,43 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     // A cancelled restore's parts are gigabytes nobody will read.
     const { discardImportStaging } = await loadBackupRuntime();
     discardImportStaging(id);
+    // A cancelled import no longer needs its passphrase.
+    (await import("./import-unlock.js")).forgetImportUnlock(id);
     const actor = connection?.principal?.id ?? "unknown";
     writeAudit(actor, "import.cancel", id);
     respond(true, { ok: true });
+  });
+
+  // The passphrase of an encrypted import: checked against a part's age header
+  // (a staged part's, or the move listing's before any part arrives) and held in
+  // memory for this import only (import-unlock.ts). Never logged, stored or echoed.
+  api.registerGatewayMethod("backup.import.unlock", async ({ params, respond, connection }) => {
+    const id = textFromUnknown(params?.importId ?? "");
+    if (!getImport(id)) {
+      respond(false, undefined, { code: "not_found", message: "import not found" });
+      return;
+    }
+    const [{ unlockImport, UNLOCK_REFUSAL_MESSAGES }, { importStagingDir }] = await Promise.all([
+      import("./import-unlock.js"),
+      import("./import-staging.js"),
+    ]);
+    try {
+      const outcome = await unlockImport({
+        importId: id,
+        passphrase: params?.passphrase,
+        ageHeaderBase64: params?.ageHeaderBase64,
+        stagingDir: importStagingDir(id),
+        actor: connection?.principal?.id ?? "unknown",
+      });
+      if (outcome.ok) {
+        const response: ImportUnlockResponse = { unlocked: true };
+        respond(true, response);
+      } else {
+        respond(false, undefined, { code: outcome.refusal, message: UNLOCK_REFUSAL_MESSAGES[outcome.refusal] });
+      }
+    } catch {
+      respond(false, undefined, { code: "unlock_failed", message: "The passphrase could not be checked." });
+    }
   });
 
   // -------------------------------------------------------------------------

@@ -1,0 +1,164 @@
+// `backup.import.unlock` (import-unlock.ts): the passphrase is checked against a
+// part's header, refused quickly when wrong, held in memory for that import only
+// and never written to the audit.
+
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pipeline } from "node:stream/promises";
+import archiver from "archiver";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { formatPartFileName } from "./full-contracts.js";
+import {
+  forgetImportUnlock,
+  importPartUnlocker,
+  isImportUnlocked,
+  openEncryptedStagedPart,
+  unlockImport,
+} from "./import-unlock.js";
+import { BackupPassphrase, createAgeEncryptStream, readAgeHeaderBase64 } from "./part-encryption.js";
+
+const writeAudit = vi.hoisted(() => vi.fn());
+vi.mock("./audit.js", () => ({ writeAudit }));
+
+const PASSPHRASE = "unlock canary passphrase 77"; // secret-scan-ok: test passphrase
+const EXPORT_ID = "abc123";
+
+async function writeEncryptedPart(dir: string, partNumber: number): Promise<string> {
+  const file = path.join(dir, formatPartFileName(EXPORT_ID, partNumber, true));
+  const archive = archiver("zip");
+  const done = pipeline(
+    archive,
+    await createAgeEncryptStream(BackupPassphrase.from(PASSPHRASE), { logN: 10 }),
+    createWriteStream(file),
+  );
+  archive.append(Buffer.from(`part ${partNumber}`), { name: "part.json" });
+  await archive.finalize();
+  await done;
+  return file;
+}
+
+describe("unlocking an encrypted import", () => {
+  let root: string;
+  let staging: string;
+  let importId: string;
+  let counter = 0;
+
+  beforeEach(() => {
+    root = mkdtempSync(path.join(tmpdir(), "backup-unlock-"));
+    staging = path.join(root, "staging");
+    mkdirSync(staging);
+    counter += 1;
+    importId = `import${counter}${Date.now().toString(36)}`;
+    writeAudit.mockClear();
+  });
+
+  afterEach(() => {
+    forgetImportUnlock(importId);
+    rmSync(root, { recursive: true, force: true });
+  });
+
+  const unlock = (passphrase: unknown, extra: { ageHeaderBase64?: unknown } = {}) =>
+    unlockImport({ importId, passphrase, stagingDir: staging, actor: "operator", ...extra });
+
+  it("refuses a wrong passphrase against a staged part and keeps nothing", async () => {
+    await writeEncryptedPart(staging, 1);
+    await expect(unlock("not the passphrase")).resolves.toEqual({ ok: false, refusal: "wrong_passphrase" });
+    expect(isImportUnlocked(importId)).toBe(false);
+    await expect(importPartUnlocker(importId)({} as never)).rejects.toThrow("passphrase_required");
+  });
+
+  it("holds the right passphrase for this import only, opens its parts in place, and forgets it", async () => {
+    const part1 = await writeEncryptedPart(staging, 1);
+    const part2 = await writeEncryptedPart(staging, 2);
+    await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: true });
+    expect(isImportUnlocked(importId)).toBe(true);
+    expect(isImportUnlocked(`${importId}other`)).toBe(false);
+
+    for (const [file, text] of [
+      [part1, "part 1"],
+      [part2, "part 2"],
+    ] as const) {
+      const zip = await openEncryptedStagedPart(file, importId);
+      const content = await new Promise<string>((resolve, reject) => {
+        zip.on("entry", (entry) =>
+          zip.openReadStream(entry, (error, stream) => {
+            if (error || !stream) {
+              reject(error);
+              return;
+            }
+            const chunks: Buffer[] = [];
+            stream.on("data", (chunk: Buffer) => chunks.push(chunk));
+            stream.on("end", () => {
+              zip.close();
+              resolve(Buffer.concat(chunks).toString());
+            });
+          }),
+        );
+        zip.readEntry();
+      });
+      expect(content).toBe(text);
+    }
+
+    forgetImportUnlock(importId);
+    expect(isImportUnlocked(importId)).toBe(false);
+    await expect(openEncryptedStagedPart(part1, importId)).rejects.toThrow("passphrase_required");
+  });
+
+  it("checks against the move listing's header before any part has arrived", async () => {
+    const elsewhere = path.join(root, "source");
+    mkdirSync(elsewhere);
+    const header = await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 1));
+    await expect(unlock("wrong one entirely", { ageHeaderBase64: header })).resolves.toEqual({
+      ok: false,
+      refusal: "wrong_passphrase",
+    });
+    await expect(unlock(PASSPHRASE, { ageHeaderBase64: header })).resolves.toEqual({ ok: true });
+  });
+
+  it("says what is missing when there is nothing to check against", async () => {
+    await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: false, refusal: "no_part" });
+    writeFileSync(path.join(staging, formatPartFileName(EXPORT_ID, 1, false)), "PK plain part");
+    await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: false, refusal: "not_encrypted" });
+    await expect(unlock(PASSPHRASE, { ageHeaderBase64: Buffer.from("PK plain").toString("base64") })).resolves.toEqual({
+      ok: false,
+      refusal: "not_encrypted",
+    });
+  });
+
+  it("refuses malformed requests before deriving a key", async () => {
+    await writeEncryptedPart(staging, 1);
+    await expect(unlock("")).resolves.toEqual({ ok: false, refusal: "passphrase_required" });
+    await expect(unlock(undefined)).resolves.toEqual({ ok: false, refusal: "passphrase_required" });
+    await expect(
+      unlockImport({ importId: "../etc", passphrase: PASSPHRASE, stagingDir: staging, actor: "operator" }),
+    ).resolves.toEqual({ ok: false, refusal: "invalid_request" });
+    await expect(unlock(PASSPHRASE, { ageHeaderBase64: 42 })).resolves.toEqual({
+      ok: false,
+      refusal: "invalid_request",
+    });
+  });
+
+  it("stops guessing after ten wrong passphrases", async () => {
+    await writeEncryptedPart(staging, 1);
+    for (let attempt = 0; attempt < 10; attempt += 1) {
+      await expect(unlock(`guess number ${attempt}`)).resolves.toMatchObject({ refusal: "wrong_passphrase" });
+    }
+    await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: false, refusal: "too_many_attempts" });
+  });
+
+  it("audits each attempt without the passphrase", async () => {
+    await writeEncryptedPart(staging, 1);
+    await unlock("a wrong passphrase here");
+    await unlock(PASSPHRASE);
+    expect(writeAudit.mock.calls.map((call) => call[1])).toEqual(["import.unlock", "import.unlock"]);
+    expect(writeAudit.mock.calls.map((call) => call[3])).toEqual([
+      { outcome: "wrong_passphrase" },
+      { outcome: "unlocked" },
+    ]);
+    const recorded = JSON.stringify(writeAudit.mock.calls);
+    expect(recorded).not.toContain(PASSPHRASE);
+    expect(recorded).not.toContain("a wrong passphrase here");
+  });
+});
