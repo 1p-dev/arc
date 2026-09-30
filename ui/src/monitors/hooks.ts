@@ -93,12 +93,25 @@ export function useSkillList(): SkillEntry[] {
   return data?.skills ?? [];
 }
 
-/** Resolve one agent's effective skill list in the selected project context. */
-export async function listAgentSkills(
+/** Where an agent declares a skill name (the runtime's `DeclaredSkillSource`). */
+export type DeclaredSkillSource = "force-loaded" | "hinted" | "skills" | "preloadSkills";
+
+/** A skill name the agent declares that the runtime resolves to nothing. */
+export interface UnresolvedSkill {
+  name: string;
+  declaredIn: DeclaredSkillSource[];
+}
+
+/**
+ * Resolve one agent's effective skill list in the selected project context,
+ * with the names it declares that exist nowhere. The runtime decides which
+ * those are; this only reads its answer.
+ */
+export async function listAgentSkillStatus(
   gateway: GatewayClient,
   agentId: string,
   projectId?: string,
-): Promise<SkillEntry[]> {
+): Promise<{ skills: SkillEntry[]; unresolved: UnresolvedSkill[] }> {
   const response = await gateway.request("skills.status", {
     agentId,
     ...(projectId ? { projectId } : {}),
@@ -106,7 +119,17 @@ export async function listAgentSkills(
   if (!response.ok || !response.payload) {
     throw new Error(response.error?.message ?? "skills.status failed");
   }
-  return (response.payload as { skills?: SkillEntry[] }).skills ?? [];
+  const payload = response.payload as { skills?: SkillEntry[]; unresolved?: UnresolvedSkill[] };
+  return { skills: payload.skills ?? [], unresolved: payload.unresolved ?? [] };
+}
+
+/** Resolve one agent's effective skill list in the selected project context. */
+export async function listAgentSkills(
+  gateway: GatewayClient,
+  agentId: string,
+  projectId?: string,
+): Promise<SkillEntry[]> {
+  return (await listAgentSkillStatus(gateway, agentId, projectId)).skills;
 }
 
 /**
@@ -121,13 +144,14 @@ export function useScopedAgentSkillList(
   projectId: string | undefined,
   enabled: boolean,
   refreshKey: string,
-): { skills: SkillEntry[] | null; failed: boolean } {
+): { skills: SkillEntry[] | null; failed: boolean; unresolved: UnresolvedSkill[] } {
   const scopeKey = enabled
     ? JSON.stringify([agentId, projectId ?? null])
     : null;
   const [result, setResult] = useState<{
     scopeKey: string;
     skills: SkillEntry[] | null;
+    unresolved: UnresolvedSkill[];
   } | null>(null);
 
   if (!enabled && result !== null) setResult(null);
@@ -135,12 +159,12 @@ export function useScopedAgentSkillList(
   useEffect(() => {
     if (scopeKey === null) return;
     let cancelled = false;
-    void listAgentSkills(gateway, agentId, projectId)
-      .then((skills) => {
-        if (!cancelled) setResult({ scopeKey, skills });
+    void listAgentSkillStatus(gateway, agentId, projectId)
+      .then(({ skills, unresolved }) => {
+        if (!cancelled) setResult({ scopeKey, skills, unresolved });
       })
       .catch(() => {
-        if (!cancelled) setResult({ scopeKey, skills: null });
+        if (!cancelled) setResult({ scopeKey, skills: null, unresolved: [] });
       });
     return () => {
       cancelled = true;
@@ -151,6 +175,7 @@ export function useScopedAgentSkillList(
   return {
     skills: settled ? result.skills : null,
     failed: settled && result.skills === null,
+    unresolved: settled ? result.unresolved : [],
   };
 }
 

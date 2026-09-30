@@ -19,6 +19,7 @@ import type { SkillsConfig } from "@/monitors/hooks";
 import type { SkillEntry } from "@/monitors/skills";
 import { isNanoSkill } from "@/monitors/skills";
 import SkillPreviewModal from "@/components/skills/SkillPreviewModal";
+import UnresolvedSkillsNotice from "@/components/skills/UnresolvedSkillsNotice";
 import { agentsMonitor } from "@/monitors/instances";
 import type { AgentEntry, AgentProfile, AgentsState } from "@/monitors/agents";
 import { GatewayContext } from "@/gateway/store";
@@ -1023,11 +1024,17 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
 
   // Skills config state (force-loaded / hinted)
   const [skillsConfig, setSkillsConfig] = useState<SkillsConfig>({ forceLoaded: [], hinted: [] });
+  const [skillsConfigLoaded, setSkillsConfigLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
 
   // Load defaults on mount
   useEffect(() => {
-    if (gwStatus === "connected") getSkillDefaults(gw, agentId).then(setSkillsConfig);
+    if (gwStatus === "connected") {
+      getSkillDefaults(gw, agentId).then((config) => {
+        setSkillsConfig(config);
+        setSkillsConfigLoaded(true);
+      });
+    }
   }, [gwStatus, gw, agentId]);
 
   const forceLoadedSet = useMemo(() => new Set(skillsConfig.forceLoaded), [skillsConfig.forceLoaded]);
@@ -1079,7 +1086,7 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
 
   // The selected project changes which project-owned skills are effective. Keep
   // the payload keyed so a previous project's rows never paint under a new scope.
-  const { skills: agentSkills, failed: agentSkillsFailed } = useScopedAgentSkillList(
+  const { skills: agentSkills, failed: agentSkillsFailed, unresolved: unresolvedSkills } = useScopedAgentSkillList(
     gw,
     agentId,
     projectId,
@@ -1093,6 +1100,24 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
   const effectiveSkills = useMemo(
     () => agentSkills ?? (agentSkillsFailed ? skills : []),
     [agentSkills, agentSkillsFailed, skills],
+  );
+
+  // Declared names that exist nowhere, as the runtime reported them. A
+  // force-loaded or hinted name removed here since that report drops out of
+  // it without waiting for the next one.
+  const visibleUnresolved = useMemo(
+    () =>
+      !skillsConfigLoaded ? [] : unresolvedSkills
+        .map((skill) => ({
+          ...skill,
+          declaredIn: skill.declaredIn.filter(
+            (source) =>
+              (source !== "force-loaded" || forceLoadedSet.has(skill.name)) &&
+              (source !== "hinted" || hintedSet.has(skill.name)),
+          ),
+        }))
+        .filter((skill) => skill.declaredIn.length > 0),
+    [skillsConfigLoaded, unresolvedSkills, forceLoadedSet, hintedSet],
   );
 
   // Categorise and filter skills
@@ -1322,6 +1347,8 @@ function SkillsTab({ agentId, agentProfile, workspaceId, projectId, projectName,
               Reset
             </button>
           </div>
+
+          <UnresolvedSkillsNotice unresolved={visibleUnresolved} onRemove={removeSkill} disabled={saving} />
 
           {/* Unified skills list (flat, paginated) */}
           {agentSkills === null ? (

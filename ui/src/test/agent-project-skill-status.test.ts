@@ -136,6 +136,29 @@ describe("listAgentSkills", () => {
     });
   });
 
+  // The runtime names the declared skills that exist nowhere (#899); the hook
+  // carries its answer through untouched, and none until the scope answers.
+  it("passes on the declared skills the runtime could not resolve", async () => {
+    const gateway = {
+      request: vi.fn().mockResolvedValue({
+        ok: true,
+        payload: {
+          skills: [{ name: "job-worker" }],
+          unresolved: [{ name: "job-worker-analytics", declaredIn: ["skills", "preloadSkills"] }],
+        },
+      }),
+    };
+    const { result } = renderHook(() =>
+      useScopedAgentSkillList(gateway as never, "analyst", undefined, true, "select"));
+
+    expect(result.current.unresolved).toEqual([]);
+    await waitFor(() =>
+      expect(result.current.unresolved).toEqual([
+        { name: "job-worker-analytics", declaredIn: ["skills", "preloadSkills"] },
+      ]),
+    );
+  });
+
   // A broken lookup must stay distinguishable from an agent that genuinely has
   // no skills, or the Skills tab renders an empty roster over an error.
   it("reports a failed lookup instead of an empty roster", async () => {
