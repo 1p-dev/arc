@@ -179,6 +179,11 @@ export function selectionToWire(
   for (const [key, mode] of Object.entries(modes) as Array<[keyof Selection, SelectionMode | undefined]>) {
     if (!mode) continue;
     if (mode.mode === "some" && mode.ids.length === 0) continue;
+    if (key === "instance") {
+      // The singleton is all or nothing, and nothing is excluded from it.
+      selection.instance = "all";
+      continue;
+    }
     const wire = selectionKeyToWire(mode);
     selection[key] = wire.value;
     if (wire.exclude) exclude[key] = wire.exclude;

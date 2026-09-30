@@ -26,9 +26,14 @@ export type EntityType =
   | "scheduledTask"
   | "contactList"
   | "chat"
-  | "projects";
+  | "projects"
+  | "instance";
 
-export type ExportScope = { kind: "project"; projectId: string } | { kind: "allProjects" } | { kind: "global" };
+export type ExportScope =
+  | { kind: "project"; projectId: string }
+  | { kind: "allProjects" }
+  | { kind: "global" }
+  | { kind: "instance" };
 
 export interface Selection {
   agents?: "all" | string[];
@@ -44,6 +49,7 @@ export interface Selection {
   contactLists?: "all" | string[];
   chats?: "all" | string[];
   projects?: "all" | string[];
+  instance?: "all";
 }
 
 /** Mirrors `SELECTION_KEY_BY_TYPE` in manifest.ts. */
@@ -61,6 +67,7 @@ export const SELECTION_KEY_BY_TYPE = {
   contactList: "contactLists",
   chat: "chats",
   projects: "projects",
+  instance: "instance",
 } as const satisfies Record<EntityType, keyof Selection>;
 
 export interface ExportFlags {
@@ -96,7 +103,8 @@ export type AuditAction =
   | "import.apply"
   | "import.cancel"
   | "import.needs_attention"
-  | "import.failed";
+  | "import.failed"
+  | "import.unlock";
 
 export type CollisionResolution = "overwrite" | "skip";
 
@@ -447,6 +455,7 @@ export interface ExportListItem {
   totalBytes: number | null;
   section: ExportSection | null;
   selection: SelectionV7;
+  exclude?: NonNullable<ExportStartRequest["exclude"]>;
   expiresAt: string | null;
   error: string | null;
 }
