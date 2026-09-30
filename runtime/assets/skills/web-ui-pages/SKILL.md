@@ -165,7 +165,7 @@ Common ID-bearing routes the agent will want to build on the fly. Substitute the
 - **Flow run** — `/manage/flows/<runId>`
 - **Scheduled job** — `/cron/<jobId>` (opens its run history); one specific run `/cron/<jobId>/<runTs>`
 - **Memory system** — `/manage/memories/<slug>` (opens one system directly; use the `slug` from the `memory_system_list` tool, not the title) · its Fold tab `/manage/memories/<slug>/fold`
-- **Restore** — one import at its current state `/admin/backups/restore?import=<importId>`, using an id from the `backup_status` tool
+- **Restore**: one import at its current state `/admin/backups/restore?import=<importId>`, using an id from the `backup_status` tool
 - **Fold** — `/admin/fold` · one canonical Fold item `/admin/fold?project=<canonical-id>` using an ID from the `fold_status` tool
 - **Resources** — `/admin/resources` · Memory `/admin/resources#memory` · CPU `/admin/resources#cpu` · Storage `/admin/resources#disk` · Browser `/admin/resources#browser-processes` · Top processes `/admin/resources#top-processes`
 - **Project** — Agents `/project/agents` · Automations `/project/automations` · Knowledge `/project/knowledge` (Memory Spaces), `/project/knowledge/workspaces`, `/project/knowledge/fold-sources`

@@ -23,7 +23,7 @@ Backup tab (`/admin/backups`), **Move to another Easy**. It shows the estimate, 
 - **It is a key.** Anyone holding it within its hour can pull the backup; an encrypted one stays unreadable without the passphrase. It goes straight from one instance's page to the other's. If it went anywhere else, **Revoke** it and issue a new one.
 - **Move greyed out** with "This instance has no public address; download the backup instead" means the instance has no public HTTPS address, which is usual when self-hosted. **Download backup** and restore from files instead.
 
-The move's state, which `backup_status` reports as the backup's `move.state`:
+The move's state, which the `backup_status` tool reports as the backup's `move.state`:
 
 | State | What the tab says | What to do |
 |---|---|---|
@@ -41,7 +41,7 @@ Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and 
 
 Restore tab (`/admin/backups/restore`), **Pull from another Easy**: paste the code, press **Pull**, confirm the password. Before any data moves it shows what is coming (the source's name, the date, the size, encrypted or not), checks that this instance is fresh, has room and is not older than the backup, and asks for the passphrase when the backup is encrypted. Then the parts arrive, and the page says "You can close this page".
 
-The pull's state, which `backup_status` reports for an import whose `source` is `pull`:
+The pull's state, which the `backup_status` tool reports as `pullState` on an import whose `source` is `pull`:
 
 | State | Means |
 |---|---|

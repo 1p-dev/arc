@@ -18,7 +18,7 @@ Restore tab (`/admin/backups/restore`). The parts arrive by the drop zone or by 
 
 One drop zone, and a real **Choose files** button that does everything a drop does (the way on a phone or by keyboard). Drop every part at once or a few at a time, in any order: `export-<id>-part-001.zip` onwards, `.zip.age` when encrypted. Drop the manifest file too (`export-<id>.master-manifest.json`, the last link on the old instance's download list), and every part is checked against it. An unencrypted part is recognised even when renamed; an encrypted part is recognised only by its file name until the passphrase unlocks it, so keep encrypted parts named as downloaded.
 
-The last part uploads first, so the instance knows what is coming before gigabytes move. Each part shows its progress and can be paused, cancelled, or resumed by dropping the same file again. Keep the page open while uploading; once every part is in, the rest runs on the instance and the page can be closed.
+The last part uploads first, so the instance knows what is coming before gigabytes move. Each part shows its progress and can be paused, cancelled, or resumed by dropping the same file again. Keep the page open while uploading. Once every part is in, checking and restoring run on the instance: the page can be closed, and the import's link brings it back where it was.
 
 | What the page shows | Why | What to do |
 |---|---|---|
@@ -35,7 +35,7 @@ Then it moves through uploading, checking, the preview, restoring, restarting an
 
 ## What stops a restore
 
-The preview lists what blocks it; `backup_status` gives each as `blockers[].code`, with the numbers in `detail`.
+The preview lists what blocks it; the `backup_status` tool gives each as `blockers[].code`, with the numbers in `detail`.
 
 | Code | Plain words | Fix |
 |---|---|---|
@@ -53,7 +53,7 @@ The preview lists what blocks it; `backup_status` gives each as `blockers[].code
 
 ## Following a restore
 
-`backup_status` reports each import's `status`:
+The `backup_status` tool reports each import's `status`:
 
 | Status | Means |
 |---|---|
@@ -65,7 +65,7 @@ The preview lists what blocks it; `backup_status` gives each as `blockers[].code
 | `awaiting_restart` | The items are in and the instance's own files are staged; Easy restarts once |
 | `applied` | Done |
 | `failed` | Stopped, with the reason in `error`; nothing half-applied stays. The fix is usually one of the blockers above, and a new attempt starts on the Restore tab |
-| `needs_attention` | Stopped, and undoing what was applied did not finish cleanly. Do not retry: keep the `backup_status` output and the audit rows, and use the `bug-report` skill |
+| `needs_attention` | Stopped, and undoing what was applied did not finish cleanly. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill |
 | `cancelled` | The operator cancelled it |
 
 And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `stagingInstance`, `restarting`, `reconciling` (recording the outcome, reconnecting search), `done`.
@@ -76,13 +76,13 @@ When the items are applied and the instance's own files are staged, Easy restart
 
 ## Arriving paused, then Go live
 
-Messaging channels, scheduled tasks, flow triggers, webhooks and phone lines arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel, fires no schedule and takes no webhook call: that is the answer to "why is my bot silent after the restore". `hold.held` in `backup_status` counts what is waiting. Stop the old instance first (the `backup-move` skill says why), then **Go live** on the Done screen switches on exactly what was on at the source. It is the operator's button.
+Messaging channels, scheduled tasks, flow triggers, webhooks and phone lines arrive switched off, and the restore records which of them were on at the source. Until **Go live** the instance works in the web UI but answers no channel, fires no schedule and takes no webhook call: that is the answer to "why is my bot silent after the restore". `hold.held` in the `backup_status` tool's answer counts what is waiting. Stop the old instance first (the `backup-move` skill says why), then **Go live** on the Done screen switches on exactly what was on at the source. It is the operator's button.
 
 A channel still silent after Go live needs its account reconnected, which the checklist names.
 
 ## The Finish setting up checklist
 
-The Done screen lists what the restore could not finish, with the counts restored against the counts in the backup. Each line links to where it is fixed; `backup_status` gives the same lines with `kind`, `done` and `link`, so send the operator to the line's own link.
+The Done screen lists what the restore could not finish, with the counts restored against the counts in the backup. Each line links to where it is fixed; the `backup_status` tool gives the same lines with `kind`, `done` and `link`, so send the operator to the line's own link.
 
 | Kind | Means | Where it is fixed |
 |---|---|---|
@@ -90,7 +90,7 @@ The Done screen lists what the restore could not finish, with the counts restore
 | `reconnectAccount` | A provider or connected account needs signing in again | Admin > Providers (`/admin/providers`), or the account's own page |
 | `reconnectChannel` | A messaging channel needs its token or pairing again | Admin > Messaging (`/admin/channels`) |
 | `webhookUrl` | The instance's address changed, so this webhook's URL did; the detail gives the new one | Paste the new URL into the service that calls it; Admin > Webhooks (`/admin/webhooks`). Phone lines' provider URLs change the same way, on Admin > Phone lines (`/admin/phone-lines`) |
-| `reenterVaultItem` | A vault item came across by name only | Enter its value again from the line's link; everything that pointed at it works again |
+| `reenterVaultItem` | A vault item came across by name only | Enter it again in the Vault from the line's link; until then, whatever used it stays switched off and is reported |
 | `signInDevices` | Paired browsers and Easy Rider computers stay with the old instance | Pair them again; Admin > Devices (`/admin/devices`). The operator doing the restore stays signed in |
 | `reissueApiKey` | API keys did not come across | New keys on Admin > API keys (`/admin/api-keys`), then update the apps that use them |
 | `rePairA2a` | Connections to agents on other instances belong to the old address | Connect again on Admin > Agent Sharing (`/admin/agent-sharing`) |
