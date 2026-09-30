@@ -47,7 +47,7 @@ describe("backup RPC errors", () => {
 
   it("words the password re-check, the passphrase and the unlock by method", () => {
     expect(describeBackupError(new BackupRpcError("backup.export.start", "reauth_locked", "x"))).toBe(REAUTH_REFUSAL_WORDS.reauth_locked);
-    expect(describeBackupError(new BackupRpcError("backup.export.start", "reauth_unavailable", "x"))).toMatch(/Sign in to the web UI/);
+    expect(describeBackupError(new BackupRpcError("backup.export.start", "reauth_unavailable", "x"))).toMatch(/Sign in to the web UI as an administrator/);
     expect(describeBackupError(new BackupRpcError("backup.export.start", "weak_passphrase", "x"))).toMatch(/at least 8 characters/);
     expect(describeBackupError(new BackupRpcError("backup.export.start", "passphrase_required", "x"))).toMatch(/Choose a passphrase/);
     expect(describeBackupError(new BackupRpcError("backup.import.unlock", "passphrase_required", "x"))).toBe(

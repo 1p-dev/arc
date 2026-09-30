@@ -12,11 +12,19 @@
 //
 // Fails closed. A connection with no signed-in user behind it (a token-only or
 // CLI client, or an instance without sign-in) cannot prove a password, so it is
-// refused with `reauth_unavailable` rather than let through.
+// refused with `reauth_unavailable` rather than let through; so is a signed-in
+// user who is not an administrator (`role` "admin", or the seed user the
+// instance was created with), since only an administrator may back up with
+// secrets, issue a move code or restore.
+//
+// Wrong passwords are counted per user. Each attempt is counted before the
+// password is checked, in the same synchronous step as the limit check, so
+// requests sent in parallel cannot all pass the check while the first ones are
+// still hashing; a right password clears the count.
 
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
 import { peekProcessEasyAuthService } from "../gateway/easy-auth-process.js";
-import type { EasyAuthService } from "../gateway/easy-auth-service.js";
+import type { EasyAuthService, EasyAuthUser } from "../gateway/easy-auth-service.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import type { ReauthProof, ReauthRefusalCode } from "./full-contracts.js";
 
@@ -31,7 +39,8 @@ export const REAUTH_REFUSAL_MESSAGES: Record<ReauthRefusalCode, string> = {
   reauth_required: "Enter your password to continue.",
   reauth_failed: "That password is not right.",
   reauth_locked: "Too many wrong passwords. Wait 15 minutes and try again.",
-  reauth_unavailable: "This needs a signed-in operator; sign in to Easy in the browser and try again.",
+  reauth_unavailable:
+    "This needs a signed-in administrator; sign in to Easy in the browser as an administrator and try again.",
 };
 
 /** The part of a gateway connection the check reads: the browser device it signed in with. */
@@ -79,20 +88,26 @@ export async function verifyReauthProof(params: {
   const deviceId = params.client?.connect?.device?.id?.trim();
   const service = params.service ?? peekProcessEasyAuthService();
   const user = deviceId && service ? service.getUserByDeviceId(deviceId) : null;
-  if (!service || !user) {
+  if (!service || !user || !isAdministrator(user)) {
     return { ok: false, refusal: "reauth_unavailable" };
   }
   const subject = { identity: `user:${user.id}` };
   if (!limiter().check(subject).allowed) {
     return { ok: false, refusal: "reauth_locked" };
   }
+  // Counted now, before the hash is awaited, and cleared only by a right password.
+  limiter().recordFailure(subject);
   const verified = await service.validateCredentials(user.username, password);
   if (!verified || verified.id !== user.id) {
-    limiter().recordFailure(subject);
     return { ok: false, refusal: "reauth_failed" };
   }
   limiter().reset(subject);
   return { ok: true, userId: user.id };
+}
+
+/** An administrator: the `admin` role, or the seed user the instance was created with. */
+function isAdministrator(user: Pick<EasyAuthUser, "role" | "isSeedUser">): boolean {
+  return user.role === "admin" || user.isSeedUser;
 }
 
 /**

@@ -78,7 +78,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 
 A pasted string that cannot be read as a code is refused before anything is sent: `not_a_move_code` (it does not start `easy-move-1.`), `too_long`, `malformed` (cut short or altered while copying), `insecure_origin` (the address inside is not HTTPS), `bad_export_id`, `bad_peer_id` or `bad_secret`. To the operator they all mean one thing: copy the whole code again with the copy button, or ask for a new one.
 
-`reauth_unavailable` on **Move to another Easy** or **Pull** means the connection has no signed-in user: sign in to the web UI with your password to do this.
+`reauth_unavailable` on **Move to another Easy** or **Pull** means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this.
 
 After the pull the restore can still stop for its own reasons (not fresh, no room, the passphrase): the `backup-restore` skill has those.
 

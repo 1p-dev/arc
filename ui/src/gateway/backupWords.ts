@@ -20,7 +20,7 @@ export const REAUTH_REFUSAL_WORDS: Record<ReauthRefusalCode, string> = {
   reauth_failed: "That password is wrong. Try again.",
   reauth_locked: "Too many wrong passwords. Wait 15 minutes, then try again.",
   reauth_unavailable:
-    "This needs your password, but this connection isn't signed in with one. Sign in to the web UI with your password, then try again.",
+    "This needs an administrator's password, and this connection isn't signed in as an administrator. Sign in to the web UI as an administrator, then try again.",
 };
 
 /** Why a backup passphrase was refused, in plain words. */

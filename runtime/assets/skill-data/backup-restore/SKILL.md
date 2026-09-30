@@ -51,7 +51,7 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `not_fresh` | "A full restore needs a new, empty instance", then what this one already has ("12 chats and 3 agents") | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
 | `wont_fit` | Not enough free space (needed against free, in the detail) | Free space, or ask the provider for more storage; a restore needs roughly the restored data plus a couple of parts |
 
-`reauth_unavailable` when restoring means the connection has no signed-in user: sign in to the web UI with your password to do this. The other password refusals are in the `backup-router` skill.
+`reauth_unavailable` when restoring means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this. The other password refusals are in the `backup-router` skill.
 
 ## The passphrase when restoring
 

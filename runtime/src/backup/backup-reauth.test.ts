@@ -82,6 +82,48 @@ describe("the password re-check", () => {
     });
   });
 
+  it("counts attempts sent in parallel before any password is hashed", async () => {
+    const spy = vi.spyOn(service, "validateCredentials");
+    const burst = await Promise.all(
+      Array.from({ length: 20 }, (_, attempt) =>
+        verifyReauthProof({ proof: { password: `burst ${attempt}` }, client: signedIn, service }),
+      ),
+    );
+    expect(burst.filter((result) => !result.ok && result.refusal === "reauth_failed")).toHaveLength(5);
+    expect(burst.filter((result) => !result.ok && result.refusal === "reauth_locked")).toHaveLength(15);
+    expect(spy).toHaveBeenCalledTimes(5);
+    await expect(verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service })).resolves.toEqual({
+      ok: false,
+      refusal: "reauth_locked",
+    });
+  });
+
+  it("refuses a signed-in user who is not an administrator, without checking the password", async () => {
+    const member = await service.createUser("member", PASSWORD);
+    expect(member?.role).toBe("user");
+    expect(await service.login("member", PASSWORD, "browser-2")).not.toBeNull();
+    const spy = vi.spyOn(service, "validateCredentials");
+    await expect(
+      verifyReauthProof({
+        proof: { password: PASSWORD },
+        client: { connect: { device: { id: "browser-2" } } },
+        service,
+      }),
+    ).resolves.toEqual({ ok: false, refusal: "reauth_unavailable" });
+    expect(spy).not.toHaveBeenCalled();
+    expect(REAUTH_REFUSAL_MESSAGES.reauth_unavailable).toMatch(/administrator/);
+
+    // Made an administrator, the same user passes with the same password.
+    await service.updateUser(member!.id, { role: "admin" });
+    await expect(
+      verifyReauthProof({
+        proof: { password: PASSWORD },
+        client: { connect: { device: { id: "browser-2" } } },
+        service,
+      }),
+    ).resolves.toEqual({ ok: true, userId: member!.id });
+  });
+
   it("clears the count on success, so a slip does not add up across days", async () => {
     for (let attempt = 0; attempt < 4; attempt += 1) {
       await verifyReauthProof({ proof: { password: "slip" }, client: signedIn, service });
