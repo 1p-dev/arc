@@ -40,6 +40,7 @@ import {
   type PreparedSetEvent,
 } from "../prepared-set.js";
 import type { ReauthClient } from "../reauth.js";
+import { MoveSourceError } from "./errors.js";
 
 /** Lane 3's prepared file and events, as its own module names them. */
 export type { OpenedPreparedFile, PreparedSetEvent } from "../prepared-set.js";
@@ -130,10 +131,7 @@ function productionDeps(): BackupMoveDeps {
       // password was checked by `backup.move.issue` before this is called. A refusal keeps
       // its code (a passphrase missing or too short, a backup that will not fit).
       async prepareFullBackup({ actor, includeSecrets, passphrase }) {
-        const [{ startFullBackup, BackupStartError }, { MoveSourceError }] = await Promise.all([
-          import("../full-backup.js"),
-          import("./source.js"),
-        ]);
+        const { startFullBackup, BackupStartError } = await import("../full-backup.js");
         try {
           const { exportId } = await startFullBackup({
             actor,

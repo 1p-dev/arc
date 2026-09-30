@@ -22,7 +22,7 @@ import type {
   ReauthProof,
 } from "../full-contracts.js";
 import { backupMove } from "./consumer.js";
-import { MoveSourceError } from "./source.js";
+import { MoveSourceError } from "./errors.js";
 import { MovePullError } from "./target.js";
 
 type Respond = (ok: boolean, payload?: unknown, error?: { code: string; message: string; details?: unknown }) => void;

@@ -48,7 +48,7 @@ import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth
 import { createBackupMove, type BackupMove } from "./consumer.js";
 import { backupMoveDeps, configureBackupMoveDeps, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
 import { createBackupMoveListingHttpHandler } from "./listing-route.js";
-import { MoveSourceError } from "./source.js";
+import { MoveSourceError } from "./errors.js";
 import { getMove, getPull } from "./store.js";
 import { MovePullError } from "./target.js";
 

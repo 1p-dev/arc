@@ -62,6 +62,7 @@ import {
   type VerifiedMoveRequest,
 } from "./auth.js";
 import { BackupMoveUnavailableError, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
+import { MoveSourceError } from "./errors.js";
 import { moveSourceRef, parseMoveSourceRef } from "./handles.js";
 import {
   claimMove,
@@ -76,19 +77,6 @@ import {
 } from "./store.js";
 
 const log = createSubsystemLogger("backup-move");
-
-/** An RPC or listing refusal: a code the UI and the `backup-move` skill word, and plain text for a log. */
-export class MoveSourceError extends Error {
-  constructor(
-    /** A `MoveRefusal`, a lane 4 re-check code, or `unavailable` / `not_found`. */
-    readonly code: string,
-    message: string,
-    readonly detail: MoveRefusalDetail | null = null,
-  ) {
-    super(message);
-    this.name = "MoveSourceError";
-  }
-}
 
 export type MoveSourceContext = {
   shared(): SharedInstanceTransfer | null;
