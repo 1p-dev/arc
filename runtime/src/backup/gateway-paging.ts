@@ -1,7 +1,5 @@
 // The paged backup RPCs: export candidates, counts, the export list, the
-// preview's items and the audit log. Plus the two translations the export and
-// import handlers in gateway.ts apply before the existing machinery runs:
-// server-side select all (`exclude`) and the v7 import resolution.
+// preview's items and the audit log.
 //
 // Registered from `registerBackupGatewayMethods`. Shapes: full-contracts.ts.
 // Rules: paging.ts. The packers load on a handler's first call, as they always
@@ -23,22 +21,19 @@ import type {
   ImportItemsResponse,
 } from "./full-contracts.js";
 import type { GatewayApi } from "./gateway.js";
-import type { EntityDiff, ImportResolution } from "./import-types.js";
+import type { EntityDiff } from "./import-types.js";
 import { SELECTION_KEY_BY_TYPE, type EntityType, type ExportScope, type Selection } from "./manifest.js";
 import {
   InvalidCursorError,
   clampLimit,
   encodeCursor,
-  expandImportResolution,
   exportSectionOf,
   isExportListKind,
   isExportSection,
-  isImportResolutionV7,
   pageImportItems,
-  parseSelectionExclusions,
   readCursor,
-  resolveSelectionExclusions,
 } from "./paging.js";
+import { preparedSetEncrypted } from "./prepared-set.js";
 import { getImport, listExportsBefore, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -112,57 +107,6 @@ async function scopeListing(scope: ExportScopeV7): Promise<{
 }
 
 // ---------------------------------------------------------------------------
-// Translations for gateway.ts
-// ---------------------------------------------------------------------------
-
-/**
- * Server-side select all for `backup.export.start`: `exclude` resolved into
- * explicit ids within the scope. "All" of a key means exactly what the export
- * would expand it to (`resolveSelection` in deps.ts): the graph's eligible ids
- * for the type when it has some, otherwise the packer's full list. The result
- * is validated again, so excluding everything is refused as an empty selection.
- */
-export async function applySelectionExclusions(
-  scope: ExportScope,
-  graph: ExportProjectGraph,
-  selection: Selection,
-  exclude: unknown,
-): Promise<Selection> {
-  const parsed = parseSelectionExclusions(exclude);
-  if (!parsed) {
-    return selection;
-  }
-  const { getPacker, hasPacker } = await import("./pack.js");
-  const eligible = scope.kind === "global" ? undefined : eligibleIdsByEntityType(graph);
-  const context = { projectIds: projectIdsOf(graph) };
-  const typeByKey = new Map(
-    (Object.entries(SELECTION_KEY_BY_TYPE) as Array<[EntityType, keyof Selection]>).map(([type, key]) => [key, type]),
-  );
-  const resolved = await resolveSelectionExclusions(selection, parsed, async (key) => {
-    const type = typeByKey.get(key);
-    if (!type || !hasPacker(type)) {
-      throw new Error(`backup: '${key}' cannot be listed to exclude from`);
-    }
-    const scoped = eligible?.[type];
-    const items = scoped
-      ? await getPacker(type).list([...scoped], context)
-      : await getPacker(type).list("all", context);
-    return items.map((item) => item.id);
-  });
-  validateExportScope(scope, resolved);
-  return resolved;
-}
-
-/** The resolution `backup.import.plan` and `backup.import.apply` hand on: a v7 one expanded over the stored preview diff, any other as sent. */
-export function resolveImportResolutionParam(importId: string, resolution: unknown): ImportResolution {
-  if (!isImportResolutionV7(resolution)) {
-    return resolution as ImportResolution;
-  }
-  const diffJson = getImport(importId)?.diffJson;
-  return expandImportResolution(resolution, diffJson ? (JSON.parse(diffJson) as EntityDiff[]) : []);
-}
-
-// ---------------------------------------------------------------------------
 // The export list
 // ---------------------------------------------------------------------------
 
@@ -177,12 +121,12 @@ function toExportListItem(record: ExportRecord): ExportListItem {
     createdAt: new Date(record.createdAt).toISOString(),
     status: record.status,
     includesSecrets: record.flags.includeSecrets, // secret-scan-ok: a flag name, not a credential
-    // Nothing is encrypted until the export records it (lane 4, encryption).
-    encrypted: false,
+    encrypted: preparedSetEncrypted(record.id),
     partCount: record.partCount,
     totalBytes: record.totalBytes,
     section: exportSectionOf(record.selection, record.scope),
     selection: record.selection,
+    ...(record.exclude ? { exclude: record.exclude } : {}),
     expiresAt:
       record.status === "ready" && record.ttlExpiresAt !== null ? new Date(record.ttlExpiresAt).toISOString() : null,
     error: record.status === "failed" ? record.error : null,

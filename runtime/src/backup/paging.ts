@@ -8,7 +8,6 @@
 //   - the page-size cap
 //   - the in-memory pager a packer uses when its full list is cheap to build
 //   - the section an export belongs to (the "..." sections filter on it)
-//   - "all minus exclusions" resolved into explicit ids within a scope
 //   - the v7 import resolution (a default collision rule plus a selection
 //     mode) expanded over a preview's diff into the resolution the planner reads
 //   - the preview's items, paged
@@ -17,21 +16,18 @@
 // nothing here may reach the zip writer, the appliers or the packers.
 
 import type { CollisionResolution } from "./apply-types.js";
-import {
-  INSTANCE_SELECTION_KEY,
-  type ExportListKind,
-  type ExportScopeV7,
-  type ExportSection,
-  type ExportStartRequest,
-  type ImportItem,
-  type ImportItemsRequest,
-  type ImportResolutionV7,
-  type Page,
-  type SelectionMode,
-  type SelectionV7,
+import type {
+  ExportListKind,
+  ExportScopeV7,
+  ExportSection,
+  ImportItem,
+  ImportItemsRequest,
+  ImportResolutionV7,
+  Page,
+  SelectionMode,
+  SelectionV7,
 } from "./full-contracts.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
-import type { Selection } from "./manifest.js";
 import type { CountContext, ListContext, ListedEntity, PackerPageRequest } from "./pack-types.js";
 
 // ---------------------------------------------------------------------------
@@ -309,58 +305,6 @@ export function exportSectionOf(selection: SelectionV7, scope?: ExportScopeV7): 
 }
 
 // ---------------------------------------------------------------------------
-// Server-side select all
-// ---------------------------------------------------------------------------
-
-/** The `exclude` of `backup.export.start`. */
-export type SelectionExclusions = NonNullable<ExportStartRequest["exclude"]>;
-
-/** Reads a request's `exclude`: absent is none; anything but an object of string lists is refused. */
-export function parseSelectionExclusions(value: unknown): SelectionExclusions | undefined {
-  if (value === undefined || value === null) {
-    return undefined;
-  }
-  if (typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("backup: exclude must be an object of id lists");
-  }
-  for (const [key, ids] of Object.entries(value)) {
-    if (!Array.isArray(ids) || ids.some((id) => typeof id !== "string")) {
-      throw new Error(`backup: exclude on '${key}' must be a list of ids`);
-    }
-  }
-  return value as SelectionExclusions;
-}
-
-/**
- * "All minus exclusions", resolved into explicit ids per selection key.
- * `listIds` answers what `"all"` of a key means within the scope; a key with
- * no exclusions stays `"all"`. An exclusion is only meaningful against
- * `"all"`, so one on any other key (an explicit list, an absent key, the
- * `instance` singleton) is refused rather than ignored.
- */
-export async function resolveSelectionExclusions(
-  selection: SelectionV7,
-  exclude: SelectionExclusions | undefined,
-  listIds: (key: keyof Selection) => readonly string[] | Promise<readonly string[]>,
-): Promise<SelectionV7> {
-  const resolved: SelectionV7 = { ...selection };
-  for (const [key, ids] of Object.entries(exclude ?? {}) as Array<[keyof SelectionV7, string[] | undefined]>) {
-    if (!ids || ids.length === 0) {
-      continue;
-    }
-    if (key === INSTANCE_SELECTION_KEY) {
-      throw new Error("backup: the instance cannot be excluded from itself; leave it out of the selection instead");
-    }
-    if (!Object.hasOwn(selection, key) || selection[key] !== "all") {
-      throw new Error(`backup: exclude on '${key}' needs that selection to be "all"`);
-    }
-    const excluded = new Set(ids);
-    resolved[key] = [...new Set(await listIds(key))].filter((id) => !excluded.has(id));
-  }
-  return resolved;
-}
-
-// ---------------------------------------------------------------------------
 // The v7 import resolution
 // ---------------------------------------------------------------------------
 
@@ -368,11 +312,6 @@ const COLLISION_RESOLUTIONS = { overwrite: true, skip: true } as const satisfies
 
 function isCollisionResolution(value: unknown): value is CollisionResolution {
   return typeof value === "string" && Object.hasOwn(COLLISION_RESOLUTIONS, value);
-}
-
-/** True for the v7 resolution shape, the one that carries a selection mode. */
-export function isImportResolutionV7(value: unknown): value is ImportResolutionV7 {
-  return Boolean(value) && typeof value === "object" && Object.hasOwn(value as object, "selection");
 }
 
 function stringList(value: unknown, what: string): string[] {

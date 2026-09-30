@@ -46,6 +46,7 @@ import { countStagedParts, importStagingDir } from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import type { VaultImportSummary } from "./instance-vault.js";
 import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, type MasterManifest } from "./manifest.js";
+import { expandImportResolution } from "./paging.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, updateImportStatus, type ImportRecord } from "./registry.js";
 import { RestoreHoldCollector } from "./restore-hold.js";
@@ -207,7 +208,10 @@ export async function buildPreviewSummary(
 /**
  * Turns the v7 resolution (a default collision rule with exceptions and a
  * selection mode) into the workbench's resolution, against the previewed diff,
- * so nothing the client sends scales with the archive.
+ * so nothing the client sends scales with the archive. The expansion is the
+ * paged lists' (`expandImportResolution`, paging.ts): the default goes to every
+ * entity the target already holds, mapped and missing-dependency collisions
+ * included. Refusals answer `invalid_resolution`.
  */
 export function resolveV7Resolution(resolution: ImportResolutionV7, diff: readonly EntityDiff[]): ImportResolution {
   const collisionRules = new Set(["overwrite", "skip"]);
@@ -222,35 +226,20 @@ export function resolveV7Resolution(resolution: ImportResolutionV7, diff: readon
       throw new RestoreRequestError("invalid_resolution", `unsupported collision rule for ${key}: ${String(rule)}`);
     }
   }
-  const keys = diff.map((entity) => `${entity.type}:${entity.id}`);
-  const known = new Set(keys);
-  let selectedEntityKeys: string[] | undefined;
-  if (resolution.selection.mode === "all") {
-    const except = new Set(resolution.selection.except);
-    selectedEntityKeys = except.size === 0 ? undefined : keys.filter((key) => !except.has(key));
-  } else {
-    for (const key of resolution.selection.ids) {
-      if (!known.has(key)) {
-        throw new RestoreRequestError("invalid_resolution", `selected entity not in the archive: ${key}`);
-      }
-    }
-    selectedEntityKeys = [...new Set(resolution.selection.ids)];
+  let expanded: ImportResolution;
+  try {
+    expanded = expandImportResolution(resolution, diff);
+  } catch (error) {
+    throw new RestoreRequestError("invalid_resolution", error instanceof Error ? error.message : String(error));
   }
-  const perEntity: ImportResolution["perEntity"] = {};
-  for (const entity of diff) {
-    if (entity.action !== "collision") {
-      continue;
+  if (resolution.selection.mode === "some") {
+    const known = new Set(diff.map((entity) => `${entity.type}:${entity.id}`));
+    const unknown = expanded.selectedEntityKeys?.find((key) => !known.has(key));
+    if (unknown !== undefined) {
+      throw new RestoreRequestError("invalid_resolution", `selected entity not in the archive: ${unknown}`);
     }
-    const key = `${entity.type}:${entity.id}`;
-    perEntity[key] = resolution.collisionExceptions?.[key] ?? resolution.defaultCollision;
   }
-  const {
-    defaultCollision: _defaultCollision,
-    collisionExceptions: _collisionExceptions,
-    selection: _selection,
-    ...rest
-  } = resolution;
-  return { ...rest, perEntity, ...(selectedEntityKeys ? { selectedEntityKeys } : {}) };
+  return expanded;
 }
 
 /** True when a resolution selects the `instance` part. */

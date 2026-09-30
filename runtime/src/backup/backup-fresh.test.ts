@@ -227,9 +227,26 @@ describe("resolveV7Resolution", () => {
 
   it("applies the default collision rule to every collision, with the exceptions", () => {
     const resolved = resolveV7Resolution(base, diff);
-    expect(resolved.perEntity).toEqual({ "agent:a1": "skip", "agent:a2": "overwrite" });
-    expect(resolved.selectedEntityKeys).toBeUndefined();
+    // Every entity gets the default; the planner reads it only where the target holds one.
+    expect(resolved.perEntity).toEqual({
+      "agent:a1": "skip",
+      "agent:a2": "overwrite",
+      "chat:c1": "skip",
+      [INSTANCE_ENTITY_KEY]: "skip",
+    });
+    expect(resolved.selectedEntityKeys).toEqual(["agent:a1", "agent:a2", "chat:c1", INSTANCE_ENTITY_KEY]);
     expect(selectsInstance(resolved, diff)).toBe(true);
+  });
+
+  it("refuses a malformed selection with its own code, naming the field", () => {
+    expect(() =>
+      resolveV7Resolution(
+        { ...base, selection: { mode: "everything" } as unknown as ImportResolutionV7["selection"] },
+        diff,
+      ),
+    ).toThrow(
+      expect.objectContaining({ code: "invalid_resolution", message: expect.stringContaining("selection.mode") }),
+    );
   });
 
   it("resolves select-all-except on the server, which is how Import chosen items leaves the instance part out", () => {

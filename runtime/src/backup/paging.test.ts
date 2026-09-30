@@ -16,13 +16,10 @@ import {
   exportSectionOf,
   isExportListKind,
   isExportSection,
-  isImportResolutionV7,
   listPageFromAll,
   pageFromListed,
   pageImportItems,
-  parseSelectionExclusions,
   readCursor,
-  resolveSelectionExclusions,
 } from "./paging.js";
 
 function base64url(text: string): string {
@@ -306,63 +303,6 @@ describe("exportSectionOf", () => {
   });
 });
 
-describe("resolveSelectionExclusions", () => {
-  const listed: Record<string, string[]> = {
-    agents: ["a1", "a2", "a3", "a2"],
-    chats: ["c1", "c2"],
-  };
-  const listIds = vi.fn((key: string) => listed[key] ?? []);
-
-  it("turns all-minus-exclusions into the explicit remainder and leaves other keys as all", async () => {
-    listIds.mockClear();
-    const resolved = await resolveSelectionExclusions(
-      { agents: "all", chats: "all" },
-      { agents: ["a2", "gone"] },
-      listIds,
-    );
-    expect(resolved).toEqual({ agents: ["a1", "a3"], chats: "all" });
-    // Only the key with exclusions is listed: "all" elsewhere stays the server's to expand.
-    expect(listIds).toHaveBeenCalledTimes(1);
-    expect(listIds).toHaveBeenCalledWith("agents");
-  });
-
-  it("changes nothing without exclusions, or with empty ones", async () => {
-    const selection: SelectionV7 = { agents: "all", jobs: ["j1"] };
-    expect(await resolveSelectionExclusions(selection, undefined, listIds)).toEqual(selection);
-    expect(await resolveSelectionExclusions(selection, { agents: [], jobs: [] }, listIds)).toEqual(selection);
-  });
-
-  it("can exclude everything, leaving an explicit empty list", async () => {
-    expect(await resolveSelectionExclusions({ chats: "all" }, { chats: ["c1", "c2"] }, listIds)).toEqual({ chats: [] });
-  });
-
-  it.each([
-    ["an explicit list", { agents: ["a1"] } as SelectionV7, { agents: ["a1"] }],
-    ["an absent key", { chats: "all" } as SelectionV7, { agents: ["a1"] }],
-    ["an unknown key", { chats: "all" } as SelectionV7, { bogus: ["x"] }],
-  ])("refuses an exclusion on %s", async (_label, selection, exclude) => {
-    await expect(resolveSelectionExclusions(selection, exclude as never, listIds)).rejects.toThrow(
-      /needs that selection to be "all"/,
-    );
-  });
-
-  it("refuses to exclude from the instance singleton", async () => {
-    await expect(resolveSelectionExclusions({ instance: "all" }, { instance: ["instance"] }, listIds)).rejects.toThrow(
-      /instance cannot be excluded/,
-    );
-  });
-
-  it("reads a request's exclude strictly", () => {
-    expect(parseSelectionExclusions(undefined)).toBeUndefined();
-    expect(parseSelectionExclusions(null)).toBeUndefined();
-    expect(parseSelectionExclusions({ agents: ["a"] })).toEqual({ agents: ["a"] });
-    expect(() => parseSelectionExclusions(["agents"])).toThrow(/object of id lists/);
-    expect(() => parseSelectionExclusions("agents")).toThrow(/object of id lists/);
-    expect(() => parseSelectionExclusions({ agents: "a" })).toThrow(/list of ids/);
-    expect(() => parseSelectionExclusions({ agents: [1] })).toThrow(/list of ids/);
-  });
-});
-
 describe("expandImportResolution", () => {
   const diff: EntityDiff[] = [
     { type: "agent", id: "a1", name: "Alpha", action: "collision" },
@@ -460,14 +400,6 @@ describe("expandImportResolution", () => {
     expect(() => expandImportResolution({ ...base, ...fields } as unknown as ImportResolutionV7, diff)).toThrow(
       message,
     );
-  });
-
-  it("tells the v7 shape from the old one by its selection", () => {
-    expect(isImportResolutionV7({ perEntity: {}, missingDeps: "abort" })).toBe(false);
-    expect(
-      isImportResolutionV7({ missingDeps: "abort", defaultCollision: "skip", selection: { mode: "all", except: [] } }),
-    ).toBe(true);
-    expect(isImportResolutionV7(undefined)).toBe(false);
   });
 });
 

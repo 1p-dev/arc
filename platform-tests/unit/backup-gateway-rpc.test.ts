@@ -42,6 +42,25 @@ vi.mock("../../runtime/src/agents/tools/serve-file.js", async (importOriginal) =
 
 // The planner and the apply are wrapped, not replaced, so a case can read the
 // resolution the handler handed on while every other case runs them for real.
+// The password re-check reads the user signed in on a browser device; this
+// file stands one in for the right password and keeps the real refusals.
+vi.mock("../../runtime/src/backup/reauth.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../runtime/src/backup/reauth.js")>();
+  return {
+    ...actual,
+    verifyReauthProof: async (params: Parameters<typeof actual.verifyReauthProof>[0]) =>
+      (params.proof as { password?: string } | undefined)?.password === "right" // secret-scan-ok: a test password
+        ? { ok: true as const, userId: "operator-9" }
+        : await actual.verifyReauthProof(params),
+  };
+});
+
+// The v7 resolution's expansion is observed where the planner receives it.
+vi.mock("../../runtime/src/backup/import-plan.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../runtime/src/backup/import-plan.js")>();
+  return { ...original, planImport: vi.fn(original.planImport) };
+});
+
 vi.mock("../../runtime/src/backup/gateway.runtime.js", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../runtime/src/backup/gateway.runtime.js")>();
   return { ...original, planImport: vi.fn(original.planImport), applyImport: vi.fn(original.applyImport) };
@@ -61,6 +80,7 @@ const { setEasyDbPathForTests, closeEasyDb } = await import(
   "../../runtime/src/easy-db/database.js"
 );
 const backupRuntime = await import("../../runtime/src/backup/gateway.runtime.js");
+const importPlan = await import("../../runtime/src/backup/import-plan.js");
 const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
 const { DEFAULT_PROJECT_ID, linkEntity } = await import("easy/plugin-sdk/projects");
 const { SELECTION_KEY_BY_TYPE } = await import("../../runtime/src/backup/manifest.js");
@@ -412,12 +432,32 @@ describe("backup.export.start", () => {
   });
 
   it("stores the caller's flags when they are given, secrets included", async () => {
+    const flags = { includeDependencies: false, includeWorkspaceFiles: true, includeSecrets: true };
+    // Secrets need the password again and a passphrase.
+    const noPassword = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: "all" },
+      flags,
+    });
+    expect(noPassword.error?.code).toBe("reauth_required");
+    const noPassphrase = await call("backup.export.start", {
+      scope: { kind: "global" },
+      selection: { skills: "all" },
+      flags,
+      reauth: { password: "right" }, // secret-scan-ok: a test password
+    });
+    expect(noPassphrase.error?.code).toBe("passphrase_required");
     const answer = await call("backup.export.start", {
       scope: { kind: "global" },
       selection: { skills: "all" },
-      flags: { includeDependencies: false, includeWorkspaceFiles: true, includeSecrets: true },
+      flags,
+      reauth: { password: "right" }, // secret-scan-ok: a test password
+      passphrase: "a long enough passphrase", // secret-scan-ok: a test passphrase
     });
+    expect(answer.error ?? null).toBeNull();
     const rec = registry.getExport((answer.payload as { exportId: string }).exportId);
+    // The password's owner is the actor.
+    expect(rec?.createdBy).toBe("operator-9");
     expect(rec?.flags).toEqual({
       includeDependencies: false,
       includeWorkspaceFiles: true,
@@ -425,7 +465,7 @@ describe("backup.export.start", () => {
     });
   });
 
-  it("resolves exclude within the scope: all minus the exclusions, as explicit ids", async () => {
+  it('keeps "all" with its exclusions, so the stored selection never lists every id', async () => {
     seedSkill("second-skill");
     seedSkill("third-skill");
     const answer = await call("backup.export.start", {
@@ -435,8 +475,9 @@ describe("backup.export.start", () => {
     });
     expect(answer.error ?? null).toBeNull();
     const rec = registry.getExport((answer.payload as { exportId: string }).exportId);
-    // The excluded key became the remainder; the key without exclusions stays "all".
-    expect(rec?.selection).toEqual({ skills: ["demo-skill", "third-skill"], systemNotes: "all" });
+    // The export leaves the ids out when it packs (resolveSelection); the record keeps "all".
+    expect(rec?.selection).toEqual({ skills: "all", systemNotes: "all" });
+    expect(rec?.exclude).toEqual({ skills: ["second-skill"] });
   });
 
   it("leaves the selection as sent when exclude is empty", async () => {
@@ -461,15 +502,6 @@ describe("backup.export.start", () => {
       message: 'backup: exclude on \'skills\' needs that selection to be "all"',
     });
     expect(registry.listExportsBefore(null, 10)).toHaveLength(0);
-  });
-
-  it("refuses excluding everything as an empty selection", async () => {
-    const answer = await call("backup.export.start", {
-      scope: { kind: "global" },
-      selection: { skills: "all" },
-      exclude: { skills: ["demo-skill"] },
-    });
-    expect(answer.error).toEqual({ code: "invalid_scope", message: "backup: selection is empty" });
   });
 
   it("refuses an exclude that is not an object of id lists", async () => {
@@ -989,31 +1021,35 @@ describe("backup.import.plan / apply with a v7 resolution", () => {
     const importId = await previewedImport();
     // Nothing is staged, so planning itself fails; what matters is what it was given.
     await call("backup.import.plan", { importId, resolution: v7 });
-    expect(vi.mocked(backupRuntime.planImport)).toHaveBeenLastCalledWith(importId, expanded);
+    expect(vi.mocked(importPlan.planImport)).toHaveBeenLastCalledWith(importId, expanded);
   });
 
-  it("hands the apply the same expansion", async () => {
+  it("refuses an apply without the plan's digest, before anything runs", async () => {
     const importId = await previewedImport();
-    await call("backup.import.apply", { importId, resolution: v7 });
-    expect(vi.mocked(backupRuntime.applyImport)).toHaveBeenLastCalledWith(importId, expanded);
+    const answer = await call("backup.import.apply", { importId, resolution: v7 });
+    expect(answer.ok).toBe(false);
+    expect(answer.error?.message).toContain("digest");
+    expect(vi.mocked(backupRuntime.applyImport)).not.toHaveBeenCalled();
   });
 
-  it("hands an old-shape resolution on unchanged", async () => {
+  it("refuses an old-shape resolution: the page sends the v7 one", async () => {
     const importId = await previewedImport();
+    vi.mocked(importPlan.planImport).mockClear();
     const old = { perEntity: { "agent:a1": "overwrite" }, missingDeps: "abort", selectedEntityKeys: ["agent:a1"] };
-    await call("backup.import.plan", { importId, resolution: old });
-    expect(vi.mocked(backupRuntime.planImport)).toHaveBeenLastCalledWith(importId, old);
+    const answer = await call("backup.import.plan", { importId, resolution: old });
+    expect(answer.error?.code).toBe("plan_failed");
+    expect(vi.mocked(importPlan.planImport)).not.toHaveBeenCalled();
   });
 
   it("refuses a malformed v7 resolution before planning, naming the field", async () => {
     const importId = await previewedImport();
-    vi.mocked(backupRuntime.planImport).mockClear();
+    vi.mocked(importPlan.planImport).mockClear();
     const answer = await call("backup.import.plan", {
       importId,
       resolution: { ...v7, selection: { mode: "everything" } },
     });
     expect(answer.error).toEqual({ code: "plan_failed", message: 'backup: selection.mode must be "all" or "some"' });
-    expect(vi.mocked(backupRuntime.planImport)).not.toHaveBeenCalled();
+    expect(vi.mocked(importPlan.planImport)).not.toHaveBeenCalled();
   });
 });
 

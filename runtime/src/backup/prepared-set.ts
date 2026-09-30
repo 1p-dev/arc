@@ -805,6 +805,11 @@ export async function preparedSetStatus(exportId: string): Promise<ExportStatusR
   };
 }
 
+/** True when the export's parts are encrypted; false for an export with no prepared set (before this round). */
+export function preparedSetEncrypted(exportId: string): boolean {
+  return getSetRow(exportId)?.encrypted === 1;
+}
+
 /**
  * The export's summary: the estimate's (`startExport({ summary })`) until the
  * manifest exists, then the manifest's own. Null when neither was recorded.
