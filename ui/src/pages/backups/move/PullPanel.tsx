@@ -84,6 +84,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
         importId: started.importId,
         summary: started.summary,
         encrypted: started.encrypted,
+        sourceHost: started.sourceHost,
       });
     } catch (err) {
       if (
@@ -198,8 +199,9 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
     const blockers = state.server?.preview?.blockers ?? [];
     return (
       <div className="space-y-3">
+        {/* The code's own origin, where the parts come from; the summary's label is only what the old instance calls itself. */}
         <p className="text-sm">
-          {summary.sourceInstanceLabel ? `From ${summary.sourceInstanceLabel} · ` : ""}Easy{" "}
+          {pull.sourceHost ? `From ${pull.sourceHost} · ` : ""}Easy{" "}
           {summary.sourceRuntimeVersion} · {formatBytes(summary.restoredBytes)}
           {pull.encrypted ? " · encrypted" : ""}
           {summary.hasInstanceEntity ? " · the whole instance" : ""}

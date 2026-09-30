@@ -52,10 +52,11 @@ export function moveHeadline(status: MoveStatusResponse): { tone: MoveTone; text
         text: "Preparing the backup. The new instance can already use the code.",
       };
     case "waiting":
+      // The claimer names itself; nothing here can check that, so the words say so.
       return status.claimedBy
         ? {
             tone: "progress",
-            text: `${status.claimedBy.label ? `${status.claimedBy.label} has` : "The new instance has"} the code. Waiting for it to start.`,
+            text: `${status.claimedBy.label ? `An instance that says it is ${status.claimedBy.label} has` : "An instance has"} the code. Waiting for it to start. If that isn't your new instance, revoke the code.`,
           }
         : {
             tone: "info",
@@ -78,7 +79,9 @@ export function moveHeadline(status: MoveStatusResponse): { tone: MoveTone; text
     case "expired":
       return {
         tone: "error",
-        text: "The code expired before the new instance used it. Get a new code.",
+        text: status.claimedBy
+          ? "The move ran out of time before every part arrived. Get a new code."
+          : "The code expired before the new instance used it. Get a new code.",
       };
     case "revoked":
       return { tone: "error", text: "You revoked this code. Get a new code to move again." };

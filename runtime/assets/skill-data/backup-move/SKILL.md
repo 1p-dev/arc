@@ -28,10 +28,10 @@ The move's state, which the `backup_status` tool reports as the backup's `move.s
 | State | What the tab says | What to do |
 |---|---|---|
 | `preparing` | "Preparing the backup. The new instance can already use the code." | Paste the code on the new instance |
-| `waiting` | "Waiting for the new instance" until the code is pasted; then "The new instance has the code. Waiting for it to start." | Paste it within the hour; once claimed, the operator starts the pull on the new instance |
+| `waiting` | "Waiting for the new instance" until the code is pasted; then "An instance that says it is new.example.com has the code. Waiting for it to start." The name is what the claiming instance says about itself, not checked | Paste it within the hour; once claimed, the operator starts the pull on the new instance. If the claimer is not the operator's new instance, **Revoke** the code |
 | `sending` | "Sending part 3 of 9" | Nothing; a break resumes by itself |
 | `done` | "Moved: all 9 parts confirmed" | Restore on the new instance; stop this one before Go live there |
-| `expired` | "The code expired before the new instance used it." | **Get a move code** again |
+| `expired` | "The code expired before the new instance used it.", or, once claimed, "The move ran out of time before every part arrived." (a claimed move sends for at most 36 hours after its code was issued) | **Get a move code** again |
 | `revoked` | Someone pressed **Revoke** | A new code, if the move is still wanted |
 | `failed` | The move stopped; the refusal says why, or "Get a new code to try again, or download the backup instead" | The refusals below |
 
@@ -39,7 +39,7 @@ Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and 
 
 ## On the new instance
 
-Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the source's name, its Easy version, the size, encrypted or not, whether it is the whole instance). **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
+Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Easy version, the size, encrypted or not, whether it is the whole instance). **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
 
 - `too_new`: the backup is from a newer Easy; update this instance first.
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.

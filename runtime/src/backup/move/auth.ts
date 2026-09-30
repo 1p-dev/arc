@@ -59,8 +59,18 @@ export function moveClaimDigest(claim: string): string {
   return sha256Hex(claim);
 }
 
-/** Who is pulling: this instance's transfer peer id and a label (its public address), for the old instance's status line. */
+/**
+ * Who is pulling, as the puller itself says: its transfer peer id and a label
+ * (its public address's host), for the old instance's status line and audit.
+ * Nothing proves either, so both are held to a plain shape: an id of letters,
+ * digits, dots, dashes and underscores, and a label in host syntax (anything
+ * else is dropped to no label).
+ */
 export type MovePuller = { peerId: string; label: string | null };
+
+const PULLER_PEER_ID = /^[A-Za-z0-9._-]{1,128}$/;
+/** A lower-case host name or IPv4 address, with an optional port. */
+const PULLER_LABEL = /^[a-z0-9.-]{1,253}(:\d{1,5})?$/;
 
 export function encodeMovePuller(puller: MovePuller): string {
   return Buffer.from(JSON.stringify({ p: puller.peerId, l: puller.label }), "utf8").toString("base64url");
@@ -72,10 +82,10 @@ export function decodeMovePuller(value: string): MovePuller | null {
   }
   try {
     const raw = JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as Record<string, unknown>;
-    if (typeof raw.p !== "string" || !raw.p || raw.p.length > 256 || /[\s]/.test(raw.p)) {
+    if (typeof raw.p !== "string" || !PULLER_PEER_ID.test(raw.p)) {
       return null;
     }
-    const label = typeof raw.l === "string" && raw.l.length <= 256 ? raw.l : null;
+    const label = typeof raw.l === "string" && PULLER_LABEL.test(raw.l) ? raw.l : null;
     return { peerId: raw.p, label };
   } catch {
     return null;

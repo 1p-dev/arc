@@ -108,7 +108,12 @@ describe("the move view", () => {
     );
     expect(
       moveHeadline(moveStatus({ claimedBy: { peerId: "p", label: "new.example.test" } })).text,
-    ).toBe("new.example.test has the code. Waiting for it to start.");
+    ).toBe(
+      "An instance that says it is new.example.test has the code. Waiting for it to start. If that isn't your new instance, revoke the code.",
+    );
+    expect(
+      moveHeadline(moveStatus({ state: "expired", claimedBy: { peerId: "p", label: "new.example.test" } })).text,
+    ).toBe("The move ran out of time before every part arrived. Get a new code.");
     expect(
       moveHeadline(
         moveStatus({
@@ -319,7 +324,7 @@ describe("Pull from another Easy", () => {
     state.gateway = fakeGateway({
       "backup.pull.start": (params) => {
         expect(params).toEqual({ code: CODE, reauth: { password: "pw" } });
-        return { importId: "imp1", summary: SUMMARY, encrypted: false };
+        return { importId: "imp1", summary: SUMMARY, encrypted: false, sourceHost: "old.example.test" };
       },
       "backup.pull.status": () => pull,
     });
@@ -328,8 +333,10 @@ describe("Pull from another Easy", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
 
     expect(
-      await screen.findByText(/From Old office · Easy 0\.3\.300 · 4\.00 GB · the whole instance/),
+      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB · the whole instance/),
     ).toBeTruthy();
+    // The summary's own label is only what the old instance calls itself: the code's host is shown instead.
+    expect(screen.queryByText(/Old office/)).toBeNull();
     expect(screen.getByText(/Nothing moves until you start/)).toBeTruthy();
     expect(confirm).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: /Start pulling/ }));
@@ -338,7 +345,7 @@ describe("Pull from another Easy", () => {
 
   it("keeps Start pulling off while a check fails, and says which", async () => {
     state.gateway = fakeGateway({
-      "backup.pull.start": () => ({ importId: "imp1", summary: SUMMARY, encrypted: false }),
+      "backup.pull.start": () => ({ importId: "imp1", summary: SUMMARY, encrypted: false, sourceHost: "old.example.test" }),
       "backup.pull.status": () => pullStatus(),
     });
     const server = importStatus({
@@ -405,7 +412,7 @@ describe("Pull from another Easy", () => {
   it("shows the parts arriving once confirmed", async () => {
     let pull = pullStatus();
     state.gateway = fakeGateway({
-      "backup.pull.start": () => ({ importId: "imp1", summary: SUMMARY, encrypted: false }),
+      "backup.pull.start": () => ({ importId: "imp1", summary: SUMMARY, encrypted: false, sourceHost: "old.example.test" }),
       "backup.pull.status": () => pull,
     });
     const Harness = () => {

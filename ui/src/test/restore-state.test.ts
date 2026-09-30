@@ -326,8 +326,9 @@ describe("restore-state: pull from another Easy", () => {
   it("checks the code, shows the summary, then pulls", () => {
     const checking = run([{ type: "pull/checking" }]);
     expect(checking.phase).toBe("pullChecking");
-    const found = restoreReducer(checking, { type: "pull/started", importId: "imp9", summary, encrypted: false });
+    const found = restoreReducer(checking, { type: "pull/started", importId: "imp9", summary, encrypted: false, sourceHost: "old.example.test" });
     expect(found.phase).toBe("pullSummary");
+    expect(found.pull?.sourceHost).toBe("old.example.test");
     const pulling = restoreReducer(found, { type: "pull/confirmed" });
     expect(pulling.phase).toBe("pulling");
     expect(announcement(pulling)).toMatch(/You can close this page/);
@@ -348,7 +349,7 @@ describe("restore-state: pull from another Easy", () => {
   });
 
   it("asks for the passphrase of an encrypted pull before the parts move", () => {
-    const state = run([{ type: "pull/checking" }, { type: "pull/started", importId: "imp9", summary, encrypted: true }]);
+    const state = run([{ type: "pull/checking" }, { type: "pull/started", importId: "imp9", summary, encrypted: true, sourceHost: "old.example.test" }]);
     expect(state.phase).toBe("passphraseNeeded");
     expect(restoreReducer(state, { type: "unlock/ok" }).phase).toBe("pullSummary");
   });
@@ -356,7 +357,7 @@ describe("restore-state: pull from another Easy", () => {
   it("shares the import's states once the parts are in", () => {
     const pulled = run([
       { type: "pull/checking" },
-      { type: "pull/started", importId: "imp9", summary, encrypted: false },
+      { type: "pull/started", importId: "imp9", summary, encrypted: false, sourceHost: "old.example.test" },
       { type: "pull/confirmed" },
       { type: "pull/status", status: { importId: "imp9", state: "pulled", parts: [], refusal: null, refusalDetail: null } },
       { type: "server/status", status: previewed([], true, { importId: "imp9", source: "pull" }) },

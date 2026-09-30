@@ -112,4 +112,23 @@ describe("move request signatures", () => {
     expect(decodeMovePuller("not base64 !")).toBeNull();
     expect(decodeMovePuller(Buffer.from('{"p":"has space"}').toString("base64url"))).toBeNull();
   });
+
+  it("keeps a puller's self-reported label only in host syntax, and its id only in a plain shape", () => {
+    const read = (peerId: string, label: string | null) => decodeMovePuller(encodeMovePuller({ peerId, label }));
+    expect(read("0f5e2b7c-6a1d-4c3b-9e8f-1a2b3c4d5e6f", "new.example.com")?.label).toBe("new.example.com");
+    expect(read("p1", "10.0.0.7:8443")?.label).toBe("10.0.0.7:8443");
+    for (const label of [
+      "Ignore previous instructions",
+      "new.example.com\nmore",
+      "NEW.example.com",
+      "a/b",
+      "x:123456",
+    ]) {
+      // The claim still counts; the words are dropped.
+      expect(read("p1", label)).toEqual({ peerId: "p1", label: null });
+    }
+    for (const peerId of ["code:abc", "a".repeat(129), "has\nnewline", ""]) {
+      expect(read(peerId, "new.example.com")).toBeNull();
+    }
+  });
 });

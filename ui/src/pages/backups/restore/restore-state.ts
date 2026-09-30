@@ -116,6 +116,8 @@ export interface PullFacts {
   refusalDetail: MoveRefusalDetail | null;
   summary: ManifestSummaryV7 | null;
   encrypted: boolean;
+  /** The old instance's host from the code's origin, which the code proves; null until the code is claimed. */
+  sourceHost: string | null;
   parts: PullStatusResponse["parts"];
 }
 
@@ -167,7 +169,7 @@ export type RestoreAction =
   | { type: "server/lost" }
   | { type: "server/back" }
   | { type: "pull/checking" }
-  | { type: "pull/started"; importId: string; summary: ManifestSummaryV7; encrypted: boolean }
+  | { type: "pull/started"; importId: string; summary: ManifestSummaryV7; encrypted: boolean; sourceHost: string }
   | { type: "pull/confirmed" }
   | { type: "pull/status"; status: PullStatusResponse }
   | { type: "pull/refused"; refusal: MoveRefusal; detail?: MoveRefusalDetail | null }
@@ -597,7 +599,7 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
       return withPhase({
         ...state,
         source: "pull",
-        pull: { state: "checking", refusal: null, refusalDetail: null, summary: null, encrypted: false, parts: [] },
+        pull: { state: "checking", refusal: null, refusalDetail: null, summary: null, encrypted: false, sourceHost: null, parts: [] },
       });
     case "pull/started":
       return withPhase({
@@ -611,6 +613,7 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
           refusalDetail: null,
           summary: action.summary,
           encrypted: action.encrypted,
+          sourceHost: action.sourceHost,
           parts: [],
         },
         unlock: action.encrypted ? { status: "needed", error: null } : state.unlock,
@@ -625,6 +628,7 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
         refusalDetail: null,
         summary: null,
         encrypted: false,
+        sourceHost: null,
         parts: [],
       };
       return withPhase({
@@ -645,7 +649,7 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
         ...state,
         source: "pull",
         pull: {
-          ...(state.pull ?? { state: "refused", summary: null, encrypted: false, parts: [] }),
+          ...(state.pull ?? { state: "refused", summary: null, encrypted: false, sourceHost: null, parts: [] }),
           state: "refused",
           refusal: action.refusal,
           refusalDetail: action.detail ?? null,
