@@ -78,7 +78,7 @@ export interface ManifestSummaryV7 {
   hasInstanceEntity: boolean;
   /** True when "Include secrets" was ticked. */
   includesSecrets: boolean;
-  /** True when every part is an `age` file. */
+  /** True when every part is an `age` file; on the target, read from the staged parts, never the manifest. */
   encrypted: boolean;
 }
 
@@ -396,8 +396,10 @@ export interface InstanceBundle {
     /** Census keys of secret stores left out. */
     secretStores: string[];
   };
-  /** Stores found on disk that the census does not name, carried and listed. */
+  /** Stores found on disk that the census does not name: left behind, not carried, and listed. */
   unclassified: string[];
+  /** The origin the source's A2A peers know it by (`resolveA2aExpectedOrigin()`), or null; the target restores the A2A tables only when its own is the same. */
+  sourceA2aOrigin: string | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -528,7 +530,13 @@ export type HeldItem =
   /** The flow and exactly the trigger subscriptions the hold disabled, since triggers are held per subscription. */
   | { kind: "flowTrigger"; flowId: string; subscriptionIds: string[] }
   | { kind: "webhook"; id: string }
-  | { kind: "phoneLine"; id: string };
+  | { kind: "phoneLine"; id: string }
+  /** Config switches the hold turned off: `hooks.enabled` (the /hooks ingress and the Gmail watcher) and `hooks.internal.enabled`. */
+  | { kind: "hooks"; flags: Array<"enabled" | "internal.enabled"> }
+  /** A permanent hosted app that does not autostart until Go live. */
+  | { kind: "hostedApp"; id: string }
+  /** An installed plugin (`cfg/extensions/<name>`) or hook (`cfg/hooks/<name>`), kept aside and put in place at Go live. */
+  | { kind: "installedCode"; store: "plugins" | "hooks"; name: string };
 
 /** The hold record, kept with the import until Go live; lists exactly what was enabled at the source. */
 export interface RestoreHold {
@@ -924,6 +932,32 @@ export interface ImportPreviewSummary {
   requiresTargetProject: boolean;
   /** Source projects in the archive's graph, for the mapping rows and the "Create a new project" name. */
   projects: ManifestProject[];
+  /** What a full restore brings that runs code or grants access, and how each arrives; empty for a merge. */
+  brings: RestoreAccessStore[];
+  /** Stores the source held that the census does not name: the backup left them behind; listed so the operator knows. */
+  leftBehind: string[];
+}
+
+/** A kind of store a full restore brings that runs code or grants access. */
+export type RestoreAccessStoreKind =
+  | "plugins"
+  | "hooks"
+  | "hostedApps"
+  | "mcpServers"
+  | "execPermissionMode"
+  | "apiKeys"
+  | "a2aPairings";
+
+/** One such store, for the preview to list. */
+export interface RestoreAccessStore {
+  /** Kind. */
+  kind: RestoreAccessStoreKind;
+  /** How many the archive holds; 1 for the permission mode. */
+  count: number;
+  /** Up to three names; for `execPermissionMode`, the mode the archive sets. */
+  examples: string[];
+  /** How it arrives: paused until Go live, live, or not restored (reissued or re-paired after). */
+  arrival: "paused" | "live" | "notRestored";
 }
 
 /** One part of an import as received. */
@@ -1082,6 +1116,8 @@ export interface ImportGoLiveRequest {
 export interface ImportGoLiveResponse {
   /** Exactly what was enabled. */
   enabled: HeldItem[];
+  /** True when Go live restarts Easy, so held plugins, hooks and hosted apps load and every channel starts. */
+  restarting: boolean;
 }
 
 // ---------------------------------------------------------------------------

@@ -535,6 +535,9 @@ export class MovePuller {
       projectMappings: [],
       requiresTargetProject: false,
       projects: [],
+      // Read from the instance part by the real preview, once the parts are here.
+      brings: [],
+      leftBehind: [],
     };
   }
 

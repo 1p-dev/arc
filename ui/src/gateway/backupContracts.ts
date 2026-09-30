@@ -280,7 +280,10 @@ export type HeldItem =
   | { kind: "scheduledTask"; id: string }
   | { kind: "flowTrigger"; flowId: string; subscriptionIds: string[] }
   | { kind: "webhook"; id: string }
-  | { kind: "phoneLine"; id: string };
+  | { kind: "phoneLine"; id: string }
+  | { kind: "hooks"; flags: Array<"enabled" | "internal.enabled"> }
+  | { kind: "hostedApp"; id: string }
+  | { kind: "installedCode"; store: "plugins" | "hooks"; name: string };
 
 export interface RestoreHold {
   importId: string;
@@ -538,6 +541,24 @@ export interface ImportPreviewSummary {
   projectMappings: ProjectMappingProposal[];
   requiresTargetProject: boolean;
   projects: ManifestProject[];
+  brings: RestoreAccessStore[];
+  leftBehind: string[];
+}
+
+export type RestoreAccessStoreKind =
+  | "plugins"
+  | "hooks"
+  | "hostedApps"
+  | "mcpServers"
+  | "execPermissionMode"
+  | "apiKeys"
+  | "a2aPairings";
+
+export interface RestoreAccessStore {
+  kind: RestoreAccessStoreKind;
+  count: number;
+  examples: string[];
+  arrival: "paused" | "live" | "notRestored";
 }
 
 export interface ImportPartStatus {
@@ -636,6 +657,7 @@ export interface ImportGoLiveRequest {
 
 export interface ImportGoLiveResponse {
   enabled: HeldItem[];
+  restarting: boolean;
 }
 
 // ---------------------------------------------------------------------------
