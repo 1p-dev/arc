@@ -76,11 +76,13 @@ The runtime generates and persists its own WebSocket auth token on first start, 
 Expected result:
 
 ```bash
-$ curl http://127.0.0.1:19001/health
+$ curl http://127.0.0.1:19001/healthz
 {"ok":true,"status":"live"}
+$ curl http://127.0.0.1:19001/health
+{"ready":true,"status":"healthy","gateway":"ready","warmup":"ready",...}
 ```
 
-`/ready` answers `{"ready":true}` once startup finishes and 503 until then. Both routes are unauthenticated; `/healthz` and `/readyz` are aliases.
+`/healthz` answers as soon as the process is listening. `/health` answers 503 with `"status":"starting"` until warm-up has finished, which means the model catalogue has loaded and the boot's own steps have closed (readiness waits up to 60 seconds for them), and 200 after. `/ready` and `/readyz` report channel readiness, which a dev run, having no channels started, answers as ready. All four are unauthenticated. [Health endpoints](../reference/health.md) has the exact shapes, and the `[boot] phases` line in the log says where the start went ([Reading a boot](../operate/health.md#reading-a-boot)).
 
 ## 5. Point the web UI at that runtime
 

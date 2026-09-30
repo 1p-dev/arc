@@ -823,7 +823,7 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.mode` | `merge` \| `replace` |  | Controls provider catalog behavior: "merge" keeps built-ins and overlays your custom providers, while "replace" uses only your configured providers. | hot |
 | `models.providers` | record of object |  | Provider map keyed by provider ID containing connection/auth settings and concrete model definitions. | hot |
 | `models.providers.*` | object |  |  | hot |
-| `models.providers.*.api` | `openai-completions` \| `openai-responses` \| `openai-codex-responses` \| `google-generative-ai` \| `github-copilot` \| `bedrock-converse-stream` \| `ollama` |  | Provider API adapter selection controlling request/response compatibility handling for model calls. | hot |
+| `models.providers.*.api` | `openai-completions` \| `openai-responses` \| `openai-codex-responses` \| `anthropic-messages` \| `google-generative-ai` \| `github-copilot` \| `bedrock-converse-stream` \| `ollama` |  | Provider API adapter selection controlling request/response compatibility handling for model calls. | hot |
 | `models.providers.*.apiKey` | string \| SecretRef |  | Provider credential used for API-key based authentication when the provider requires direct key auth. | hot |
 | `models.providers.*.auth` | `api-key` \| `aws-sdk` \| `oauth` \| `token` |  | Selects provider auth style: "api-key" for API key auth, "token" for bearer token auth, "oauth" for OAuth credentials, and "aws-sdk" for AWS credential resolution. | hot |
 | `models.providers.*.authHeader` | boolean |  | When true, credentials are sent via the HTTP Authorization header even if alternate auth is possible. | hot |
@@ -833,6 +833,8 @@ The provider catalogue and model definitions still expressed in config. Connecti
 | `models.providers.*.imageBaseUrl` | string |  | Optional OpenAI-compatible IMAGE endpoint base URL, used when it differs from baseUrl (which serves chat); image_generate and live model discovery prefer this when set, else fall back to baseUrl. | hot |
 | `models.providers.*.injectNumCtxForOpenAICompat` | boolean | `true` | Controls whether Easy injects `options.num_ctx` for Ollama providers configured with the OpenAI-compatible adapter (`openai-completions`). | hot |
 | `models.providers.*.models` | object[] |  | Declared model list for a provider including identifiers, metadata, and optional compatibility/cost hints. | hot |
+| `models.thinkingReplayByProvider` | record of boolean |  | Per provider id, whether to send the model's thinking blocks back on later calls instead of stripping them. | hot |
+| `models.thinkingReplayByProvider.*` | boolean |  |  | hot |
 
 ## nodeHost
 
@@ -1175,14 +1177,29 @@ Global tool policy: what is allowed and denied, exec policy, subagents, sandboxi
 | `tools.web.search` | object |  |  | next read |
 | `tools.web.search.apiKey` | string \| SecretRef |  |  | next read |
 | `tools.web.search.brave.apiKey` | string \| SecretRef |  |  | next read |
+| `tools.web.search.brave.baseUrl` | string |  |  | next read |
+| `tools.web.search.brave.mode` | string |  |  | next read |
+| `tools.web.search.brave.model` | string |  |  | next read |
 | `tools.web.search.cacheTtlMinutes` | number |  | Cache TTL in minutes for web_search results. | next read |
 | `tools.web.search.enabled` | boolean |  | Enable the web_search tool (requires a provider API key). | next read |
 | `tools.web.search.firecrawl.apiKey` | string \| SecretRef |  |  | next read |
+| `tools.web.search.firecrawl.baseUrl` | string |  |  | next read |
+| `tools.web.search.firecrawl.model` | string |  |  | next read |
 | `tools.web.search.gemini.apiKey` | string \| SecretRef |  |  | next read |
+| `tools.web.search.gemini.baseUrl` | string |  |  | next read |
+| `tools.web.search.gemini.model` | string |  |  | next read |
 | `tools.web.search.grok.apiKey` | string \| SecretRef |  |  | next read |
+| `tools.web.search.grok.baseUrl` | string |  |  | next read |
+| `tools.web.search.grok.inlineCitations` | boolean |  |  | next read |
+| `tools.web.search.grok.model` | string |  |  | next read |
 | `tools.web.search.kimi.apiKey` | string \| SecretRef |  |  | next read |
+| `tools.web.search.kimi.baseUrl` | string |  |  | next read |
+| `tools.web.search.kimi.mode` | `pro` \| `basic` | `pro` | Kimi search API tier: "pro" (default) returns each result with the page passages most relevant to the query; "basic" returns a snippet per result and costs less per call (https://platform.kimi.ai/docs/pricing/websearch). | next read |
+| `tools.web.search.kimi.model` | string |  | Deprecated compatibility key. | next read |
 | `tools.web.search.maxResults` | integer |  | Number of results to return (1-10). | next read |
 | `tools.web.search.perplexity.apiKey` | string \| SecretRef |  |  | next read |
+| `tools.web.search.perplexity.baseUrl` | string |  |  | next read |
+| `tools.web.search.perplexity.model` | string |  |  | next read |
 | `tools.web.search.provider` | string |  | Search provider id. Auto-detected from available API keys if omitted. | next read |
 | `tools.web.search.timeoutSeconds` | integer |  | Timeout in seconds for web_search requests. | next read |
 

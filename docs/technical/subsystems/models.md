@@ -14,6 +14,7 @@ Auth methods are declared by provider plugins, not by a fixed list: `ProviderAut
 
 | Provider id | Auth kinds |
 |---|---|
+| `anthropic` | `api_key`, `token` |
 | `openai` | `api_key` |
 | `openai-codex` | `oauth` |
 | `google` | `api_key` |
@@ -29,13 +30,15 @@ Auth methods are declared by provider plugins, not by a fixed list: `ProviderAut
 | `amazon-bedrock` | none |
 | `custom` | `api_key` |
 
-`custom` takes any OpenAI-compatible or Ollama endpoint by base URL. One further provider id ships and is omitted here under the documentation naming rule.
+`custom` takes any OpenAI-compatible or Ollama endpoint by base URL. The subscription sign-ins for `anthropic`, `openai-codex` and `xai` run through the runtime's own PKCE flow (`onboard.oauth.start`, `runtime/src/agents/auth-profiles/oauth-start.ts`) rather than a plugin auth kind; [Providers](../operate/providers.md) walks through it.
 
-Every provider and account also has a kind, which every surface that shows or chooses one names beside it: `api` ("API", an API key billed per token), `subscription` ("Subscription", a plan or sign-in) or `included` ("Included", provided with Easy). The rule is `runtime/src/canon/account-kind.ts`, with a UI copy in `ui/src/lib/accountKind.ts` held to it by a parity test. A provider reads Subscription when any stored account does, and a chain entry pinned to one account (`provider/model@profile`) reads that account's own kind.
+Every provider and account also has a kind, which every surface that shows or chooses one names beside it: `api` ("API", an API key billed per token), `subscription` ("Subscription", a plan or sign-in) or `included` ("Included", provided with Easy). The rule is `runtime/src/canon/account-kind.ts`, with a UI copy in `ui/src/lib/accountKind.ts` held to it by a parity test. The answer comes from the provider's catalogue file: `included: true`, else its `billing`, and where it bills both ways the account decides. A provider reads Subscription when any stored account does, and a chain entry pinned to one account (`provider/model@profile`) reads that account's own kind.
+
+The one Included provider is Easy Provider (`easy-voice`, `runtime/src/canon/easy-voice.ts`, since v0.3.259): the platform's own voice key, linked at boot, which transcribes voice notes and does nothing else. `providers.available` leaves it out, `providers.set` and `providers.connect` refuse it, and every chat surface refuses its id through `isVoiceOnlyProvider`: the chat model resolver, a pick, a routing chain entry, the provider order, `modelPicks` and the raw protocol proxy. The key itself is never read from the environment as a provider API key. See [Voice](voice.md) for where it sits in the transcription order.
 
 ## The catalogue
 
-The model rows live in the catalogue under `runtime/src/catalog/models/`: `index.jsonc` and one file per provider. It is published, signed, at models.host.example.com, so an installation refreshes it without a deploy, and a compiled-in copy serves when it can't. `runtime/src/catalog/curated-models.ts` holds no data: it is the typed API over the catalogue in hand. A row carries its metadata, cost, context window, effort surface and capability grades. A capability grade is `native`, `limited` or `unsupported` on each of the roles `agentic`, `chat`, `tool-use`, `coding`, `reasoning`, `passthrough`, `vision`, `translate` and `image`. A provider's `account` block says how its accounts bill, and a routing write that moves a lane off plan-served models returns a billing warning.
+The model rows live in the catalogue under `runtime/src/catalog/models/`: `index.jsonc` and one JSONC file per provider. The index carries the provider order and a whole-number `revision` that rises with every change, and `revision-lock.jsonc` fails a test and the publish gate when content changes under an unchanged revision. The catalogue is published, signed, at models.host.example.com, so an installation refreshes it without a deploy: `runtime/src/catalog/catalogue-refresh.ts` checks the index at boot and every 30 minutes, verifies its signature against the key the build ships, fetches only the provider files whose hash changed, all or nothing, and swaps the catalogue in hand without a restart when the revision is higher than the one it holds. A compiled-in copy (`bundled-catalogue.generated.ts`) serves until a newer one verifies. Revision 177, published on 2026-09-29, is the current one at the time of writing. `runtime/src/catalog/curated-models.ts` holds no data: it is the typed API over the catalogue in hand. A row carries its metadata, cost, context window, effort surface and capability grades. A capability grade is `native`, `limited` or `unsupported` on each of the roles `agentic`, `chat`, `tool-use`, `coding`, `reasoning`, `passthrough`, `vision`, `translate` and `image`. A provider's `account` block says how its accounts bill, and a routing write that moves a lane off plan-served models returns a billing warning.
 
 `agentic` is the load-bearing grade: whether a model can drive an autonomous, tool-using loop. The router never picks a `limited` model as an implicit default, and pickers mark a chain containing one.
 
@@ -49,6 +52,24 @@ Every chat model also has two groups of grades, each 0 to 10 on one scale across
 - **The model on this provider** (`provider`): power and speed, graded from Artificial Analysis's measurements; cost, from the row's price; and relative cost, computed at run time against the provider's other models. A plan row that costs $0 per token takes its relative cost from the maker's list price, so it says how fast the model uses the plan.
 
 Each chat provider's file also says how it bills (`billing`: per token, by plan, or both, and what happens past a plan) and where its speeds come from (`speedSource`: measured on that host, the provider's own figure, or borrowed from another host). The catalogue publishes only its own grades, never a source's raw scores, and credits the sources in `rankingSources`, which the card shows. The picks by need (`cheap` for titles and summaries, `fast` for search ranking) read only the provider group. The rules for writing grades are in the `models-runbook` dev-skill.
+
+### Superseded, removed and paused models
+
+Beside its current rows a provider file carries `superseded` (a dropped id and the current row that replaces it, one step, on the same provider), `removed` (patterns for models withdrawn with no replacement, whose pins are dropped rather than moved) and `disabled` (rows paused whole, so they can come back unchanged). A saved choice follows a supersession on its own. Since v0.3.275 `bringModelRoutingCurrent` in `runtime/src/gateway/easy-boot.ts` does it before anything can resolve a route: the boot awaits it ahead of the boot sequence, the plugins, the listener and the router's first prime, and it confirms the catalogue in hand, rewrites the config's pins, then moves the routing store's chains off superseded models. Each half is fail-open, and the router's prime and every catalogue refresh run the chain migration again.
+
+Claude Sonnet 5.5 shows the rule at work. It succeeds Sonnet 5 where it costs the same: on Anthropic's own API, Anthropic on Vertex, OpenRouter and Vercel AI Gateway. Venice prices it higher, OpenCode Zen does not list it, and GitHub has not published its Copilot id, so those three keep Sonnet 5; Copilot gains a Sonnet 5.5 row once a Copilot account or GitHub's docs give its id.
+
+### Request shape
+
+A row also says how a request to it is shaped, so a new model's request quirk is a catalogue change rather than a release (v0.3.273, revision 177). The fields are `thinkingOff` (how an adaptive row sends the `off` and `minimal` levels: `disabled`, or `between_tools` with the highest effort that setting accepts), `refusedParams` (sampling parameters the model refuses), `refusedToolTypes` (versioned tool types it refuses), `thinkingBinding` (`prefix`: its thinking blocks are bound to the unedited conversation before them) and `signInClientVersion`, beside a provider's `signIn.clientVersion` (the client version the sign-in route asks for, never below the compiled-in floor). The strict read and the publish gate check each one, and a row from a catalogue published before them reads by the rules they replaced.
+
+One module, `runtime/src/agents/pi-embedded-runner/anthropic-request-shape.ts`, turns those facts into the request on every path to an adaptive Claude row: a chat turn, a simple completion (the provider probe, titles, the spoken-reply summary) and the protocol proxies. What a row refuses is stripped or rewritten, with one log line per model and kind, rather than sent for a 400. The shaper also owns the thinking binding: every adaptive request to a binding model carries `thinking.block_binding.prefix_mismatch_behavior: "drop_block"` with the binding-controls beta, so an edit the runtime could not avoid costs the reasoning in that block rather than the request. `thinkingBlockBinding()` beside it is the one place that value is decided, and `EASY_THINKING_BINDING_MISMATCH=error` asks for the refusal instead, for tests. A custom provider's model, which the catalogue does not carry, takes its binding from any curated row naming the same model.
+
+Whether thinking blocks are sent back at all is a separate switch. The built-in Claude routes (`anthropic`, `anthropic-vertex`, `amazon-bedrock`, `github-copilot`) strip them before dispatch (`dropThinkingBlockModelHints` in `runtime/src/agents/provider-capabilities.ts`), and `models.thinkingReplayByProvider` sends them back for the providers it names. It is off unless an operator sets it; [Providers](../operate/providers.md) covers turning it on.
+
+### Context windows
+
+A model is its provider plus its id, and one id can have a different context window on each provider that serves it. The context-window cache in `runtime/src/agents/context-cache.ts` is keyed by `contextWindowCacheKey(provider, id)`, and every reader asks `resolveContextTokensForModel` with the provider: config, then the catalogue, then that provider's cached window, and the bare id only when every provider that knows it gives the same window (v0.3.275, #589). A compiled `resolvedModel` per agent, so that display reports what dispatch decided, is #896 and still open.
 
 ## Choosing a model for a turn
 

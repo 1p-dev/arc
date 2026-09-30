@@ -10,12 +10,12 @@ All four are served by the runtime process on its own port, 18789 by default. `/
 
 | Path | What it checks | What a non-200 means |
 |---|---|---|
-| `/health` | Warm-up: has the model catalogue compiled and has the runtime published its readiness state | 503 with `status: "starting"` while warm-up runs, or 503 with `status: "unhealthy"` and an `error` string after warm-up failed |
+| `/health` | Warm-up: has the model catalogue loaded, have the boot's own steps closed (waited for up to 60 s), and has the runtime published its readiness state | 503 with `status: "starting"` while warm-up runs, or 503 with `status: "unhealthy"` and an `error` string after warm-up failed |
 | `/healthz` | Nothing but the process: is it alive and answering HTTP | Never returns a body-level failure. A non-answer means the process is dead or not listening |
 | `/ready` | Channel readiness, from the channel health monitor | 503, with a `failing` array naming each channel that is down |
 | `/readyz` | The same check as `/ready` | The same as `/ready` |
 
-`/health` returns `{"ready":true,"status":"healthy","gateway":"ready","warmup":"ready","elapsedMs":…,"timestamp":…}` once warm-up succeeds. Warm-up is terminal once it reaches ready or failed, so the answer is served from memory after that and a steady-state probe never touches the disk. The state itself is mirrored to `/tmp/gateway-ready.json`, which is a diagnostic detail rather than the contract: read the endpoint, not the file.
+`/health` returns `{"ready":true,"status":"healthy","gateway":"ready","warmup":"ready","elapsedMs":…,"timestamp":…,"version":…,"commit":…}` once warm-up succeeds. Warm-up is terminal once it reaches ready or failed, so the answer is served from memory after that and a steady-state probe never touches the disk. The state itself is mirrored to `/tmp/gateway-ready.json`, which is a diagnostic detail rather than the contract: read the endpoint, not the file.
 
 `/healthz` returns `{"ok":true,"status":"live"}` and inspects nothing at all. That is the point of it.
 
@@ -41,7 +41,7 @@ Two optional compatibility listeners exist for deployments that have not yet mov
 Work down this list. Each step tells you whether to stop or continue, and most faults are named by step 3.
 
 1. **Is the process alive?** `curl -fsS http://127.0.0.1:18789/healthz`. No answer means the process is not running or not listening, which is a service-manager question, not a runtime one. Check the unit or the container's restart history before anything else.
-2. **Has it finished warm-up?** `curl -sS http://127.0.0.1:18789/health` and read `status`. `starting` on a machine that has been up for minutes means warm-up is wedged; `unhealthy` carries the reason in `error`. Either way the `[warm-up]` lines in the log say what it was loading and how long it took.
+2. **Has it finished warm-up?** `curl -sS http://127.0.0.1:18789/health` and read `status`. `starting` on a machine that has been up for minutes means warm-up is wedged; `unhealthy` carries the reason in `error`. Either way the `[warm-up]` lines in the log say what it was loading and how long it took, and `[warm-up] readiness held` names the boot steps readiness waited for. [Reading a boot](#reading-a-boot) below says where the rest of the time went.
 3. **Is it ready for channel traffic?** `curl -sS http://127.0.0.1:18789/ready` from the machine itself, so you get the `failing` array. A named channel is a channel fault, not a runtime fault: go to Admin > Communications (`/admin/channels`) and use that connection's **Test** and **Repair**.
 4. **Can a client connect?** `easy health` fetches the snapshot from the running runtime over the protocol, and `easy status --all` prints a read-only diagnosis you can paste into a report. If the endpoints answer but these do not, the fault is in the protocol path or its auth, not in the process. If the web UI is the thing that cannot connect, rule out the browser first: hard refresh, then a private window, then another device. A fault that follows the device is on the device.
 5. **Are the provider accounts healthy?** Chat failures classify themselves, and the class decides the fix. A rate limit or an exhausted quota is the provider answering, not a fault here: wait or move to a model on another provider. An expired sign-in needs a person on Admin > Providers (`/admin/providers`), where **Test** forces one real check. If every model on one provider fails at once, check that provider's status page before changing anything.
@@ -91,6 +91,30 @@ Three surfaces read that stream, and they read the same records:
 Patterns worth knowing when you read them directly: `[event-loop] blocked for Nms` marks a stall, and no `[event-loop]` lines at all means it is fully blocked; `[ws]` and `closed before connect` are WebSocket failures; `Unrecognized key` and `Invalid option` are a config reload that was rejected, which leaves the process alive but useless; `Mark-Compact` and the fatal heap message are garbage-collection pressure.
 
 For a live stall, `debug.eventloop` over the protocol answers instantly and never blocks, returning `lagMs`, `respondMs`, `uptime` and `memoryMB`. It is the first thing to call when the complaint is that everything feels slow.
+
+### Reading a boot
+
+Every boot says where its time went (v0.3.270). Two `[core-boot]` window lines are printed as each window closes (`printCoreBootWindow` in `runtime/src/gateway/core-boot-trace.ts`), so a boot that stalls before its summary still leaves them: `pre-main`, from process start to the gateway command running, the stretch in which nothing else logs, and `core`, from there to the first plugin load (config, vault, secrets, auth, migrations). Each lists its marks with their times.
+
+The boot timing summary follows, once the boot settles and again when readiness is published; the header of `runtime/src/infra/boot-profiler.ts` documents its format. Its first line ends with `pluginWindowCpu=<cpu>ms/<wall>ms`, the process's CPU across every thread against the wall since the first plugin load (v0.3.268), which says whether the back half of a boot was work or waiting. The second line is the one to compare across releases:
+
+```
+[boot] phases (critical path, ms, in order; they add up to ready): node=338 modules=12747 core=8620 plugins=843 listen=3193 warm-up=1033 boot-steps=12028 ready=38802
+```
+
+| Phase | Runs from the phase before to | What it covers |
+|---|---|---|
+| `node` | `entry` | Node itself and the entry chunk |
+| `modules` | `cli-entry` | The CLI and the gateway's module graph loading; nothing logs in it |
+| `core` | `before-plugins` | Config, vault, secrets, auth and migrations |
+| `plugins` | `after-plugins` | Model routing brought current, the boot sequence starting its steps, the plugins loading and registering |
+| `listen` | `before-sidecars` | The listeners coming up |
+| `warm-up` | `catalogue-loaded` | The model catalogue loading; 0 when it had loaded before the listeners were up |
+| `boot-steps` | `ready` | Readiness waiting for the boot's own steps to close, capped at 60 s |
+
+All seven always print, in that order, and they add up to `ready`, the milliseconds from process start to the readiness marker; a phase not reached prints `-`. The next line, `[boot] boot-steps held by (top-level steps, ms inside the phase): ...`, names up to three top-level steps that kept `boot-steps` open, by their time inside it. Then `[core-boot] marks` lists every mark, and the span tables follow. Spans overlap, because the boot runs its steps side by side, so their walls add up to nothing: compare boots by the phases line. The full dataset, spans with their parents, marks and phases, is written as JSON to `easy-boot-timing.json` in the system temporary directory and overwritten on every boot. `EASY_BOOT_MARKS=1` also prints one `[core-boot]` line per mark as it is recorded.
+
+Where some work runs is deliberate. Superseded models leave the config pins and routing chains at the start of `plugins`, before the boot sequence, so no route resolves to one while the boot runs (v0.3.275); that work is on the critical path by design. Other work is kept out of the boot. The workspace and skill watchers walk their trees only after readiness is published and the event loop has gone quiet, each wait capped at 60 s and 15 s, because that walk competed with the steps readiness waits for (v0.3.268). The gateway's module graph, the `modules` phase, leaves out the WhatsApp client, the LINE and Slack web clients, the MCP client, the backup export and import code, JSZip and the sandbox browser bridge until first use, and compiles its protocol validators on their first call (v0.3.271); an installation that runs WhatsApp, LINE or Slack still loads that client when the channel starts.
 
 ## The assistant or the shell
 

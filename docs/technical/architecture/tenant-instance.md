@@ -59,7 +59,7 @@ One agent makes the split concrete. Its registration (`agent.json`), its persona
 
 ## What runs
 
-1. The runtime, a single Node process. It serves the WebSocket RPC, the compatibility HTTP API under `/api`, the endpoint API under `/v1` and both health routes (`/health`, `/healthz`) on port 18789.
+1. The runtime, a single Node process. It serves the WebSocket RPC, the compatibility HTTP API under `/api`, the endpoint API under `/v1` and the health and readiness routes (`/health`, `/healthz`, `/ready`, `/readyz`) on port 18789.
 2. The web UI, a static single-page application served by its own web server.
 3. A reverse proxy in front of both, routing by path prefix.
 4. The search indexer, with its own database, which builds the chat search index by reading the runtime's stores.
@@ -67,6 +67,8 @@ One agent makes the split concrete. Its registration (`agent.json`), its persona
 6. Child processes the runtime starts on demand: sandbox containers, the managed browser, and any application registered through the hosting tool.
 
 Voice runs against a separate service the runtime connects out to, which may be shared between installations, so it is not part of the installation's own footprint.
+
+The runtime reports ready only when its boot is done. `/health`, which the image's health check and a container platform's readiness probe read, answers 200 once the model catalogue has loaded and the boot's own steps have closed, waited for up to 60 seconds (#878, v0.3.259). The warm-up mirrors that state to `/tmp/gateway-ready.json` and `/tmp/gateway-ready`, which are diagnostics rather than the contract. Every boot logs a `[boot] phases` line whose seven phases add up to that moment, from process start to the readiness marker; [Health and troubleshooting](../operate/health.md) shows how to read it, and [Health endpoints](../reference/health.md) has the exact shapes.
 
 ## Tenant data, cache, and what comes back on its own
 

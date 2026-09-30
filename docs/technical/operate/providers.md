@@ -71,6 +71,7 @@ Environment variables are the older route and remain supported for hosts that mu
 
 | Provider id | Env candidates, in order |
 |---|---|
+| `anthropic` | `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
 | `openai` | `OPENAI_API_KEY` |
 | `google` | `GEMINI_API_KEY` |
 | `xai` | `XAI_API_KEY` |
@@ -82,7 +83,7 @@ Environment variables are the older route and remain supported for hosts that mu
 | `github-copilot` | `COPILOT_GITHUB_TOKEN`, `GH_TOKEN`, `GITHUB_TOKEN` |
 | `fal` | `FAL_KEY` |
 
-A platform credential is never a candidate, never listed as an account and never migrated: `GOOGLE_API_KEY` is the name the platform gives Fold's embedding key, and `GROQ_API_KEY` is Easy Provider's voice key (`runtime/src/vault/platform-credential-env.ts`).
+A platform credential is never a candidate, never listed as an account and never migrated: `GOOGLE_API_KEY` is the name the platform gives Fold's embedding key, and `GROQ_API_KEY` is Easy Provider's voice key (`runtime/src/vault/platform-credential-env.ts`). Easy Provider (`easy-voice`) is the one provider nobody connects: the platform links that key at boot, the provider reads Included, it transcribes voice notes and nothing else, and the Providers page never offers it ([Models, providers and routing](../subsystems/models.md) has the rule).
 
 A profile beats the environment at dispatch, so migrating is safe while the installation is serving.
 
@@ -145,7 +146,19 @@ Failover exhausts every usable account on a provider before the chain moves to t
 
 The precedence between all of these is on [Models, providers and routing](../subsystems/models.md).
 
-Claude's thinking is stripped from every request by default, on every built-in provider. `models.thinkingReplayByProvider` in `openclaw.json` sends it back for the providers it names, for example `{ "anthropic": true }`. Requests to a model that binds its thinking to the conversation always ask Anthropic to drop a thinking block whose earlier conversation changed rather than fail, with replay on or off (`EASY_THINKING_BINDING_MISMATCH=error` makes them fail, for tests). A `models.*` change is a hot reload and the setting is read on every turn, so it applies from the next turn, with no restart or deploy. Watch the cache hit rate and cost before leaving it on (#888).
+### Web search keys
+
+Web search takes keys of its own, with one exception since v0.3.275 (#850). Kimi's search (`tools.web.search.provider: "kimi"`, `runtime/extensions/moonshot/src/kimi-web-search-provider.ts`) takes its key in this order:
+
+1. The connected Kimi API account (`moonshot`), read through the same credential path chat uses and sent to that connection's own base URL, so a China account searches on `api.moonshot.cn` and a key for a private proxy never leaves the proxy.
+2. A dedicated search key, `tools.web.search.kimi.apiKey`, sent to `tools.web.search.kimi.baseUrl` or the international platform.
+3. `MOONSHOT_API_KEY`, the same way. When an account is connected but its key cannot be read, the search reports `kimi_account_key_unavailable` with the reason instead, because an environment key would hide the real fault.
+
+No other search provider reads a connected account. With no `tools.web.search.provider` set, the search takes the first provider holding a search key of its own (in config, as a vault reference or in the environment), else the keyless DuckDuckGo. A connected account never makes that choice, so Kimi searches on the account only once the provider is set to `kimi`. That is a configuration write rather than a pick on the Web Search tab, which lists only search providers that run a model.
+
+### Thinking replay
+
+Claude's thinking blocks are stripped from every request on the built-in Claude routes, `anthropic`, `anthropic-vertex`, `amazon-bedrock` and `github-copilot`, and that is the default on every installation. `models.thinkingReplayByProvider` in the config file (`easy.json` on a fresh install) sends them back for the providers it names, for example `{ "anthropic": true }`; unset, or `false`, keeps the strip (v0.3.274). Claude reached through any other provider id on the Anthropic Messages API, a custom or proxy provider included, has its blocks sent back already. Either way, every adaptive-thinking request to a model that binds its thinking to the conversation asks Anthropic to drop a thinking block whose earlier conversation changed rather than fail (`EASY_THINKING_BINDING_MISMATCH=error` makes it fail, for tests). A `models.*` change is a hot reload and the setting is read on every turn, so it applies from the next turn, with no restart or deploy. Watch the cache hit rate and cost before leaving it on (#888).
 
 ## Watch what it costs
 

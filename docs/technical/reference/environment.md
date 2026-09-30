@@ -227,6 +227,7 @@ Runtime behaviour that is not expressed in the config document. Most of these ex
 | `CLAWHUB_URL` |  | Skill hub endpoint. | the public hub | `runtime/src/infra/clawhub.ts` |
 | `COLUMNS` |  |  |  | `runtime/src/node_modules/.cache/jiti/dist-terminal.69b6a49a.cjs` |
 | `EASY_BOOT_CONCURRENCY` |  | How many boot tasks run at once. | `2` | `runtime/src/infra/boot-profiler.ts` |
+| `EASY_MODEL_CATALOGUE_REFRESH` |  | Set to `off`, `0`, `false` or `no` to stop the background refresh of the signed model catalogue, which otherwise checks for a newer revision at boot and every 30 minutes. Under the test runner it is off unless set to `on` or `1`. | on | `runtime/src/catalog/catalogue-refresh.ts` |
 | `EASY_CRON_JOB_ID` | `OPENCLAW_CRON_JOB_ID` | Id of the scheduled job in the environment of the command it runs, so a job can disable itself. |  | `runtime/src/agents/bash-tools.exec.ts` |
 | `EASY_DOCKER_SOCKET` | `OPENCLAW_DOCKER_SOCKET` | Docker socket path mounted into the container. |  | install and container scripts |
 | `EASY_EXTENSIONS` | `OPENCLAW_EXTENSIONS` | Extensions baked into the image at build time. | the bundled set | `Dockerfile` |
@@ -445,6 +446,7 @@ All off unless set. Each writes extra output; several write files under the stat
 | --- | --- | --- | --- | --- |
 | `EASY_BOOT_GC` |  | Force a garbage collection during boot profiling. Set to `on`. | off | `runtime/src/infra/boot-profiler.ts` |
 | `EASY_BOOT_HEAPSNAPSHOT` |  | Write a heap snapshot during boot. | off | `runtime/src/gateway/easy-boot.ts` |
+| `EASY_BOOT_MARKS` |  | Print one `[core-boot]` line per boot mark as it is recorded, beside the two window lines and the boot timing summary every boot prints. Set to `1`, `true`, `yes` or `on`. | off | `runtime/src/gateway/core-boot-trace.ts` |
 | `EASY_BOOT_TRACE` |  | Trace module loading during boot. | off | `runtime/src/infra/boot-module-trace.ts` |
 | `EASY_CHAT_HISTORY_PERF` | `OPENCLAW_CHAT_HISTORY_PERF` | Log timing for chat history reads. | off | `runtime/src/gateway/server-methods/chat.ts` |
 | `EASY_DEBUG_INGRESS_TIMING` | `OPENCLAW_DEBUG_INGRESS_TIMING` | Log per-stage timing for an inbound message. | off | `runtime/src/agents/model-catalog.ts` |
@@ -490,6 +492,8 @@ Developer and packaging switches. Setting one on a live installation is not supp
 | `EASY_DOCKER_APT_UPGRADE` | `OPENCLAW_DOCKER_APT_UPGRADE` | Set to `0` to skip the package upgrade during the image build. | on | install and container scripts |
 | `EASY_DOCKER_GPG_FINGERPRINT` | `OPENCLAW_DOCKER_GPG_FINGERPRINT` | Expected fingerprint of the Docker signing key during the image build. | pinned in the Dockerfile | install and container scripts |
 | `EASY_DRY_RUN` | `OPENCLAW_DRY_RUN` | Print what the install script would do without doing it. | off | install and container scripts |
+| `EASY_MODEL_CATALOGUE_URL` |  | Where the published model catalogue index is read. Tests point it at a local server. | `https://models.host.example.com/models/index.json` | `runtime/src/catalog/catalogue-refresh.ts` |
+| `EASY_THINKING_BINDING_MISMATCH` |  | Set to `error` to have a model that binds its thinking refuse a request whose earlier conversation changed, instead of dropping the affected thinking block. For tests and test instances, where such an edit can only be a bug. | `drop_block` | `runtime/src/agents/pi-embedded-runner/anthropic-request-shape.ts` |
 | `EASY_GIT_UPDATE` | `OPENCLAW_GIT_UPDATE` | Update the git checkout during install. | on | install and container scripts |
 | `EASY_GUM_VERSION` | `OPENCLAW_GUM_VERSION` | Version of the prompt helper the install script downloads. | pinned in the script | install and container scripts |
 | `EASY_INSTALL_BROWSER` | `OPENCLAW_INSTALL_BROWSER` | Install a browser into the image. | off | install and container scripts |
@@ -545,6 +549,7 @@ Two names in this table are platform credentials, which no provider key lookup r
 
 | Provider id | Names accepted, in order |
 | --- | --- |
+| `anthropic` | `ANTHROPIC_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` |
 | `brave` | `BRAVE_API_KEY` |
 | `byteplus` | `BYTEPLUS_API_KEY` |
 | `cerebras` | `CEREBRAS_API_KEY` |

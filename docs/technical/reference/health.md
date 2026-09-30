@@ -31,7 +31,7 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 {
   "ready": true,
   "status": "healthy",
-  "runtime": "ready",
+  "gateway": "ready",
   "warmup": "ready",
   "elapsedMs": "integer or null",
   "timestamp": "ISO 8601 string",
@@ -46,7 +46,7 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 {
   "ready": false,
   "status": "unhealthy",
-  "runtime": "warm-up failed",
+  "gateway": "warm-up failed",
   "warmup": "failed",
   "error": "string or null",
   "elapsedMs": "integer or null",
@@ -62,7 +62,7 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 {
   "ready": false,
   "status": "starting",
-  "runtime": "warming up",
+  "gateway": "warming up",
   "warmup": "warm-up status, or starting when none was read",
   "elapsedMs": "integer or null",
   "timestamp": "ISO 8601 string",
@@ -71,7 +71,9 @@ The runtime multiplexes WebSocket and HTTP on a single port, 18789 by default (`
 }
 ```
 
-The warm-up statuses are `idle`, `starting`, `ready` and `failed`; a state file whose `status` field is missing reads as `idle`.
+The warm-up statuses are `idle`, `starting`, `ready` and `failed`; a state file whose `status` field is missing reads as `idle`. The `gateway` field keeps its wire name.
+
+`ready` means the boot is done, not only that the catalogue loaded (#878, v0.3.259). Once the model catalogue has loaded, the warm-up in `runtime/src/platform/gateway-warmup.ts` waits for every boot step still open to close before it writes `ready`, for at most 60 seconds (`BOOT_STEPS_WAIT_CAP_MS` in `runtime/src/infra/boot-profiler.ts`). It logs `[warm-up] readiness held <ms>ms until the boot steps closed (open at catalogue load: <steps>)`, or at the cap `[warm-up] boot steps still open after 60s (<steps>); writing the readiness marker anyway`. `elapsedMs` is the catalogue load alone, without that wait. Before this, the marker went out at catalogue load while the boot steps ran on, and WebSocket connects routed in that window timed out.
 
 All three branches carry `version` and `commit`, so a client learns which build it is polling before the gateway is ready to hold a socket. They are the same pair the handshake reports as `server.version` and `server.commit`: the runtime service version, which a deployment overrides with `EASY_VERSION`, and the commit from the runtime's build stamp. On an unstamped source checkout the commit reads `dev`.
 

@@ -107,7 +107,7 @@ Two fields are rejected rather than ignored: `n` must be absent or `1`, and `sto
 
 Everything else in the body is ignored in silence, including `top_p`, `stop`, `seed`, `presence_penalty`, `frequency_penalty`, `logprobs`, `response_format`, `parallel_tool_calls`, `stream_options`, `metadata` and `user`. Do not read a 200 as confirmation that one of those was honoured.
 
-Two behaviours are worth knowing before you send a forced tool choice. `tool_choice` is refused outright on one transport (`azure-openai-responses`), and on models the catalogue marks as refusing forced tool use, `required` and a named tool degrade to `auto` rather than failing the call. The tools themselves are always forwarded in full.
+Two behaviours are worth knowing before you send a forced tool choice. `tool_choice` is refused outright on one transport (`azure-openai-responses`), and on models the catalogue marks as refusing forced tool use, `required` and a named tool degrade to `auto` rather than failing the call. With `required` every tool is forwarded; with a named tool the tools are narrowed to that one since v0.3.273, so the `auto` sent in its place can only call it or answer.
 
 ### Non-streaming response
 
@@ -252,7 +252,7 @@ Anthropic models only, and the request is forwarded rather than read. The body g
 
 That is what a client depending on the full Anthropic feature set needs. Capabilities arrive as body fields paired with an `anthropic-beta` header, the pair travels together, and the set grows with every client release: a proxy holding an allow-list of the fields it has seen breaks the next capability on the release that introduces it. This surface holds no list. Thinking, prompt caching, tool schema fields, context management and betas that do not exist yet all pass through. Errors pass through for the same reason: a client's own retry logic reads the upstream's wording to decide which capability to disable, and an error wrapped in a gateway envelope defeats it even with the status preserved.
 
-Model ids are the plain Anthropic ones, `claude-sonnet-4-6` and the like, exactly as `GET /proxy/anthropic/v1/models` lists them. A qualified `provider/model` is accepted as the way to choose between two providers serving the same id; it is the one case where the body is edited, and only the `model` field, announced with `x-easy-proxy-unsupported: model-id-rewritten`. A model from another family answers 404 and points at the translating surface.
+Model ids are the plain Anthropic ones, `claude-sonnet-5-5` and the like, exactly as `GET /proxy/anthropic/v1/models` lists them. A qualified `provider/model` is accepted as the way to choose between two providers serving the same id; it is the one case where the body is edited, and only the `model` field, announced with `x-easy-proxy-unsupported: model-id-rewritten`. A model from another family answers 404 and points at the translating surface.
 
 `POST /proxy/anthropic/v1/messages/count_tokens` is forwarded to the provider's own counting route. It runs no inference, so it bills nothing and writes no call-log row.
 
@@ -291,6 +291,8 @@ Every family the installation serves, behind the Anthropic wire. Model ids are q
 | Stream shape | `message_start`, content blocks, `message_delta` carrying the full usage, `message_stop` |
 
 A stream that has said nothing for fifteen seconds gets a `ping` event, because the internal stream has none of its own and a client gives up on silence.
+
+A request to an adaptive Claude model, on this surface or the OpenAI one, is shaped from the model's catalogue row as a chat turn is (`runtime/src/agents/pi-embedded-runner/anthropic-request-shape.ts`, v0.3.273): an effort the caller asked for goes as adaptive thinking at that effort rather than as a budget, which that generation refuses; with no effort asked for, thinking is left as the caller built it; and what the row says the model refuses is stripped. Every other model is sent as the caller built it.
 
 Nothing is dropped silently. A request feature this surface cannot carry is named in an `x-easy-proxy-unsupported` response header, a comma-separated sorted list, and in a debug log line: `cache-control`, `container`, `context-management`, `mcp-servers`, `metadata`, `output-config`, `parallel-tool-use`, `service-tier`, `stop-sequences`, `thinking-blocks`, `top-k`, `top-p`. Two more follow the model's catalogue row: `temperature` when the model refuses a sampling parameter (the temperature is left out), and `tool-choice` when it refuses a forced tool choice (the request goes as `auto`, with the tools narrowed to the one named). A request with nothing to drop carries no such header.
 

@@ -14,27 +14,24 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 2. Phase `context`. Session facts resolve: agent id, session key, the channel this session is bound to, the prompt source (webchat, voice, channel or subagent) and whether this is the first turn.
 3. The agent's workspace resolves, `prompt-config.json` is read through a five-second cache, and host system paths are built, split into a host-wide block and an agent-workspace block.
 4. Mode `none` returns a single full stop and stops. That is how the passthrough agent is configured.
-5. For the configured default agent only, the update-gate directive and, when the safeguard is active, the low-disk directive with its skill body.
+5. For the configured default agent only, the update-gate directive and, when the safeguard is active, the low-disk directive with its skill body, which rides the model tail rather than the cached prefix.
 6. The registered primary Memory Space's `READ.md` is loaded.
-7. `basePrompt.customText`, if set, short-circuits the rest: safeguard, update directive and that text, with the memory section as the terminal block.
+7. `basePrompt.customText`, if set, short-circuits the rest: the update directive and that text as the prompt, the operator's time zone line and the memory section as the terminal block, and the open operator questions and the low-disk safeguard on the model tail.
 8. Skills resolve into force-loaded, hinted and discoverable tiers, then split into shared, role and agent scopes. Forge, flow-editor, channel and large-attachment injections are added here.
 9. Tool visibility resolves and the hint tables render, empty for a sandboxed agent, which cannot load what they advertise.
 10. Bootstrap files are read through a stat-validated cache; the three instruction scopes are read fresh, in one concurrent batch.
-11. Turn-scoped blocks are collected, then a sandboxed agent's `KNOWLEDGE/*.md` and an orchestration agent's job context.
-12. The builder returns `systemPrompt` (the shared prefix) and `appendFinalSystemContext` (everything else), plus `appendTrailingModelContext` when there is job context.
-13. The runtime composes the final text in `composeSystemPromptTerminalContext` (`runtime/src/agents/pi-embedded-runner/run/attempt.thread-helpers.ts`): shared prefix, its own standing `## Mid-turn messages` guidance, then the terminal block. It skips this for the `engram` agent and for a suppressed prompt, so a section placed only in the terminal block is lost on those paths.
+11. Turn-scoped blocks are collected for the model tail, then a sandboxed agent's `KNOWLEDGE/*.md` and an orchestration agent's job context.
+12. The builder returns `systemPrompt` (the shared prefix), `appendFinalSystemContext` (the terminal block) and `appendTrailingModelContext` (the model tail) whenever anything volatile is present, on every return path.
+13. The runtime composes the final text in `composeSystemPromptTerminalContext` (`runtime/src/agents/pi-embedded-runner/run/attempt.thread-helpers.ts`): shared prefix, its own standing `## Mid-turn messages` guidance, then the terminal block. It skips this for the `engram` agent and for a suppressed prompt, so a section placed only in the terminal block is lost on those paths. The model tail never enters the system prompt: the runner delivers it as a transcript entry ([The model tail](#the-model-tail) below).
 
 ## The sections
 
 | Section | Block | Fed by |
 |---|---|---|
-| Low-disk safeguard directive and skill body | shared | cached safeguard state, default agent only |
 | Force-loaded skill bodies, then `## Available Skills` | shared | skills common to every ordinary role |
 | `## System paths`, `## What survives a restart` | shared | state dir, config file, tools dir, `EASY_PUBLIC_URL` |
-| Component versions | shared | background version refresh |
 | `## Mid-turn messages` | runtime | `buildMidTurnSteeringPromptSection` |
 | Role force-loads, then `## Additional Skills` | terminal | role, project, channel and session skills |
-| Interrupt blocks: loop-break warning, open flow asks, recent large uploads | terminal | the failure-loop tracker, Flowdown pending asks, the large-upload tracker |
 | Update directive | terminal | the update gate, default agent only |
 | `prependText` | terminal | prompt config |
 | Forge and flow-editor directives | terminal | the kind of session |
@@ -42,17 +39,26 @@ The runtime fires `before_prompt_build` twice per turn, and one callback handles
 | Instruction hierarchy | terminal | the three instruction files |
 | Bootstrap files under `## <filename>`, with `## About the operator` after ROLE.md | terminal | workspace files enabled in prompt config; the operator card's notes for a non-sandboxed agent in the operator's own chats, the name alone for a sandboxed agent or in a chat another instance started (`agents/prompt/operator-section.ts`) |
 | `## Agent workspace` | terminal | this agent's workspace path |
-| `[Active surfaces: ...]`, conversation mode, a hosted chat's one-line reminder that the reply leaves this instance, the loop-break warning | model tail, after the cache breakpoint (never a system block, since 2026-09-11) | surface presence, the node registry, voice modes, and whether somebody on another instance started the chat (`a2a/conversation/hosted-turn.ts`, which also force-loads `remote-agent-writing` for that chat) |
 | `## Runtime` | terminal | agent name and id, workspace, source, channel; then `Please use local times for the operator: <zone>`, the card's zone else the browser's marked as a hint, never the host's, and none for a sandboxed agent or a chat another instance started |
 | `appendText` | terminal | prompt config |
 | `## Agent Skills` | terminal | skills in `<workspace>/skills/` |
 | `## Primary memory READ.md` | terminal | the registered primary Memory Space |
 | Sandbox knowledge | terminal | `KNOWLEDGE/*.md`, sandboxed agents only |
-| Job context | message tail | the active job, orchestration agents |
+| Component versions, `[Active surfaces: ...]`, conversation mode, a hosted chat's one-line reminder that the reply leaves this instance | model tail (never a system block, since 2026-09-11; the component versions since v0.3.257, #867) | background version refresh and the voice tunnel, surface presence, the node registry, voice modes, and whether somebody on another instance started the chat (`a2a/conversation/hosted-turn.ts`, which also force-loads `remote-agent-writing` for that chat) |
+| Job context | model tail | the active job, orchestration agents |
+| Interrupts, in this order: open flow asks, open operator questions, recent large uploads, the low-disk safeguard directive and skill body, then the loop-break warning last | model tail (the asks, uploads and safeguard since v0.3.257, #867) | Flowdown pending asks, the operator channel's unanswered questions, the large-upload tracker, the cached safeguard state (default agent only), the failure-loop tracker |
 
 The per-computer Easy Rider lines are not in the prompt at all. A chat reads them in its transcript, as typed `rider-mode-changed` system entries written only when a line changes for that chat: its first turn, a connect, a disconnect or a change of access (`runtime/src/agents/prompt/rider-lines.ts`, `runtime/src/infra/rider-session-lines.ts`, #810).
 
-Two exceptions. A sandboxed agent's role skills move into the shared block, ahead of host guidance, so the sandbox kernel keeps its authority. Job context stays out of the system prompt altogether: it changes whenever a task transitions, and anything moving inside the cached prefix invalidates everything behind it.
+Two exceptions. A sandboxed agent's role skills move into the shared block, ahead of host guidance, so the sandbox kernel keeps its authority. And nothing on the model tail enters the system prompt at all: each part moves within a chat (job context whenever a task transitions, the surfaces on every attach and detach, the component versions with the voice tunnel, the safeguard with disk state), and anything moving inside the cached prefix invalidates everything behind it.
+
+## The model tail
+
+The model tail, `appendTrailingModelContext`, is where everything that moves within a chat goes (the ruling of 2026-09-11; #631, #867). Both provider families cache tools, then system, then messages, so one changed byte in the system block throws away every message token behind it.
+
+Since v0.3.274 the tail is append-only (#888; `runtime/src/agents/pi-embedded-runner/run/attach-trailing-model-context.ts`). It is built once per attempt and reaches the model as a hidden typed `agent-turn-context` entry. Whenever pi's loop polls its steering queue right before a model call, at the start and after each batch of tool results, a copy is appended after the turn's own input if its text differs from the newest copy the model can already see. The loop keeps the copy in place for every later call of the run, and the session persists it in order, so each request is the previous one with messages appended, within a run and across runs. That keeps valid the thinking blocks of the models that bind them to the conversation before them, and it keeps the prompt cache reading through the previous run. Before, each call got a fresh copy at the end of its messages and the next call dropped it, which edited the prefix before every assistant turn of a tool loop.
+
+A run normally writes one copy. Speak back writes a second after `audio_say` has spoken, without its "speak first" block (#748), and the copy already sent stays byte-identical. The copy is recognised the same way live and after a reload (`isAgentTurnContextMessage` in `runtime/src/agents/system-message-context.ts`). It is never merged into the operator's message on any path, never counted as a turn by the history limit, never quoted by the session previews and never drawn in the chat. The compaction summariser leaves it out, so the first call after a compaction writes a fresh copy unless the retained trail already holds the current one. No transcript reader files it, or any other typed entry, as the operator's words (`isTypedSystemEntry` in `runtime/src/sessions/system-entry-reader.ts`).
 
 ## The three instruction scopes
 
@@ -97,6 +103,8 @@ One file per agent workspace holds the per-agent controls (`runtime/src/agents/p
 The shared skill set is derived, not listed. `getCacheSharedSkillNames` intersects the force-loaded and hinted defaults across every ordinary role, excluding `engram`, `passthrough` and `sandbox`, so cache policy cannot drift from role configuration. A role, project or workspace override of a normally shared skill is kept out of the shared prefix, because its body may differ from the universal copy. System paths split on the same principle.
 
 Two provider families are served by one order. One reuses exact token prefixes, so the longest common prefix wins. The other caches at content-block breakpoints, so the terminal block travels to the provider wrapper on an enumerable symbol (`runtime/src/agents/pi-embedded-runner/system-prompt-cache-context.ts`), which survives the wrapper's clone but never reaches the JSON payload, and is split into its own system block. One limit remains: tool schemas sit ahead of the system block in that hierarchy, so two agents exposing different tool counts cannot share a system cache entry even when their prompt text is byte-identical.
+
+The message breakpoint follows two rules on the Anthropic wire. The copy of the model tail that a call introduces is marked ephemeral for that call only, so the final breakpoint sits on the operator's message on that call and on the last tool result after it; the tools and system breakpoints do not move. And a breakpoint never stays on a promoted system entry. For a model whose catalogue row sets `systemRoleMessages`, a run of typed entries that follows a user turn and precedes an assistant turn, or ends the request, goes out as `role: "system"` (`promoteTaggedAnthropicSystemRoleMessages` in `runtime/src/agents/pi-embedded-runner/anthropic-stream-wrappers.ts`). Since v0.3.275 a breakpoint on those messages moves, with its TTL, onto the last block of the user turn they follow. A promoted message's role is decided afresh on each request by what follows it, and a breakpoint on it wrote cache the next request never read; the user turn before it is sent the same way by every later request, so a run woken by a teammate's reply, a job completion or a timer caches through that turn and the next run reads it back.
 
 A temporary experiment switch, `OPENCLAW_HIDE_PROMPT_CATALOGUES`, renders every hint table empty and leaves force-loaded content untouched; everything the tables list stays reachable through search.
 
