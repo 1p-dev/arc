@@ -98,6 +98,17 @@ export async function verifyReauthProof(params: {
   return { ok: true, userId: user.id };
 }
 
+/**
+ * The id of the user signed in on the requesting connection's browser device,
+ * or null (a token-only or CLI client, or no auth service in this process).
+ * For audit actors; it proves nothing about the password.
+ */
+export function signedInUserId(client: ReauthClient | null | undefined, service?: EasyAuthService): string | null {
+  const deviceId = client?.connect?.device?.id?.trim();
+  const auth = service ?? peekProcessEasyAuthService();
+  return (deviceId && auth?.getUserByDeviceId(deviceId)?.id) || null;
+}
+
 /** Test seam: forget every user's wrong-password count. */
 export function resetReauthLimiterForTests(): void {
   const store = globalThis as Record<PropertyKey, unknown>;

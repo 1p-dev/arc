@@ -18,6 +18,7 @@ import {
   type Selection,
 } from "./manifest.js";
 import { discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
+import type { ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -34,6 +35,8 @@ interface GatewayApi {
       params?: Record<string, unknown>;
       respond: (ok: boolean, payload?: unknown, error?: { code: string; message: string }) => void;
       connection?: { principal?: { id?: string } };
+      /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
+      client?: ReauthClient | null;
       context?: { cron?: ScheduledTaskAdapter };
     }) => void | Promise<void>,
   ) => void;
@@ -331,15 +334,16 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // The passphrase of an encrypted import: checked against a part's age header
   // (a staged part's, or the move listing's before any part arrives) and held in
   // memory for this import only (import-unlock.ts). Never logged, stored or echoed.
-  api.registerGatewayMethod("backup.import.unlock", async ({ params, respond, connection }) => {
+  api.registerGatewayMethod("backup.import.unlock", async ({ params, respond, connection, client }) => {
     const id = textFromUnknown(params?.importId ?? "");
     if (!getImport(id)) {
       respond(false, undefined, { code: "not_found", message: "import not found" });
       return;
     }
-    const [{ unlockImport, UNLOCK_REFUSAL_MESSAGES }, { importStagingDir }] = await Promise.all([
+    const [{ unlockImport, UNLOCK_REFUSAL_MESSAGES }, { importStagingDir }, { signedInUserId }] = await Promise.all([
       import("./import-unlock.js"),
       import("./import-staging.js"),
+      import("./reauth.js"),
     ]);
     try {
       const outcome = await unlockImport({
@@ -347,7 +351,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         passphrase: params?.passphrase,
         ageHeaderBase64: params?.ageHeaderBase64,
         stagingDir: importStagingDir(id),
-        actor: connection?.principal?.id ?? "unknown",
+        actor: signedInUserId(client) ?? connection?.principal?.id ?? "unknown",
       });
       if (outcome.ok) {
         const response: ImportUnlockResponse = { unlocked: true };

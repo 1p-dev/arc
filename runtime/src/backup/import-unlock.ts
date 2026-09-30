@@ -16,6 +16,7 @@
 import { createHash } from "node:crypto";
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
+import type yauzl from "yauzl";
 import { createAuthRateLimiter, type AuthRateLimiter } from "../gateway/auth-rate-limit.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
@@ -199,15 +200,25 @@ export function isImportUnlocked(importId: string): boolean {
   return unlocks().has(importId);
 }
 
+/** An encrypted part of an import that holds no passphrase (never unlocked, forgotten, or the process restarted). */
+export class ImportLockedError extends Error {
+  readonly code = "passphrase_required";
+
+  constructor() {
+    super("passphrase_required: this backup is encrypted; enter its passphrase first");
+    this.name = "ImportLockedError";
+  }
+}
+
 /**
- * The unlocker for one import's parts. Throws `passphrase_required` while the
+ * The unlocker for one import's parts. Throws `ImportLockedError` while the
  * import holds no passphrase; the reader checks every header's MAC after.
  */
 export function importPartUnlocker(importId: string): AgeUnlocker {
   return async (header) => {
     const entry = unlocks().get(importId);
     if (!entry) {
-      throw new Error("passphrase_required");
+      throw new ImportLockedError();
     }
     const digest = headerDigest(header);
     const cached = entry.fileKeys.get(digest);
@@ -221,12 +232,14 @@ export function importPartUnlocker(importId: string): AgeUnlocker {
 }
 
 /**
- * Opens one staged encrypted part of an import as a zip, read in place: what
- * lane 3's part dispatcher registers for `.age` parts. Throws
- * `passphrase_required` while the import is locked.
+ * Opens one staged encrypted part of an import as a zip, read in place: the
+ * opener lane 3's part dispatcher (`openStagedPartZip`) uses for `.age` parts.
+ * Lazy and not auto-closed, like its plain parts: the caller closes the zip,
+ * which closes the part and zeroes its key. Throws `ImportLockedError` while
+ * the import is locked.
  */
-export function openEncryptedStagedPart(path: string, importId: string) {
-  return openAgePart(path, importPartUnlocker(importId));
+export function openEncryptedStagedPart(path: string, importId: string): Promise<yauzl.ZipFile> {
+  return openAgePart(path, importPartUnlocker(importId), { lazyEntries: true, autoClose: false });
 }
 
 /** Forgets an import's passphrase and file keys, zeroing them: when the import is done, cancelled, failed or expired. */

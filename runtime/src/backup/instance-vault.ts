@@ -30,6 +30,7 @@ import {
 } from "../vault/types.js";
 import {
   INSTANCE_ARCHIVE_PATHS,
+  type InstanceBundle,
   type OmittedVaultItem,
   type VaultGrantExport,
   type VaultItemExport,
@@ -138,6 +139,48 @@ export async function listOmittedVaultItems(options: { service?: VaultService } 
   return items
     .filter((item) => !isPlatformManagedVaultItem(item.metadata))
     .map((item) => ({ id: item.id, title: item.metadata.title, kind: item.metadata.kind }));
+}
+
+/**
+ * The `instance` packer's vault step: the whole body of lane 1's
+ * `packInstanceVault` call point. Ticked, the items go into the part through
+ * `append` at their archive path, and the buffer is zeroed once appended;
+ * ticked without encryption is refused (a passphrase is mandatory with
+ * secrets). Unticked, the items are listed by title and kind for the
+ * checklist; a vault that cannot be read then yields an empty list and a
+ * warning rather than failing the rest of the backup.
+ */
+export async function packVaultForBackup(params: {
+  includeSecrets: boolean;
+  encrypted: boolean;
+  /** Appends one entry to the part being written; resolves once the entry is consumed. */
+  append: (archivePath: string, data: Buffer) => Promise<void>;
+  service?: VaultService;
+}): Promise<{ vault: InstanceBundle["vault"]; omittedVaultItems: OmittedVaultItem[] }> {
+  if (!params.includeSecrets) {
+    try {
+      return { vault: null, omittedVaultItems: await listOmittedVaultItems({ service: params.service }) };
+    } catch (error) {
+      log.warn(
+        `vault items could not be listed for the checklist: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { vault: null, omittedVaultItems: [] };
+    }
+  }
+  const exported = await exportVaultItems({
+    includeSecrets: true,
+    encrypted: params.encrypted,
+    service: params.service,
+  });
+  try {
+    await params.append(exported.archivePath, exported.data);
+  } finally {
+    exported.data.fill(0);
+  }
+  return {
+    vault: { archivePath: exported.archivePath, itemCount: exported.itemCount, sha256: exported.sha256 },
+    omittedVaultItems: [],
+  };
 }
 
 // ---------------------------------------------------------------------------

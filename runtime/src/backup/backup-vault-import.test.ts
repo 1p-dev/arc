@@ -7,7 +7,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { MANAGED_INFRASTRUCTURE_SOURCE_TYPE } from "../vault/managed-items.js";
@@ -20,7 +20,13 @@ import {
 import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
 import type { VaultAuthorizationContext, VaultItemMetadata } from "../vault/types.js";
-import { exportVaultItems, importVaultItems, listOmittedVaultItems, readVaultItemsJsonl } from "./instance-vault.js";
+import {
+  exportVaultItems,
+  importVaultItems,
+  listOmittedVaultItems,
+  packVaultForBackup,
+  readVaultItemsJsonl,
+} from "./instance-vault.js";
 
 const operator: VaultAuthorizationContext = {
   principalType: "operator",
@@ -254,6 +260,35 @@ describe("vault items through a full backup", () => {
     const importAudit = (await target.listAudit(operator, 500)).filter((entry) => entry.action === "backup_import");
     expect(importAudit).toHaveLength(3);
     expect(importAudit.every((entry) => entry.outcome === "allowed")).toBe(true);
+  });
+
+  it("packs for the instance bundle: ticked into the part and zeroed, unticked as a checklist", async () => {
+    const seeded = await seedSource();
+    const appended: Array<{ path: string; copy: Buffer; original: Buffer }> = [];
+    const ticked = await packVaultForBackup({
+      includeSecrets: true,
+      encrypted: true,
+      service: source,
+      append: async (archivePath, data) => {
+        appended.push({ path: archivePath, copy: Buffer.from(data), original: data });
+      },
+    });
+    expect(ticked.omittedVaultItems).toEqual([]);
+    expect(ticked.vault).toMatchObject({ archivePath: "instance/vault/items.jsonl", itemCount: 3 });
+    expect(appended).toHaveLength(1);
+    expect(readVaultItemsJsonl(appended[0].copy).map((item) => item.id)).toContain(seeded.openai.id);
+    // The buffer handed to the writer is zeroed once the entry is consumed.
+    expect(appended[0].original.every((byte) => byte === 0)).toBe(true);
+
+    const append = vi.fn(async () => undefined);
+    const unticked = await packVaultForBackup({ includeSecrets: false, encrypted: false, service: source, append });
+    expect(unticked.vault).toBeNull();
+    expect(unticked.omittedVaultItems).toHaveLength(3);
+    expect(append).not.toHaveBeenCalled();
+
+    await expect(
+      packVaultForBackup({ includeSecrets: true, encrypted: false, service: source, append }),
+    ).rejects.toThrow("vault_export_requires_encryption");
   });
 
   it("reads items.jsonl strictly and never echoes a line", () => {

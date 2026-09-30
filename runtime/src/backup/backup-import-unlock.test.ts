@@ -10,8 +10,10 @@ import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatPartFileName } from "./full-contracts.js";
+import { registerBackupGatewayMethods } from "./gateway.js";
 import {
   forgetImportUnlock,
+  ImportLockedError,
   importPartUnlocker,
   isImportUnlocked,
   openEncryptedStagedPart,
@@ -20,7 +22,13 @@ import {
 import { BackupPassphrase, createAgeEncryptStream, readAgeHeaderBase64 } from "./part-encryption.js";
 
 const writeAudit = vi.hoisted(() => vi.fn());
-vi.mock("./audit.js", () => ({ writeAudit }));
+vi.mock("./audit.js", () => ({ writeAudit, listAudit: () => [] }));
+const staged = vi.hoisted(() => ({ dir: "" }));
+vi.mock("./import-staging.js", () => ({ importStagingDir: () => staged.dir }));
+vi.mock("./registry.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./registry.js")>()),
+  getImport: (id: string) => (id.startsWith("import") ? { id } : undefined),
+}));
 
 const PASSPHRASE = "unlock canary passphrase 77"; // secret-scan-ok: test passphrase
 const EXPORT_ID = "abc123";
@@ -63,10 +71,13 @@ describe("unlocking an encrypted import", () => {
     unlockImport({ importId, passphrase, stagingDir: staging, actor: "operator", ...extra });
 
   it("refuses a wrong passphrase against a staged part and keeps nothing", async () => {
-    await writeEncryptedPart(staging, 1);
+    const part = await writeEncryptedPart(staging, 1);
     await expect(unlock("not the passphrase")).resolves.toEqual({ ok: false, refusal: "wrong_passphrase" });
     expect(isImportUnlocked(importId)).toBe(false);
     await expect(importPartUnlocker(importId)({} as never)).rejects.toThrow("passphrase_required");
+    // The code lane 3's dispatcher reads, the same as its own locked-part error.
+    await expect(openEncryptedStagedPart(part, importId)).rejects.toMatchObject({ code: "passphrase_required" });
+    await expect(openEncryptedStagedPart(part, importId)).rejects.toBeInstanceOf(ImportLockedError);
   });
 
   it("holds the right passphrase for this import only, opens its parts in place, and forgets it", async () => {
@@ -81,6 +92,8 @@ describe("unlocking an encrypted import", () => {
       [part2, "part 2"],
     ] as const) {
       const zip = await openEncryptedStagedPart(file, importId);
+      // Lazy and not auto-closed, like a plain staged part: the caller closes it.
+      expect(zip.autoClose).toBe(false);
       const content = await new Promise<string>((resolve, reject) => {
         zip.on("entry", (entry) =>
           zip.openReadStream(entry, (error, stream) => {
@@ -146,6 +159,34 @@ describe("unlocking an encrypted import", () => {
       await expect(unlock(`guess number ${attempt}`)).resolves.toMatchObject({ refusal: "wrong_passphrase" });
     }
     await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: false, refusal: "too_many_attempts" });
+  });
+
+  it("answers backup.import.unlock over the gateway with a code, never the passphrase", async () => {
+    await writeEncryptedPart(staging, 1);
+    staged.dir = staging;
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const call = async (params: Record<string, unknown>) => {
+      const respond = vi.fn();
+      await handlers.get("backup.import.unlock")!({ params, respond, client: { connect: {} } });
+      return respond.mock.calls[0];
+    };
+    expect(await call({ importId, passphrase: "wrong wrong wrong" })).toEqual([
+      false,
+      undefined,
+      { code: "wrong_passphrase", message: "That passphrase does not open this backup." },
+    ]);
+    expect(await call({ importId, passphrase: PASSPHRASE })).toEqual([true, { unlocked: true }]);
+    expect(isImportUnlocked(importId)).toBe(true);
+    expect(await call({ importId: "unknown1", passphrase: PASSPHRASE })).toEqual([
+      false,
+      undefined,
+      { code: "not_found", message: "import not found" },
+    ]);
+    expect(JSON.stringify(writeAudit.mock.calls)).not.toContain(PASSPHRASE);
   });
 
   it("audits each attempt without the passphrase", async () => {

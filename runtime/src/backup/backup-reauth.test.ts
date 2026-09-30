@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createEasyAuthService, type EasyAuthService } from "../gateway/easy-auth-service.js";
-import { REAUTH_REFUSAL_MESSAGES, resetReauthLimiterForTests, verifyReauthProof } from "./reauth.js";
+import { REAUTH_REFUSAL_MESSAGES, resetReauthLimiterForTests, signedInUserId, verifyReauthProof } from "./reauth.js";
 
 const PASSWORD = "operator reauth canary 41"; // secret-scan-ok: test credential
 
@@ -95,6 +95,13 @@ describe("the password re-check", () => {
     await expect(
       verifyReauthProof({ proof: { password: PASSWORD }, client: signedIn, service }),
     ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("names the signed-in user for audit actors, and nobody for a token-only client", () => {
+    expect(signedInUserId(signedIn, service)).toBe("seed-user");
+    expect(signedInUserId({ connect: {} }, service)).toBeNull();
+    expect(signedInUserId(null, service)).toBeNull();
+    expect(signedInUserId(signedIn)).toBeNull();
   });
 
   it("keeps nothing: the same proof is checked afresh each time and never echoed", async () => {
