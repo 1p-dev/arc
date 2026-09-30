@@ -16,7 +16,7 @@ Restore tab (`/admin/backups/restore`). The parts arrive by the drop zone or by 
 
 ## Dropping the files
 
-One drop zone, and a real **Choose files** button that does everything a drop does (the way on a phone or by keyboard). Drop every part at once or a few at a time, in any order: `export-<id>-part-001.zip` onwards, `.zip.age` when encrypted. Drop the manifest file too (`export-<id>.master-manifest.json`, the last link on the old instance's download list), and every part is checked against it. An unencrypted part is recognised even when renamed; an encrypted part is recognised only by its file name until the passphrase unlocks it, so keep encrypted parts named as downloaded.
+One drop zone, and a **Choose files** button that does everything a drop does (the way on a phone or by keyboard). Drop every part at once or a few at a time, in any order: `export-<id>-part-001.zip` onwards, `.zip.age` when encrypted. Drop the manifest file too (`export-<id>.master-manifest.json`, `.json.age` when encrypted, the last link on the old instance's download list), and every part is checked against it. An unencrypted part is recognised even when renamed; an encrypted part is recognised only by its file name until the passphrase unlocks it, so keep encrypted parts named as downloaded.
 
 The last part uploads first, so the instance knows what is coming before gigabytes move. Each part shows its progress and can be paused, cancelled, or resumed by dropping the same file again. Keep the page open while uploading. Once every part is in, checking and restoring run on the instance: the page can be closed, and the import's link brings it back where it was.
 

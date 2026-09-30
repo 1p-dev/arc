@@ -100,8 +100,8 @@ export interface BackupStatusQuery {
   auditLimit: number;
 }
 
-/** Reads the snapshot; swapped in tests. */
-export type BackupStatusReader = (query: BackupStatusQuery) => BackupStatusSnapshot;
+/** Reads the snapshot; swapped in tests. May be async: the prepared-set and move status readers are. */
+export type BackupStatusReader = (query: BackupStatusQuery) => BackupStatusSnapshot | Promise<BackupStatusSnapshot>;
 
 function iso(epochMs: number | null | undefined): string {
   return typeof epochMs === "number" && Number.isFinite(epochMs) ? new Date(epochMs).toISOString() : "";
@@ -390,7 +390,7 @@ export function createBackupStatusTool(options: { read?: BackupStatusReader } = 
       };
       let snapshot: BackupStatusSnapshot;
       try {
-        snapshot = read(query);
+        snapshot = await read(query);
       } catch (cause) {
         return errorResult({
           tool: BACKUP_STATUS_TOOL_NAME,
