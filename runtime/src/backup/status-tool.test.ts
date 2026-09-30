@@ -112,28 +112,42 @@ function poisonedSnapshot(): BackupStatusSnapshot {
           error: `pull stopped at ${MOVE_CODE}`,
           ...smuggled,
         } as never,
-        pull: { refusal: "unreachable", ...smuggled } as never,
+        pull: { state: "refused", refusal: "unreachable", ...smuggled } as never,
       },
     ],
     audit: [
       {
-        id: 7,
-        at: 1_700_000_000_000,
-        actor: "operator",
-        action: "move.issue",
-        targetId: "abc",
-        details: {
-          passphrase: PASSPHRASE,
-          password: PASSWORD,
-          token: SERVE_TOKEN, // secret-scan-ok: a test canary, not a credential
-          moveCode: MOVE_CODE,
-          code: MOVE_CODE,
-          url: `/__files__/${SERVE_TOKEN}/export-abc-part-001.zip`,
-          list: [{ apiKey: API_KEY }, `x ${MOVE_CODE}`],
-          partCount: 9,
+        importId: null,
+        row: {
+          id: 7,
+          at: 1_700_000_000_000,
+          actor: "operator",
+          action: "move.issue",
+          targetId: "abc",
+          details: {
+            passphrase: PASSPHRASE,
+            password: PASSWORD,
+            token: SERVE_TOKEN, // secret-scan-ok: a test canary, not a credential
+            moveCode: MOVE_CODE,
+            code: MOVE_CODE,
+            url: `/__files__/${SERVE_TOKEN}/export-abc-part-001.zip`,
+            list: [{ apiKey: API_KEY }, `x ${MOVE_CODE}`],
+            partCount: 9,
+          },
+          ...smuggled,
+        } as never,
+      },
+      {
+        importId: "imp1",
+        row: {
+          id: 8,
+          at: 1_700_000_100_000,
+          actor: "operator",
+          action: "import.golive",
+          targetId: "imp1",
+          details: null,
         },
-        ...smuggled,
-      } as never,
+      },
     ],
   };
 }
@@ -195,10 +209,19 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "link",
       "phase",
       "pullRefusal",
+      "pullState",
       "source",
       "status",
     ]);
-    expect(Object.keys(output.audit[0]).toSorted()).toEqual(["action", "actor", "at", "details", "id", "targetId"]);
+    expect(Object.keys(output.audit[0]).toSorted()).toEqual([
+      "action",
+      "actor",
+      "at",
+      "details",
+      "id",
+      "link",
+      "targetId",
+    ]);
   });
 
   it("keeps what an agent needs to explain the state", () => {
@@ -219,6 +242,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       phase: "restarting",
       source: "pull",
       fullRestore: true,
+      pullState: "refused",
       pullRefusal: "unreachable",
       hold: { held: 2, releasedAt: null },
       link: "/admin/backups/restore?import=imp1",
@@ -229,6 +253,8 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
     // A download link or another origin is never offered as the place to fix something.
     expect(restore.checklist.map((item) => item.link)).toEqual([null, null, "/admin/backups/restore?import=imp1"]);
     expect(output.audit[0].details).toMatchObject({ partCount: 9 });
+    // An audit row about an import opens that import; any other opens the Audit log.
+    expect(output.audit.map((row) => row.link)).toEqual(["/admin/backups/audit", "/admin/backups/restore?import=imp1"]);
   });
 
   it("reports nothing held once Go live has released the hold", () => {
@@ -249,7 +275,10 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
 
   it("bounds a detail blob it cannot show whole", () => {
     const snapshot = poisonedSnapshot();
-    snapshot.audit[0] = { ...snapshot.audit[0], details: { skipped: "x".repeat(5000), partCount: 1 } };
+    snapshot.audit[0] = {
+      importId: null,
+      row: { ...snapshot.audit[0].row, details: { skipped: "x".repeat(5000), partCount: 1 } },
+    };
     expect(buildBackupStatusOutput(snapshot).audit[0].details).toEqual({
       truncated: true,
       keys: ["skipped", "partCount"],
@@ -293,6 +322,9 @@ describe("backup_status: reading the backup records", () => {
     createImport("imp2", "operator");
     writeAudit("operator", "export.ready", "exp1", { passphrase: PASSPHRASE, serveToken: SERVE_TOKEN, partCount: 1 }); // secret-scan-ok: test canaries, not credentials
     writeAudit("operator", "import.failed", "imp1", { error: `code ${MOVE_CODE}` });
+    // Move rows: the old instance's are about its export, the new instance's can be about the import.
+    writeAudit("operator", "move.issue" as never, "exp1", { code: MOVE_CODE });
+    writeAudit("system", "move.part" as never, "imp2", { part: 1 });
   }
 
   it("lists backups, imports and the audit tail with links, and no secret", async () => {
@@ -324,7 +356,13 @@ describe("backup_status: reading the backup records", () => {
       link: restoreImportLink("imp1"),
     });
     expect(failed?.error).toContain("stopped:");
-    expect(output.audit.map((row) => row.action).toSorted()).toEqual(["export.ready", "import.failed"]);
+    expect(output.audit.map((row) => [row.action, row.link]).toSorted((a, b) => a[0].localeCompare(b[0]))).toEqual([
+      ["export.ready", "/admin/backups/audit"],
+      ["import.failed", restoreImportLink("imp1")],
+      ["move.issue", "/admin/backups/audit"],
+      ["move.part", restoreImportLink("imp2")],
+    ]);
+    expect(failed?.pullState).toBeNull();
   });
 
   it("focuses on one import and its own audit rows", async () => {

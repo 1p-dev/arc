@@ -42,6 +42,9 @@ export const BACKUP_STATUS_TOOL_NAME = "backup_status";
 /** The Backup tab, where every backup and move is shown. */
 export const BACKUP_TAB_LINK = "/admin/backups";
 
+/** The Audit log section, for audit rows about no particular import. */
+export const AUDIT_LOG_LINK = "/admin/backups/audit";
+
 /** The Restore tab showing one import's current state. */
 export function restoreImportLink(importId: string): string {
   return `/admin/backups/restore?import=${encodeURIComponent(importId)}`;
@@ -76,14 +79,15 @@ export interface BackupStatusImportSource {
     "importId" | "status" | "phase" | "source" | "preview" | "hold" | "checklist" | "error"
   >;
   /** The pull that feeds it, when its parts arrive by code. */
-  pull: Pick<PullStatusResponse, "refusal"> | null;
+  pull: Pick<PullStatusResponse, "state" | "refusal"> | null;
 }
 
 /** Everything one call reads. */
 export interface BackupStatusSnapshot {
   backups: BackupStatusBackupSource[];
   imports: BackupStatusImportSource[];
-  audit: AuditListItem[];
+  /** Audit rows, each with the import it is about, if any, for its link. */
+  audit: Array<{ row: AuditListItem; importId: string | null }>;
 }
 
 /** What one call asks for. */
@@ -164,10 +168,27 @@ export const readBackupStatusSnapshot: BackupStatusReader = (query) => {
   const auditRows = query.auditLimit
     ? listAudit(query.auditLimit, 0, query.importId ? { targetId: query.importId } : undefined)
     : [];
+  const isImport = new Map(importRecords.map((record) => [record.id, true]));
+  const aboutImport = (row: { action: string; targetId: string }): boolean => {
+    if (row.action.startsWith("import.")) {
+      return true;
+    }
+    // A move row's target is an export on the old instance; on the new one it can be the import.
+    if (row.action.startsWith("move.")) {
+      if (!isImport.has(row.targetId)) {
+        isImport.set(row.targetId, getImport(row.targetId) !== null);
+      }
+      return isImport.get(row.targetId) === true;
+    }
+    return false;
+  };
   return {
     backups: query.importId ? [] : listExports(query.limit).map(backupSourceFromRecord),
     imports: importRecords.map(importSourceFromRecord),
-    audit: auditRows.map((row) => ({ ...row, action: row.action as AuditActionV7 })),
+    audit: auditRows.map((row) => ({
+      row: { ...row, action: row.action as AuditActionV7 },
+      importId: aboutImport(row) ? row.targetId : null,
+    })),
   };
 };
 
@@ -259,7 +280,7 @@ function checklistOut(item: FinishChecklistItem): FinishChecklistItem {
   };
 }
 
-function auditOut(row: AuditListItem): AuditListItem {
+function auditOut({ row, importId }: BackupStatusSnapshot["audit"][number]): BackupStatusToolOutput["audit"][number] {
   return {
     id: row.id,
     at: row.at,
@@ -267,6 +288,7 @@ function auditOut(row: AuditListItem): AuditListItem {
     action: row.action,
     targetId: row.targetId,
     details: scrubDetails(row.details),
+    link: importId ? restoreImportLink(importId) : AUDIT_LOG_LINK,
   };
 }
 
@@ -292,6 +314,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
       source: status.source,
       fullRestore: status.preview?.fullRestore === true,
       blockers: (status.preview?.blockers ?? []).map(blockerOut),
+      pullState: pull?.state ?? null,
       pullRefusal: pull?.refusal ?? null,
       error: scrubNullableText(status.error),
       hold: status.hold
@@ -321,7 +344,7 @@ function boundedInteger(value: unknown, fallback: number, min: number, max: numb
 export const BACKUP_STATUS_TOOL_DESCRIPTION =
   "Read this instance's backups and restores: recent backups (full or selective, state, parts ready, " +
   "secrets included, a move by code in progress), recent imports (state, phase, what blocks a restore, " +
-  "why a pull was refused, items paused until Go live, the Finish setting up checklist) and the latest " +
+  "a pull's state and why it was refused, items paused until Go live, the Finish setting up checklist) and the latest " +
   "audit entries, each with a link to the exact page. Pass importId for one import. Read-only: it never " +
   "returns a passphrase, move code, download link or secret, and starting a backup, moving, restoring " +
   "and Go live stay with the operator on the Backups page. The backup-router skill explains every field.";
