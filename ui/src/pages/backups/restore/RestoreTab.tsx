@@ -275,6 +275,10 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
   const phase = state.phase;
   const server = state.server;
   const summary = server?.preview?.summary ?? state.pull?.summary ?? state.manifest?.summary ?? null;
+  // Where the backup comes from: for a pull the host in the code, which the code proves, never the name the
+  // archive gives itself; for dropped files, that name.
+  const from =
+    state.source === "pull" ? (server?.sourceHost ?? state.pull?.sourceHost ?? null) : (summary?.sourceInstanceLabel ?? null);
 
   const restoreEverything = async () => {
     const password = await askReauth({
@@ -428,7 +432,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           <div>
             <h2 id="restore-preview-heading" className="text-lg font-semibold">Ready to restore</h2>
             <p className="text-xs text-muted-foreground">
-              {summary.sourceInstanceLabel ? `From ${summary.sourceInstanceLabel} · ` : ""}Easy {summary.sourceRuntimeVersion} · {formatBytes(summary.restoredBytes)}
+              {from ? `From ${from} · ` : ""}Easy {summary.sourceRuntimeVersion} · {formatBytes(summary.restoredBytes)}
               {summary.encrypted ? " · encrypted" : ""}
               {summary.includesSecrets ? " · with secrets" : " · without secrets"}
             </p>

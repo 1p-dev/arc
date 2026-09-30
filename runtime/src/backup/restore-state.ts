@@ -19,7 +19,7 @@ import type {
   ImportStatusResponse,
   RestoreHold,
 } from "./full-contracts.js";
-import { isPullImport, pullPreview } from "./move/readers.js";
+import { isPullImport, pullPreview, pullSourceHost } from "./move/readers.js";
 import { getImport, updateImportRestoreJson, type ImportRecord } from "./registry.js";
 
 /** What a restore keeps beside its import row. */
@@ -100,12 +100,14 @@ export function patchRestoreState(
 
 /**
  * `backup.import.status`: the import as the Restore tab and the `backup_status`
- * tool read it. A pull reports its source, and until its first part is staged
- * its preview is the one built from the old instance's listing.
+ * tool read it. A pull reports its source and the old instance's host from the
+ * code, and until its first part is staged its preview is the one built from
+ * the old instance's listing.
  */
 export async function buildImportStatusResponse(rec: ImportRecord): Promise<ImportStatusResponse> {
   const state = readRestoreState(rec);
   const pull = isPullImport(rec.id);
+  const sourceHost = pull ? pullSourceHost(rec.id) : null;
   return {
     importId: rec.id,
     status: rec.status,
@@ -119,5 +121,6 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
     hold: state.hold,
     checklist: state.checklist,
     error: rec.error,
+    ...(sourceHost ? { sourceHost } : {}),
   };
 }

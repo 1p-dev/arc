@@ -48,6 +48,7 @@ import {
 } from "../full-contracts.js";
 import { registerBackupGatewayMethods } from "../gateway.js";
 import { createImport, getImport, updateImportStatus } from "../registry.js";
+import { buildImportStatusResponse } from "../restore-state.js";
 import { moveKeyId, moveSigningKey, newMoveToken, signMoveRequest } from "./auth.js";
 import { createBackupMove, resetBackupMoveForTests, type BackupMove } from "./consumer.js";
 import { backupMoveDeps, configureBackupMoveDeps, type BackupMoveDeps, type PreparedSetEvent } from "./deps.js";
@@ -507,6 +508,10 @@ describe("pulling", () => {
       expect(path.dirname(from)).toBe(fs.realpathSync(path.join(target.dir, "imp1", ".incoming")));
     }
     expect(fs.readdirSync(next.tempRoot)).toEqual([]);
+    // The Restore tab reads where the parts came from off the pull's row: the code's host, which it proves.
+    expect((await buildImportStatusResponse(getImport("imp1")!)).sourceHost).toBe(new URL(old.origin).host);
+    createImport("upload1", "operator");
+    expect(await buildImportStatusResponse(getImport("upload1")!)).not.toHaveProperty("sourceHost");
 
     // The old instance hears each receipt and tells the prepared set.
     await until(

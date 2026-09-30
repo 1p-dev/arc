@@ -127,6 +127,18 @@ describe("the preview of a full restore", () => {
     expect(screen.queryByRole("list", { name: "This restore brings" })).not.toBeInTheDocument();
   });
 
+  it("says where a pulled backup comes from by the code's host, never by the name the archive gives itself, after a reload too", async () => {
+    const labelled = preview({ summary: { ...preview().summary, sourceInstanceLabel: "Your Bank Ltd" } });
+    renderAt(() => status({ source: "pull", sourceHost: "old.example.test:8443", preview: labelled }));
+    expect(await screen.findByText(/From old\.example\.test:8443 · Easy 0\.3\.280/)).toBeInTheDocument();
+    expect(screen.queryByText(/Your Bank Ltd/)).not.toBeInTheDocument();
+  });
+
+  it("names dropped files' source by what the archive says, as before", async () => {
+    renderAt(() => status());
+    expect(await screen.findByText(/From old · Easy 0\.3\.280/)).toBeInTheDocument();
+  });
+
   it("refuses a backup that asks for writes a restore never makes, and offers Import chosen items", async () => {
     renderAt(() =>
       status({

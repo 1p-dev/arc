@@ -2,9 +2,9 @@
  * What other parts of the backup round read about a move, without loading the
  * move itself.
  *
- * The import's status (`backup.import.status`) says an import is fed by a pull
- * and, while the pull awaits confirmation, shows its checks as the preview's
- * blockers; a cancelled import ends its pull; the unlock checks a passphrase against the listing's `age` header
+ * The import's status (`backup.import.status`) says an import is fed by a pull,
+ * from which host, and, while the pull awaits confirmation, shows its checks as
+ * the preview's blockers; a cancelled import ends its pull; the unlock checks a passphrase against the listing's `age` header
  * before any part is staged; the `backup_status` tool shows a move's and a
  * pull's state. The row readers here touch only `orchestration.db`; the status
  * and preview readers load the move on their first call.
@@ -16,6 +16,19 @@ import { getPull } from "./store.js";
 /** True when the import's parts arrive by pull (`ImportSource` "pull"). */
 export function isPullImport(importId: string): boolean {
   return getPull(importId) !== null;
+}
+
+/** The old instance's host (`new URL(origin).host`) from the code's origin kept on the pull's row, or null when the import is not a pull. */
+export function pullSourceHost(importId: string): string | null {
+  const origin = getPull(importId)?.origin;
+  if (!origin) {
+    return null;
+  }
+  try {
+    return new URL(origin).host;
+  } catch {
+    return null;
+  }
 }
 
 /** The import was cancelled: the pull feeding it, if any, ends with it and forgets its key. */
