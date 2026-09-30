@@ -44,6 +44,7 @@ import { planImport } from "./import-plan.js";
 import { applyImport, previewImport, type ApplyImportResult } from "./import-run.js";
 import { countStagedParts, importStagingDir } from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
+import { forgetImportUnlock } from "./import-unlock.js";
 import type { VaultImportSummary } from "./instance-vault.js";
 import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, type MasterManifest } from "./manifest.js";
 import { expandImportResolution } from "./paging.js";
@@ -500,6 +501,10 @@ export function startApply(
       // applyImport already recorded failed or needs_attention and rolled back.
       patchRestoreState(importId, { phase: "done" });
       throw error;
+    } finally {
+      // Every part has been read, or the apply failed for good: the import
+      // needs its passphrase no longer.
+      forgetImportUnlock(importId);
     }
     const staged = result.instanceRestore;
     if (!staged) {

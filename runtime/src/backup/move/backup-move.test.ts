@@ -62,6 +62,18 @@ vi.mock("../full-backup.js", async (importOriginal) => ({
   startFullBackup: bound.startFullBackup,
 }));
 vi.mock("../fresh-check.js", () => ({ checkFresh: bound.checkFresh }));
+// The imports whose passphrase was forgotten, through to the real registry.
+const forgotten = vi.hoisted(() => [] as string[]);
+vi.mock("../import-unlock.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../import-unlock.js")>();
+  return {
+    ...actual,
+    forgetImportUnlock: (importId: string) => {
+      forgotten.push(importId);
+      actual.forgetImportUnlock(importId);
+    },
+  };
+});
 
 const EXPORT_ID = "exp1";
 const PASSWORD = "correct horse"; // secret-scan-ok: a test password, not a credential
@@ -781,6 +793,9 @@ describe("authority on the transfer route", () => {
       refusal: "part_too_large",
       refusalDetail: { partNumber: 2, bytes: LIMITS.fileBytes + 1 },
     });
+    // The import failed with its pull, and forgot its passphrase.
+    expect(getImport(importId)?.status).toBe("failed");
+    expect(forgotten).toContain(importId);
     expect(await old.move.source.status(EXPORT_ID)).toMatchObject({
       state: "failed",
       refusal: "part_too_large",

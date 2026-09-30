@@ -40,6 +40,19 @@ import { buildImportStatusResponse } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
 import { ZipPartWriter } from "./zip-stream.js";
 
+// The imports whose passphrase was forgotten, through to the real registry.
+const forgotten = vi.hoisted(() => [] as string[]);
+vi.mock("./import-unlock.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./import-unlock.js")>();
+  return {
+    ...actual,
+    forgetImportUnlock: (importId: string) => {
+      forgotten.push(importId);
+      actual.forgetImportUnlock(importId);
+    },
+  };
+});
+
 // Background preview and apply of a full restore, end to end in one process:
 // both RPCs return at once and report through backup.import.status; the apply
 // keeps its one transaction and undo; a full restore stages the `instance`
@@ -327,6 +340,8 @@ describe("background apply of a full restore", () => {
     expect(status.status).toBe("awaiting_restart");
     expect(status.phase).toBe("restarting");
     expect(requestRestart).toHaveBeenCalledWith(id);
+    // Every part has been read: the passphrase, if any, is forgotten.
+    expect(forgotten).toContain(id);
     // What could start arrived disabled, and the hold lists exactly it.
     expect(jobs.get("task-1")?.enabled).toBe(false);
     expect(status.hold?.items).toEqual([
@@ -418,6 +433,8 @@ describe("background apply of a full restore", () => {
     const id = await previewed();
     planImportV7(id, everything);
     expect(() => startApply(id, { resolution: everything, planDigest: "stale" })).toThrow("rebuild the import plan");
+    // Still previewed: the import keeps its passphrase for the next try.
+    expect(forgotten).not.toContain(id);
   });
 
   it("rolls the whole apply back when a staged file fails its checksum: no journal, no staging, no task", async () => {
@@ -429,6 +446,7 @@ describe("background apply of a full restore", () => {
     const rec = getImport(id)!;
     expect(rec.status).toBe("failed");
     expect(rec.error).toContain("does not match its checksum");
+    expect(forgotten).toContain(id);
     expect(requestRestart).not.toHaveBeenCalled();
     expect(jobs.has("task-1")).toBe(false);
     expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);

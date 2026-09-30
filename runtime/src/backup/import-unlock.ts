@@ -1,13 +1,20 @@
 // `backup.import.unlock`: the passphrase of one encrypted import.
 //
 // The operator enters the passphrase once per import. It is checked against a
-// part's age header, either one already staged or the header the move listing
-// carried before any part arrived, so a wrong passphrase is refused in about a
-// second (one scrypt run) and before gigabytes move. A right one is held in this
-// process's memory for that import only: as bytes that are zeroed when the
-// import is forgotten, next to the file keys of the parts already opened, so
-// each part's scrypt runs once. It is never written to disk, never logged and
-// never returned; a restart forgets it and the import asks again.
+// part's age header, so a wrong passphrase is refused in about a second (one
+// scrypt run) and before gigabytes move. The import's own header decides: a
+// staged encrypted part's, or else the one the move listing carried before any
+// part arrived. Only while the import has neither does the caller's header
+// (the browser reads it from the dropped part) stand in, and never once the
+// import holds a passphrase: a passphrase that opened the caller's header proves
+// nothing about the import's parts, so it neither clears the wrong-passphrase
+// count nor replaces a passphrase the import already holds.
+//
+// A right one is held in this process's memory for that import only: as bytes
+// that are zeroed when the import is forgotten (done, failed, cancelled or
+// expired), next to the file keys of the parts already opened, so each part's
+// scrypt runs once. It is never written to disk, never logged and never
+// returned; a restart forgets it and the import asks again.
 //
 // The registry is on the global object: the plugin loader evaluates the backup
 // domain a second time (`backup-state.plugin-graph.test.ts`), and a passphrase
@@ -45,6 +52,8 @@ const WRONG_PASSPHRASE_WINDOW_MS = 15 * 60 * 1000;
 
 interface ImportUnlock {
   passphrase: BackupPassphrase;
+  /** The header the passphrase was checked against; a later unlock with no header of the import's own is checked against it. */
+  headerBytes: Buffer;
   /** File keys already opened, by the SHA-256 of their part's header. */
   fileKeys: Map<string, Buffer>;
   timer: NodeJS.Timeout;
@@ -96,10 +105,50 @@ function findStagedParts(importId: string): StagedParts {
   return parts.length > 0 ? { kind: "plain" } : { kind: "none" };
 }
 
+/** The header a passphrase is checked against, and whether it is the import's own. */
+type UnlockHeader = { bytes: Buffer; own: boolean } | { refusal: UnlockRefusalCode };
+
 /**
- * Checks `passphrase` against the header and, when it opens it, keeps it for
- * this import. A second unlock replaces the first. The passphrase string is
- * copied into bytes at once; the caller should drop its own reference.
+ * The import's own header (a staged encrypted part's, else the pull listing's);
+ * without one, the header the held passphrase was checked against; without a
+ * held passphrase, the caller's.
+ */
+async function unlockHeader(importId: string, callerHeaderBase64: string | undefined): Promise<UnlockHeader> {
+  const staged = findStagedParts(importId);
+  if (staged.kind === "plain") {
+    return { refusal: "not_encrypted" };
+  }
+  if (staged.kind === "encrypted") {
+    try {
+      return { bytes: (await readAgeHeader(staged.path)).bytes, own: true };
+    } catch {
+      return { refusal: "unsupported" };
+    }
+  }
+  // A pull knows the first part's header from the old instance's listing
+  // before any part arrives (move/readers.ts).
+  const fromPull = pullAgeHeaderBase64(importId);
+  if (fromPull) {
+    return { bytes: Buffer.from(fromPull, "base64"), own: true };
+  }
+  const held = unlocks().get(importId);
+  if (held) {
+    return { bytes: held.headerBytes, own: false };
+  }
+  if (callerHeaderBase64 !== undefined) {
+    return { bytes: Buffer.from(callerHeaderBase64, "base64"), own: false };
+  }
+  return { refusal: "no_part" };
+}
+
+/**
+ * Checks `passphrase` against the import's header (`unlockHeader`) and, when
+ * it opens it, keeps it for this import. Every check counts against the
+ * import's limit before it runs; only one against the import's own header
+ * clears the count. A passphrase the import holds is replaced only by one that
+ * opens the import's own header and that the held one has not already opened.
+ * The passphrase string is copied into bytes at once; the caller should drop
+ * its own reference.
  */
 export async function unlockImport(params: {
   importId: string;
@@ -119,64 +168,62 @@ export async function unlockImport(params: {
   ) {
     return { ok: false, refusal: "passphrase_required" };
   }
+  if (
+    params.ageHeaderBase64 !== undefined &&
+    (typeof params.ageHeaderBase64 !== "string" || params.ageHeaderBase64.length > 128 * 1024)
+  ) {
+    return { ok: false, refusal: "invalid_request" };
+  }
   const subject = { identity: `import:${importId}` };
   if (!limiter().check(subject).allowed) {
     return { ok: false, refusal: "too_many_attempts" };
   }
 
-  let headerBytes: Buffer;
-  if (params.ageHeaderBase64 !== undefined) {
-    if (typeof params.ageHeaderBase64 !== "string" || params.ageHeaderBase64.length > 128 * 1024) {
-      return { ok: false, refusal: "invalid_request" };
-    }
-    headerBytes = Buffer.from(params.ageHeaderBase64, "base64");
-  } else {
-    const staged = findStagedParts(importId);
-    if (staged.kind === "plain") {
-      return { ok: false, refusal: "not_encrypted" };
-    }
-    if (staged.kind === "none") {
-      // A pull knows the first part's header from the old instance's listing
-      // before any part arrives (move/readers.ts).
-      const fromPull = pullAgeHeaderBase64(importId);
-      if (!fromPull) {
-        return { ok: false, refusal: "no_part" };
-      }
-      headerBytes = Buffer.from(fromPull, "base64");
-    } else {
-      try {
-        headerBytes = (await readAgeHeader(staged.path)).bytes;
-      } catch {
-        return { ok: false, refusal: "unsupported" };
-      }
-    }
+  const header = await unlockHeader(importId, params.ageHeaderBase64);
+  if ("refusal" in header) {
+    return { ok: false, refusal: header.refusal };
   }
+  // Counted now, in the same step as the limit check and before the check is
+  // awaited, so attempts sent in parallel cannot pass the limit together.
+  if (!limiter().check(subject).allowed) {
+    return { ok: false, refusal: "too_many_attempts" };
+  }
+  limiter().recordFailure(subject);
 
   const passphrase = BackupPassphrase.from(params.passphrase);
   let check: Awaited<ReturnType<typeof checkPassphraseAgainstHeader>>;
   try {
-    check = await checkPassphraseAgainstHeader(headerBytes, passphrase);
+    check = await checkPassphraseAgainstHeader(header.bytes, passphrase);
   } catch (error) {
     passphrase.dispose();
     throw error;
   }
   if (check.result !== "ok") {
     passphrase.dispose();
-    if (check.result === "wrong_passphrase") {
-      limiter().recordFailure(subject);
-    }
     writeAudit(actor, "import.unlock", importId, { outcome: check.result });
     return { ok: false, refusal: check.result === "not_age" ? "not_encrypted" : check.result };
   }
-  limiter().reset(subject);
-  forgetImportUnlock(importId);
-  const timer = setTimeout(() => forgetImportUnlock(importId), IMPORT_UNLOCK_TTL_MS);
-  timer.unref?.();
-  unlocks().set(importId, {
-    passphrase,
-    fileKeys: new Map([[headerDigest(check.header), check.fileKey]]),
-    timer,
-  });
+  if (header.own) {
+    limiter().reset(subject);
+  }
+  const digest = headerDigest(check.header);
+  const held = unlocks().get(importId);
+  if (held && (!header.own || held.fileKeys.has(digest))) {
+    // The import keeps the passphrase it holds: this one opened no header of
+    // the import's own, or the held one already opens the same header.
+    passphrase.dispose();
+    check.fileKey.fill(0);
+  } else {
+    forgetImportUnlock(importId);
+    const timer = setTimeout(() => forgetImportUnlock(importId), IMPORT_UNLOCK_TTL_MS);
+    timer.unref?.();
+    unlocks().set(importId, {
+      passphrase,
+      headerBytes: Buffer.from(check.header.bytes),
+      fileKeys: new Map([[digest, check.fileKey]]),
+      timer,
+    });
+  }
   writeAudit(actor, "import.unlock", importId, { outcome: "unlocked" });
   // Encrypted parts open through this registry from now on, and the import
   // reads its manifest from the parts already staged, so it learns its part

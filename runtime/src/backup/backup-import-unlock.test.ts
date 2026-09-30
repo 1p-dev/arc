@@ -51,14 +51,16 @@ vi.mock("./registry.js", async (importOriginal) => ({
 }));
 
 const PASSPHRASE = "unlock canary passphrase 77"; // secret-scan-ok: test passphrase
+/** A passphrase that opens only a header made for it, never the import's parts. */
+const OTHER_PASSPHRASE = "some other passphrase 88"; // secret-scan-ok: test passphrase
 const EXPORT_ID = "abc123";
 
-async function writeEncryptedPart(dir: string, partNumber: number): Promise<string> {
+async function writeEncryptedPart(dir: string, partNumber: number, passphrase = PASSPHRASE): Promise<string> {
   const file = path.join(dir, formatPartFileName(EXPORT_ID, partNumber, true));
   const archive = archiver("zip");
   const done = pipeline(
     archive,
-    await createAgeEncryptStream(BackupPassphrase.from(PASSPHRASE), { logN: 10 }),
+    await createAgeEncryptStream(BackupPassphrase.from(passphrase), { logN: 10 }),
     createWriteStream(file),
   );
   archive.append(Buffer.from(`part ${partNumber}`), { name: "part.json" });
@@ -203,6 +205,73 @@ describe("unlocking an encrypted import", () => {
       await expect(unlock(`guess number ${attempt}`)).resolves.toMatchObject({ refusal: "wrong_passphrase" });
     }
     await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: false, refusal: "too_many_attempts" });
+  });
+
+  it("counts attempts sent in parallel before any key is derived", async () => {
+    await writeEncryptedPart(staging, 1);
+    const burst = await Promise.all(Array.from({ length: 25 }, (_, attempt) => unlock(`parallel guess ${attempt}`)));
+    expect(burst.filter((result) => !result.ok && result.refusal === "wrong_passphrase")).toHaveLength(10);
+    expect(burst.filter((result) => !result.ok && result.refusal === "too_many_attempts")).toHaveLength(15);
+    await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: false, refusal: "too_many_attempts" });
+  });
+
+  it("checks against a staged part or a pull's header, whatever header the caller sends", async () => {
+    const elsewhere = path.join(root, "source");
+    mkdirSync(elsewhere);
+    const otherHeader = await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 9, OTHER_PASSPHRASE));
+    // A pull's header before any part arrives.
+    pullHeaders.set(importId, await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 1)));
+    try {
+      await expect(unlock(OTHER_PASSPHRASE, { ageHeaderBase64: otherHeader })).resolves.toEqual({
+        ok: false,
+        refusal: "wrong_passphrase",
+      });
+    } finally {
+      pullHeaders.delete(importId);
+    }
+    // A staged part.
+    await writeEncryptedPart(staging, 1);
+    await expect(unlock(OTHER_PASSPHRASE, { ageHeaderBase64: otherHeader })).resolves.toEqual({
+      ok: false,
+      refusal: "wrong_passphrase",
+    });
+    expect(isImportUnlocked(importId)).toBe(false);
+  });
+
+  it("never clears the wrong-passphrase count on a header the caller sent", async () => {
+    const elsewhere = path.join(root, "source");
+    mkdirSync(elsewhere);
+    const header = await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 1));
+    const otherHeader = await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 9, OTHER_PASSPHRASE));
+    for (let attempt = 0; attempt < 9; attempt += 1) {
+      await expect(unlock(`guess number ${attempt}`, { ageHeaderBase64: header })).resolves.toMatchObject({
+        refusal: "wrong_passphrase",
+      });
+    }
+    // Opens the header it came with, which proves nothing about this import's parts.
+    await expect(unlock(OTHER_PASSPHRASE, { ageHeaderBase64: otherHeader })).resolves.toEqual({ ok: true });
+    await expect(unlock(PASSPHRASE, { ageHeaderBase64: header })).resolves.toEqual({
+      ok: false,
+      refusal: "too_many_attempts",
+    });
+  });
+
+  it("never replaces the passphrase the import holds with one that opens a caller's header", async () => {
+    const elsewhere = path.join(root, "source");
+    mkdirSync(elsewhere);
+    const header = await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 1));
+    const otherHeader = await readAgeHeaderBase64(await writeEncryptedPart(elsewhere, 9, OTHER_PASSPHRASE));
+    await expect(unlock(PASSPHRASE, { ageHeaderBase64: header })).resolves.toEqual({ ok: true });
+    // Checked against the header the held passphrase opened, not the one sent.
+    await expect(unlock(OTHER_PASSPHRASE, { ageHeaderBase64: otherHeader })).resolves.toEqual({
+      ok: false,
+      refusal: "wrong_passphrase",
+    });
+    // The same passphrase again is fine, and the import still opens its parts.
+    await expect(unlock(PASSPHRASE)).resolves.toEqual({ ok: true });
+    const part = await writeEncryptedPart(staging, 1);
+    const zip = await openEncryptedStagedPart(part, importId);
+    zip.close();
   });
 
   it("answers backup.import.unlock over the gateway with a code, never the passphrase", async () => {
