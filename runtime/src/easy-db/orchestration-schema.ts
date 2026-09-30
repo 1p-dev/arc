@@ -429,6 +429,49 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
     CREATE INDEX IF NOT EXISTS idx_backup_audit_targetId ON backup_audit(targetId);
     CREATE INDEX IF NOT EXISTS idx_backup_audit_action ON backup_audit(action);
 
+    -- The backup move between two instances (backup/move/store.ts). backup_moves
+    -- is the old instance's side, one row per export with a live or past code;
+    -- backup_pulls the new instance's, one per import that pulls. Both hold a
+    -- key derived from a move code, so neither is ever backed up (census: leave).
+    CREATE TABLE IF NOT EXISTS backup_moves (
+      exportId         TEXT PRIMARY KEY,
+      keyId            TEXT NOT NULL UNIQUE,
+      signingKey       TEXT NOT NULL,
+      createdAt        INTEGER NOT NULL,
+      createdBy        TEXT NOT NULL,
+      expiresAt        INTEGER NOT NULL,
+      claimDigest      TEXT,
+      claimedAt        INTEGER,
+      claimedByPeerId  TEXT,
+      claimedByLabel   TEXT,
+      revokedAt        INTEGER,
+      refusal          TEXT,
+      refusalPart      INTEGER,
+      refusalBytes     INTEGER,
+      ageHeader        TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS backup_pulls (
+      importId      TEXT PRIMARY KEY,
+      createdAt     INTEGER NOT NULL,
+      createdBy     TEXT NOT NULL,
+      origin        TEXT NOT NULL,
+      sourcePeerId  TEXT NOT NULL,
+      exportId      TEXT NOT NULL,
+      keyId         TEXT NOT NULL,
+      signingKey    TEXT NOT NULL,
+      claim         TEXT NOT NULL,
+      state         TEXT NOT NULL,
+      refusal       TEXT,
+      refusalPart   INTEGER,
+      refusalBytes  INTEGER,
+      listingJson   TEXT,
+      updatedAt     INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_backup_pulls_source ON backup_pulls(sourcePeerId, exportId);
+    CREATE INDEX IF NOT EXISTS idx_backup_pulls_state ON backup_pulls(state);
+
     -- ----- Flowdown execution engine (v1) -----
     --
     -- flow_runs holds the latest snapshot per run. flow_events is the

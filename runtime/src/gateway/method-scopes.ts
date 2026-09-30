@@ -226,6 +226,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.export.list",
     "backup.import.status",
     "backup.audit.list",
+    // The backup move's reads: whether Move can be offered, and each side's progress.
+    "backup.move.availability",
+    "backup.move.status",
+    "backup.pull.status",
     // Project catalogue and membership reads are plugin-registered. Classify
     // them explicitly so read-only operator clients can use project-scoped UI.
     "project.list",
@@ -857,6 +861,11 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.import.apply",
     "backup.import.cancel",
     "backup.import.unlock",
+    // The backup move: a code is a key to the whole backup, and a pull ends in a
+    // restore, so issuing, revoking and pulling are admin, with the password asked again.
+    "backup.move.issue",
+    "backup.move.revoke",
+    "backup.pull.start",
     "channels.logout",
     "agents.create",
     "agents.update",

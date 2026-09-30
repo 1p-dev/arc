@@ -40,6 +40,8 @@ import { admitA2aChatJoin } from "../../a2a/invites/join-host.js";
 import { A2A_HTTP_ROUTE_PREFIX } from "../../a2a/pairing/peer-client.js";
 import { bindA2aSdkTransport } from "../../a2a/transport/bind.js";
 import { abortEmbeddedPiRun } from "../../agents/pi-embedded-runner/runs.js";
+import { installBackupMove } from "../../backup/move/consumer.js";
+import { BACKUP_MOVE_LISTING_ROUTE_PATH, backupMoveListingHttpHandler } from "../../backup/move/listing-route.js";
 import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_HTTP_PATH, mcpHttpHandler } from "../../mcp-server/http-route.js";
@@ -260,13 +262,25 @@ export function installEasyHttpRoutes(): void {
   // visitor's first message opens a hosted chat, and a visitor's cancel stops
   // the turn in it. `a2a/open/route.test.ts` pins that this is the ONE caller.
   configureA2aOpenRoute({ admitContext: admitA2aHostedContext, stopLocalTurn });
-  // File transfer between two instances. This builds the instance transfer
-  // component with A2A's ports and hands its handler to the `/__files__/xfer_`
-  // dispatch in `agents/tools/serve-file.ts`, which answers a retryable 503
-  // until then. It returns at once: the component needs this instance's own
-  // peer id at construction, and that is an async read this function must not
-  // wait for. Idempotent like its neighbours, for the same in-process restart.
+  // File transfer between two instances. This builds the ONE instance transfer
+  // component of the process, A2A's ports first and every registered consumer's
+  // routed to it (the backup move, joined just above it), and hands its handler
+  // to the `/__files__/xfer_` dispatch in `agents/tools/serve-file.ts`, which
+  // answers a retryable 503 until then. It returns at once: the component needs
+  // this instance's own peer id at construction, and that is an async read this
+  // function must not wait for. Idempotent like its neighbours, for the same
+  // in-process restart.
+  installBackupMove();
   installA2aInstanceTransfer();
+  // The move's signed listing: where a move's offers travel, since the component
+  // delivers files and never offers. `auth: "plugin"` because the move code's
+  // signature, not an operator token, is the credential.
+  api.registerHttpRoute({
+    path: BACKUP_MOVE_LISTING_ROUTE_PATH,
+    handler: backupMoveListingHttpHandler,
+    auth: "plugin",
+    match: "prefix",
+  });
 
   const oauthCallbackHandler = async (req: any, res: any) => {
     const parsedUrl = new URL(req.url ?? "/", "http://localhost");

@@ -24,6 +24,7 @@ import {
   type ExportScope,
   type Selection,
 } from "./manifest.js";
+import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./prepared-set.js";
 import { REAUTH_REFUSAL_MESSAGES, verifyReauthProof, type ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, listExports, getImport } from "./registry.js";
@@ -431,4 +432,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     const targetId = params?.targetId as string | undefined;
     respond(true, { entries: listAudit(limit, offset, { action, targetId }) });
   });
+
+  // The move between instances: backup.move.* on the old instance, backup.pull.* on the new.
+  registerBackupMoveGatewayMethods(api);
 }
