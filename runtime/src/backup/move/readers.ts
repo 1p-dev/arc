@@ -1,0 +1,48 @@
+/**
+ * What other parts of the backup round read about a move, without loading the
+ * move itself.
+ *
+ * The import's status (`backup.import.status`) says an import is fed by a pull
+ * and, while the pull awaits confirmation, shows its checks as the preview's
+ * blockers; the unlock checks a passphrase against the listing's `age` header
+ * before any part is staged; the `backup_status` tool shows a move's and a
+ * pull's state. The row readers here touch only `orchestration.db`; the status
+ * and preview readers load the move on their first call.
+ */
+
+import type { ImportPreviewSummary, MoveStatusResponse, PullStatusResponse } from "../full-contracts.js";
+import { getPull } from "./store.js";
+
+/** True when the import's parts arrive by pull (`ImportSource` "pull"). */
+export function isPullImport(importId: string): boolean {
+  return getPull(importId) !== null;
+}
+
+/** The first part's `age` header from the pull's listing, for unlocking before any part is staged. Null otherwise. */
+export function pullAgeHeaderBase64(importId: string): string | null {
+  return getPull(importId)?.listing?.ageHeaderBase64 ?? null;
+}
+
+/** The import's preview while its pull awaits confirmation: the listing's summary and the checks. Null otherwise. */
+export async function pullPreview(importId: string): Promise<ImportPreviewSummary | null> {
+  if (getPull(importId)?.state !== "awaitingConfirmation") {
+    return null;
+  }
+  const { backupMove } = await import("./consumer.js");
+  return await backupMove().puller.preview(importId);
+}
+
+/** A move's state on the old instance, or null when no code was issued for the export. */
+export async function readMoveStatus(exportId: string): Promise<MoveStatusResponse | null> {
+  const { backupMove } = await import("./consumer.js");
+  return await backupMove().source.status(exportId);
+}
+
+/** A pull's state on the new instance, or null when the import is not a pull. */
+export async function readPullStatus(importId: string): Promise<PullStatusResponse | null> {
+  if (!isPullImport(importId)) {
+    return null;
+  }
+  const { backupMove } = await import("./consumer.js");
+  return backupMove().puller.status(importId);
+}
