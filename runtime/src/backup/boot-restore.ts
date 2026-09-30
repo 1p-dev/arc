@@ -330,6 +330,7 @@ async function runStep(
 ): Promise<void> {
   const stagingRel = restoreStagingDir(journal.importId);
   const assertStaged = (from: string): void => {
+    // path-comparison-allow: two root-relative strings from this restore's own journal (resolveUnderRoot then refuses traversal); no second spelling of a root.
     if (from !== stagingRel && !from.startsWith(`${stagingRel}/`)) {
       throw new Error(`step source is outside this restore's staging: ${from}`);
     }

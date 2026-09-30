@@ -161,6 +161,7 @@ export function rewriteSourceRootPaths(
     .toSorted((a, b) => b[0].length - a[0].length);
   const rewrite = (text: string): string => {
     for (const [from, to] of pairs) {
+      // path-comparison-allow: the source instance's recorded root against paths it recorded itself: one spelling, from another machine, so this machine's home spellings and filesystem do not apply.
       if (text === from || text.startsWith(`${from}/`)) {
         return `${to}${text.slice(from.length)}`;
       }

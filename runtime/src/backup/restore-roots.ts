@@ -11,8 +11,8 @@
 // Light on purpose: the boot step imports it before any store opens.
 
 import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, writeFileSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
-import { resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
+import { dirname, resolve } from "node:path";
+import { relativeWithin, resolveEasyConfigHome, resolveEasyStateDir } from "../canon/paths.js";
 import { resolveConfigDir } from "../utils.js";
 import { isSafeRelativePath, type InstanceRoot, type RestoreRoot } from "./full-contracts.js";
 
@@ -54,8 +54,8 @@ export function resolveUnderRoot(dir: string, relPath: string): string {
     throw new Error(`unsafe restore path: ${relPath}`);
   }
   const abs = resolve(dir, relPath);
-  const rel = relative(resolve(dir), abs);
-  if (!rel || rel.startsWith("..") || isAbsolute(rel) || rel.split(sep).includes("..")) {
+  // The canon's containment: "" is the root itself, null is outside it.
+  if (!relativeWithin(dir, abs)) {
     throw new Error(`restore path escapes its root: ${relPath}`);
   }
   return abs;
@@ -63,6 +63,7 @@ export function resolveUnderRoot(dir: string, relPath: string): string {
 
 /** True when a root-relative path is inside the restore directory, which a restore never writes a carried file into. */
 export function isRestoreInternalPath(relPath: string): boolean {
+  // path-comparison-allow: a root-relative name from the archive against the fixed staging dirname, one spelling, no filesystem path involved.
   return relPath === RESTORE_DIRNAME || relPath.startsWith(`${RESTORE_DIRNAME}/`);
 }
 
