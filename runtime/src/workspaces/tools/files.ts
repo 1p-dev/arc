@@ -27,6 +27,7 @@ import {
   WorkspaceWriteFileInput,
 } from "../../agents/tools/registry/tool-schemas.js";
 import { isAgentWriteOnlyWorkspaceFile } from "../../canon/agent-write-only-workspace-files.js";
+import { AgentProtectedPathError, createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { emitWorkspaceFilesUpdated } from "../../infra/domain-events/publishers.js";
 import { INSTRUCTION_FILE_TOO_LARGE } from "../../instructions/prompt-limit.js";
 import { updatePlanTimestampForWorkspace } from "../../jobs/store/jobs.js";
@@ -311,6 +312,22 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
       if (content && sourcePath) {
         return err("invalid_params", "Provide content or source_path, not both.");
       }
+      // source_path names a file anywhere on the runtime's disk, so it meets the
+      // agent file policy as the read tool does: the gateway's own stores
+      // (config, credentials, pairing, sessions, vault) are never copied in. The
+      // copy reads the real path that was checked.
+      let sourceFile: string | undefined;
+      if (sourcePath) {
+        try {
+          sourceFile = (await createAgentProtectedPathPolicy().assertPath({ path: sourcePath, operation: "copy" }))
+            .canonicalPath;
+        } catch (error) {
+          if (error instanceof AgentProtectedPathError) {
+            return refuse("protected_path", `${error.message} source_path cannot name that file.`);
+          }
+          return err("invalid_source_path", `source_path '${sourcePath}' cannot be read: ${(error as Error).message}`);
+        }
+      }
 
       // Protected paths: a sandboxed agent writing into its OWN workspace is
       // blocked from touching identity / knowledge / suggestions files.
@@ -404,7 +421,7 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
               return content;
             }
             try {
-              return readFileSync(sourcePath ?? "", "utf8");
+              return readFileSync(sourceFile ?? "", "utf8");
             } catch {
               return "";
             }
@@ -420,14 +437,14 @@ export function createWorkspaceWriteFileTool(context: WorkspaceCallerContext = {
         // so write-vs-edit and write-vs-write on one file serialise.
         const lockKey = lockKeyFor(ref, relPath ?? "");
         let result: { path: string; size: number; modifiedAt: string };
-        if (sourcePath) {
+        if (sourceFile) {
           // Copy the file without reading it into this process. Previously this
           // was readFile + Buffer.from, holding two full copies of the payload
           // off-heap; a 500 MB asset cost the runtime a gigabyte. copyFile is
           // kernel-side, so the cost is now independent of file size. This is
           // the path an agent uses to save a large generated asset.
           result = await workspaceFileLock.enqueue(lockKey, () =>
-            writeWorkspaceFileFromPath(ref, relPath, sourcePath, true, revalidateWorkspaceCommit),
+            writeWorkspaceFileFromPath(ref, relPath, sourceFile, true, revalidateWorkspaceCommit),
           );
         } else {
           // Write the string straight through as UTF-8. The old path went
