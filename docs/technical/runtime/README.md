@@ -38,7 +38,7 @@ One process serves several surfaces on one port.
 4. **Inbound dispatch.** `dispatchInboundMessage` (`runtime/src/auto-reply/dispatch.ts`) is the single path every inbound message takes, whatever its origin: web chat, a messaging channel, a webhook, a cron firing. Commands are resolved first; anything else becomes an agent run.
 5. **Prompt assembly.** The `before_prompt_build` hook runs, and its core installer is `runtime/src/agents/prompt/builder-hook.ts`. It composes the base prompt from `runtime/src/agents/system-prompt.ts` with the agent's own instructions, the skills visible to this session, the tools allowed for this turn, workspace notes, memory and sandbox context, ordered so the stable parts come first and the provider's prompt cache is reused.
 6. **Model call.** `runEmbeddedPiAgent` (`runtime/src/agents/pi-embedded-runner/`) runs the turn on the embedded `@earendil-works/pi-coding-agent` runner. Which model answers is decided by the routing store, not a fixed configuration value, and failover walks the candidate list when a provider refuses, is cooling down, or has a context window too small for the thread.
-7. **Tools.** Tool calls arrive in the stream. The registry under `runtime/src/agents/tools/registry/` resolves the name, policy decides whether this agent in this session may call it, and the call runs. Tool events broadcast to subscribed clients as they run.
+7. **Tools.** Tool calls arrive in the stream. The registry under `runtime/src/agents/tools/registry/` resolves the name, policy decides whether this agent in this session may call it, and the call runs; for `exec`, the agent's [permission mode](tools.md#permission-modes-and-command-approvals) decides what runs without asking the operator. Tool events broadcast to subscribed clients as they run.
 8. **Persistence and broadcast.** Assistant text streams back as `chat` deltas, buffered in `runtime/src/gateway/server-chat.ts`; the finished turn, its token usage and any system entries are appended to the transcript, and `sessions.changed` tells other clients. External messaging channels only ever receive the final reply, never partials.
 
 ## Where the code lives
@@ -49,7 +49,7 @@ One process serves several surfaces on one port.
 | `src/agents/` | The agent runtime, and the largest directory in the tree: registry and profiles, prompt assembly, the tool registry and the tools, skills, the embedded model runner, sandboxing, auth profiles and providers. |
 | `src/auto-reply/` | The inbound path: command detection, the reply pipeline, the agent runner, streaming and abort. |
 | `src/config/` | `easy.json`: schema, loading, validated mutation, agent and session configuration. |
-| `src/canon/` | One module per fact the rest of the tree must agree on: paths, availability, config location, channel ids, environment names. |
+| `src/canon/` | One module per fact the rest of the tree must agree on: paths, availability, config location, channel ids, environment names, permission modes. |
 | `src/infra/` | Process plumbing: device identity and pairing, atomic writes, presence, archives. |
 | `src/sessions/`, `src/channels/`, `src/routing/` | Session keys and context windows; channel identity and allow lists; which agent a message belongs to. |
 | `src/plugins/`, `src/plugin-sdk/` | The plugin loader and registry, and the public surface plugins may import. |

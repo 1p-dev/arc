@@ -82,7 +82,7 @@ Jobs bind to it structurally: `job_create` sets `team.coordinator.agentId` to th
 
 ## Where they are seen
 
-Setup here is agent-first: agents are created by asking the main assistant, not on a form. Manage > Agents (`/agents`) is where they are seen and adjusted, and **New agent** there opens a forge chat with the gallery beside it. An agent's own page is `/agents/<name>`, with `info`, `skills`, `workspace`, `task`, `projects` and `advanced` tabs.
+Setup here is agent-first: agents are created by asking the main assistant, not on a form. Manage > Agents (`/agents`) is where they are seen and adjusted, and **New agent** there opens a forge chat with the gallery beside it. An agent's own page is `/agents/<name>`, with `info`, `skills`, `workspace`, `task`, `projects` and `advanced` tabs. Advanced opens on its Permissions sub-tab (`/agents/<name>/advanced/permissions`, the agent's [permission mode](../runtime/tools.md#permission-modes-and-command-approvals) and its allowed and blocked programs), followed by Models, Voice, Tools, Prompt (hidden for an agent with no base prompt), Memory and Dangerous (`ui/src/pages/agents/agent-advanced-tabs.ts`). The reserved Engram agent shows Models alone.
 
 ## Related
 

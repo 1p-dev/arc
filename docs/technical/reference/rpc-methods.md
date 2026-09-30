@@ -26,8 +26,8 @@ The last row is why an installation's method list is read rather than assumed. T
 1. Role. `runtime/src/gateway/role-policy.ts` allows two roles, `operator` and `node`. A method in the node-role set is answered only for a `node` connection, and every other method only for an `operator` connection.
 2. Node connections stop there. The scope check is for operators, so the node-role methods have no scope of their own.
 3. `operator.admin` passes everything.
-4. Otherwise the method's required scope is resolved in `runtime/src/gateway/method-scopes.ts`: an explicit entry first, then the prefixes `exec.approvals.`, `config.`, `wizard.`, `update.`, which mean `operator.admin`. An explicit entry wins over a prefix, which is how `config.get` and `config.schema.lookup` stay reads inside an admin-gated family.
-5. A method with neither is treated as `operator.write` when it is called, and as nothing at all when a credential is being minted, which is default-deny. Only a plugin method can be in that position today.
+4. Otherwise the method's required scope is resolved in `runtime/src/gateway/method-scopes.ts`: an explicit entry first, then the prefixes `exec.approvals.`, `permission.request.`, `config.`, `wizard.`, `update.`, which mean `operator.admin`. An explicit entry wins over a prefix, which is how `config.get` and `config.schema.lookup` stay reads inside an admin-gated family.
+5. A method with neither is treated as `operator.write` when it is called, and as nothing at all when a credential is being minted, which is default-deny. A plugin method is usually in that position; the `phoneLine.*` methods are the core exception today.
 
 Eight methods are in the node-role set, and they are marked in the tables below. Two exemptions sit above all of this: `health` skips the role and scope check, so any connected client can ask whether the runtime is alive, and an internal caller holding a local runtime capability is authorised against that capability instead. The scope vocabulary itself is on [Auth, devices and API keys](../runtime/auth.md).
 
@@ -40,7 +40,7 @@ Three methods are additionally rate limited as control-plane writes: `config.app
 | Method | The name to put in the `method` field. A name marked withheld exists and answers, but is deliberately left out of the hello frame. |
 | Scope | The operator scope required. `operator.admin` satisfies any of them, and `operator.write` satisfies a read requirement. |
 | Role | Blank means the operator role. `node only` means the method answers a node connection and no other. `operator + node` means both roles may call it, the shared set in `gateway/method-scopes.ts`, which is deliberately tiny. |
-| Registered by | The file that registers the method, relative to `runtime/src/`. Most paths under `gateway/server-methods/` are core handler groups; `gateway/server-methods/exec-approval.ts` and `gateway/server-methods/secrets.ts` hold the WebSocket-layer methods instead, and the rest are the platform registration surface or a subsystem's own module. |
+| Registered by | The file that registers the method, relative to `runtime/src/`. Most paths under `gateway/server-methods/` are core handler groups; `gateway/server-methods/exec-approval.ts`, `gateway/server-methods/permission-requests.ts` and `gateway/server-methods/secrets.ts` hold the WebSocket-layer methods instead, and the rest are the platform registration surface or a subsystem's own module. |
 | Description | Taken from a comment on the handler where the code carries one. Blank where it does not; nothing here is written for the page. |
 
 Setting things up is normally done by asking the assistant rather than by calling these methods. The assistant, the web UI and the command line all drive the same names, so a method here is also what a page in the app is doing when you use it.
@@ -623,6 +623,13 @@ Live updates come as the `instance.overview.changed` event, which carries the sa
 |---|---|---|---|---|
 | `orchestration.events.cursor` | `operator.write` |  | `gateway/server-methods/search-events.ts` |  |
 | `orchestration.events.since` | `operator.write` |  | `gateway/server-methods/search-events.ts` |  |
+
+## `permission`
+
+| Method | Scope | Role | Registered by | Description |
+|---|---|---|---|---|
+| `permission.request.list` | `operator.admin` (by prefix) |  | `gateway/server-methods/permission-requests.ts` |  |
+| `permission.request.resolve` | `operator.admin` (by prefix) |  | `gateway/server-methods/permission-requests.ts` |  |
 
 ## `platform`
 

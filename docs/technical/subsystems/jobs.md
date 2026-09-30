@@ -47,6 +47,8 @@ The coordinator plans, dispatches and checks; it never does task work itself. Th
 
 The plan is a Markdown file rather than a database column, and its checkboxes are load bearing. `runtime/src/jobs/model/plan-progress.ts` parses them at transition time, so a phase whose board is empty cannot read as "objective met" while the plan still has unchecked stages. Anything but an empty box counts as resolved, and a job with no plan file has nothing outstanding: falsely blocking a finished job is the worse failure.
 
+After its first turn the coordinator gets a short job status appended to each turn's context instead of the full brief (`runtime/src/agents/prompt/job-context.ts`): `[Job "<title>" status: <n> pending, <n> in progress, <n> done, <n> failed | Job ID: <id>]`, followed by a phases line once the job has more than one phase or a plan. Since 0.3.275 the task counts add cancelled and dropped tasks, and the phases line failed and cancelled phases, each only when it is not zero: a cancelled job's coordinator used to read "0 pending, 0 in progress, 0 done, 0 failed", and every other job's line stays byte for byte what it was.
+
 ## Workers, and why the coordinator stops
 
 The coordinator ends its turn after dispatching rather than waiting. That is what makes parallel tasks possible, and why the wake path above exists.

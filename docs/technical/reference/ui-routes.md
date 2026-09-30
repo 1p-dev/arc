@@ -24,7 +24,7 @@ A group whose children are all gated off disappears with them. Two rows, New cha
 
 **ID-bearing routes.** Routes are written exactly as `ui/src/App.tsx` declares them. A `:name` segment is a router parameter you replace with a real id, and a trailing `*` is a splat the page parses itself, so it covers more than one path. The two agent-facing route maps, the `web-ui-pages` and `admin-ui-pages` skills, write the same placeholders in angle brackets, as `/jobs/<jobId>`.
 
-Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.py`, which takes the worktree root as its one argument.
+Generated from commit `28ac56937` by `planning/documentation/generate-ui-routes.py`, which takes the worktree root as its one argument, and maintained by hand since; its routes were last checked against `ui/src/App.tsx` at `0bb49c25f`.
 
 ## Main menu routes
 
@@ -144,7 +144,7 @@ The Admin menu, the Admin overview page and the Admin search box are all rendere
 | `/admin/usage/calls` | A tab on Admin > Installation > Usage. | One row per call external apps made through the LLM endpoints. |
 | `/admin/vault/*` | Tabs on Admin > Security > Vault, and an item card there. | The Vault tabs `items`, `requests` and `activity`, and one item at `/admin/vault/<itemId>` with `overview`, `requests` and `activity` under it. |
 | `/admin/voice/health` | A tab on Admin > Models > Voice Models. | Health and agents: the voice checks and each agent's voice, which is set on the agent's page. |
-| `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route), `skills`, `workspace`, `task`, `projects` and `advanced`; Info, Skills and Advanced take a second segment: Info `role` (the bare tab) or `agents`; Skills `select` (the bare tab), `strengths` or `import`; Advanced `permissions` (the bare tab), `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous`. A deep link opens the tab and sub-tab it names. |
+| `/agents/:name/*` | An agent card in the gallery. | One agent. Tabs are `info` (the bare route), `skills`, `workspace`, `task`, `projects` and `advanced`; Info, Skills and Advanced take a second segment: Info `role` (the bare tab) or `agents`; Skills `select` (the bare tab), `strengths` or `import`; Advanced `permissions` (the bare tab, except for the reserved Engram agent, whose Advanced tab is Models alone), `models`, `voice`, `tools`, `prompt`, `memory` or `dangerous`. A deep link opens the tab and sub-tab it names. |
 | `/agents/all` | **All agents** in the agent gallery's **...** menu. | `ALL-AGENTS.md`, the instructions loaded for every agent on the site. |
 | `/agents/tag/:tag` | A tag tab on the agent gallery. | The agent gallery filtered to one tag. |
 | `/automations/:view` | A feed tab on the Automations hub. | One feed of the Automations hub: `overview`, `active`, `completed` or `failed`. |

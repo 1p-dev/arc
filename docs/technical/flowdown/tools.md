@@ -149,7 +149,7 @@ Two different approvals meet on this surface, and neither is the assistant's to 
 
 A provider is approved before it can go live. `flow.providers.approval` returns the checks; `flow.providers.setState` recomputes them and refuses `active` while any check blocks. An external ingress trigger is approved separately, at activation: `flowdown.triggers.setState` and `flow_triggers_set_state` require a report id from `flowdown_check_readiness` at `phase=activation` plus an ingress contract covering the subscription, verified fresh against the current source hash, build id and flow path.
 
-Inside a run, a human approval is an ask. The artefact calls `rt.ask_human` and suspends; the ask completes only on a real inbound on the resolved conversation, a cancellation, or one of the two timeouts. No model stands in for the person. `flow.runtime.asks.list` is the read side, and `flow_response` is the door for an agent or a webhook target that was asked and has the answer.
+Inside a run, a human approval is an ask. The artefact calls `rt.ask_human` and suspends; the ask completes only on a real inbound on the resolved conversation, a cancellation, or a timeout: five minutes of silence by default (`idleTimeoutMs`, where 0 turns the idle timer off) or the hard deadline, 24 hours by default. No model stands in for the person. `flow.runtime.asks.list` is the read side, and `flow_response` is the door for an agent or a webhook target that was asked and has the answer.
 
 ## Diagnostics
 
@@ -193,13 +193,13 @@ The SDK is `flowdown/runtime/js/flowdown-runtime.mjs`, imported as the bare spec
 
 | SDK | CLI | Runtime method | What it does |
 |---|---|---|---|
-| `rt.askAgent` / `ask_agent` | `flowdown ask-agent` | `flow.runtime.askAgent` | Fire a model call. Returns `{correlationId}`. |
+| `rt.askAgent` / `ask_agent` | `flowdown ask-agent` | `flow.runtime.askAgent` | Fire a model call. Returns `{correlationId}`. It has no idle timer and ends only at its hard deadline, five minutes by default. |
 | `rt.askHuman` / `ask_human` | `flowdown ask-human` | `flow.runtime.askHuman` | Ask a person. Returns `{correlationId}`. |
-| `rt.askFlow` / `ask_flow` | `flowdown ask-flow` | `flow.runtime.askFlow` | Run a child flow, resolving when it terminates. Returns `{correlationId}`. |
+| `rt.askFlow` / `ask_flow` | `flowdown ask-flow` | `flow.runtime.askFlow` | Run a child flow, resolving when it terminates. Returns `{correlationId}`. It has no idle timer and ends only at its hard deadline, 24 hours by default. |
 | `rt.notifyHuman` / `notify_human` | `flowdown notify-human` | `flow.runtime.notifyHuman` | One-way push. No correlation id; returns `{delivered: [{channel, ok}]}`. |
 | `rt.awaitMatch` / `rt.await` | `flowdown await` | `flow.runtime.awaitRegister` | Register a wait on an `EventMatcher`, then exit 0. The only way to wait. |
 | `rt.asksList` / `asks_list` | `flowdown asks-list` | `flow.runtime.asks.list` | Read the open asks for a run. |
-| `rt.touch` / `rt.extend` | `flowdown touch` / `extend` | `flow.runtime.touch` / `.extend` | Reset the idle deadline, or push the hard deadline, on a pending ask. Mediator-side: only the session bound to the ask may call them. |
+| `rt.touch` / `rt.extend` | `flowdown touch` / `extend` | `flow.runtime.touch` / `.extend` | Reset the idle deadline of an ask that has an idle timer (on one without, a touch only records activity), or push the hard deadline, by up to 24 hours a call and seven days in all. Mediator-side: only the session bound to the ask may call them. |
 | `rt.state.get` / `.set` / `.delete` | `flowdown state-get` / `state-set` / `state-delete` | `flow.runtime.state.get` / `.set` / `.delete` | Per-run key and value store, gone once the run saves its result. Keys beginning `__rt.` are reserved for compiler-emitted cursors. |
 | `rt.log`, `rt.debug`, `rt.info`, `rt.warn`, `rt.error` | `flowdown log` | `flow.runtime.log` | Append a log entry. |
 | `rt.updateStatus` / `rt.status` | `flowdown status` | `flow.runtime.updateStatus` | Set the operator-facing status line. |
@@ -229,7 +229,7 @@ The artefact never signals "suspended" with a code. The runtime infers the outco
 | 0 | no | no | completed with nothing to do |
 | non-zero | either | either | failed, and healing analysis may run |
 
-Resume delivery is at least once, so an artefact must be idempotent about the events it sees. Nothing is held in memory between invocations: per-run state lives in `rt.state.*` and anything longer-lived under `FLOWDOWN_APP_DATA_DIR`.
+Resume delivery is at least once, so an artefact must be idempotent about the events it sees. An ask can settle before its parent has registered the wait for it, since the wait can be registered only after the ask call returns. Since 0.3.275 (#891) that outcome is not dropped: the dispatcher keeps the first such event on the ask's row (`retainedEvent` in `pending_asks`, `runtime/src/flowdown/runtime/pending-asks.ts`), and `flow.runtime.awaitRegister` takes it when the wait is created and replays it to that wait once, recording `settledBeforeWait` on the run's trail. Nothing is held in memory between invocations: per-run state lives in `rt.state.*` and anything longer-lived under `FLOWDOWN_APP_DATA_DIR`.
 
 ## The flowdown CLI
 
