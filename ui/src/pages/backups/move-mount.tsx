@@ -10,6 +10,8 @@
 
 import type { Dispatch, ReactNode } from "react";
 import type { ExportEstimateResponse } from "@/gateway/backupApi";
+import MovePanel from "./move/MovePanel";
+import PullPanel from "./move/PullPanel";
 import type { RestoreAction, RestoreState } from "./restore/restore-state";
 
 /** Asks for the operator's password again; resolves null when they cancel. */
@@ -54,14 +56,12 @@ export interface PullMountProps {
 }
 
 export function MoveMount(props: MoveMountProps): ReactNode {
-  void props;
-  return null;
+  return <MovePanel {...props} />;
 }
 
 export function PullMount(props: PullMountProps): ReactNode {
-  void props;
-  return null;
+  return <PullPanel {...props} />;
 }
 
 /** False until lane 6's panels are wired above: the tabs then leave out the empty sections. */
-export const MOVE_PANELS_WIRED = false;
+export const MOVE_PANELS_WIRED = true;
