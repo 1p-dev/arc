@@ -44,7 +44,7 @@ Move the files before the flag and the directories, and the watcher records each
 
 ## Moving
 
-`workspace_move_file` refuses a destination that already exists. Treat that refusal as a stop and report it, rather than moving the file aside under another name.
+`workspace_move_file` refuses a destination that already exists. Treat that refusal as a stop and report it, rather than moving the file aside under another name. The one exception is an inbox note: once the flag is flipped, the Space's baseline check copies notes still on the old inbox route into `memory/inbox` and keeps the originals, so a `memory/inbox` file with the same content as its `engram/inbox` original is already admitted. Delete that original instead of moving it.
 
 Inventory both trees with `workspace_list_files` before you start and count them again at the end. Every file is accounted for at its destination, or the conversion is not finished.
 

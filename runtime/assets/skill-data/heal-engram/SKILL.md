@@ -46,6 +46,14 @@ Use the existing guarded tools only after the fault is identified:
 
 If policy withholds a repair tool, report the exact discrepancy to main or the operator. Do not bypass the runtime with raw database or unscoped filesystem edits.
 
+## A Space outside every registered workspace
+
+`memory_workspace_not_registered` means no registered workspace contains the Space. The platform registers the Space's folder itself when the Space is intact and its folder is safe to register, and tells the operator, so a Space that still carries this fault is one it would not repair: its folder is missing or does not contain it, the folder also holds Easy's own state, or the Space's owner agent was deleted. The fault's reason says which, and its remediation names the folder. Registering a folder as a workspace and re-enabling Sleep are the operator's; for a deleted agent's Space, whether to keep it at all is theirs too.
+
+## Notes left in an old inbox folder
+
+`memory_space_legacy_inbox_unadmitted` is an advisory, not a fault: the Space keeps sleeping. A modern Space consolidates only `memory/inbox`, and its baseline check copies notes it finds on an old route into it (the Space's own `engram/inbox` or root `inbox`, or `engram/inbox` and `fold/engram/inbox` beside an agent's primary Space), keeping the originals and recording each in the Space's `system/legacy-inbox.json`. The advisory lists what it did not copy and why: a folder, a link, a file over 64 MiB, or a note the Space already consolidated under the same name, which is most likely a copy made by hand. For each, the content either is already in the Space, and the original can go, or it is not, and moving the file into the Space's `memory/inbox` admits it. The advisory clears on the next check that finds nothing left.
+
 ## An ambiguous legacy layout
 
 `memory_space_baseline_layout_ambiguous` means a legacy Space holds real content on two inbox routes at once, so nothing can tell which one is its actual memory. Sleep stays off for that Space until one route is the only one holding anything. The routes are `engram/inbox` with `engram/library`, root `inbox` with `library`, and the modern `memory/inbox` with `memory/library`.
