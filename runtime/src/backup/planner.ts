@@ -1,5 +1,6 @@
 import { parseProjectSkillEntityId, projectSkillEntityId } from "../projects/skills-store.js";
 import { assertProjectId, type ResourceAccessPolicy } from "../projects/store.js";
+import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
 import { isManifestGlobalLinkEntityType, validateManifestProjectIds } from "./manifest.js";
 import type {
   EntityType,
@@ -165,6 +166,9 @@ export function proposeProjectMappings(
   });
 }
 
+/** The key of the `instance` singleton in a selection or a plan. */
+const INSTANCE_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`;
+
 function entityKey(entity: Pick<ManifestEntity, "type" | "id">): string {
   return `${entity.type}:${entity.id}`;
 }
@@ -204,6 +208,11 @@ export function buildImportPlan(input: {
 
   const visit = (key: string, requiredBy?: string): void => {
     if (included.has(key)) {
+      return;
+    }
+    // The `instance` part makes an import a full restore, which only the
+    // operator's own selection may ask for; a dependency never brings it in.
+    if (requiredBy !== undefined && key === INSTANCE_KEY && !selected.includes(key)) {
       return;
     }
     const entity = entityByKey.get(key);

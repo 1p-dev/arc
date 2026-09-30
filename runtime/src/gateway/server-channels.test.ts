@@ -1,4 +1,8 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { RESTORE_HOLD_MARKER_PATH } from "../backup/restore-roots.js";
 import { type ChannelId, type ChannelPlugin } from "../channels/plugins/types.js";
 import { handleScopedChannelError } from "../infra/channel-error-boundary.js";
 import { createSubsystemLogger, type SubsystemLogger, runtimeForLogger } from "../logging/subsystem.js";
@@ -770,5 +774,48 @@ describe("server-channels auto restart", () => {
     });
 
     expect(manager.isHealthMonitorEnabled("discord", "")).toBe(true);
+  });
+});
+
+describe("server-channels while a restore waits for Go live", () => {
+  let previousRegistry: PluginRegistry | null = null;
+  let stateDir: string;
+  let previousStateDir: string | undefined;
+
+  beforeEach(() => {
+    previousRegistry = getActivePluginRegistry();
+    previousStateDir = process.env.EASY_STATE_DIR;
+    stateDir = mkdtempSync(join(tmpdir(), "channels-hold-"));
+    process.env.EASY_STATE_DIR = stateDir;
+  });
+
+  afterEach(() => {
+    setActivePluginRegistry(previousRegistry ?? createEmptyPluginRegistry());
+    if (previousStateDir === undefined) {
+      delete process.env.EASY_STATE_DIR;
+    } else {
+      process.env.EASY_STATE_DIR = previousStateDir;
+    }
+    rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("starts no account, whatever the config says, until the hold marker is gone", async () => {
+    mkdirSync(join(stateDir, ".restore"), { recursive: true });
+    writeFileSync(join(stateDir, RESTORE_HOLD_MARKER_PATH), "{}\n");
+    const lifetime = createDeferred();
+    const startAccount = vi.fn(() => lifetime.promise);
+    installTestRegistry(createTestPlugin({ startAccount }));
+    const manager = createManager();
+
+    await manager.startChannels();
+    expect(startAccount).not.toHaveBeenCalled();
+
+    rmSync(join(stateDir, RESTORE_HOLD_MARKER_PATH));
+    await manager.startChannels();
+    expect(startAccount).toHaveBeenCalledOnce();
+
+    const stopTask = manager.stopChannel("discord", DEFAULT_ACCOUNT_ID);
+    lifetime.resolve();
+    await stopTask;
   });
 });

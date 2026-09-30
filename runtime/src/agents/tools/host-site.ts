@@ -31,6 +31,7 @@
 import * as crypto from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { isRestoreHoldActive } from "../../backup/restore-roots.js";
 import { HOST_SITE_POST_TOKEN_HEADER } from "../../canon/wire-headers.js";
 import {
   createPluginSubagentBackend,
@@ -1009,6 +1010,11 @@ export async function reconcileHostApps(): Promise<{ launched: number; total: nu
   const map = await loadMounts();
   const deps = supervisorDeps();
   const candidates = [...map.values()].filter((m) => shouldAutostart(m));
+  // A full restore arrives paused: no app autostarts until Go live, which
+  // calls this again (backup/restore-golive.ts).
+  if (isRestoreHoldActive()) {
+    return { launched: 0, total: candidates.length };
+  }
   let launched = 0;
   const easyAdmin = createEasyAdminClientFromEnv();
   for (const m of candidates) {

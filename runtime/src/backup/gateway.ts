@@ -44,7 +44,11 @@ export interface GatewayApi {
       connection?: { principal?: { id?: string } };
       /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
       client?: (ReauthClient & { connect?: { scopes?: unknown } | null }) | null;
-      context?: { cron?: ScheduledTaskAdapter };
+      context?: {
+        cron?: ScheduledTaskAdapter;
+        /** Starts one channel's accounts, as the boot does; Go live starts what the restore's hold kept down. */
+        startChannel?: (channel: string) => Promise<void>;
+      };
     }) => void | Promise<void>,
   ) => void;
 }
@@ -369,7 +373,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         respond(false, undefined, { code: reauth.refusal, message: REAUTH_REFUSAL_MESSAGES[reauth.refusal] });
         return;
       }
-      startApply(id, {
+      await startApply(id, {
         resolution: request.resolution,
         planDigest: request.planDigest,
         actor: reauth.userId,
@@ -390,7 +394,19 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     try {
       const { goLive } = await import("./restore-golive.js");
       const actor = actorOf(client, connection);
-      const answer = await goLive(textFromUnknown(request.importId ?? ""), actor);
+      const answer = await goLive(textFromUnknown(request.importId ?? ""), actor, {
+        // What the hold marker kept down starts as the boot starts it: every channel plugin.
+        startChannels: async () => {
+          const startChannel = context?.startChannel;
+          if (!startChannel) {
+            return;
+          }
+          const { listChannelPlugins } = await import("../channels/plugins/index.js");
+          for (const plugin of listChannelPlugins()) {
+            await startChannel(plugin.id);
+          }
+        },
+      });
       respond(true, answer satisfies ImportGoLiveResponse);
     } catch (err) {
       respond(false, undefined, {

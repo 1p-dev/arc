@@ -6,8 +6,12 @@
 // Spaces beyond those a new tenant boots with; no agents beyond the built-in
 // ones; no project beyond Default and no Workspace beyond the built-in ones),
 // and the stores the `instance` part replaces hold none of the operator's own
-// data: no connected channel or provider accounts, no API keys beyond the
-// runtime's own service key, no vault items beyond platform-managed ones.
+// data: no connected channel or provider accounts (the platform's own
+// infrastructure credentials are not accounts), no API keys beyond the
+// runtime's own service key, no vault items beyond platform-managed ones, no
+// hosted sites, agent-built tools, installed hooks or plugins, A2A pairings or
+// webhook endpoints of the operator's (config-declared webhooks follow the
+// config the restore replaces).
 //
 // Strict, as ruled on 2026-09-30 (decision 1), and it says exactly what it
 // found. Usage and logs from before the restore do not count: they are
@@ -15,11 +19,18 @@
 //
 // Plan: planning/backup-restore/full-export-import.md ("Restore", "Fresh, precisely").
 
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { isManagedInfrastructureCredential } from "../agents/auth-profiles/credential-state.js";
+import type { AuthProfileCredential } from "../agents/auth-profiles/types.js";
+import { resolveEasyStateDir } from "../canon/paths.js";
 import { loadConfig } from "../config/config.js";
+import { getEasyDb } from "../easy-db/database.js";
 import { getOrchestrationDb } from "../easy-db/orchestration-store.js";
 import { HISTORY_READ_SERVICE_KEY_NAME, listApiKeys } from "../gateway/api-keys-store.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { DEFAULT_PROJECT_ID, listProjects } from "../projects/store.js";
+import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
 import type { VaultItemMetadata } from "../vault/types.js";
 import { CENSUS_BOOT_DEFAULTS } from "./census.js";
@@ -50,7 +61,23 @@ export const FRESH_CHECK_STORE_KEYS = {
   providerAccounts: censusKey({ kind: "path", root: "home", path: "agents/default/agent/auth-profiles.json" }),
   apiKeys: censusKey({ kind: "table", database: "easy.db", table: "api_keys" }),
   vaultItems: censusKey({ kind: "path", root: "state", path: "vault.db" }),
+  hostedSites: censusKey({ kind: "path", root: "state", path: "site-mounts.json" }),
+  dynamicTools: censusKey({ kind: "path", root: "state", path: "dynamic-tools" }),
+  installedHooks: censusKey({ kind: "path", root: "cfg", path: "hooks" }),
+  installedPlugins: censusKey({ kind: "path", root: "cfg", path: "extensions" }),
+  a2aPairings: censusKey({ kind: "table", database: "easy.db", table: "a2a_peers" }),
+  webhookEndpoints: censusKey({ kind: "table", database: "orchestration.db", table: "webhook_endpoints" }),
 } as const;
+
+/** The stores the check reads besides the candidate lists, each answering the names it holds. */
+const LISTED_STORES = [
+  "hostedSites",
+  "dynamicTools",
+  "installedHooks",
+  "installedPlugins",
+  "a2aPairings",
+  "webhookEndpoints",
+] as const satisfies ReadonlyArray<keyof typeof FRESH_CHECK_STORE_KEYS>;
 
 /** The runtime's own service keys, which a new tenant mints for itself. */
 const RUNTIME_SERVICE_KEY_NAMES = new Set([HISTORY_READ_SERVICE_KEY_NAME]);
@@ -73,6 +100,18 @@ export interface FreshCheckSources {
   providerAccountIds: () => Promise<string[]>;
   apiKeys: () => Array<{ name: string; revokedAt: number | null }>;
   vaultItems: () => Promise<Array<{ title: string; metadata: VaultItemMetadata }>>;
+  /** Hosted sites and apps, by name. */
+  hostedSites: () => string[];
+  /** Agent-built tools, by name. */
+  dynamicTools: () => Promise<string[]>;
+  /** Installed hooks (`cfg/hooks/`), by folder. */
+  installedHooks: () => string[];
+  /** Installed plugins (`cfg/extensions/`), by folder. */
+  installedPlugins: () => string[];
+  /** Paired A2A instances, never this instance's own identity. */
+  a2aPairings: () => string[];
+  /** Webhook endpoints the operator or a flow made, live; config-declared ones follow the config. */
+  webhookEndpoints: () => string[];
 }
 
 const log = getTaggedLogger("backup-restore");
@@ -184,6 +223,13 @@ export async function checkFresh(
     findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems }, vaultItems));
   }
 
+  for (const store of LISTED_STORES) {
+    const names = await read[store]();
+    if (names.length > 0) {
+      findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS[store] }, names));
+    }
+  }
+
   const checkedAt = now().toISOString();
   const result: FreshCheckResult =
     findings.length === 0 ? { fresh: true, checkedAt } : { fresh: false, checkedAt, findings };
@@ -209,9 +255,10 @@ function defaultSources(): FreshCheckSources {
     channels: () => (loadConfig() as { channels?: unknown }).channels,
     providerAccountIds: async () => {
       // Canonical read only: the external CLI sync would add a host CLI's
-      // login, which is not an account the operator connected here.
+      // login, which is not an account the operator connected here. The
+      // platform's own infrastructure keys are not accounts either.
       const { loadAuthProfileStore } = await import("../agents/auth-profiles/store.js");
-      return Object.keys(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles);
+      return operatorProviderAccountIds(loadAuthProfileStore({ mode: "canonical-no-external-sync" }).profiles);
     },
     apiKeys: () => listApiKeys().map((key) => ({ name: key.name, revokedAt: key.revokedAt })),
     vaultItems: async () => {
@@ -233,5 +280,55 @@ function defaultSources(): FreshCheckSources {
         return [];
       }
     },
+    hostedSites: () => {
+      let registry: unknown;
+      try {
+        registry = JSON.parse(readFileSync(join(resolveEasyStateDir(), "site-mounts.json"), "utf-8"));
+      } catch {
+        return [];
+      }
+      return registry && typeof registry === "object" && !Array.isArray(registry)
+        ? Object.entries(registry).map(([id, mount]) =>
+            mount && typeof mount === "object" && typeof (mount as { name?: unknown }).name === "string"
+              ? String((mount as { name: string }).name)
+              : id,
+          )
+        : [];
+    },
+    dynamicTools: async () => {
+      const { listDefinitionsSync } = await import("../agents/tools/dynamic/storage.js");
+      return listDefinitionsSync().map((definition) => definition.name);
+    },
+    installedHooks: () => listFolder(join(resolveConfigDir(), "hooks")),
+    installedPlugins: () => listFolder(join(resolveConfigDir(), "extensions")),
+    a2aPairings: () =>
+      (
+        getEasyDb().prepare("SELECT peer_id, label FROM a2a_peers WHERE is_self = 0").all() as Array<{
+          peer_id: string;
+          label: string | null;
+        }>
+      ).map((peer) => peer.label || peer.peer_id),
+    webhookEndpoints: () =>
+      (
+        getOrchestrationDb()
+          .prepare("SELECT id, name FROM webhook_endpoints WHERE revokedAt IS NULL AND source <> 'config'")
+          .all() as Array<{ id: string; name: string | null }>
+      ).map((endpoint) => endpoint.name || endpoint.id),
   };
+}
+
+/** Provider accounts the operator connected: every auth profile but the platform's own infrastructure keys. */
+export function operatorProviderAccountIds(profiles: Record<string, AuthProfileCredential>): string[] {
+  return Object.entries(profiles)
+    .filter(([, credential]) => !isManagedInfrastructureCredential(credential))
+    .map(([id]) => id);
+}
+
+/** The entries of a folder, or none when it does not exist. */
+function listFolder(dir: string): string[] {
+  try {
+    return readdirSync(dir).toSorted();
+  } catch {
+    return [];
+  }
 }

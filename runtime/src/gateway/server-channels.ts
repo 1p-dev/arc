@@ -1,3 +1,4 @@
+import { isRestoreHoldActive } from "../backup/restore-roots.js";
 import { resolveChannelDefaultAccountId } from "../channels/plugins/helpers.js";
 import { type ChannelId, getChannelPlugin, listChannelPlugins } from "../channels/plugins/index.js";
 import type { ChannelAccountSnapshot } from "../channels/plugins/types.js";
@@ -299,6 +300,12 @@ export function createChannelManager(opts: ChannelManagerOptions): ChannelManage
     const plugin = getChannelPlugin(channelId);
     const startAccount = plugin?.gateway?.startAccount;
     if (!startAccount) {
+      return;
+    }
+    // A full restore arrives paused: no account starts until Go live, whatever
+    // the restored config or environment says (backup/restore-hold.ts).
+    if (isRestoreHoldActive()) {
+      channelLogs[channelId].info?.(`[${channelId}] not started: the restored instance waits for Go live`);
       return;
     }
     const { preserveRestartAttempts = false, preserveManualStop = false } = opts;

@@ -13,6 +13,13 @@
 // runtime version so the runner re-checks them against the restored data, and
 // deletes the journal.
 //
+// Before it touches anything, each step is checked against the census again
+// (restore-census.ts): a move lands only on a path the `instance` owner
+// carries, a database replacement only on a snapshot entry, a row dump only in
+// a carried table, a config merge only of carried keys. The applier checked the
+// bundle already; this holds any journal to the same rule. No move passes
+// through a link inside a root.
+//
 // Every step is safe to repeat, so a crash part-way is finished by the next
 // boot: a move checks both ends, a config merge gives the same result twice,
 // and each row dump is inserted in one transaction that also records the step
@@ -26,8 +33,7 @@
 //
 // Plan: planning/backup-restore/full-export-import.md ("Restore", step 5; "Versions").
 
-import { createReadStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { dirname } from "node:path";
+import { createReadStream, existsSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { createInterface } from "node:readline";
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -39,6 +45,8 @@ import {
 } from "./full-contracts.js";
 import {
   RESTORE_DIRNAME,
+  assertNoSymlinkBelow,
+  mkdirParentUnderRoot,
   resolveRestoreRoots,
   resolveUnderRoot,
   rootDir,
@@ -315,7 +323,9 @@ async function refuse(
 function removeStaging(importId: string, roots: RestoreRootDirs): void {
   const stagingRel = restoreStagingDir(importId);
   for (const dir of new Set([roots.state, roots.home])) {
-    rmSync(resolveUnderRoot(dir, stagingRel), { recursive: true, force: true });
+    const abs = resolveUnderRoot(dir, stagingRel);
+    assertNoSymlinkBelow(dir, abs);
+    rmSync(abs, { recursive: true, force: true });
   }
 }
 
@@ -328,6 +338,8 @@ async function runStep(
   database: (name: RowDumpDatabase) => Promise<DatabaseSync>,
   outcome: PendingRestoreOutcome,
 ): Promise<void> {
+  const { assertJournalStepAllowed } = await import("./restore-census.js");
+  assertJournalStepAllowed(step, roots);
   const stagingRel = restoreStagingDir(journal.importId);
   const assertStaged = (from: string): void => {
     // path-comparison-allow: two root-relative strings from this restore's own journal (resolveUnderRoot then refuses traversal); no second spelling of a root.
@@ -340,12 +352,18 @@ async function runStep(
     case "replaceDatabase": {
       assertStaged(step.from);
       const dir = rootDir(step.root, roots);
-      moveIntoPlace(resolveUnderRoot(dir, step.from), resolveUnderRoot(dir, step.to), step.kind === "replaceDatabase");
+      moveIntoPlace(
+        dir,
+        resolveUnderRoot(dir, step.from),
+        resolveUnderRoot(dir, step.to),
+        step.kind === "replaceDatabase",
+      );
       return;
     }
     case "mergeConfig": {
       assertStaged(step.from);
       const stagedPath = resolveUnderRoot(roots.state, step.from);
+      assertNoSymlinkBelow(roots.state, stagedPath);
       if (!existsSync(stagedPath)) {
         throw new Error("the staged config is missing");
       }
@@ -355,8 +373,10 @@ async function runStep(
     }
     case "insertRows": {
       assertStaged(step.from);
+      const dumpPath = resolveUnderRoot(roots.state, step.from);
+      assertNoSymlinkBelow(roots.state, dumpPath);
       const db = await database(step.database);
-      await insertRowDump(db, journal.importId, index, step.table, resolveUnderRoot(roots.state, step.from));
+      await insertRowDump(db, journal.importId, index, step.table, dumpPath);
       return;
     }
     case "clearMigrationMarkers": {
@@ -372,16 +392,19 @@ async function runStep(
  * is a no-op: the source gone and the destination present means it already
  * moved. A database replacement also removes the destination's WAL, shared
  * memory and rollback journal, which belong to the file being replaced and
- * would otherwise be replayed onto the restored snapshot.
+ * would otherwise be replayed onto the restored snapshot. Neither end may pass
+ * through a link below the root `dir`.
  */
-export function moveIntoPlace(from: string, to: string, database: boolean): void {
+export function moveIntoPlace(dir: string, from: string, to: string, database: boolean): void {
+  assertNoSymlinkBelow(dir, from);
+  assertNoSymlinkBelow(dir, to);
   if (!existsSync(from)) {
     if (existsSync(to)) {
       return;
     }
     throw new Error("the staged file is missing and nothing is in place");
   }
-  mkdirSync(dirname(to), { recursive: true });
+  mkdirParentUnderRoot(dir, to);
   if (database) {
     for (const suffix of ["-wal", "-shm", "-journal"]) {
       rmSync(`${to}${suffix}`, { force: true });

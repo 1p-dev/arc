@@ -5,6 +5,7 @@ import {
   FRESH_CHECK_STORE_KEYS,
   checkFresh,
   isBootDefault,
+  operatorProviderAccountIds,
   type FreshCheckSources,
   type WorkspaceFacts,
 } from "./fresh-check.js";
@@ -13,12 +14,13 @@ import {
   INSTANCE_ENTITY_KEY,
   effectiveBlockers,
   instancePartBlockers,
+  planAppliesInstance,
   resolveV7Resolution,
-  selectsInstance,
 } from "./import-background.js";
 import type { EntityDiff } from "./import-types.js";
-import type { EntityType } from "./manifest.js";
+import type { EntityType, MasterManifestV2 } from "./manifest.js";
 import type { ListedEntity } from "./pack-types.js";
+import { buildImportPlan, type ImportPlan } from "./planner.js";
 
 // The fresh check (plan: "Fresh, precisely", decision 1 ruled strict): a new
 // tenant is fresh; one chat, agent, project, account, API key or vault item
@@ -37,6 +39,7 @@ function newTenant(): {
   providerAccounts: string[];
   apiKeys: Array<{ name: string; revokedAt: number | null }>;
   vault: Array<{ title: string; metadata: VaultItemMetadata }>;
+  listed: Record<(typeof LISTED)[number], string[]>;
 } {
   const workspaces = new Map<string, WorkspaceFacts>([
     ["ws_home", { slug: "default", agentId: null, kind: "project" }],
@@ -55,8 +58,26 @@ function newTenant(): {
     providerAccounts: [],
     apiKeys: [{ name: "search-indexer history reader", revokedAt: null }],
     vault: [],
+    listed: {
+      hostedSites: [],
+      dynamicTools: [],
+      installedHooks: [],
+      installedPlugins: [],
+      a2aPairings: [],
+      webhookEndpoints: [],
+    },
   };
 }
+
+/** The stores the check lists by name, besides the candidate lists. */
+const LISTED = [
+  "hostedSites",
+  "dynamicTools",
+  "installedHooks",
+  "installedPlugins",
+  "a2aPairings",
+  "webhookEndpoints",
+] as const;
 
 function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources> {
   return {
@@ -67,6 +88,12 @@ function sources(world: ReturnType<typeof newTenant>): Partial<FreshCheckSources
     providerAccountIds: async () => world.providerAccounts,
     apiKeys: () => world.apiKeys,
     vaultItems: async () => world.vault,
+    hostedSites: () => world.listed.hostedSites,
+    dynamicTools: async () => world.listed.dynamicTools,
+    installedHooks: () => world.listed.installedHooks,
+    installedPlugins: () => world.listed.installedPlugins,
+    a2aPairings: () => world.listed.a2aPairings,
+    webhookEndpoints: () => world.listed.webhookEndpoints,
   };
 }
 
@@ -235,7 +262,6 @@ describe("resolveV7Resolution", () => {
       [INSTANCE_ENTITY_KEY]: "skip",
     });
     expect(resolved.selectedEntityKeys).toEqual(["agent:a1", "agent:a2", "chat:c1", INSTANCE_ENTITY_KEY]);
-    expect(selectsInstance(resolved, diff)).toBe(true);
   });
 
   it("refuses a malformed selection with its own code, naming the field", () => {
@@ -252,7 +278,6 @@ describe("resolveV7Resolution", () => {
   it("resolves select-all-except on the server, which is how Import chosen items leaves the instance part out", () => {
     const resolved = resolveV7Resolution({ ...base, selection: { mode: "all", except: [INSTANCE_ENTITY_KEY] } }, diff);
     expect(resolved.selectedEntityKeys).toEqual(["agent:a1", "agent:a2", "chat:c1"]);
-    expect(selectsInstance(resolved, diff)).toBe(false);
   });
 
   it("takes an explicit selection and refuses a key the archive does not have", () => {
@@ -268,5 +293,90 @@ describe("resolveV7Resolution", () => {
     expect(() => resolveV7Resolution({ ...base, defaultCollision: "merge" as "skip" }, diff)).toThrow(
       "unsupported collision rule",
     );
+  });
+});
+
+describe("the stores a full restore replaces that run code or grant access", () => {
+  it.each(LISTED)("finds %s of the operator's own and names them", async (store) => {
+    const world = newTenant();
+    world.listed[store] = ["Customer thing"];
+    expect(findings(await check(world))).toEqual([
+      { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS[store] }, count: 1, examples: ["Customer thing"] },
+    ]);
+  });
+
+  it("does not count the platform's own infrastructure key as a connected provider account", () => {
+    expect(
+      operatorProviderAccountIds({
+        "groq:easy-voice": {
+          type: "api_key",
+          provider: "groq",
+          keyRef: { source: "vault", provider: "easy", id: "item-1" },
+          metadata: { vaultManaged: "managed-infrastructure-groq" },
+        },
+        "openai:me": { type: "api_key", provider: "openai", key: "k" },
+      } as unknown as Parameters<typeof operatorProviderAccountIds>[0]),
+    ).toEqual(["openai:me"]);
+  });
+});
+
+describe("a full restore is decided by the plan, never the selection", () => {
+  const manifest = {
+    schemaVersion: 7,
+    exportId: "exp1",
+    scope: { kind: "instance" },
+    projects: [],
+    memberships: [],
+    foldSourceConnections: [],
+    globalLinks: [],
+    entities: [
+      // The archive names the `instance` part as a dependency of a chat.
+      {
+        type: "chat",
+        id: "c1",
+        name: "C1",
+        path: "chats/c1.json",
+        sha256: "x",
+        bytes: 1,
+        deps: [INSTANCE_ENTITY_KEY],
+        partNumber: 1,
+      },
+      {
+        type: "instance",
+        id: "instance",
+        name: "Instance",
+        path: "instance/instance.json",
+        sha256: "x",
+        bytes: 1,
+        deps: [],
+        partNumber: 1,
+      },
+    ],
+  } as unknown as MasterManifestV2;
+  const diff: EntityDiff[] = [
+    { type: "chat", id: "c1", name: "C1", action: "new" },
+    { type: "instance" as EntityType, id: "instance", name: "Instance", action: "new" },
+  ];
+
+  it("never brings the instance part in through a dependency", () => {
+    const plan = buildImportPlan({ manifest, selectedEntityKeys: ["chat:c1"], projectIdMap: {} });
+    expect(plan.entities.map((entity) => entity.sourceKey)).toEqual(["chat:c1"]);
+    expect(plan.warnings).toEqual([]);
+    expect(planAppliesInstance(plan, diff)).toBe(false);
+  });
+
+  it("is a full restore when the plan applies the instance part", () => {
+    const plan = buildImportPlan({ manifest, selectedEntityKeys: ["chat:c1", INSTANCE_ENTITY_KEY], projectIdMap: {} });
+    expect(planAppliesInstance(plan, diff)).toBe(true);
+    const skipped: ImportPlan = {
+      ...plan,
+      entities: plan.entities.map((entity) => ({ ...entity, operation: "skip" as const })),
+    };
+    expect(planAppliesInstance(skipped, diff)).toBe(false);
+  });
+
+  it("treats a manifest too old for a plan as a full restore when the archive holds the part", () => {
+    expect(planAppliesInstance(null, diff)).toBe(true);
+    expect(planAppliesInstance(null, diff.slice(0, 1))).toBe(false);
   });
 });

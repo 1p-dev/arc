@@ -25,8 +25,16 @@ import {
   ROW_DUMP_DATABASE_PATHS,
   type CensusPathCandidate,
 } from "./census.js";
-import { censusKey, type InstanceRoot, type RowDumpDatabase } from "./full-contracts.js";
+import {
+  censusKey,
+  instanceArchivePath,
+  rowDumpArchivePath,
+  type InstanceBundle,
+  type InstanceRoot,
+  type RowDumpDatabase,
+} from "./full-contracts.js";
 import { hasPacker } from "./pack.js";
+import { bundleCensusProblems } from "./restore-census.js";
 
 // The census is the allow-list that keeps a full backup complete. These tests
 // enumerate the stores a real instance has -- every top-level entry of the
@@ -428,5 +436,149 @@ describe("boot defaults", () => {
       expect(hasPacker(item.entityType), item.entityType).toBe(true);
       expect(item.reason.trim()).not.toBe("");
     }
+  });
+});
+
+describe("a restore writes only what the census gives the instance part", () => {
+  const k8s = { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" as const };
+
+  function file(root: InstanceRoot, relPath: string, secret = false): InstanceBundle["files"][number] {
+    const entry = resolveCensusPathOwner([{ root, path: relPath }]);
+    return {
+      censusKey: entry ? censusKey(entry.store) : "none",
+      root,
+      path: relPath,
+      archivePath: instanceArchivePath("files", root, relPath, secret),
+      bytes: 1,
+      sha256: "x",
+      mode: null,
+      secret,
+    };
+  }
+
+  function bundle(edit: (value: InstanceBundle) => void = () => {}): InstanceBundle {
+    const value: InstanceBundle = {
+      bundleVersion: 1,
+      sourceRuntimeVersion: "0.3.300",
+      sourceRoots: { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" },
+      includesSecrets: false,
+      configKeys: ["ui", "channels"],
+      files: [file("state", "branding/logo.png"), file("cfg", "hooks/notify/handler.js")],
+      databases: [
+        {
+          censusKey: "path:state:usage.db",
+          root: "state",
+          path: "usage.db",
+          archivePath: instanceArchivePath("databases", "state", "usage.db", false),
+          bytes: 1,
+          sha256: "x",
+          userVersion: 0,
+        },
+      ],
+      rows: [
+        {
+          censusKey: "table:easy.db:ui_preferences",
+          database: "easy.db",
+          table: "ui_preferences",
+          archivePath: rowDumpArchivePath("easy.db", "ui_preferences", false),
+          columns: [],
+          rowCount: 0,
+          sha256: "x",
+          filter: null,
+          secret: false,
+        },
+      ],
+      vault: null,
+      omitted: { vaultItems: [], secretStores: [] },
+      unclassified: [],
+      sourceA2aOrigin: null,
+    };
+    edit(value);
+    return value;
+  }
+
+  it("accepts a bundle of carried stores", () => {
+    expect(bundleCensusProblems(bundle(), k8s)).toEqual([]);
+  });
+
+  it.each([
+    ["the device pairings", "state", "devices/paired.json"],
+    ["the gateway's own CLI token", "state", "credentials/gateway-cli-token"],
+    ["the A2A identity", "state", "a2a/identity.json"],
+    ["the vault key ring", "state", "vault-keys/ring.json"],
+    ["the vault store as a file", "state", "vault.db"],
+    ["the live config", "state", "easy.json"],
+    ["a store nobody named", "state", "mystery/data.json"],
+    ["a database as a file", "state", "usage.db"],
+    ["the gateway's TLS", "cfg", "gateway/tls/key.pem"],
+    ["the sandbox principals' keys", "state", "runtime-principals/keys/p1"],
+  ] as const)("refuses %s", (_label, root, relPath) => {
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.files.push(file(root, relPath));
+      }),
+      k8s,
+    );
+    expect(problems.join("\n")).toContain(relPath);
+  });
+
+  it("refuses a secret store, a secret table and vault items when the backup says secrets were not included", () => {
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.files.push(file("state", "credentials/whatsapp/creds.json", true));
+        value.rows.push({
+          censusKey: "table:easy.db:api_keys",
+          database: "easy.db",
+          table: "api_keys",
+          archivePath: rowDumpArchivePath("easy.db", "api_keys", true),
+          columns: [],
+          rowCount: 1,
+          sha256: "x",
+          filter: null,
+          secret: true,
+        });
+        value.vault = { archivePath: "instance/vault/items.jsonl", itemCount: 1, sha256: "x" };
+      }),
+      k8s,
+    );
+    expect(problems).toHaveLength(3);
+    const ticked = bundle((value) => {
+      value.includesSecrets = true;
+      value.files.push(file("state", "credentials/whatsapp/creds.json", true));
+    });
+    expect(bundleCensusProblems(ticked, k8s)).toEqual([]);
+  });
+
+  it("refuses rows for a table it keeps, a database no dump reads, and a snapshot it does not take", () => {
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.rows.push({ ...value.rows[0], censusKey: "table:easy.db:easy_meta", table: "easy_meta" });
+        value.rows.push({ ...value.rows[0], database: "sessions.db" as RowDumpDatabase });
+        value.databases.push({ ...value.databases[0], censusKey: "path:state:easy.db", path: "easy.db" });
+      }),
+      k8s,
+    );
+    expect(problems).toHaveLength(3);
+  });
+
+  it("refuses config keys the census keeps or that reach a prototype", () => {
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.configKeys.push("gateway", "__proto__", "constructor", "wizard", "unknown-key");
+      }),
+      k8s,
+    );
+    expect(problems).toHaveLength(5);
+  });
+
+  it("refuses an entry read from an archive path it was not packed at, or listed under another store", () => {
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.files[0] = { ...value.files[0], archivePath: "workspaces/w1/secret.txt" };
+        value.files[1] = { ...value.files[1], censusKey: "path:state:branding" };
+      }),
+      k8s,
+    );
+    expect(problems).toHaveLength(2);
   });
 });

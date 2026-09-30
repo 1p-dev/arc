@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -69,7 +69,8 @@ function journal(overrides: Partial<PendingRestoreJournal> = {}): PendingRestore
       { kind: "moveFile", root: "state", from: `${base}/files/state/branding/logo.txt`, to: "branding/logo.txt" },
       { kind: "moveFile", root: "home", from: `${base}/files/home/exec-approvals.json`, to: "exec-approvals.json" },
       { kind: "replaceDatabase", root: "state", from: `${base}/databases/state/usage.db`, to: "usage.db" },
-      { kind: "mergeConfig", from: `${base}/config.json`, keys: ["ui", "agents", "gateway", "models"] },
+      // The staged config also holds `gateway`, which the bundle never lists and the merge never writes.
+      { kind: "mergeConfig", from: `${base}/config.json`, keys: ["ui", "agents", "models"] },
       {
         kind: "insertRows",
         database: "easy.db",
@@ -351,6 +352,54 @@ describe("applyPendingRestore", () => {
     expect(outcome?.failedSteps).toHaveLength(1);
     expect(existsSync(join(roots.state, "stolen.txt"))).toBe(false);
   });
+
+  it("refuses, before touching anything, every step the census does not give the instance part", async () => {
+    const base = restoreStagingDir(IMPORT_ID);
+    write(staged("state", "files/state/devices/paired.json"), '{"devices":["source"]}');
+    write(staged("state", "files/state/vault.db"), "a vault file");
+    write(staged("state", "databases/state/easy.db"), "a whole database");
+    write(staged("state", "rows/easy.db/easy_meta.jsonl"), `${JSON.stringify({ key: "k", value: "v" })}\n`);
+    write(staged("state", "config.json"), JSON.stringify({ gateway: { auth: { token: "source" } } })); // secret-scan-ok: test fixture
+    write(join(roots.state, "devices/paired.json"), '{"devices":["target"]}');
+    stage(
+      journal({
+        steps: [
+          {
+            kind: "moveFile",
+            root: "state",
+            from: `${base}/files/state/devices/paired.json`,
+            to: "devices/paired.json",
+          },
+          { kind: "moveFile", root: "state", from: `${base}/files/state/vault.db`, to: "vault.db" },
+          { kind: "replaceDatabase", root: "state", from: `${base}/databases/state/easy.db`, to: "easy.db" },
+          { kind: "insertRows", database: "easy.db", table: "easy_meta", from: `${base}/rows/easy.db/easy_meta.jsonl` },
+          { kind: "mergeConfig", from: `${base}/config.json`, keys: ["gateway"] },
+          { kind: "mergeConfig", from: `${base}/config.json`, keys: ["__proto__"] },
+        ],
+      }),
+    );
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.failedSteps.map((step) => step.error)).toEqual(
+      Array.from({ length: 6 }, () => expect.stringContaining("restore step refused")),
+    );
+    expect(readFileSync(join(roots.state, "devices/paired.json"), "utf-8")).toBe('{"devices":["target"]}');
+    expect(existsSync(join(roots.state, "vault.db"))).toBe(false);
+    expect(existsSync(join(roots.state, "easy.db"))).toBe(false);
+    expect(markers()).toHaveLength(3);
+    expect(liveConfig.gateway).toEqual({ auth: { token: "target-token" }, port: 18789 }); // secret-scan-ok: test fixture
+  });
+
+  it("never moves a file through a link inside a root", async () => {
+    const outside = join(tmp, "outside");
+    mkdirSync(outside, { recursive: true });
+    rmSync(join(roots.state, "branding"), { recursive: true, force: true });
+    symlinkSync(outside, join(roots.state, "branding"));
+    stage();
+    const outcome = await applyPendingRestore(options());
+    expect(outcome?.failedSteps.map((step) => step.index)).toEqual([0]);
+    expect(outcome?.failedSteps[0].error).toContain("passes through a link");
+    expect(existsSync(join(outside, "logo.txt"))).toBe(false);
+  });
 });
 
 describe("insertRowDump", () => {
@@ -369,6 +418,19 @@ describe("insertRowDump", () => {
 });
 
 describe("mergeStagedConfigKeys", () => {
+  it("never reaches an object's prototype, at any depth", () => {
+    const staged = JSON.parse(
+      '{"ui":{"theme":"dark","__proto__":{"polluted":true}},"__proto__":{"polluted":true},"constructor":{"x":1}}',
+    ) as Record<string, unknown>;
+    const live: Record<string, unknown> = {};
+    mergeStagedConfigKeys(live, staged, ["ui", "__proto__", "constructor"]);
+    expect(live).toEqual({ ui: { theme: "dark" } });
+    expect(Object.getPrototypeOf(live)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(live.ui)).toBe(Object.prototype);
+    expect(({} as { polluted?: unknown }).polluted).toBeUndefined();
+    expect((live.ui as { polluted?: unknown }).polluted).toBeUndefined();
+  });
+
   it("never writes the redaction sentinel: a redacted value keeps the target's, or is dropped", () => {
     const live: Record<string, unknown> = {
       models: { providers: { acme: { apiKey: "target-key" } } },

@@ -15,10 +15,20 @@
 // says why and the same upload can still go through Import chosen items: the
 // merge, with the `instance` entity left out of the selection.
 //
+// Whether an apply is a full restore is read from the PLAN it builds (does it
+// apply the `instance` part?), never from the selection, and the planner never
+// adds the `instance` part through a dependency. A full restore's apply runs
+// the fresh check and the instance part's other checks again, so a preview
+// made before the instance changed, or none at all, never lets it through.
+// The preview also lists what the restore brings that runs code or grants
+// access, what the source left behind, and whether every part was encrypted
+// (read from the parts, not the manifest).
+//
 // Plan: planning/backup-restore/full-export-import.md ("Restore", "Versions").
 
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import { getTaggedLogger } from "../logging/tagged-log.js";
 import { VERSION } from "../version.js";
 import { writeAudit } from "./audit.js";
@@ -27,6 +37,7 @@ import {
   INSTANCE_ARCHIVE_PATHS,
   INSTANCE_ENTITY_ID,
   INSTANCE_ENTITY_TYPE,
+  censusKey,
   type EntityTypeV7,
   type FinishChecklistItem,
   type FreshCheckResult,
@@ -37,12 +48,13 @@ import {
   type InstanceBundle,
   type ManifestSummaryV7,
   type PreviewBlocker,
+  type RestoreAccessStore,
   type RestoreHold,
 } from "./full-contracts.js";
-import { readMasterManifest, safeStagingPath } from "./import-archive.js";
+import { StagedArchive, isAgeFile, readMasterManifest, safeStagingPath } from "./import-archive.js";
 import { planImport } from "./import-plan.js";
 import { applyImport, previewImport, type ApplyImportResult } from "./import-run.js";
-import { countStagedParts, importStagingDir } from "./import-staging.js";
+import { countStagedParts, importStagingDir, listStagedPartPaths } from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import { forgetImportUnlock } from "./import-unlock.js";
 import type { VaultImportSummary } from "./instance-vault.js";
@@ -50,8 +62,11 @@ import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, type MasterManifest } from "./manifes
 import { expandImportResolution } from "./paging.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, updateImportStatus, type ImportRecord } from "./registry.js";
-import { RestoreHoldCollector } from "./restore-hold.js";
+import { BRINGS_FILES, describeRestoreBrings } from "./restore-brings.js";
+import { bundleCensusProblems } from "./restore-census.js";
+import { RestoreHoldCollector, sameA2aOrigin } from "./restore-hold.js";
 import { requestRestoreRestart } from "./restore-restart.js";
+import { resolveRestoreRoots, type RestoreRootDirs } from "./restore-roots.js";
 import { patchRestoreState, readRestoreState } from "./restore-state.js";
 
 const log = getTaggedLogger("backup-restore");
@@ -150,6 +165,105 @@ function readInstanceBundle(stagingDir: string, master: MasterManifest): Instanc
   return JSON.parse(readFileSync(safeStagingPath(stagingDir, path), "utf-8")) as InstanceBundle;
 }
 
+/** True when every staged part is an `age` file: read from the parts themselves, never from the manifest. */
+export async function stagedPartsEncrypted(importId: string): Promise<boolean> {
+  const parts = listStagedPartPaths(importId);
+  if (parts.length === 0) {
+    return false;
+  }
+  for (const part of parts) {
+    if (!(await isAgeFile(part.path))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * What stops the `instance` part whatever the instance holds: a bundle that
+ * asks for a write the census does not allow, or one that says it carries
+ * secrets from an archive that is not encrypted (Easy encrypts every backup
+ * with secrets, so such an archive is not one it made).
+ */
+export function instanceIntegrityBlockers(
+  bundle: InstanceBundle,
+  encrypted: boolean,
+  roots: RestoreRootDirs = resolveRestoreRoots(),
+): PreviewBlocker[] {
+  const problems = bundle?.bundleVersion === 1 ? bundleCensusProblems(bundle, roots) : ["unsupported bundle version"];
+  if (bundle?.includesSecrets === true && !encrypted) {
+    problems.push("the backup says it includes secrets, but its parts are not encrypted");
+  }
+  return problems.length > 0
+    ? [{ code: "integrity", detail: { instanceOnly: true, problems: problems.slice(0, 10) } }]
+    : [];
+}
+
+/** Reads one small JSON entry of the staged parts, or null. */
+async function readArchivedJson(archive: StagedArchive, name: string | undefined): Promise<unknown> {
+  if (!name || !archive.has(name)) {
+    return null;
+  }
+  try {
+    return JSON.parse((await archive.readBuffer(name, 16 * 1024 * 1024)).toString("utf-8")) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+/** The executable and access-granting stores a full restore brings (restore-brings.ts). */
+async function readRestoreBrings(
+  importId: string,
+  exportId: string | null,
+  bundle: InstanceBundle,
+  roots: RestoreRootDirs,
+): Promise<RestoreAccessStore[]> {
+  const archivePathOf = (file: { root: string; path: string }): string | undefined =>
+    bundle.files.find((entry) => entry.root === file.root && entry.path === file.path)?.archivePath;
+  const archive = await StagedArchive.open(importId, listStagedPartPaths(importId), exportId);
+  try {
+    return describeRestoreBrings({
+      bundle,
+      roots,
+      config: await readArchivedJson(archive, bundle.configKeys.length > 0 ? INSTANCE_ARCHIVE_PATHS.config : undefined),
+      siteMounts: await readArchivedJson(archive, archivePathOf(BRINGS_FILES.siteMounts)),
+      execApprovals: await readArchivedJson(archive, archivePathOf(BRINGS_FILES.execApprovals)),
+      a2aSameOrigin: sameA2aOrigin(bundle.sourceA2aOrigin, resolveA2aExpectedOrigin()),
+    });
+  } finally {
+    archive.close();
+  }
+}
+
+/** Every blocker of a full restore's `instance` part, read fresh: versions, freshness and integrity. */
+async function freshInstanceBlockers(
+  importId: string,
+  options: {
+    freshSources?: Partial<FreshCheckSources>;
+    runtimeVersion?: string;
+    oldestMigrationRelease?: string | null;
+  },
+): Promise<{ fresh: FreshCheckResult; blockers: PreviewBlocker[]; bundle: InstanceBundle; encrypted: boolean }> {
+  const stagingDir = importStagingDir(importId);
+  const master = readMasterManifest(stagingDir);
+  if (!master) {
+    throw new Error("master manifest missing");
+  }
+  const bundle = readInstanceBundle(stagingDir, master);
+  const encrypted = await stagedPartsEncrypted(importId);
+  const fresh = await checkFresh(options.freshSources);
+  const blockers = [
+    ...(await instancePartBlockers({
+      sourceRuntimeVersion: bundle.sourceRuntimeVersion,
+      fresh,
+      runtimeVersion: options.runtimeVersion,
+      oldestMigrationRelease: options.oldestMigrationRelease,
+    })),
+    ...instanceIntegrityBlockers(bundle, encrypted),
+  ];
+  return { fresh, blockers, bundle, encrypted };
+}
+
 /** Builds the preview summary of a previewed import. */
 export async function buildPreviewSummary(
   importId: string,
@@ -174,20 +288,26 @@ export async function buildPreviewSummary(
     });
   }
   let fresh: FreshCheckResult | null = null;
+  let brings: RestoreAccessStore[] = [];
+  let leftBehind: string[] = [];
+  let encrypted: boolean;
   if (fullRestore) {
-    fresh = await checkFresh(options.freshSources);
-    const bundle = readInstanceBundle(stagingDir, master);
-    blockers.push(
-      ...(await instancePartBlockers({
-        sourceRuntimeVersion: bundle.sourceRuntimeVersion,
-        fresh,
-        runtimeVersion: options.runtimeVersion,
-        oldestMigrationRelease: options.oldestMigrationRelease,
-      })),
-    );
+    const checked = await freshInstanceBlockers(importId, options);
+    fresh = checked.fresh;
+    encrypted = checked.encrypted;
+    blockers.push(...checked.blockers);
+    const bundle = checked.bundle;
+    leftBehind = Array.isArray(bundle.unclassified)
+      ? bundle.unclassified.filter((item): item is string => typeof item === "string")
+      : [];
+    if (!blockers.some((blocker) => blocker.code === "integrity")) {
+      brings = await readRestoreBrings(importId, master.exportId ?? null, bundle, resolveRestoreRoots());
+    }
+  } else {
+    encrypted = await stagedPartsEncrypted(importId);
   }
   return {
-    summary: deriveSummary(master, fullRestore),
+    summary: { ...deriveSummary(master, fullRestore), encrypted },
     fullRestore,
     fresh,
     blockers,
@@ -199,6 +319,8 @@ export async function buildPreviewSummary(
     projectMappings: diff.projectMappings,
     requiresTargetProject: diff.requiresTargetProject,
     projects: diff.projects,
+    brings,
+    leftBehind,
   };
 }
 
@@ -243,13 +365,18 @@ export function resolveV7Resolution(resolution: ImportResolutionV7, diff: readon
   return expanded;
 }
 
-/** True when a resolution selects the `instance` part. */
-export function selectsInstance(resolution: ImportResolution, diff: readonly EntityDiff[]): boolean {
-  const inArchive = diff.some((entity) => `${entity.type}:${entity.id}` === INSTANCE_ENTITY_KEY);
-  if (!inArchive) {
-    return false;
+/**
+ * True when an apply would stage the `instance` part: the plan applies it. A
+ * manifest too old for a plan applies every entity it holds, so there the
+ * archive holding the part is enough. Never read from the selection alone.
+ */
+export function planAppliesInstance(plan: ImportPlan | null, diff: readonly EntityDiff[]): boolean {
+  if (!plan) {
+    return diff.some((entity) => `${entity.type}:${entity.id}` === INSTANCE_ENTITY_KEY);
   }
-  return resolution.selectedEntityKeys === undefined || resolution.selectedEntityKeys.includes(INSTANCE_ENTITY_KEY);
+  return plan.entities.some(
+    (entity) => entity.sourceKey === INSTANCE_ENTITY_KEY && entity.operation !== "skip" && entity.operation !== "keep",
+  );
 }
 
 /** Digest of the server-held plan: what apply must present, so a drifted target is refused. */
@@ -272,25 +399,33 @@ function requirePreviewed(importId: string): ImportRecord {
   return rec;
 }
 
-function assertNotBlocked(rec: ImportRecord, resolution: ImportResolution): boolean {
-  const preview = readRestoreState(rec).preview;
-  const instanceSelected = selectsInstance(resolution, diffOf(rec));
-  const blocking = effectiveBlockers(preview?.blockers ?? [], instanceSelected);
+function throwIfBlocked(blockers: readonly PreviewBlocker[], fullRestore: boolean): void {
+  const blocking = effectiveBlockers(blockers, fullRestore);
   if (blocking.length > 0) {
     throw new RestoreRequestError(
       blocking[0].code,
       `the restore is blocked: ${blocking.map((b) => b.code).join(", ")}`,
     );
   }
-  return instanceSelected;
+}
+
+/** Refuses an import whose preview never finished: a restart during the preview leaves none. */
+function requirePreviewSummary(rec: ImportRecord): ImportPreviewSummary {
+  const preview = readRestoreState(rec).preview;
+  if (!preview) {
+    throw new RestoreRequestError("not_previewed", "the import has no preview; preview it again");
+  }
+  return preview;
 }
 
 /** `backup.import.plan`: builds and keeps the plan, and returns its digest and counts. */
 export function planImportV7(importId: string, resolutionV7: ImportResolutionV7): ImportPlanResponse {
   const rec = requirePreviewed(importId);
-  const resolution = resolveV7Resolution(resolutionV7, diffOf(rec));
-  assertNotBlocked(rec, resolution);
+  const preview = requirePreviewSummary(rec);
+  const diff = diffOf(rec);
+  const resolution = resolveV7Resolution(resolutionV7, diff);
   const plan = planImport(importId, resolution);
+  throwIfBlocked(preview.blockers, planAppliesInstance(plan, diff));
   const planDigest = planDigestOf(plan, resolution);
   patchRestoreState(importId, { plan: { digest: planDigest, resolution: resolutionV7 } });
   const counts = { create: 0, overwrite: 0, keep: 0, skip: 0 };
@@ -374,6 +509,18 @@ export function startPreview(
   });
 }
 
+/** Census keys of the API key stores, which the checklist asks to reissue when they stay behind. */
+const API_KEY_STORES: ReadonlySet<string> = new Set([
+  censusKey({ kind: "table", database: "easy.db", table: "api_keys" }),
+  censusKey({ kind: "table", database: "easy.db", table: "api_key_usage" }),
+]);
+
+/** Census keys of the webhook stores, which the checklist asks to create again when they stay behind. */
+const WEBHOOK_STORES: ReadonlySet<string> = new Set([
+  censusKey({ kind: "table", database: "orchestration.db", table: "webhook_endpoints" }),
+  censusKey({ kind: "table", database: "orchestration.db", table: "webhook_registrations" }),
+]);
+
 /** What the Finish setting up checklist starts with after a full restore. */
 export function buildFinishChecklist(params: {
   importId: string;
@@ -381,6 +528,12 @@ export function buildFinishChecklist(params: {
   includesSecrets: boolean;
   omitted: InstanceBundle["omitted"];
   vaultSkipped?: readonly VaultImportSummary["skippedItems"][number][];
+  /** API keys that arrived revoked, by name. */
+  revokedApiKeys?: readonly string[];
+  /** True when the source's A2A pairings stayed behind. */
+  a2aLeftBehind?: boolean;
+  /** Hosted apps' public addresses, which stay with the source. */
+  hostedAppAddresses?: readonly string[];
 }): FinishChecklistItem[] {
   const items: FinishChecklistItem[] = [];
   if (params.held.length > 0) {
@@ -426,10 +579,20 @@ export function buildFinishChecklist(params: {
         });
       }
     }
-    if (params.omitted.secretStores.some((key) => key.includes("api_keys"))) {
+    const omitted = params.omitted.secretStores;
+    if (omitted.some((key) => API_KEY_STORES.has(key))) {
       items.push({ kind: "reissueApiKey", label: "Issue new API keys", link: null, done: false, detail: null });
     }
-    if (params.omitted.secretStores.some((key) => !key.includes("api_keys"))) {
+    if (omitted.some((key) => WEBHOOK_STORES.has(key))) {
+      items.push({
+        kind: "webhookUrl",
+        label: "Webhooks were not included; create them again.",
+        link: null,
+        done: false,
+        detail: null,
+      });
+    }
+    if (omitted.some((key) => !API_KEY_STORES.has(key) && !WEBHOOK_STORES.has(key))) {
       items.push({
         kind: "reconnectAccount",
         label: "Reconnect provider accounts",
@@ -438,6 +601,33 @@ export function buildFinishChecklist(params: {
         detail: null,
       });
     }
+  }
+  for (const name of params.revokedApiKeys ?? []) {
+    items.push({
+      kind: "reissueApiKey",
+      label: `Issue a new key in place of "${name}"`,
+      link: null,
+      done: false,
+      detail: "It arrived revoked: a key from a backup never opens this instance.",
+    });
+  }
+  if (params.a2aLeftBehind) {
+    items.push({
+      kind: "rePairA2a",
+      label: "Pair with your A2A partners again",
+      link: null,
+      done: false,
+      detail: "This instance has another address, so the old pairings stayed behind.",
+    });
+  }
+  for (const address of params.hostedAppAddresses ?? []) {
+    items.push({
+      kind: "customDomain",
+      label: `Give the hosted app at ${address} a public address here`,
+      link: null,
+      done: false,
+      detail: "The address stays with the old instance until it is moved.",
+    });
   }
   items.push({
     kind: "reindexing",
@@ -454,28 +644,44 @@ export interface StartApplyOptions {
   /** Asks for the restart that finishes a full restore (default: restore-restart.ts). */
   requestRestart?: (importId: string) => Promise<"restarting" | "manual">;
   now?: () => Date;
+  /** Where a full restore's repeated checks read (default: the live stores and this build). */
+  checks?: {
+    freshSources?: Partial<FreshCheckSources>;
+    runtimeVersion?: string;
+    oldestMigrationRelease?: string | null;
+  };
 }
 
 /**
  * `backup.import.apply`: checks the plan digest and the blockers, starts the
  * apply and returns; progress lands in `backup.import.status`. The password
- * check runs in the RPC handler, before this.
+ * check runs in the RPC handler, before this. A full restore (the plan applies
+ * the `instance` part) runs its checks again here, the fresh check among them.
  */
-export function startApply(
+export async function startApply(
   importId: string,
   request: { resolution: ImportResolutionV7; planDigest: string; actor?: string },
   options: StartApplyOptions = {},
-): void {
+): Promise<void> {
   if (running.has(importId)) {
     throw new RestoreRequestError("busy", "import is busy");
   }
   const rec = requirePreviewed(importId);
+  const preview = requirePreviewSummary(rec);
   const diff = diffOf(rec);
   const resolution = resolveV7Resolution(request.resolution, diff);
-  const fullRestore = assertNotBlocked(rec, resolution);
   const plan = planImport(importId, resolution);
+  const fullRestore = planAppliesInstance(plan, diff);
+  throwIfBlocked(preview.blockers, fullRestore);
   if (planDigestOf(plan, resolution) !== request.planDigest) {
     throw new RestoreRequestError("plan_changed", "the import target changed after review; rebuild the import plan");
+  }
+  if (fullRestore) {
+    const { blockers } = await freshInstanceBlockers(importId, options.checks ?? {});
+    throwIfBlocked(blockers, true);
+    if (running.has(importId) || getImport(importId)?.status !== "previewed") {
+      throw new RestoreRequestError("busy", "import is busy");
+    }
   }
   const now = options.now ?? (() => new Date());
   const total = plan
@@ -522,6 +728,9 @@ export function startApply(
         includesSecrets: staged.includesSecrets, // secret-scan-ok: a flag field, not a credential
         omitted: staged.omitted,
         vaultSkipped: staged.vaultSkipped,
+        revokedApiKeys: staged.revokedApiKeys, // secret-scan-ok: key names, not credentials
+        a2aLeftBehind: staged.a2aLeftBehind,
+        hostedAppAddresses: staged.hostedAppAddresses,
       }),
     });
     const mode = await (options.requestRestart ?? requestRestoreRestart)(importId);

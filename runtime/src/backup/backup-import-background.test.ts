@@ -1,5 +1,15 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +23,7 @@ import { getEndpointById } from "../infra/webhook-endpoints.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VERSION } from "../version.js";
 import { listAudit } from "./audit.js";
-import { applyPendingRestore } from "./boot-restore.js";
+import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
 import type { FreshCheckSources } from "./fresh-check.js";
 import {
   INSTANCE_ARCHIVE_PATHS,
@@ -35,8 +45,10 @@ import { flowArchiveSegment } from "./pack.js";
 import { getImport, updateImportStatus } from "./registry.js";
 import { mergeStagedConfigKeys } from "./restore-config-merge.js";
 import { goLive } from "./restore-golive.js";
+import { heldCodeStagingDir } from "./restore-hold.js";
 import { reconcileRestoreAfterBoot, settleInterruptedImports } from "./restore-reconcile.js";
-import { buildImportStatusResponse } from "./restore-state.js";
+import { RESTORE_HOLD_MARKER_PATH } from "./restore-roots.js";
+import { buildImportStatusResponse, patchRestoreState } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
 import { ZipPartWriter } from "./zip-stream.js";
 
@@ -94,11 +106,22 @@ const WEBHOOK_ROW = {
   lastError: null,
 };
 
+/** What a test changes in the archive it stages. */
+interface ArchiveOptions {
+  withInstance?: boolean;
+  tamperLogo?: boolean;
+  /** The scheduled task's dependencies in the manifest. */
+  taskDeps?: string[];
+  /** The archive's `instance/config.json`. */
+  config?: Record<string, unknown>;
+  /** Extra carried files: archive path and content, listed in the bundle by `entry`. */
+  extraFiles?: Array<{ entry: InstanceBundle["files"][number]; content: string }>;
+  /** Last word on the bundle before it is written. */
+  editBundle?: (bundle: InstanceBundle) => void;
+}
+
 /** Writes a one-part schema 6 archive into the import's staging dir: a scheduled task and, optionally, the `instance` entity. */
-async function stageArchive(
-  importId: string,
-  options: { withInstance?: boolean; tamperLogo?: boolean } = {},
-): Promise<void> {
+async function stageArchive(importId: string, options: ArchiveOptions = {}): Promise<void> {
   const files: Array<[string, string]> = [];
   const task = JSON.stringify({
     job: { id: "task-1", name: "Morning summary", enabled: true, agentId: "main" },
@@ -114,20 +137,24 @@ async function stageArchive(
       path: taskPath,
       sha256: sha(task),
       bytes: task.length,
-      deps: [],
+      deps: options.taskDeps ?? [],
       partNumber: 1,
     },
   ];
   if (options.withInstance !== false) {
     const logo = "restored logo";
-    const config = JSON.stringify({ channels: { telegram: { botToken: "__REDACTED__" } }, ui: { theme: "dark" } });
+    const configObject = options.config ?? {
+      channels: { telegram: { botToken: "__REDACTED__" } },
+      ui: { theme: "dark" },
+    };
+    const config = JSON.stringify(configObject);
     const webhooks = `${JSON.stringify(WEBHOOK_ROW)}\n`;
     const bundle: InstanceBundle = {
       bundleVersion: 1,
       sourceRuntimeVersion: VERSION,
       sourceRoots: { state: "/data/state", home: "/home/node/.openclaw", cfg: "state" },
       includesSecrets: false,
-      configKeys: ["channels", "ui"],
+      configKeys: Object.keys(configObject),
       files: [
         {
           censusKey: "path:state:branding",
@@ -160,7 +187,13 @@ async function stageArchive(
         secretStores: ["table:easy.db:api_keys"],
       },
       unclassified: [],
+      sourceA2aOrigin: null,
     };
+    for (const extra of options.extraFiles ?? []) {
+      bundle.files.push({ ...extra.entry, bytes: extra.content.length, sha256: sha(extra.content) });
+      files.push([extra.entry.archivePath, extra.content]);
+    }
+    options.editBundle?.(bundle);
     const bundleJson = JSON.stringify(bundle);
     files.push(
       [INSTANCE_ARCHIVE_PATHS.primary, bundleJson],
@@ -215,6 +248,12 @@ function world(options: { inUse?: boolean } = {}): Partial<FreshCheckSources> {
     providerAccountIds: async () => [],
     apiKeys: () => [],
     vaultItems: async () => [],
+    hostedSites: () => [],
+    dynamicTools: async () => [],
+    installedHooks: () => [],
+    installedPlugins: () => [],
+    a2aPairings: () => [],
+    webhookEndpoints: () => [],
   };
 }
 
@@ -234,9 +273,7 @@ function stateDir(): string {
   return process.env.EASY_STATE_DIR!;
 }
 
-async function previewed(
-  options: { withInstance?: boolean; tamperLogo?: boolean; inUse?: boolean } = {},
-): Promise<string> {
+async function previewed(options: ArchiveOptions & { inUse?: boolean } = {}): Promise<string> {
   const rec = createImportRecord("operator");
   await stageArchive(rec.id, options);
   startPreview(rec.id, previewOptions(options.inUse));
@@ -326,10 +363,10 @@ describe("background apply of a full restore", () => {
     expect(plan.counts).toMatchObject({ create: 2, overwrite: 0, keep: 0, skip: 0 });
 
     const requestRestart = vi.fn(async () => "restarting" as const);
-    startApply(
+    await startApply(
       id,
       { resolution: everything, planDigest: plan.planDigest, actor: "operator" },
-      { requestRestart, now: at },
+      { requestRestart, now: at, checks: previewOptions() },
     );
     // Returned at once: the apply is under way, not done.
     expect((await buildImportStatusResponse(getImport(id)!)).phase).toBe("applying");
@@ -402,9 +439,23 @@ describe("background apply of a full restore", () => {
     expect(after.phase).toBe("done");
     expect(after.checklist.find((item) => item.kind === "reindexing")?.done).toBe(true);
 
-    // Go live enables exactly what was held.
+    // Held until Go live: nothing starts while the marker is there.
+    expect(existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH))).toBe(true);
+
+    // Go live enables exactly what was held, then starts the channels the marker kept down.
     const enableChannelAccounts = vi.fn(async () => {});
-    const live = await goLive(id, "operator", { enableChannelAccounts }, at);
+    const startChannels = vi.fn(async () => {});
+    const requestRestartForGoLive = vi.fn(async () => {});
+    const live = await goLive(
+      id,
+      "operator",
+      { enableChannelAccounts, startChannels, requestRestart: requestRestartForGoLive },
+      at,
+    );
+    expect(live.restarting).toBe(false);
+    expect(requestRestartForGoLive).not.toHaveBeenCalled();
+    expect(startChannels).toHaveBeenCalledOnce();
+    expect(existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH))).toBe(false);
     expect(live.enabled).toHaveLength(3);
     expect(live.enabled).toEqual(expect.arrayContaining(status.hold?.items ?? []));
     expect(enableChannelAccounts).toHaveBeenCalledWith([{ channel: "telegram", accountId: "default" }]);
@@ -418,7 +469,7 @@ describe("background apply of a full restore", () => {
     const plan = planImportV7(id, chosen);
     expect(plan.counts.create).toBe(1);
     const requestRestart = vi.fn(async () => "restarting" as const);
-    startApply(id, { resolution: chosen, planDigest: plan.planDigest }, { requestRestart });
+    await startApply(id, { resolution: chosen, planDigest: plan.planDigest }, { requestRestart });
     await settledBackgroundWork(id);
     expect(getImport(id)?.status).toBe("applied");
     expect(requestRestart).not.toHaveBeenCalled();
@@ -432,7 +483,9 @@ describe("background apply of a full restore", () => {
   it("refuses a plan digest that no longer matches the target", async () => {
     const id = await previewed();
     planImportV7(id, everything);
-    expect(() => startApply(id, { resolution: everything, planDigest: "stale" })).toThrow("rebuild the import plan");
+    await expect(
+      startApply(id, { resolution: everything, planDigest: "stale" }, { checks: previewOptions() }),
+    ).rejects.toThrow("rebuild the import plan");
     // Still previewed: the import keeps its passphrase for the next try.
     expect(forgotten).not.toContain(id);
   });
@@ -441,7 +494,11 @@ describe("background apply of a full restore", () => {
     const id = await previewed({ tamperLogo: true });
     const plan = planImportV7(id, everything);
     const requestRestart = vi.fn(async () => "restarting" as const);
-    startApply(id, { resolution: everything, planDigest: plan.planDigest }, { requestRestart });
+    await startApply(
+      id,
+      { resolution: everything, planDigest: plan.planDigest },
+      { requestRestart, checks: previewOptions() },
+    );
     await settledBackgroundWork(id);
     const rec = getImport(id)!;
     expect(rec.status).toBe("failed");
@@ -451,6 +508,291 @@ describe("background apply of a full restore", () => {
     expect(jobs.has("task-1")).toBe(false);
     expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
     expect(existsSync(join(stateDir(), restoreStagingDir(id)))).toBe(false);
+  });
+});
+
+describe("a full restore is checked again when it is applied", () => {
+  it("runs the fresh check again: an instance that came into use after the preview is refused", async () => {
+    const id = await previewed();
+    const plan = planImportV7(id, everything);
+    const requestRestart = vi.fn(async () => "restarting" as const);
+    await expect(
+      startApply(
+        id,
+        { resolution: everything, planDigest: plan.planDigest },
+        { requestRestart, checks: previewOptions(true) },
+      ),
+    ).rejects.toThrow("the restore is blocked: not_fresh");
+    expect(getImport(id)?.status).toBe("previewed");
+    expect(requestRestart).not.toHaveBeenCalled();
+    expect(jobs.has("task-1")).toBe(false);
+  });
+
+  it("refuses an import whose preview never landed", async () => {
+    const id = await previewed();
+    const plan = planImportV7(id, everything);
+    // A restart during the preview leaves the import previewed with no summary.
+    patchRestoreState(id, { preview: null });
+    expect(() => planImportV7(id, everything)).toThrow("preview it again");
+    await expect(
+      startApply(id, { resolution: everything, planDigest: plan.planDigest }, { checks: previewOptions() }),
+    ).rejects.toThrow("preview it again");
+  });
+
+  it("never stages the instance part for Import chosen items, even when a chosen item names it as a dependency", async () => {
+    const id = await previewed({ inUse: true, taskDeps: [INSTANCE_ENTITY_KEY] });
+    const chosen: ImportResolutionV7 = { ...everything, selection: { mode: "some", ids: ["scheduledTask:task-1"] } };
+    const plan = planImportV7(id, chosen);
+    expect(plan.counts.create).toBe(1);
+    const requestRestart = vi.fn(async () => "restarting" as const);
+    await startApply(id, { resolution: chosen, planDigest: plan.planDigest }, { requestRestart });
+    await settledBackgroundWork(id);
+    expect(getImport(id)?.status).toBe("applied");
+    expect(requestRestart).not.toHaveBeenCalled();
+    expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
+    expect(existsSync(join(stateDir(), restoreStagingDir(id)))).toBe(false);
+    expect(existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH))).toBe(false);
+  });
+});
+
+describe("what a full restore may write", () => {
+  const paired = {
+    entry: {
+      censusKey: "path:state:devices",
+      root: "state" as const,
+      path: "devices/paired.json",
+      archivePath: "instance/files/state/devices/paired.json",
+      bytes: 0,
+      sha256: "",
+      mode: null,
+      secret: false,
+    },
+    content: '{"devices":[]}',
+  };
+
+  it("refuses at preview a bundle that lists a store the census keeps on this instance, and merges the rest", async () => {
+    const id = await previewed({ extraFiles: [paired] });
+    const preview = (await buildImportStatusResponse(getImport(id)!)).preview!;
+    expect(preview.blockers.map((blocker) => blocker.code)).toEqual(["integrity"]);
+    expect(JSON.stringify(preview.blockers[0].detail)).toContain("devices/paired.json");
+    expect(() => planImportV7(id, everything)).toThrow("the restore is blocked: integrity");
+    const chosen: ImportResolutionV7 = { ...everything, selection: { mode: "all", except: [INSTANCE_ENTITY_KEY] } };
+    expect(planImportV7(id, chosen).counts.create).toBe(1);
+  });
+
+  it("refuses rows for a table the census does not carry and a database it does not snapshot", async () => {
+    const id = await previewed({
+      editBundle: (bundle) => {
+        bundle.rows.push({
+          censusKey: "table:easy.db:easy_meta",
+          database: "easy.db",
+          table: "easy_meta",
+          archivePath: "instance/rows/easy.db/easy_meta.jsonl",
+          columns: [],
+          rowCount: 0,
+          sha256: "",
+          filter: null,
+          secret: false,
+        });
+        bundle.databases.push({
+          censusKey: "path:state:vault.db",
+          root: "state",
+          path: "vault.db",
+          archivePath: "instance/databases/state/vault.db",
+          bytes: 0,
+          sha256: "",
+          userVersion: 0,
+        });
+      },
+    });
+    const detail = JSON.stringify((await buildImportStatusResponse(getImport(id)!)).preview!.blockers[0].detail);
+    expect(detail).toContain("easy.db:easy_meta");
+    expect(detail).toContain("state:vault.db");
+  });
+
+  it("refuses a bundle that says it carries secrets from parts that are not encrypted", async () => {
+    const id = await previewed({
+      editBundle: (bundle) => {
+        bundle.includesSecrets = true;
+      },
+    });
+    const preview = (await buildImportStatusResponse(getImport(id)!)).preview!;
+    expect(preview.summary.encrypted).toBe(false);
+    expect(JSON.stringify(preview.blockers)).toContain("not encrypted");
+  });
+});
+
+describe("what a full restore brings, and how it arrives", () => {
+  const plugin = {
+    entry: {
+      censusKey: "path:cfg:extensions",
+      root: "cfg" as const,
+      path: "extensions/acme-tools/index.js",
+      archivePath: "instance/files/cfg/extensions/acme-tools/index.js",
+      bytes: 0,
+      sha256: "",
+      mode: 0o4755,
+      secret: false,
+    },
+    content: "export default {};\n",
+  };
+  const config = {
+    ui: { theme: "dark" },
+    hooks: { enabled: true, token: "__REDACTED__", internal: { enabled: true } },
+    mcp: { servers: { search: { command: "search-server" } } },
+  };
+
+  it("lists the plugins, hooks and MCP servers, what the source left behind, and that the parts are not encrypted", async () => {
+    const id = await previewed({
+      config,
+      extraFiles: [plugin],
+      editBundle: (bundle) => {
+        bundle.unclassified = ["state:mystery-store", "config:mystery"];
+      },
+    });
+    const preview = (await buildImportStatusResponse(getImport(id)!)).preview!;
+    expect(preview.blockers).toEqual([]);
+    expect(preview.summary.encrypted).toBe(false);
+    expect(preview.leftBehind).toEqual(["state:mystery-store", "config:mystery"]);
+    expect(preview.brings).toEqual([
+      { kind: "plugins", count: 1, examples: ["acme-tools"], arrival: "paused" },
+      { kind: "hooks", count: 2, examples: ["hooks.enabled", "hooks.internal.enabled"], arrival: "paused" },
+      { kind: "mcpServers", count: 1, examples: ["search"], arrival: "live" },
+    ]);
+  });
+
+  it("keeps the plugin aside and the hooks off until Go live, which puts them in place and restarts", async () => {
+    const id = await previewed({ config, extraFiles: [plugin] });
+    const plan = planImportV7(id, everything);
+    await expect(
+      startApply(id, { resolution: everything, planDigest: plan.planDigest }, { checks: previewOptions() }),
+    ).resolves.toBeUndefined();
+    await settledBackgroundWork(id);
+    const status = await buildImportStatusResponse(getImport(id)!);
+    expect(status.status, status.error ?? "").toBe("awaiting_restart");
+    expect(status.hold?.items).toEqual(
+      expect.arrayContaining([
+        { kind: "installedCode", store: "plugins", name: "acme-tools" },
+        { kind: "hooks", flags: ["enabled", "internal.enabled"] },
+      ]),
+    );
+    // Not in the journal: the plugin waits beside the staging, without its setuid bit.
+    const journal = JSON.parse(
+      readFileSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH), "utf-8"),
+    ) as PendingRestoreJournal;
+    expect(JSON.stringify(journal)).not.toContain("acme-tools");
+    const kept = join(stateDir(), heldCodeStagingDir(id), "extensions/acme-tools/index.js");
+    expect(readFileSync(kept, "utf-8")).toBe(plugin.content);
+    expect(statSync(kept).mode & 0o7777).toBe(0o755);
+
+    const liveConfig: Record<string, unknown> = { hooks: { token: "target-hooks-token" } }; // secret-scan-ok: a test fixture
+    await applyPendingRestore({
+      runtimeVersion: VERSION,
+      oldestMigrationRelease: async () => null,
+      mergeConfig: async (stagedConfig, keys) => mergeStagedConfigKeys(liveConfig, stagedConfig, keys),
+      log: quiet,
+    });
+    // The hooks arrive off; the target's own token stays.
+    expect(liveConfig.hooks).toEqual({ enabled: false, token: "target-hooks-token", internal: { enabled: false } }); // secret-scan-ok: a test fixture
+    expect(existsSync(join(stateDir(), "extensions/acme-tools"))).toBe(false);
+    await (
+      await reconcileRestoreAfterBoot({ reindexChatSearch: async () => {}, foldConfigured: async () => false })
+    )?.rebuilds;
+
+    const enableHooks = vi.fn(async (flags: ReadonlyArray<"enabled" | "internal.enabled">) => [...flags]);
+    const requestRestart = vi.fn(async () => {});
+    const live = await goLive(id, "operator", { enableHooks, requestRestart, startChannels: async () => {} }, at);
+    expect(live.restarting).toBe(true);
+    expect(requestRestart).toHaveBeenCalledWith(id);
+    expect(enableHooks).toHaveBeenCalledWith(["enabled", "internal.enabled"]);
+    expect(readFileSync(join(stateDir(), "extensions/acme-tools/index.js"), "utf-8")).toBe(plugin.content);
+    expect(existsSync(join(stateDir(), heldCodeStagingDir(id)))).toBe(false);
+    expect(existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH))).toBe(false);
+  });
+});
+
+describe("safe writes and the rebuilds after the restart", () => {
+  it("stages nothing through a link planted where the staging goes", async () => {
+    const id = await previewed();
+    const plan = planImportV7(id, everything);
+    const outside = join(tmp, "outside");
+    mkdirSync(outside, { recursive: true });
+    symlinkSync(outside, join(stateDir(), ".restore"));
+    await startApply(id, { resolution: everything, planDigest: plan.planDigest }, { checks: previewOptions() });
+    await settledBackgroundWork(id);
+    // Refused, and not undone through the link either: the operator is told to look.
+    expect(getImport(id)?.status).toBe("needs_attention");
+    expect(getImport(id)?.error).toContain("passes through a link");
+    expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("forgets the source's Fold projects before it attaches this instance's own", async () => {
+    const rec = createImportRecord("operator");
+    updateImportStatus(rec.id, "awaiting_restart", {
+      resolutionJson: JSON.stringify({
+        entities: [
+          { type: "workspace", targetId: "ws-1", operation: "create" },
+          { type: "workspace", targetId: "ws-2", operation: "create" },
+          { type: "memorySystem", targetId: "notes", operation: "create" },
+        ],
+      }),
+    });
+    mkdirSync(join(stateDir(), ".restore"), { recursive: true });
+    writeFileSync(
+      join(stateDir(), RESTORE_OUTCOME_PATH),
+      JSON.stringify({
+        v: 1,
+        importId: rec.id,
+        exportId: "exp1",
+        ok: true,
+        refused: null,
+        detail: null,
+        failedSteps: [],
+        clearedMigrations: [],
+        finishedAt: "2026-09-30T12:00:00.000Z",
+      }),
+    );
+    const order: string[] = [];
+    const reconciled = await reconcileRestoreAfterBoot({
+      foldConfigured: async () => true,
+      workspaceFoldBinding: (id) => (id === "ws-1" ? { foldProjectId: "source-project", foldSubdir: null } : null),
+      forgetSourceFoldBindings: async (targets) => {
+        order.push(`forget ${JSON.stringify(targets)}`);
+      },
+      attachWorkspaceFold: async (id) => {
+        order.push(`attach ${id}`);
+      },
+      attachMemorySpacesFold: async (slugs) => {
+        order.push(`spaces ${slugs.join(",")}`);
+      },
+      reindexChatSearch: async () => {},
+    });
+    await reconciled?.rebuilds;
+    expect(order).toEqual(['forget {"workspaces":["ws-1"],"memorySpaces":["notes"]}', "attach ws-1", "spaces notes"]);
+  });
+
+  it("drops the hold of a restore the boot step refused, since nothing was put in place", async () => {
+    const rec = createImportRecord("operator");
+    updateImportStatus(rec.id, "awaiting_restart");
+    mkdirSync(join(stateDir(), ".restore"), { recursive: true });
+    writeFileSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH), "{}\n");
+    writeFileSync(
+      join(stateDir(), RESTORE_OUTCOME_PATH),
+      JSON.stringify({
+        v: 1,
+        importId: rec.id,
+        exportId: "exp1",
+        ok: false,
+        refused: "too_new",
+        detail: "newer",
+        failedSteps: [],
+        clearedMigrations: [],
+        finishedAt: "2026-09-30T12:00:00.000Z",
+      }),
+    );
+    await reconcileRestoreAfterBoot();
+    expect(getImport(rec.id)?.status).toBe("failed");
+    expect(existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH))).toBe(false);
   });
 });
 

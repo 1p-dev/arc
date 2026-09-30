@@ -5,7 +5,12 @@
 // records it on the import and in the audit log, then starts what the restore
 // cannot carry: a Fold re-attach and index for each restored Workspace that
 // was bound at the source and each restored Memory Space (Fold bindings are
-// rebuilt on the target's Fold), and a full chat search reindex.
+// rebuilt on the target's Fold), and a full chat search reindex. The source's
+// Fold project ids are forgotten first, so the attach always makes this
+// instance's own project: a Fold server both instances reach would otherwise
+// hand this one the source's project.
+//
+// A journal the boot step refused applied nothing, so its hold goes too.
 //
 // It also settles imports a restart cut short: a background preview or apply
 // cannot survive the process that ran it.
@@ -19,7 +24,12 @@ import { writeAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, type PendingRestoreOutcome } from "./boot-restore.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, listImportsByStatus, updateImportStatus } from "./registry.js";
-import { resolveRestoreRoots, resolveUnderRoot, type RestoreRootDirs } from "./restore-roots.js";
+import {
+  RESTORE_HOLD_MARKER_PATH,
+  resolveRestoreRoots,
+  resolveUnderRoot,
+  type RestoreRootDirs,
+} from "./restore-roots.js";
 import { patchRestoreState } from "./restore-state.js";
 
 const log = getTaggedLogger("backup-restore");
@@ -36,6 +46,8 @@ export interface ReconcileDeps {
   workspaceFoldBinding: (workspaceId: string) => { foldProjectId: string | null; foldSubdir: string | null } | null;
   /** Whether Fold is configured on this instance at all. */
   foldConfigured: () => Promise<boolean>;
+  /** Forgets the source's Fold projects on restored Workspaces and Memory Spaces, so the attach makes this instance's own. */
+  forgetSourceFoldBindings: (targets: { workspaces: string[]; memorySpaces: string[] }) => Promise<void>;
 }
 
 const liveDeps: ReconcileDeps = {
@@ -70,6 +82,19 @@ const liveDeps: ReconcileDeps = {
   foldConfigured: async () => {
     const { isFoldConfigured } = await import("../knowledge/fold-client.js");
     return isFoldConfigured();
+  },
+  forgetSourceFoldBindings: async ({ workspaces, memorySpaces }) => {
+    const db = getOrchestrationDb();
+    const workspace = db.prepare("UPDATE workspaces SET foldProjectId = NULL WHERE id = ?");
+    for (const id of workspaces) {
+      workspace.run(id);
+    }
+    const space = db.prepare(
+      "UPDATE memory_systems SET fold_project = NULL, fold_project_id = NULL, fold_endpoint_url = NULL WHERE slug = ?",
+    );
+    for (const slug of memorySpaces) {
+      space.run(slug);
+    }
   },
 };
 
@@ -145,6 +170,8 @@ export async function reconcileRestoreAfterBoot(
     return null;
   }
   if (outcome.refused) {
+    // Nothing was put in place, so nothing is waiting for Go live.
+    rmSync(resolveUnderRoot(roots.state, RESTORE_HOLD_MARKER_PATH), { force: true });
     updateImportStatus(rec.id, "failed", { error: outcome.detail ?? `The restore was refused (${outcome.refused}).` });
     patchRestoreState(rec.id, { phase: "done" });
     writeAudit("system", "import.failed", rec.id, { stage: "boot", refused: outcome.refused, detail: outcome.detail });
@@ -173,14 +200,20 @@ async function startRebuilds(importId: string, resolutionJson: string | null, de
   const targets = restoredFoldTargets(resolutionJson);
   let attached = 0;
   try {
+    // Which Workspaces were bound at the source, read before the source's ids
+    // are forgotten; forgotten whether or not this instance has Fold yet.
+    const bound = targets.workspaces.flatMap((workspaceId) => {
+      const binding = deps.workspaceFoldBinding(workspaceId);
+      return binding?.foldProjectId ? [{ workspaceId, subdir: binding.foldSubdir }] : [];
+    });
+    await deps.forgetSourceFoldBindings({
+      workspaces: bound.map((item) => item.workspaceId),
+      memorySpaces: targets.memorySpaces,
+    });
     if (await deps.foldConfigured()) {
-      for (const workspaceId of targets.workspaces) {
-        const binding = deps.workspaceFoldBinding(workspaceId);
-        if (!binding?.foldProjectId) {
-          continue;
-        }
+      for (const { workspaceId, subdir } of bound) {
         try {
-          await deps.attachWorkspaceFold(workspaceId, binding.foldSubdir);
+          await deps.attachWorkspaceFold(workspaceId, subdir);
           attached++;
         } catch (error) {
           problems.push(`Workspace ${workspaceId}: ${String(error)}`);

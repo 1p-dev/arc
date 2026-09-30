@@ -22,6 +22,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+/** Keys that would reach an object's prototype; never merged, at any depth. */
+const PROTOTYPE_KEYS: ReadonlySet<string> = new Set(["__proto__", "constructor", "prototype"]);
+
 /**
  * `staged` with every redacted value replaced by the live one, or dropped
  * (undefined) when the live config has none. An array holding a redacted item
@@ -44,7 +47,10 @@ export function dropRedactedValues(staged: unknown, live: unknown): unknown {
   const liveRecord = isRecord(live) ? live : {};
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(staged)) {
-    const kept = dropRedactedValues(value, liveRecord[key]);
+    if (PROTOTYPE_KEYS.has(key)) {
+      continue;
+    }
+    const kept = dropRedactedValues(value, Object.hasOwn(liveRecord, key) ? liveRecord[key] : undefined);
     if (kept !== undefined) {
       out[key] = kept;
     }
@@ -67,12 +73,16 @@ function keepInstanceBoundPaths(path: string, staged: unknown, live: unknown): u
   const liveRecord = isRecord(live) ? live : {};
   const out: Record<string, unknown> = {};
   for (const key of new Set([...Object.keys(staged), ...Object.keys(liveRecord)])) {
-    const childPath = `${path}.${key}`;
-    const bound = isInstanceBoundConfigPath(childPath);
-    if (!(key in staged) && !bound) {
+    if (PROTOTYPE_KEYS.has(key)) {
       continue;
     }
-    const value = bound ? liveRecord[key] : keepInstanceBoundPaths(childPath, staged[key], liveRecord[key]);
+    const childPath = `${path}.${key}`;
+    const bound = isInstanceBoundConfigPath(childPath);
+    if (!Object.hasOwn(staged, key) && !bound) {
+      continue;
+    }
+    const liveValue = Object.hasOwn(liveRecord, key) ? liveRecord[key] : undefined;
+    const value = bound ? liveValue : keepInstanceBoundPaths(childPath, staged[key], liveValue);
     if (value !== undefined) {
       out[key] = value;
     }
@@ -87,11 +97,12 @@ export function mergeStagedConfigKeys(
   keys: readonly string[],
 ): void {
   for (const key of keys) {
-    if (isInstanceBoundConfigPath(key) || !(key in staged)) {
+    if (PROTOTYPE_KEYS.has(key) || isInstanceBoundConfigPath(key) || !Object.hasOwn(staged, key)) {
       continue;
     }
-    let value = dropRedactedValues(staged[key], live[key]);
-    value = keepInstanceBoundPaths(key, value, live[key]);
+    const liveValue = Object.hasOwn(live, key) ? live[key] : undefined;
+    let value = dropRedactedValues(staged[key], liveValue);
+    value = keepInstanceBoundPaths(key, value, liveValue);
     if (key === "agents") {
       const liveAgents = isRecord(live.agents) ? live.agents : {};
       const merged: Record<string, unknown> = isRecord(value) ? { ...value } : {};
