@@ -5,6 +5,7 @@ import path from "node:path";
 import { Type } from "@sinclair/typebox";
 import { requireActiveNativeEngramTarget } from "../../engram/active-target.js";
 import { getEngramCoordinator } from "../../engram/coordinator.js";
+import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
 import { hasErrnoCode } from "../../infra/errors.js";
 import { createManagedTempDir } from "../../infra/managed-temp.js";
 import { createPluginRuntime } from "../../plugins/runtime/index.js";
@@ -176,6 +177,10 @@ async function openHostReader(params: {
   if (!isInside(root, resolved)) {
     throw new Error("file_path_outside_workspace");
   }
+  // The agent file policy, as the read tool meets it: the gateway's own stores
+  // (config, credentials, pairing, sessions, vault) are not read even when the
+  // folder contains them.
+  await createAgentProtectedPathPolicy({ capabilityRoots: [root] }).assertPath({ path: resolved, operation: "read" });
   const handle = await fs.open(resolved, "r");
   try {
     const stat = await handle.stat();

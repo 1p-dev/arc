@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { registerAgentProtectedPath } from "../../infra/agent-protected-path.js";
 import type { PluginRuntime } from "../../plugins/runtime/types.js";
 import { __testing, createSummariseFileTool, SUMMARISE_FILE_CHUNK_BYTES } from "./summarise-file-tool.js";
 
@@ -144,6 +145,29 @@ describe("summarise_file", () => {
     });
 
     await expect(tool.execute("preview", { path: "photo.jpg" })).rejects.toThrow("file_format_not_llm_readable:.jpg");
+  });
+
+  it("refuses a gateway store the workspace contains, as the read tool does", async () => {
+    const root = await workspace();
+    const store = path.join(root, "gateway-state", "devices");
+    await fs.mkdir(store, { recursive: true });
+    await fs.writeFile(path.join(store, "paired.json"), "device tokens");
+    await fs.writeFile(path.join(root, "notes.txt"), "plain notes");
+    const unregister = registerAgentProtectedPath({ path: store, kind: "tree", label: "device pairing store" });
+    try {
+      const tool = createSummariseFileTool({
+        agentId: "main",
+        sessionKey: "agent:main:test",
+        workspaceDir: root,
+      });
+
+      await expect(tool.execute("preview", { path: "gateway-state/devices/paired.json" })).rejects.toThrow(
+        "Agent read blocked",
+      );
+      expect((await tool.execute("preview", { path: "notes.txt" })).details).toMatchObject({ status: "ready" });
+    } finally {
+      unregister();
+    }
   });
 
   it.each(["docx", "xlsx"])("streams a %s document through extraction before counting chunks", async (extension) => {
