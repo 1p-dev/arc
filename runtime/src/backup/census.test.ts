@@ -328,8 +328,13 @@ describe("the census owns every table of the row-dump databases", () => {
       const tables = tablesOf(database);
       expect(tables.length).toBeGreaterThan(10);
       expect(tables.filter((table) => !censusTableEntry(database, table))).toEqual([]);
+      // An entry that carries a table must name a real one. A `leave` entry may
+      // come before its table does (a lane's registry ahead of its schema); it
+      // carries nothing either way.
       const named = CENSUS.flatMap((entry) =>
-        entry.store.kind === "table" && entry.store.database === database ? [entry.store.table] : [],
+        entry.store.kind === "table" && entry.store.database === database && entry.owner !== "leave"
+          ? [entry.store.table]
+          : [],
       );
       expect(named.filter((table) => !tables.includes(table))).toEqual([]);
     },

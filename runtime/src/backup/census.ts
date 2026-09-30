@@ -503,6 +503,19 @@ export const CENSUS: readonly CensusEntry[] = [
   table("orchestration.db", "backup_exports", { owner: "leave" }, "The workbench's own export registry."),
   table("orchestration.db", "backup_export_parts", { owner: "leave" }, "The workbench's own export registry."),
   table("orchestration.db", "backup_imports", { owner: "leave" }, "The workbench's own import registry."),
+  table("orchestration.db", "backup_prepared_sets", { owner: "leave" }, "The workbench's own prepared-set registry."),
+  table(
+    "orchestration.db",
+    "backup_moves",
+    { owner: "leave" },
+    "Move codes issued on the source: keys derived from move codes, in flight and instance-bound.",
+  ),
+  table(
+    "orchestration.db",
+    "backup_pulls",
+    { owner: "leave" },
+    "Pulls under way on the target: keys derived from move codes, in flight and instance-bound.",
+  ),
   table("orchestration.db", "domain_events", { owner: "leave" }, "The domain-event outbox, in flight."),
   table("orchestration.db", "dynamic_tool_invocations", { owner: "leave" }, "Dynamic tool invocation log."),
   table(
