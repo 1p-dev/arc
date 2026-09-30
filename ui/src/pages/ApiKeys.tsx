@@ -503,7 +503,7 @@ export default function ApiKeys() {
           titleAction={
             tab === "mcp" ? (
               <AssistExplainButton
-                prompt="Explain harness keys here: what each tick lets a coding harness do, what Act as you means, and what I should do if a laptop with one is lost."
+                prompt="Explain harness keys here: what each tick lets a coding harness do, what Owner means, and what I should do if a laptop with one is lost."
                 title="Help with harness keys"
               />
             ) : (

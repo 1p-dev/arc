@@ -19,7 +19,7 @@ On a Compose deployment the route is a Traefik `Path(\`/mcp\`)` router to the ru
 
 ## Connecting a harness
 
-1. The operator makes a key on API keys > MCP (`/admin/api-keys/mcp`): a name such as "Claude Code (laptop)", the ticks for what it may do, and optionally Act as you. The token (`ek_...`) is shown once; only its hash is stored, in the `api_keys` table of easy.db, beside the model keys. While a key just made or reissued is held and has been copied nowhere, the MCP page and the harness-key dialog on API keys ask before they are left (`UNSAVED_HARNESS_KEY_WARNING` in `ui/src/lib/harnessKeys.ts`); a pasted key never asks.
+1. The operator makes a key on API keys > MCP (`/admin/api-keys/mcp`): a name such as "Claude Code (laptop)", the ticks for what it may do, and optionally Owner. The token (`ek_...`) is shown once; only its hash is stored, in the `api_keys` table of easy.db, beside the model keys. While a key just made or reissued is held and has been copied nowhere, the MCP page and the harness-key dialog on API keys ask before they are left (`UNSAVED_HARNESS_KEY_WARNING` in `ui/src/lib/harnessKeys.ts`); a pasted key never asks.
 2. The harness adds the server. The MCP page shows one line per client with `<key>` where the key goes, and the key-created dialog shows the same lines with the key filled in. Both draw them from one module, `ui/src/lib/harnessConnect.ts`, which cites each client's own documentation. For Claude Code:
 
    ```
@@ -42,7 +42,7 @@ The scope vocabulary is owned by `runtime/src/canon/api-key-scopes.ts`. A key wi
 | `mcp.decide` | Decide | `decision_answer` | `operator.respondToRequest` |
 | `mcp.notify` | Notify | `notify_operator` | `operator.notify` |
 | `mcp.memory` | Memory | `memory_search`, `memory_read` | `memory_systems.context_search`, `memory_systems.read_file` |
-| `mcp.owner` | Act as you | none; needs `mcp.chat` | changes how the harness's messages are treated |
+| `mcp.owner` | Owner | none; needs `mcp.chat` | changes how the harness's messages are treated |
 | any key | | `setup` | none |
 
 Every read takes a cursor and returns at once. There is no waiting read anywhere: the harness decides how often to look.
@@ -62,7 +62,7 @@ The agent reads the message under a tag, `[agent "Claude Code (laptop)" via MCP 
 
 Without `mcp.owner`, a harness turn is a non-owner turn: owner-only tools stay out of reach, and a message sent while the agent is working waits for its own turn (`steerMode: "defer"`), because a message steered into a running operator turn would inherit that turn's owner tools.
 
-With `mcp.owner` (Act as you), `resolveSessionOwnerAuthority` treats a `remote_peer` turn from `sourceChannel: "mcp"` as the owner, with source `delegated`, when the key is live and carries the scope. The key is read at dispatch (`runtime/src/gateway/mcp-owner-delegation.ts`), so revoking it also covers turns already queued. The tag then says `acting for the operator`, the message may steer a running turn, and a delegated turn never stamps the session as owned. An A2A peer never passes this arm.
+With `mcp.owner` (Owner on the page), `resolveSessionOwnerAuthority` treats a `remote_peer` turn from `sourceChannel: "mcp"` as the owner, with source `delegated`, when the key is live and carries the scope. The key is read at dispatch (`runtime/src/gateway/mcp-owner-delegation.ts`), so revoking it also covers turns already queued. The tag then says `acting for the operator`, the message may steer a running turn, and a delegated turn never stamps the session as owned. An A2A peer never passes this arm.
 
 ## Easy leaves work for a harness
 
