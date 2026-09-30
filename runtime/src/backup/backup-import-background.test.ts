@@ -19,7 +19,6 @@ import {
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../easy-db/orchestration-store.js";
-import { getEndpointById } from "../infra/webhook-endpoints.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VERSION } from "../version.js";
 import { listAudit } from "./audit.js";
@@ -83,28 +82,10 @@ function sha(data: string): string {
   return createHash("sha256").update(data).digest("hex");
 }
 
-const WEBHOOK_ROW = {
-  id: "whk_1",
-  name: "orders",
-  kind: "flow",
-  target: "{}",
-  source: "flow",
-  owner: null,
-  creator: null,
-  auth: '{"mode":"path"}',
-  enabled: 1,
-  oneShot: 0,
-  contentTypes: "[]",
-  maxBytes: 1048576,
-  ipAllowlist: null,
-  createdAt: 1,
-  expiresAt: null,
-  revokedAt: null,
-  revokedReason: null,
-  lastFiredAt: null,
-  fireCount: 0,
-  lastError: null,
-};
+// A row of a table the `instance` part carries without secrets. (Webhook
+// endpoints were the example until they became secret: they travel only in an
+// encrypted, secrets-ticked backup. Their hold is tested in backup-hold.test.ts.)
+const TAG_ROW = { agentId: "restored-agent", tag: "Restored" };
 
 /** What a test changes in the archive it stages. */
 interface ArchiveOptions {
@@ -148,7 +129,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       ui: { theme: "dark" },
     };
     const config = JSON.stringify(configObject);
-    const webhooks = `${JSON.stringify(WEBHOOK_ROW)}\n`;
+    const tagRows = `${JSON.stringify(TAG_ROW)}\n`;
     const bundle: InstanceBundle = {
       bundleVersion: 1,
       sourceRuntimeVersion: VERSION,
@@ -170,13 +151,13 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       databases: [],
       rows: [
         {
-          censusKey: "table:orchestration.db:webhook_endpoints",
+          censusKey: "table:orchestration.db:agent_tags",
           database: "orchestration.db",
-          table: "webhook_endpoints",
-          archivePath: "instance/rows/orchestration.db/webhook_endpoints.jsonl",
-          columns: Object.keys(WEBHOOK_ROW),
+          table: "agent_tags",
+          archivePath: "instance/rows/orchestration.db/agent_tags.jsonl",
+          columns: Object.keys(TAG_ROW),
           rowCount: 1,
-          sha256: sha(webhooks),
+          sha256: sha(tagRows),
           filter: null,
           secret: false,
         },
@@ -199,7 +180,7 @@ async function stageArchive(importId: string, options: ArchiveOptions = {}): Pro
       [INSTANCE_ARCHIVE_PATHS.primary, bundleJson],
       [INSTANCE_ARCHIVE_PATHS.config, config],
       ["instance/files/state/branding/logo.txt", options.tamperLogo ? "tampered" : logo],
-      ["instance/rows/orchestration.db/webhook_endpoints.jsonl", webhooks],
+      ["instance/rows/orchestration.db/agent_tags.jsonl", tagRows],
     );
     entities.push({
       type: "instance",
@@ -384,7 +365,6 @@ describe("background apply of a full restore", () => {
     expect(status.hold?.items).toEqual([
       { kind: "scheduledTask", id: "task-1" },
       { kind: "channelAccount", channel: "telegram", accountId: "default" },
-      { kind: "webhook", id: "whk_1" },
     ]);
     expect(status.checklist.map((item) => item.kind)).toEqual([
       "goLive",
@@ -406,10 +386,8 @@ describe("background apply of a full restore", () => {
     ]);
     const staged = join(stateDir(), restoreStagingDir(id));
     expect(readFileSync(join(staged, "files/state/branding/logo.txt"), "utf-8")).toBe("restored logo");
-    // The staged webhook row is the held copy.
-    expect(
-      JSON.parse(readFileSync(join(staged, "rows/orchestration.db/webhook_endpoints.jsonl"), "utf-8")).enabled,
-    ).toBe(0);
+    // The staged row dump, as the archive carried it.
+    expect(JSON.parse(readFileSync(join(staged, "rows/orchestration.db/agent_tags.jsonl"), "utf-8"))).toEqual(TAG_ROW);
 
     // The restart: the boot step puts the instance part in place.
     const liveConfig: Record<string, unknown> = { gateway: { port: 18789 } };
@@ -427,7 +405,9 @@ describe("background apply of a full restore", () => {
       channels: { telegram: { enabled: false } },
       ui: { theme: "dark" },
     });
-    expect(getEndpointById("whk_1")?.enabled).toBe(false);
+    expect(getOrchestrationDb().prepare("SELECT tag FROM agent_tags WHERE agentId = ?").get(TAG_ROW.agentId)).toEqual({
+      tag: TAG_ROW.tag,
+    });
 
     // After boot: the import is recorded and the rebuilds start.
     const reindexChatSearch = vi.fn(async () => {});
@@ -456,11 +436,10 @@ describe("background apply of a full restore", () => {
     expect(requestRestartForGoLive).not.toHaveBeenCalled();
     expect(startChannels).toHaveBeenCalledOnce();
     expect(existsSync(join(stateDir(), RESTORE_HOLD_MARKER_PATH))).toBe(false);
-    expect(live.enabled).toHaveLength(3);
+    expect(live.enabled).toHaveLength(2);
     expect(live.enabled).toEqual(expect.arrayContaining(status.hold?.items ?? []));
     expect(enableChannelAccounts).toHaveBeenCalledWith([{ channel: "telegram", accountId: "default" }]);
     expect(jobs.get("task-1")?.enabled).toBe(true);
-    expect(getEndpointById("whk_1")?.enabled).toBe(true);
   });
 
   it("merges the rest of a full backup into an instance in use when Import chosen items leaves the instance part out", async () => {
