@@ -586,6 +586,12 @@ export type ReauthRefusalCode = "reauth_required" | "reauth_failed" | "reauth_lo
 /** Why a backup passphrase was refused when starting a secrets-ticked or protected backup. */
 export type PassphraseRefusalCode = "passphrase_required" | "weak_passphrase" | "passphrase_too_long";
 
+/** Shortest backup passphrase accepted, in characters; shorter is `weak_passphrase`. The runtime check and the UI both import it. */
+export const MIN_BACKUP_PASSPHRASE_LENGTH = 8;
+
+/** Longest backup passphrase accepted, in characters; longer is `passphrase_too_long`. */
+export const MAX_BACKUP_PASSPHRASE_LENGTH = 1024;
+
 /** Why `backup.import.unlock` refused. `too_many_attempts` follows 10 wrong passphrases per import, for 15 minutes. */
 export type UnlockRefusalCode =
   | "invalid_request"
