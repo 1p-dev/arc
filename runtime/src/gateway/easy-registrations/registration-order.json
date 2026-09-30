@@ -161,6 +161,7 @@
     "backup.import.apply",
     "backup.import.plan",
     "backup.import.cancel",
+    "backup.import.unlock",
     "backup.audit.list",
     "backup.move.availability",
     "backup.move.issue",

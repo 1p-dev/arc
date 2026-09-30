@@ -281,8 +281,8 @@ export class MoveSource {
   }
 
   /** Who is behind an RPC's client, for the audit log. */
-  actorOf(client: unknown): string {
-    return this.ctx.deps().actorOf(client);
+  async actorOf(client: unknown): Promise<string> {
+    return await this.ctx.deps().actorOf(client);
   }
 
   async revoke(exportId: string, actor: string): Promise<void> {

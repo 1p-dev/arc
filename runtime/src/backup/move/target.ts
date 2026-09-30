@@ -390,7 +390,7 @@ export class MovePuller {
     if (fresh && !fresh.fresh) {
       blockers.push({ code: "not_fresh", detail: { findings: fresh.findings } });
     }
-    if (listing.encrypted && !deps.isImportUnlocked(pull.importId)) {
+    if (listing.encrypted && !(await deps.isImportUnlocked(pull.importId))) {
       blockers.push({ code: "passphrase_required", detail: null });
     }
     return { fresh, blockers };

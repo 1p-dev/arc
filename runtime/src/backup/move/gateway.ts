@@ -80,7 +80,7 @@ export function registerBackupMoveGatewayMethods(api: MoveGatewayApi): void {
   api.registerGatewayMethod("backup.move.revoke", async ({ params, respond, client }) => {
     try {
       const move = backupMove();
-      await move.source.revoke(textFromUnknown(params?.exportId ?? ""), move.source.actorOf(client));
+      await move.source.revoke(textFromUnknown(params?.exportId ?? ""), await move.source.actorOf(client));
       respond(true, { revoked: true });
     } catch (error) {
       refuse(respond, error);

@@ -243,9 +243,9 @@ async function startSide(
       (proof as { password?: string } | undefined)?.password === PASSWORD
         ? { ok: true, userId: "operator" }
         : { ok: false, code: "reauth_failed", message: "wrong password" },
-    actorOf: () => "operator",
+    actorOf: async () => "operator",
     readAgeHeaderBase64: deps.readAgeHeaderBase64 ?? (async () => null),
-    isImportUnlocked: deps.isImportUnlocked ?? (() => false),
+    isImportUnlocked: deps.isImportUnlocked ?? (async () => false),
     freshCheck: deps.freshCheck ?? (async () => ({ fresh: true, checkedAt: new Date().toISOString() })),
     audit: (_actor, action, _target, details) => audit.push({ action, details }),
   };
@@ -494,7 +494,7 @@ describe("pulling", () => {
     };
     const old = await startSide("old", { preparedSet: prepared.preparedSet, readAgeHeaderBase64 }, clock);
     let unlocked = false;
-    const next = await startSide("new", { staging: target.staging, isImportUnlocked: () => unlocked }, clock);
+    const next = await startSide("new", { staging: target.staging, isImportUnlocked: async () => unlocked }, clock);
 
     const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
     const started = await next.move.puller.start({ code, reauth }, null);

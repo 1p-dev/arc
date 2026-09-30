@@ -12,10 +12,10 @@
  * user behind a client, reading an encrypted part's `age` header and whether an
  * import is unlocked; lane 2 owns the fresh check.
  *
- * The shapes below are those functions' own, so binding is a pass-through
- * (`configureBackupMoveDeps`, called with the real functions once they are on
- * main). Until then every seam refuses as unavailable or answers "unknown",
- * except the two that exist today: the audit log and creating an import record.
+ * The shapes below are those functions' own and `productionDeps` binds them;
+ * a test replaces any of them with `configureBackupMoveDeps` or passes its own.
+ * Lane 2's fresh check is the one seam still answering "cannot say" until it
+ * lands.
  */
 
 import type { FileHandle } from "node:fs/promises";
@@ -27,21 +27,23 @@ import type {
   ExportStatusResponse,
   FreshCheckResult,
   ManifestSummaryV7,
-  PreparedPartStatus,
-  PreparedSetMode,
   ReauthProof,
   ReauthRefusalCode,
 } from "../full-contracts.js";
+import {
+  confirmPartDelivered,
+  openPreparedPart,
+  openPreparedSetManifest,
+  preparedSetStatus,
+  preparedSetSummary,
+  subscribePreparedSet,
+  type OpenedPreparedFile,
+  type PreparedSetEvent,
+} from "../prepared-set.js";
+import type { ReauthClient } from "../reauth.js";
 
-/** A prepared file opened read-only. The handle passes to the transfer component, which always closes it. */
-export type OpenedPreparedFile = { handle: FileHandle; filename: string; bytes: number; sha256: string };
-
-/** Lane 3's prepared-set events (`subscribePreparedSet`). They do not survive a restart. */
-export type PreparedSetEvent =
-  | { kind: "partReady"; exportId: string; part: PreparedPartStatus }
-  | { kind: "complete"; exportId: string; partCount: number; mode: PreparedSetMode }
-  | { kind: "partDelivered"; exportId: string; partNumber: number; via: "download" | "move" }
-  | { kind: "failed"; exportId: string; error: string };
+/** Lane 3's prepared file and events, as its own module names them. */
+export type { OpenedPreparedFile, PreparedSetEvent } from "../prepared-set.js";
 
 export type BackupMovePreparedSet = {
   /** The export's persisted state in the `backup.export.status` shape, or null when there is no such export. */
@@ -89,11 +91,11 @@ export type BackupMoveDeps = {
   /** Lane 4's `verifyReauthProof({ proof, client })`, handed the RPC handler's `client`; fails closed. */
   verifyReauth(proof: unknown, client: unknown): Promise<BackupMoveReauthResult>;
   /** The signed-in user behind an RPC's `client`, for the audit log. */
-  actorOf(client: unknown): string;
+  actorOf(client: unknown): Promise<string>;
   /** Lane 4's reading of the `age` header at the start of an encrypted part, base64, or null when there is none. */
   readAgeHeaderBase64(handle: FileHandle): Promise<string | null>;
   /** Lane 4: whether the import's passphrase has been checked (`backup.import.unlock`). */
-  isImportUnlocked(importId: string): boolean;
+  isImportUnlocked(importId: string): Promise<boolean>;
   /** Lane 2's fresh check of this instance, or null when it cannot say yet. */
   freshCheck(): Promise<FreshCheckResult | null>;
   audit(actor: string, action: AuditActionV7, targetId: string, details?: Record<string, unknown>): void;
@@ -107,40 +109,82 @@ export class BackupMoveUnavailableError extends Error {
   }
 }
 
-const unavailable = (what: string) => async (): Promise<never> => {
-  throw new BackupMoveUnavailableError(what);
-};
+/** Longest `age` header lane 4 parses; an encrypted part's header is a few hundred bytes. */
+const AGE_HEADER_READ_BYTES = 64 * 1024 + 1;
 
-function defaultDeps(): BackupMoveDeps {
+/**
+ * The real seams. Lane 3's prepared set is light by design and loaded with the
+ * move; the import staging, lane 4's encryption and unlock and the password
+ * re-check load on first use, which keeps the zip reader out of the gateway's
+ * eager graph (`gateway/gateway-eager-graph.test.ts`).
+ */
+function productionDeps(): BackupMoveDeps {
   return {
     preparedSet: {
-      preparedSetStatus: async () => null,
-      preparedSetSummary: () => null,
-      openPreparedPart: async () => null,
-      openPreparedSetManifest: async () => null,
-      subscribePreparedSet: () => () => {},
-      confirmPartDelivered: () => {},
-      prepareFullBackup: unavailable("prepareFullBackup"),
+      preparedSetStatus,
+      preparedSetSummary,
+      openPreparedPart,
+      openPreparedSetManifest,
+      subscribePreparedSet,
+      confirmPartDelivered: (exportId, partNumber, via) => confirmPartDelivered(exportId, partNumber, via),
+      // A full backup is prepared by `backup.export.start` (lane 1's `instance` scope, with the
+      // same password proof); the Move panel then issues the code for that export.
+      prepareFullBackup: async () => {
+        throw new BackupMoveUnavailableError("prepareFullBackup");
+      },
     },
     staging: {
       async createPullImport(actor) {
-        // Loaded on use: the import machinery stays out of the gateway's eager graph.
         const { createImportRecord } = await import("../import-staging.js");
         return { importId: createImportRecord(actor).id };
       },
-      admitStagingBytes: async () => ({ ok: false, reason: "capacity_unreadable", detail: "not bound" }),
-      stageReceivedPart: async () => ({ ok: false, code: "import_closed", message: "not bound" }),
-      checkImportFits: async () => ({ ok: true }),
-      stagingFreeBytes: async () => null,
+      async admitStagingBytes(importId, bytes) {
+        const { admitStagingBytes } = await import("../import-staging.js");
+        return await admitStagingBytes(importId, bytes);
+      },
+      async stageReceivedPart(importId, receivedPath, nameHint) {
+        const { stageReceivedPart } = await import("../import-staging.js");
+        const staged = await stageReceivedPart(importId, receivedPath, nameHint);
+        return staged.ok
+          ? { ok: true, filename: staged.filename }
+          : { ok: false, code: staged.code, message: staged.message };
+      },
+      async checkImportFits(bytes) {
+        const { checkImportFits } = await import("../import-staging.js");
+        return await checkImportFits(bytes);
+      },
+      async stagingFreeBytes() {
+        const { stagingFreeBytes } = await import("../import-staging.js");
+        return await stagingFreeBytes();
+      },
     },
-    verifyReauth: async () => ({
-      ok: false,
-      code: "reauth_unavailable",
-      message: "The password check is not available on this instance yet.",
-    }),
-    actorOf: () => "unknown",
-    readAgeHeaderBase64: async () => null,
-    isImportUnlocked: () => false,
+    async verifyReauth(proof, client) {
+      const { verifyReauthProof, REAUTH_REFUSAL_MESSAGES } = await import("../reauth.js");
+      const checked = await verifyReauthProof({ proof, client: client as ReauthClient | null });
+      return checked.ok
+        ? { ok: true, userId: checked.userId }
+        : { ok: false, code: checked.refusal, message: REAUTH_REFUSAL_MESSAGES[checked.refusal] };
+    },
+    async actorOf(client) {
+      const { signedInUserId } = await import("../reauth.js");
+      return signedInUserId(client as ReauthClient | null) ?? "unknown";
+    },
+    async readAgeHeaderBase64(handle) {
+      const { parseAgeHeader } = await import("../part-encryption.js");
+      const buffer = Buffer.alloc(AGE_HEADER_READ_BYTES);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      try {
+        return parseAgeHeader(buffer.subarray(0, bytesRead)).bytes.toString("base64");
+      } catch {
+        // Not an `age` file, or a header lane 4 cannot read: the listing carries none.
+        return null;
+      }
+    },
+    async isImportUnlocked(importId) {
+      const { isImportUnlocked } = await import("../import-unlock.js");
+      return isImportUnlocked(importId);
+    },
+    // Lane 2's fresh check binds here once it is on main; until then a pull cannot say.
     freshCheck: async () => null,
     audit(actor, action, targetId, details) {
       // The audit table stores any action text; lane 1 widens `writeAudit` to AuditActionV7.
@@ -157,7 +201,7 @@ const slot = () =>
 /** The move's seams as bound now. */
 export function backupMoveDeps(): BackupMoveDeps {
   const state = slot();
-  state.deps ??= defaultDeps();
+  state.deps ??= productionDeps();
   return state.deps;
 }
 
