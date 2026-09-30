@@ -1,16 +1,19 @@
 // Starting a backup: the one path `backup.export.start` and the Move panel take.
 //
 // `startBackup` checks the scope, the selection and its exclusions, sizes the
-// backup (estimate.ts), refuses one that cannot be prepared here, and starts
-// the export with the estimate's summary. `startFullBackup` is the full backup
-// the Backup tab's two buttons prepare: the `instance` scope, every type, with
-// workspace files and agent skills. Lane 6 binds it as `prepareFullBackup`, so
-// "Move to another Easy" prepares exactly what "Download backup" does.
+// backup (estimate.ts), refuses one that cannot be prepared here (too large
+// for the free space, or more files than a restore reads, named by folder),
+// and starts the export with the estimate's summary. `startFullBackup` is the
+// full backup the Backup tab's two buttons prepare: the `instance` scope, every
+// type, with workspace files and agent skills. Lane 6 binds it as
+// `prepareFullBackup`, so "Move to another Easy" prepares exactly what
+// "Download backup" does.
 //
 // The password re-check comes before either is called (the RPC handler's, or
 // lane 6's); nothing here asks for it.
 
 import { getEasyBuildInfo } from "../platform/build-info.js";
+import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { estimateExport, preparedSetPlanner } from "./estimate.js";
 import { startExport } from "./export.js";
 import type { ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
@@ -37,7 +40,7 @@ const BACKUP_TTL_MS = 24 * 60 * 60 * 1000;
 /** A backup that could not start, with the code the RPC answers. */
 export class BackupStartError extends Error {
   constructor(
-    readonly code: "invalid_scope" | "wont_fit" | PassphraseRefusalCode,
+    readonly code: "invalid_scope" | "wont_fit" | "too_many_files" | PassphraseRefusalCode,
     message: string,
   ) {
     super(message);
@@ -91,7 +94,11 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
 
   // The prepared set's own plan sizes it and holds its space until the export ends.
   const held: { plan?: Extract<PreparedSetPlan, { ok: true }> } = {};
-  const { response: estimate, summary } = await estimateExport(
+  const {
+    response: estimate,
+    summary,
+    entries,
+  } = await estimateExport(
     { scope, selection, flags },
     {
       plan: preparedSetPlanner((plan) => {
@@ -101,6 +108,14 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
     },
   );
   const plan = held.plan;
+  // Everything stays in, dependency folders too: a backup a restore could not read is refused, by folder.
+  if (entries.total > archiveEntryLimit()) {
+    plan?.reservation.release();
+    throw new BackupStartError(
+      "too_many_files",
+      tooManyFilesMessage(entries.total, archiveEntryLimit(), entries.files),
+    );
+  }
   if (!estimate.fits || !plan) {
     throw new BackupStartError(
       "wont_fit",

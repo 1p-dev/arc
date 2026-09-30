@@ -73,6 +73,7 @@ const { registerBackupGatewayMethods } = await import("./gateway.js");
 const { applyImport, previewImport } = await import("./import-run.js");
 const staging = await import("./import-staging.js");
 const { readMasterManifest } = staging;
+const { FolderFileCounts, tooManyFilesMessage } = await import("./entry-limit.js");
 const prepared = await import("./prepared-set.js");
 const registry = await import("./registry.js");
 const { ZipPartWriter } = await import("./zip-stream.js");
@@ -1077,7 +1078,7 @@ describe("what a restore reads is bounded", () => {
   });
 
   it("indexes at most MAX_ARCHIVE_ENTRIES entries, refusing a part that claims more before reading its directory", async () => {
-    expect(MAX_ARCHIVE_ENTRIES).toBe(200_000);
+    expect(MAX_ARCHIVE_ENTRIES).toBe(500_000);
     // A zip64 end record claiming one entry more than a restore indexes, and no directory at all.
     const claiming = (count: number): Buffer => {
       const record = Buffer.alloc(56);
@@ -1102,7 +1103,9 @@ describe("what a restore reads is bounded", () => {
     fs.writeFileSync(file, claiming(MAX_ARCHIVE_ENTRIES + 1));
     const zip = await openStagedPartZip(file, "claims");
     try {
-      await expect(indexZipEntries(zip)).rejects.toThrow(/lists 200001 entries, more than a restore reads/);
+      await expect(indexZipEntries(zip)).rejects.toThrow(
+        `lists ${MAX_ARCHIVE_ENTRIES + 1} entries, more than a restore reads`,
+      );
     } finally {
       zip.close();
     }
@@ -1139,15 +1142,40 @@ describe("what a restore reads is bounded", () => {
   it("stops an export before it writes more entries than a restore reads", async () => {
     const outDir = path.join(tmp, "capped");
     fs.mkdirSync(outDir);
-    // part.json and two entries fill three; the fourth is refused, a file before it is opened.
+    // part.json and two entries fill three; the fourth is refused, a file before it is opened, naming where the files are.
     const writer = new ZipPartWriter({ outDir, exportId: "cappedexp", compressionLevel: 0, maxEntries: 3 });
     await writer.append("skills/a/SKILL.md", "# a\n");
     await writer.append("skills/a/b.md", "# b\n");
-    await expect(writer.append("skills/a/c.md", "# c\n")).rejects.toThrow(/more than 3 entries/);
+    const refusal =
+      "This backup would hold more files than the 3 a restore reads. The folders with the most files: skills/a: 2 files. Clean them up or leave them out, then try again.";
+    await expect(writer.append("skills/a/c.md", "# c\n")).rejects.toThrow(refusal);
     const source = path.join(tmp, "source.txt");
     fs.writeFileSync(source, "x");
-    await expect(writer.appendFile(source, "skills/a/d.md")).rejects.toThrow(/more than 3 entries/);
+    await expect(writer.appendFile(source, "skills/a/d.md")).rejects.toThrow(refusal);
     expect((await writer.close()).map((part) => part.partNumber)).toEqual([1]);
+  });
+
+  it("names the five folders holding the most files, the most specific that explains each, when a backup would hold too many", () => {
+    const counts = new FolderFileCounts();
+    const add = (folder: string, files: number) => {
+      for (let n = 0; n < files; n++) {
+        counts.add(`${folder}/file-${n}.js`);
+      }
+    };
+    for (let p = 0; p < 10; p++) {
+      add(`workspaces/app/node_modules/package-${p}`, 18_000);
+      add(`workspaces/web/node_modules/package-${p}`, 9_000);
+    }
+    add("workspaces/app/src", 12_000);
+    add("chats/main", 7_000);
+    add("skills/big", 5_000);
+    add("skills/small", 10);
+    expect(counts.total).toBe(294_010);
+    expect(tooManyFilesMessage(counts.total, 250_000, counts)).toBe(
+      "This backup would hold about 294,010 files, more than the 250,000 a restore reads. The folders with the most files: " +
+        "workspaces/app/node_modules: 180,000 files; workspaces/web/node_modules: 90,000 files; workspaces/app/src: 12,000 files; " +
+        "chats/main: 7,000 files; skills/big: 5,000 files. Clean them up or leave them out, then try again.",
+    );
   });
 
   it("refuses to parse a manifest larger than a restore reads", () => {

@@ -20,11 +20,12 @@ export const SUPPORTED_BACKUP_SCHEMA_VERSIONS = [1, 2, 3, 4, 5, 6, BACKUP_SCHEMA
 export const MAX_BACKUP_PARTS = 1000;
 
 /**
- * The most entries a backup holds across its parts. An export stops before it
- * writes more, and a restore indexes no more: the restore holds every entry's
- * name and offsets in memory while it reads the parts in place.
+ * The most entries a backup holds across its parts. An export that would hold
+ * more is refused before it writes a part, and a restore indexes no more: the
+ * restore holds every entry's name and offsets in memory (about 130 MB at this
+ * bound) while it reads the parts in place.
  */
-export const MAX_ARCHIVE_ENTRIES = 200_000;
+export const MAX_ARCHIVE_ENTRIES = 500_000;
 
 /**
  * `instance` selects every entity of every type, project member or not, global

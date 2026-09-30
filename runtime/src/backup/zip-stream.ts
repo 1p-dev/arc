@@ -21,8 +21,8 @@ import { join } from "node:path";
 import type { Duplex } from "node:stream";
 import archiver from "archiver";
 import type { Archiver } from "archiver";
+import { FolderFileCounts, archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { BACKUP_SCHEMA_VERSION_V7, PART_HEADER_ENTRY, formatPartFileName, type PartHeader } from "./full-contracts.js";
-import { MAX_ARCHIVE_ENTRIES } from "./manifest.js";
 import { DEFAULT_PART_BYTES, sha256File } from "./prepared-set.js";
 
 export { sha256File };
@@ -50,7 +50,7 @@ export interface ZipPartWriterOptions {
   beforeOpenPart?: (partNumber: number) => Promise<void>;
   /** Awaited once a part is finalised and hashed, before the next entry is written. */
   onPartFinalized?: (part: WrittenPart) => Promise<void>;
-  /** The most entries the parts may hold together, every part's header included (default `MAX_ARCHIVE_ENTRIES`, what a restore reads). */
+  /** The most entries the parts may hold together, every part's header included (default `archiveEntryLimit()`, what a restore reads). */
   maxEntries?: number;
 }
 
@@ -80,7 +80,9 @@ export class ZipPartWriter {
 
   private currentPart = 0;
   // Entries written across every part: a backup a restore could not read is refused while it is written.
+  // The start refuses one before any part from its own count; this catches what that count could not see.
   private entriesWritten = 0;
+  private readonly folders = new FolderFileCounts();
   private archive: Archiver | null = null;
   private out: WriteStream | null = null;
   private currentPath: string = "";
@@ -116,7 +118,7 @@ export class ZipPartWriter {
     this.encryption = options.encryption;
     this.beforeOpenPart = options.beforeOpenPart;
     this.onPartFinalized = options.onPartFinalized;
-    this.maxEntries = options.maxEntries ?? MAX_ARCHIVE_ENTRIES;
+    this.maxEntries = options.maxEntries ?? archiveEntryLimit();
   }
 
   /** True when parts are wrapped by `encryption` (and named `.zip.age`). */
@@ -149,6 +151,7 @@ export class ZipPartWriter {
     await this.ensurePartOpen();
     const size = Buffer.isBuffer(data) ? data.length : Buffer.byteLength(data);
     await this.appendEntry(data, name);
+    this.folders.add(name);
     this.currentHasEntries = true;
     this.currentAppendedBytes += size;
     await this.rolloverIfNeeded();
@@ -169,6 +172,7 @@ export class ZipPartWriter {
       throw this.tooManyEntries();
     }
     await this.appendEntry(createReadStream(sourcePath), name);
+    this.folders.add(name);
     this.currentHasEntries = true;
     this.currentAppendedBytes += size;
     await this.rolloverIfNeeded();
@@ -261,7 +265,7 @@ export class ZipPartWriter {
   // -------------------------------------------------------------------------
 
   private tooManyEntries(): Error {
-    return new Error(`this backup would hold more than ${this.maxEntries} entries, more than a restore reads`);
+    return new Error(tooManyFilesMessage(null, this.maxEntries, this.folders));
   }
 
   private throwIfFailed(): void {

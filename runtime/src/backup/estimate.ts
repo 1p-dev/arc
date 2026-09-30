@@ -8,11 +8,15 @@
 // (workspace files only with "Include workspace files", secret stores only with
 // "Include secrets", the vault and the row-dump databases at their file size).
 // It is an estimate: a workspace whose files live outside the config home is
-// not seen, and compression is assumed rather than measured.
+// not seen, and compression is assumed rather than measured. The same walk
+// counts the files it sizes, per folder, so a backup that would hold more
+// entries than a restore reads is refused before a part is written, naming the
+// folders that hold the most.
 
 import { lstat, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { censusHasEntriesBelow, resolveCensusPathOwner, ROW_DUMP_DATABASE_PATHS } from "./census.js";
+import { FolderFileCounts } from "./entry-limit.js";
 import {
   INSTANCE_ENTITY_TYPE,
   type EntityTypeV7,
@@ -72,7 +76,8 @@ export async function countSelection(
   return counts;
 }
 
-async function sizeOf(path: string): Promise<number> {
+/** Bytes of a file, or of every file under a folder, each counted in `files` under `relPath`. */
+async function sizeOf(path: string, relPath: string, files?: FolderFileCounts): Promise<number> {
   let info;
   try {
     info = await lstat(path);
@@ -80,6 +85,7 @@ async function sizeOf(path: string): Promise<number> {
     return 0;
   }
   if (info.isFile()) {
+    files?.add(relPath);
     return info.size;
   }
   if (!info.isDirectory()) {
@@ -89,6 +95,7 @@ async function sizeOf(path: string): Promise<number> {
   for await (const file of walkFilesAsync(path)) {
     try {
       total += (await stat(file.absPath)).size;
+      files?.add(`${relPath}/${file.relPath}`);
     } catch {
       // Gone while walking.
     }
@@ -98,9 +105,13 @@ async function sizeOf(path: string): Promise<number> {
 
 /**
  * Uncompressed bytes the selected owners would carry, sized from the census
- * walk of the three roots.
+ * walk of the three roots, and the files that walk found, per folder.
  */
-export async function measureSelectionBytes(selection: Selection, flags: ExportFlags): Promise<number> {
+export async function measureSelection(
+  selection: Selection,
+  flags: ExportFlags,
+): Promise<{ bytes: number; files: FolderFileCounts }> {
+  const files = new FolderFileCounts();
   const types = selectedTypes(selection);
   const carries = (owner: ReturnType<typeof resolveCensusPathOwner>): boolean => {
     if (!owner) {
@@ -151,7 +162,7 @@ export async function measureSelectionBytes(selection: Selection, flags: ExportF
         continue;
       }
       if (carries(resolveCensusPathOwner(candidates))) {
-        total += await sizeOf(absPath);
+        total += await sizeOf(absPath, relPath, files);
         await yieldTick();
       }
     }
@@ -162,20 +173,28 @@ export async function measureSelectionBytes(selection: Selection, flags: ExportF
   if (types.has(INSTANCE_ENTITY_TYPE)) {
     // Row dumps are read from these databases; their file size bounds the dumps.
     for (const path of Object.values(ROW_DUMP_DATABASE_PATHS)) {
-      total += await sizeOf(join(roots.state, path));
+      total += await sizeOf(join(roots.state, path), path);
     }
   }
-  return total;
+  return { bytes: total, files };
 }
 
-/** The estimate and the summary the export starts with. */
+/**
+ * The estimate and the summary the export starts with, and the entries it
+ * would write: every file the walk found (counted per folder) and one for each
+ * entity.
+ */
 export async function estimateExport(
   request: ExportEstimateRequest,
   deps: { plan: PreparedSetPlanner; partBytes: number },
-): Promise<{ response: ExportEstimateResponse; summary: ManifestSummaryV7 }> {
+): Promise<{
+  response: ExportEstimateResponse;
+  summary: ManifestSummaryV7;
+  entries: { total: number; files: FolderFileCounts };
+}> {
   const selection = exportSelectionFor(request.scope, request.selection);
   const counts = await countSelection(request.scope, selection);
-  const bytes = await measureSelectionBytes(selection, request.flags);
+  const { bytes, files } = await measureSelection(selection, request.flags);
   const archiveBytes = Math.ceil(bytes * ESTIMATED_COMPRESSION_RATIO);
   const partCount = Math.max(1, Math.ceil(archiveBytes / deps.partBytes));
   const plan = await deps.plan(archiveBytes);
@@ -196,6 +215,7 @@ export async function estimateExport(
       fits: plan.fits,
     },
     summary,
+    entries: { total: files.total + Object.values(counts).reduce((sum, n) => sum + (n ?? 0), 0), files },
   };
 }
 

@@ -27,6 +27,7 @@ import { pipeline } from "node:stream/promises";
 import yauzl from "yauzl";
 import { reserveStorage } from "../infra/storage-admission.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
+import { archiveEntryLimit } from "./entry-limit.js";
 import {
   AGE_FILE_MAGIC,
   BACKUP_SCHEMA_VERSION_V7,
@@ -34,7 +35,7 @@ import {
   parsePartFileName,
   type PartHeader,
 } from "./full-contracts.js";
-import { MAX_ARCHIVE_ENTRIES, isMasterManifest, type MasterManifest } from "./manifest.js";
+import { isMasterManifest, type MasterManifest } from "./manifest.js";
 import { mkdirParentUnderRoot } from "./restore-roots.js";
 
 export { MAX_ARCHIVE_ENTRIES, MAX_BACKUP_PARTS } from "./manifest.js";
@@ -60,20 +61,7 @@ export const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
 /** The largest single entry read into memory (a bundle, a row dump). */
 export const MAX_IN_MEMORY_ENTRY_BYTES = 256 * 1024 * 1024;
 
-interface ArchiveLimits {
-  maxEntries: number;
-}
-
-function archiveLimits(): ArchiveLimits {
-  return resolveGlobalSingleton<ArchiveLimits>(Symbol.for("easy.backup.import-archive.limits"), () => ({
-    maxEntries: MAX_ARCHIVE_ENTRIES,
-  }));
-}
-
-/** Tests: lower the entry bound (null restores it). */
-export function setArchiveEntryLimitForTests(maxEntries: number | null): void {
-  archiveLimits().maxEntries = maxEntries ?? MAX_ARCHIVE_ENTRIES;
-}
+export { setArchiveEntryLimitForTests } from "./entry-limit.js";
 
 /** The staging directory's folder that entries are extracted into, beside the parts and never among them. */
 export const EXTRACTED_DIRNAME = "extracted";
@@ -184,7 +172,7 @@ function slimEntry(entry: yauzl.Entry): yauzl.Entry {
 
 /** Every file entry of an open zip by name, read from its central directory. Refuses a part listing more entries than a restore reads. */
 export async function indexZipEntries(zipfile: yauzl.ZipFile): Promise<Map<string, yauzl.Entry>> {
-  if (zipfile.entryCount > archiveLimits().maxEntries) {
+  if (zipfile.entryCount > archiveEntryLimit()) {
     throw new Error(`a backup part lists ${zipfile.entryCount} entries, more than a restore reads`);
   }
   return await new Promise<Map<string, yauzl.Entry>>((resolveIndex, reject) => {
@@ -383,7 +371,7 @@ export class StagedArchive {
         opened.set(partNumber, part);
         const entries = await indexZipEntries(zipfile);
         listed += entries.size;
-        if (listed > archiveLimits().maxEntries) {
+        if (listed > archiveEntryLimit()) {
           throw new Error("this backup lists more entries than a restore reads");
         }
         const headerEntry = entries.get(PART_HEADER_ENTRY);

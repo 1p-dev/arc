@@ -12,6 +12,7 @@ import { createProject } from "../projects/store.js";
 import { captureEnv } from "../test-utils/env.js";
 import { listAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
+import { setArchiveEntryLimitForTests } from "./entry-limit.js";
 import { estimateExport, ESTIMATED_COMPRESSION_RATIO } from "./estimate.js";
 import { startExport } from "./export.js";
 import { startFullBackup } from "./full-backup.js";
@@ -20,8 +21,8 @@ import { registerBackupGatewayMethods } from "./gateway.js";
 import { StagedArchive } from "./import-archive.js";
 import { isMasterManifestV7, SELECTION_KEY_BY_TYPE, SUPPORTED_BACKUP_SCHEMA_VERSIONS } from "./manifest.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
-import { preparedSetDir } from "./prepared-set.js";
-import { getExport, type ExportRecord } from "./registry.js";
+import { exportsRootDir, preparedSetDir } from "./prepared-set.js";
+import { getExport, listExports, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   captureExportProjectGraph,
@@ -369,6 +370,36 @@ describe("a project scope, an exclusion and the full backup", () => {
     expect(record.flags).toMatchObject({ includeWorkspaceFiles: true, includeSecrets: false });
     const start = listAudit(1, 0, { action: "export.start", targetId: started.exportId })[0];
     expect(start?.details?.flags).toMatchObject({ includeAgentSkills: true, includeWorkspaceFiles: true });
+  });
+
+  it("refuses, before a part is written, a full backup with more files than a restore reads, naming the busiest folders", async () => {
+    const files = (folder: string, count: number) => {
+      fs.mkdirSync(path.join(home, folder), { recursive: true });
+      for (let n = 0; n < count; n++) {
+        fs.writeFileSync(path.join(home, folder, `file-${n}.js`), "x");
+      }
+    };
+    for (let p = 0; p < 6; p++) {
+      files(`workspaces/app/node_modules/package-${p}`, 10);
+      files(`workspaces/web/node_modules/package-${p}`, 5);
+    }
+    files("workspaces/app/src", 8);
+    setArchiveEntryLimitForTests(50);
+    try {
+      const refused = await startFullBackup({ actor: "tester", includeSecrets: false }).catch(
+        (error: unknown) => error,
+      );
+      expect(refused).toMatchObject({ code: "too_many_files" });
+      // Everything was counted, dependency folders included, and nothing was left out to make it fit.
+      expect((refused as Error).message).toMatch(
+        /^This backup would hold about [\d,]+ files, more than the 50 a restore reads\. The folders with the most files: workspaces\/app\/node_modules: 60 files; workspaces\/web\/node_modules: 30 files; workspaces\/app\/src: 8 files/,
+      );
+      expect((refused as Error).message).toMatch(/Clean them up or leave them out, then try again\.$/);
+      expect(listExports()).toEqual([]);
+      expect(fs.readdirSync(exportsRootDir())).toEqual([]);
+    } finally {
+      setArchiveEntryLimitForTests(null);
+    }
   });
 
   it("encrypts a backup with a passphrase, and refuses secrets without one", async () => {
