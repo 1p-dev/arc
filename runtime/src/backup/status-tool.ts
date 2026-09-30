@@ -18,23 +18,17 @@ import {
   type AuditListItem,
   type BackupStatusToolOutput,
   type ExportListItem,
+  type ExportStatusResponse,
   type FinishChecklistItem,
-  type ImportPhase,
   type ImportStatusResponse,
   type MoveStatusResponse,
   type PreparedSetMode,
   type PreviewBlocker,
   type PullStatusResponse,
 } from "./full-contracts.js";
+import { getMove } from "./move/store.js";
 import { isSecretKey, SECRET_SENTINEL } from "./redact.js";
-import {
-  getImport,
-  listExportParts,
-  listExports,
-  listImports,
-  type ExportRecord,
-  type ImportRecord,
-} from "./registry.js";
+import { getImport, listExports, listImports, type ExportRecord, type ImportRecord } from "./registry.js";
 
 export const BACKUP_STATUS_TOOL_NAME = "backup_status";
 
@@ -63,8 +57,10 @@ export interface BackupStatusBackupSource {
   export: Pick<ExportListItem, "exportId" | "kind" | "createdAt" | "status" | "includesSecrets" | "partCount">;
   /** Preparation mode, when known. */
   mode: PreparedSetMode | null;
-  /** Parts on disk and ready to download or move. */
+  /** Parts on offer now: on disk, with a working link to download or move. */
   partsReady: number;
+  /** Credential-shaped strings found in the customer's own content and carried anyway. */
+  warningCount: number;
   /** The move by code, when one was issued. */
   move: Pick<MoveStatusResponse, "state" | "expiresAt"> | null;
 }
@@ -106,93 +102,125 @@ function iso(epochMs: number | null | undefined): string {
   return typeof epochMs === "number" && Number.isFinite(epochMs) ? new Date(epochMs).toISOString() : "";
 }
 
-/** The import's phase when its record carries only the status. */
-function phaseForStatus(status: ImportRecord["status"]): ImportPhase {
-  switch (status) {
-    case "uploading":
-      return "receiving";
-    case "staged":
-      return "checking";
-    case "previewing":
-    case "previewed":
-      return "previewing";
-    case "applying":
-      return "applying";
-    case "awaiting_restart":
-      return "restarting";
-    // The status carries the outcome of a finished, failed or cancelled import.
-    default:
-      return "done";
+/**
+ * The read paths behind the default reader, each owned by the lane that owns the state and each the
+ * one the Backups page reads through; swapped in tests.
+ */
+export interface BackupStatusReadPaths {
+  /** The prepared set's mode, parts and warnings (`backup.export.status`), or null for an unknown export. */
+  preparedSetStatus(exportId: string): Promise<Pick<ExportStatusResponse, "mode" | "parts" | "warningCount"> | null>;
+  /** A move's state on this, the old, instance, or null when no code was issued for the export. */
+  moveStatus(exportId: string): Promise<Pick<MoveStatusResponse, "state" | "expiresAt"> | null>;
+  /** A pull's state on this, the new, instance, or null when the import is not a pull. */
+  pullStatus(importId: string): Promise<Pick<PullStatusResponse, "state" | "refusal"> | null>;
+  /** The import as `backup.import.status` reads it: phase, source, preview, hold and checklist. */
+  importStatus(record: ImportRecord): Promise<ImportStatusResponse>;
+}
+
+/** The real read paths. The prepared set loads on first use; the move loads only for an export with a code. */
+export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
+  async preparedSetStatus(exportId) {
+    const { preparedSetStatus } = await import("./prepared-set.js");
+    return await preparedSetStatus(exportId);
+  },
+  async moveStatus(exportId) {
+    if (!getMove(exportId)) {
+      return null;
+    }
+    const { readMoveStatus } = await import("./move/readers.js");
+    return await readMoveStatus(exportId);
+  },
+  async pullStatus(importId) {
+    const { readPullStatus } = await import("./move/readers.js");
+    return await readPullStatus(importId);
+  },
+  async importStatus(record) {
+    const { buildImportStatusResponse } = await import("./restore-state.js");
+    return await buildImportStatusResponse(record);
+  },
+};
+
+/** An optional detail: a failure to read it leaves it out rather than hiding every other backup. */
+async function optional<T>(read: () => Promise<T | null>): Promise<T | null> {
+  try {
+    return await read();
+  } catch {
+    return null;
   }
 }
 
-function backupSourceFromRecord(record: ExportRecord): BackupStatusBackupSource {
-  // A scope of kind `instance` is a full backup; the registry types the scope before schema 7.
-  const kind = (record.scope as { kind: string }).kind === "instance" ? "full" : "selective";
+async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths): Promise<BackupStatusBackupSource> {
+  const [prepared, move] = await Promise.all([
+    optional(() => paths.preparedSetStatus(record.id)),
+    optional(() => paths.moveStatus(record.id)),
+  ]);
   return {
     export: {
       exportId: record.id,
-      kind,
+      kind: record.scope.kind === "instance" ? "full" : "selective",
       createdAt: iso(record.createdAt),
       status: record.status,
       includesSecrets: record.flags.includeSecrets, // secret-scan-ok: a flag, not a secret
       partCount: record.partCount,
     },
-    mode: null,
-    // Parts are registered once finalised and deleted on expiry.
-    partsReady: record.status === "ready" ? listExportParts(record.id).length : 0,
-    move: null,
+    mode: prepared?.mode ?? null,
+    // A part is on offer while its link works; a part that is still being prepared, was
+    // downloaded in a rolling window, or expired has none.
+    partsReady: prepared ? prepared.parts.filter((part) => part.downloadUrl !== null).length : 0,
+    warningCount: prepared?.warningCount ?? 0,
+    move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
   };
 }
 
-function importSourceFromRecord(record: ImportRecord): BackupStatusImportSource {
+async function importSource(record: ImportRecord, paths: BackupStatusReadPaths): Promise<BackupStatusImportSource> {
+  const [status, pull] = await Promise.all([paths.importStatus(record), optional(() => paths.pullStatus(record.id))]);
   return {
     createdAt: iso(record.createdAt),
-    status: {
-      importId: record.id,
-      status: record.status,
-      phase: phaseForStatus(record.status),
-      source: "upload",
-      preview: null,
-      hold: null,
-      checklist: [],
-      error: record.error,
-    },
-    pull: null,
+    status,
+    pull: pull ? { state: pull.state, refusal: pull.refusal } : null,
   };
 }
 
-/** Reads the backup registry and audit log, the same stores the Backups page reads. */
-export const readBackupStatusSnapshot: BackupStatusReader = (query) => {
-  const importRecords = query.importId
-    ? [getImport(query.importId)].filter((record): record is ImportRecord => record !== null)
-    : listImports(query.limit);
-  const auditRows = query.auditLimit
-    ? listAudit(query.auditLimit, 0, query.importId ? { targetId: query.importId } : undefined)
-    : [];
-  const isImport = new Map(importRecords.map((record) => [record.id, true]));
-  const aboutImport = (row: { action: string; targetId: string }): boolean => {
-    if (row.action.startsWith("import.")) {
-      return true;
-    }
-    // A move row's target is an export on the old instance; on the new one it can be the import.
-    if (row.action.startsWith("move.")) {
-      if (!isImport.has(row.targetId)) {
-        isImport.set(row.targetId, getImport(row.targetId) !== null);
+/** A reader over the backup registry, the audit log and the given read paths. */
+export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_STATUS_READ_PATHS): BackupStatusReader {
+  return async (query) => {
+    const importRecords = query.importId
+      ? [getImport(query.importId)].filter((record): record is ImportRecord => record !== null)
+      : listImports(query.limit);
+    const auditRows = query.auditLimit
+      ? listAudit(query.auditLimit, 0, query.importId ? { targetId: query.importId } : undefined)
+      : [];
+    const isImport = new Map(importRecords.map((record) => [record.id, true]));
+    const aboutImport = (row: { action: string; targetId: string }): boolean => {
+      if (row.action.startsWith("import.")) {
+        return true;
       }
-      return isImport.get(row.targetId) === true;
-    }
-    return false;
+      // A move row's target is an export on the old instance; on the new one it can be the import.
+      if (row.action.startsWith("move.")) {
+        if (!isImport.has(row.targetId)) {
+          isImport.set(row.targetId, getImport(row.targetId) !== null);
+        }
+        return isImport.get(row.targetId) === true;
+      }
+      return false;
+    };
+    const [backups, imports] = await Promise.all([
+      Promise.all((query.importId ? [] : listExports(query.limit)).map((record) => backupSource(record, paths))),
+      Promise.all(importRecords.map((record) => importSource(record, paths))),
+    ]);
+    return {
+      backups,
+      imports,
+      audit: auditRows.map((row) => ({
+        row: { ...row, action: row.action as AuditActionV7 },
+        importId: aboutImport(row) ? row.targetId : null,
+      })),
+    };
   };
-  return {
-    backups: query.importId ? [] : listExports(query.limit).map(backupSourceFromRecord),
-    imports: importRecords.map(importSourceFromRecord),
-    audit: auditRows.map((row) => ({
-      row: { ...row, action: row.action as AuditActionV7 },
-      importId: aboutImport(row) ? row.targetId : null,
-    })),
-  };
-};
+}
+
+/** Reads the same stores, through the same read paths, as the Backups page. */
+export const readBackupStatusSnapshot: BackupStatusReader = createBackupStatusReader();
 
 // ---------------------------------------------------------------------------
 // Scrubbing the free-form parts
@@ -297,13 +325,14 @@ function auditOut({ row, importId }: BackupStatusSnapshot["audit"][number]): Bac
 /** Projects what was read onto the tool's output, copying only the fields the contract names. */
 export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupStatusToolOutput {
   return {
-    backups: snapshot.backups.map(({ export: item, mode, partsReady, move }) => ({
+    backups: snapshot.backups.map(({ export: item, mode, partsReady, warningCount, move }) => ({
       exportId: item.exportId,
       kind: item.kind,
       createdAt: item.createdAt,
       status: item.status,
       mode: item.kind === "full" ? mode : null,
       parts: { ready: partsReady, total: item.partCount },
+      warningCount,
       includesSecrets: item.includesSecrets, // secret-scan-ok: a flag, not a secret
       move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
       link: BACKUP_TAB_LINK,

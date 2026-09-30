@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -13,11 +13,15 @@ import { TOOLS_ANY_ACTIVE, TOOLS_MANAGEMENT } from "../agents/tools/policy/agent
 import { closeOrchestrationDb, setOrchestrationDbPathForTests } from "../easy-db/orchestration-store.js";
 import { writeAudit } from "./audit.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
+import { preparedSetDir } from "./prepared-set.js";
 import { addExportPart, createExport, createImport, markExportReady, updateImportStatus } from "./registry.js";
 import {
+  BACKUP_STATUS_READ_PATHS,
   BACKUP_STATUS_TOOL_NAME,
   buildBackupStatusOutput,
+  createBackupStatusReader,
   createBackupStatusTool,
+  type BackupStatusReadPaths,
   restoreImportLink,
   type BackupStatusSnapshot,
 } from "./status-tool.js";
@@ -64,6 +68,7 @@ function poisonedSnapshot(): BackupStatusSnapshot {
         } as never,
         mode: "rollingWindow",
         partsReady: 2,
+        warningCount: 3,
         move: { state: "waiting", expiresAt: "2026-09-30T11:00:00.000Z", ...smuggled } as never,
       },
     ],
@@ -196,6 +201,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "move",
       "parts",
       "status",
+      "warningCount",
     ]);
     expect(Object.keys(output.backups[0].move ?? {}).toSorted()).toEqual(["expiresAt", "state"]);
     expect(Object.keys(output.imports[0]).toSorted()).toEqual([
@@ -231,6 +237,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       kind: "full",
       mode: "rollingWindow",
       parts: { ready: 2, total: 9 },
+      warningCount: 3,
       includesSecrets: true,
       move: { state: "waiting", expiresAt: "2026-09-30T11:00:00.000Z" },
       link: "/admin/backups",
@@ -317,10 +324,19 @@ describe("backup_status: reading the backup records", () => {
       serveToken: SERVE_TOKEN, // secret-scan-ok: a test canary, not a credential
     });
     markExportReady("exp1", 1, 10, Date.now() + 60_000);
+    // On disk, so the prepared set offers it.
+    mkdirSync(preparedSetDir("exp1"), { recursive: true });
+    writeFileSync(join(preparedSetDir("exp1"), "export-exp1-part-001.zip"), "0123456789");
     createImport("imp1", "operator");
     updateImportStatus("imp1", "failed", { error: `stopped: ${MOVE_CODE}` });
     createImport("imp2", "operator");
-    writeAudit("operator", "export.ready", "exp1", { passphrase: PASSPHRASE, serveToken: SERVE_TOKEN, partCount: 1 }); // secret-scan-ok: test canaries, not credentials
+    writeAudit("operator", "export.ready", "exp1", {
+      passphrase: PASSPHRASE, // secret-scan-ok: a test canary, not a credential
+      serveToken: SERVE_TOKEN, // secret-scan-ok: a test canary, not a credential
+      partCount: 1,
+      warnings: [{ kind: "tokenShape", archivePath: "workspaces/w1/files/notes.txt" }],
+      warningCount: 1,
+    });
     writeAudit("operator", "import.failed", "imp1", { error: `code ${MOVE_CODE}` });
     // Move rows: the old instance's are about its export, the new instance's can be about the import.
     writeAudit("operator", "move.issue" as never, "exp1", { code: MOVE_CODE });
@@ -340,8 +356,9 @@ describe("backup_status: reading the backup records", () => {
         kind: "full",
         createdAt: expect.any(String),
         status: "ready",
-        mode: null,
+        mode: "wholeSet",
         parts: { ready: 1, total: 1 },
+        warningCount: 1,
         includesSecrets: true,
         move: null,
         link: "/admin/backups",
@@ -380,5 +397,123 @@ describe("backup_status: reading the backup records", () => {
     const text = resultText(result as never);
     expect(text).toContain('"status": "error"');
     expect(text).toContain("no import with that id");
+  });
+});
+
+describe("backup_status: the lanes' read paths", () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "backup-status-paths-"));
+    setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
+    createExport({
+      id: "exp1",
+      createdBy: "operator",
+      selection: {},
+      scope: { kind: "instance" } as never,
+      flags: { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false },
+    });
+    createExport({
+      id: "exp2",
+      createdBy: "operator",
+      selection: {},
+      scope: { kind: "global" } as never,
+      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+    });
+    createImport("imp1", "operator");
+  });
+
+  afterEach(() => {
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(null);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  function part(partNumber: number, downloadUrl: string | null) {
+    return {
+      partNumber,
+      filename: `export-exp1-part-00${partNumber}.zip`,
+      bytes: 1,
+      sha256: null,
+      state: "ready" as const,
+      downloadUrl,
+    };
+  }
+
+  const paths: BackupStatusReadPaths = {
+    preparedSetStatus: async (exportId) =>
+      exportId === "exp1"
+        ? {
+            mode: "rollingWindow",
+            parts: [
+              part(1, null),
+              part(2, `/__files__/${SERVE_TOKEN}/p2.zip`),
+              part(3, `/__files__/${SERVE_TOKEN}/p3.zip`),
+            ],
+            warningCount: 4,
+          }
+        : { mode: "wholeSet", parts: [], warningCount: 0 },
+    moveStatus: async (exportId) =>
+      exportId === "exp1" ? { state: "sending", expiresAt: "2026-09-30T11:00:00.000Z" } : null,
+    pullStatus: async () => ({ state: "awaitingConfirmation", refusal: null }),
+    importStatus: async (record) => ({
+      importId: record.id,
+      status: "previewed",
+      phase: "previewing",
+      source: "pull",
+      progress: { entitiesDone: 0, entitiesTotal: 0 },
+      parts: [],
+      preview: null,
+      hold: null,
+      checklist: [],
+      error: null,
+    }),
+  };
+
+  it("reads the mode, the parts on offer, warnings, the move and the pull through them", async () => {
+    const output = buildBackupStatusOutput(await createBackupStatusReader(paths)({ limit: 5, auditLimit: 0 }));
+    const full = output.backups.find((backup) => backup.exportId === "exp1");
+    expect(full).toMatchObject({
+      kind: "full",
+      mode: "rollingWindow",
+      parts: { ready: 2 },
+      warningCount: 4,
+      move: { state: "sending" },
+    });
+    // A selective backup has no preparation mode to report.
+    expect(output.backups.find((backup) => backup.exportId === "exp2")).toMatchObject({
+      kind: "selective",
+      mode: null,
+    });
+    expect(output.imports[0]).toMatchObject({ source: "pull", pullState: "awaitingConfirmation", phase: "previewing" });
+    expectNoCanary(JSON.stringify(output));
+  });
+
+  it("leaves out a detail it cannot read rather than hiding every other backup", async () => {
+    const broken: BackupStatusReadPaths = {
+      ...paths,
+      moveStatus: async () => {
+        throw new Error("move component not installed");
+      },
+      preparedSetStatus: async () => {
+        throw new Error("disk gone");
+      },
+    };
+    const output = buildBackupStatusOutput(await createBackupStatusReader(broken)({ limit: 5, auditLimit: 0 }));
+    const rows = output.backups.map((backup) => ({ id: backup.exportId, mode: backup.mode, move: backup.move }));
+    expect(rows.toSorted((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: "exp1", mode: null, move: null },
+      { id: "exp2", mode: null, move: null },
+    ]);
+    expect(output.imports).toHaveLength(1);
+  });
+
+  it("is the default the tool reads through", () => {
+    expect(Object.keys(BACKUP_STATUS_READ_PATHS).toSorted()).toEqual([
+      "importStatus",
+      "moveStatus",
+      "preparedSetStatus",
+      "pullStatus",
+    ]);
   });
 });

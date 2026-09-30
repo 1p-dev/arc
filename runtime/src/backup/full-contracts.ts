@@ -1458,6 +1458,8 @@ export interface BackupStatusToolOutput {
     mode: PreparedSetMode | null;
     /** Parts ready and total. */
     parts: { ready: number; total: number | null };
+    /** Credential-shaped strings found in the customer's own content and carried anyway (`ExportStatusResponse.warningCount`). */
+    warningCount: number;
     /** True when secrets were ticked. */
     includesSecrets: boolean;
     /** Move state, when a code was issued. */
