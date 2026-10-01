@@ -203,6 +203,9 @@ describe("the UI's mirror of the backup RPC shapes", () => {
       "ExportListItem",
       "ExportListResponse",
       "ExportSection",
+      "ExportNotesRequest",
+      "ExportNote",
+      "ExportNotesResponse",
       "AuditListRequest",
       "AuditListItem",
       "AuditListResponse",
@@ -260,6 +263,7 @@ type UiModule = {
   MIN_BACKUP_PASSPHRASE_LENGTH: number;
   MAX_BACKUP_PASSPHRASE_LENGTH: number;
   EXPORT_WARNINGS_LISTED: number;
+  EXPORT_SKIPPED_LISTED: number;
   SELECTION_KEY_BY_TYPE: Record<string, string>;
   formatPartFileName: (exportId: string, partNumber: number, encrypted: boolean) => string;
   parsePartFileName: (name: string) => unknown;
@@ -286,6 +290,7 @@ describe("the UI's copies of the backup constants and part-name helpers", () => 
       "MIN_BACKUP_PASSPHRASE_LENGTH",
       "MAX_BACKUP_PASSPHRASE_LENGTH",
       "EXPORT_WARNINGS_LISTED",
+      "EXPORT_SKIPPED_LISTED",
     ] as const) {
       expect(mirror[name], name).toBe((runtimeContracts as Record<string, unknown>)[name]);
     }

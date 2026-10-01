@@ -225,6 +225,7 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "backup.export.status",
     "backup.export.counts",
     "backup.export.list",
+    "backup.export.notes",
     "backup.import.status",
     "backup.import.items",
     "backup.audit.list",

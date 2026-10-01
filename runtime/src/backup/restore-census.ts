@@ -81,12 +81,33 @@ function pathCandidates(path: string, roots: readonly InstanceRoot[]): CensusPat
   return [...new Set(roots)].map((root) => ({ root, path }));
 }
 
-/** The census entry a carried file resolves to, or why a restore may not write it. */
+/**
+ * True when `entry` is a store left out of a store the `instance` part carries:
+ * the folder above it travels, and it does not (a browser profile's caches).
+ * Easy carried such a store before the census named it, so an archive that
+ * holds one was made by an earlier version, and its refusal says so.
+ */
+function leftOutOfCarriedStore(entry: CensusEntry, path: string, roots: readonly InstanceRoot[]): boolean {
+  if ((entry.owner !== "leave" && entry.owner !== "rebuild") || entry.store.kind !== "path") {
+    return false;
+  }
+  const depth = entry.store.path.split("/").length;
+  if (depth < 2) {
+    return false;
+  }
+  const parent = path
+    .split("/")
+    .slice(0, depth - 1)
+    .join("/");
+  return resolveCensusPathOwner(pathCandidates(parent, roots))?.owner === "instance";
+}
+
+/** The census entry a carried file resolves to, or why a restore may not write it (`leftOut`: a store left out of a carried one). */
 export function resolveRestorableFile(
   root: unknown,
   path: unknown,
   options: { includesSecrets: boolean; roots: RestoreRootDirs },
-): { entry: CensusEntry } | { problem: string } {
+): { entry: CensusEntry } | { problem: string; leftOut?: CensusEntry } {
   if (!isInstanceRoot(root)) {
     return { problem: `unknown root ${String(root)}` };
   }
@@ -102,6 +123,9 @@ export function resolveRestorableFile(
       return { problem: `${root}:${path} is not a store the census names` };
     }
     const key = censusKey(entry.store);
+    if (leftOutOfCarriedStore(entry, path, [root])) {
+      return { problem: `${root}:${path} is not restored: ${entry.reason}`, leftOut: entry };
+    }
     if (entry.owner !== "instance" || entry.snapshot === true || key === VAULT_STORE_KEY) {
       return { problem: `${root}:${path} belongs to ${key}, which a restore never writes as a file` };
     }
@@ -116,8 +140,21 @@ export function resolveRestorableFile(
 export function bundleCensusProblems(bundle: InstanceBundle, roots: RestoreRootDirs): string[] {
   const problems: string[] = [];
   const includesSecrets = bundle.includesSecrets === true; // secret-scan-ok: a flag field, not a credential
+  // Files of a store Easy now leaves out (a browser's caches): one line per
+  // store, however many files, so the reason is what the operator reads.
+  const leftOut = new Map<string, { entry: CensusEntry; files: number; example: string }>();
   for (const file of Array.isArray(bundle.files) ? bundle.files : []) {
     const resolved = resolveRestorableFile(file?.root, file?.path, { includesSecrets, roots });
+    if ("problem" in resolved && resolved.leftOut) {
+      const key = censusKey(resolved.leftOut.store);
+      const seen = leftOut.get(key);
+      leftOut.set(key, {
+        entry: resolved.leftOut,
+        files: (seen?.files ?? 0) + 1,
+        example: seen?.example ?? `${String(file.root)}:${String(file.path)}`,
+      });
+      continue;
+    }
     if ("problem" in resolved) {
       problems.push(`file: ${resolved.problem}`);
       continue;
@@ -131,6 +168,12 @@ export function bundleCensusProblems(bundle: InstanceBundle, roots: RestoreRootD
       problems.push(`file: ${file.root}:${file.path} is read from an unexpected archive path`);
     }
   }
+  problems.unshift(
+    ...[...leftOut.values()].map(({ entry, files, example }) => {
+      const store = entry.store.kind === "path" ? `${entry.store.root}:${entry.store.path}` : censusKey(entry.store);
+      return `file: this backup holds ${files === 1 ? "a file" : `${files} files`} under ${store} (${example}), which Easy no longer backs up or restores: ${entry.reason} The backup was made by an earlier version of Easy; make a new backup on the old instance and restore that one.`;
+    }),
+  );
   for (const database of Array.isArray(bundle.databases) ? bundle.databases : []) {
     const root: unknown = database?.root;
     const path: unknown = database?.path;
@@ -183,7 +226,9 @@ export function bundleCensusProblems(bundle: InstanceBundle, roots: RestoreRootD
     if (entry?.owner !== "instance") {
       problems.push(`config: ${String(key)} is not a config key the census carries`);
     } else if (entry.secret && !includesSecrets) {
-      problems.push(`config: ${String(key)} is secret, and the backup says secrets were not included`);
+      problems.push(
+        `config: ${String(key)} is secret: it travels only in a backup with secrets, and the backup says secrets were not included`,
+      );
     }
   }
   if (bundle.vault && !includesSecrets) {

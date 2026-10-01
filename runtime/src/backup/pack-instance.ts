@@ -22,8 +22,9 @@
 //
 // Without "Include secrets": secret stores are left out and named in
 // `omitted.secretStores`; the config and every carried JSON file have their
-// secret values redacted (by the secret target registry, then by key name),
-// keeping vault references; files with secret names (`isSecretPath`) stay
+// secret values redacted (by the secret target registry, then by key name,
+// and in the config by a value's own credential shape too), keeping vault
+// references; files with secret names (`isSecretPath`) stay
 // behind; database values are redacted and masked (`instance-databases.ts`);
 // and the export's token scan (`token-scan.ts`) refuses anything that still
 // looks like a credential. With it, everything travels as it is, secret stores
@@ -70,7 +71,7 @@ import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, PackContext } from "./pack-types.js";
 import { pageFromListed } from "./paging.js";
 import { SECRET_SENTINEL, isSecretReference, redactSecretValues } from "./redact.js";
-import { ObservedZipPartWriter } from "./token-scan.js";
+import { ObservedZipPartWriter, hasTokenShape } from "./token-scan.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 const log = createSubsystemLogger("backup");
@@ -196,13 +197,46 @@ export async function readCarriedConfig(includeSecrets: boolean): Promise<{
     return { config, unclassifiedKeys, omittedKeys };
   }
   // The registry knows every secret path by name; a plain value there goes,
-  // a reference stays. Then key names catch what the registry does not list.
+  // a reference stays. Then key names catch what the registry does not list,
+  // and a value's own shape catches a credential under a key that does not
+  // say so (an MCP server's URL with its key in the path, a custom header).
   for (const target of discoverConfigSecretTargets(config as EasyConfig)) {
     if (typeof target.value === "string" && !isSecretReference(target.value)) {
       setAtPath(config, target.pathSegments, SECRET_SENTINEL);
     }
   }
-  return { config: redactSecretValues(config, { topLevelSections: true }), unclassifiedKeys, omittedKeys };
+  return {
+    config: withoutCredentialShapedValues(redactSecretValues(config, { topLevelSections: true })),
+    unclassifiedKeys,
+    omittedKeys,
+  };
+}
+
+/**
+ * `value` with every string that holds a credential's shape (`hasTokenShape`,
+ * the export's own scan) replaced by the redaction sentinel, however deep and
+ * whatever its key is called. A secret reference names a secret without
+ * holding it and stays. The config is the one system store whose structure the
+ * packer knows, so a credential there is redacted like any other secret
+ * rather than failing the whole backup.
+ */
+export function withoutCredentialShapedValues<T>(value: T): T {
+  const walk = (node: unknown): unknown => {
+    if (typeof node === "string") {
+      return !isSecretReference(node) && hasTokenShape(node) ? SECRET_SENTINEL : node;
+    }
+    if (Array.isArray(node)) {
+      return node.map(walk);
+    }
+    if (isPlainObject(node)) {
+      if (isSecretReference(node)) {
+        return node;
+      }
+      return Object.fromEntries(Object.entries(node).map(([key, item]) => [key, walk(item)]));
+    }
+    return node;
+  };
+  return walk(value) as T;
 }
 
 /** The canonical auth store without material: every profile's key, token and OAuth material redacted, references kept. */

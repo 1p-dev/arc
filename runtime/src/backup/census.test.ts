@@ -376,6 +376,10 @@ describe("the census owns every table of the row-dump databases", () => {
     expect(censusConfigEntry("secrets")).toMatchObject({ owner: "instance", secret: true });
   });
 
+  it("keeps the env config key secret: every value in it is a secret, as in state/.env", () => {
+    expect(censusConfigEntry("env")).toMatchObject({ owner: "instance", secret: true });
+  });
+
   it("keeps the webhook tables secret: a path-mode name or a registration without a signing secret is a credential", () => {
     for (const table of ["webhook_endpoints", "webhook_registrations"]) {
       expect(censusTableEntry("orchestration.db", table), table).toMatchObject({ owner: "instance", secret: true });
@@ -431,6 +435,34 @@ describe("the most specific census entry decides", () => {
     expect(ownerOf(["cfg"], "cron/jobs.json.bak")?.owner).toBe("leave");
     expect(censusHasEntriesBelow([{ root: "cfg", path: "cron" }])).toBe(true);
     expect(censusHasEntriesBelow([{ root: "cfg", path: "cron/runs" }])).toBe(false);
+  });
+
+  it("leaves Chromium's caches and downloads behind, and carries a browser profile's own state with secrets", () => {
+    const profile = "browser/openclaw/user-data";
+    for (const kept of [
+      "Local State",
+      "Default/Cookies",
+      "Default/Login Data",
+      "Default/Local Storage/leveldb/000003.log",
+      "Default/Service Worker/CacheStorage/abc/index",
+      "Profile 1/Preferences",
+    ]) {
+      expect(ownerOf(["cfg"], `${profile}/${kept}`), kept).toMatchObject({ owner: "instance", secret: true });
+    }
+    for (const left of [
+      "OptGuideOnDeviceModel/2025.6.30.1229/weights.bin",
+      "component_crx_cache/abc_1.crx3",
+      "GrShaderCache/data_0",
+      "Default/Cache/Cache_Data/f_000001",
+      "Profile 1/Code Cache/js/index",
+      "Default/Service Worker/ScriptCache/index",
+    ]) {
+      expect(ownerOf(["cfg"], `${profile}/${left}`)?.owner, left).toBe("leave");
+    }
+    // The walk looks inside the profile and each profile folder, so the deeper entries can decide.
+    expect(censusHasEntriesBelow([{ root: "cfg", path: profile }])).toBe(true);
+    expect(censusHasEntriesBelow([{ root: "cfg", path: `${profile}/Default` }])).toBe(true);
+    expect(censusHasEntriesBelow([{ root: "cfg", path: `${profile}/Default/IndexedDB` }])).toBe(false);
   });
 
   it("on bare metal, where the three roots are one directory, lets the deeper entry win", () => {
@@ -609,7 +641,7 @@ describe("a restore writes only what the census gives the instance part", () => 
     );
     expect(problems).toEqual([
       expect.stringContaining("site-mounts.json is a secret store"),
-      "config: secrets is secret, and the backup says secrets were not included",
+      "config: secrets is secret: it travels only in a backup with secrets, and the backup says secrets were not included",
     ]);
     const ticked = bundle((value) => {
       value.includesSecrets = true;
@@ -617,6 +649,43 @@ describe("a restore writes only what the census gives the instance part", () => 
       value.files.push(file("state", "site-mounts.json", true));
     });
     expect(bundleCensusProblems(ticked, k8s)).toEqual([]);
+  });
+
+  it("refuses the env config key from a backup without secrets, naming why", () => {
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.configKeys.push("env");
+      }),
+      k8s,
+    );
+    expect(problems).toEqual([
+      "config: env is secret: it travels only in a backup with secrets, and the backup says secrets were not included",
+    ]);
+    const ticked = bundle((value) => {
+      value.includesSecrets = true;
+      value.configKeys.push("env");
+    });
+    expect(bundleCensusProblems(ticked, k8s)).toEqual([]);
+  });
+
+  it("names the reason plainly, once per store, for an earlier backup that carried a browser's caches", () => {
+    const profile = "browser/openclaw/user-data";
+    const problems = bundleCensusProblems(
+      bundle((value) => {
+        value.includesSecrets = true;
+        // The profile's own state is restored as before.
+        value.files.push(file("cfg", `${profile}/Default/Cookies`, true));
+        for (const name of ["weights.bin", "manifest.json", "adapter.bin"]) {
+          value.files.push(file("cfg", `${profile}/OptGuideOnDeviceModel/2025.6.30.1229/${name}`, true));
+        }
+        value.files.push(file("cfg", `${profile}/Default/Cache/Cache_Data/f_000001`, true));
+      }),
+      k8s,
+    );
+    expect(problems).toEqual([
+      `file: this backup holds 3 files under cfg:browser/*/user-data/OptGuideOnDeviceModel (cfg:${profile}/OptGuideOnDeviceModel/2025.6.30.1229/weights.bin), which Easy no longer backs up or restores: A model or component Chromium downloads again by itself when it needs it. The backup was made by an earlier version of Easy; make a new backup on the old instance and restore that one.`,
+      `file: this backup holds a file under cfg:browser/*/user-data/*/Cache (cfg:${profile}/Default/Cache/Cache_Data/f_000001), which Easy no longer backs up or restores: A profile's HTTP, script and GPU caches, which pages fill again as they load. The backup was made by an earlier version of Easy; make a new backup on the old instance and restore that one.`,
+    ]);
   });
 
   it("refuses config keys the census keeps or that reach a prototype", () => {

@@ -5,7 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
+import { resolveEasyConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -76,6 +76,58 @@ function countRowsById(table: "jobs" | "workspaces", eligible?: ReadonlySet<stri
   return Number((row as { count: number | bigint }).count);
 }
 
+/**
+ * The Workspaces a job works in, by id. The `jobs.workspaces` column is a JSON
+ * array of the job's `WorkspaceRef` objects (`orchestration/types.ts`): a ref
+ * names its Workspace by `workspaceId`, and a local ref without one by its
+ * `uri`, the Workspace's own folder, matched where it lands rather than how it
+ * is spelled (as `workspaces/access.ts` matches it). Rows from before named
+ * refs held bare ids, read as ids. Anything else names no Workspace: reading
+ * the objects as ids made a "workspace [object Object]" dependency, and the
+ * job's own Workspace never travelled with it.
+ */
+export function jobWorkspaceIds(column: unknown): string[] {
+  let refs: unknown;
+  try {
+    refs = JSON.parse(textFromUnknown(column ?? "[]"));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(refs)) {
+    return [];
+  }
+  const ids = new Set<string>();
+  let registered: Array<{ id: string; localPath: string }> | null = null;
+  for (const ref of refs as unknown[]) {
+    if (typeof ref === "string") {
+      if (ref) {
+        ids.add(ref);
+      }
+      continue;
+    }
+    if (!ref || typeof ref !== "object" || Array.isArray(ref)) {
+      continue;
+    }
+    const { workspaceId, provider, uri } = ref as Record<string, unknown>;
+    if (typeof workspaceId === "string" && workspaceId) {
+      ids.add(workspaceId);
+      continue;
+    }
+    if (provider !== "local" || typeof uri !== "string" || !uri) {
+      continue;
+    }
+    registered ??= getDb().prepare(`SELECT id, localPath FROM workspaces`).all() as Array<{
+      id: string;
+      localPath: string;
+    }>;
+    const match = registered.find((workspace) => workspace.localPath && isSamePath(workspace.localPath, uri));
+    if (match) {
+      ids.add(match.id);
+    }
+  }
+  return [...ids];
+}
+
 export const jobPacker: EntityPacker = {
   type: "job",
   list(selection) {
@@ -98,16 +150,8 @@ export const jobPacker: EntityPacker = {
       return [];
     }
     const deps = new Set<string>();
-    // Workspaces referenced by the job (stored as JSON array of ids).
-    try {
-      const ws = JSON.parse(textFromUnknown(bundle.job.workspaces ?? "[]")) as string[];
-      for (const wid of ws) {
-        if (wid) {
-          deps.add(depId("workspace", wid));
-        }
-      }
-    } catch {
-      // ignore
+    for (const workspaceId of jobWorkspaceIds(bundle.job.workspaces)) {
+      deps.add(depId("workspace", workspaceId));
     }
     // Agent that created the job.
     const createdByAgent = bundle.job.createdByAgent as string | null;

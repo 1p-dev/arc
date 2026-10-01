@@ -114,6 +114,7 @@ Setting things up is normally done by asking the assistant rather than by callin
 | `backup.export.delete` | `operator.admin` |  | `backup/gateway.ts` |  |
 | `backup.export.estimate` | `operator.write` |  | `backup/gateway.ts` | Size a backup before it starts: counts, bytes, parts, free space and the preparation mode. |
 | `backup.export.list` | `operator.read` |  | `backup/gateway.ts` |  |
+| `backup.export.notes` | `operator.read` |  | `backup/gateway.ts` | What a finished export left out and what it carried but flagged, a page at a time, each with its reason. |
 | `backup.export.rerun` | `operator.admin` |  | `backup/gateway.ts` |  |
 | `backup.export.start` | `operator.admin` |  | `backup/gateway.ts` |  |
 | `backup.export.status` | `operator.read` |  | `backup/gateway.ts` |  |

@@ -24,7 +24,8 @@
 // costs nothing, a refused backup costs the operator a decision. So a match
 // counts only when it also looks random (letters and digits mixed), which is
 // what keeps `fold_root_path` or `re_authenticate_session` in a workspace file
-// from reading as a Fold or Resend key. A PEM block counts only when it holds
+// from reading as a Fold or Resend key; and a match written as an environment
+// variable's name (`FOLD_TOKEN_G1`) is a name, not a key. A PEM block counts only when it holds
 // a private key (`PRIVATE KEY` in its label, an encrypted one included), unless
 // it is the logs' own redacted form: a certificate or a public key is not a
 // secret, so the scan reads a filtered view of the dictionary, whose own PEM
@@ -130,6 +131,19 @@ function looksRandom(token: string): boolean {
   return /[0-9]/.test(token) && /[A-Za-z]/.test(token);
 }
 
+/**
+ * Written the way an environment variable is named: capitals and digits in
+ * words joined by underscores (`FOLD_TOKEN_G1`). The dictionary matches
+ * without regard to case, so the Fold key shape (`fold_` and eight more) also
+ * matches such a NAME, wherever a config or a store mentions it: a key of
+ * `env.vars`, a `${FOLD_TOKEN_G1}` reference. Every prefix the dictionary
+ * knows is issued in lower case or carries no underscore, so a real key is
+ * never written like this.
+ */
+function isEnvironmentVariableName(token: string): boolean {
+  return /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/.test(token);
+}
+
 /** True when `text` holds a credential-shaped string the export must refuse. */
 export function hasTokenShape(text: string): boolean {
   for (const pattern of tokenShapePatterns()) {
@@ -148,7 +162,7 @@ export function hasTokenShape(text: string): boolean {
         .filter((group): group is string => typeof group === "string" && group.length > 0)
         .at(-1);
       const candidate = token ?? whole;
-      if (!isMaskedToken(candidate) && looksRandom(candidate)) {
+      if (!isMaskedToken(candidate) && looksRandom(candidate) && !isEnvironmentVariableName(candidate)) {
         return true;
       }
     }

@@ -1,5 +1,5 @@
-// The paged backup RPCs: export candidates, counts, the export list, the
-// preview's items and the audit log.
+// The paged backup RPCs: export candidates, counts, the export list, what a
+// finished export left out or flagged, the preview's items and the audit log.
 //
 // Registered from `registerBackupGatewayMethods`. Shapes: full-contracts.ts.
 // Rules: paging.ts. The packers load on a handler's first call, as they always
@@ -15,6 +15,7 @@ import type {
   ExportListItem,
   ExportListKind,
   ExportListResponse,
+  ExportNotesResponse,
   ExportScopeV7,
   ExportSection,
   ImportItemsRequest,
@@ -33,7 +34,7 @@ import {
   pageImportItems,
   readCursor,
 } from "./paging.js";
-import { preparedSetEncrypted } from "./prepared-set.js";
+import { exportNotesPage, preparedSetEncrypted } from "./prepared-set.js";
 import { getImport, listExportsBefore, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -269,6 +270,25 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
       respond(true, listExportPage({ cursor: params?.cursor, limit: params?.limit, kind, section }));
     } catch (err) {
       respond(false, undefined, failure("list_failed", err));
+    }
+  });
+
+  // What a finished export left out, and what it carried but flagged, each with its reason.
+  api.registerGatewayMethod("backup.export.notes", async ({ params, respond }) => {
+    const exportId = textFromUnknown(params?.exportId ?? "");
+    try {
+      const page: ExportNotesResponse | null = exportNotesPage({
+        exportId,
+        cursor: params?.cursor as string | undefined,
+        limit: params?.limit as number | undefined,
+      });
+      if (!page) {
+        respond(false, undefined, { code: "not_found", message: "export not found" });
+        return;
+      }
+      respond(true, page);
+    } catch (err) {
+      respond(false, undefined, failure("notes_failed", err));
     }
   });
 

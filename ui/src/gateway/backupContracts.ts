@@ -416,6 +416,7 @@ export interface ExportStatusResponse {
   manifestUrl: string | null;
   expiresAt: string | null;
   skipped: Array<{ type: string; id: string; reason: string }>;
+  skippedCount: number;
   warnings: ExportWarning[];
   warningCount: number;
   error: string | null;
@@ -427,6 +428,16 @@ export interface ExportWarning {
 }
 
 export const EXPORT_WARNINGS_LISTED = 100;
+
+export const EXPORT_SKIPPED_LISTED = 100;
+
+export interface ExportNotesRequest extends PageRequest {
+  exportId: string;
+}
+
+export type ExportNote = { kind: "skipped"; type: string; id: string; reason: string } | ExportWarning;
+
+export type ExportNotesResponse = Page<ExportNote>;
 
 export interface ExportCandidatesRequest extends PageRequest {
   type: EntityType;

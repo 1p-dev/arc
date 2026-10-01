@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -13,7 +14,7 @@ import { captureEnv } from "../test-utils/env.js";
 import { listAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
 import { setArchiveEntryLimitForTests } from "./entry-limit.js";
-import { estimateExport, ESTIMATED_COMPRESSION_RATIO } from "./estimate.js";
+import { estimateExport, PartSimulation, estimatedEntryBytes, isCompressible } from "./estimate.js";
 import { startExport } from "./export.js";
 import { startFullBackup } from "./full-backup.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
@@ -21,7 +22,7 @@ import { registerBackupGatewayMethods } from "./gateway.js";
 import { StagedArchive } from "./import-archive.js";
 import { isMasterManifestV7, SELECTION_KEY_BY_TYPE, SUPPORTED_BACKUP_SCHEMA_VERSIONS } from "./manifest.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
-import { exportsRootDir, preparedSetDir } from "./prepared-set.js";
+import { DEFAULT_PART_BYTES, exportsRootDir, preparedSetDir } from "./prepared-set.js";
 import { getExport, listExports, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -33,6 +34,7 @@ import {
   validateExportScope,
   validateSelectionExclusions,
 } from "./scope.js";
+import { ZipPartWriter } from "./zip-stream.js";
 
 // The password re-check reads the user signed in on a browser device; these
 // tests stand one in for the right password and keep the real refusals.
@@ -130,10 +132,16 @@ function seedSharedSkill(): string {
 }
 
 function runInstanceExport(
-  options: { includeWorkspaceFiles?: boolean; skipOnError?: boolean; exclude?: Record<string, string[]> } = {},
+  options: {
+    includeWorkspaceFiles?: boolean;
+    skipOnError?: boolean;
+    exclude?: Record<string, string[]>;
+    partBytesThreshold?: number;
+  } = {},
 ): Promise<{ record: ExportRecord; parts: string[] }> {
   return new Promise((resolve, reject) => {
     startExport({
+      ...(options.partBytesThreshold ? { partBytesThreshold: options.partBytesThreshold } : {}),
       selection: instanceScopeSelection(),
       ...(options.exclude ? { exclude: options.exclude } : {}),
       scope: { kind: "instance" },
@@ -299,7 +307,7 @@ describe("sizing a full backup before it starts", () => {
     expect(off.response.counts).toMatchObject({ instance: 1, workspace: 1, skill: 1 });
     expect(off.response.bytes).toBeGreaterThan(600);
     expect(on.response.bytes - off.response.bytes).toBeGreaterThanOrEqual(4000);
-    expect(off.response.archiveBytes).toBe(Math.ceil(off.response.bytes * ESTIMATED_COMPRESSION_RATIO));
+    expect(off.response.archiveBytes).toBeGreaterThan(0);
     expect(off.response).toMatchObject({ mode: "wholeSet", fits: true, partCount: 1 });
     expect(off.summary).toMatchObject({
       hasInstanceEntity: true,
@@ -307,6 +315,83 @@ describe("sizing a full backup before it starts", () => {
       restoredBytes: off.response.bytes,
     });
     expect(on.summary.includesSecrets).toBe(true);
+  });
+
+  it("counts content deflate cannot shrink at its whole size, so the estimate is never below the backup", async () => {
+    // A fixed ratio of 0.6 over everything said 8.94 GB for a backup of 15.09 GB:
+    // photos, models and archives do not shrink.
+    fs.mkdirSync(path.join(state, "branding"), { recursive: true });
+    fs.writeFileSync(path.join(state, "branding", "photo.png"), randomBytes(3 * 1024 * 1024));
+    fs.writeFileSync(path.join(state, "branding", "notes.json"), JSON.stringify({ note: "x".repeat(200_000) }));
+    const flags = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
+    const estimate = await estimateExport(
+      { scope: { kind: "instance" }, flags },
+      { plan, partBytes: DEFAULT_PART_BYTES },
+    );
+    expect(estimate.response.archiveBytes).toBeGreaterThanOrEqual(3 * 1024 * 1024);
+
+    const { record } = await runInstanceExport();
+    expect(record.totalBytes).toBeGreaterThan(3 * 1024 * 1024);
+    expect(estimate.response.archiveBytes).toBeGreaterThanOrEqual(record.totalBytes!);
+  });
+
+  it("judges a file's kind by its extension: text and databases shrink, media, models and the unnamed do not", () => {
+    for (const shrinks of ["memory/notes.md", "a/b.JSONL", "state/usage.db", "x/y.sqlite3", "site/index.html"]) {
+      expect(isCompressible(shrinks), shrinks).toBe(true);
+    }
+    for (const whole of ["photo.png", "clip.mp4", "weights.bin", "archive.zip", "Default/Cookies", ".env", "noext"]) {
+      expect(isCompressible(whole), whole).toBe(false);
+    }
+    expect(estimatedEntryBytes("weights.bin", 1000)).toBeGreaterThan(1000);
+    expect(estimatedEntryBytes("notes.md", 1000)).toBeLessThan(1000);
+  });
+
+  it("counts parts the way the writer cuts them, a file larger than a part filling one of its own", async () => {
+    const partBytes = 1024 * 1024;
+    const sizes = [700_000, 700_000, 100_000, 2_500_000, 700_000, 10_000];
+    const dir = path.join(root, "simulated-parts");
+    fs.mkdirSync(dir, { recursive: true });
+    const writer = new ZipPartWriter({ outDir: dir, exportId: "sim", partBytesThreshold: partBytes });
+    const simulation = new PartSimulation(partBytes);
+    for (const [index, size] of sizes.entries()) {
+      const file = path.join(root, `entry-${index}.bin`);
+      fs.writeFileSync(file, randomBytes(size));
+      await writer.appendFile(file, `files/entry-${index}.bin`);
+      simulation.add(size, estimatedEntryBytes(`files/entry-${index}.bin`, size));
+    }
+    await writer.ensureOpen();
+    await writer.append("manifest.json", "{}");
+    simulation.finish(2);
+    const written = await writer.close();
+    // 700k | 700k + 100k | 2.5M alone | 700k + 10k + the manifest.
+    expect(written.length).toBe(4);
+    expect(simulation.partCount).toBe(written.length);
+    expect(simulation.largestPartBytes).toBeGreaterThanOrEqual(Math.max(...written.map((part) => part.bytes)));
+  });
+
+  it("counts at least the parts a real backup writes, and hands the plan its largest part", async () => {
+    // The writer cuts parts on bytes appended, before compression: archive bytes
+    // over the part size (17 parts said, 35 written) undercounts whatever deflate
+    // cannot shrink.
+    const partBytes = 1024 * 1024;
+    fs.mkdirSync(path.join(state, "branding", "photos"), { recursive: true });
+    for (let n = 0; n < 64; n++) {
+      fs.writeFileSync(path.join(state, "branding", "photos", `photo-${n}.jpg`), randomBytes(128 * 1024));
+    }
+    fs.writeFileSync(path.join(state, "branding", "poster.png"), randomBytes(2_500_000));
+    const seen: Array<{ archiveBytes: number; largestPartBytes?: number }> = [];
+    const spy = async (archiveBytes: number, options?: { largestPartBytes?: number }) => {
+      seen.push({ archiveBytes, ...options });
+      return await plan();
+    };
+    const flags = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
+    const estimate = await estimateExport({ scope: { kind: "instance" }, flags }, { plan: spy, partBytes });
+
+    const { parts } = await runInstanceExport({ partBytesThreshold: partBytes });
+    expect(parts.length).toBeGreaterThanOrEqual(9);
+    expect(estimate.response.partCount).toBeGreaterThanOrEqual(parts.length);
+    expect(seen).toHaveLength(1);
+    expect(seen[0].largestPartBytes).toBeGreaterThanOrEqual(2_500_000);
   });
 
   it("answers over the gateway, and lists every item of a type in the instance scope", async () => {

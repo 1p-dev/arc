@@ -71,6 +71,7 @@ describe("method scope resolution", () => {
   it.each([
     ["backup.export.status", ["operator.read"]],
     ["backup.export.list", ["operator.read"]],
+    ["backup.export.notes", ["operator.read"]],
     ["backup.import.status", ["operator.read"]],
     ["backup.audit.list", ["operator.read"]],
     ["backup.export.counts", ["operator.read"]],

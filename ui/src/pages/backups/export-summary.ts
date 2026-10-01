@@ -1,3 +1,5 @@
+import { SELECTION_KEY_BY_TYPE } from "@/gateway/backupContracts";
+
 type SelectionLabel = {
   singular: string;
   plural: string;
@@ -31,6 +33,12 @@ function fallbackLabel(key: string): SelectionLabel {
     ? plural.slice(0, -1)
     : plural;
   return { singular, plural };
+}
+
+/** One item's type in words ("Chat", "Memory Space"), from the same labels as the summary. */
+export function entityTypeLabel(type: string): string {
+  const key = (SELECTION_KEY_BY_TYPE as Record<string, string | undefined>)[type] ?? type;
+  return (SELECTION_LABELS[key] ?? fallbackLabel(type)).singular;
 }
 
 export function entitySummary(selection: object): string {

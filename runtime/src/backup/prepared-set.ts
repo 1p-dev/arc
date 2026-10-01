@@ -54,9 +54,13 @@ import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singl
 import { listAudit } from "./audit.js";
 import {
   BACKUP_SCHEMA_VERSION_V7,
+  EXPORT_SKIPPED_LISTED,
   EXPORT_WARNINGS_LISTED,
   ROLLING_WINDOW_PARTS,
   formatPreparedSetManifestFileName,
+  type ExportNote,
+  type ExportNotesRequest,
+  type ExportNotesResponse,
   type ExportPhase,
   type ExportStatusResponse,
   type ExportWarning,
@@ -66,6 +70,7 @@ import {
   type PreparedSetManifest,
   type PreparedSetMode,
 } from "./full-contracts.js";
+import { InvalidCursorError, clampLimit, encodeCursor, readCursor } from "./paging.js";
 import {
   addExportPart,
   getExport,
@@ -956,16 +961,7 @@ async function readPreparedSet(
     };
   });
   const manifestToken = links && set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
-  // What the run recorded when it finished: what it left out, and the
-  // credential-shaped strings it carried anyway (lane 1's token scan).
-  const ready = listAudit(1, 0, { action: "export.ready", targetId: exportId })[0];
-  const skipped = Array.isArray(ready?.details?.skipped)
-    ? (ready.details.skipped as ExportStatusResponse["skipped"])
-    : [];
-  const warnings = Array.isArray(ready?.details?.warnings)
-    ? (ready.details.warnings as ExportWarning[]).slice(0, EXPORT_WARNINGS_LISTED)
-    : [];
-  const warningCount = typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : warnings.length;
+  const { skipped, warnings, warningCount } = recordedNotes(exportId);
   const status: ExportStatusResponse = {
     exportId,
     status: record.status,
@@ -975,12 +971,66 @@ async function readPreparedSet(
     parts,
     manifestUrl: manifestToken && set?.manifestFilename ? downloadUrl(manifestToken, set.manifestFilename) : null,
     expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
-    skipped,
+    skipped: skipped.slice(0, EXPORT_SKIPPED_LISTED),
+    skippedCount: skipped.length,
     warnings,
     warningCount,
     error: record.error,
   };
   return { status, partsOffered };
+}
+
+/**
+ * What the run recorded when it finished (its `export.ready` audit entry):
+ * every item it left out, and the credential-shaped strings it carried anyway
+ * (the token scan's warnings, listed up to `EXPORT_WARNINGS_LISTED`). Empty
+ * until the export is ready.
+ */
+function recordedNotes(exportId: string): {
+  skipped: ExportStatusResponse["skipped"];
+  warnings: ExportWarning[];
+  warningCount: number;
+} {
+  const ready = listAudit(1, 0, { action: "export.ready", targetId: exportId })[0];
+  const skipped = Array.isArray(ready?.details?.skipped)
+    ? (ready.details.skipped as ExportStatusResponse["skipped"])
+    : [];
+  const warnings = Array.isArray(ready?.details?.warnings)
+    ? (ready.details.warnings as ExportWarning[]).slice(0, EXPORT_WARNINGS_LISTED)
+    : [];
+  const warningCount = typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : warnings.length;
+  return { skipped, warnings, warningCount };
+}
+
+/**
+ * `backup.export.notes`: one page of what a finished export recorded, every
+ * skipped item first and then the listed warnings, each with what the UI words
+ * as its reason. The list never changes once the export is ready, so the
+ * cursor is the position of the last row served, bound to its export. Null for
+ * an unknown export.
+ */
+export function exportNotesPage(request: ExportNotesRequest): ExportNotesResponse | null {
+  if (!getExport(request.exportId)) {
+    return null;
+  }
+  const { skipped, warnings } = recordedNotes(request.exportId);
+  const notes: ExportNote[] = [
+    ...skipped.map((item): ExportNote => ({ kind: "skipped", type: item.type, id: item.id, reason: item.reason })),
+    ...warnings.map((warning): ExportNote => ({ kind: "tokenShape", archivePath: warning.archivePath })),
+  ];
+  const limit = clampLimit(request.limit);
+  const after = readCursor(request.cursor, { key: "string", id: "number" });
+  if (after && (after.key !== request.exportId || !Number.isInteger(after.id) || after.id < 0)) {
+    throw new InvalidCursorError("cursor was issued for another export");
+  }
+  const start = after ? after.id + 1 : 0;
+  const items = notes.slice(start, start + limit);
+  const last = start + items.length - 1;
+  return {
+    items,
+    nextCursor: last + 1 < notes.length ? encodeCursor({ key: request.exportId, id: last }) : null,
+    total: notes.length,
+  };
 }
 
 /** True when the export's parts are encrypted; false for an export with no prepared set (before this round). */

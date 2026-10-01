@@ -3,14 +3,15 @@
 /**
  * The Backup tab: the estimate and the last backup, Include secrets and
  * Protect with a passphrase, the password re-check, one prepared backup of the
- * whole instance, and its download view in both modes. Download all clicks
+ * whole instance, and its download view in both modes, with what the backup
+ * left out or flagged, read a page at a time. Download all clicks
  * each prepared link through the browser's download manager: no part is ever
  * fetched into the page, and no zip of zips is built.
  */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExportStatusResponse } from "@/gateway/backupApi";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ExportNote, ExportStatusResponse, Page } from "@/gateway/backupApi";
 import { fakeGateway, rpcError } from "./backup-fixtures";
 
 const state = vi.hoisted(() => ({
@@ -47,6 +48,7 @@ function status(overrides: Partial<ExportStatusResponse> = {}): ExportStatusResp
     manifestUrl: "/__files__/tokm/export-e1.master-manifest.json",
     expiresAt: "2026-10-01T10:00:00.000Z",
     skipped: [],
+    skippedCount: 0,
     warnings: [],
     warningCount: 0,
     error: null,
@@ -56,10 +58,24 @@ function status(overrides: Partial<ExportStatusResponse> = {}): ExportStatusResp
 
 let starts: Array<Record<string, unknown>>;
 let current: ExportStatusResponse;
+let notes: ExportNote[];
+let notesError: Error | null;
+
+/** `backup.export.notes` as the runtime pages it: a cursor, a limit, the whole count. */
+function notesPage(params: Record<string, unknown>): Page<ExportNote> {
+  if (notesError) throw notesError;
+  const limit = Number(params.limit ?? 100);
+  const start = params.cursor ? Number(params.cursor) : 0;
+  const items = notes.slice(start, start + limit);
+  const next = start + items.length;
+  return { items, nextCursor: next < notes.length ? String(next) : null, total: notes.length };
+}
 
 function install(options: { fits?: boolean; latest?: boolean; start?: () => unknown } = {}) {
   starts = [];
   current = status();
+  notes = [];
+  notesError = null;
   state.gateway = fakeGateway({
     "backup.export.estimate": () => ({
       counts: { chat: 5 },
@@ -101,6 +117,7 @@ function install(options: { fits?: boolean; latest?: boolean; start?: () => unkn
       return { exportId: "e1", mode: "wholeSet" };
     },
     "backup.export.status": () => current,
+    "backup.export.notes": notesPage,
   });
 }
 
@@ -298,18 +315,130 @@ describe("the prepared download", () => {
     // A retired part's link goes.
     expect(screen.queryByRole("link", { name: "export-e1-part-001.zip" })).not.toBeInTheDocument();
   });
+});
 
-  it("lists what looked like a password or key, capped, as information and not an error", async () => {
-    current = status({
-      warnings: Array.from({ length: 100 }, (_, i) => ({ kind: "tokenShape" as const, archivePath: `workspaces/w1/files/notes-${i}.txt` })),
-      warningCount: 103,
+describe("what a backup left out or flagged", () => {
+  const sentinel = { callback: null as IntersectionObserverCallback | null };
+  const originalHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight");
+
+  beforeAll(() => {
+    // The list's scroll box has a height, as max-h-64 gives it in a browser.
+    Object.defineProperty(HTMLElement.prototype, "offsetHeight", { configurable: true, get: () => 256 });
+  });
+
+  afterAll(() => {
+    if (originalHeight) Object.defineProperty(HTMLElement.prototype, "offsetHeight", originalHeight);
+  });
+
+  beforeEach(() => {
+    sentinel.callback = null;
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        private readonly callback: IntersectionObserverCallback;
+        constructor(callback: IntersectionObserverCallback) {
+          this.callback = callback;
+        }
+        observe() {
+          sentinel.callback = this.callback;
+        }
+        unobserve() {}
+        disconnect() {
+          if (sentinel.callback === this.callback) sentinel.callback = null;
+        }
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function renderPrepared() {
+    return render(<PreparedDownload exportId="e1" onStartAnother={() => undefined} />);
+  }
+
+  function notesCalls() {
+    return state.gateway.request.mock.calls.filter(([method]) => method === "backup.export.notes");
+  }
+
+  const SKIPPED = Array.from({ length: 187 }, (_, i) => ({
+    kind: "skipped" as const,
+    type: i % 2 === 0 ? "chat" : "memorySystem",
+    id: `item-${String(i).padStart(3, "0")}`,
+    reason: `nothing to pack in item ${i}`,
+  }));
+
+  it("counts every item left out and lists them a page at a time, each with its reason", async () => {
+    notes = [...SKIPPED, { kind: "tokenShape", archivePath: "workspaces/w1/files/notes.txt" }];
+    current = status({ skipped: SKIPPED.slice(0, 100).map(({ type, id, reason }) => ({ type, id, reason })), skippedCount: 187, warningCount: 1 });
+    renderPrepared();
+    expect(await screen.findByText(/187 items were left out of this backup\./)).toBeInTheDocument();
+    expect(screen.getByText(/1 file looked like it contains a password or key; it was included as it is\./)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    // Nothing is read until the operator asks.
+    expect(notesCalls()).toHaveLength(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Show what and why" }));
+    const list = await screen.findByRole("list", { name: "What this backup left out or flagged" });
+    expect(notesCalls()).toHaveLength(1);
+    expect(notesCalls()[0][1]).toEqual({ exportId: "e1", cursor: undefined, limit: 100 });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]).toHaveAttribute("aria-setsize", "188");
+    expect(rows[0]).toHaveTextContent("Chat");
+    expect(rows[0]).toHaveTextContent("item-000");
+    expect(rows[0]).toHaveTextContent("nothing to pack in item 0");
+    expect(rows[1]).toHaveTextContent("Memory Space");
+    expect(rows[1]).toHaveTextContent("nothing to pack in item 1");
+
+    // The end of the list comes into view: the next page, from the cursor the first returned.
+    await act(async () => {
+      sentinel.callback?.([{ isIntersecting: true } as IntersectionObserverEntry], {} as IntersectionObserver);
+      await Promise.resolve();
     });
+    await waitFor(() => expect(notesCalls()).toHaveLength(2));
+    expect(notesCalls()[1][1]).toEqual({ exportId: "e1", cursor: "100", limit: 100 });
+    await waitFor(() => expect(sentinel.callback).toBeNull());
+  });
+
+  it("shows a flagged file's path and why it was flagged", async () => {
+    notes = [{ kind: "tokenShape", archivePath: "workspaces/w1/files/keys.txt" }];
+    current = status({ warnings: [{ kind: "tokenShape", archivePath: "workspaces/w1/files/keys.txt" }], warningCount: 1 });
+    renderPrepared();
+    expect(await screen.findByText(/1 file looked like it contains a password or key; it was included as it is\./)).toBeInTheDocument();
+    expect(screen.queryByText(/left out of this backup/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show the file" }));
+    const list = await screen.findByRole("list", { name: "What this backup left out or flagged" });
+    const [row] = within(list).getAllByRole("listitem");
+    expect(row).toHaveTextContent("workspaces/w1/files/keys.txt");
+    expect(row).toHaveTextContent("Looked like a password or key; included as it is.");
+  });
+
+  it("says how many flagged files are counted but not listed", async () => {
+    const flagged = Array.from({ length: 100 }, (_, i) => ({ kind: "tokenShape" as const, archivePath: `workspaces/w1/files/notes-${i}.txt` }));
+    notes = flagged;
+    current = status({ warnings: flagged, warningCount: 103 });
     renderPrepared();
     expect(await screen.findByText(/103 files looked like they contain a password or key; they were included as they are\./)).toBeInTheDocument();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show the files" }));
-    const list = screen.getByRole("list", { name: "Files that looked like they contain a password or key" });
-    expect(within(list).getByText("workspaces/w1/files/notes-0.txt")).toBeInTheDocument();
-    expect(within(list).getByText("and 3 more")).toBeInTheDocument();
+    await screen.findByRole("list", { name: "What this backup left out or flagged" });
+    expect(screen.getByText("and 3 more files, counted but not listed")).toBeInTheDocument();
+  });
+
+  it("shows a list that cannot be read as an alert", async () => {
+    notesError = rpcError("not_found", "export not found");
+    current = status({ skippedCount: 2 });
+    renderPrepared();
+    fireEvent.click(await screen.findByRole("button", { name: "Show what and why" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("export not found");
+  });
+
+  it("shows nothing when the backup left nothing out and flagged nothing", async () => {
+    renderPrepared();
+    expect(await screen.findByText(/Your backup is ready/)).toBeInTheDocument();
+    // The same queries find the summary and its trigger in the tests above.
+    expect(screen.queryByText(/left out of this backup|password or key/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Show what and why|Show the files?/ })).not.toBeInTheDocument();
+    expect(notesCalls()).toHaveLength(0);
   });
 });

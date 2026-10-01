@@ -7,7 +7,7 @@ import { existsSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
-import { resolveEasyConfigPath as getConfigPath } from "../canon/paths.js";
+import { resolveEasyConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { mappedId, mergeDirWithUndo, portableWorkspacePath, readJsonFromStaging } from "./apply-fs.js";
@@ -45,6 +45,72 @@ export function upsertRow(table: string, row: Record<string, unknown>, idColumn 
   void idColumn;
 }
 
+/**
+ * A job's `workspaces` column as the target holds it. Each `WorkspaceRef`
+ * object (`orchestration/types.ts`) names its Workspace by the target's id. A
+ * local ref's `uri` is a folder on the machine that wrote it, so it takes the
+ * target Workspace's own folder, found by the mapped id or else by that
+ * folder being a Workspace here; the job-relative `path` stays as it is. A
+ * local ref the target has no Workspace for gets the empty `uri`, which means
+ * the Project's default Workspace: a restore never points a job at a folder
+ * an archive names. Bare ids from before named refs are mapped as
+ * ids; a malformed value is kept for the owner's own validation.
+ */
+export function restoredJobWorkspaces(column: string, ctx: ApplyContext): string {
+  let refs: unknown;
+  try {
+    refs = JSON.parse(column);
+  } catch {
+    return column;
+  }
+  if (!Array.isArray(refs)) {
+    return column;
+  }
+  const db = getDb();
+  const localPathOf = db.prepare(`SELECT localPath FROM workspaces WHERE id = ?`);
+  let registered: Array<{ id: string; localPath: string }> | null = null;
+  const workspaceAt = (uri: unknown): { id: string; localPath: string } | undefined => {
+    if (typeof uri !== "string" || !uri) {
+      return undefined;
+    }
+    registered ??= db.prepare(`SELECT id, localPath FROM workspaces`).all() as Array<{ id: string; localPath: string }>;
+    return registered.find((workspace) => workspace.localPath && isSamePath(workspace.localPath, uri));
+  };
+  return JSON.stringify(
+    (refs as unknown[]).map((ref) => {
+      if (typeof ref === "string") {
+        return mappedId(ctx, "workspace", ref) ?? ref;
+      }
+      if (!ref || typeof ref !== "object" || Array.isArray(ref)) {
+        return ref;
+      }
+      const restored = { ...(ref as Record<string, unknown>) };
+      const targetId = mappedId(ctx, "workspace", restored.workspaceId);
+      if (restored.provider !== "local") {
+        if (targetId) {
+          restored.workspaceId = targetId;
+        }
+        return restored;
+      }
+      const byId = targetId
+        ? (localPathOf.get(...sqlParams(targetId)) as { localPath?: unknown } | undefined)
+        : undefined;
+      const target =
+        targetId && typeof byId?.localPath === "string" && byId.localPath
+          ? { id: targetId, localPath: byId.localPath }
+          : workspaceAt(restored.uri);
+      if (target) {
+        restored.workspaceId = target.id;
+        restored.uri = target.localPath;
+      } else {
+        delete restored.workspaceId;
+        restored.uri = "";
+      }
+      return restored;
+    }),
+  );
+}
+
 export const jobApplier: EntityApplier = {
   type: "job",
   exists(id) {
@@ -70,13 +136,7 @@ export const jobApplier: EntityApplier = {
     const job = clean({ ...bundle.job }, existingJob ?? null);
     job.id = targetId;
     if (typeof job.workspaces === "string") {
-      try {
-        job.workspaces = JSON.stringify(
-          (JSON.parse(job.workspaces) as string[]).map((id) => mappedId(ctx, "workspace", id) ?? id),
-        );
-      } catch {
-        // preserve malformed legacy value for owner validation
-      }
+      job.workspaces = restoredJobWorkspaces(job.workspaces, ctx);
     }
     job.createdByAgent = mappedId(ctx, "agent", job.createdByAgent);
     upsertRow("jobs", job);
