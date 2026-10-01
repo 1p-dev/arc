@@ -28,7 +28,8 @@ vi.mock("sonner", () => ({ toast: state.toast }));
 import BackupTab, { PreparedDownload } from "@/pages/backups/BackupTab";
 import { FULL_BACKUP_SELECTION } from "@/pages/backups/full-backup";
 
-const GB = 1024 ** 3;
+/** Sizes on the Backup tab are decimal: 1 GB is 1,000,000,000 bytes. */
+const GB = 1e9;
 
 function status(overrides: Partial<ExportStatusResponse> = {}): ExportStatusResponse {
   return {
@@ -149,7 +150,7 @@ describe("the Backup tab", () => {
   it("states the size of everything and the last backup", async () => {
     install({ latest: true });
     renderTab();
-    await waitFor(() => expect(screen.getByText(/About 4\.20 GB in 9 parts\./)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
     expect(screen.getByText(/Last backup:/)).toBeInTheDocument();
     expect(state.gateway.request).toHaveBeenCalledWith("backup.export.estimate", {
       scope: { kind: "instance" },
@@ -250,7 +251,7 @@ describe("the prepared download", () => {
 
   it("offers a plain link per part and the manifest once ready", async () => {
     renderPrepared();
-    expect(await screen.findByText(/Your backup is ready: 3 parts, 3\.00 GB\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Your backup is ready: 3 parts, 3\.00 GB to download\./)).toBeInTheDocument();
     const links = within(screen.getByRole("list", { name: "Backup parts" })).getAllByRole("link");
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/__files__/tok1/export-e1-part-001.zip",

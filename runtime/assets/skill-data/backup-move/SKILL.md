@@ -40,7 +40,7 @@ Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and 
 
 ## On the new instance
 
-Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Easy version, the size, encrypted or not, whether it is the whole instance). **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
+Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Easy version, the size once restored, encrypted or not, whether it is the whole instance). **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
 
 - `too_new`: the backup is from a newer Easy; update this instance first.
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.

@@ -42,7 +42,7 @@ const SUMMARY = {
   sourceRuntimeVersion: "0.3.300",
   sourceInstanceLabel: "Old office",
   counts: { chat: 5 },
-  restoredBytes: 4 * 1024 ** 3,
+  restoredBytes: 4e9,
   hasInstanceEntity: true,
   includesSecrets: false,
   encrypted: false,
@@ -333,7 +333,7 @@ describe("Pull from another Easy", () => {
     fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
 
     expect(
-      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB · the whole instance/),
+      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
     ).toBeTruthy();
     // The summary's own label is only what the old instance calls itself: the code's host is shown instead.
     expect(screen.queryByText(/Old office/)).toBeNull();
@@ -463,7 +463,7 @@ describe("Pull from another Easy", () => {
     // Never the paste field, and never "pulling" with nothing to press.
     expect(screen.queryByLabelText("Move code")).toBeNull();
     expect(
-      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB · the whole instance/),
+      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB once restored · the whole instance/),
     ).toBeTruthy();
     expect(screen.queryByText(/carries on by itself/)).toBeNull();
     expect(state.gateway.request).toHaveBeenCalledWith("backup.pull.status", { importId: "imp1" });

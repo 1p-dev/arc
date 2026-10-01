@@ -2,7 +2,7 @@
 // and its reducer. Each table is exhaustive over its contract type, so a new
 // code does not compile until it has words. Pure: the reducer imports it.
 
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 import {
   MAX_BACKUP_PASSPHRASE_LENGTH,
   MIN_BACKUP_PASSPHRASE_LENGTH,
@@ -217,7 +217,7 @@ export function goLiveRestarts(items: readonly HeldItem[]): boolean {
 /** A move refusal in words, naming the part when the refusal is about one. */
 export function describeMoveRefusal(refusal: MoveRefusal, detail: MoveRefusalDetail | null = null): string {
   if (refusal === "part_too_large" && detail) {
-    return `Part ${detail.partNumber} (${formatBytes(detail.bytes)}) is larger than a move can carry. Download the backup instead.`;
+    return `Part ${detail.partNumber} (${formatDecimalBytes(detail.bytes)}) is larger than a move can carry. Download the backup instead.`;
   }
   return MOVE_REFUSAL_WORDS[refusal];
 }

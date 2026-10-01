@@ -10,7 +10,7 @@ import type { StorageReservation } from "../infra/storage-admission.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { readProjectAvatarImage } from "../projects/avatars.js";
 import { writeAudit } from "./audit.js";
-import { resolveSelection } from "./deps.js";
+import { resolveSelection, type ResolvedEntity } from "./deps.js";
 import {
   INSTANCE_ENTITY_TYPE,
   type ManifestSummaryV7,
@@ -26,6 +26,7 @@ import {
   type MasterManifestV6,
   type Selection,
 } from "./manifest.js";
+import type { PackContext } from "./pack-types.js";
 import { EmptyEntityError, getPacker } from "./pack.js";
 import {
   PREPARED_SET_TTL_MS,
@@ -41,6 +42,7 @@ import {
 import { createExport, markExportFailed, markExportReady, type ExportRecord } from "./registry.js";
 import {
   captureExportProjectGraph,
+  type ExportProjectGraph,
   filterGraphToExportedEntities,
   filterGraphToProjects,
   scopeEligibleIds,
@@ -50,7 +52,7 @@ import {
   type SelectionExclusions,
 } from "./scope.js";
 import { ObservedZipPartWriter } from "./token-scan.js";
-import { sha256Buffer, type PartStreamEncryption } from "./zip-stream.js";
+import { sha256Buffer, type PartStreamEncryption, type ZipPartWriter } from "./zip-stream.js";
 
 export interface StartExportOptions {
   selection: Selection;
@@ -152,11 +154,29 @@ function failExport(exportId: string, options: StartExportOptions, record: Expor
   }
 }
 
-async function runExport(exportId: string, options: StartExportOptions, record: ExportRecord): Promise<void> {
-  backupsDir();
-  const outDir = preparedSetDir(exportId);
-  mkdirSync(outDir, { recursive: true });
+/** What an export packs, in order, and the Projects it touches: shared by the export and its estimate. */
+export interface ExportEntityPlan {
+  /** Every entity to pack, dependencies and the touched Projects' default Workspaces included. */
+  resolved: ResolvedEntity[];
+  /** The touched Projects' ids, the context every packer gets. */
+  selectedProjectIds: string[];
+  /** The project graph narrowed to the touched Projects. */
+  selectedProjectGraph: ExportProjectGraph;
+  /** `type:id` of the default Workspaces the touched Projects require, never skipped. */
+  requiredDefaultWorkspaceKeys: Set<string>;
+}
 
+/**
+ * Resolves what an export packs. The estimate (`estimate.ts`) packs the same
+ * list into a writer that only counts, so the two cannot disagree on what a
+ * backup holds.
+ */
+export async function resolveExportEntities(options: {
+  selection: Selection;
+  exclude?: SelectionExclusions;
+  scope: ExportScope;
+  flags: ExportFlags;
+}): Promise<ExportEntityPlan> {
   validateExportScope(options.scope, options.selection);
   validateSelectionExclusions(options.selection, options.exclude);
   const projectGraph = captureExportProjectGraph(options.scope);
@@ -199,6 +219,96 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     requiredEntities: requiredDefaultWorkspaces,
     ...(options.exclude ? { exclude: options.exclude } : {}),
   });
+  return { resolved, selectedProjectIds, selectedProjectGraph, requiredDefaultWorkspaceKeys };
+}
+
+/** The flags every packer of one export reads, with the writer it appends to. */
+export function packContextFor(writer: ZipPartWriter, flags: ExportFlags, projectIds: readonly string[]): PackContext {
+  return {
+    writer,
+    includeWorkspaceFiles: flags.includeWorkspaceFiles,
+    includeSecrets: flags.includeSecrets, // secret-scan-ok: a flag name, not a credential
+    includeAgentSkills: flags.includeAgentSkills ?? false,
+    projectIds,
+  };
+}
+
+/** Appends each exported Project's avatar image and answers the manifest's projects, avatars pointing into the archive. */
+export async function appendProjectAvatars(
+  writer: ZipPartWriter,
+  graph: ExportProjectGraph,
+): Promise<MasterManifestV6["projects"]> {
+  const exportedProjects: MasterManifestV6["projects"] = [];
+  for (const project of graph.projects) {
+    if (project.avatar?.kind !== "image") {
+      exportedProjects.push(project);
+      continue;
+    }
+    const avatar = await readProjectAvatarImage(project.sourceId);
+    if (!avatar) {
+      exportedProjects.push({ ...project, avatar: { kind: "default" as const } });
+      continue;
+    }
+    const path = `projects/${project.sourceId}/avatar.webp`;
+    await writer.append(path, avatar);
+    exportedProjects.push({
+      ...project,
+      avatarAsset: { path, sha256: sha256Buffer(avatar), bytes: avatar.length },
+    });
+  }
+  return exportedProjects;
+}
+
+/** The master manifest, the archive's last entry. `parts` stays empty: per-part checksums are unknowable before the parts are finalised. */
+export async function buildMasterManifest(params: {
+  exportId: string;
+  partCount: number;
+  platformVersion: string;
+  actor: string;
+  options: Pick<StartExportOptions, "selection" | "exclude" | "flags" | "scope">;
+  projects: MasterManifestV6["projects"];
+  graph: ExportProjectGraph;
+  entities: ManifestEntity[];
+  skipped: Array<{ type: string; id: string; reason: string }>;
+  restoredBytes: number;
+  encrypted: boolean;
+}): Promise<MasterManifestV7> {
+  const { options } = params;
+  return {
+    schemaVersion: BACKUP_SCHEMA_VERSION,
+    exportId: params.exportId,
+    partNumber: 1,
+    partCount: params.partCount,
+    platformVersion: params.platformVersion,
+    createdAt: new Date().toISOString(),
+    createdBy: { user: params.actor },
+    selection: options.selection,
+    ...(options.exclude && Object.keys(options.exclude).length > 0 ? { exclude: options.exclude } : {}),
+    flags: options.flags,
+    scope: options.scope,
+    projects: params.projects,
+    memberships: params.graph.memberships,
+    globalLinks: params.graph.globalLinks,
+    foldSourceConnections: params.graph.foldSourceConnections,
+    entities: params.entities,
+    ...(params.skipped.length > 0 ? { skipped: params.skipped } : {}),
+    parts: [],
+    summary: await buildManifestSummary({
+      entities: params.entities,
+      restoredBytes: params.restoredBytes,
+      includesSecrets: options.flags.includeSecrets, // secret-scan-ok: a flag or field name, not a credential
+      encrypted: params.encrypted,
+    }),
+  };
+}
+
+async function runExport(exportId: string, options: StartExportOptions, record: ExportRecord): Promise<void> {
+  backupsDir();
+  const outDir = preparedSetDir(exportId);
+  mkdirSync(outDir, { recursive: true });
+
+  const { resolved, selectedProjectIds, selectedProjectGraph, requiredDefaultWorkspaceKeys } =
+    await resolveExportEntities(options);
 
   // Without secrets, every text entry is scanned for a credential's shape and
   // the first one found fails the export, naming it (`token-scan.ts`).
@@ -221,13 +331,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     notePackProgress(exportId, packed++, resolved.length);
     const packer = getPacker(resolvedEntity.type);
     try {
-      const entity = await packer.pack(resolvedEntity.id, {
-        writer,
-        includeWorkspaceFiles: options.flags.includeWorkspaceFiles,
-        includeSecrets: options.flags.includeSecrets,
-        includeAgentSkills: options.flags.includeAgentSkills ?? false,
-        projectIds: selectedProjectIds,
-      });
+      const entity = await packer.pack(resolvedEntity.id, packContextFor(writer, options.flags, selectedProjectIds));
       entities.push({
         ...entity,
         logicalKey: entity.logicalKey ?? entity.id,
@@ -261,24 +365,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   notePackProgress(exportId, resolved.length, resolved.length);
 
   const exportedGraph = filterGraphToExportedEntities(selectedProjectGraph, entities, selectedProjectIds);
-  const exportedProjects: MasterManifestV6["projects"] = [];
-  for (const project of exportedGraph.projects) {
-    if (project.avatar?.kind !== "image") {
-      exportedProjects.push(project);
-      continue;
-    }
-    const avatar = await readProjectAvatarImage(project.sourceId);
-    if (!avatar) {
-      exportedProjects.push({ ...project, avatar: { kind: "default" as const } });
-      continue;
-    }
-    const path = `projects/${project.sourceId}/avatar.webp`;
-    await writer.append(path, avatar);
-    exportedProjects.push({
-      ...project,
-      avatarAsset: { path, sha256: sha256Buffer(avatar), bytes: avatar.length },
-    });
-  }
+  const exportedProjects = await appendProjectAvatars(writer, exportedGraph);
 
   // Write the master manifest as the final entry. Force-open the part it will
   // live in BEFORE snapshotting `partCount`, so the in-zip manifest is
@@ -290,32 +377,19 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   // checksums for any external tooling.
   await writer.ensureOpen();
   const partCount = writer.openPartNumber;
-  const master: MasterManifestV7 = {
-    schemaVersion: BACKUP_SCHEMA_VERSION,
+  const master = await buildMasterManifest({
     exportId,
-    partNumber: 1,
     partCount,
     platformVersion: options.platformVersion,
-    createdAt: new Date().toISOString(),
-    createdBy: { user: options.actor },
-    selection: options.selection,
-    ...(options.exclude && Object.keys(options.exclude).length > 0 ? { exclude: options.exclude } : {}),
-    flags: options.flags,
-    scope: options.scope,
+    actor: options.actor,
+    options,
     projects: exportedProjects,
-    memberships: exportedGraph.memberships,
-    globalLinks: exportedGraph.globalLinks,
-    foldSourceConnections: exportedGraph.foldSourceConnections,
+    graph: exportedGraph,
     entities,
-    ...(skipped.length > 0 ? { skipped } : {}),
-    parts: [],
-    summary: await buildManifestSummary({
-      entities,
-      restoredBytes: writer.appendedBytes,
-      includesSecrets: options.flags.includeSecrets, // secret-scan-ok: a flag or field name, not a credential
-      encrypted: writer.encrypted,
-    }),
-  };
+    skipped,
+    restoredBytes: writer.appendedBytes,
+    encrypted: writer.encrypted,
+  });
   await writer.append("manifest.json", JSON.stringify(master, null, 2));
 
   const writtenParts = await writer.close();

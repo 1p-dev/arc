@@ -40,6 +40,7 @@ import {
   type AgeHeader,
   type AgeUnlocker,
 } from "./part-encryption.js";
+import { noteImportUnlocked } from "./restore-state.js";
 
 const log = createSubsystemLogger("backup");
 
@@ -225,6 +226,12 @@ export async function unlockImport(params: {
     });
   }
   writeAudit(actor, "import.unlock", importId, { outcome: "unlocked" });
+  try {
+    noteImportUnlocked(importId);
+  } catch (error) {
+    // Only the wording of a later ask depends on it; the unlock itself stands.
+    log.warn(`import ${importId} unlocked but not recorded: ${error instanceof Error ? error.message : String(error)}`);
+  }
   // Encrypted parts open through this registry from now on, and the import
   // reads its manifest from the parts already staged, so it learns its part
   // count. A part that fails there is the staging's to report; the passphrase

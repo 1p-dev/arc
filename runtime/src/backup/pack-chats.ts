@@ -43,6 +43,7 @@ import { depId } from "./manifest.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import { EmptyEntityError, type EntityPacker } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
+import { SizingPartWriter } from "./sizing-writer.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 /** Chats belonging to these agents are never portable. */
@@ -314,6 +315,68 @@ async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: s
   return { entryLines, attachments };
 }
 
+/** The marker every user message carrying attachments holds, as bytes, for the estimate's scan. */
+const ATTACHMENTS_MARKER = Buffer.from("<chat-attachments>", "utf8");
+const NEWLINE = 0x0a;
+
+/**
+ * What `scanTranscript` collects, read the fast way for an estimate: the bytes
+ * are searched for the attachments marker and only a line that holds it is
+ * decoded and parsed, so a large transcript costs about what reading it does.
+ * The line count is the newlines, an upper bound of the entry lines.
+ */
+async function scanTranscriptForSizing(sourcePath: string): Promise<TranscriptScan> {
+  const attachments: ChatAttachmentManifestRef[] = [];
+  const seen = new Set<string>();
+  let entryLines = 0;
+  const scanLine = (line: Buffer): void => {
+    if (!line.includes(ATTACHMENTS_MARKER)) {
+      return;
+    }
+    for (const ref of attachmentRefsInLine(line.toString("utf8"))) {
+      const key = `${ref.workspaceId}:${ref.path}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        attachments.push(ref);
+      }
+    }
+  };
+  const scanLines = (region: Buffer): void => {
+    let at = region.indexOf(ATTACHMENTS_MARKER);
+    while (at >= 0) {
+      const start = region.lastIndexOf(NEWLINE, at) + 1;
+      const newline = region.indexOf(NEWLINE, at);
+      const end = newline < 0 ? region.length : newline;
+      scanLine(region.subarray(start, end));
+      at = region.indexOf(ATTACHMENTS_MARKER, end);
+    }
+  };
+  // The pieces of the line still open at the end of the last chunk, joined once it ends.
+  let open: Buffer[] = [];
+  for await (const chunk of createReadStream(sourcePath, { highWaterMark: 1024 * 1024 })) {
+    const bytes = chunk as Buffer;
+    const first = bytes.indexOf(NEWLINE);
+    if (first < 0) {
+      open.push(bytes);
+      continue;
+    }
+    scanLine(open.length > 0 ? Buffer.concat([...open, bytes.subarray(0, first)]) : bytes.subarray(0, first));
+    const last = bytes.lastIndexOf(NEWLINE);
+    if (last > first) {
+      scanLines(bytes.subarray(first + 1, last));
+    }
+    for (let at = first; at >= 0; at = bytes.indexOf(NEWLINE, at + 1)) {
+      entryLines += 1;
+    }
+    open = last + 1 < bytes.length ? [bytes.subarray(last + 1)] : [];
+  }
+  if (open.length > 0) {
+    scanLine(Buffer.concat(open));
+    entryLines += 1;
+  }
+  return { entryLines, attachments };
+}
+
 /**
  * Mask token-shaped strings anywhere in the bundle, leaving every other value
  * as it is.
@@ -430,15 +493,29 @@ export const chatPacker: EntityPacker = {
     const segment = flowArchiveSegment(id);
     const archiveTranscriptPath = `chats/${segment}/transcript.jsonl`;
     const redact = !ctx.includeSecrets;
-    const tempPath = redact ? join(backupTempDir(), `${segment}.${randomUUID().slice(0, 8)}.jsonl`) : undefined;
+    // An estimate writes no redacted copy: it searches the transcript for its attachments and sizes it.
+    const sizing = ctx.writer instanceof SizingPartWriter ? ctx.writer : null;
+    const tempPath =
+      redact && !sizing ? join(backupTempDir(), `${segment}.${randomUUID().slice(0, 8)}.jsonl`) : undefined;
 
     let scan: TranscriptScan;
     try {
-      scan = await scanTranscript({ sourcePath: transcriptPath, redactedCopyPath: tempPath });
+      scan = sizing
+        ? await scanTranscriptForSizing(transcriptPath)
+        : await scanTranscript({ sourcePath: transcriptPath, redactedCopyPath: tempPath });
 
-      const packedFrom = tempPath ?? transcriptPath;
-      const transcriptBytes = statSync(packedFrom).size;
-      await ctx.writer.appendFile(packedFrom, archiveTranscriptPath);
+      let transcriptBytes: number;
+      if (sizing) {
+        // A redacted copy drops blank lines and masks each credential with a
+        // shorter mask, then ends on a newline the transcript may lack. (Only a
+        // value of one or two characters masks longer, as three asterisks.)
+        transcriptBytes = statSync(transcriptPath).size + (redact ? 1 : 0);
+        await sizing.measureFile(archiveTranscriptPath, transcriptBytes, transcriptPath);
+      } else {
+        const packedFrom = tempPath ?? transcriptPath;
+        transcriptBytes = statSync(packedFrom).size;
+        await ctx.writer.appendFile(packedFrom, archiveTranscriptPath);
+      }
 
       const attachments: ChatBundleAttachment[] = [];
       for (const ref of scan.attachments) {

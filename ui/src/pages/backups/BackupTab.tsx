@@ -3,7 +3,7 @@ import { CheckCircle2, Download, FileText, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 import {
   describeBackupError,
   formatPreparedSetManifestFileName,
@@ -123,7 +123,7 @@ export default function BackupTab() {
           <h2 id="backup-heading" className="text-lg font-semibold">Back up everything</h2>
           <p className="text-sm text-muted-foreground">
             {estimate
-              ? `About ${formatBytes(estimate.archiveBytes)} in ${estimate.partCount} ${estimate.partCount === 1 ? "part" : "parts"}.`
+              ? `Download size: about ${formatDecimalBytes(estimate.archiveBytes)} in ${estimate.partCount} ${estimate.partCount === 1 ? "part" : "parts"}.`
               : estimateError
                 ? estimateError
                 : "Working out the size…"}
@@ -132,7 +132,7 @@ export default function BackupTab() {
           {estimate && !estimate.fits ? (
             <p role="alert" className="text-sm text-destructive">
               This instance hasn't room to prepare the backup, even two parts at a time: it needs about{" "}
-              {formatBytes(Math.ceil((estimate.archiveBytes / Math.max(1, estimate.partCount)) * 2))} free and has {formatBytes(estimate.freeBytes)}.
+              {formatDecimalBytes(Math.ceil((estimate.archiveBytes / Math.max(1, estimate.partCount)) * 2))} free and has {formatDecimalBytes(estimate.freeBytes)}.
             </p>
           ) : null}
         </div>
@@ -311,7 +311,7 @@ export function PreparedDownload({
         </p>
       ) : status.phase === "done" ? (
         <p className="text-sm">
-          Your backup is ready: {status.parts.length} {status.parts.length === 1 ? "part" : "parts"}, {formatBytes(readyBytes)}.
+          Your backup is ready: {status.parts.length} {status.parts.length === 1 ? "part" : "parts"}, {formatDecimalBytes(readyBytes)} to download.
           {status.expiresAt ? ` The links work until ${formatWhen(status.expiresAt)}.` : ""}
         </p>
       ) : null}
@@ -344,7 +344,7 @@ export function PreparedDownload({
                 ) : (
                   <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{part.filename}</span>
                 )}
-                <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{part.bytes == null ? "…" : formatBytes(part.bytes)}</span>
+                <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{part.bytes == null ? "…" : formatDecimalBytes(part.bytes)}</span>
               </li>
             );
           })}

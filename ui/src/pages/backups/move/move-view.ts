@@ -12,7 +12,7 @@ import {
   type MoveStatusResponse,
 } from "@/gateway/backupApi";
 import { describeMoveRefusal } from "@/gateway/backupWords";
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 
 /** True when the pasted text has the shape of a move code; the runtime still decides whether it works. */
 export function looksLikeMoveCode(text: string): boolean {
@@ -103,7 +103,7 @@ export const MOVE_PART_WORDS: Record<MovePartState, string> = {
   failed: "Sending again",
 };
 
-/** Parts and bytes of a pull so far, for "Pulling part 3 of 9 · 1.2 GB of 4.3 GB". */
+/** Parts and bytes of a pull so far, for "Pulling part 3 of 9 · 1.20 GB of 4.30 GB downloaded". */
 export function pullProgress(parts: ImportPartStatus[]): {
   received: number;
   total: number;
@@ -132,7 +132,7 @@ export function pullProgress(parts: ImportPartStatus[]): {
     total === 0
       ? "Waiting for the first part from the old instance."
       : received === total
-        ? `All ${total} ${total === 1 ? "part" : "parts"} here so far · ${formatBytes(bytesDone)}`
-        : `Pulling part ${current} of ${total} · ${formatBytes(bytesDone)} of ${formatBytes(bytes)}`;
+        ? `All ${total} ${total === 1 ? "part" : "parts"} here so far · ${formatDecimalBytes(bytesDone)} downloaded`
+        : `Pulling part ${current} of ${total} · ${formatDecimalBytes(bytesDone)} of ${formatDecimalBytes(bytes)} downloaded`;
   return { received, total, bytesDone, bytes, percent, line };
 }

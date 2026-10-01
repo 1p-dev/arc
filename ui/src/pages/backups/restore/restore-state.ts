@@ -383,6 +383,16 @@ function unlockPending(state: RestoreState): boolean {
   return state.unlock.status === "needed" || state.unlock.status === "checking" || state.unlock.status === "wrong";
 }
 
+/**
+ * True when the passphrase is asked for again rather than for the first time:
+ * only when the runtime says it wants it (`passphrase_required`) for an import
+ * it unlocked before (`unlockedBefore`), which a restart forgot. A first ask,
+ * a pull's included, is never worded as asking again.
+ */
+export function passphraseAskedAgain(state: RestoreState): boolean {
+  return state.server?.errorCode === "passphrase_required" && state.server.unlockedBefore === true;
+}
+
 /** Where the Restore tab is, from the facts. */
 export function derivePhase(state: RestoreState): RestorePhase {
   if (state.error) return "failed";

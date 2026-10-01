@@ -127,7 +127,7 @@ The `backup_status` tool reports each import's `status`:
 | `needs_attention` | Stopped with something to look at: undoing what was applied did not finish cleanly, some of the instance's own files could not be put in place at the restart, or the restart could not be scheduled. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill. What did come across is still paused, so the page offers **Go live** here too, and **Start over** only once it is live: the instance refuses to cancel a restore that still holds anything, because nothing else would switch it back on |
 | `cancelled` | The operator cancelled it |
 
-When an import waits for the operator, `errorCode` says what: `passphrase_required` while its parts are encrypted, still to be read, and Easy holds no passphrase for them (none entered yet, or a restart forgot it). The Restore tab asks for it in place.
+When an import waits for the operator, `errorCode` says what: `passphrase_required` while its parts are encrypted, still to be read, and Easy holds no passphrase for them (none entered yet, or a restart forgot it). `unlockedBefore` beside it says which: present when the passphrase was entered before and a restart forgot it. The Restore tab asks for it in place, in first-time words unless `unlockedBefore` says it is asking again.
 
 And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `stagingInstance`, `restarting`, `reconciling` (recording the outcome, reconnecting search), `done`.
 

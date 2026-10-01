@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 import {
   describeBackupError,
   formatPreparedSetManifestFileName,
@@ -359,7 +359,7 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
               <span className="truncate text-muted-foreground">{summary}</span>
             </div>
             <div className="mt-0.5 text-xs text-muted-foreground">
-              {formatWhen(item.createdAt)} · {item.partCount ?? "?"} parts · {item.totalBytes == null ? "—" : formatBytes(item.totalBytes)} · links for {formatTimeUntil(detail?.expiresAt ?? item.expiresAt)}
+              {formatWhen(item.createdAt)} · {item.partCount ?? "?"} parts · {item.totalBytes == null ? "—" : formatDecimalBytes(item.totalBytes)} · links for {formatTimeUntil(detail?.expiresAt ?? item.expiresAt)}
               {item.encrypted ? " · encrypted" : ""}
             </div>
             {(detail?.error ?? item.error) && <div className="mt-1 text-xs text-destructive">{detail?.error ?? item.error}</div>}
@@ -388,7 +388,7 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
                 <li key={part.partNumber} className="flex items-center gap-3 text-xs">
                   <span className="w-16 text-muted-foreground">Part {part.partNumber}</span>
                   <span className="flex-1 truncate font-mono">{part.filename}</span>
-                  <span className="w-16 text-right text-muted-foreground">{part.bytes == null ? "—" : formatBytes(part.bytes)}</span>
+                  <span className="w-16 text-right text-muted-foreground">{part.bytes == null ? "—" : formatDecimalBytes(part.bytes)}</span>
                   {part.sha256 ? (
                     <button
                       type="button"

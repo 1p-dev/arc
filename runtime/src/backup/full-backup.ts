@@ -66,9 +66,9 @@ export interface StartBackupParams {
   platformVersion?: string;
 }
 
+/** A size in decimal units (1 GB is 1,000,000,000 bytes), as the Backups page writes every size. */
 function formatBytes(bytes: number): string {
-  const gib = bytes / 1024 ** 3;
-  return gib >= 1 ? `${gib.toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
+  return bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1e6))} MB`;
 }
 
 /** Starts one backup. Throws `BackupStartError` for a request it refuses. */

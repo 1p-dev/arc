@@ -12,6 +12,7 @@ import {
   initialRestoreState,
   missingPartNumbers,
   nextUploadKey,
+  passphraseAskedAgain,
   restoreReducer,
   type DroppedManifest,
   type DroppedPart,
@@ -503,6 +504,36 @@ describe("restore-state: pull from another Easy", () => {
     const state = run([{ type: "pull/checking" }, { type: "pull/started", importId: "imp9", summary, encrypted: true, sourceHost: "old.example.test" }]);
     expect(state.phase).toBe("passphraseNeeded");
     expect(restoreReducer(state, { type: "unlock/ok" }).phase).toBe("pullSummary");
+  });
+
+  it("asks a first-time pull for its passphrase in first-time words, though the runtime wants one", () => {
+    const started = run([
+      { type: "pull/checking" },
+      { type: "pull/started", importId: "imp9", summary, encrypted: true, sourceHost: "old.example.test" },
+      { type: "server/status", status: status({ importId: "imp9", source: "pull", errorCode: "passphrase_required" }) },
+    ]);
+    // The runtime does want it, and the tab asks for it.
+    expect(started.server?.errorCode).toBe("passphrase_required");
+    expect(started.phase).toBe("passphraseNeeded");
+    // Nothing was unlocked before, so nothing was forgotten.
+    expect(passphraseAskedAgain(started)).toBe(false);
+  });
+
+  it("asks again only when the runtime says an earlier unlock was forgotten", () => {
+    const forgotten = run([
+      { type: "pull/checking" },
+      { type: "pull/started", importId: "imp9", summary, encrypted: true, sourceHost: "old.example.test" },
+      { type: "unlock/ok" },
+      { type: "pull/confirmed" },
+      {
+        type: "server/status",
+        status: status({ importId: "imp9", source: "pull", status: "staged", phase: "checking", errorCode: "passphrase_required", unlockedBefore: true }),
+      },
+    ]);
+    expect(forgotten.phase).toBe("passphraseNeeded");
+    expect(passphraseAskedAgain(forgotten)).toBe(true);
+    // Unlocked before but nothing wanted now: no prompt words at all to choose.
+    expect(passphraseAskedAgain(run([{ type: "server/status", status: status({ unlockedBefore: true }) }]))).toBe(false);
   });
 
   it("shares the import's states once the parts are in", () => {

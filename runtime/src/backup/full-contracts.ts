@@ -426,7 +426,8 @@ export interface CensusEntryBase {
 export type CensusEntry = CensusEntryBase &
   (
     | { owner: "packer"; packer: EntityType }
-    | { owner: "instance"; snapshot?: boolean; filter?: string }
+    /** `customerContent`: files the customer or their agents made or installed (hosted sites, plugins, hooks), not a store the runtime writes; a credential's shape there is a warning, never a failure (`token-scan.ts`). */
+    | { owner: "instance"; snapshot?: boolean; filter?: string; customerContent?: boolean }
     /** Carried by the master manifest's project graph (`captureExportProjectGraph` in scope.ts), not by a packer. */
     | { owner: "projectGraph" }
     | { owner: "rebuild" }
@@ -745,7 +746,7 @@ export interface ExportStatusResponse {
   error: string | null;
 }
 
-/** A credential-shaped string the export found in the customer's own content (a workspace file, an upload, a transcript after redaction) and carried anyway; `instance/` entries fail the export instead. */
+/** A credential-shaped string the export found in the customer's own content (a workspace file, an upload, a transcript after redaction, a hosted site, an installed plugin or hook) and carried anyway; the system stores under `instance/` fail the export instead. */
 export interface ExportWarning {
   /** What was found; one kind today. */
   kind: "tokenShape";
@@ -1058,6 +1059,8 @@ export interface ImportStatusResponse {
   error: string | null;
   /** What the import waits for before it can go on, typed, when that is something the operator must do: `passphrase_required` while an encrypted import's parts still have to be read and this instance holds no passphrase for it (none entered yet, or a restart forgot it). Absent otherwise. */
   errorCode?: ImportStatusErrorCode;
+  /** True beside `errorCode: "passphrase_required"` when this import was unlocked before and the instance has since forgotten the passphrase (a restart forgets it), so the Restore tab asks for it again rather than for the first time. Absent otherwise. */
+  unlockedBefore?: boolean;
   /** For a pull: the old instance's host, with its port when not the default (`new URL(origin).host` of the pasted code's origin, kept on the pull's row), which the code proves. Absent for an upload. The Restore tab shows this for a pull, never the summary's self-reported `sourceInstanceLabel`. */
   sourceHost?: string;
 }

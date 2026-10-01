@@ -20,7 +20,7 @@ import {
   PREVIEW_BLOCKER_WORDS,
   describeMoveRefusal,
 } from "@/gateway/backupWords";
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 import type { PullMountProps } from "../move-mount";
 import { FreshFindings } from "../restore/PreviewLists";
 import { looksLikeMoveCode, pullProgress } from "./move-view";
@@ -218,7 +218,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
         {/* The code's own origin, where the parts come from; the summary's label is only what the old instance calls itself. */}
         <p className="text-sm">
           {sourceHost ? `From ${sourceHost} · ` : ""}Easy{" "}
-          {summary.sourceRuntimeVersion} · {formatBytes(summary.restoredBytes)}
+          {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
           {pull.encrypted || summary.encrypted ? " · encrypted" : ""}
           {summary.hasInstanceEntity ? " · the whole instance" : ""}
         </p>
@@ -305,7 +305,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
     return (
       <p className="text-sm text-muted-foreground">
         Pulled: {progress.total} {progress.total === 1 ? "part" : "parts"},{" "}
-        {formatBytes(progress.bytesDone)}.
+        {formatDecimalBytes(progress.bytesDone)} downloaded.
       </p>
     );
   }

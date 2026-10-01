@@ -212,8 +212,16 @@ describe("a check that stopped", () => {
 });
 
 describe("a restore whose passphrase Easy forgot", () => {
+  it("asks for it the first time in first-time words, even when the runtime says it wants one", async () => {
+    // No earlier unlock: `passphrase_required` alone is a first ask, a restart did not forget anything.
+    renderAt(() => status({ status: "uploading", phase: "receiving", preview: null, errorCode: "passphrase_required" }));
+    expect(await screen.findByText("This backup is encrypted")).toBeInTheDocument();
+    expect(screen.getByText("Enter the passphrase it was made with. Easy checks it before any part is sent.")).toBeInTheDocument();
+    expect(screen.queryByText(/passphrase again/)).not.toBeInTheDocument();
+  });
+
   it("asks for it again in place after a restart, then checks the parts already here", async () => {
-    let current = status({ status: "staged", phase: "checking", preview: null, errorCode: "passphrase_required" });
+    let current = status({ status: "staged", phase: "checking", preview: null, errorCode: "passphrase_required", unlockedBefore: true });
     const previews = vi.fn(() => ({ started: true }));
     const unlocks = vi.fn((params: Record<string, unknown>) => {
       current = status({ status: "staged", phase: "checking", preview: null });
@@ -229,8 +237,9 @@ describe("a restore whose passphrase Easy forgot", () => {
         <RestoreTab intent="restore" />
       </MemoryRouter>,
     );
-    // No files dropped on this page: the prompt says why it asks again.
+    // Unlocked before, and forgotten: the prompt says why it asks again.
     expect(await screen.findByText(/Enter its passphrase again to carry on/)).toBeInTheDocument();
+    expect(screen.queryByText(/Enter the passphrase it was made with/)).not.toBeInTheDocument();
     expect(screen.queryByText("The backup couldn't be checked")).not.toBeInTheDocument();
     expect(previews).not.toHaveBeenCalled();
 

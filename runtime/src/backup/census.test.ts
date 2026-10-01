@@ -22,6 +22,7 @@ import {
   censusConfigEntry,
   censusHasEntriesBelow,
   censusTableEntry,
+  isCustomerContentArchivePath,
   resolveCensusPathOwner,
   ROW_DUMP_DATABASE_PATHS,
   type CensusPathCandidate,
@@ -36,6 +37,7 @@ import {
 } from "./full-contracts.js";
 import { hasPacker } from "./pack.js";
 import { bundleCensusProblems } from "./restore-census.js";
+import { isSystemStoreEntry } from "./token-scan.js";
 
 // The census is the allow-list that keeps a full backup complete. These tests
 // enumerate the stores a real instance has -- every top-level entry of the
@@ -475,6 +477,76 @@ describe("the most specific census entry decides", () => {
 
   it("leaves an unknown top-level entry unowned, so the packer lists it", () => {
     expect(ownerOf(["state"], "a-store-nobody-named")).toBeNull();
+  });
+});
+
+describe("the customer's own content in the instance part", () => {
+  // A credential's shape in a system store fails a secrets-off backup; in the
+  // customer's own content it is a warning (ruled 2026-10-01). Which is which
+  // is read from the archive path, so a path that is not exactly what the
+  // packer writes must read as a system store.
+  it("names hosted sites, installed plugins and hooks, and no store the runtime writes", () => {
+    const content = CENSUS.filter((entry) => entry.owner === "instance" && entry.customerContent === true)
+      .map((entry) => censusKey(entry.store))
+      .toSorted();
+    expect(content).toEqual(["path:cfg:extensions", "path:cfg:hooks", "path:state:canvas"]);
+    for (const entry of CENSUS) {
+      if (entry.owner === "instance" && entry.customerContent) {
+        // Content is never also a secret store or a database snapshot.
+        expect(entry.secret, censusKey(entry.store)).toBe(false);
+        expect(entry.snapshot ?? false, censusKey(entry.store)).toBe(false);
+      }
+    }
+  });
+
+  it("reads a hosted site's, a plugin's and a hook's files as the customer's, at any depth", () => {
+    for (const archivePath of [
+      "instance/files/state/canvas/assets/index-0D45E3IL.js",
+      "instance/files/state/canvas/index.html",
+      "instance/files/cfg/extensions/acme/node_modules/left-pad/index.js",
+      "instance/files/cfg/hooks/greeter/handler.js",
+    ]) {
+      expect(isCustomerContentArchivePath(archivePath), archivePath).toBe(true);
+      expect(isSystemStoreEntry(archivePath), archivePath).toBe(false);
+    }
+  });
+
+  it("reads every other instance path as a system store, hostile and malformed paths included", () => {
+    for (const archivePath of [
+      // System stores beside the content, and the other kinds of entry.
+      "instance/files/state/telegram/notes.txt",
+      "instance/files/state/dynamic-tools/fetcher/definition.json",
+      "instance/files/state/branding/manifest.json",
+      "instance/files/cfg/cron/runs/job.jsonl",
+      "instance/config.json",
+      "instance/instance.json",
+      "instance/rows/easy.db/ui_preferences.jsonl",
+      "instance/databases/state/usage.db",
+      "instance/vault/items.jsonl",
+      // The same names under the secrets folder, another root, or the wrong case.
+      "instance/secrets/files/state/canvas/index.js",
+      "instance/files/home/canvas/index.js",
+      "instance/files/state/Canvas/index.js",
+      "instance/files/state/canvas-old/index.js",
+      "instance/files/state/extensions/acme/index.js",
+      // Traversal, empty and dot segments, separators and a root the census does not know.
+      "instance/files/state/canvas/../telegram/notes.txt",
+      "instance/files/state/canvas/./index.js",
+      "instance/files/state//canvas/index.js",
+      "instance/files/state/canvas\\..\\telegram\\notes.txt",
+      "instance/files/state/canvas/index.js\0",
+      "instance/files//state/canvas/index.js",
+      "instance/files/../files/state/canvas/index.js",
+      "instance/files/nowhere/canvas/index.js",
+      "instance/files/state",
+      "instance/files/",
+    ]) {
+      expect(isCustomerContentArchivePath(archivePath), archivePath).toBe(false);
+      expect(isSystemStoreEntry(archivePath), archivePath).toBe(true);
+    }
+    // Outside the instance part, everything is the customer's own.
+    expect(isSystemStoreEntry("workspaces/ws1/files/notes.md")).toBe(false);
+    expect(isSystemStoreEntry("/instance/files/state/telegram/notes.txt")).toBe(false);
   });
 });
 

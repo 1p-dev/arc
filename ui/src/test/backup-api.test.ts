@@ -34,7 +34,8 @@ describe("backup RPC errors", () => {
     expect(rpc.code).toBe("part_too_large");
     expect(rpc.method).toBe("backup.move.issue");
     expect(rpc.refusalDetail).toEqual({ partNumber: 3, bytes: 1.5 * 1024 ** 3 });
-    expect(describeBackupError(rpc)).toBe("Part 3 (1.50 GB) is larger than a move can carry. Download the backup instead.");
+    // Sizes are decimal: 1.5 GiB is 1.61 GB.
+    expect(describeBackupError(rpc)).toBe("Part 3 (1.61 GB) is larger than a move can carry. Download the backup instead.");
   });
 
   it("words a confirmation's blockers from its details", () => {

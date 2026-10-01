@@ -7,16 +7,19 @@
 // the archive writer appends is scanned for a credential's own shape.
 //
 // What a hit does depends on whose data it is (ruled 2026-09-30):
-// - A system store, anything the `instance` packer carries (under
-//   `instance/`: the config, the JSON stores, row dumps): the export fails,
-//   naming the entry. A store that starts holding secrets is caught the first
-//   time it is backed up, rather than found later in a customer's download.
+// - A system store, a store the runtime writes that the `instance` packer
+//   carries (under `instance/`: the config, the JSON stores, row dumps): the
+//   export fails, naming the entry. A store that starts holding secrets is
+//   caught the first time it is backed up, rather than found later in a
+//   customer's download.
 // - The customer's own content, everything else (workspace files, uploads,
-//   transcripts after the chat packer's redaction, and all of a selective
-//   export): a warning naming the entry, and the export goes on. It is their
-//   own file going to their own computer, and a false positive must never
-//   block a backup. The warnings reach the `export.ready` audit entry and
-//   `backup.export.status` (`ExportWarning`).
+//   transcripts after the chat packer's redaction, all of a selective export,
+//   and the `instance` stores the census marks `customerContent`: hosted
+//   sites, installed plugins and hooks, ruled 2026-10-01): a warning naming
+//   the entry, and the export goes on. It is their own file going to their own
+//   computer, and a false positive must never block a backup; a minified
+//   site bundle is full of strings shaped like keys. The warnings reach the
+//   `export.ready` audit entry and `backup.export.status` (`ExportWarning`).
 //
 // The shapes are the logs' own dictionary (`TOKEN_SHAPE_PATTERNS` in
 // `logging/redact.ts`), so what the logs would mask is exactly what a
@@ -51,6 +54,7 @@ import {
   redactSensitiveText,
   TOKEN_SHAPE_PATTERNS,
 } from "../logging/redact.js";
+import { isCustomerContentArchivePath } from "./census.js";
 import { EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, type ExportWarning } from "./full-contracts.js";
 import { ZipPartWriter, type ZipPartWriterOptions } from "./zip-stream.js";
 
@@ -61,12 +65,16 @@ const SCAN_OVERLAP_CHARS = 16 * 1024;
 /** A NUL in the first bytes makes an entry binary: images, archives, database files. */
 const BINARY_SNIFF_BYTES = 8 * 1024;
 
-/** Where the `instance` entity's entries live: a hit under it fails the export. */
-const SYSTEM_STORE_PREFIX = `${INSTANCE_ARCHIVE_PATHS.primary.split("/")[0]}/`;
+/** Where the `instance` entity's entries live. */
+const INSTANCE_PREFIX = `${INSTANCE_ARCHIVE_PATHS.primary.split("/")[0]}/`;
 
-/** True for an entry the `instance` packer carries, where a credential's shape fails the export. */
+/**
+ * True for an entry of a system store the `instance` packer carries, where a
+ * credential's shape fails the export: everything under `instance/` but the
+ * customer's own content the census marks (`isCustomerContentArchivePath`).
+ */
 export function isSystemStoreEntry(archivePath: string): boolean {
-  return archivePath.startsWith(SYSTEM_STORE_PREFIX);
+  return archivePath.startsWith(INSTANCE_PREFIX) && !isCustomerContentArchivePath(archivePath);
 }
 
 /** The export refused an entry that holds text shaped like a credential. */
@@ -242,24 +250,16 @@ export async function assertFileHasNoTokenShape(sourcePath: string, archivePath:
 /**
  * The archive writer an export uses: the zip part writer, plus the token scan
  * on every text entry when secrets are not included (a system store's hit
- * fails the export, the customer's own content is listed as a warning), plus a
- * running count of the uncompressed bytes appended (the manifest summary's
- * `restoredBytes`).
+ * fails the export, the customer's own content is listed as a warning).
  */
 export class ObservedZipPartWriter extends ZipPartWriter {
   readonly #scanForTokenShapes: boolean;
-  #appendedBytes = 0;
   readonly #warnings: ExportWarning[] = [];
   #warningCount = 0;
 
   constructor(options: ZipPartWriterOptions & { scanForTokenShapes: boolean }) {
     super(options);
     this.#scanForTokenShapes = options.scanForTokenShapes;
-  }
-
-  /** Uncompressed bytes appended through this writer so far. */
-  get appendedBytes(): number {
-    return this.#appendedBytes;
   }
 
   /** The customer's own entries that hold a credential's shape, at most `EXPORT_WARNINGS_LISTED`. */
@@ -301,15 +301,12 @@ export class ObservedZipPartWriter extends ZipPartWriter {
       this.#onTokenShape(name);
     }
     await super.append(name, data);
-    this.#appendedBytes += Buffer.isBuffer(data) ? data.length : Buffer.byteLength(data);
   }
 
   override async appendFile(sourcePath: string, name: string): Promise<void> {
     if (this.#scanForTokenShapes && (await fileHasTokenShape(sourcePath))) {
       this.#onTokenShape(name);
     }
-    const size = this.fileSize(sourcePath);
     await super.appendFile(sourcePath, name);
-    this.#appendedBytes += size;
   }
 }

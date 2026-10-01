@@ -16,7 +16,7 @@ import {
   type MovePartStatus,
   type MoveStatusResponse,
 } from "@/gateway/backupApi";
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 import { FULL_BACKUP_SELECTION, fullBackupFlags } from "../full-backup";
 import type { MoveMountProps } from "../move-mount";
 import { MOVE_PART_WORDS, formatClock, moveHeadline, moveIsLive } from "./move-view";
@@ -46,7 +46,7 @@ function PartRow({ part }: { part: MovePartStatus }) {
       )}
       <span className="min-w-0 flex-1">Part {part.partNumber}</span>
       {part.bytes !== null ? (
-        <span className="text-xs text-muted-foreground">{formatBytes(part.bytes)}</span>
+        <span className="text-xs text-muted-foreground">{formatDecimalBytes(part.bytes)}</span>
       ) : null}
       <span className="w-24 text-right text-xs text-muted-foreground">
         {MOVE_PART_WORDS[part.state]}

@@ -93,7 +93,7 @@ beforeEach(() => {
     "backup.export.estimate": () => ({
       counts: { chat: 5 },
       bytes: 100,
-      archiveBytes: 4.2 * 1024 ** 3,
+      archiveBytes: 4.2e9,
       partCount: 9,
       freeBytes: 20 * 1024 ** 3,
       mode: "wholeSet",
@@ -140,7 +140,7 @@ describe("Backups routes", () => {
     expect(heading()).toHaveTextContent("Backup");
     expect(screen.getByRole("button", { name: "Backup" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute("aria-current");
-    await waitFor(() => expect(screen.getByText(/About 4\.20 GB in 9 parts/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts/)).toBeInTheDocument());
   });
 
   it("switches to Restore and back with the tab strip, each a real URL", () => {

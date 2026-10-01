@@ -30,11 +30,19 @@
 // looks like a credential. With it, everything travels as it is, secret stores
 // under `instance/secrets/`, inside an encrypted archive: the packer refuses
 // "Include secrets" on a writer that does not encrypt.
+//
+// Packed for an estimate (into a `SizingPartWriter`, `sizing-writer.ts`), it walks
+// and redacts exactly as for a backup but reads, hashes and snapshots nothing
+// it does not have to: a file is sized, a database snapshot is sized from the
+// file and its write-ahead log (a snapshot holds no page that neither has), a
+// row dump is measured from the live database without being written, and the
+// vault from its store rather than decrypted.
 
 import { createHash } from "node:crypto";
 import { createReadStream, realpathSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import JSON5 from "json5";
 import { resolveA2aExpectedOrigin } from "../a2a/http/request-url.js";
 import type { OAuthCredential } from "../agents/auth-profiles/types.js";
@@ -64,13 +72,20 @@ import {
   type OmittedVaultItem,
   type RowDumpDatabase,
 } from "./full-contracts.js";
-import { dumpTableRows, finishDatabaseCopy, openDatabaseCopy, redactDatabaseCopy } from "./instance-databases.js";
+import {
+  dumpTableRows,
+  finishDatabaseCopy,
+  measureTableRows,
+  openDatabaseCopy,
+  redactDatabaseCopy,
+} from "./instance-databases.js";
 import { packVaultForBackup } from "./instance-vault.js";
 import type { ManifestEntity } from "./manifest.js";
 import { isSecretPath, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, PackContext } from "./pack-types.js";
 import { pageFromListed } from "./paging.js";
 import { SECRET_SENTINEL, isSecretReference, redactSecretValues } from "./redact.js";
+import { SizingPartWriter } from "./sizing-writer.js";
 import { ObservedZipPartWriter, hasTokenShape } from "./token-scan.js";
 import { sha256Buffer } from "./zip-stream.js";
 
@@ -83,6 +98,18 @@ export const INSTANCE_ENTITY_NAME = "Settings and stores";
 const IN_MEMORY_FILE_BYTES = 8 * 1024 * 1024;
 /** JSON files at most this size are parsed and redacted when secrets are not included; larger ones travel as they are, scanned. */
 const REDACTABLE_JSON_BYTES = 4 * 1024 * 1024;
+
+/** What an estimate records for a SHA-256 it does not compute: the same length, so the bundle is the size it will be. */
+const UNHASHED = "0".repeat(64);
+
+/** A file's size, or 0 when it is not there. */
+async function sizeOrZero(path: string): Promise<number> {
+  try {
+    return (await stat(path)).size;
+  } catch {
+    return 0;
+  }
+}
 
 /** The census key of the vault store, which only the vault's own call carries. */
 const VAULT_STORE_KEY = censusKey({ kind: "path", root: "state", path: "vault.db" });
@@ -277,8 +304,20 @@ export function redactAuthProfileStore(store: unknown): unknown {
  */
 export async function packInstanceVault(params: {
   ctx: PackContext;
+  roots?: InstanceRoots;
 }): Promise<{ vault: InstanceBundle["vault"]; omittedVaultItems: OmittedVaultItem[] }> {
   const { ctx } = params;
+  if (ctx.includeSecrets && ctx.writer instanceof SizingPartWriter) {
+    // Sized from its store, never decrypted for an estimate: every item's
+    // value is held there sealed, which is longer than the value itself.
+    const store = join((params.roots ?? resolveInstanceRoots()).state, "vault.db");
+    const bytes = (await sizeOrZero(store)) + (await sizeOrZero(`${store}-wal`));
+    await ctx.writer.measureData(INSTANCE_ARCHIVE_PATHS.vault, bytes, store);
+    return {
+      vault: { archivePath: INSTANCE_ARCHIVE_PATHS.vault, itemCount: 0, sha256: UNHASHED },
+      omittedVaultItems: [],
+    };
+  }
   return await packVaultForBackup({
     includeSecrets: ctx.includeSecrets, // secret-scan-ok: a flag name, not a credential
     encrypted: ctx.writer.encrypted,
@@ -328,10 +367,14 @@ async function carryFile(params: {
   }
   const info = await stat(absPath);
   const archivePath = instanceArchivePath("files", root, relPath, secret);
+  const sizing = ctx.writer instanceof SizingPartWriter ? ctx.writer : null;
+  // A JSON file redaction may rewrite is read even for an estimate: its size is the rewritten one.
+  const redactable =
+    !ctx.includeSecrets && relPath.toLowerCase().endsWith(".json") && info.size <= REDACTABLE_JSON_BYTES;
   let data: Buffer | null = null;
-  if (info.size <= IN_MEMORY_FILE_BYTES) {
+  if (info.size <= IN_MEMORY_FILE_BYTES && (!sizing || redactable)) {
     data = await readFile(absPath);
-    if (!ctx.includeSecrets && relPath.toLowerCase().endsWith(".json") && info.size <= REDACTABLE_JSON_BYTES) {
+    if (redactable) {
       data = redactJsonFile(data, key);
     }
   }
@@ -339,8 +382,17 @@ async function carryFile(params: {
   let bytes: number;
   if (data) {
     await ctx.writer.append(archivePath, data);
-    sha256 = sha256Buffer(data);
+    sha256 = sizing ? UNHASHED : sha256Buffer(data);
     bytes = data.length;
+  } else if (sizing) {
+    // Sized as the backup takes it: from memory up to the in-memory bound, else from disk.
+    if (info.size <= IN_MEMORY_FILE_BYTES) {
+      await sizing.measureData(archivePath, info.size, absPath);
+    } else {
+      await sizing.measureFile(archivePath, info.size, absPath);
+    }
+    sha256 = UNHASHED;
+    bytes = info.size;
   } else {
     sha256 = await sha256OfFile(absPath);
     await ctx.writer.appendFile(absPath, archivePath);
@@ -481,6 +533,21 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
       state.omittedStores.add(censusKey(entry.store));
       continue;
     }
+    const archivePath = instanceArchivePath("databases", root, path, entry.secret);
+    if (ctx.writer instanceof SizingPartWriter) {
+      const bytes = (await sizeOrZero(source)) + (await sizeOrZero(`${source}-wal`));
+      await ctx.writer.measureFile(archivePath, bytes, source);
+      bundle.databases.push({
+        censusKey: censusKey(entry.store),
+        root,
+        path,
+        archivePath,
+        bytes,
+        sha256: UNHASHED,
+        userVersion: 0,
+      });
+      continue;
+    }
     const copy = join(tempDir, `snapshot-${index++}-${basename(path)}`);
     const { userVersion } = await createSqliteSnapshot(source, copy);
     let maskedValues = 0;
@@ -491,7 +558,6 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
     }
     const info = await stat(copy);
     const sha256 = await sha256OfFile(copy);
-    const archivePath = instanceArchivePath("databases", root, path, entry.secret);
     noteMaskedStore(ctx, archivePath, maskedValues);
     await ctx.writer.appendFile(copy, archivePath);
     bundle.databases.push({
@@ -507,21 +573,68 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
   }
 }
 
-const ROW_DUMP_SOURCES: ReadonlyArray<{ database: RowDumpDatabase; live: () => string | null }> = [
-  { database: "easy.db", live: () => databaseFileOf(getEasyDb()) },
-  { database: "orchestration.db", live: () => databaseFileOf(getOrchestrationDb()) },
+const ROW_DUMP_SOURCES: ReadonlyArray<{ database: RowDumpDatabase; connection: () => DatabaseSync }> = [
+  { database: "easy.db", connection: getEasyDb },
+  { database: "orchestration.db", connection: getOrchestrationDb },
 ];
+
+/** An estimate's row dumps: each table measured from the live database, a page at a time, nothing written. */
+async function measureRowDumps(state: PackState, sizing: SizingPartWriter): Promise<void> {
+  const { ctx, bundle } = state;
+  for (const { database, connection } of ROW_DUMP_SOURCES) {
+    const db = connection();
+    if (!databaseFileOf(db)) {
+      continue;
+    }
+    const tables = new Set(
+      (db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(
+        (row) => row.name,
+      ),
+    );
+    for (const entry of CENSUS) {
+      if (entry.owner !== "instance" || entry.store.kind !== "table" || entry.store.database !== database) {
+        continue;
+      }
+      if (!tables.has(entry.store.table)) {
+        continue;
+      }
+      if (entry.secret && !ctx.includeSecrets) {
+        state.omittedStores.add(censusKey(entry.store));
+        continue;
+      }
+      const filter = entry.filter ?? null;
+      const result = await measureTableRows({ db, table: entry.store.table, filter, redact: !ctx.includeSecrets });
+      const archivePath = rowDumpArchivePath(database, entry.store.table, entry.secret);
+      await sizing.measureFile(archivePath, result.bytes);
+      bundle.rows.push({
+        censusKey: censusKey(entry.store),
+        database,
+        table: entry.store.table,
+        archivePath,
+        columns: result.columns,
+        rowCount: result.rowCount,
+        sha256: UNHASHED,
+        filter,
+        secret: entry.secret, // secret-scan-ok: a flag or field name, not a credential
+      });
+    }
+  }
+}
 
 async function packRowDumps(state: PackState, tempDir: string): Promise<void> {
   const { ctx, bundle } = state;
-  for (const { database, live } of ROW_DUMP_SOURCES) {
+  if (ctx.writer instanceof SizingPartWriter) {
+    await measureRowDumps(state, ctx.writer);
+    return;
+  }
+  for (const { database, connection } of ROW_DUMP_SOURCES) {
     const entries = CENSUS.filter(
       (entry) => entry.owner === "instance" && entry.store.kind === "table" && entry.store.database === database,
     );
     if (entries.length === 0) {
       continue;
     }
-    const source = live();
+    const source = databaseFileOf(connection());
     if (!source) {
       log.warn(`backup: ${database} is an in-memory store here; its rows are not carried`);
       continue;
@@ -618,15 +731,18 @@ export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
     await walkRoot(state, root, "");
   }
 
-  const tempDir = await backupTempDir();
+  // An estimate takes no copies, so it makes no folder to take them in.
+  const tempDir = ctx.writer instanceof SizingPartWriter ? null : await backupTempDir();
   try {
-    await packDatabaseSnapshots(state, roots, tempDir);
-    await packRowDumps(state, tempDir);
+    await packDatabaseSnapshots(state, roots, tempDir ?? "");
+    await packRowDumps(state, tempDir ?? "");
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    if (tempDir) {
+      await rm(tempDir, { recursive: true, force: true });
+    }
   }
 
-  const vault = await packInstanceVault({ ctx });
+  const vault = await packInstanceVault({ ctx, roots });
   bundle.vault = vault.vault;
   bundle.omitted.vaultItems = vault.omittedVaultItems;
   if (!ctx.includeSecrets) {

@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
 import { useAssistDefinition } from "@/site-assist/SiteAssistContext";
 import { defineAssist } from "@/site-assist/schema";
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 import {
   GO_LIVE_RESTART_WORDS,
   HELD_ITEM_WORDS,
@@ -33,6 +33,7 @@ import {
   countedEntities,
   describeFreshFindings,
   holdAwaitingGoLive,
+  passphraseAskedAgain,
   totalDroppedBytes,
   type RestoreIntent,
   type RestorePhase,
@@ -218,7 +219,7 @@ function PassphrasePrompt({ state, onUnlock }: { state: RestoreState; onUnlock: 
         This backup is encrypted
       </div>
       <p className="text-xs text-muted-foreground">
-        {state.parts.length === 0 && state.server?.errorCode === "passphrase_required"
+        {passphraseAskedAgain(state)
           ? "Enter its passphrase again to carry on. Easy keeps it only in memory, so a restart forgets it; the parts already here stay."
           : "Enter the passphrase it was made with. Easy checks it before any part is sent."}
       </p>
@@ -380,7 +381,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             return (
               <p className="text-sm text-muted-foreground">
                 {needed !== null && free !== null
-                  ? `It needs about ${formatBytes(needed)}; this instance has ${formatBytes(free)} free. `
+                  ? `It needs about ${formatDecimalBytes(needed)}; this instance has ${formatDecimalBytes(free)} free. `
                   : ""}
                 Free up space, or ask your provider for more storage, then try again.
               </p>
@@ -459,7 +460,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           <div>
             <h2 id="restore-preview-heading" className="text-lg font-semibold">Ready to restore</h2>
             <p className="text-xs text-muted-foreground">
-              {from ? `From ${from} · ` : ""}Easy {summary.sourceRuntimeVersion} · {formatBytes(summary.restoredBytes)}
+              {from ? `From ${from} · ` : ""}Easy {summary.sourceRuntimeVersion} · {formatDecimalBytes(summary.restoredBytes)} once restored
               {summary.encrypted ? " · encrypted" : ""}
               {summary.includesSecrets ? " · with secrets" : " · without secrets"}
             </p>

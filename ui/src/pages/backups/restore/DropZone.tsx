@@ -3,7 +3,7 @@ import { CheckCircle2, FileArchive, Loader2, Pause, Play, Upload, X, XCircle } f
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { formatBytes } from "@/lib/bytes";
+import { formatDecimalBytes } from "@/lib/bytes";
 import { cn } from "@/lib/utils";
 import {
   missingPartNumbers,
@@ -199,7 +199,7 @@ export function DropZone({
             <div className="text-sm font-medium">
               {state.paused ? "Paused" : failed ? "Upload stopped" : moving ? "Uploading" : "Uploaded"}
               <span className="ml-2 text-xs font-normal text-muted-foreground">
-                {formatBytes(totals.done)} of {formatBytes(totals.total)}
+                {formatDecimalBytes(totals.done)} of {formatDecimalBytes(totals.total)}
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -252,7 +252,7 @@ export function DropZone({
                     aria-valuetext={upload.state === "failed" ? `${label} stopped: ${upload.error ?? "failed"}` : `${percent}%`}
                     className="h-1.5 flex-1"
                   />
-                  <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatBytes(upload.bytes)}</span>
+                  <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{formatDecimalBytes(upload.bytes)}</span>
                 </li>
               );
             })}

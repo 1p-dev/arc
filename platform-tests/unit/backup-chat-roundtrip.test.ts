@@ -31,6 +31,8 @@ import {
 import { importExtractDir } from "../../runtime/src/backup/import-staging.js";
 import { extractStagedArchive } from "../helpers/backup-archive.js";
 import { chatPacker, portableChatRuntime } from "../../runtime/src/backup/pack.js";
+import { SizingPartWriter } from "../../runtime/src/backup/sizing-writer.js";
+import { ZipPartWriter } from "../../runtime/src/backup/zip-stream.js";
 import { rewriteSessionKeyAgent } from "../../runtime/src/backup/apply.js";
 import type { ChatBundle } from "../../runtime/src/backup/pack-chats.js";
 import { deleteChats, getChat } from "../../runtime/src/chat-catalog/store.js";
@@ -263,6 +265,56 @@ describe("chat export and import", () => {
     expect(nodeFs.readFileSync(nodePath.join(staging, bundle.attachments![0].archivePath!), "utf-8")).toBe(
       "the briefing bytes\n",
     );
+  });
+
+  it("sizes a chat for an estimate as the backup packs it: its uploads found the fast way, never below what is written", async () => {
+    // A long transcript whose attachments line straddles the estimate scan's
+    // 1 MiB read, and a CRLF line end, so the fast scan must join a line across
+    // two reads to find the upload.
+    const transcript = resolveSessionTranscriptPath(SOURCE_SESSION_ID, AGENT_ID);
+    const [header, attachmentsLine, ...rest] = nodeFs.readFileSync(transcript, "utf-8").split("\n");
+    expect(attachmentsLine).toContain("<chat-attachments>");
+    const filler = JSON.stringify({ type: "message", id: "filler", message: { role: "assistant", content: "x".repeat(1024 * 1024 - header.length - 120) } });
+    nodeFs.writeFileSync(transcript, [header, filler, `${attachmentsLine}\r`, ...rest].join("\n"));
+    expect(Buffer.byteLength(`${header}\n${filler}\n`)).toBeLessThan(1024 * 1024);
+    expect(Buffer.byteLength(`${header}\n${filler}\n${attachmentsLine}`)).toBeGreaterThan(1024 * 1024);
+
+    const appended = (writer: ZipPartWriter, names: string[]) =>
+      new Proxy(writer, {
+        get(target, key, receiver) {
+          if (key === "append" || key === "appendFile" || key === "measureFile" || key === "measureData") {
+            return (...args: unknown[]) => {
+              names.push(String(key === "appendFile" ? args[1] : args[0]));
+              return (target as unknown as Record<string, (...a: unknown[]) => unknown>)[key as string](...args);
+            };
+          }
+          const value = Reflect.get(target, key, receiver);
+          return typeof value === "function" ? value.bind(target) : value;
+        },
+      });
+    const pack = async (writer: ZipPartWriter, includeSecrets: boolean) => {
+      const names: string[] = [];
+      const proxied = appended(writer, names);
+      await chatPacker.pack(SESSION_KEY, {
+        writer: proxied,
+        includeWorkspaceFiles: false,
+        includeSecrets,
+        includeAgentSkills: false,
+      });
+      return names;
+    };
+    for (const includeSecrets of [false, true]) {
+      const outDir = nodeFs.mkdtempSync(nodePath.join(directory, "parts-"));
+      const real = new ZipPartWriter({ outDir, exportId: "chatsize" });
+      const realNames = await pack(real, includeSecrets);
+      await real.close();
+      const sizing = new SizingPartWriter({ partBytesThreshold: 512 * 1024 * 1024 });
+      const sizedNames = await pack(sizing, includeSecrets);
+      // The same entries, the upload included, and never fewer bytes.
+      expect(sizedNames).toEqual(realNames);
+      expect(realNames.some((name) => name.endsWith("uploads/briefing.txt"))).toBe(true);
+      expect(sizing.appendedBytes).toBeGreaterThanOrEqual(real.appendedBytes);
+    }
   });
 
   it("redacts token-shaped strings in the transcript when the export runs without secrets", async () => {

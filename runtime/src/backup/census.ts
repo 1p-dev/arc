@@ -22,6 +22,14 @@
 // `secret` means carried only when "Include secrets" is ticked; unticked, the
 // store is left out and named in the bundle's `omitted.secretStores`.
 //
+// `customerContent` marks an `instance` store whose files the customer or their
+// agents made or installed (a hosted site's build, an installed plugin or
+// hook), as opposed to a store the runtime writes. A secrets-off backup's token
+// scan lists a credential's shape there as a warning, like a workspace file,
+// where in a system store it fails the backup (`token-scan.ts`, ruled
+// 2026-10-01): minified bundles and vendored packages are full of strings that
+// look like keys, and a false positive must never block a backup.
+//
 // Roots come from the canon resolvers: `state` is `resolveEasyStateDir()`,
 // `home` is `resolveEasyConfigHome()`, `cfg` is `resolveConfigDir()` (the state
 // dir when `EASY_STATE_DIR` is set, the config home otherwise). On bare metal
@@ -37,13 +45,27 @@ import { MAIN_CONTACT_LIST_ID } from "../flowdown/runtime/types.js";
 import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { CORE_PRIMARY_MEMORY_IDENTITIES } from "../knowledge/memory-system-primary.js";
 import type { CensusBootDefault, CensusEntry, InstanceRoot, RowDumpDatabase } from "./full-contracts.js";
-import { censusKey } from "./full-contracts.js";
+import { INSTANCE_ARCHIVE_PATHS, censusKey, isSafeRelativePath } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
 
 type Reason = string;
 
-function carry(root: InstanceRoot, path: string, reason: Reason, options: { secret?: boolean } = {}): CensusEntry {
-  return { store: { kind: "path", root, path }, owner: "instance", secret: options.secret ?? false, reason }; // secret-scan-ok: a flag or field name, not a credential
+/** The data roots an archive path may name. */
+const INSTANCE_ROOTS: ReadonlySet<string> = new Set<InstanceRoot>(["state", "home", "cfg"]);
+
+function carry(
+  root: InstanceRoot,
+  path: string,
+  reason: Reason,
+  options: { secret?: boolean; customerContent?: boolean } = {},
+): CensusEntry {
+  return {
+    store: { kind: "path", root, path },
+    owner: "instance",
+    secret: options.secret ?? false, // secret-scan-ok: a flag or field name, not a credential
+    ...(options.customerContent ? { customerContent: true } : {}),
+    reason,
+  };
 }
 
 function snapshot(root: InstanceRoot, path: string, reason: Reason): CensusEntry {
@@ -288,7 +310,9 @@ export const CENSUS: readonly CensusEntry[] = [
     "Hosted sites; each site's id is its access link, so it travels only with secrets. Paths are rewritten to the target's roots on restore.",
     { secret: true },
   ),
-  carry("state", "canvas", "Hosted canvas pages."),
+  carry("state", "canvas", "Hosted canvas pages and the sites agents build there, minified bundles included.", {
+    customerContent: true,
+  }),
 
   // -------------------------------------------------------------------------
   // state/: channels
@@ -361,8 +385,12 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "cfg", "cron", "The scheduler's working files; jobs and run history are owned below."),
   packedBy("cfg", "cron/jobs.json", "scheduledTask", "Scheduled tasks."),
   carry("cfg", "cron/runs", "Scheduled task run history."),
-  carry("cfg", "hooks", "Installed hooks."),
-  carry("cfg", "extensions", "Installed plugins and their `plugin-state.json`."),
+  carry("cfg", "hooks", "Installed hooks: the packs the operator or an agent installed, code and all.", {
+    customerContent: true,
+  }),
+  carry("cfg", "extensions", "Installed plugins: the packages the operator installed, vendored dependencies and all.", {
+    customerContent: true,
+  }),
   pathOwner("leave", "cfg", "mpm", "Plugin manager working files."),
   carry("cfg", "mpm/plugins.json", "The plugin manager's install list."),
   carry("cfg", "settings", "Speech settings (`settings/tts.json`)."),
@@ -869,6 +897,33 @@ export function censusHasEntriesBelow(candidates: readonly CensusPathCandidate[]
         segments.every((segment, index) => compiled.segments[index].test(segment)),
     );
   });
+}
+
+/**
+ * True when an archive path is a file the `instance` packer carried from a
+ * store of the customer's own content (`customerContent`), so a credential's
+ * shape in it is a warning rather than a failure. Anything else under
+ * `instance/` is a system store, and so is anything this cannot read exactly
+ * as the packer writes it (`instance/files/<root>/<path>`, a safe path, a root
+ * the census knows, never under `instance/secrets/`): it fails closed.
+ */
+export function isCustomerContentArchivePath(archivePath: string): boolean {
+  const prefix = `${INSTANCE_ARCHIVE_PATHS.files}/`;
+  if (!archivePath.startsWith(prefix)) {
+    return false;
+  }
+  const rest = archivePath.slice(prefix.length);
+  const cut = rest.indexOf("/");
+  if (cut <= 0) {
+    return false;
+  }
+  const root = rest.slice(0, cut);
+  const path = rest.slice(cut + 1);
+  if (!INSTANCE_ROOTS.has(root) || !isSafeRelativePath(path)) {
+    return false;
+  }
+  const entry = resolveCensusPathOwner([{ root: root as InstanceRoot, path }]);
+  return entry?.owner === "instance" && entry.customerContent === true;
 }
 
 /** The census entry of one table, if any. */

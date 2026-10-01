@@ -43,6 +43,8 @@ export interface ImportRestoreState {
   hold: RestoreHold | null;
   /** The Finish setting up checklist after a full restore. */
   checklist: FinishChecklistItem[];
+  /** When the import was first unlocked: a later ask for its passphrase is asking again (a restart forgot it). */
+  unlockedAt?: string;
 }
 
 function derivedPhase(status: ImportRecord["status"]): ImportPhase {
@@ -115,6 +117,20 @@ export function patchRestoreState(
   return next;
 }
 
+/**
+ * Records the first time an import is unlocked, beside its import row, so the
+ * record outlives the passphrase: the passphrase lives only in memory, and
+ * once a restart forgets it, `backup.import.status` says it is wanted again
+ * (`unlockedBefore`) rather than for the first time.
+ */
+export function noteImportUnlocked(importId: string, at: Date = new Date()): void {
+  const rec = getImport(importId);
+  if (!rec || readRestoreState(rec).unlockedAt) {
+    return;
+  }
+  patchRestoreState(importId, { unlockedAt: at.toISOString() });
+}
+
 /** Statuses in which the restore still reads the import's parts. */
 const READS_PARTS: ReadonlySet<string> = new Set(["uploading", "staged", "previewing", "previewed"]);
 
@@ -161,6 +177,7 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
     checklist: state.checklist,
     error: rec.error,
     ...(locked ? { errorCode: "passphrase_required" as const } : {}),
+    ...(locked && state.unlockedAt ? { unlockedBefore: true } : {}),
     ...(sourceHost ? { sourceHost } : {}),
   };
 }

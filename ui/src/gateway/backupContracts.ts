@@ -626,6 +626,8 @@ export interface ImportStatusResponse {
   error: string | null;
   /** `passphrase_required` while the instance holds no passphrase for an encrypted import whose parts it still reads (a restart forgets it). */
   errorCode?: ImportStatusErrorCode;
+  /** True beside `passphrase_required` when the import was unlocked before and a restart forgot the passphrase: ask for it again, not for the first time. */
+  unlockedBefore?: boolean;
   /** For a pull: the old instance's host from the pasted code's origin, which the code proves. Absent for an upload. */
   sourceHost?: string;
 }

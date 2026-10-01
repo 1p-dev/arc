@@ -256,20 +256,20 @@ export interface RowDumpResult {
 }
 
 /**
- * Writes one table of a database copy as JSON lines (one object per row, keyed
- * by column name; a blob as `{ "$base64": ... }`), optionally filtered by the
- * census's `WHERE` expression, redacted unless secrets are included. A row
- * whose identifying value (see `uniqueColumns`) is redacted or masked is left out: it
- * could not be restored as itself, and would overwrite its neighbours.
+ * The JSON lines of one table (one object per row, keyed by column name; a
+ * blob as `{ "$base64": ... }`), optionally filtered by the census's `WHERE`
+ * expression, redacted unless `redact` is false, read a page at a time. A row
+ * whose identifying value (see `uniqueColumns`) is redacted or masked is left
+ * out: it could not be restored as itself, and would overwrite its neighbours.
  */
-export async function dumpTableRows(params: {
+async function* tableRowLines(params: {
   db: DatabaseSync;
   table: string;
   filter: string | null;
-  destinationPath: string;
   redact: boolean;
-}): Promise<RowDumpResult> {
-  const { db, table, filter, destinationPath, redact } = params;
+  tally: MaskTally & { skippedRows: number };
+}): AsyncGenerator<string> {
+  const { db, table, filter, redact, tally } = params;
   const columns = tableColumns(db, table);
   const quotedTable = quoteIdentifier(table);
   const selectList = columns.map(quoteIdentifier).join(", ");
@@ -278,49 +278,94 @@ export async function dumpTableRows(params: {
     `SELECT rowid AS "__backup_rowid", ${selectList} FROM ${quotedTable} WHERE ${where}rowid > ? ORDER BY rowid LIMIT ?`,
   );
   const identifying = redact ? uniqueColumns(db, table) : new Set<string>();
+  let after = Number.MIN_SAFE_INTEGER;
+  for (;;) {
+    const rows = page.all(after, PAGE_ROWS) as Array<Record<string, unknown>>;
+    if (rows.length === 0) {
+      break;
+    }
+    for (const row of rows) {
+      after = Number(row.__backup_rowid);
+      const record: Record<string, unknown> = {};
+      let identityRedacted = false;
+      for (const column of columns) {
+        const value = redact ? redactCell(column, row[column], tally) : row[column];
+        if (identifying.has(column) && value !== row[column]) {
+          identityRedacted = true;
+        }
+        record[column] = encodeCell(value);
+      }
+      if (identityRedacted) {
+        tally.skippedRows += 1;
+        continue;
+      }
+      yield `${JSON.stringify(record)}\n`;
+    }
+    await yieldTick();
+  }
+}
+
+/**
+ * Writes one table of a database copy as JSON lines (`tableRowLines`) to
+ * `destinationPath`, hashing them as they go.
+ */
+export async function dumpTableRows(params: {
+  db: DatabaseSync;
+  table: string;
+  filter: string | null;
+  destinationPath: string;
+  redact: boolean;
+}): Promise<RowDumpResult> {
+  const { destinationPath } = params;
+  const columns = tableColumns(params.db, params.table);
   const out = createWriteStream(destinationPath, { mode: 0o600 });
   const hash = createHash("sha256");
+  const tally = { masked: 0, skippedRows: 0 };
   let rowCount = 0;
-  let skippedRows = 0;
   let bytes = 0;
-  let after = Number.MIN_SAFE_INTEGER;
-  const tally: MaskTally = { masked: 0 };
   try {
-    for (;;) {
-      const rows = page.all(after, PAGE_ROWS) as Array<Record<string, unknown>>;
-      if (rows.length === 0) {
-        break;
+    for await (const line of tableRowLines({ ...params, tally })) {
+      hash.update(line);
+      bytes += Buffer.byteLength(line);
+      rowCount += 1;
+      if (!out.write(line)) {
+        await once(out, "drain");
       }
-      for (const row of rows) {
-        after = Number(row.__backup_rowid);
-        const record: Record<string, unknown> = {};
-        let identityRedacted = false;
-        for (const column of columns) {
-          const value = redact ? redactCell(column, row[column], tally) : row[column];
-          if (identifying.has(column) && value !== row[column]) {
-            identityRedacted = true;
-          }
-          record[column] = encodeCell(value);
-        }
-        if (identityRedacted) {
-          skippedRows += 1;
-          continue;
-        }
-        const line = `${JSON.stringify(record)}\n`;
-        hash.update(line);
-        bytes += Buffer.byteLength(line);
-        rowCount += 1;
-        if (!out.write(line)) {
-          await once(out, "drain");
-        }
-      }
-      await yieldTick();
     }
   } finally {
     out.end();
     await once(out, "close");
   }
-  return { columns, rowCount, sha256: hash.digest("hex"), bytes, maskedValues: tally.masked, skippedRows };
+  return {
+    columns,
+    rowCount,
+    sha256: hash.digest("hex"),
+    bytes,
+    maskedValues: tally.masked,
+    skippedRows: tally.skippedRows,
+  };
+}
+
+/**
+ * What `dumpTableRows` would write for one table, measured and not written:
+ * the same lines, counted. An estimate reads the live database this way, a
+ * page at a time.
+ */
+export async function measureTableRows(params: {
+  db: DatabaseSync;
+  table: string;
+  filter: string | null;
+  redact: boolean;
+}): Promise<{ columns: string[]; rowCount: number; bytes: number }> {
+  const columns = tableColumns(params.db, params.table);
+  const tally = { masked: 0, skippedRows: 0 };
+  let rowCount = 0;
+  let bytes = 0;
+  for await (const line of tableRowLines({ ...params, tally })) {
+    bytes += Buffer.byteLength(line);
+    rowCount += 1;
+  }
+  return { columns, rowCount, bytes };
 }
 
 /** Opens a database copy read-only for row dumps. */

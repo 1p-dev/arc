@@ -1242,9 +1242,14 @@ describe("an encrypted import", () => {
     expect(await reported(id)).toMatchObject({ status: "staged" });
     expect((await reported(id)).errorCode).toBeUndefined();
 
-    // A restart: the passphrase was only ever in this process's memory.
+    // A restart: the passphrase was only ever in this process's memory. It was
+    // entered before, so the Restore tab is told it is asked for again.
     unlock.forgetImportUnlock(id);
-    expect(await reported(id)).toMatchObject({ status: "staged", errorCode: "passphrase_required" });
+    expect(await reported(id)).toMatchObject({
+      status: "staged",
+      errorCode: "passphrase_required",
+      unlockedBefore: true,
+    });
     // The check is refused before it touches the import, rather than stopping on the locked parts.
     expect(() => startPreview(id)).toThrow(/passphrase/);
     expect(registry.getImport(id)?.status).toBe("staged");
@@ -1261,6 +1266,27 @@ describe("an encrypted import", () => {
     await stage(plainId, plain1, "p1.zip");
     expect(await reported(plainId)).toMatchObject({ status: "staged" });
     expect((await reported(plainId)).errorCode).toBeUndefined();
+  });
+
+  it("asks for a passphrase never entered as a first ask, and as asking again only once it was entered and forgotten", async () => {
+    const { buildImportStatusResponse } = await import("./restore-state.js");
+    const reported = async (id: string) => await buildImportStatusResponse(registry.getImport(id)!);
+    const { id, part1, part2 } = await encryptedImport("encfirst");
+    await stage(id, part1, path.basename(part1));
+    // Wanted, the first time: nothing was unlocked, so nothing was forgotten.
+    const first = await reported(id);
+    expect(first.errorCode).toBe("passphrase_required");
+    expect(first.unlockedBefore).toBeUndefined();
+    await expect(unlockWith(id)).resolves.toEqual({ ok: true });
+    const held = await reported(id);
+    expect(held.errorCode).toBeUndefined();
+    expect(held.unlockedBefore).toBeUndefined();
+    unlock.forgetImportUnlock(id);
+    expect(await reported(id)).toMatchObject({ errorCode: "passphrase_required", unlockedBefore: true });
+    // Entered again, the parts go on arriving; the record of the first unlock stays.
+    await expect(unlockWith(id)).resolves.toEqual({ ok: true });
+    expect(await stage(id, part2, path.basename(part2))).toMatchObject({ ok: true, complete: true });
+    expect((await reported(id)).unlockedBefore).toBeUndefined();
   });
 
   it("names an unlocked part by its own header, not its file name, and refuses one without a header or from another backup", async () => {
