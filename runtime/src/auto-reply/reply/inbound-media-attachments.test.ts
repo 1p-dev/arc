@@ -3,8 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
+import { MEDIA_MAX_BYTES } from "../../media/store.js";
 import type { GeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
-import { importInboundMediaAttachments } from "./inbound-media-attachments.js";
+import { importInboundMediaAttachments, resolveInboundMediaCopyMaxBytes } from "./inbound-media-attachments.js";
 
 const UUID = "6f1c2d3e-0000-4000-8000-000000000001";
 
@@ -83,12 +84,62 @@ describe("importInboundMediaAttachments", () => {
 
   it("copies a file once, however often the turn is retried", async () => {
     const photo = await inboundFile(`file_1---${UUID}.jpg`);
-    await run({ MediaPath: photo });
-    await fs.writeFile(photo, "changed-after-the-first-copy");
+    const first = await run({ MediaPath: photo });
 
-    const refs = await run({ MediaPath: photo });
+    const again = await run({ MediaPath: photo });
 
-    expect(refs[0]?.size).toBe("jpeg-bytes".length);
+    expect(again).toEqual(first);
+    await expect(fs.readdir(path.join(workspaceDir, "media", "inbound"))).resolves.toEqual([`file_1---${UUID}.jpg`]);
+  });
+
+  it("never names somebody else's file: a different file holding the name sends this one to a fresh name", async () => {
+    const photo = await inboundFile(`file_1---${UUID}.jpg`, "the sender's photo");
+    const taken = path.join(workspaceDir, "media", "inbound", `file_1---${UUID}.jpg`);
+    await fs.mkdir(path.dirname(taken), { recursive: true });
+    await fs.writeFile(taken, "a file the agent wrote here earlier");
+
+    const refs = await run({ MediaPath: photo, MediaType: "image/jpeg" });
+
+    expect(refs.map((ref) => ref.path)).toEqual([`media/inbound/file_1---${UUID}-1.jpg`]);
+    await expect(fs.readFile(taken, "utf8")).resolves.toBe("a file the agent wrote here earlier");
+    await expect(fs.readFile(path.join(workspaceDir, refs[0].path), "utf8")).resolves.toBe("the sender's photo");
+    // Retried, it finds its own copy under the fresh name rather than making a third.
+    await expect(run({ MediaPath: photo, MediaType: "image/jpeg" })).resolves.toEqual(refs);
+  });
+
+  it("never copies past the media size limit", async () => {
+    const big = await inboundFile(`big---${UUID}.jpg`, "x".repeat(2 * 1024 * 1024));
+    const cfg = { channels: { telegram: { mediaMaxMb: 1 } } } as unknown as EasyConfig;
+
+    const refs = await importInboundMediaAttachments({
+      ctx: { MediaPath: big, MediaType: "image/jpeg", Provider: "telegram" },
+      cfg,
+      agentId: "main",
+      sessionKey: "agent:main:telegram:direct:1",
+      workspaceDir,
+      resolveDestination: () => destination,
+    });
+
+    expect(refs).toEqual([]);
+    await expect(fs.readdir(workspaceDir)).resolves.toEqual([]);
+  });
+
+  it("takes the channel's limit, then the agents' default, then the media store's", () => {
+    const MB = 1024 * 1024;
+    const telegram = { Provider: "telegram", AccountId: "work" };
+    expect(resolveInboundMediaCopyMaxBytes({} as EasyConfig, telegram)).toBe(MEDIA_MAX_BYTES);
+    expect(
+      resolveInboundMediaCopyMaxBytes({ agents: { defaults: { mediaMaxMb: 30 } } } as unknown as EasyConfig, telegram),
+    ).toBe(30 * MB);
+    expect(
+      resolveInboundMediaCopyMaxBytes(
+        {
+          agents: { defaults: { mediaMaxMb: 30 } },
+          channels: { telegram: { mediaMaxMb: 50, accounts: { work: { mediaMaxMb: 70 } } } },
+        } as unknown as EasyConfig,
+        telegram,
+      ),
+    ).toBe(70 * MB);
   });
 
   it("leaves out a file the model already reads as words, as the note does", async () => {

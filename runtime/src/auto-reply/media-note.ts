@@ -207,6 +207,8 @@ export function buildInboundMediaSystemEntry(ctx: MsgContext): InboundSystemEntr
 export type InboundMediaNoteAttachment = {
   path: string;
   mimeType?: string;
+  /** The ` | url` part, when the note carried one. */
+  url?: string;
 };
 
 const NOTE_COUNT_HEADER_RE = /^\[media attached: (\d+) files\]$/;
@@ -215,7 +217,7 @@ const NOTE_INDEXED_RE = /^\[media attached (\d+)\/(\d+): (.+)\]$/;
 // `path`, then ` (type)` and ` | url`, each optional, exactly as
 // `formatMediaAttachedLine` writes them. The path is matched lazily so a path
 // with brackets or spaces of its own still leaves the type to the last group.
-const NOTE_ENTRY_RE = /^(.+?)(?: \(([^()]+)\))?(?: \| .*)?$/;
+const NOTE_ENTRY_RE = /^(.+?)(?: \(([^()]+)\))?(?: \| (.*))?$/;
 
 function parseNoteEntry(body: string): InboundMediaNoteAttachment | null {
   const match = NOTE_ENTRY_RE.exec(body);
@@ -224,7 +226,8 @@ function parseNoteEntry(body: string): InboundMediaNoteAttachment | null {
     return null;
   }
   const mimeType = match?.[2]?.trim();
-  return mimeType ? { path, mimeType } : { path };
+  const url = match?.[3]?.trim();
+  return { path, ...(mimeType ? { mimeType } : {}), ...(url ? { url } : {}) };
 }
 
 /**

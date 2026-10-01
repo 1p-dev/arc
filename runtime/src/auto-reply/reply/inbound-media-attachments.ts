@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { resolveChannelMediaMaxBytes } from "../../channels/plugins/media-limits.js";
 import type { EasyConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { copyFileWithinRoot } from "../../infra/fs-safe.js";
 import { detectMime, normalizeMimeType } from "../../media/mime.js";
-import { extractOriginalFilename } from "../../media/store.js";
+import { extractOriginalFilename, MEDIA_MAX_BYTES } from "../../media/store.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import {
   type GeneratedMediaDestination,
@@ -33,9 +36,12 @@ import { isMediaStoreSourcePath, resolveInboundMediaAbsolutePath } from "./stage
  * the media store's own absolute paths. Only a regular file inside the media
  * store is copied (`isMediaStoreSourcePath`, the rule sandbox staging uses);
  * a remote attachment or a path from anywhere else keeps its old treatment and
- * gets no reference. A file already copied is not copied again, so a retried
- * turn does no extra work. Never throws: a file that cannot be copied is left
- * out, and the message is no worse than it was.
+ * gets no reference. A file over the media size limit
+ * (`resolveInboundMediaCopyMaxBytes`) is not copied either. A file already
+ * copied is not copied again, so a retried turn does no extra work; a different
+ * file that already holds the name gets a fresh name beside it, never reuse.
+ * Never throws: a file that cannot be copied is left out, and the message is no
+ * worse than it was.
  */
 export async function importInboundMediaAttachments(params: {
   ctx: MsgContext;
@@ -66,6 +72,7 @@ export async function importInboundMediaAttachments(params: {
   if (!destination) {
     return [];
   }
+  const maxBytes = resolveInboundMediaCopyMaxBytes(params.cfg, ctx);
   const refs: ChatAttachmentManifestRef[] = [];
   const seen = new Set<string>();
   for (const entry of noted) {
@@ -78,21 +85,14 @@ export async function importInboundMediaAttachments(params: {
       if (!(await isMediaStoreSourcePath(source))) {
         continue;
       }
-      const fileName = path.basename(source);
-      const relativePath = path.posix.join(destination.relativeDir, fileName);
-      const target = path.join(destination.dir, fileName);
-      const existing = await fs.stat(target).catch(() => null);
-      if (!existing?.isFile()) {
-        await copyFileWithinRoot({
-          sourcePath: source,
-          rootDir: destination.workspaceDir,
-          relativePath,
-          rejectSourceHardlinks: true,
-        });
+      if ((await fs.stat(source)).size > maxBytes) {
+        logVerbose(`inbound media: a file over ${maxBytes} bytes stays out of the chat's workspace`);
+        continue;
       }
-      const stat = await fs.stat(target);
+      const relativePath = await placeInWorkspace({ source, destination, maxBytes });
+      const stat = await fs.stat(path.join(destination.workspaceDir, ...relativePath.split("/")));
       const declared = normalizeMimeType(entry.type);
-      const mimeType = declared ?? (await detectMime({ filePath: target })) ?? "application/octet-stream";
+      const mimeType = declared ?? (await detectMime({ filePath: relativePath })) ?? "application/octet-stream";
       refs.push({
         workspaceId: destination.workspaceId,
         path: relativePath,
@@ -108,4 +108,81 @@ export async function importInboundMediaAttachments(params: {
     }
   }
   return refs;
+}
+
+/**
+ * The most a channel file may weigh to be copied into the workspace: the
+ * channel account's `mediaMaxMb`, else the channel's, else the agents' default
+ * `mediaMaxMb`, else the media store's own limit (`MEDIA_MAX_BYTES`, the cap
+ * sandbox staging copies under). Resolved as outbound media resolves a channel's
+ * limit (`resolveChannelMediaMaxBytes`).
+ */
+export function resolveInboundMediaCopyMaxBytes(cfg: EasyConfig, ctx: MsgContext): number {
+  const provider = ctx.Provider?.trim().toLowerCase();
+  type ChannelMediaLimits = { mediaMaxMb?: number; accounts?: Record<string, { mediaMaxMb?: number } | undefined> };
+  const channels = cfg.channels as Record<string, ChannelMediaLimits | undefined> | undefined;
+  return (
+    resolveChannelMediaMaxBytes({
+      cfg,
+      accountId: ctx.AccountId,
+      resolveChannelLimitMb: ({ accountId }) => {
+        const channel = provider ? channels?.[provider] : undefined;
+        return channel?.accounts?.[accountId]?.mediaMaxMb ?? channel?.mediaMaxMb;
+      },
+    }) ?? MEDIA_MAX_BYTES
+  );
+}
+
+/** How many `<name>-<n>` alternatives to try before giving a file up. */
+const MAX_NAME_ATTEMPTS = 50;
+
+/**
+ * Put `source` under the destination and return its workspace-relative path.
+ * The media store's own name is used when it is free, or when the file already
+ * there is this same file (a retried turn). Any other file already holding the
+ * name keeps it, and this one takes the next free `<name>-<n>`, so a manifest
+ * can never point at somebody else's file.
+ */
+async function placeInWorkspace(params: {
+  source: string;
+  destination: GeneratedMediaDestination;
+  maxBytes: number;
+}): Promise<string> {
+  const parsed = path.parse(path.basename(params.source));
+  for (let attempt = 0; attempt < MAX_NAME_ATTEMPTS; attempt++) {
+    const name = attempt === 0 ? parsed.base : `${parsed.name}-${attempt}${parsed.ext}`;
+    const relativePath = path.posix.join(params.destination.relativeDir, name);
+    const target = path.join(params.destination.dir, name);
+    const existing = await fs.lstat(target).catch(() => null);
+    if (!existing) {
+      await copyFileWithinRoot({
+        sourcePath: params.source,
+        rootDir: params.destination.workspaceDir,
+        relativePath,
+        maxBytes: params.maxBytes,
+        rejectSourceHardlinks: true,
+      });
+      return relativePath;
+    }
+    if (existing.isFile() && (await isSameContent(params.source, target, existing.size))) {
+      return relativePath;
+    }
+  }
+  throw Object.assign(new Error("no free name in the inbound media folder"), { code: "ENAMECLASH" });
+}
+
+async function isSameContent(source: string, target: string, targetSize: number): Promise<boolean> {
+  if ((await fs.stat(source)).size !== targetSize) {
+    return false;
+  }
+  const [left, right] = await Promise.all([sha256(source), sha256(target)]);
+  return left === right;
+}
+
+async function sha256(file: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(file)) {
+    hash.update(chunk as Buffer);
+  }
+  return hash.digest("hex");
 }

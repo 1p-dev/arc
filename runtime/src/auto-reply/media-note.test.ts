@@ -217,7 +217,11 @@ describe("parseStoredInboundMediaNote", () => {
     }) as string;
     expect(parseStoredInboundMediaNote(stored(note, "look at this\nsecond line"))).toEqual({
       attachments: [
-        { path: "/state/media/inbound/photo (1)---6f1c2d3e-0000-4000-8000-000000000001.jpg", mimeType: "image/jpeg" },
+        {
+          path: "/state/media/inbound/photo (1)---6f1c2d3e-0000-4000-8000-000000000001.jpg",
+          mimeType: "image/jpeg",
+          url: "/state/media/inbound/photo (1)---6f1c2d3e-0000-4000-8000-000000000001.jpg",
+        },
       ],
       caption: "look at this\nsecond line",
     });
@@ -231,8 +235,8 @@ describe("parseStoredInboundMediaNote", () => {
     }) as string;
     expect(parseStoredInboundMediaNote(stored(note, "two"))).toEqual({
       attachments: [
-        { path: "/state/media/inbound/a.jpg", mimeType: "image/jpeg" },
-        { path: "/state/media/inbound/b.png", mimeType: "image/png" },
+        { path: "/state/media/inbound/a.jpg", mimeType: "image/jpeg", url: "/state/media/inbound/a.jpg" },
+        { path: "/state/media/inbound/b.png", mimeType: "image/png", url: "/state/media/inbound/b.png" },
       ],
       caption: "two",
     });

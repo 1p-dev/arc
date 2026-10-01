@@ -1,7 +1,9 @@
+import path from "node:path";
 import { type InboundMediaNoteAttachment, parseStoredInboundMediaNote } from "../auto-reply/media-note.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
-import { easyStatePath, isWithin } from "../canon/paths.js";
-import { extractOriginalFilename } from "../media/store.js";
+import { easyStatePath, isSamePath } from "../canon/paths.js";
+import { extractOriginalFilename, isSavedMediaId } from "../media/store.js";
+import { readInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 
 export { stripEnvelope };
@@ -61,14 +63,34 @@ function stripEnvelopeFromContentWithRole(
   return { content: next, changed };
 }
 
-function storedNoteMediaBlock(attachment: InboundMediaNoteAttachment): Record<string, unknown> | null {
-  // Only a file the channels saved into the media store's inbound folder: the
-  // one place the note ever named, and the only one the reader may be pointed
-  // at. Compared as written (no filesystem), in either spelling of the root;
-  // the media route that serves it checks containment again on every request.
-  if (!isWithin(easyStatePath("media", "inbound"), attachment.path, { realpath: false })) {
-    return null;
+/** A MIME type as the runtime wrote it: one token, a slash, one token. */
+const MIME_TYPE_RE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
+
+/**
+ * Is this note line exactly what the runtime wrote for a file a channel saved:
+ * a media-store file name directly in the store's `inbound` folder, a MIME type
+ * token, and a URL that is the same path (the only URL channels on the shared
+ * pipeline ever gave it)? Compared as written, in either spelling of the root.
+ * Anything else is somebody's text, and the row is shown as stored.
+ */
+function isRuntimeWrittenNoteEntry(attachment: InboundMediaNoteAttachment): boolean {
+  const filePath = attachment.path;
+  if (!path.isAbsolute(filePath) || path.normalize(filePath) !== filePath) {
+    return false;
   }
+  if (!isSamePath(easyStatePath("media", "inbound"), path.dirname(filePath), { realpath: false })) {
+    return false;
+  }
+  if (!isSavedMediaId(path.basename(filePath))) {
+    return false;
+  }
+  if (attachment.mimeType !== undefined && !MIME_TYPE_RE.test(attachment.mimeType)) {
+    return false;
+  }
+  return attachment.url === undefined || attachment.url === filePath;
+}
+
+function storedNoteMediaBlock(attachment: InboundMediaNoteAttachment): Record<string, unknown> {
   const mimeType = attachment.mimeType;
   const type = mimeType?.startsWith("image/") ? "image" : mimeType?.startsWith("audio/") ? "audio" : "file";
   return {
@@ -91,15 +113,22 @@ function storedNoteMediaBlock(attachment: InboundMediaNoteAttachment): Record<st
  * replays it as it was. `parseStoredInboundMediaNote` owns the grammar and
  * explains why reading it is not gating on English.
  *
+ * An outside sender can type the note's shape, and reading theirs back would
+ * hide their words from the operator while the model reads them all. So a row
+ * is read back only when all of these hold, and is otherwise shown as stored:
+ * it is a person's row (no provenance: a typed entry, a teammate's or a peer's
+ * message is left alone); it was stored before this instance's cut-over
+ * (`inbound-media-note-cutover.ts`), after which no row carries the note; and
+ * every note line is exactly what the runtime wrote for a media-store file
+ * (`isRuntimeWrittenNoteEntry`).
+ *
  * Each file becomes a media block naming its media-store path (`mediaPath`);
  * the UI signs that path through the media route to draw it. The row's own
  * inline image blocks are the model's copy of the same files and give way to
- * those blocks, as inline media gives way to a manifest's. Only a person's row
- * qualifies: a typed entry, a teammate's or a peer's message carries
- * provenance and is left alone.
+ * those blocks, as inline media gives way to a manifest's.
  */
 function projectStoredInboundMediaNote(entry: Record<string, unknown>): Record<string, unknown> | null {
-  if (entry.provenance !== undefined) {
+  if (entry.provenance !== undefined || typeof entry.timestamp !== "number") {
     return null;
   }
   const content = entry.content;
@@ -117,7 +146,11 @@ function projectStoredInboundMediaNote(entry: Record<string, unknown>): Record<s
   }
   const textBlock = blocks[textIndex] as Record<string, unknown> & { text: string };
   const parsed = parseStoredInboundMediaNote(textBlock.text.trimStart());
-  if (!parsed) {
+  if (!parsed || !parsed.attachments.every(isRuntimeWrittenNoteEntry)) {
+    return null;
+  }
+  const cutover = readInboundMediaNoteCutover();
+  if (cutover === undefined || entry.timestamp >= cutover) {
     return null;
   }
   const next: unknown[] = [];
@@ -133,12 +166,7 @@ function projectStoredInboundMediaNote(entry: Record<string, unknown>): Record<s
     }
     next.push(block);
   }
-  for (const attachment of parsed.attachments) {
-    const media = storedNoteMediaBlock(attachment);
-    if (media) {
-      next.push(media);
-    }
-  }
+  next.push(...parsed.attachments.map(storedNoteMediaBlock));
   return { ...entry, content: next };
 }
 

@@ -253,6 +253,18 @@ export type SavedMedia = {
   contentType?: string;
 };
 
+/**
+ * The shape `buildSavedMediaId` gives a stored file: an optional sanitised
+ * original name and `---`, a random UUID, an optional extension.
+ */
+const SAVED_MEDIA_ID_RE =
+  /^(?:[\p{L}\p{N}._-]{1,60}---)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[A-Za-z0-9]{1,16})?$/u;
+
+/** Is `id` a file name the media store could have written? */
+export function isSavedMediaId(id: string): boolean {
+  return SAVED_MEDIA_ID_RE.test(id);
+}
+
 function buildSavedMediaId(params: { baseId: string; ext: string; originalFilename?: string }): string {
   if (!params.originalFilename) {
     return params.ext ? `${params.baseId}${params.ext}` : params.baseId;

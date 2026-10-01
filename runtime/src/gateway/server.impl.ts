@@ -126,6 +126,7 @@ import {
   resolveCommandSecretsFromActiveRuntimeSnapshot,
   setSecretsRuntimeConfigRefreshHandler,
 } from "../secrets/runtime.js";
+import { recordInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { onSessionLifecycleEvent } from "../sessions/session-lifecycle-events.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { onUiPrefsUpdated } from "../ui-prefs/events.js";
@@ -502,6 +503,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // restart included, so the boot sweep below resumes the turns the restart cut
   // short (#813). First, before anything can start a run.
   beginGatewayInstance();
+
+  // Once per instance, before any channel can deliver a message: from here on
+  // no row carries the inbound media note, so only older rows are read back
+  // (`sessions/inbound-media-note-cutover.ts`).
+  recordInboundMediaNoteCutover();
 
   // Inbound direct routing gains legacy DM continuity only inside the runtime:
   // the probe reads the session store, which unit tests and CLI paths must not.
