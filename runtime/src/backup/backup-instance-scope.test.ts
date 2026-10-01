@@ -336,6 +336,7 @@ describe("the instance scope", () => {
     fs.mkdirSync(path.join(vendored, "test"), { recursive: true });
     fs.writeFileSync(path.join(vendored, "index.js"), 'const example = "ghp_vendoredFixtureA1b2C3d4E5f6G7h8";\n'); // secret-scan-ok: a test canary, not a credential
     fs.writeFileSync(path.join(vendored, "test", "keys.js"), 'const other = "ghp_vendoredFixtureZ9y8X7w6V5u4T3s2";\n'); // secret-scan-ok: a test canary, not a credential
+    fs.writeFileSync(path.join(vendored, "package.json"), '{"name": "fixtures-lib"}\n');
     fs.writeFileSync(path.join(state, "extensions", "acme", "index.js"), "export default {};\n");
 
     const { record, parts } = await runInstanceExport();
@@ -743,6 +744,50 @@ describe("sizing a full backup before it starts", () => {
     }
   });
 
+  it("keys a sizing on what it reads: reordered or extra flags share the run, and only one sizing runs at a time", async () => {
+    seedUnlinkedWorkspace();
+    let running = 0;
+    let most = 0;
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      running += 1;
+      most = Math.max(most, running);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return await original(id, ctx);
+      } finally {
+        running -= 1;
+      }
+    });
+    try {
+      const runs = estimateRunsStarted();
+      const flags = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
+      const shuffled = {
+        includeSecrets: false,
+        extra: { nested: [1, 2] },
+        includeWorkspaceFiles: false,
+        includeDependencies: true,
+      };
+      await Promise.all([
+        estimateExport({ scope: { kind: "instance" }, flags }, { plan, partBytes: DEFAULT_PART_BYTES }),
+        estimateExport(
+          { scope: { kind: "instance", junk: 1 } as never, flags: shuffled as never },
+          { plan, partBytes: DEFAULT_PART_BYTES },
+        ),
+        // A different backup: its own run, but never at the same time as the first.
+        estimateExport(
+          { scope: { kind: "instance" }, flags: { ...flags, includeWorkspaceFiles: true } },
+          { plan, partBytes: DEFAULT_PART_BYTES },
+        ),
+      ]);
+      expect(estimateRunsStarted() - runs).toBe(2);
+      expect(packs).toHaveBeenCalledTimes(2);
+      expect(most).toBe(1);
+    } finally {
+      packs.mockRestore();
+    }
+  });
+
   it("stops sizing once every caller has gone, and keeps nothing of it", async () => {
     const gate = released();
     const original = instancePacker.pack.bind(instancePacker);
@@ -773,6 +818,36 @@ describe("sizing a full backup before it starts", () => {
       expect(estimateRunsStarted() - runs).toBe(2);
     } finally {
       packs.mockRestore();
+    }
+  });
+
+  it("reads a JSON file for an estimate only through a checked handle, never through a link swapped in after listing", async () => {
+    const big = path.join(root, "big.json");
+    fs.writeFileSync(big, JSON.stringify({ blob: "x".repeat(3 * 1024 * 1024) }));
+    const site = path.join(state, "canvas", "site");
+    fs.mkdirSync(site, { recursive: true });
+    fs.writeFileSync(path.join(site, "data.json"), "{}\n");
+    let swapped = false;
+    setFolderListedHookForTests((entries) => {
+      if (entries.some((entry) => entry.name === "data.json") && !swapped) {
+        swapped = true;
+        fs.rmSync(path.join(site, "data.json"));
+        fs.symlinkSync(big, path.join(site, "data.json"));
+      }
+    });
+    try {
+      const estimate = await estimateExport(
+        {
+          scope: { kind: "instance" },
+          flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+        },
+        { plan, partBytes: DEFAULT_PART_BYTES },
+      );
+      expect(swapped).toBe(true);
+      // The 3 MB behind the link was never read into the size.
+      expect(estimate.response.bytes).toBeLessThan(3 * 1024 * 1024);
+    } finally {
+      setFolderListedHookForTests(null);
     }
   });
 
@@ -1009,6 +1084,110 @@ describe("a project scope, an exclusion and the full backup", () => {
       gate.resolve();
       packs.mockRestore();
       setStartReplyBoundForTests(null);
+    }
+  });
+
+  it("stops a backup deleted while it is sized: it never starts, leaves nothing, and frees the slot", async () => {
+    seedUnlinkedWorkspace();
+    const gate = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    let packedForReal = 0;
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      if (ctx.writer instanceof SizingPartWriter) {
+        await gate.promise;
+      } else {
+        packedForReal += 1;
+      }
+      return await original(id, ctx);
+    });
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    setStartReplyBoundForTests(50);
+    try {
+      const first = await startFullBackup({ actor: "tester", includeSecrets: false });
+      expect(first.mode).toBeNull();
+      const deleted = await new Promise<{ ok: boolean }>((resolve) => {
+        void handlers.get("backup.export.delete")!({
+          params: { exportId: first.exportId },
+          respond: (ok: boolean) => resolve({ ok }),
+        });
+      });
+      expect(deleted.ok).toBe(true);
+      expect(getExport(first.exportId)).toBeNull();
+      // The slot is free: another full backup starts at once, and is the only one.
+      const second = await startFullBackup({ actor: "tester", includeSecrets: false });
+      expect(second.exportId).not.toBe(first.exportId);
+      gate.resolve();
+      await vi.waitFor(() => expect(getExport(second.exportId)?.status).toBe("ready"), { timeout: 30_000 });
+      expect(listExports().map((record) => record.id)).toEqual([second.exportId]);
+      // The deleted one never ran: no row, no files, one packing only (the second's), no start in the audit.
+      expect(packedForReal).toBe(1);
+      expect(fs.existsSync(preparedSetDir(first.exportId))).toBe(false);
+      expect(listAudit(10, 0, { action: "export.start", targetId: first.exportId })).toEqual([]);
+    } finally {
+      gate.resolve();
+      packs.mockRestore();
+      setStartReplyBoundForTests(null);
+    }
+  });
+
+  it("decides a start's refusal on a fresh sizing, never on the tab's minute-old answer", async () => {
+    seedUnlinkedWorkspace();
+    const flags = {
+      includeDependencies: true,
+      includeWorkspaceFiles: true,
+      includeAgentSkills: true,
+      includeSecrets: false,
+    };
+    // The tab's estimate, kept for a minute.
+    const shown = await measureBackup(
+      { scope: { kind: "instance" }, flags, selection: instanceScopeSelection() },
+      DEFAULT_PART_BYTES,
+    );
+    // Then the instance gains files, past the bound a restore reads.
+    const many = path.join(root, "unlinked-workspace", "many");
+    fs.mkdirSync(many, { recursive: true });
+    for (let n = 0; n < 40; n++) {
+      fs.writeFileSync(path.join(many, `file-${n}.txt`), "x");
+    }
+    setArchiveEntryLimitForTests(shown.measure.entries + 10);
+    try {
+      // The cached answer would still fit; the start sizes afresh and refuses.
+      expect(
+        (
+          await measureBackup(
+            { scope: { kind: "instance" }, flags, selection: instanceScopeSelection() },
+            DEFAULT_PART_BYTES,
+          )
+        ).measure.entries,
+      ).toBe(shown.measure.entries);
+      await expect(startFullBackup({ actor: "tester", includeSecrets: false })).rejects.toMatchObject({
+        code: "too_many_files",
+      });
+    } finally {
+      setArchiveEntryLimitForTests(null);
+    }
+  });
+
+  it("names the busiest folders by their place in the backup, never by an open handle's path", async () => {
+    const assets = path.join(state, "canvas", "site", "assets");
+    fs.mkdirSync(assets, { recursive: true });
+    for (let n = 0; n < 60; n++) {
+      fs.writeFileSync(path.join(assets, `chunk-${n}.js`), `export const a${n} = ${n};\n`);
+    }
+    setArchiveEntryLimitForTests(30);
+    try {
+      const refused = await startFullBackup({ actor: "tester", includeSecrets: false }).catch(
+        (error: unknown) => error,
+      );
+      expect(refused).toMatchObject({ code: "too_many_files" });
+      expect((refused as Error).message).toContain("instance/files/state/canvas/site/assets: 60 files");
+      expect((refused as Error).message).not.toContain("/fd/");
+    } finally {
+      setArchiveEntryLimitForTests(null);
     }
   });
 

@@ -150,6 +150,10 @@ export class SizingPartWriter extends ZipPartWriter {
 
   protected override folderPathOf(source: PartEntrySource, name: string): string {
     const path = source.kind === "size" ? source.path : undefined;
+    // A path through an open handle (`/proc/self/fd/…`) names no folder anyone could find.
+    if (path?.startsWith("/proc/self/fd/")) {
+      return name;
+    }
     return (path && this.#folderPathOf?.(path)) || name;
   }
 }

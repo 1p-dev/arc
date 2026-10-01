@@ -43,7 +43,13 @@ import type {
   PreparedSetMode,
 } from "./full-contracts.js";
 import { buildManifestSummary } from "./manifest-summary.js";
-import { SELECTION_KEY_BY_TYPE, type EntityType, type ManifestEntity, type Selection } from "./manifest.js";
+import {
+  SELECTION_KEY_BY_TYPE,
+  type EntityType,
+  type ExportFlags,
+  type ManifestEntity,
+  type Selection,
+} from "./manifest.js";
 import { physicalRoots, resolveInstanceRoots } from "./pack-instance.js";
 import { yieldTick } from "./pack-types.js";
 import { getPacker, hasPacker } from "./pack.js";
@@ -230,11 +236,82 @@ export function clearEstimateCacheForTests(): void {
   finished.clear();
 }
 
-function sizingKey(
-  request: Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection },
-  partBytes: number,
-): string {
+type SizingRequest = Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection };
+
+/**
+ * A request reduced to what the sizing reads, in one spelling: the known
+ * flags as booleans, the scope's own fields, the selection's known keys in a
+ * fixed order with their ids sorted. A caller cannot force a fresh sizing by
+ * reordering or adding properties. A selection naming a key nobody knows is
+ * refused here, as the export would refuse it.
+ */
+export function normaliseSizingRequest(request: SizingRequest): SizingRequest {
+  const known = new Set<string>(Object.values(SELECTION_KEY_BY_TYPE));
+  const unknown = Object.keys(request.selection).filter((key) => !known.has(key));
+  if (unknown.length > 0) {
+    throw new Error(`backup: unknown selection key '${unknown[0]}'`);
+  }
+  const selection: Selection = {};
+  for (const key of [...known].toSorted() as Array<keyof Selection>) {
+    const value = request.selection[key];
+    if (value === "all") {
+      (selection as Record<string, unknown>)[key] = "all";
+    } else if (Array.isArray(value)) {
+      (selection as Record<string, unknown>)[key] = [...new Set(value.map(String))].toSorted();
+    }
+  }
+  const scope: ExportEstimateRequest["scope"] =
+    request.scope.kind === "project"
+      ? { kind: "project", projectId: String(request.scope.projectId) }
+      : { kind: request.scope.kind };
+  const flags = request.flags as Partial<Record<keyof ExportFlags, unknown>>;
+  return {
+    scope,
+    selection,
+    flags: {
+      includeDependencies: flags.includeDependencies === true,
+      includeWorkspaceFiles: flags.includeWorkspaceFiles === true,
+      includeSecrets: flags.includeSecrets === true, // secret-scan-ok: a flag name, not a credential
+      includeAgentSkills: flags.includeAgentSkills === true,
+      skipOnError: flags.skipOnError === true,
+    },
+  };
+}
+
+function sizingKey(request: SizingRequest, partBytes: number): string {
   return JSON.stringify([request.scope, request.selection, request.flags, partBytes]);
+}
+
+// One sizing at a time on this instance: a sizing of another backup waits for
+// the slot (or stops waiting when everyone waiting for it has gone).
+let slotHeld = false;
+const slotWaiters: Array<() => void> = [];
+
+async function takeSizingSlot(signal: AbortSignal): Promise<() => void> {
+  while (slotHeld) {
+    signal.throwIfAborted();
+    await new Promise<void>((resolve, reject) => {
+      const wake = (): void => {
+        signal.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      const onAbort = (): void => {
+        const at = slotWaiters.indexOf(wake);
+        if (at >= 0) {
+          slotWaiters.splice(at, 1);
+        }
+        reject(signal.reason);
+      };
+      slotWaiters.push(wake);
+      signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+  signal.throwIfAborted();
+  slotHeld = true;
+  return () => {
+    slotHeld = false;
+    slotWaiters.shift()?.();
+  };
 }
 
 /** `promise`, or a rejection as soon as `signal` aborts. */
@@ -261,16 +338,19 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
 
 /**
  * Sizes a backup once for every caller asking for the same one: a finished
- * sizing younger than `ESTIMATE_CACHE_MS` answers at once, a running one is
- * joined, and otherwise one starts. A caller whose `signal` aborts (its
- * connection closed) stops waiting; once no caller waits, the run stops at its
- * next entry and nothing is kept.
+ * sizing younger than `ESTIMATE_CACHE_MS` answers at once (unless `fresh`,
+ * which only a run already under way may answer), a running one is joined,
+ * and otherwise one starts, once no other sizing holds the instance's one
+ * slot. A caller whose `signal` aborts (its connection closed, its backup
+ * deleted) stops waiting; once no caller waits, the run stops at its next
+ * entry and nothing is kept.
  */
 export async function measureBackup(
-  request: Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection },
+  asked: SizingRequest,
   partBytes: number,
-  options: { signal?: AbortSignal } = {},
+  options: { signal?: AbortSignal; fresh?: boolean } = {},
 ): Promise<MeasuredBackup> {
+  const request = normaliseSizingRequest(asked);
   const key = sizingKey(request, partBytes);
   const now = Date.now();
   for (const [cachedKey, entry] of finished) {
@@ -278,7 +358,7 @@ export async function measureBackup(
       finished.delete(cachedKey);
     }
   }
-  const cached = finished.get(key);
+  const cached = options.fresh ? undefined : finished.get(key);
   if (cached) {
     return cached.value;
   }
@@ -288,9 +368,14 @@ export async function measureBackup(
     const controller = new AbortController();
     runsStarted += 1;
     const promise = (async (): Promise<MeasuredBackup> => {
-      const counts = await countSelection(request.scope, request.selection);
-      const measure = await measureSelection(request, partBytes, controller.signal);
-      return { counts, measure };
+      const release = await takeSizingSlot(controller.signal);
+      try {
+        const counts = await countSelection(request.scope, request.selection);
+        const measure = await measureSelection(request, partBytes, controller.signal);
+        return { counts, measure };
+      } finally {
+        release();
+      }
     })();
     const started: Flight = { promise, controller, waiters: 0, settled: false };
     flight = started;
@@ -329,7 +414,7 @@ export async function measureBackup(
  */
 export async function estimateExport(
   request: ExportEstimateRequest,
-  deps: { plan: PreparedSetPlanner; partBytes: number; signal?: AbortSignal },
+  deps: { plan: PreparedSetPlanner; partBytes: number; signal?: AbortSignal; fresh?: boolean },
 ): Promise<{
   response: ExportEstimateResponse;
   summary: ManifestSummaryV7;
@@ -339,7 +424,7 @@ export async function estimateExport(
   const { counts, measure: measured } = await measureBackup(
     { scope: request.scope, flags: request.flags, selection },
     deps.partBytes,
-    deps.signal ? { signal: deps.signal } : {},
+    { ...(deps.signal ? { signal: deps.signal } : {}), ...(deps.fresh ? { fresh: true } : {}) },
   );
   const plan = await deps.plan(measured.archiveBytes, { largestPartBytes: measured.largestPartBytes });
   const summary = await buildManifestSummary({

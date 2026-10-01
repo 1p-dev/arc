@@ -32,6 +32,7 @@ import {
   maskTokenShapesInText,
   ObservedZipPartWriter,
   TokenShapeError,
+  vendoredPackageOf,
 } from "./token-scan.js";
 
 // The vault's own export is tested where it lives (backup-vault-import.test.ts).
@@ -813,24 +814,56 @@ describe("the token scan", () => {
 
   it("lists a vendored package once, and never lets vendored packages crowd a finding of the customer's own out of the list", async () => {
     const writer = new ObservedZipPartWriter({ outDir: root, exportId: "vendored", scanForTokenShapes: true });
-    // One package, many matching files: one warning, named by the package.
+    const modules = "workspaces/ws-1/files/app/node_modules";
+    // A package (it has a package.json, wherever it comes in the walk): one warning, named by its folder.
     for (const file of ["index.js", "test/a.js", "test/b.js"]) {
-      await writer.append(`workspaces/ws-1/files/app/node_modules/@scope/pkg/${file}`, canary("scoped"));
+      await writer.append(`${modules}/@scope/pkg/${file}`, canary("scoped"));
     }
+    await writer.append(`${modules}/@scope/pkg/package.json`, '{"name": "@scope/pkg"}');
     expect(writer.warningCount).toBe(1);
-    expect(writer.warnings).toEqual([
-      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/app/node_modules/@scope/pkg/" },
-    ]);
+    expect(writer.warnings).toEqual([{ kind: "tokenShape", archivePath: `${modules}/@scope/pkg/` }]);
     // Enough other packages to fill the list...
     for (let n = 0; n < EXPORT_WARNINGS_LISTED + 20; n++) {
-      await writer.append(`workspaces/ws-1/files/app/node_modules/pkg-${n}/index.js`, canary(`p${n}`));
+      await writer.append(`${modules}/pkg-${n}/package.json`, `{"name": "pkg-${n}"}`);
+      await writer.append(`${modules}/pkg-${n}/index.js`, canary(`p${n}`));
     }
     expect(writer.warnings).toHaveLength(EXPORT_WARNINGS_LISTED);
-    // ...and a finding of the customer's own still gets a place, at a package's expense.
+    // ...and a finding of the customer's own still gets a place ahead of every package.
     await writer.append("workspaces/ws-1/files/notes.md", canary("own"));
     expect(writer.warnings).toHaveLength(EXPORT_WARNINGS_LISTED);
-    expect(writer.warnings.map((warning) => warning.archivePath)).toContain("workspaces/ws-1/files/notes.md");
+    expect(writer.warnings[0]?.archivePath).toBe("workspaces/ws-1/files/notes.md");
     expect(writer.warningCount).toBe(EXPORT_WARNINGS_LISTED + 22);
+    await writer.close().catch(() => undefined);
+  });
+
+  it("collapses only real packages: a folder without a package.json, or a dot-folder, is listed per file", async () => {
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "notpackages", scanForTokenShapes: true });
+    const modules = "workspaces/ws-1/files/app/node_modules";
+    // No package.json: not a package, so each file is its own finding.
+    await writer.append(`${modules}/loose/a.js`, canary("loose1"));
+    await writer.append(`${modules}/loose/b.js`, canary("loose2"));
+    // Dot-folders are never packages, even with a package.json.
+    await writer.append(`${modules}/.cache/package.json`, "{}");
+    await writer.append(`${modules}/.cache/x.js`, canary("cache1"));
+    await writer.append(`${modules}/.cache/y.js`, canary("cache2"));
+    // pnpm's store: the package inside it is the package.
+    const pnpm = `${modules}/.pnpm/left-pad@1.3.0/node_modules/left-pad`;
+    await writer.append(`${pnpm}/package.json`, '{"name": "left-pad"}');
+    await writer.append(`${pnpm}/index.js`, canary("pnpm1"));
+    await writer.append(`${pnpm}/lib/x.js`, canary("pnpm2"));
+    expect(writer.warnings.map((warning) => warning.archivePath).toSorted()).toEqual(
+      [
+        `${modules}/.cache/x.js`,
+        `${modules}/.cache/y.js`,
+        `${modules}/loose/a.js`,
+        `${modules}/loose/b.js`,
+        `${pnpm}/`,
+      ].toSorted(),
+    );
+    expect(writer.warningCount).toBe(5);
+    expect(vendoredPackageOf(`${modules}/.bin/tool`)).toBeNull();
+    expect(vendoredPackageOf(`${modules}/@scope/.hidden/x.js`)).toBeNull();
+    expect(vendoredPackageOf("workspaces/ws-1/files/app/src/index.js")).toBeNull();
     await writer.close().catch(() => undefined);
   });
 

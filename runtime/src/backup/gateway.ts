@@ -241,8 +241,11 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;
     }
-    // Withdraw the links and delete the parts, then the rows: a deleted export
-    // must not stay downloadable, nor leave its parts on the volume.
+    // Stop it being sized if it has not started, then withdraw the links and
+    // delete the parts, then the rows: a deleted export must not stay
+    // downloadable, nor leave its parts on the volume, nor start afterwards.
+    const { cancelBackupStart } = await import("./full-backup.js");
+    cancelBackupStart(id);
     discardPreparedSet(id);
     deleteExport(id);
     const actor = actorOf(client, connection);

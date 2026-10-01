@@ -432,8 +432,19 @@ async function carryFile(params: {
     !ctx.includeSecrets && relPath.toLowerCase().endsWith(".json") && info.size <= REDACTABLE_JSON_BYTES;
   let data: Buffer | null = null;
   if (info.size <= IN_MEMORY_FILE_BYTES && (!sizing || redactable)) {
-    // From the handle the walk checked, never from the path again.
-    data = file ? await file.handle.readFile() : await readFile(params.path);
+    // From a handle checked to be the file listed, never from the path again:
+    // the walk's own, or, for an estimate, one opened the same way.
+    const opened = file ?? (await openListedFile(params.path, params.listed));
+    if (!opened) {
+      return;
+    }
+    try {
+      data = await opened.handle.readFile();
+    } finally {
+      if (!file) {
+        await opened.handle.close();
+      }
+    }
     if (redactable) {
       data = redactJsonFile(data, key);
     }
@@ -445,11 +456,13 @@ async function carryFile(params: {
     sha256 = sizing ? UNHASHED : sha256Buffer(data);
     bytes = data.length;
   } else if (sizing) {
-    // Sized as the backup takes it: from memory up to the in-memory bound, else from disk.
+    // Sized as the backup takes it: from memory up to the in-memory bound, else
+    // from disk. Counted per folder under its archive path (the walk's path
+    // names an open handle, not a folder anyone could find).
     if (info.size <= IN_MEMORY_FILE_BYTES) {
-      await sizing.measureData(archivePath, info.size, params.path);
+      await sizing.measureData(archivePath, info.size);
     } else {
-      await sizing.measureFile(archivePath, info.size, params.path);
+      await sizing.measureFile(archivePath, info.size);
     }
     sha256 = UNHASHED;
     bytes = info.size;

@@ -32,6 +32,7 @@ import {
   PREPARED_SET_TTL_MS,
   beginPreparedSet,
   discardPreparedSet,
+  hasLivePreparedSetRun,
   settlePreparedSetPlan,
   exportsRootDir,
   failPreparedSet,
@@ -145,9 +146,16 @@ export function failClaim(
   }
 }
 
-/** Runs a claimed export: its plan settled, the start audited, the build in the background. */
+/**
+ * Runs a claimed export: its plan settled, the start audited, the build in the
+ * background. Refuses a claim that is gone or no longer waiting (deleted while
+ * it was sized), so nothing runs for an export nobody can see.
+ */
 export function launchExport(record: ExportRecord, options: StartExportOptions): void {
   const exportId = record.id;
+  if (getExport(exportId)?.status !== "building" || !hasLivePreparedSetRun(exportId)) {
+    throw new Error("backup: this backup was deleted before it started");
+  }
   settlePreparedSetPlan(exportId, {
     mode: options.preparedSetMode ?? "wholeSet",
     summary: options.summary ?? null,

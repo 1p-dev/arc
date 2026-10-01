@@ -77,6 +77,23 @@ interface FullBackupStart {
 
 const PASSPHRASE_TAG_KEY = randomBytes(32);
 const fullStarts = new Map<string, FullBackupStart>();
+/** Starts still being sized, by export id: deleting the export stops its sizing. */
+const sizingStarts = new Map<string, AbortController>();
+
+/**
+ * Stops the sizing of a backup whose export is being deleted before it ran;
+ * true when there was one. Its start then never launches it, and the slot for
+ * one full backup at a time is free once the row has gone.
+ */
+export function cancelBackupStart(exportId: string): boolean {
+  const controller = sizingStarts.get(exportId);
+  if (!controller) {
+    return false;
+  }
+  controller.abort(new Error("backup: this backup was deleted before it started"));
+  sizingStarts.delete(exportId);
+  return true;
+}
 
 function passphraseTag(passphrase: string | undefined): string | null {
   return passphrase === undefined ? null : createHmac("sha256", PASSPHRASE_TAG_KEY).update(passphrase).digest("hex");
@@ -177,6 +194,8 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
   if (full) {
     fullStarts.set(claimed.id, { includeSecrets: flags.includeSecrets, passphraseTag: tag }); // secret-scan-ok: a flag and a keyed hash, not a credential
   }
+  const sizing = new AbortController();
+  sizingStarts.set(claimed.id, sizing);
   const done = (): void => {
     passphrase?.dispose();
     fullStarts.delete(claimed.id);
@@ -200,8 +219,13 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
             held.plan = plan;
           }),
           partBytes: DEFAULT_PART_BYTES,
+          // Sized now, or by a run already under way: a minute-old answer is
+          // the tab's to show, never the start's to decide on.
+          fresh: true,
+          signal: sizing.signal,
         },
       );
+      sizingStarts.delete(claimed.id);
       // Everything stays in, dependency folders too: a backup a restore could not read is refused, by folder.
       if (entries.total > archiveEntryLimit()) {
         throw new BackupStartError(
@@ -232,6 +256,7 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       });
       return { exportId: claimed.id, mode: plan.mode };
     } catch (error) {
+      sizingStarts.delete(claimed.id);
       held.plan?.reservation.release();
       done();
       const refusal =

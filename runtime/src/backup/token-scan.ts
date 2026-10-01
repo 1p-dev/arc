@@ -31,8 +31,9 @@
 // hit fails the part there and then, so the part holding it is never
 // finalised or offered.
 //
-// Vendored packages (`node_modules`) are listed once per package, and a
-// package never takes the place of another finding in the capped list.
+// A vendored package (a folder under `node_modules` with a `package.json`) is
+// listed once, and a package never takes the place of another finding in the
+// capped list; anything else under `node_modules` is listed per file.
 //
 // The shapes are the logs' own dictionary (`TOKEN_SHAPE_PATTERNS` in
 // `logging/redact.ts`), so what the logs would mask is exactly what a
@@ -96,18 +97,28 @@ export function isSystemStoreEntry(archivePath: string, customerContent?: Append
 }
 
 /**
- * The vendored package an entry belongs to (`…/node_modules/<name>/` or
- * `…/node_modules/@scope/<name>/`, the outermost one), or null outside one.
- * Its warnings are listed once, under the package.
+ * The folder an entry would be a vendored package's file in
+ * (`…/node_modules/<name>/` or `…/node_modules/@scope/<name>/`), at the first
+ * `node_modules` followed by a name that is not a dot-folder (`.bin`,
+ * `.cache`, `.pnpm` are never packages, so pnpm's store finds the package
+ * inside it), or null. Only a folder the archive holds a `package.json` for is
+ * a package (`ObservedZipPartWriter`); anything else is reported per file.
  */
 export function vendoredPackageOf(archivePath: string): string | null {
   const segments = archivePath.split("/");
-  const at = segments.indexOf("node_modules");
-  if (at < 0) {
-    return null;
+  for (let at = segments.indexOf("node_modules"); at >= 0; at = segments.indexOf("node_modules", at + 1)) {
+    const name = segments[at + 1];
+    if (!name || name.startsWith(".")) {
+      continue;
+    }
+    const scoped = name.startsWith("@");
+    if (scoped && (!segments[at + 2] || segments[at + 2].startsWith("."))) {
+      continue;
+    }
+    const end = at + (scoped ? 3 : 2);
+    return end < segments.length ? `${segments.slice(0, end).join("/")}/` : null;
   }
-  const end = at + (segments[at + 1]?.startsWith("@") ? 3 : 2);
-  return end < segments.length ? `${segments.slice(0, end).join("/")}/` : null;
+  return null;
 }
 
 /** The export refused an entry that holds text shaped like a credential. */
@@ -321,49 +332,72 @@ export async function assertFileHasNoTokenShape(sourcePath: string, archivePath:
  */
 export class ObservedZipPartWriter extends ZipPartWriter {
   readonly #scanForTokenShapes: boolean;
-  readonly #warnings: ExportWarning[] = [];
-  #warningCount = 0;
 
   constructor(options: ZipPartWriterOptions & { scanForTokenShapes: boolean }) {
     super(options);
     this.#scanForTokenShapes = options.scanForTokenShapes;
   }
 
-  /** The customer's own entries that hold a credential's shape, at most `EXPORT_WARNINGS_LISTED`. */
+  /**
+   * The customer's own entries that hold a credential's shape, at most
+   * `EXPORT_WARNINGS_LISTED`: every finding outside a vendored package first,
+   * then each package once, so packages never crowd another finding out.
+   */
   get warnings(): ExportWarning[] {
-    return [...this.#warnings];
+    const files = [...this.#files];
+    const packages: string[] = [];
+    for (const [folder, hits] of this.#candidates) {
+      if (this.#packages.has(folder)) {
+        packages.push(folder);
+      } else {
+        files.push(...hits.files);
+      }
+    }
+    return [...files, ...packages]
+      .slice(0, EXPORT_WARNINGS_LISTED)
+      .map((archivePath) => ({ kind: "tokenShape" as const, archivePath }));
   }
 
   /** How many such entries there were in all, a vendored package counted once. */
   get warningCount(): number {
-    return this.#warningCount;
+    let count = this.#fileCount;
+    for (const [folder, hits] of this.#candidates) {
+      count += this.#packages.has(folder) ? 1 : hits.count;
+    }
+    return count;
   }
 
-  readonly #packagesWarned = new Set<string>();
+  /** Findings outside any folder that could be a package, listed up to the cap, and how many. */
+  readonly #files: string[] = [];
+  #fileCount = 0;
+  /** Findings in folders that may be vendored packages, by folder, until the archive says which are. */
+  readonly #candidates = new Map<string, { count: number; files: string[] }>();
+  /** Folders the archive holds a `package.json` for: real packages. */
+  readonly #packages = new Set<string>();
+
+  /** A `package.json` appended at a vendored folder's top makes that folder a package. */
+  #notePackage(name: string): void {
+    const folder = vendoredPackageOf(name);
+    if (folder && name === `${folder}package.json`) {
+      this.#packages.add(folder);
+    }
+  }
 
   #warn(archivePath: string): void {
-    // A vendored package is one finding, named by its folder, however many of its files match.
-    const vendored = vendoredPackageOf(archivePath);
-    if (vendored) {
-      if (this.#packagesWarned.has(vendored)) {
-        return;
+    const folder = vendoredPackageOf(archivePath);
+    if (!folder) {
+      this.#fileCount += 1;
+      if (this.#files.length < EXPORT_WARNINGS_LISTED) {
+        this.#files.push(archivePath);
       }
-      this.#packagesWarned.add(vendored);
-    }
-    this.#warningCount += 1;
-    const warning: ExportWarning = { kind: "tokenShape", archivePath: vendored ?? archivePath };
-    if (this.#warnings.length < EXPORT_WARNINGS_LISTED) {
-      this.#warnings.push(warning);
       return;
     }
-    // Full: a finding of the customer's own takes the place of a vendored package, never the other way round.
-    if (!vendored) {
-      const at = this.#warnings.findLastIndex((listed) => vendoredPackageOf(listed.archivePath) !== null);
-      if (at >= 0) {
-        this.#warnings.splice(at, 1);
-        this.#warnings.push(warning);
-      }
+    const hits = this.#candidates.get(folder) ?? { count: 0, files: [] };
+    hits.count += 1;
+    if (hits.files.length < EXPORT_WARNINGS_LISTED) {
+      hits.files.push(archivePath);
     }
+    this.#candidates.set(folder, hits);
   }
 
   #onTokenShape(archivePath: string, customerContent?: AppendOptions["customerContent"]): void {
@@ -384,6 +418,7 @@ export class ObservedZipPartWriter extends ZipPartWriter {
   }
 
   override async append(name: string, data: Buffer | string, options: AppendOptions = {}): Promise<void> {
+    this.#notePackage(name);
     if (this.#scanForTokenShapes && dataHasTokenShape(data)) {
       this.#onTokenShape(name, options.customerContent);
     }
@@ -401,6 +436,7 @@ export class ObservedZipPartWriter extends ZipPartWriter {
     name: string,
     options: AppendOptions = {},
   ): Promise<void> {
+    this.#notePackage(name);
     if (!this.#scanForTokenShapes) {
       await super.appendHandle(handle, size, name, options);
       return;
