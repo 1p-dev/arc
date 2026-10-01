@@ -1567,11 +1567,19 @@ describe("the download token an export part is served through", () => {
     // the loop below would pass vacuously on zero calls.
     expect(serveFilePath.mock.calls.length).toBeGreaterThan(0);
 
+    // The set's plain-language note is offered with it, under the same rules.
+    expect(
+      serveFilePath.mock.calls.some((callArgs) => (callArgs[1] as { filename: string }).filename.endsWith("-info.txt")),
+    ).toBe(true);
     for (const callArgs of serveFilePath.mock.calls) {
       const options = callArgs[1] as ServeFileOptions & { filename: string };
-      // The parts, and the prepared-set manifest offered as the set's last link.
+      // The parts, the prepared-set manifest offered as the set's last link, and the note.
       expect(options.contentType).toBe(
-        options.filename.endsWith(".master-manifest.json") ? "application/json" : "application/zip",
+        options.filename.endsWith(".master-manifest.json")
+          ? "application/json"
+          : options.filename.endsWith("-info.txt")
+            ? "text/plain; charset=utf-8"
+            : "application/zip",
       );
       expect(options.ttlMinutes).toBe(24 * 60);
       expect(options.maxTtlMinutes).toBe(24 * 60);
