@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { analyzeShellCommand } from "../infra/exec-approvals-analysis.js";
-import { GOOGLE_WORKSPACE_API_TARGETS, type GoogleWorkspaceApiCapability } from "./google-workspace-api-targets.js";
+import { GOOGLE_WORKSPACE_API_TARGETS } from "./google-workspace-api-targets.js";
+import { GMAIL_SETTINGS, type GoogleWorkspaceCapability } from "./google-workspace-config.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
 
 export const GOOGLE_WORKSPACE_CONFIG_DIR_ENV = "GOOGLE_WORKSPACE_CLI_CONFIG_DIR";
@@ -17,7 +18,7 @@ export type GoogleWorkspaceSchemaCommand = {
 };
 
 export type GoogleWorkspaceApiCommand = {
-  capability: GoogleWorkspaceApiCapability;
+  capability: GoogleWorkspaceCapability;
   access: "readonly" | "readwrite";
 };
 
@@ -34,6 +35,12 @@ const READ_ONLY_METHODS = new Set([
   "query",
   "search",
   "testiampermissions",
+  // Gmail's settings getters, which the ordinary Gmail scopes can read.
+  "getautoforwarding",
+  "getimap",
+  "getlanguage",
+  "getpop",
+  "getvacation",
 ]);
 
 const READ_ONLY_COMPOSITES = new Set(["calendar:+agenda", "sheets:+read"]);
@@ -60,7 +67,7 @@ export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspace
     return undefined;
   }
   const capability = segment.argv[1]?.trim().toLowerCase();
-  if (!capability || !(capability in GOOGLE_WORKSPACE_API_TARGETS)) {
+  if (!capability || !Object.hasOwn(GOOGLE_WORKSPACE_API_TARGETS, capability)) {
     return undefined;
   }
 
@@ -81,7 +88,18 @@ export function parseGoogleWorkspaceApiCommand(command: string): GoogleWorkspace
         : method && READ_ONLY_METHODS.has(method)
           ? "readonly"
           : "readwrite";
-  return { capability: capability as GoogleWorkspaceApiCapability, access };
+  // A write under Gmail's users.settings (a filter, the vacation reply) needs
+  // the opt-in Gmail settings scope, so it is its own capability: the use check
+  // then refuses it with the remedy before Google can answer with a bare 403.
+  if (
+    capability === GMAIL_SETTINGS.service &&
+    access === "readwrite" &&
+    first === "users" &&
+    positional[1]?.toLowerCase() === "settings"
+  ) {
+    return { capability: GMAIL_SETTINGS.capability, access };
+  }
+  return { capability: capability as GoogleWorkspaceCapability, access };
 }
 
 export function isGoogleWorkspaceConnection(context: GoogleWorkspaceConnectionContext): boolean {

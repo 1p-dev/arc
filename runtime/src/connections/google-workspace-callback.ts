@@ -3,6 +3,7 @@ import type { VaultService } from "../vault/service.js";
 import type { VaultStoredItem } from "../vault/types.js";
 import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
 import {
+  GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
   connectedGoogleMetadata,
   connectionOperatorContext,
@@ -95,6 +96,7 @@ async function deliverStatus(
             : {}),
           ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
           services: options.services,
+          ...(options.gmailSettings ? { [GMAIL_SETTINGS.option]: true } : {}),
           ...(!connected && intent.errorCode ? { errorCode: intent.errorCode } : {}),
         },
       },

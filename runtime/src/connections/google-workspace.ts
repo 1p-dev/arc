@@ -1,3 +1,4 @@
+import { PlatformRefusalError } from "../agents/tools/tool-refusal.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultRef, VaultStoredItem } from "../vault/types.js";
@@ -5,14 +6,18 @@ import { GOOGLE_WORKSPACE_API_TARGETS, GOOGLE_WORKSPACE_DISCOVERY_TARGETS } from
 import { handleGoogleWorkspaceOAuthCallback } from "./google-workspace-callback.js";
 import { assertGoogleOAuthClientSource, parseGoogleOAuthClientSourceMaterial } from "./google-workspace-client.js";
 import {
+  GMAIL_SETTINGS,
   GOOGLE_WORKSPACE_ADAPTER_ID,
   GOOGLE_WORKSPACE_SETUP_CONSUMER,
   buildGoogleAuthorisationUrl,
   connectionOperatorContext,
+  describeGoogleWorkspaceGrant,
   disconnectedGoogleMetadata,
-  getGoogleWorkspaceServiceScopes,
   getGoogleWorkspaceConnectionRequirements,
   googleSetupContext,
+  googleWorkspaceIntentOptions,
+  grantedGoogleWorkspaceAccess,
+  isGoogleWorkspaceCapability,
   newOAuthState,
   normalizeConnectionOrigin,
   optionalText,
@@ -112,6 +117,15 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
                 { value: "readonly", label: "Read only" },
               ],
             },
+            {
+              type: "confirm",
+              id: GMAIL_SETTINGS.option,
+              label: GMAIL_SETTINGS.label,
+              description: GMAIL_SETTINGS.description,
+              required: false,
+              confirmLabel: "Turn on",
+              denyLabel: "Leave off",
+            },
           ],
           skippable: false,
           submitLabel: "Continue",
@@ -151,12 +165,20 @@ export const GOOGLE_WORKSPACE_CONNECTION_MANIFEST: ConnectionManifest = {
       },
     ],
   },
-  capabilities: Object.entries(GOOGLE_WORKSPACE_API_TARGETS).map(([id, target]) => ({
-    id,
-    label: target.label,
-    description: `Use ${target.label} through its Google API.`,
-    access: ["readonly", "readwrite"],
-  })),
+  capabilities: [
+    ...Object.entries(GOOGLE_WORKSPACE_API_TARGETS).map(([id, target]) => ({
+      id,
+      label: target.label,
+      description: `Use ${target.label} through its Google API.`,
+      access: ["readonly", "readwrite"],
+    })),
+    {
+      id: GMAIL_SETTINGS.capability,
+      label: GMAIL_SETTINGS.label,
+      description: "Create and change Gmail filters and the vacation reply. Opt-in, and needs Gmail read/write.",
+      access: [GMAIL_SETTINGS.access],
+    },
+  ],
   defaults: { access: "readwrite", maxConcurrentRequests: 1 },
 };
 
@@ -165,11 +187,11 @@ function googleWorkspaceUse(input: {
   access?: ConnectionAccess;
   transport?: "structured" | "proxy";
 }): ConnectionUseSpec {
-  const { target, access } = googleWorkspaceUseSelection(input);
+  const { label, target, access } = googleWorkspaceUseSelection(input);
   const transport = input.transport ?? "structured";
   return {
     consumer: GOOGLE_WORKSPACE_BROKER_CONSUMER,
-    purpose: `use ${target.label} ${access === "readonly" ? "read-only" : "read/write"} through a connected runtime`,
+    purpose: `use ${label} ${access === "readonly" ? "read-only" : "read/write"} through a connected runtime`,
     policy: {
       protocol: "http",
       transport,
@@ -204,19 +226,45 @@ function googleWorkspaceUse(input: {
 
 function googleWorkspaceUseSelection(input: { capability: string; access?: ConnectionAccess }) {
   const capability = input.capability.trim().toLowerCase();
-  const target = GOOGLE_WORKSPACE_API_TARGETS[capability as keyof typeof GOOGLE_WORKSPACE_API_TARGETS];
-  if (!target) {
-    throw new Error(`Google Workspace capability must use: ${Object.keys(GOOGLE_WORKSPACE_API_TARGETS).join(", ")}`);
+  if (!isGoogleWorkspaceCapability(capability)) {
+    throw new Error(
+      `Google Workspace capability must use: ${GOOGLE_WORKSPACE_CONNECTION_MANIFEST.capabilities.map((entry) => entry.id).join(", ")}`,
+    );
   }
-  const access = input.access ?? GOOGLE_WORKSPACE_CONNECTION_MANIFEST.defaults.access;
-  if (access !== "readonly" && access !== "readwrite") {
+  // Gmail settings is Gmail's own API: the same host and paths, gated by its extra scope.
+  const target =
+    GOOGLE_WORKSPACE_API_TARGETS[capability === GMAIL_SETTINGS.capability ? GMAIL_SETTINGS.service : capability];
+  const requested = input.access ?? GOOGLE_WORKSPACE_CONNECTION_MANIFEST.defaults.access;
+  if (requested !== "readonly" && requested !== "readwrite") {
     throw new Error("Google Workspace connection access must be readonly or readwrite");
   }
+  const access: "readonly" | "readwrite" = requested === "readonly" ? "readonly" : "readwrite";
   return {
-    capability: capability as keyof typeof GOOGLE_WORKSPACE_API_TARGETS,
+    capability,
+    label: capability === GMAIL_SETTINGS.capability ? GMAIL_SETTINGS.label : target.label,
     target,
     access,
   };
+}
+
+/**
+ * The refusal an agent reads when the connection's scopes do not cover a
+ * command. It names the remedy, so the agent asks the operator once instead of
+ * retrying into Google's 403.
+ */
+function missingGrantRefusal(selection: {
+  capability: string;
+  label: string;
+  access: "readonly" | "readwrite";
+}): PlatformRefusalError {
+  if (selection.capability === GMAIL_SETTINGS.capability) {
+    return new PlatformRefusalError(
+      `${GMAIL_SETTINGS.label} is not turned on for this Google Workspace connection, so Google refuses creating or changing filters and the vacation reply. Do not retry this command. Ask the operator whether to turn on the Gmail settings option, and say that filters can archive, delete or relabel incoming mail. If they agree, call connections with action "start", this same connectionRef and options {"services":["${GMAIL_SETTINGS.service}"],"access":"${GMAIL_SETTINGS.access}","${GMAIL_SETTINGS.option}":true}, then give them the Google authorisation link. Google keeps the access the connection already has.`,
+    );
+  }
+  return new PlatformRefusalError(
+    `${selection.label} ${selection.access === "readonly" ? "read-only" : "read/write"} access was not granted to this Google Workspace connection. Do not retry this command. Ask the operator before adding access, then call connections with action "start", this same connectionRef and the services and access to add; Google keeps the access the connection already has.`,
+  );
 }
 
 type Logger = { warn(message: string): void };
@@ -260,15 +308,9 @@ async function authorizeGoogleWorkspaceUse(
   try {
     material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(input.item.projectId), input.item.id);
     const bundle = parseGoogleWorkspaceOAuthBundle(material);
-    const scopes = getGoogleWorkspaceServiceScopes(selection.capability);
-    const permitted =
-      selection.access === "readwrite"
-        ? bundle.scopes.includes(scopes.readwrite)
-        : bundle.scopes.includes(scopes.readonly) || bundle.scopes.includes(scopes.readwrite);
-    if (!permitted) {
-      throw new Error(
-        `${selection.target.label} ${selection.access === "readonly" ? "read-only" : "read/write"} access was not granted to this Google Workspace connection`,
-      );
+    const granted = grantedGoogleWorkspaceAccess(bundle.scopes, selection.capability);
+    if (granted === "none" || (granted === "readonly" && selection.access === "readwrite")) {
+      throw missingGrantRefusal(selection);
     }
   } finally {
     material?.fill(0);
@@ -581,7 +623,7 @@ async function startConnection(
       origin,
       credentialItemId: item.id,
       setupGrantId: setupGrant.id,
-      options: { services: requirements.services, access: requirements.access },
+      options: googleWorkspaceIntentOptions(requirements),
       scopes: requirements.scopes,
       callbackUrl: requirements.callbackUrl,
       status: "pending",
@@ -625,13 +667,15 @@ async function status(
     if (!intent || !connectionVisibleToProject(intent.projectId, projectId)) {
       return { status: "not_found" };
     }
+    const options = parseGoogleWorkspaceIntentOptions(intent.options);
     return {
       status: intent.status,
       connectionId: intent.id,
       ...(intent.status === "complete" ? { connectionRef: googleWorkspaceConnectionRef(intent.credentialItemId) } : {}),
       ...(intent.accountHint ? { accountEmail: intent.accountHint } : {}),
       ...(intent.errorCode ? { errorCode: intent.errorCode } : {}),
-      services: parseGoogleWorkspaceIntentOptions(intent.options).services,
+      services: options.services,
+      ...(options.gmailSettings ? { [GMAIL_SETTINGS.option]: true } : {}),
     };
   }
   if (!input.credentialRef) {
@@ -647,7 +691,28 @@ async function status(
     credentialRef: ref,
     ...(connected ? { connectionRef: googleWorkspaceConnectionRef(item.id) } : {}),
     ...(connected && provenance?.accountHint ? { accountEmail: provenance.accountHint } : {}),
+    ...(connected ? await grantedCapabilities(service, item) : {}),
   };
+}
+
+/**
+ * What the stored grant covers, read from the bundle's granted scopes: one row
+ * per capability with `readwrite`, `readonly` or `none`. Status is diagnostic,
+ * so an unreadable bundle leaves the rows out rather than failing the call.
+ */
+async function grantedCapabilities(
+  service: VaultService,
+  item: VaultSearchResult,
+): Promise<{ capabilities?: ReturnType<typeof describeGoogleWorkspaceGrant> }> {
+  let material: Buffer | undefined;
+  try {
+    material = await service.resolveForIntegration(googleWorkspaceRuntimeContext(item.projectId), item.id);
+    return { capabilities: describeGoogleWorkspaceGrant(parseGoogleWorkspaceOAuthBundle(material).scopes) };
+  } catch {
+    return {};
+  } finally {
+    material?.fill(0);
+  }
 }
 
 async function disconnect(

@@ -94,6 +94,65 @@ describe("connections tool", () => {
     });
   });
 
+  it("passes the opt-in Gmail settings choice through requirements and start", async () => {
+    const calls = runtime();
+    const tool = createConnectionsTool(
+      { agentId: "main", sessionKey: "agent:main:chat", senderIsOwner: true },
+      { getRuntime: () => calls as never, getProjectId: () => "project-a" },
+    );
+    const connectionRef = {
+      source: "connection",
+      provider: "easy",
+      adapter: "google-workspace",
+      id: "vault-item-connected",
+    };
+
+    await tool.execute("call-settings-1", {
+      action: "requirements",
+      adapter: "google-workspace",
+      services: ["gmail"],
+      access: "readwrite",
+      gmailSettings: true,
+    });
+    expect(calls.requirements).toHaveBeenCalledWith({
+      adapter: "google-workspace",
+      options: { services: ["gmail"], access: "readwrite", gmailSettings: true },
+    });
+
+    // Turning it on for an existing connection reuses the connected item for re-consent.
+    const started = output(
+      await tool.execute("call-settings-2", {
+        action: "start",
+        connectionRef,
+        services: ["gmail"],
+        access: "readwrite",
+        gmailSettings: true,
+      }),
+    );
+    expect(started).toMatchObject({ status: "ok", authorizationUrl: "https://google.test" });
+    expect(calls.start).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adapter: "google-workspace",
+        credentialRef: { source: "vault", provider: "easy", id: "vault-item-connected" },
+        options: { services: ["gmail"], access: "readwrite", gmailSettings: true },
+      }),
+    );
+
+    // Absent means absent: a call that does not mention it sends no gmailSettings key.
+    await tool.execute("call-settings-3", {
+      action: "requirements",
+      adapter: "google-workspace",
+      services: ["gmail"],
+      access: "readwrite",
+    });
+    expect(calls.requirements).toHaveBeenLastCalledWith({
+      adapter: "google-workspace",
+      options: { services: ["gmail"], access: "readwrite" },
+    });
+    const schema = tool.parameters as unknown as { properties: Record<string, { type?: string }> };
+    expect(schema.properties.gmailSettings?.type).toBe("boolean");
+  });
+
   it("accepts only native Vault references and only from the owner-facing main agent", async () => {
     const calls = runtime();
     const mainTool = createConnectionsTool(

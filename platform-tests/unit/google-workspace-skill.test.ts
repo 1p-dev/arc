@@ -73,6 +73,40 @@ describe("Google Workspace skill contract", () => {
     expect(skill).not.toContain("gws auth login");
   });
 
+  it("routes Gmail filter changes to the opt-in Gmail settings option instead of a retry", async () => {
+    const [router, gmail, shared] = await Promise.all([
+      readFile(path.join(repoRoot, "runtime", "assets", "skills", "google-workspace", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "gws-gmail", "SKILL.md"), "utf8"),
+      readFile(path.join(repoRoot, "runtime", "assets", "skill-data", "gws-shared", "SKILL.md"), "utf8"),
+    ]);
+
+    // Setup: a separate opt-in, passed with services and access, off unless chosen.
+    expect(router).toContain("**Gmail settings: filters and vacation reply** is a separate opt-in");
+    expect(router).toContain("filters can archive, delete or relabel incoming mail");
+    expect(router).toContain("stays off unless the user turns it on");
+    expect(router).toContain("`options:{services,access,gmailSettings}`");
+    expect(router).not.toContain("`options:{services,access}`");
+    // Existing connections: read what is granted, then re-consent with the same reference.
+    expect(router).toContain("lists `capabilities`");
+    expect(router).toContain('`options:{services:["gmail"],access:"readwrite",gmailSettings:true}`');
+    expect(router).toContain("Google keeps the access the connection already has");
+    expect(router).toContain("never fixed by repeating the same choices");
+    // Internal apps list no scopes on Data Access (Google's consent-screen guide).
+    expect(router).toContain("an Internal app needs no scopes listed here");
+
+    expect(gmail).toContain("## Filters and the vacation reply");
+    expect(gmail).toContain("opt-in **Gmail settings** option");
+    expect(gmail).toContain("`gmail-settings` row");
+    expect(gmail).toContain("do not run or retry it");
+    expect(gmail).toContain("filters can archive, delete or relabel incoming mail");
+    expect(gmail).toContain("Gmail has no filter update");
+    expect(gmail).toContain("An error for one of those is final");
+
+    expect(shared).toContain("fails the same way on every retry");
+    expect(shared).toContain("opt-in Gmail settings option");
+    expect(shared).toContain("any other agent reports what is missing to the operator");
+  });
+
   it("keeps gws on demand and its maintenance check monthly", async () => {
     const shared = await readFile(
       path.join(repoRoot, "runtime", "assets", "skill-data", "gws-shared", "SKILL.md"),

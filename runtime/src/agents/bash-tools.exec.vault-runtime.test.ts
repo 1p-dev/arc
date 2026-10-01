@@ -416,6 +416,59 @@ describe("exec agent Vault runtime", () => {
     );
   });
 
+  it("asks for Gmail settings on a filter change and surfaces its refusal before anything spawns", async () => {
+    const { PlatformRefusalError, isThrownPlatformRefusal } = await import("./tools/tool-refusal.js");
+    const connectionRef = {
+      source: "connection" as const,
+      provider: "easy" as const,
+      adapter: "google-workspace",
+      id: "item-1",
+    };
+    runtimeMocks.prepareConnectionUse.mockRejectedValue(
+      new PlatformRefusalError("Gmail settings: filters and vacation reply is not turned on for this connection"),
+    );
+    runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
+      await input.augmentEnvironment({
+        env: { ...input.env, HOME: "/home/node" },
+        runtimeIdentity: "uid:1000",
+        runtimeUid: 1000,
+      });
+      throw new Error("the command must not reach the runtime");
+    });
+    const tool = createExecTool(
+      {
+        host: "gateway",
+        security: "full",
+        ask: "off",
+        agentId: "main",
+        sessionKey: "agent:main:test:gmail-filter",
+        cwd: process.cwd(),
+        allowBackground: false,
+      },
+      {
+        getConnectionRuntime: () => ({ prepareUse: runtimeMocks.prepareConnectionUse }) as never,
+        getSessionProjectId: () => "project-a",
+      },
+    );
+
+    const failure = await tool
+      .execute("runtime-gmail-filter", {
+        command: `gws gmail users settings filters create --params '{"userId":"me"}' --json '{"criteria":{"query":"list:newsletters"},"action":{"removeLabelIds":["INBOX"]}}'`,
+        connectionRef,
+      })
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+    expect(isThrownPlatformRefusal(failure)).toBe(true);
+    expect((failure as Error).message).toContain("Gmail settings: filters and vacation reply is not turned on");
+    expect(runtimeMocks.prepareConnectionUse).toHaveBeenCalledWith(
+      expect.objectContaining({ connectionRef, capability: "gmail-settings", access: "readwrite" }),
+    );
+    expect(runtimeMocks.prepareAgentExecVaultUse).not.toHaveBeenCalled();
+  });
+
   it("fails before command spawn when a structured Vault binding cannot open", async () => {
     runtimeMocks.prepareAgentExecVaultUse.mockRejectedValue(new Error("binding preflight failed"));
     runtimeMocks.prepareAgentExecRuntime.mockImplementation(async (input) => {
