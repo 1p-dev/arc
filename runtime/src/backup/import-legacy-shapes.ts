@@ -149,6 +149,12 @@ export function validateProjectDefaultWorkspaces(master: MasterManifest, staging
     if (!workspaceId) {
       continue;
     }
+    // A project's home is part of the project graph, so a broken one stops the
+    // whole preview, which shows this reason: it names the project and why.
+    const refusal = (why: string): Error =>
+      new Error(
+        `The project ‘${projectLabel(project)}’ can't be restored: ${why}. Make a new backup on the old instance and restore that.`,
+      );
     const entity = entityByKey.get(`workspace:${workspaceId}`);
     const membership = master.memberships.find(
       (candidate) =>
@@ -158,22 +164,28 @@ export function validateProjectDefaultWorkspaces(master: MasterManifest, staging
         candidate.access === "manage",
     );
     if (!entity || !membership) {
-      throw new Error(`invalid Project default Workspace: ${project.sourceId}`);
+      throw refusal("the backup does not hold its home Workspace as one the project manages");
     }
     let metadata: Record<string, unknown>;
     try {
       const parsed = JSON.parse(readFileSync(safeStagingPath(stagingDir, entity.path), "utf-8")) as unknown;
       if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-        throw new Error();
+        throw new Error("not an object");
       }
       metadata = parsed as Record<string, unknown>;
     } catch {
-      throw new Error(`invalid Project default Workspace: ${project.sourceId}`);
+      throw refusal("its home Workspace's file is missing or damaged in the backup");
     }
     if (metadata.kind !== "workspace" || (typeof metadata.agentId === "string" && metadata.agentId.trim() !== "")) {
-      throw new Error(`invalid Project default Workspace: ${project.sourceId}`);
+      throw refusal("its home Workspace in the backup is not a standalone Workspace, which a project's home must be");
     }
   }
+}
+
+/** A project's name as an error message shows it: from the archive, so cut short and kept to one line. */
+function projectLabel(project: { name?: unknown; sourceId: string }): string {
+  const name = typeof project.name === "string" ? project.name.replace(/\s+/g, " ").trim() : "";
+  return (name || project.sourceId).slice(0, 120);
 }
 
 export function hasValidLocalProjectDefault(projectId: string): boolean {

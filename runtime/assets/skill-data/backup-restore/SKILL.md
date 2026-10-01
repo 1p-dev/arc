@@ -27,12 +27,12 @@ The last part uploads first, so the instance knows what is coming before gigabyt
 | Duplicate ("already here") | The same part twice | Nothing; one copy is used |
 | Damaged part | A part does not match the backup's checksums | Download that part again on the old instance and drop it again |
 | Two different backups | Parts from two backups | Keep one set; the backup's id is in every part's name |
-| Passphrase needed | The backup is encrypted | The operator types it; a wrong one is refused in about a second, before the upload |
+| Passphrase needed | The backup is encrypted, or Easy restarted mid-restore and forgot it (a passphrase is only ever held in memory) | The operator types it; a wrong one is refused in about a second, before the upload. After a restart the page asks again in place and carries on with the parts already sent; nothing is dropped again |
 | Won't fit | Not enough free space, with the numbers | Free space, or ask the provider for more storage |
 | Too new | The backup is from a newer Easy | Update this instance first |
 | Too old | The backup is too old for this Easy to bring up to date | Update the old instance and back it up again, or **Import chosen items** |
 | Instance in use | Not fresh, naming what it already has by kind under Your work, Accounts and keys, Things added to Easy, and Settings and history | A new instance, or **Import chosen items** on the same files |
-| The backup couldn't be checked | Reading the backup stopped, with the reason (the import is back at `staged`, with its `error`) | **Check again**: every part is still there. If it stops the same way, start over with a fresh copy of the backup |
+| The backup couldn't be checked | Reading the backup stopped, with the reason (the import is back at `staged`, with its `error`). A project whose home Workspace in the backup is missing or damaged stops it, and the reason names the project | **Check again**: every part is still there. If it stops the same way, start over with a fresh copy of the backup, or make a new backup on the old instance |
 
 Then it moves through uploading, checking, the preview ("Ready to restore"), **Restore** with the password, restoring, restarting and done, or "The restore stopped". **Import chosen items** (`/admin/backups/restore/chosen`, also in the "..." menu, and offered on the page when the instance is in use or the backup is too old) takes the same files to the merge review instead.
 
@@ -92,7 +92,7 @@ The `backup_status` tool gives what the fresh check found in the `not_fresh` blo
 | `a2aPairings` | Connections to agents on other instances | Paused until Go live when this instance has the old one's address; otherwise they stay behind, to pair again |
 | `secretProviders` | Secret providers that run a program on this instance to fetch a secret (only with secrets) | Not run until Go live, which restarts Easy so the settings that use them come on |
 
-- **Can't be restored**: items the backup lists whose own file it cannot use; the restore leaves them out and brings everything else, and anything that needs one shows as missing something it needs. The page names each (at most 200, then a count) with its problem: `missing_file` (the file is not in the backup), `checksum_mismatch` (the file was changed after the backup was made), `too_large` (larger than a restore reads) or `unsafe_path` (it names a place outside the backup). In the `backup_status` tool, the import's `import.preview` audit row counts them as `unrestorable`. One or two such items are usually a fault in the backup; many, or a changed file, mean the backup is not as it was made, so restore only a backup the operator made. To bring a missing item, make a new backup on the old instance.
+- **Can't be restored**: items the backup lists whose own file it cannot use; the restore leaves them out and brings everything else, and anything that needs one shows as missing something it needs. The page names each (at most 200, then a count) with its problem: `missing_file` (the file is not in the backup), `checksum_mismatch` (the file was changed after the backup was made), `too_large` (larger than a restore reads) or `unsafe_path` (it names a place outside the backup). The `backup_status` tool lists them as the import's `unrestorable.items[]` (`type`, `id`, `name`, `problem`) with `unrestorable.total`; 50 come per call, and passing `unrestorable.nextCursor` back as `unrestorableCursor` with the `importId` gives the next ones. One or two such items are usually a fault in the backup; many, or a changed file, mean the backup is not as it was made, so restore only a backup the operator made. To bring a missing item, make a new backup on the old instance.
 - **Left behind at the old instance**: stores the old instance had that Easy does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`, at most 200 by name; `preview.leftBehindCount` counts them all). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
 
 ## The passphrase when restoring
@@ -126,6 +126,8 @@ The `backup_status` tool reports each import's `status`:
 | `failed` | Stopped, with the reason in `error`; nothing half-applied stays. It cannot be tried again from the same upload, because its parts were used up: fix the cause (usually a blocker above), then upload the backup again, or pull it again with a new code |
 | `needs_attention` | Stopped with something to look at: undoing what was applied did not finish cleanly, some of the instance's own files could not be put in place at the restart, or the restart could not be scheduled. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill. What did come across is still paused, so the page offers **Go live** here too, and **Start over** only once it is live: the instance refuses to cancel a restore that still holds anything, because nothing else would switch it back on |
 | `cancelled` | The operator cancelled it |
+
+When an import waits for the operator, `errorCode` says what: `passphrase_required` while its parts are encrypted, still to be read, and Easy holds no passphrase for them (none entered yet, or a restart forgot it). The Restore tab asks for it in place.
 
 And its `phase`, in order: `receiving`, `checking`, `previewing`, `applying`, `stagingInstance`, `restarting`, `reconciling` (recording the outcome, reconnecting search), `done`.
 

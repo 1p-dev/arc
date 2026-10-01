@@ -217,7 +217,11 @@ function PassphrasePrompt({ state, onUnlock }: { state: RestoreState; onUnlock: 
         <Lock className="h-4 w-4 text-brand-icon" aria-hidden="true" />
         This backup is encrypted
       </div>
-      <p className="text-xs text-muted-foreground">Enter the passphrase it was made with. Easy checks it before any part is sent.</p>
+      <p className="text-xs text-muted-foreground">
+        {state.parts.length === 0 && state.server?.errorCode === "passphrase_required"
+          ? "Enter its passphrase again to carry on. Easy keeps it only in memory, so a restart forgets it; the parts already here stay."
+          : "Enter the passphrase it was made with. Easy checks it before any part is sent."}
+      </p>
       <div className="flex flex-wrap items-end gap-2">
         <div className="min-w-56 flex-1 space-y-1.5">
           <label htmlFor={inputId} className="text-xs font-medium">Passphrase</label>

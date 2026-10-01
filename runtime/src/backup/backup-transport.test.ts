@@ -1225,6 +1225,44 @@ describe("an encrypted import", () => {
     expect(registry.getImport(id)).toMatchObject({ status: "staged", partCount: 2, partsReceived: 2 });
   });
 
+  it("says it waits for the passphrase after a restart, refuses to check until then, and carries on once it is entered again", async () => {
+    const { buildImportStatusResponse } = await import("./restore-state.js");
+    const { startPreview } = await import("./import-background.js");
+    const reported = async (id: string) => {
+      const rec = registry.getImport(id);
+      if (!rec) {
+        throw new Error(`no import ${id}`);
+      }
+      return await buildImportStatusResponse(rec);
+    };
+    const { id, part1, part2 } = await encryptedImport("encrestart");
+    await unlockWith(id, { ageHeaderBase64: await readAgeHeaderBase64(part2) });
+    await stage(id, part2, path.basename(part2));
+    await stage(id, part1, path.basename(part1));
+    expect(await reported(id)).toMatchObject({ status: "staged" });
+    expect((await reported(id)).errorCode).toBeUndefined();
+
+    // A restart: the passphrase was only ever in this process's memory.
+    unlock.forgetImportUnlock(id);
+    expect(await reported(id)).toMatchObject({ status: "staged", errorCode: "passphrase_required" });
+    // The check is refused before it touches the import, rather than stopping on the locked parts.
+    expect(() => startPreview(id)).toThrow(/passphrase/);
+    expect(registry.getImport(id)?.status).toBe("staged");
+
+    // Entered again, against the parts already here (no header from a dropped file): the check goes on.
+    await expect(unlockWith(id)).resolves.toEqual({ ok: true });
+    expect((await reported(id)).errorCode).toBeUndefined();
+    const diff = await previewImport(id);
+    expect(diff.entities.map((entity) => entity.id)).toEqual(["a", "b"]);
+    // A plain import never waits for one.
+    const [plain1, plain2] = await writeTwoPartArchive("plainrestart", path.join(tmp, "plainrestart"));
+    const { id: plainId } = staging.createImportRecord("operator");
+    await stage(plainId, plain2, "p2.zip");
+    await stage(plainId, plain1, "p1.zip");
+    expect(await reported(plainId)).toMatchObject({ status: "staged" });
+    expect((await reported(plainId)).errorCode).toBeUndefined();
+  });
+
   it("names an unlocked part by its own header, not its file name, and refuses one without a header or from another backup", async () => {
     const { id, part1, part2 } = await encryptedImport("encnames");
     await unlockWith(id, { ageHeaderBase64: await readAgeHeaderBase64(part2) });

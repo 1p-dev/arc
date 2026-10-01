@@ -430,6 +430,25 @@ describe("restore-state: after the parts arrive", () => {
     ]);
   });
 
+  it("asks for the passphrase again when the runtime holds none, even after this page unlocked", () => {
+    const unlocked = run([
+      { type: "import/opened", importId: "imp1" },
+      { type: "unlock/ok" },
+      { type: "server/status", status: status({ status: "staged", phase: "checking" }) },
+    ]);
+    expect(unlocked.phase).toBe("checking");
+    // Easy restarted: the preview that ran meanwhile stopped on the locked parts, and the runtime says why.
+    const forgotten = restoreReducer(unlocked, {
+      type: "server/status",
+      status: status({ status: "staged", phase: "checking", error: "this backup is encrypted", errorCode: "passphrase_required" }),
+    });
+    expect(forgotten.unlock.status).toBe("needed");
+    expect(forgotten.phase).toBe("passphraseNeeded");
+    const checking = restoreReducer(forgotten, { type: "unlock/start" });
+    expect(checking.phase).toBe("passphraseNeeded");
+    expect(checking.unlock.status).toBe("checking");
+  });
+
   it("says a check that stopped, with its reason, rather than checking for ever", () => {
     const stopped = run([
       { type: "import/opened", importId: "imp1" },

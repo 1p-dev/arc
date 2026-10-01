@@ -393,6 +393,15 @@ function stagedPartFiles(stagingDir: string): Array<{ partNumber: number; filena
   return out.toSorted((a, b) => a.partNumber - b.partNumber);
 }
 
+/** Whether an import's parts are encrypted, as its staging index has it: false while nothing has said, and for an import with no staging. */
+export function isImportEncrypted(importId: string): boolean {
+  if (!IMPORT_ID_RE.test(importId)) {
+    return false;
+  }
+  const stagingDir = stagingPath(importId);
+  return existsSync(stagingDir) && importEncrypted(readIndex(stagingDir)) === true;
+}
+
 /** Count the distinct parts physically present in a staging dir. */
 export function countStagedParts(stagingDir: string): number {
   return new Set(stagedPartFiles(stagingDir).map((part) => part.partNumber)).size;

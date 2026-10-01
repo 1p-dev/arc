@@ -15,6 +15,7 @@ import { writeAudit } from "./audit.js";
 import { MOVE_CODE_PREFIX, type BackupStatusToolOutput } from "./full-contracts.js";
 import { preparedSetDir } from "./prepared-set.js";
 import { addExportPart, createExport, createImport, markExportReady, updateImportStatus } from "./registry.js";
+import { patchRestoreState } from "./restore-state.js";
 import {
   BACKUP_STATUS_READ_PATHS,
   BACKUP_STATUS_TOOL_NAME,
@@ -118,6 +119,19 @@ function poisonedSnapshot(): BackupStatusSnapshot {
           ...smuggled,
         } as never,
         pull: { state: "refused", refusal: "unreachable", ...smuggled } as never,
+        unrestorable: {
+          items: [
+            {
+              type: "skill",
+              id: `notes-${MOVE_CODE}`,
+              name: `see /__files__/${SERVE_TOKEN}/x.zip`,
+              problem: "missing_file",
+              ...smuggled,
+            } as never,
+          ],
+          nextCursor: null,
+          total: 3,
+        },
       },
     ],
     audit: [
@@ -178,7 +192,7 @@ describe("backup_status: who may call it", () => {
   it("takes no parameter that could start, move, unlock or release anything", () => {
     const tool = createBackupStatusTool();
     const properties = Object.keys((tool.parameters as { properties: Record<string, unknown> }).properties);
-    expect(properties.toSorted()).toEqual(["auditLimit", "importId", "limit"]);
+    expect(properties.toSorted()).toEqual(["auditLimit", "importId", "limit", "unrestorableCursor"]);
   });
 });
 
@@ -209,6 +223,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "checklist",
       "createdAt",
       "error",
+      "errorCode",
       "fullRestore",
       "hold",
       "importId",
@@ -218,7 +233,9 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
       "pullState",
       "source",
       "status",
+      "unrestorable",
     ]);
+    expect(Object.keys(output.imports[0].unrestorable.items[0]).toSorted()).toEqual(["id", "name", "problem", "type"]);
     expect(Object.keys(output.audit[0]).toSorted()).toEqual([
       "action",
       "actor",
@@ -257,6 +274,9 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
     expect(restore.blockers.map((blocker) => blocker.code)).toEqual(["wont_fit", "not_fresh"]);
     expect(restore.blockers[0].detail).toMatchObject({ neededBytes: 5, freeBytes: 2 });
     expect(restore.checklist.map((item) => item.kind)).toEqual(["webhookUrl", "reconnectChannel", "goLive"]);
+    expect(restore.unrestorable).toMatchObject({ total: 3, nextCursor: null });
+    expect(restore.unrestorable.items[0]).toMatchObject({ type: "skill", problem: "missing_file" });
+    expect(restore.errorCode).toBeNull();
     // A download link or another origin is never offered as the place to fix something.
     expect(restore.checklist.map((item) => item.link)).toEqual([null, null, "/admin/backups/restore?import=imp1"]);
     expect(output.audit[0].details).toMatchObject({ partCount: 9 });
@@ -449,6 +469,7 @@ describe("backup_status: the lanes' read paths", () => {
       checklist: [],
       error: null,
     }),
+    unrestorable: async () => ({ items: [], nextCursor: null, total: 0 }),
   };
 
   it("reads the mode, the parts on offer, warnings, the move and the pull through them", async () => {
@@ -495,6 +516,71 @@ describe("backup_status: the lanes' read paths", () => {
       "moveStatus",
       "preparedSetStatus",
       "pullStatus",
+      "unrestorable",
     ]);
+  });
+});
+
+describe("backup_status: what an import waits for and what it cannot restore", () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = mkdtempSync(join(tmpdir(), "backup-status-items-"));
+    setOrchestrationDbPathForTests(join(directory, "orchestration.db"));
+  });
+
+  afterEach(() => {
+    closeOrchestrationDb();
+    setOrchestrationDbPathForTests(null);
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  async function call(params: Record<string, unknown>): Promise<BackupStatusToolOutput> {
+    const result = await createBackupStatusTool().execute("call-items", params);
+    return JSON.parse(resultText(result as never)) as BackupStatusToolOutput;
+  }
+
+  it("lists every item the preview cannot restore, a page at a time, each with its problem", async () => {
+    createImport("imp1", "operator");
+    const problems = Array.from({ length: 120 }, (_, index) => ({
+      type: "skill" as const,
+      id: `s${index}`,
+      name: `Skill ${index}`,
+      problem: index % 2 === 0 ? ("missing_file" as const) : ("checksum_mismatch" as const),
+    }));
+    patchRestoreState("imp1", { itemProblems: problems });
+
+    const first = (await call({ importId: "imp1" })).imports[0].unrestorable;
+    expect(first.total).toBe(120);
+    expect(first.items.map((item) => item.id)).toEqual(problems.slice(0, 50).map((item) => item.id));
+    expect(first.items[1]).toEqual({ type: "skill", id: "s1", name: "Skill 1", problem: "checksum_mismatch" });
+    expect(first.nextCursor).toEqual(expect.any(String));
+    const second = (await call({ importId: "imp1", unrestorableCursor: first.nextCursor })).imports[0].unrestorable;
+    expect(second.items.map((item) => item.id)).toEqual(problems.slice(50, 100).map((item) => item.id));
+    const third = (await call({ importId: "imp1", unrestorableCursor: second.nextCursor })).imports[0].unrestorable;
+    expect(third.items.map((item) => item.id)).toEqual(problems.slice(100).map((item) => item.id));
+    expect(third.nextCursor).toBeNull();
+
+    // A cursor it never gave is refused with the way back to the first page.
+    const refused = resultText(
+      (await createBackupStatusTool().execute("call-bad", {
+        importId: "imp1",
+        unrestorableCursor: "not-a-cursor",
+      })) as never,
+    );
+    expect(refused).toContain('"status": "error"');
+    expect(refused).toContain("no unrestorableCursor");
+    // Without an import to focus on, every import starts at its first page.
+    expect((await call({ unrestorableCursor: first.nextCursor })).imports[0].unrestorable.items[0].id).toBe("s0");
+  });
+
+  it("says an encrypted import waits for its passphrase while this instance holds none", async () => {
+    const { createImportRecord } = await import("./import-staging.js");
+    const locked = createImportRecord("operator", { exportId: "lockedexp", encrypted: true });
+    const plain = createImportRecord("operator", { exportId: "plainexp", encrypted: false });
+    const byId = new Map((await call({ limit: 5 })).imports.map((entry) => [entry.importId, entry]));
+    expect(byId.get(locked.id)?.errorCode).toBe("passphrase_required");
+    expect(byId.get(plain.id)?.errorCode).toBeNull();
+    expect(byId.get(locked.id)?.unrestorable).toEqual({ items: [], nextCursor: null, total: 0 });
   });
 });

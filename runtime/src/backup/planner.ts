@@ -85,7 +85,8 @@ export type ImportWarning = {
     | "skipped_dependency"
     | "duplicate_target"
     | "fold_source_missing"
-    | "fold_source_ambiguous";
+    | "fold_source_ambiguous"
+    | "project_home_unlinked";
   entityKey?: string;
   dependencyKey?: string;
   sourceProjectId?: string;
@@ -509,6 +510,32 @@ export function buildImportPlan(input: {
       sourceWorkspaceId,
       targetWorkspaceId: workspace.targetId,
     });
+  }
+
+  // A project the apply creates from a backup that names its home Workspace
+  // (schema 6 and later) must get that home through a manage link. When the
+  // home is one already here that is not added to the project (mapped onto
+  // another Workspace, say), the apply would refuse it, so the review says so
+  // first: a blocking item, never an implicit grant of manage access.
+  if (input.manifest.schemaVersion >= 6) {
+    for (const project of input.manifest.projects) {
+      const homeId = project.defaultWorkspaceSourceId;
+      if (
+        !homeId ||
+        !createsProject(project.sourceId) ||
+        projectDefaultWorkspaces.some((planned) => planned.sourceProjectId === project.sourceId)
+      ) {
+        continue;
+      }
+      const home = plannedByKey.get(`workspace:${homeId}`);
+      warnings.push({
+        code: "project_home_unlinked",
+        sourceProjectId: project.sourceId,
+        entityKey: `workspace:${homeId}`,
+        ...(home ? { targetId: home.targetId } : {}),
+        blocking: true,
+      });
+    }
   }
 
   const targetSourcesByFoldProjectId = new Map<string, TargetFoldSource[]>();

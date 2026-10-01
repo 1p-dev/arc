@@ -1039,9 +1039,14 @@ export interface ImportStatusResponse {
   checklist: FinishChecklistItem[];
   /** Plain failure reason. */
   error: string | null;
+  /** What the import waits for before it can go on, typed, when that is something the operator must do: `passphrase_required` while an encrypted import's parts still have to be read and this instance holds no passphrase for it (none entered yet, or a restart forgot it). Absent otherwise. */
+  errorCode?: ImportStatusErrorCode;
   /** For a pull: the old instance's host, with its port when not the default (`new URL(origin).host` of the pasted code's origin, kept on the pull's row), which the code proves. Absent for an upload. The Restore tab shows this for a pull, never the summary's self-reported `sourceInstanceLabel`. */
   sourceHost?: string;
 }
+
+/** What an import waits for from the operator, as `backup.import.status` reports it. */
+export type ImportStatusErrorCode = "passphrase_required";
 
 /** `backup.import.preview` request; the preview now runs in the background and lands in `backup.import.status`. */
 export interface ImportPreviewRequest {
@@ -1578,6 +1583,10 @@ export interface BackupStatusToolOutput {
     pullRefusal: MoveRefusal | null;
     /** Plain failure reason. */
     error: string | null;
+    /** What the import waits for from the operator, typed (`ImportStatusResponse.errorCode`); null when nothing. */
+    errorCode: ImportStatusErrorCode | null;
+    /** Items the backup lists that the restore leaves out, each with why: one page (pass `unrestorableCursor` with the `importId` for the next) and how many in all. */
+    unrestorable: Page<PreviewItemProblem>;
     /** Items still held, and when Go live happened. */
     hold: { held: number; releasedAt: string | null } | null;
     /** Finish setting up checklist. */

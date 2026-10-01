@@ -24,6 +24,7 @@ import type {
   ImportItemsRequest,
   ImportResolutionV7,
   Page,
+  PreviewItemProblem,
   SelectionMode,
   SelectionV7,
 } from "./full-contracts.js";
@@ -428,6 +429,39 @@ export function pageImportItems(
     items,
     nextCursor: more && last ? encodeCursor({ key: `${last.type}:${last.id}`, id: lastIndex }) : null,
     total,
+  };
+}
+
+/**
+ * One page of the items a preview cannot restore, in the preview's order. The
+ * cursor names the last item served by its `<type>:<id>` key, with its
+ * position as a hint, as `pageImportItems` does; one the list no longer holds
+ * (the preview was run again) is an invalid cursor.
+ */
+export function pageItemProblems(
+  items: readonly PreviewItemProblem[],
+  request: { cursor?: unknown; limit?: unknown } = {},
+): Page<PreviewItemProblem> {
+  const limit = clampLimit(request.limit);
+  const after = readCursor(request.cursor, { key: "string", id: "number" });
+  let start = 0;
+  if (after) {
+    const keyOf = (item: PreviewItemProblem | undefined) => (item ? `${item.type}:${item.id}` : null);
+    const position =
+      keyOf(items[after.id]) === after.key ? after.id : items.findIndex((item) => keyOf(item) === after.key);
+    if (position < 0) {
+      throw new InvalidCursorError("cursor names an item this preview no longer has");
+    }
+    start = position + 1;
+  }
+  const page = items.slice(start, start + limit);
+  const lastIndex = start + page.length - 1;
+  const last = items[lastIndex];
+  return {
+    items: page,
+    nextCursor:
+      lastIndex < items.length - 1 && last ? encodeCursor({ key: `${last.type}:${last.id}`, id: lastIndex }) : null,
+    total: items.length,
   };
 }
 

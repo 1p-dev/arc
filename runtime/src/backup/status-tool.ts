@@ -22,8 +22,10 @@ import {
   type FinishChecklistItem,
   type ImportStatusResponse,
   type MoveStatusResponse,
+  type Page,
   type PreparedSetMode,
   type PreviewBlocker,
+  type PreviewItemProblem,
   type PullStatusResponse,
 } from "./full-contracts.js";
 import { getMove } from "./move/store.js";
@@ -47,6 +49,8 @@ const DEFAULT_LIMIT = 5;
 const MAX_LIMIT = 20;
 const DEFAULT_AUDIT_LIMIT = 10;
 const MAX_AUDIT_LIMIT = 50;
+/** Items an import cannot restore, listed per call. */
+const UNRESTORABLE_PAGE = 50;
 
 // ---------------------------------------------------------------------------
 // What the tool reads
@@ -71,10 +75,12 @@ export interface BackupStatusImportSource {
   createdAt: string;
   status: Pick<
     ImportStatusResponse,
-    "importId" | "status" | "phase" | "source" | "preview" | "hold" | "checklist" | "error"
+    "importId" | "status" | "phase" | "source" | "preview" | "hold" | "checklist" | "error" | "errorCode"
   >;
   /** The pull that feeds it, when its parts arrive by code. */
   pull: Pick<PullStatusResponse, "state" | "refusal"> | null;
+  /** One page of the items its preview cannot restore. */
+  unrestorable: Page<PreviewItemProblem>;
 }
 
 /** Everything one call reads. */
@@ -93,6 +99,8 @@ export interface BackupStatusQuery {
   limit: number;
   /** Audit rows to return. */
   auditLimit: number;
+  /** With `importId`: where to continue that import's list of items it cannot restore. */
+  unrestorableCursor?: string;
 }
 
 /** Reads the snapshot; swapped in tests. May be async: the prepared-set and move status readers are. */
@@ -120,6 +128,8 @@ export interface BackupStatusReadPaths {
   pullStatus(importId: string): Promise<Pick<PullStatusResponse, "state" | "refusal"> | null>;
   /** The import as `backup.import.status` reads it: phase, source, preview, hold and checklist. */
   importStatus(record: ImportRecord): Promise<ImportStatusResponse>;
+  /** One page of the items the import's preview cannot restore; throws `InvalidCursorError` for a cursor it never gave. */
+  unrestorable(record: ImportRecord, cursor: string | undefined): Promise<Page<PreviewItemProblem>>;
 }
 
 /** The real read paths. The prepared set loads on first use; the move loads only for an export with a code. */
@@ -142,6 +152,16 @@ export const BACKUP_STATUS_READ_PATHS: BackupStatusReadPaths = {
   async importStatus(record) {
     const { buildImportStatusResponse } = await import("./restore-state.js");
     return await buildImportStatusResponse(record);
+  },
+  async unrestorable(record, cursor) {
+    const [{ readRestoreState }, { pageItemProblems }] = await Promise.all([
+      import("./restore-state.js"),
+      import("./paging.js"),
+    ]);
+    const state = readRestoreState(record);
+    // An import previewed before every item was kept has the summary's first names only.
+    const items = state.itemProblems ?? state.preview?.itemProblems ?? [];
+    return pageItemProblems(items, { cursor, limit: UNRESTORABLE_PAGE });
   },
 };
 
@@ -177,12 +197,21 @@ async function backupSource(record: ExportRecord, paths: BackupStatusReadPaths):
   };
 }
 
-async function importSource(record: ImportRecord, paths: BackupStatusReadPaths): Promise<BackupStatusImportSource> {
-  const [status, pull] = await Promise.all([paths.importStatus(record), optional(() => paths.pullStatus(record.id))]);
+async function importSource(
+  record: ImportRecord,
+  paths: BackupStatusReadPaths,
+  unrestorableCursor: string | undefined,
+): Promise<BackupStatusImportSource> {
+  const [status, pull, unrestorable] = await Promise.all([
+    paths.importStatus(record),
+    optional(() => paths.pullStatus(record.id)),
+    paths.unrestorable(record, unrestorableCursor),
+  ]);
   return {
     createdAt: iso(record.createdAt),
     status,
     pull: pull ? { state: pull.state, refusal: pull.refusal } : null,
+    unrestorable,
   };
 }
 
@@ -211,7 +240,11 @@ export function createBackupStatusReader(paths: BackupStatusReadPaths = BACKUP_S
     };
     const [backups, imports] = await Promise.all([
       Promise.all((query.importId ? [] : listExports(query.limit)).map((record) => backupSource(record, paths))),
-      Promise.all(importRecords.map((record) => importSource(record, paths))),
+      Promise.all(
+        importRecords.map((record) =>
+          importSource(record, paths, query.importId ? query.unrestorableCursor : undefined),
+        ),
+      ),
     ]);
     return {
       backups,
@@ -342,7 +375,7 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
       move: move ? { state: move.state, expiresAt: move.expiresAt } : null,
       link: BACKUP_TAB_LINK,
     })),
-    imports: snapshot.imports.map(({ createdAt, status, pull }) => ({
+    imports: snapshot.imports.map(({ createdAt, status, pull, unrestorable }) => ({
       importId: status.importId,
       createdAt,
       status: status.status,
@@ -353,6 +386,18 @@ export function buildBackupStatusOutput(snapshot: BackupStatusSnapshot): BackupS
       pullState: pull?.state ?? null,
       pullRefusal: pull?.refusal ?? null,
       error: scrubNullableText(status.error),
+      errorCode: status.errorCode ?? null,
+      // Names and ids come from the archive: scrubbed like any other free text.
+      unrestorable: {
+        items: unrestorable.items.map((item) => ({
+          type: item.type,
+          id: scrubBackupStatusText(item.id),
+          name: scrubBackupStatusText(item.name),
+          problem: item.problem,
+        })),
+        nextCursor: unrestorable.nextCursor,
+        total: unrestorable.total,
+      },
       hold: status.hold
         ? {
             held: status.hold.releasedAt ? 0 : status.hold.items.length,
@@ -380,8 +425,9 @@ function boundedInteger(value: unknown, fallback: number, min: number, max: numb
 export const BACKUP_STATUS_TOOL_DESCRIPTION =
   "Read this instance's backups and restores: recent backups (full or selective, state, parts ready, " +
   "secrets included, a move by code in progress), recent imports (state, phase, what blocks a restore, " +
-  "a pull's state and why it was refused, items paused until Go live, the Finish setting up checklist) and the latest " +
-  "audit entries, each with a link to the exact page. Pass importId for one import. Read-only: it never " +
+  "a pull's state and why it was refused, what it waits for, the items it cannot restore and why, items paused until " +
+  "Go live, the Finish setting up checklist) and the latest audit entries, each with a link to the exact page. Pass " +
+  "importId for one import, and unrestorableCursor with it for the next page of items it cannot restore. Read-only: it never " +
   "returns a passphrase, move code, download link or secret, and starting a backup, moving, restoring " +
   "and Go live stay with the operator on the Backups page. The backup-router skill explains every field.";
 
@@ -413,21 +459,39 @@ export function createBackupStatusTool(options: { read?: BackupStatusReader } = 
           maximum: MAX_AUDIT_LIMIT,
           description: `Latest audit rows to return. Defaults to ${DEFAULT_AUDIT_LIMIT}.`,
         },
+        unrestorableCursor: {
+          type: "string",
+          description:
+            "With importId: the unrestorable.nextCursor a previous call gave, for the next page of items the import cannot restore.",
+        },
       },
     },
     async execute(_toolCallId: string, rawParams: unknown) {
       const params = (rawParams ?? {}) as Record<string, unknown>;
       const importId =
         typeof params.importId === "string" && params.importId.trim() ? params.importId.trim() : undefined;
+      const unrestorableCursor =
+        typeof params.unrestorableCursor === "string" && params.unrestorableCursor
+          ? params.unrestorableCursor
+          : undefined;
       const query: BackupStatusQuery = {
         ...(importId ? { importId } : {}),
         limit: boundedInteger(params.limit, DEFAULT_LIMIT, 1, MAX_LIMIT),
         auditLimit: boundedInteger(params.auditLimit, DEFAULT_AUDIT_LIMIT, 0, MAX_AUDIT_LIMIT),
+        ...(importId && unrestorableCursor ? { unrestorableCursor } : {}),
       };
       let snapshot: BackupStatusSnapshot;
       try {
         snapshot = await read(query);
       } catch (cause) {
+        if (cause instanceof Error && cause.name === "InvalidCursorError") {
+          return errorResult({
+            tool: BACKUP_STATUS_TOOL_NAME,
+            kind: "unsupported",
+            message: "That unrestorableCursor was not given for this import, or its preview has been run again.",
+            remedy: "Call backup_status with the importId and no unrestorableCursor to start from the first page.",
+          });
+        }
         return errorResult({
           tool: BACKUP_STATUS_TOOL_NAME,
           kind: "transient",

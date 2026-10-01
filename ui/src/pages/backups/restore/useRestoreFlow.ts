@@ -135,6 +135,11 @@ export function useRestoreFlow({
       try {
         await api.unlockImport({ importId: current.importId, passphrase, ...(header ? { ageHeaderBase64: header } : {}) });
         dispatch({ type: "unlock/ok" });
+        // Carry on at once: an import that waited only for the passphrase (a
+        // restart forgot it) is checked again without waiting for the next poll.
+        previewRequested.current = null;
+        const status = await api.importStatus(current.importId).catch(() => null);
+        if (status) dispatch({ type: "server/status", status });
       } catch (err) {
         if (err instanceof BackupRpcError && err.code === "wrong_passphrase") dispatch({ type: "unlock/wrong" });
         else dispatch({ type: "unlock/error", message: describeBackupError(err) });
@@ -240,7 +245,9 @@ export function useRestoreFlow({
   }, [connection]);
 
   // Every part is in: check it (the preview runs in the background on the runtime).
-  const staged = state.server?.status === "staged" && !state.server.preview;
+  // Not while the runtime holds no passphrase: the check would only stop on it.
+  const staged =
+    state.server?.status === "staged" && !state.server.preview && state.server.errorCode !== "passphrase_required";
   useEffect(() => {
     if (!staged || !importId || previewRequested.current === importId) return;
     previewRequested.current = importId;

@@ -17,6 +17,7 @@ import type {
   ImportResolutionV7,
   ImportSource,
   ImportStatusResponse,
+  PreviewItemProblem,
   RestoreHold,
 } from "./full-contracts.js";
 import { isPullImport, pullPreview, pullSourceHost } from "./move/readers.js";
@@ -34,6 +35,8 @@ export interface ImportRestoreState {
   source: ImportSource;
   /** The preview summary once a preview finished. */
   preview: ImportPreviewSummary | null;
+  /** Every item the preview found it cannot restore (the summary names the first few); paged by the `backup_status` tool. */
+  itemProblems?: PreviewItemProblem[];
   /** The plan the operator reviewed, by digest, with the resolution it was built from. */
   plan: { digest: string; resolution: ImportResolutionV7 } | null;
   /** The hold of a full restore, until and after Go live. */
@@ -112,16 +115,38 @@ export function patchRestoreState(
   return next;
 }
 
+/** Statuses in which the restore still reads the import's parts. */
+const READS_PARTS: ReadonlySet<string> = new Set(["uploading", "staged", "previewing", "previewed"]);
+
+/**
+ * True when an encrypted import's parts still have to be read and this
+ * process holds no passphrase for it: none was entered yet, or a restart
+ * forgot it (it is only ever held in memory). The page then asks for it in
+ * place, against the parts already staged.
+ */
+async function needsPassphrase(rec: ImportRecord): Promise<boolean> {
+  if (!READS_PARTS.has(rec.status)) {
+    return false;
+  }
+  const [{ isImportEncrypted }, { isImportUnlocked }] = await Promise.all([
+    import("./import-staging.js"),
+    import("./import-unlock.js"),
+  ]);
+  return isImportEncrypted(rec.id) && !isImportUnlocked(rec.id);
+}
+
 /**
  * `backup.import.status`: the import as the Restore tab and the `backup_status`
  * tool read it. A pull reports its source and the old instance's host from the
  * code, and until its first part is staged its preview is the one built from
- * the old instance's listing.
+ * the old instance's listing. `errorCode` says what the operator must do
+ * before it can go on.
  */
 export async function buildImportStatusResponse(rec: ImportRecord): Promise<ImportStatusResponse> {
   const state = readRestoreState(rec);
   const pull = isPullImport(rec.id);
   const sourceHost = pull ? pullSourceHost(rec.id) : null;
+  const locked = await needsPassphrase(rec);
   return {
     importId: rec.id,
     status: rec.status,
@@ -135,6 +160,7 @@ export async function buildImportStatusResponse(rec: ImportRecord): Promise<Impo
     hold: state.hold,
     checklist: state.checklist,
     error: rec.error,
+    ...(locked ? { errorCode: "passphrase_required" as const } : {}),
     ...(sourceHost ? { sourceHost } : {}),
   };
 }

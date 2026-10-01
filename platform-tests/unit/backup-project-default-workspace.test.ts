@@ -26,6 +26,8 @@ import {
   previewImport,
 } from "../../runtime/src/backup/import.js";
 import type { MasterManifestV6 } from "../../runtime/src/backup/manifest.js";
+import { settledBackgroundWork, startPreview } from "../../runtime/src/backup/import-background.js";
+import { getImport } from "../../runtime/src/backup/registry.js";
 import type {
   ExportScope,
   Selection,
@@ -280,6 +282,37 @@ describe("Project default Workspace backup", () => {
     expect(plan?.projects).toEqual([{ sourceProjectId: project.id, targetProjectId: project.id, create: true }]);
   });
 
+  it("stops the check on a damaged home Workspace, naming the project and why", async () => {
+    const project = createProject({ name: "Damaged Home" });
+    insertStandaloneWorkspace("damaged-home", "Damaged Home Workspace");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "damaged-home", access: "manage" });
+    setProjectDefaultWorkspace(project.id, "damaged-home");
+    const exported = await runScopedExport({ kind: "project", projectId: project.id }, { workspaces: ["damaged-home"] });
+    const importId = await stageExport(exported);
+    // The manifest beside the parts sends the home's file somewhere the backup does not hold.
+    const manifest = readExportManifest(exported);
+    const home = manifest.entities.find((entity) => entity.type === "workspace" && entity.id === "damaged-home");
+    expect(home?.path).toEqual(expect.any(String));
+    manifest.entities = manifest.entities.map((entity) =>
+      entity === home ? { ...entity, path: "workspaces/damaged-home/gone.json" } : entity,
+    );
+    // The name is the archive's to say: shown on one line, whatever it holds.
+    manifest.projects[0].name = "Damaged\n\t Home";
+    writeFileSync(
+      join(importStagingDir(importId), `export-${exported.id}.master-manifest.json`),
+      JSON.stringify(manifest),
+    );
+
+    startPreview(importId);
+    await settledBackgroundWork(importId);
+    // Handed back as staged with its reason: what the Restore tab's stopped check shows.
+    expect(getImport(importId)).toMatchObject({
+      status: "staged",
+      error:
+        "The project ‘Damaged Home’ can't be restored: its home Workspace's file is missing or damaged in the backup. Make a new backup on the old instance and restore that.",
+    });
+  });
+
   it("creates no project when nothing chosen belongs to it", async () => {
     const project = createProject({ name: "Untouched" });
     insertStandaloneWorkspace("untouched-home", "Untouched Home");
@@ -529,13 +562,31 @@ describe("Project default Workspace backup", () => {
     };
     const plan = planImport(importId, resolution);
     expect(plan?.projectDefaultWorkspaces).toEqual([]);
+    // The review says so before anything runs: a blocking item naming the
+    // project and its home, never an implicit manage link to kept-default.
+    expect(plan?.warnings).toContainEqual({
+      code: "project_home_unlinked",
+      sourceProjectId: project.id,
+      entityKey: "workspace:source-default",
+      targetId: "kept-default",
+      blocking: true,
+    });
+    expect(plan?.memberships.some((membership) => membership.targetEntityId === "kept-default")).toBe(false);
 
-    await expect(applyImport(importId, { ...resolution, expectedPlan: plan! })).rejects.toThrow(
-      `Project '${project.id}' requires a direct-manage default Workspace mapping`,
-    );
+    // Apply stops on the plan's blocker, before the refusal further in could be reached.
+    const refused = applyImport(importId, { ...resolution, expectedPlan: plan! });
+    await expect(refused).rejects.toThrow("import plan has blockers: project_home_unlinked");
+    await expect(refused).rejects.not.toThrow(/requires a direct-manage default Workspace mapping/);
     expect(getProject(project.id)).toBeNull();
     expect(getDb().prepare("SELECT 1 FROM workspaces WHERE id = ?").get("source-resource"))
       .toBeUndefined();
+
+    // The way out the review names: add the mapped home to the project.
+    const linked = { ...resolution, linkExistingToProjects: ["workspace:source-default"] };
+    const linkedPlan = planImport(importId, linked);
+    expect(linkedPlan?.warnings.filter((warning) => warning.code === "project_home_unlinked")).toEqual([]);
+    await applyImport(importId, { ...linked, expectedPlan: linkedPlan! });
+    expect(getProject(project.id)?.defaultWorkspaceId).toBe("kept-default");
   });
 
   it("synchronously provisions a default for a Project created from a V5 archive", async () => {

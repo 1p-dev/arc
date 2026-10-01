@@ -156,7 +156,8 @@ export type ImportWarning = {
     | "skipped_dependency"
     | "duplicate_target"
     | "fold_source_missing"
-    | "fold_source_ambiguous";
+    | "fold_source_ambiguous"
+    | "project_home_unlinked";
   entityKey?: string;
   dependencyKey?: string;
   sourceProjectId?: string;
@@ -612,9 +613,13 @@ export interface ImportStatusResponse {
   hold: RestoreHold | null;
   checklist: FinishChecklistItem[];
   error: string | null;
+  /** `passphrase_required` while the instance holds no passphrase for an encrypted import whose parts it still reads (a restart forgets it). */
+  errorCode?: ImportStatusErrorCode;
   /** For a pull: the old instance's host from the pasted code's origin, which the code proves. Absent for an upload. */
   sourceHost?: string;
 }
+
+export type ImportStatusErrorCode = "passphrase_required";
 
 export interface ImportPreviewRequest {
   importId: string;

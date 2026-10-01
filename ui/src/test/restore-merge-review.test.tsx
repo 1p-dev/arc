@@ -101,6 +101,31 @@ describe("the merge review's projects", () => {
   });
 });
 
+describe("a project the plan cannot create as chosen", () => {
+  it("is a blocking item in the review, naming the project and the way out, with Import off", async () => {
+    renderReview(preview(), {
+      ...plan([]),
+      warnings: [
+        {
+          code: "project_home_unlinked",
+          sourceProjectId: SOURCE_PROJECT,
+          entityKey: "workspace:launch-home",
+          targetId: "kept-home",
+          blocking: true,
+        },
+      ],
+    });
+    await screen.findByText("Will be created");
+    fireEvent.click(screen.getByRole("button", { name: "Review exact plan" }));
+    expect(
+      await screen.findByText(
+        "‘Launch’ can't be created: its home Workspace is one already here that isn't added to the project, and a new project needs its home. Tick “add to project” on its home Workspace, or choose “Don't map it” there so a new Workspace is made.",
+      ),
+    ).toBeInTheDocument();
+    expect((screen.getByRole("button", { name: "Import" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
 describe("the merge review's items that can't be restored", () => {
   it("names each with why, and counts the ones past the list", async () => {
     renderReview(

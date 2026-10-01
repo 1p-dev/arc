@@ -72,7 +72,11 @@ function itemKey(item: Pick<ImportItem, "type" | "id">): string {
   return `${item.type}:${item.id}`;
 }
 
-function describePlanWarning(warning: ImportWarning): string {
+function describePlanWarning(warning: ImportWarning, projectName: (sourceProjectId: string) => string): string {
+  if (warning.code === "project_home_unlinked") {
+    const project = warning.sourceProjectId ? `‘${projectName(warning.sourceProjectId)}’` : "A project";
+    return `${project} can't be created: its home Workspace is one already here that isn't added to the project, and a new project needs its home. Tick “add to project” on its home Workspace, or choose “Don't map it” there so a new Workspace is made.`;
+  }
   if (warning.code === "fold_source_missing" || warning.code === "fold_source_ambiguous") {
     const sourceName = warning.sourceName?.trim();
     const sourceSlug = warning.foldProjectSlug?.trim();
@@ -478,6 +482,23 @@ export default function ImportsPanel({
                         })
                       }
                     />
+                    {entityIdMap[key] ? (
+                      // Mapped onto an item already here: like a kept item, it joins the project only when ticked.
+                      <label className="flex items-center gap-1 whitespace-nowrap text-xs text-muted-foreground">
+                        <Checkbox
+                          checked={linkExisting.has(key)}
+                          onCheckedChange={(checked) =>
+                            setLinkExisting((current) => {
+                              const next = new Set(current);
+                              if (checked) next.add(key);
+                              else next.delete(key);
+                              return next;
+                            })
+                          }
+                        />
+                        add to project
+                      </label>
+                    ) : null}
                   </div>
                 ) : null}
               </div>
@@ -557,7 +578,10 @@ export default function ImportsPanel({
             ) : null}
             {plan.warnings.map((warning, index) => (
               <div key={`${warning.code}-${index}`} className={warning.blocking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
-                {describePlanWarning(warning)}
+                {describePlanWarning(
+                  warning,
+                  (sourceId) => projectCreateNames[sourceId]?.trim() || preview.projects.find((project) => project.sourceId === sourceId)?.name || sourceId,
+                )}
               </div>
             ))}
           </div>

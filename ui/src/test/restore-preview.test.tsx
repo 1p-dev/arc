@@ -211,6 +211,38 @@ describe("a check that stopped", () => {
   });
 });
 
+describe("a restore whose passphrase Easy forgot", () => {
+  it("asks for it again in place after a restart, then checks the parts already here", async () => {
+    let current = status({ status: "staged", phase: "checking", preview: null, errorCode: "passphrase_required" });
+    const previews = vi.fn(() => ({ started: true }));
+    const unlocks = vi.fn((params: Record<string, unknown>) => {
+      current = status({ status: "staged", phase: "checking", preview: null });
+      return { unlocked: true, params };
+    });
+    state.gateway = fakeGateway({
+      "backup.import.status": () => current,
+      "backup.import.preview": previews,
+      "backup.import.unlock": unlocks,
+    });
+    render(
+      <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
+        <RestoreTab intent="restore" />
+      </MemoryRouter>,
+    );
+    // No files dropped on this page: the prompt says why it asks again.
+    expect(await screen.findByText(/Enter its passphrase again to carry on/)).toBeInTheDocument();
+    expect(screen.queryByText("The backup couldn't be checked")).not.toBeInTheDocument();
+    expect(previews).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Passphrase"), { target: { value: "the passphrase" } });
+    fireEvent.click(screen.getByRole("button", { name: "Unlock" }));
+    // Checked against the parts already here: no header from a dropped file.
+    await waitFor(() => expect(unlocks).toHaveBeenCalledWith({ importId: "imp1", passphrase: "the passphrase" }));
+    await waitFor(() => expect(previews).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText("Checking the backup…")).toBeInTheDocument();
+  });
+});
+
 describe("an instance in use", () => {
   it("names what it already has, by kind and grouped", async () => {
     renderAt(() =>

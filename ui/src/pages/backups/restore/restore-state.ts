@@ -408,6 +408,10 @@ export function derivePhase(state: RestoreState): RestorePhase {
     return "pullSummary";
   }
 
+  // The runtime cannot read the parts until the passphrase is entered again
+  // (Easy restarted, say): ask for it in place, against the parts already there.
+  if (server?.errorCode === "passphrase_required" && unlockPending(state)) return "passphraseNeeded";
+
   // The runtime's word wins once it has one, except while parts are still
   // arriving: then the arrival is what the operator is watching.
   const receiving = !server || server.phase === "receiving";
@@ -607,10 +611,15 @@ export function restoreReducer(state: RestoreState, action: RestoreAction): Rest
       const needsUnlock = status.preview?.blockers.some(
         (b) => b.code === "passphrase_required" || b.code === "wrong_passphrase",
       );
-      const unlock =
+      let unlock =
         needsUnlock && state.unlock.status !== "unlocked" && state.unlock.status !== "checking"
           ? { status: status.preview?.blockers.some((b) => b.code === "wrong_passphrase") ? ("wrong" as const) : ("needed" as const), error: null }
           : state.unlock;
+      // The runtime holds no passphrase for this import (a restart forgot it,
+      // or none was entered on this page): ask for it, whatever this page thought.
+      if (status.errorCode === "passphrase_required" && (unlock.status === "none" || unlock.status === "unlocked")) {
+        unlock = { status: "needed", error: null };
+      }
       const encryptedPull = state.source === "pull" && state.pull?.encrypted && state.unlock.status === "none";
       return withPhase({
         ...state,

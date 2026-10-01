@@ -49,6 +49,7 @@ import {
   type InstanceBundle,
   type ManifestSummaryV7,
   type PreviewBlocker,
+  type PreviewItemProblem,
   type RestoreAccessStore,
 } from "./full-contracts.js";
 import { StagedArchive, isAgeFile, safeStagingPath } from "./import-archive.js";
@@ -58,11 +59,12 @@ import {
   countStagedParts,
   importExtractDir,
   importStagingDir,
+  isImportEncrypted,
   listStagedPartPaths,
   readMasterManifest,
 } from "./import-staging.js";
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
-import { forgetImportUnlock } from "./import-unlock.js";
+import { forgetImportUnlock, isImportUnlocked } from "./import-unlock.js";
 import type { VaultImportSummary } from "./instance-vault.js";
 import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, type MasterManifest } from "./manifest.js";
 import { expandImportResolution } from "./paging.js";
@@ -274,6 +276,15 @@ async function freshInstanceBlockers(
   return { fresh, blockers, bundle, encrypted };
 }
 
+/** Items the preview cannot restore, as kept on the import: names and ids from the archive cut to a bounded length. */
+function boundedItemProblems(items: readonly PreviewItemProblem[]): PreviewItemProblem[] {
+  return items.map((item) => ({
+    ...item,
+    id: item.id.slice(0, MAX_LEFT_BEHIND_NAME),
+    name: item.name.slice(0, MAX_LEFT_BEHIND_NAME),
+  }));
+}
+
 /** Builds the preview summary of a previewed import. */
 export async function buildPreviewSummary(
   importId: string,
@@ -346,11 +357,7 @@ export async function buildPreviewSummary(
     leftBehind,
     leftBehindCount,
     // Kept on the import and sent on every poll, like the left-behind list: the first names, and the count.
-    itemProblems: diff.itemProblems.slice(0, MAX_ITEM_PROBLEMS_LISTED).map((item) => ({
-      ...item,
-      id: item.id.slice(0, MAX_LEFT_BEHIND_NAME),
-      name: item.name.slice(0, MAX_LEFT_BEHIND_NAME),
-    })),
+    itemProblems: boundedItemProblems(diff.itemProblems.slice(0, MAX_ITEM_PROBLEMS_LISTED)),
     itemProblemCount: diff.itemProblems.length,
   };
 }
@@ -526,14 +533,27 @@ export function startPreview(
   if (rec.status !== "staged" && rec.status !== "previewed" && !complete) {
     throw new RestoreRequestError("not_staged", `import not staged: ${rec.status}`);
   }
+  // An encrypted import whose passphrase this process does not hold (a
+  // restart forgets it) cannot be read: refused before it is touched, and
+  // `backup.import.status` says `passphrase_required`.
+  if (isImportEncrypted(importId) && !isImportUnlocked(importId)) {
+    throw new RestoreRequestError(
+      "passphrase_required",
+      "this backup is encrypted and its passphrase is not held here; enter it again",
+    );
+  }
   const previous = rec.status;
   updateImportStatus(importId, "previewing", { error: null });
-  patchRestoreState(importId, { phase: "previewing", preview: null, plan: null });
+  patchRestoreState(importId, { phase: "previewing", preview: null, plan: null, itemProblems: [] });
   runInBackground(importId, async () => {
     try {
       const diff = await previewImport(importId);
       const preview = await buildPreviewSummary(importId, diff, options);
-      patchRestoreState(importId, { phase: "previewing", preview });
+      patchRestoreState(importId, {
+        phase: "previewing",
+        preview,
+        itemProblems: boundedItemProblems(diff.itemProblems),
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       updateImportStatus(importId, previous === "uploading" ? "uploading" : "staged", { error: message });
