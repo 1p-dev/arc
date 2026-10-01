@@ -207,6 +207,8 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   // everyday list, asks about them like any program.
   "[",
   "test",
+  // Waiting (the operator's ruling, 2026-10-01): a pause, with no side effects.
+  "sleep",
 ];
 
 const EVERYDAY_PROGRAM_SET = new Set(EVERYDAY_PROGRAMS);

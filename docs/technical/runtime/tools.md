@@ -98,7 +98,7 @@ Tool policy decides whether an agent can call `exec`; its permission mode decide
 | Mode | What runs without asking |
 |---|---|
 | Conservative (`conservative`) | Only programs the agent has been allowed. Inline code (`python3 -c`), heredocs, a redirect that writes a file and disguised commands ask even for an allowed program. |
-| Most things (`most-things`) | The everyday programs in `EVERYDAY_PROGRAMS` (file and text tools, archives, `curl`, `git`, `python3`, `node`, the package managers, media and document tools, `[` and `test`) and anything allowed; anything new asks once. `rm`, `ssh`, `rsync`, `docker`, `kubectl`, `chmod`, `kill`, `xargs` and `sudo` are left off on purpose, a few document tools count only in a form that runs no code (`isEverydayInvocation`), and `find -exec` asks. |
+| Most things (`most-things`) | The everyday programs in `EVERYDAY_PROGRAMS` (file and text tools, archives, `curl`, `git`, `python3`, `node`, the package managers, media and document tools, `[` and `test`, and `sleep`) and anything allowed; anything new asks once. `rm`, `ssh`, `rsync`, `docker`, `kubectl`, `chmod`, `kill`, `xargs` and `sudo` are left off on purpose, a few document tools count only in a form that runs no code (`isEverydayInvocation`), and `find -exec` asks. |
 | Everything (`everything`) | Anything, including reading another process without the Vault grant. |
 | Custom | Not a fourth policy: the UI's name for a preset plus individual changes (a program blocked on the Permissions tab, a tool allowed or denied on the Tools sub-tab), shown as "Custom (from Most things)". |
 
