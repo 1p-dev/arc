@@ -312,8 +312,12 @@ describe("transparent autoload", () => {
       params: { tools: ["web_search"], call: { q: "cats" } },
     });
 
-    expect(result).toBe(loadResult);
+    // The call did not run, and the model is told so in the coded form a
+    // direct call would have produced, with the load beside it.
     expect(execute).not.toHaveBeenCalled();
+    const answered = result as { details?: Record<string, unknown>; addedToolNames?: string[] };
+    expect(answered.details).toMatchObject({ status: "error", tool: "web_search", error: "invalid_argument" });
+    expect(answered.addedToolNames).toEqual(["web_search"]);
   });
 
   it("merges the load marker with names added by the replayed tool", async () => {
@@ -338,7 +342,7 @@ describe("transparent autoload", () => {
     expect(wrapped[0]?.executionMode).toBe("sequential");
   });
 
-  it("falls back to the load result when the real call throws", async () => {
+  it("answers with the call's coded failure, beside the load, when the real call throws", async () => {
     const attach = createLiveToolAttach<TestTool>({
       resolveDefs: () => [
         {
@@ -355,12 +359,16 @@ describe("transparent autoload", () => {
     const wrapped = attach.wrapTools([{ name: "tools_load", execute: async () => loadResult }]);
     attach.setAgent({ state: { tools: [] } });
 
-    const result = await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
+    const result = (await (wrapped[0].execute as (...a: unknown[]) => Promise<unknown>)({
       toolCallId: "call-2",
       params: { tools: ["web_search"], call: {} },
-    });
+    })) as { details?: Record<string, unknown>; content?: Array<{ text?: string }>; addedToolNames?: string[] };
 
-    expect(result).toBe(loadResult);
+    // A failure, coded as one: the nudge may still read it as a lesson.
+    expect(result.details).toMatchObject({ status: "error", tool: "web_search", error: "search exploded" });
+    expect(result.details?.refusal).toBeUndefined();
+    expect(result.content?.at(-1)?.text).toBe("web_search is loaded and attached to this run; call it directly.");
+    expect(result.addedToolNames).toEqual(["web_search"]);
   });
 
   it("returns the plain load result for an ordinary tools_load call", async () => {
