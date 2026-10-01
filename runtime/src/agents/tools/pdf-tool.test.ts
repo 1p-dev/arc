@@ -516,6 +516,56 @@ describe("createPdfTool", () => {
     });
   });
 
+  it("opens a chat attachment by its workspace path, exactly as the message gives it", async () => {
+    // A channel PDF is named by its path in the chat's workspace, as a web
+    // upload is. That path used to resolve against the gateway's own working
+    // directory and answer "not found" (mai, 2026-10-02).
+    await withTempAgentDir(async (agentDir) => {
+      const { loadSpy } = await stubPdfToolInfra(agentDir, { provider: "anthropic", input: ["text", "document"] });
+      const nativeProviders = await import("./pdf-native-providers.js");
+      vi.spyOn(nativeProviders, "anthropicAnalyzePdf").mockResolvedValue("native summary");
+      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pdf-ws-"));
+      try {
+        const tool = requirePdfTool(
+          createPdfTool({ config: withPdfModel(ANTHROPIC_PDF_MODEL), agentDir, workspaceDir }),
+        );
+
+        await tool.execute("t1", {
+          prompt: "summarize",
+          pdf: "media/inbound/report---6f1c2d3e-0000-4000-8000-000000000001.pdf",
+        });
+
+        expect(loadSpy.mock.calls[0]?.[0]).toBe(
+          path.join(workspaceDir, "media", "inbound", "report---6f1c2d3e-0000-4000-8000-000000000001.pdf"),
+        );
+      } finally {
+        await fs.rm(workspaceDir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  it("says where this chat's attachments are when a guessed attachment path is missing", async () => {
+    await withTempAgentDir(async (agentDir) => {
+      vi.stubEnv("ANTHROPIC_API_KEY", "anthropic-test");
+      const workspaceDir = await fs.mkdtemp(path.join(os.tmpdir(), "easy-pdf-ws-"));
+      try {
+        const tool = requirePdfTool(
+          createPdfTool({ config: withDefaultModel(ANTHROPIC_PDF_MODEL), agentDir, workspaceDir }),
+        );
+
+        await expect(tool.execute("t1", { prompt: "test", pdf: "media/inbound/report.pdf" })).resolves.toMatchObject({
+          details: {
+            status: "error",
+            code: "local_media_not_found",
+            errorContext: { remedy: expect.stringContaining(path.join(workspaceDir, "media", "inbound")) },
+          },
+        });
+      } finally {
+        await fs.rm(workspaceDir, { recursive: true, force: true });
+      }
+    });
+  });
+
   it("uses extraction fallback for non-native models", async () => {
     await withTempAgentDir(async (agentDir) => {
       await stubPdfToolInfra(agentDir, { provider: "openai", input: ["text"] });

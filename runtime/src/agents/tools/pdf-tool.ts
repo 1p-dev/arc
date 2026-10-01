@@ -12,6 +12,7 @@ import {
   resolveProviderVisionModelFromConfig,
 } from "./image-tool.helpers.js";
 import {
+  resolveWorkspaceRelativeMediaPath,
   applyImageModelConfigDefaults,
   buildLocalMediaPathErrorResult,
   describeMediaToolLocalRoots,
@@ -441,7 +442,7 @@ export function createPdfTool(options?: {
           if (trimmed.startsWith("~")) {
             return resolveUserPath(trimmed);
           }
-          return trimmed;
+          return resolveWorkspaceRelativeMediaPath(trimmed, options?.workspaceDir);
         })();
 
         const resolvedPathInfo: { resolved: string; rewrittenFrom?: string } = sandboxConfig
@@ -473,6 +474,7 @@ export function createPdfTool(options?: {
             mediaType: "PDF",
             reference: pdfRaw,
             localRoots,
+            workspaceDir: options?.workspaceDir,
           });
           if (pathError) {
             return pathError;

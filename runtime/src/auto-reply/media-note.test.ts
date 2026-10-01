@@ -3,6 +3,7 @@ import {
   buildInboundMediaNote,
   buildInboundMediaSystemEntry,
   INBOUND_MEDIA_REPLY_HINT,
+  INBOUND_MEDIA_SEND_BACK_HINT,
   INBOUND_MEDIA_WITHOUT_CAPTION_BODY,
   parseStoredInboundMediaNote,
 } from "./media-note.js";
@@ -181,18 +182,37 @@ describe("buildInboundMediaNote", () => {
 });
 
 describe("the inbound media note as a typed entry", () => {
-  it("carries exactly the two lines that used to open the sender's message", () => {
-    const ctx = {
-      MediaPath: "/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg",
-      MediaType: "image/jpeg",
-      MediaUrl: "/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg",
-    };
-    const entry = buildInboundMediaSystemEntry(ctx);
+  const photoPath = "/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg";
+  const photoCtx = { MediaPath: photoPath, MediaType: "image/jpeg", MediaUrl: photoPath };
+
+  it("names a file that reached the workspace once, at its workspace path, and never its media-store path", () => {
+    const entry = buildInboundMediaSystemEntry(photoCtx, [
+      {
+        ref: { path: "media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg", fileName: "file_133.jpg" },
+        index: 0,
+      },
+    ]);
     expect(entry).toEqual({
       type: "inbound-media",
-      text: `${buildInboundMediaNote(ctx)}\n${INBOUND_MEDIA_REPLY_HINT}`,
+      text: `Files sent with this message:\n- file_133.jpg is at media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg\n\n${INBOUND_MEDIA_SEND_BACK_HINT}`,
+      // Where the runner finds the picture for a vision model, never in the text.
+      data: { imagePaths: [photoPath] },
       idempotencyKey: "inbound-media",
     });
+    expect(entry?.text).not.toContain("/state/media");
+  });
+
+  it("keeps the note's line, with its media-store path, for a file that did not reach the workspace", () => {
+    expect(buildInboundMediaSystemEntry(photoCtx)?.text).toBe(
+      `${buildInboundMediaNote(photoCtx)}\n\n${INBOUND_MEDIA_SEND_BACK_HINT}`,
+    );
+  });
+
+  it("scopes the blocked-path rule to what the model sends, apart from the files' paths", () => {
+    expect(INBOUND_MEDIA_SEND_BACK_HINT.startsWith("Sending media back:")).toBe(true);
+    expect(INBOUND_MEDIA_SEND_BACK_HINT).toContain(
+      "In a MEDIA: line, absolute paths (MEDIA:/...) and ~ paths are blocked",
+    );
   });
 
   it("is absent when no file needs a note", () => {
@@ -205,8 +225,15 @@ describe("the inbound media note as a typed entry", () => {
       MediaType: "application/pdf",
       InboundMediaContext: '<file name="report.pdf" mime="application/pdf">\nquarterly figures\n</file>',
     };
-    expect(buildInboundMediaSystemEntry(ctx)?.text).toBe(
-      `${buildInboundMediaNote(ctx)}\n${INBOUND_MEDIA_REPLY_HINT}\n\n${ctx.InboundMediaContext}`,
+    expect(
+      buildInboundMediaSystemEntry(ctx, [
+        {
+          ref: { path: "media/inbound/report---6f1c2d3e-0000-4000-8000-000000000001.pdf", fileName: "report.pdf" },
+          index: 0,
+        },
+      ])?.text,
+    ).toBe(
+      `Files sent with this message:\n- report.pdf is at media/inbound/report---6f1c2d3e-0000-4000-8000-000000000001.pdf\n\n${INBOUND_MEDIA_SEND_BACK_HINT}\n\n${ctx.InboundMediaContext}`,
     );
   });
 

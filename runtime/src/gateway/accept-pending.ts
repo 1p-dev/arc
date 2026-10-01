@@ -108,3 +108,73 @@ export function peekAcceptPending(sessionKey: string): AcceptPendingEntry | null
   }
   return entry;
 }
+
+/**
+ * How the gateway tells its web clients that a session's accept marker came or
+ * went outside a run's own lifecycle frames. Installed once by the gateway's
+ * agent event handler (`server-chat.ts`), which owns the `sessions.changed`
+ * push; absent elsewhere (a CLI, a unit test), where marking alone is right.
+ */
+export type AcceptPendingAnnouncer = (params: {
+  sessionKey: string;
+  runId: string;
+  phase: "accepted" | "settled";
+}) => void;
+
+const ANNOUNCER_KEY = Symbol.for("g1.gateway.acceptPendingAnnouncer");
+
+function announcerSlot(): { current: AcceptPendingAnnouncer | null } {
+  return resolveGlobalSingleton(ANNOUNCER_KEY, () => ({ current: null as AcceptPendingAnnouncer | null }));
+}
+
+export function setAcceptPendingAnnouncer(announcer: AcceptPendingAnnouncer | null): void {
+  announcerSlot().current = announcer;
+}
+
+function announce(params: Parameters<AcceptPendingAnnouncer>[0]): void {
+  try {
+    announcerSlot().current?.(params);
+  } catch {
+    // Best-effort, like the marker itself: a failed push never fails the message.
+  }
+}
+
+/**
+ * An inbound channel message was accepted for `sessionKey`, and its run (to be
+ * `runId`) has work to do first: the media understanding pass, the workspace
+ * copy of its files, a voice note's transcription. Marks the session the way
+ * an accepted web send is marked, and tells the web chat now, so the chat
+ * shows the session working from the moment the message arrived rather than
+ * from the moment the run began. The run's own `lifecycle:start` clears the
+ * marker and carries the indicator on (`server-chat.ts`).
+ */
+export function announceInboundAccepted(params: { sessionKey: string; runId: string }): void {
+  const sessionKey = params.sessionKey?.trim();
+  const runId = params.runId?.trim();
+  if (!sessionKey || !runId) {
+    return;
+  }
+  markAcceptPending({ sessionKey, runId });
+  announce({ sessionKey, runId, phase: "accepted" });
+}
+
+/**
+ * The accepted message is done with its part: its run started (and cleared
+ * the marker already), it was queued behind another run, it was answered
+ * without one, it was dropped, or its preparation failed. Clears the marker if
+ * it is still this message's, and only then tells the web chat, so a session
+ * is never left looking busy by a message that started no run.
+ */
+export function settleInboundAccepted(params: { sessionKey: string; runId: string }): void {
+  const sessionKey = params.sessionKey?.trim();
+  const runId = params.runId?.trim();
+  if (!sessionKey || !runId) {
+    return;
+  }
+  const existing = store().get(sessionKey);
+  if (!existing || existing.runId !== runId) {
+    return;
+  }
+  store().delete(sessionKey);
+  announce({ sessionKey, runId, phase: "settled" });
+}

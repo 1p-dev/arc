@@ -28,6 +28,7 @@
     "identity",
     "inbound-media-context-cutover.json",
     "inbound-media-note-cutover.json",
+    "inbound-media-voice-cutover.json",
     "jobs",
     "logs",
     "migrations",

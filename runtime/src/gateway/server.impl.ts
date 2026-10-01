@@ -510,6 +510,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // (`sessions/inbound-media-note-cutover.ts`).
   recordInboundMediaNoteCutover();
   recordInboundMediaNoteCutover(Date.now(), "context");
+  recordInboundMediaNoteCutover(Date.now(), "voice");
 
   // Inbound direct routing gains legacy DM continuity only inside the runtime:
   // the probe reads the session store, which unit tests and CLI paths must not.

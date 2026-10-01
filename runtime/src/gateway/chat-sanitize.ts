@@ -213,18 +213,52 @@ function storedSenderWords(text: string, ownFiles: ReadonlySet<string>, timestam
   ) {
     words = trailing.before;
   }
-  return extractMediaUserText(words) ?? "";
+  // The pass wrote the channel's `Body`, which opens with the channel's
+  // envelope (`stripEnvelope`, the reader the display already uses) before
+  // the placeholder; read past it so the placeholder is seen for what it is.
+  return extractMediaUserText(stripEnvelope(words)) ?? "";
+}
+
+/**
+ * A transcribed channel voice note stored before the voice cut-over: the
+ * runtime wrote the transcript, then the channel's `Body` when the sender
+ * wrote no words, which is the channel's envelope and its placeholder
+ * (`[Telegram <sender> ...] <media:audio>`), then the manifest. That last
+ * paragraph is dropped; the transcript stays as the message, as a web voice
+ * note's does. Only when the row's manifest holds a voice recording the
+ * runtime transcribed (origin `voice-recorder`, audio), and only when the
+ * paragraph is exactly an envelope (`stripEnvelope` removes one) followed by
+ * nothing but a placeholder. Anything else is the sender's text and stays.
+ */
+function storedVoiceNoteWords(text: string, hasTranscribedVoiceNote: boolean, timestamp: number): string {
+  const cutover = readInboundMediaNoteCutover("voice");
+  if (!hasTranscribedVoiceNote || cutover === undefined || timestamp >= cutover) {
+    return text;
+  }
+  const split = text.lastIndexOf("\n\n");
+  if (split <= 0) {
+    return text;
+  }
+  const last = text.slice(split + 2);
+  const opened = stripEnvelope(last);
+  if (opened === last || extractMediaUserText(opened) !== undefined) {
+    return text;
+  }
+  return text.slice(0, split).trimEnd();
 }
 
 const TRAILING_MANIFEST_RE = /<chat-attachments>([\s\S]*?)<\/chat-attachments>\s*$/;
 
 /**
- * Show a message stored between the two cut-overs as what the sender sent. Such
- * a row already carries its files as a manifest the runtime wrote (every entry
- * a file it put in the chat's `media/inbound/`), but kept, in front of it, the
- * text the media understanding pass extracted from a document and the
- * channel's placeholder. Those go (`storedSenderWords`); the manifest stays,
- * and the UI draws the files from it as for any message.
+ * Show a message stored after the note's cut-over as what the sender sent.
+ * Such a row already carries its files as a manifest the runtime wrote (every
+ * entry a file it put in the chat's `media/inbound/`), but may have kept, in
+ * front of it, the text the media understanding pass extracted from a
+ * document and the channel's envelope and placeholder (`storedSenderWords`,
+ * before the context cut-over), or, after a voice note's transcript, the
+ * channel's envelope and placeholder (`storedVoiceNoteWords`, before the voice
+ * cut-over). Those go; the manifest stays, and the UI draws the files from it
+ * as for any message.
  */
 function projectStoredManifestRow(entry: Record<string, unknown>): Record<string, unknown> | null {
   if (entry.provenance !== undefined || typeof entry.timestamp !== "number") {
@@ -249,13 +283,18 @@ function projectStoredManifestRow(entry: Record<string, unknown>): Record<string
     return null;
   }
   const files = new Set<string>();
+  let hasTranscribedVoiceNote = false;
   try {
     const refs = JSON.parse(manifest[1] ?? "") as unknown;
     if (!Array.isArray(refs) || refs.length === 0) {
       return null;
     }
     for (const ref of refs) {
-      const refPath = (ref as { path?: unknown } | null)?.path;
+      const {
+        path: refPath,
+        origin,
+        mimeType,
+      } = (ref ?? {}) as { path?: unknown; origin?: unknown; mimeType?: unknown };
       if (
         typeof refPath !== "string" ||
         path.posix.dirname(refPath) !== INBOUND_MEDIA_RELATIVE_DIR ||
@@ -264,12 +303,18 @@ function projectStoredManifestRow(entry: Record<string, unknown>): Record<string
         return null;
       }
       files.add(path.posix.basename(refPath));
+      hasTranscribedVoiceNote ||=
+        origin === "voice-recorder" && typeof mimeType === "string" && mimeType.startsWith("audio/");
     }
   } catch {
     return null;
   }
   const stored = textBlock.text.slice(0, manifest.index).trimEnd();
-  const words = storedSenderWords(stored, files, entry.timestamp);
+  const words = storedVoiceNoteWords(
+    storedSenderWords(stored, files, entry.timestamp),
+    hasTranscribedVoiceNote,
+    entry.timestamp,
+  );
   if (words === stored) {
     return null;
   }

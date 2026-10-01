@@ -256,7 +256,7 @@ import {
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
-import { detectAndLoadPromptImages, imageReferenceText } from "./images.js";
+import { detectAndLoadPromptImages, imageReferenceText, inboundImagePaths } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
 import {
   prepareInputSystemEntryRetryForModel,
@@ -3907,6 +3907,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             ? { images: [], detectedRefs: [], loadedCount: 0, skippedCount: 0 }
             : await detectAndLoadPromptImages({
                 prompt: imageReferenceText(promptForModel, params.inboundSystemEntries),
+                imagePaths: inboundImagePaths(params.inboundSystemEntries),
                 workspaceDir: effectiveWorkspace,
                 model: params.model,
                 existingImages: params.images,
