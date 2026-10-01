@@ -268,6 +268,9 @@ type UiModule = {
   formatPartFileName: (exportId: string, partNumber: number, encrypted: boolean) => string;
   parsePartFileName: (name: string) => unknown;
   formatPreparedSetManifestFileName: (exportId: string, encrypted: boolean) => string;
+  formatPreparedSetInfoFileName: (exportId: string) => string;
+  formatPreparedSetBundleFileName: (exportId: string) => string;
+  BUNDLE_INFO_ENTRY: string;
 };
 
 describe("the UI's copies of the backup constants and part-name helpers", () => {
@@ -291,6 +294,7 @@ describe("the UI's copies of the backup constants and part-name helpers", () => 
       "MAX_BACKUP_PASSPHRASE_LENGTH",
       "EXPORT_WARNINGS_LISTED",
       "EXPORT_SKIPPED_LISTED",
+      "BUNDLE_INFO_ENTRY",
     ] as const) {
       expect(mirror[name], name).toBe((runtimeContracts as Record<string, unknown>)[name]);
     }
@@ -349,6 +353,14 @@ describe("the UI's copies of the backup constants and part-name helpers", () => 
     ] as Array<[string, boolean]>) {
       expect(outcome(() => mirror.formatPreparedSetManifestFileName(exportId, encrypted))).toEqual(
         outcome(() => runtimeContracts.formatPreparedSetManifestFileName(exportId, encrypted)),
+      );
+    }
+    for (const exportId of ["abc", "a b", "", "../x"]) {
+      expect(outcome(() => mirror.formatPreparedSetInfoFileName(exportId))).toEqual(
+        outcome(() => runtimeContracts.formatPreparedSetInfoFileName(exportId)),
+      );
+      expect(outcome(() => mirror.formatPreparedSetBundleFileName(exportId))).toEqual(
+        outcome(() => runtimeContracts.formatPreparedSetBundleFileName(exportId)),
       );
     }
   });

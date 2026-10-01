@@ -5,6 +5,12 @@
 // An encrypted part starts with the `age` header instead, so it is known by
 // its name and the `age` magic line. Parts of backups made before schema 7
 // have no `part.json` and are known by their name.
+//
+// A backup downloaded as one file is an uncompressed tar of the parts, the
+// manifest and a note: its entries are read from their headers and each is
+// handed on as a slice of the dropped file, never copied, so they upload and
+// are checked exactly as parts dropped one by one. The note (`info.txt`, or
+// `export-<id>-info.txt` beside the parts) is for people and is passed over.
 
 import {
   AGE_FILE_MAGIC,
@@ -22,11 +28,23 @@ const HEAD_BYTES = 64 * 1024;
 
 const ZIP_LOCAL_HEADER = 0x04034b50;
 const MANIFEST_NAME_RE = /^export-([0-9a-z]{1,64})\.master-manifest(?:\s*\(\d+\)|-\d+)?\.json(\.age)?$/i;
+/** The note a set carries: `info.txt` in the single file, `export-<id>-info.txt` beside the parts, however the browser renamed a copy. */
+const INFO_NAME_RE = /^(?:export-[0-9a-z]{1,64}-)?info(?:\s*\(\d+\)|-\d+)?\.txt$/i;
+/** A note is a few hundred bytes; anything this size or larger with its name is not one. */
+const INFO_MAX_BYTES = 64 * 1024;
+
+const TAR_BLOCK = 512;
+/** More entries than any set holds: a file claiming more is not one of ours. */
+const TAR_MAX_ENTRIES = 10_000;
 
 export type ReadResult =
   | { kind: "part"; part: DroppedPart }
   | { kind: "manifest"; manifest: DroppedManifest }
-  | { kind: "rejected"; file: RejectedFile };
+  | { kind: "rejected"; file: RejectedFile }
+  /** The set's note: for people, passed over without a word. */
+  | { kind: "ignored"; name: string }
+  /** A backup downloaded as one file: its entries, each a slice of it. */
+  | { kind: "bundle"; name: string; files: File[] };
 
 function reject(name: string, reason: RejectReason): ReadResult {
   return { kind: "rejected", file: { name, reason } };
@@ -138,8 +156,67 @@ function readManifestJson(text: string): { partCount: number | null; summary: Ma
   }
 }
 
+function headerText(block: Uint8Array, start: number, length: number): string {
+  const field = block.subarray(start, start + length);
+  const end = field.indexOf(0);
+  return new TextDecoder().decode(end === -1 ? field : field.subarray(0, end));
+}
+
+/** A ustar number: octal text, or base-256 when its first byte has the top bit set. Null when it is neither. */
+function headerNumber(block: Uint8Array, start: number, length: number): number | null {
+  if ((block[start] & 0x80) !== 0) {
+    let value = block[start] & 0x7f;
+    for (let i = start + 1; i < start + length; i += 1) value = value * 256 + block[i];
+    return Number.isSafeInteger(value) ? value : null;
+  }
+  const text = headerText(block, start, length).trim();
+  return /^[0-7]*$/.test(text) ? (text === "" ? 0 : parseInt(text, 8)) : null;
+}
+
+function headerChecksumMatches(block: Uint8Array): boolean {
+  const stored = headerNumber(block, 148, 8);
+  let sum = 0;
+  for (let i = 0; i < TAR_BLOCK; i += 1) sum += i >= 148 && i < 156 ? 0x20 : block[i];
+  return stored === sum;
+}
+
+function isTar(head: Uint8Array): boolean {
+  return head.length >= TAR_BLOCK && headerText(head, 257, 6).startsWith("ustar") && headerChecksumMatches(head.subarray(0, TAR_BLOCK));
+}
+
+/**
+ * The regular files of a ustar archive, each as its name and where its bytes
+ * are. Null when it is not one this could have written: a bad checksum, an
+ * entry that is not a plain file with a plain name, or one running past the
+ * end. An archive cut short lists the entries that are whole.
+ */
+export async function readTarEntries(file: Blob): Promise<Array<{ name: string; offset: number; size: number }> | null> {
+  const entries: Array<{ name: string; offset: number; size: number }> = [];
+  let offset = 0;
+  while (offset + TAR_BLOCK <= file.size) {
+    const block = new Uint8Array(await file.slice(offset, offset + TAR_BLOCK).arrayBuffer());
+    if (block.every((byte) => byte === 0)) break;
+    if (!headerText(block, 257, 6).startsWith("ustar") || !headerChecksumMatches(block)) return null;
+    const type = block[156];
+    const size = headerNumber(block, 124, 12);
+    const prefix = headerText(block, 345, 155);
+    const name = headerText(block, 0, 100);
+    if ((type !== 0x30 && type !== 0) || size === null || prefix !== "") return null;
+    if (!/^[^/\\]+$/.test(name) || name === "." || name === "..") return null;
+    const start = offset + TAR_BLOCK;
+    if (start + size > file.size) break;
+    entries.push({ name, offset: start, size });
+    if (entries.length > TAR_MAX_ENTRIES) return null;
+    offset = start + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
+  }
+  return entries;
+}
+
 /** Says what one dropped file is. Never throws: an unreadable file is a rejection. */
 export async function readDroppedFile(file: File): Promise<ReadResult> {
+  if (INFO_NAME_RE.test(file.name.trim()) && file.size < INFO_MAX_BYTES) {
+    return { kind: "ignored", name: file.name };
+  }
   const manifestName = MANIFEST_NAME_RE.exec(file.name.trim());
   let head: Uint8Array;
   try {
@@ -171,6 +248,23 @@ export async function readDroppedFile(file: File): Promise<ReadResult> {
         partCount,
         summary,
       },
+    };
+  }
+
+  if (isTar(head)) {
+    let entries: Awaited<ReturnType<typeof readTarEntries>>;
+    try {
+      entries = await readTarEntries(file);
+    } catch {
+      return reject(file.name, "unreadable");
+    }
+    if (!entries || entries.length === 0) return reject(file.name, "notBackup");
+    return {
+      kind: "bundle",
+      name: file.name,
+      files: entries.map(
+        (entry) => new File([file.slice(entry.offset, entry.offset + entry.size)], entry.name, { lastModified: file.lastModified }),
+      ),
     };
   }
 
@@ -248,7 +342,17 @@ export async function readDrop(files: readonly File[]): Promise<{
   manifest: DroppedManifest | null;
   rejected: RejectedFile[];
 }> {
-  const results = await Promise.all(files.map((file) => readDroppedFile(file)));
+  const results: ReadResult[] = [];
+  for (const result of await Promise.all(files.map((file) => readDroppedFile(file)))) {
+    if (result.kind !== "bundle") {
+      results.push(result);
+      continue;
+    }
+    // The single file's entries, read as if dropped one by one; one more archive inside is not ours.
+    for (const inner of await Promise.all(result.files.map((file) => readDroppedFile(file)))) {
+      results.push(inner.kind === "bundle" ? reject(inner.name, "notBackup") : inner);
+    }
+  }
   const parts: DroppedPart[] = [];
   const rejected: RejectedFile[] = [];
   let manifest: DroppedManifest | null = null;
@@ -257,7 +361,7 @@ export async function readDrop(files: readonly File[]): Promise<{
     else if (result.kind === "manifest") {
       if (manifest) rejected.push({ name: result.manifest.name, reason: "duplicate" });
       else manifest = result.manifest;
-    } else rejected.push(result.file);
+    } else if (result.kind === "rejected") rejected.push(result.file);
   }
   return { parts, manifest, rejected };
 }

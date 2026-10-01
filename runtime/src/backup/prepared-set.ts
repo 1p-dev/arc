@@ -41,22 +41,33 @@ import { open as openFile, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { extendServedFile, getServedFile, removeServedFile, serveFilePath } from "../agents/tools/serve-file.js";
+import {
+  extendServedFile,
+  getServedFile,
+  removeServedFile,
+  serveCompositeFile,
+  serveFilePath,
+} from "../agents/tools/serve-file.js";
 import {
   getOrchestrationDb as getDb,
   orchestrationDataDir as dataDir,
   sqlParams,
 } from "../easy-db/orchestration-store.js";
+import { resolveOperatorTimeZone } from "../infra/operator-time-zone.js";
 import { sampleDiskMounts, type StatfsFn } from "../infra/resource-disk.js";
 import { reserveStorage, type StorageReservation } from "../infra/storage-admission.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { listAudit } from "./audit.js";
+import { backupInfoText } from "./backup-info.js";
 import {
   BACKUP_SCHEMA_VERSION_V7,
+  BUNDLE_INFO_ENTRY,
   EXPORT_SKIPPED_LISTED,
   EXPORT_WARNINGS_LISTED,
   ROLLING_WINDOW_PARTS,
+  formatPreparedSetBundleFileName,
+  formatPreparedSetInfoFileName,
   formatPreparedSetManifestFileName,
   type ExportNote,
   type ExportNotesRequest,
@@ -234,6 +245,11 @@ interface PreparedSetRow {
   manifestBytes: number | null;
   manifestSha256: string | null;
   manifestServeToken: string | null;
+  /** The plain-language note beside the parts, once the set is complete. */
+  infoFilename: string | null;
+  infoServeToken: string | null;
+  /** The finished whole set as one tar, served as it is read. */
+  bundleServeToken: string | null;
 }
 
 function getSetRow(exportId: string): PreparedSetRow | null {
@@ -581,9 +597,49 @@ function serveManifest(params: {
   return served.token;
 }
 
+function serveInfo(params: {
+  exportId: string;
+  path: string;
+  filename: string;
+  expiresAt: number;
+  token?: string | null;
+}): string {
+  const minutes = linkTtlMinutes(params.expiresAt);
+  return serveFilePath(params.path, {
+    filename: params.filename,
+    contentType: "text/plain; charset=utf-8",
+    ttlMinutes: minutes,
+    maxTtlMinutes: minutes,
+    ownsFile: true,
+    servedFor: "backup export",
+    disposition: "attachment",
+    ...(params.token ? { token: params.token } : {}), // secret-scan-ok: a link id, not a credential
+  }).token;
+}
+
+/** The note written beside a finished set, from its manifest: counts and facts, never a name or a path. */
+function preparedSetInfo(manifest: Record<string, unknown> & { parts: unknown[] }, encrypted: boolean): string {
+  const summary = (manifest.summary ?? null) as ManifestSummaryV7 | null;
+  const scope = manifest.scope as { kind?: unknown } | undefined;
+  const made = typeof manifest.createdAt === "string" ? new Date(manifest.createdAt) : new Date();
+  const parts = manifest.parts as Array<{ bytes?: unknown }>;
+  return backupInfoText({
+    createdAt: Number.isNaN(made.getTime()) ? new Date() : made,
+    timeZone: resolveOperatorTimeZone()?.timeZone ?? "UTC",
+    version: summary?.sourceRuntimeVersion ?? "unknown",
+    wholeInstance: scope?.kind === "instance",
+    counts: summary?.counts ?? {},
+    projects: Array.isArray(manifest.projects) ? manifest.projects.length : 0,
+    includesSecrets: summary?.includesSecrets === true, // secret-scan-ok: a flag, not a credential
+    encrypted,
+    partCount: parts.length,
+    totalBytes: parts.reduce((sum, part) => sum + (typeof part.bytes === "number" ? part.bytes : 0), 0),
+  });
+}
+
 /**
- * The writer's `onPartFinalized`. A rolling window offers the part now; a whole
- * set records it as preparing and offers every part at `finishPreparedSet`.
+ * The writer's `onPartFinalized`: the part is offered now, in either mode. A
+ * rolling window also counts it against its two parts on disk.
  */
 export async function registerFinalizedPart(exportId: string, part: WrittenPart): Promise<void> {
   const run = runs().get(exportId);
@@ -675,6 +731,23 @@ export async function finishPreparedSet(params: {
     sha256: manifestSha256,
   });
 
+  // The plain-language note, never encrypted: it holds nothing sensitive. A
+  // note that cannot be written leaves the backup without it, never failed.
+  let info: { infoFilename: string; infoServeToken: string } | null = null;
+  try {
+    const infoFilename = formatPreparedSetInfoFileName(exportId);
+    const infoPath = join(outDir, infoFilename);
+    writeFileSync(infoPath, preparedSetInfo(params.manifest, encrypted), "utf-8");
+    info = {
+      infoFilename,
+      infoServeToken: serveInfo({ exportId, path: infoPath, filename: infoFilename, expiresAt: params.expiresAt }), // secret-scan-ok: a link id, not a credential
+    };
+  } catch (error) {
+    log.warn(
+      `evt=backup_info_unwritten export=${exportId} error=${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
   const parts = listExportParts(exportId);
   if (set.mode === "wholeSet") {
     // Each part was offered as it was written, until the set's deadline; the
@@ -693,6 +766,7 @@ export async function finishPreparedSet(params: {
     manifestBytes,
     manifestSha256,
     manifestServeToken: manifestLink, // secret-scan-ok: a link id, not a credential
+    ...info,
     ...(summary && typeof summary === "object" ? { summaryJson: JSON.stringify(summary) } : {}),
   });
   runs().delete(exportId);
@@ -728,8 +802,10 @@ export function discardPreparedSet(exportId: string): void {
     }
   }
   const set = getSetRow(exportId);
-  if (set?.manifestServeToken) {
-    removeServedFile(set.manifestServeToken);
+  for (const token of [set?.manifestServeToken, set?.infoServeToken, set?.bundleServeToken]) {
+    if (token) {
+      removeServedFile(token);
+    }
   }
   try {
     rmSync(preparedSetDir(exportId), { recursive: true, force: true });
@@ -888,6 +964,92 @@ function ensureManifestLink(record: ExportRecord, set: PreparedSetRow): string |
   return link;
 }
 
+function ensureInfoLink(record: ExportRecord, set: PreparedSetRow): string | null {
+  if (!set.infoFilename) {
+    return null;
+  }
+  const path = join(preparedSetDir(record.id), set.infoFilename);
+  const current = set.infoServeToken ? getServedFile(set.infoServeToken) : undefined;
+  if (current && current.filePath === path) {
+    return current.token;
+  }
+  const expiresAt = linksExpireAt(record, set);
+  if (expiresAt === null || expiresAt <= Date.now() || !existsSync(path)) {
+    return null;
+  }
+  const link = serveInfo({
+    exportId: record.id,
+    path,
+    filename: set.infoFilename,
+    expiresAt,
+    token: set.infoServeToken, // secret-scan-ok: a link id, not a credential
+  });
+  if (link !== set.infoServeToken) {
+    updateSetRow(record.id, { infoServeToken: link }); // secret-scan-ok: a link id, not a credential
+  }
+  return link;
+}
+
+/**
+ * The finished whole set as one tar (`bundle.ts`): every part in order, the
+ * manifest, then the note as `BUNDLE_INFO_ENTRY`. Offered only while every
+ * part is still on disk with the size it was written at; served under its
+ * stored token, re-made after a restart, and expiring with the set.
+ */
+async function ensureBundleLink(
+  record: ExportRecord,
+  set: PreparedSetRow,
+): Promise<{ token: string; bytes: number } | null> {
+  const expiresAt = linksExpireAt(record, set);
+  if (expiresAt === null || expiresAt <= Date.now() || !set.manifestFilename || set.manifestBytes === null) {
+    return null;
+  }
+  const dir = preparedSetDir(record.id);
+  const parts = listExportParts(record.id).toSorted((a, b) => a.partNumber - b.partNumber);
+  if (parts.length === 0 || parts.some((part) => part.state === "deleted" || part.state === "preparing")) {
+    return null;
+  }
+  const files = parts.map((part) => ({ name: part.filename, path: join(dir, part.filename), size: part.bytes }));
+  files.push({ name: set.manifestFilename, path: join(dir, set.manifestFilename), size: set.manifestBytes });
+  const etag = createHash("sha256");
+  for (const part of parts) {
+    etag.update(part.sha256);
+  }
+  etag.update(set.manifestSha256 ?? "");
+  if (set.infoFilename) {
+    const infoPath = join(dir, set.infoFilename);
+    if (existsSync(infoPath)) {
+      files.push({ name: BUNDLE_INFO_ENTRY, path: infoPath, size: statSync(infoPath).size });
+      etag.update(readFileSync(infoPath));
+    }
+  }
+  for (const file of files) {
+    if (!existsSync(file.path) || statSync(file.path).size !== file.size) {
+      return null;
+    }
+  }
+  const { tarSegments } = await import("./bundle.js");
+  const { segments, size } = tarSegments(files, new Date(record.createdAt));
+  const current = set.bundleServeToken ? getServedFile(set.bundleServeToken) : undefined;
+  if (current?.segments) {
+    return { token: current.token, bytes: size }; // secret-scan-ok: a link id, not a credential
+  }
+  const minutes = linkTtlMinutes(expiresAt);
+  const served = serveCompositeFile(segments, {
+    filename: formatPreparedSetBundleFileName(record.id),
+    contentType: "application/x-tar",
+    etag: etag.digest("hex"),
+    ttlMinutes: minutes,
+    maxTtlMinutes: minutes,
+    servedFor: "backup export",
+    ...(set.bundleServeToken ? { token: set.bundleServeToken } : {}), // secret-scan-ok: a link id, not a credential
+  });
+  if (served.token !== set.bundleServeToken) {
+    updateSetRow(record.id, { bundleServeToken: served.token }); // secret-scan-ok: a link id, not a credential
+  }
+  return { token: served.token, bytes: size }; // secret-scan-ok: a link id, not a credential
+}
+
 function phaseOf(record: ExportRecord, set: PreparedSetRow | null): ExportPhase {
   if (record.status === "failed") {
     return "failed";
@@ -980,7 +1142,10 @@ async function readPreparedSet(
       downloadUrl: token ? downloadUrl(token, part.filename) : null,
     };
   });
-  const manifestToken = links && set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
+  const complete = links && set !== null && live && set.phase === "done";
+  const manifestToken = complete && set ? ensureManifestLink(record, set) : null;
+  const infoToken = complete && set ? ensureInfoLink(record, set) : null;
+  const bundle = complete && set && set.mode === "wholeSet" ? await ensureBundleLink(record, set) : null;
   const { skipped, skippedCount, warnings, warningCount } = recordedNotes(exportId);
   const status: ExportStatusResponse = {
     exportId,
@@ -990,6 +1155,9 @@ async function readPreparedSet(
     progress: { entitiesDone: set?.entitiesDone ?? 0, entitiesTotal: set?.entitiesTotal ?? 0 },
     parts,
     manifestUrl: manifestToken && set?.manifestFilename ? downloadUrl(manifestToken, set.manifestFilename) : null,
+    infoUrl: infoToken && set?.infoFilename ? downloadUrl(infoToken, set.infoFilename) : null,
+    bundleUrl: bundle ? downloadUrl(bundle.token, formatPreparedSetBundleFileName(exportId)) : null,
+    bundleBytes: bundle?.bytes ?? null,
     expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
     skipped,
     skippedCount,

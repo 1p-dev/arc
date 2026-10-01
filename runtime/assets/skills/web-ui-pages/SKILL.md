@@ -153,7 +153,7 @@ Everything the operator configures or supervises about their installation lives 
 | `/admin/vault` | Vault | Encrypted keys, passwords and secure notes. Stored values are never displayed. |
 | `/admin/skills` | Skills | The catalogue of skills agents can use: browse, search and preview, and install a missing dependency. Creating, importing and editing skills happens through the assistant and on a project's Skills tab. |
 | `/admin/fold` | Fold | Search indexing across Fold items: health, contents, usage and controls. `?project=<canonical-id>` focuses one item. |
-| `/admin/backups` | Backups | Back up, move or restore the whole instance. Restore is `/admin/backups/restore`, and each section of its "..." menu is its own route. |
+| `/admin/backups` | Backups | Back up, move or restore the whole instance. Restore is `/admin/backups/restore`, the Log is `/admin/backups/log`, and each section of its "..." menu is its own route. |
 
 ## Deep-link patterns — quick reference
 

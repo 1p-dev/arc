@@ -170,6 +170,25 @@ export function formatPreparedSetManifestFileName(exportId: string, encrypted: b
   return `export-${exportId}.master-manifest.json${encrypted ? ".age" : ""}`;
 }
 
+/** The plain-language note offered beside a set's parts once it is complete; never encrypted, it holds nothing sensitive. */
+export function formatPreparedSetInfoFileName(exportId: string): string {
+  if (!EXPORT_ID_RE.test(exportId)) {
+    throw new Error("invalid_export_id");
+  }
+  return `export-${exportId}-info.txt`;
+}
+
+/** A finished whole set as one uncompressed tar: every part, the manifest, then the note as `BUNDLE_INFO_ENTRY`. */
+export function formatPreparedSetBundleFileName(exportId: string): string {
+  if (!EXPORT_ID_RE.test(exportId)) {
+    throw new Error("invalid_export_id");
+  }
+  return `export-${exportId}.tar`;
+}
+
+/** The note's name inside the single file. */
+export const BUNDLE_INFO_ENTRY = "info.txt";
+
 /** The prepared-set manifest: the master manifest with `parts` filled (each part's length and SHA-256) and the preparation block. Published as the set's last download and as the move's manifest offer. */
 export interface PreparedSetManifest extends Omit<MasterManifestV7, "parts"> {
   /** Every part, with the bytes and SHA-256 of the file as served (the `.age` file when encrypted). */
@@ -780,6 +799,12 @@ export interface ExportStatusResponse {
   parts: PreparedPartStatus[];
   /** Link to the prepared-set manifest once the set is complete, else null. */
   manifestUrl: string | null;
+  /** Link to the plain-language note (`formatPreparedSetInfoFileName`) once the set is complete, else null. */
+  infoUrl?: string | null;
+  /** Link to the whole set as one tar (`formatPreparedSetBundleFileName`) once a whole set is complete with every part still here, else null. */
+  bundleUrl?: string | null;
+  /** The single file's length in bytes, beside `bundleUrl`. */
+  bundleBytes?: number | null;
   /** ISO expiry of the prepared parts. */
   expiresAt: string | null;
   /** What the export deliberately left out, capped at `EXPORT_SKIPPED_LISTED`; `backup.export.notes` pages them all. */

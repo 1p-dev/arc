@@ -681,8 +681,8 @@ describe("the prepared download", () => {
     await waitFor(() =>
       expect(clicked).toEqual(["/__files__/tok1/export-e1-part-001.zip", "/__files__/tok2/export-e1-part-002.zip"]),
     );
-    // The set completes: the last part, then the manifest, each once.
-    current = status();
+    // The set completes: the last part, then the manifest and the note, each once.
+    current = status({ infoUrl: "/__files__/toki/export-e1-info.txt" });
     await waitFor(
       () =>
         expect(clicked).toEqual([
@@ -690,9 +690,148 @@ describe("the prepared download", () => {
           "/__files__/tok2/export-e1-part-002.zip",
           "/__files__/tok3/export-e1-part-003.zip",
           "/__files__/tokm/export-e1.master-manifest.json",
+          "/__files__/toki/export-e1-info.txt",
         ]),
       { timeout: 6000 },
     );
+  });
+
+  /** A folder as the File System Access API hands one over, recording what is written into it. */
+  function fakeFolder(already: Record<string, number> = {}) {
+    const opened: Record<string, number> = {};
+    const seeks: Record<string, number[]> = {};
+    const written: Record<string, number> = {};
+    const folder = {
+      name: "Backups",
+      getFileHandle: async (name: string) => ({
+        getFile: async () => ({ size: already[name] ?? 0 }),
+        createWritable: async () => {
+          opened[name] = (opened[name] ?? 0) + 1;
+          return {
+            seek: async (position: number) => {
+              (seeks[name] ??= []).push(position);
+            },
+            write: async (data: Uint8Array) => {
+              written[name] = (written[name] ?? 0) + data.byteLength;
+            },
+            close: async () => undefined,
+            abort: async () => undefined,
+          };
+        },
+      }),
+    };
+    return { folder, opened, seeks, written };
+  }
+
+  /** A response whose body is `bytes` bytes, in one chunk. */
+  function served(bytes: number, statusCode: number) {
+    let sent = false;
+    return {
+      status: statusCode,
+      body: {
+        getReader: () => ({
+          read: async () => {
+            if (sent) return { done: true, value: undefined };
+            sent = true;
+            return { done: false, value: new Uint8Array(bytes) };
+          },
+        }),
+      },
+    };
+  }
+
+  it("Download all asks for a folder once, saves each part there as it is written and the manifest and note last, never a click per file", async () => {
+    const anchorClicks = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    // Part 1 was partly saved by an earlier try.
+    const { folder, opened, seeks, written } = fakeFolder({ "export-e1-part-001.zip": 4 });
+    const picker = vi.fn(async () => folder);
+    vi.stubGlobal("showDirectoryPicker", picker);
+    const fetches: Array<[string, string | undefined]> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: { headers?: Record<string, string> }) => {
+        const range = init?.headers?.Range;
+        fetches.push([url, range]);
+        const from = range ? Number(/bytes=(\d+)-/.exec(range)?.[1] ?? 0) : 0;
+        return served((url.includes("tokm") || url.includes("toki") ? 5 : 10) - from, range ? 206 : 200);
+      }),
+    );
+    const small = status().parts.map((part) => ({ ...part, bytes: 10 }));
+    current = status({ phase: "packing", status: "building", parts: small.slice(0, 2), manifestUrl: null });
+    renderPrepared();
+    fireEvent.click(await screen.findByRole("button", { name: "Download all to a folder" }));
+    await waitFor(() => expect(opened).toEqual({ "export-e1-part-001.zip": 1, "export-e1-part-002.zip": 1 }));
+    expect(picker).toHaveBeenCalledTimes(1);
+    // Part 1 resumes where it stopped; part 2 starts from the beginning.
+    expect(fetches.slice(0, 2)).toEqual([
+      ["/__files__/tok1/export-e1-part-001.zip", "bytes=4-"],
+      ["/__files__/tok2/export-e1-part-002.zip", undefined],
+    ]);
+    expect(seeks).toEqual({ "export-e1-part-001.zip": [4] });
+    expect(written).toEqual({ "export-e1-part-001.zip": 6, "export-e1-part-002.zip": 10 });
+    expect(screen.getByRole("button", { name: "Saving each part to “Backups”" })).toBeInTheDocument();
+
+    // The set completes: the last part, the manifest and the note, each saved once into the same folder.
+    current = status({ parts: small, infoUrl: "/__files__/toki/export-e1-info.txt" });
+    await waitFor(
+      () =>
+        expect(opened).toEqual({
+          "export-e1-part-001.zip": 1,
+          "export-e1-part-002.zip": 1,
+          "export-e1-part-003.zip": 1,
+          "export-e1.master-manifest.json": 1,
+          "export-e1-info.txt": 1,
+        }),
+      { timeout: 6000 },
+    );
+    expect(picker).toHaveBeenCalledTimes(1);
+    expect(anchorClicks).not.toHaveBeenCalled();
+    const list = screen.getByRole("list", { name: "Backup parts" });
+    await waitFor(() => expect(within(list).getAllByText("Saved")).toHaveLength(5));
+    vi.unstubAllGlobals();
+  });
+
+  it("does nothing when the folder picker is closed", async () => {
+    vi.stubGlobal("showDirectoryPicker", vi.fn(async () => {
+      throw new DOMException("closed", "AbortError");
+    }));
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    renderPrepared();
+    fireEvent.click(await screen.findByRole("button", { name: "Download all to a folder" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Download all to a folder" })).toBeInTheDocument();
+    vi.unstubAllGlobals();
+  });
+
+  it("offers the finished set as one file, first where the browser cannot save into a folder, and the note beside the parts", async () => {
+    current = status({ bundleUrl: "/__files__/tokb/export-e1.tar", bundleBytes: 3.2 * GB, infoUrl: "/__files__/toki/export-e1-info.txt" });
+    renderPrepared();
+    const one = await screen.findByRole("link", { name: /Download as one file \(3\.20 GB\)/ });
+    expect(one).toHaveAttribute("href", "/__files__/tokb/export-e1.tar");
+    expect(one).toHaveAttribute("download", "export-e1.tar");
+    expect(one.compareDocumentPosition(screen.getByRole("button", { name: "Download all" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("link", { name: /About this backup/ })).toHaveAttribute("download", "export-e1-info.txt");
+    // Plain parts: no word about encryption.
+    expect(screen.queryByText(/\.age files/)).not.toBeInTheDocument();
+  });
+
+  it("offers no single file while the set is still being prepared", async () => {
+    current = status({ phase: "packing", status: "building", parts: status().parts.slice(0, 2), manifestUrl: null, bundleUrl: null });
+    renderPrepared();
+    await screen.findByText(/Preparing your backup: part 3/);
+    expect(screen.queryByRole("link", { name: /Download as one file/ })).not.toBeInTheDocument();
+  });
+
+  it("says once that encrypted parts open with the passphrase, in Easy or with the free age tool", async () => {
+    current = status({ parts: status().parts.map((part) => ({ ...part, filename: `${part.filename}.age` })) });
+    renderPrepared();
+    expect(
+      await screen.findByText("Encrypted with your passphrase (.age files). Easy opens them on restore; they also open with the free age tool."),
+    ).toBeInTheDocument();
   });
 
   it("offers a plain link per part and the manifest once ready", async () => {

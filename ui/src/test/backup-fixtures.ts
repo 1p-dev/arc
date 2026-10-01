@@ -100,6 +100,46 @@ export function manifestFile(exportId: string, partCount: number): File {
   });
 }
 
+/** One ustar header, as the runtime's single-file download writes them; `overrides` bends a field for hostile cases. */
+export function tarHeader(name: string, size: number, overrides: { type?: string; prefix?: string; checksum?: number } = {}): Uint8Array<ArrayBuffer> {
+  const block = new Uint8Array(512);
+  const put = (text: string, offset: number, length: number) => block.set(encoder.encode(text).subarray(0, length), offset);
+  const octal = (value: number, length: number) => `${value.toString(8).padStart(length - 1, "0")}\0`;
+  put(name, 0, 100);
+  put(octal(0o644, 8), 100, 8);
+  put(octal(0, 8), 108, 8);
+  put(octal(0, 8), 116, 8);
+  put(octal(size, 12), 124, 12);
+  put(octal(1_759_311_000, 12), 136, 12);
+  put(overrides.type ?? "0", 156, 1);
+  put("ustar\0", 257, 6);
+  put("00", 263, 2);
+  if (overrides.prefix) put(overrides.prefix, 345, 155);
+  put("        ", 148, 8);
+  const sum = block.reduce((total, byte) => total + byte, 0);
+  put(`${(overrides.checksum ?? sum).toString(8).padStart(6, "0")}\0 `, 148, 8);
+  return block;
+}
+
+/** A single-file download: each entry's header, its bytes and padding, then two empty blocks. */
+export function tarOf(entries: ReadonlyArray<{ name: string; data: Uint8Array } | Uint8Array>, fileName = "export-abc.tar"): File {
+  const chunks: Uint8Array[] = [];
+  for (const entry of entries) {
+    if (entry instanceof Uint8Array) {
+      chunks.push(entry);
+      continue;
+    }
+    chunks.push(tarHeader(entry.name, entry.data.length), entry.data, new Uint8Array((512 - (entry.data.length % 512)) % 512));
+  }
+  chunks.push(new Uint8Array(1024));
+  return new File([concat(...chunks)], fileName, { type: "application/x-tar" });
+}
+
+/** A file's bytes, read the way jsdom can. */
+export async function bytesOf(file: Blob): Promise<Uint8Array> {
+  return new Uint8Array(await file.arrayBuffer());
+}
+
 export type RpcHandler = (params: Record<string, unknown>) => unknown;
 
 /** A gateway whose `request` answers from a method table; an unknown method is a test failure. */

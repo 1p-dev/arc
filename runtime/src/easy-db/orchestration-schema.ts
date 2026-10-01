@@ -983,6 +983,11 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // (backup/restore-state.ts). JSON, because every field is a shared contract
   // shape the UI reads whole, and it survives the restore's restart.
   migrateAddColumn(db, "backup_imports", "restoreJson", "TEXT");
+  // Every finished set's plain-language note, and the whole set as one tar
+  // (backup/prepared-set.ts): their link ids, re-served after a restart.
+  migrateAddColumn(db, "backup_prepared_sets", "infoFilename", "TEXT");
+  migrateAddColumn(db, "backup_prepared_sets", "infoServeToken", "TEXT");
+  migrateAddColumn(db, "backup_prepared_sets", "bundleServeToken", "TEXT");
   migrateAddColumn(
     db,
     "memory_systems",

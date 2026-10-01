@@ -249,6 +249,25 @@ export function formatPreparedSetManifestFileName(exportId: string, encrypted: b
   return `export-${exportId}.master-manifest.json${encrypted ? ".age" : ""}`;
 }
 
+/** The plain-language note beside a set's parts; never encrypted. */
+export function formatPreparedSetInfoFileName(exportId: string): string {
+  if (!EXPORT_ID_RE.test(exportId)) {
+    throw new Error("invalid_export_id");
+  }
+  return `export-${exportId}-info.txt`;
+}
+
+/** A finished whole set as one uncompressed tar. */
+export function formatPreparedSetBundleFileName(exportId: string): string {
+  if (!EXPORT_ID_RE.test(exportId)) {
+    throw new Error("invalid_export_id");
+  }
+  return `export-${exportId}.tar`;
+}
+
+/** The note's name inside the single file. */
+export const BUNDLE_INFO_ENTRY = "info.txt";
+
 export type PreparedPartState = "preparing" | "ready" | "downloaded" | "moved" | "deleted";
 
 export interface PreparedPartStatus {
@@ -436,6 +455,9 @@ export interface ExportStatusResponse {
   measuring?: ExportEstimateProgress | null;
   parts: PreparedPartStatus[];
   manifestUrl: string | null;
+  infoUrl?: string | null;
+  bundleUrl?: string | null;
+  bundleBytes?: number | null;
   expiresAt: string | null;
   skipped: Array<{ type: string; id: string; reason: string }>;
   skippedCount: number;

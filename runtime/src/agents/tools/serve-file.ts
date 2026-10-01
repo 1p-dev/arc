@@ -17,6 +17,7 @@ import * as crypto from "crypto";
 import * as fsSync from "fs";
 import * as fs from "fs/promises";
 import * as path from "path";
+import { Readable } from "stream";
 import {
   resolveByteRange,
   satisfiedContentRange,
@@ -44,6 +45,13 @@ const SERVE_TOKEN_RE = /^[0-9a-f]{32}$/;
 
 // ── Types ────────────────────────────────────────────────────────────────
 
+/**
+ * One piece of a served file made of several, in order: bytes held here (a
+ * tar header, padding), or the whole of a file on disk, which must still have
+ * the size it had when the serve was made.
+ */
+export type ServedSegment = { kind: "bytes"; data: Buffer } | { kind: "file"; path: string; size: number };
+
 interface ServedFile {
   token: string;
   filePath: string;
@@ -70,6 +78,12 @@ interface ServedFile {
   servedInFull: boolean;
   /** Called on every GET of the file, before its bytes are sent (a rolling backup learns the next part was asked for). */
   onRequested?: () => void;
+  /**
+   * A file assembled from these pieces as it is sent (a backup's set as one
+   * tar), never written out: `filePath` is then only a label. Its byte offsets
+   * are fixed, so `Range` resumes it like any other file.
+   */
+  segments?: ServedSegment[];
   /**
    * The agent that asked for this serve. The tool's `list` and `remove` see
    * only the calling agent's own entries. A serve the runtime made for itself
@@ -197,6 +211,85 @@ export function serveFilePath(
       `${new Date(entry.expiresAt).toISOString()} (token ${token.slice(0, 8)}...)`,
   );
   return entry;
+}
+
+/**
+ * Serve a file the RUNTIME assembles from pieces as it sends it (a backup's
+ * finished set as one tar), with no agent check and no file of its own: the
+ * pieces' files belong to their own serves and are never deleted by this one.
+ * The caller vouches for a strong `etag` covering every piece, so a resumed
+ * download is never stitched from two different sets. Never hand it a path an
+ * agent supplied.
+ */
+export function serveCompositeFile(
+  segments: ServedSegment[],
+  opts: {
+    filename: string;
+    contentType: string;
+    etag: string;
+    ttlMinutes: number;
+    maxTtlMinutes: number;
+    servedFor: string;
+    token?: string;
+    disposition?: "inline" | "attachment";
+  },
+): ServedFile {
+  const served = serveFilePath(`composite:${opts.filename}`, {
+    filename: opts.filename,
+    contentType: opts.contentType,
+    ttlMinutes: opts.ttlMinutes,
+    maxTtlMinutes: opts.maxTtlMinutes,
+    ownsFile: false,
+    servedFor: opts.servedFor,
+    etag: opts.etag,
+    disposition: opts.disposition ?? "attachment",
+    ...(opts.token ? { token: opts.token } : {}), // secret-scan-ok: a link id, not a credential
+  });
+  served.segments = segments.map((segment) => (segment.kind === "bytes" ? segment : { ...segment }));
+  return served;
+}
+
+/** The total length of a composite serve, or null when one of its files is gone or has changed size. */
+function compositeSize(segments: ServedSegment[]): number | null {
+  let size = 0;
+  for (const segment of segments) {
+    if (segment.kind === "bytes") {
+      size += segment.data.length;
+      continue;
+    }
+    try {
+      if (fsSync.statSync(segment.path).size !== segment.size) {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    size += segment.size;
+  }
+  return size;
+}
+
+/** The bytes `[start, end]` of a composite serve, read piece by piece as they are sent. */
+async function* compositeBytes(segments: ServedSegment[], start: number, end: number): AsyncGenerator<Buffer> {
+  let offset = 0;
+  for (const segment of segments) {
+    const length = segment.kind === "bytes" ? segment.data.length : segment.size;
+    const from = Math.max(start, offset);
+    const to = Math.min(end, offset + length - 1);
+    if (from <= to) {
+      if (segment.kind === "bytes") {
+        yield segment.data.subarray(from - offset, to - offset + 1);
+      } else {
+        for await (const chunk of fsSync.createReadStream(segment.path, { start: from - offset, end: to - offset })) {
+          yield chunk as Buffer;
+        }
+      }
+    }
+    offset += length;
+    if (offset > end) {
+      return;
+    }
+  }
 }
 
 /** Why an agent's serve was refused: a code the tool returns and a sentence for the agent. */
@@ -468,13 +561,23 @@ export async function serveFileHttpHandler(req: any, res: any) {
   // 500 MB asset by holding all 500 MB in the runtime, synchronously, blocking
   // the event loop for the duration. Streaming imposes no size limit -- it just
   // stops the file passing through memory in one piece.
-  let stat: fsSync.Stats;
-  try {
-    stat = fsSync.statSync(entry.filePath);
-  } catch {
-    res.writeHead(404, { "Content-Type": "text/plain" });
-    res.end("File not found on disk");
-    return;
+  let stat: { size: number; mtimeMs: number; ino: number };
+  if (entry.segments) {
+    const size = compositeSize(entry.segments);
+    if (size === null) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("File not found on disk");
+      return;
+    }
+    stat = { size, mtimeMs: entry.createdAt, ino: 0 };
+  } else {
+    try {
+      stat = fsSync.statSync(entry.filePath);
+    } catch {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("File not found on disk");
+      return;
+    }
   }
 
   // One `bytes` range, a strong ETag and `If-Range`, so a broken download of a
@@ -526,7 +629,9 @@ export async function serveFileHttpHandler(req: any, res: any) {
     return;
   }
 
-  const stream = fsSync.createReadStream(entry.filePath, { start, end });
+  const stream = entry.segments
+    ? Readable.from(compositeBytes(entry.segments, start, end))
+    : fsSync.createReadStream(entry.filePath, { start, end });
   let failed = false;
   // A read error after headers are sent can only be signalled by destroying the
   // response; the client sees a truncated body, which is the honest outcome.
@@ -543,7 +648,7 @@ export async function serveFileHttpHandler(req: any, res: any) {
 }
 
 /** The strong validator: the caller's (a SHA-256) or the file's identity, which any rewrite changes. */
-function servedFileEtag(entry: ServedFile, stat: fsSync.Stats): string {
+function servedFileEtag(entry: ServedFile, stat: { size: number; mtimeMs: number; ino: number }): string {
   if (entry.etag) {
     return `"${entry.etag}"`;
   }

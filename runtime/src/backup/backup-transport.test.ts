@@ -13,6 +13,7 @@ import path from "node:path";
 import { PassThrough } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import archiver from "archiver";
+import { Parser as TarParser } from "tar";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ApplyContext } from "./apply-types.js";
 import type { ManifestEntity } from "./manifest.js";
@@ -56,7 +57,8 @@ const { createServeFileTool, getServedFile, serveFileHttpHandler, serveFilePath 
   await import("../agents/tools/serve-file.js");
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../easy-db/orchestration-store.js");
 const { resetStorageAdmissionForTests } = await import("../infra/storage-admission.js");
-const { formatPartFileName, PART_HEADER_ENTRY } = await import("./full-contracts.js");
+const { formatPartFileName, formatPreparedSetManifestFileName, PART_HEADER_ENTRY } =
+  await import("./full-contracts.js");
 const {
   EXTRACTED_DIRNAME,
   MAX_BACKUP_PARTS,
@@ -161,6 +163,25 @@ function masterManifest(exportId: string, partCount: number, entities: ManifestE
     entities,
     parts: [],
   };
+}
+
+/** Every entry of a tar, read with node-tar: its name and its bytes. */
+async function readTar(buffer: Buffer): Promise<Array<{ name: string; data: Buffer }>> {
+  const entries: Array<{ name: string; data: Buffer }> = [];
+  await new Promise<void>((resolve, reject) => {
+    const parser = new TarParser({
+      strict: true,
+      onReadEntry: (entry) => {
+        const chunks: Buffer[] = [];
+        entry.on("data", (chunk: Buffer) => chunks.push(chunk));
+        entry.on("end", () => entries.push({ name: entry.path, data: Buffer.concat(chunks) }));
+      },
+    });
+    parser.on("end", () => resolve());
+    parser.on("error", reject);
+    parser.end(buffer);
+  });
+  return entries;
 }
 
 function sha256(data: Buffer | string): string {
@@ -411,6 +432,70 @@ describe("the whole set", () => {
     };
     expect(parsed.parts.map((part) => part.sha256)).toEqual(parts.map((part) => part.sha256));
     expect(parsed.preparedSet).toEqual({ mode: "wholeSet", encrypted: false });
+
+    // The note, offered beside the parts once the set is complete.
+    expect(ready?.infoUrl).toMatch(/export-whole1-info\.txt$/);
+    const note = (await fetchServed(ready!.infoUrl!)).body.toString("utf-8");
+    expect(note).toMatch(/^An Easy backup\n/);
+    expect(note).toContain("Parts: 2 parts");
+
+    // The whole set as one file: every part, the manifest and the note, in that order, byte for byte.
+    expect(ready?.bundleUrl).toMatch(/export-whole1\.tar$/);
+    const whole = await fetchServed(ready!.bundleUrl!);
+    expect(whole.status).toBe(200);
+    expect(whole.headers["Content-Type"]).toBe("application/x-tar");
+    expect(Number(whole.headers["Content-Length"])).toBe(whole.body.length);
+    expect(whole.body.length).toBe(ready!.bundleBytes);
+    const entries = await readTar(whole.body);
+    const manifestName = formatPreparedSetManifestFileName(exportId, false);
+    expect(entries.map((entry) => entry.name)).toEqual([
+      parts[0].filename,
+      parts[1].filename,
+      manifestName,
+      "info.txt",
+    ]);
+    expect(entries[0].data.equals(fs.readFileSync(parts[0].path))).toBe(true);
+    expect(entries[1].data.equals(fs.readFileSync(parts[1].path))).toBe(true);
+    expect(entries[2].data.equals(fs.readFileSync(path.join(outDir, manifestName)))).toBe(true);
+    expect(entries[3].data.toString("utf-8")).toBe(note);
+    // Its offsets are fixed: a range is the same bytes every time, and resumes on its ETag.
+    const slice = await fetchServed(ready!.bundleUrl!, { range: "bytes=700-1300" });
+    expect(slice.status).toBe(206);
+    expect(slice.body.equals(whole.body.subarray(700, 1301))).toBe(true);
+    const resumed = await fetchServed(ready!.bundleUrl!, {
+      range: "bytes=1024-",
+      "if-range": String(whole.headers.ETag),
+    });
+    expect(resumed.status).toBe(206);
+    expect(resumed.body.equals(whole.body.subarray(1024))).toBe(true);
+    // The same link and length when read again.
+    const again = await prepared.preparedSetStatus(exportId, { links: true });
+    expect(again?.bundleUrl).toBe(ready?.bundleUrl);
+    expect(again?.bundleBytes).toBe(ready?.bundleBytes);
+  });
+
+  it("offers no single file once a part has changed on disk, and never serves a changed one", async () => {
+    const exportId = "whole3";
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted: false });
+    const outDir = prepared.preparedSetDir(exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId,
+      onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+    });
+    await writer.append("one.txt", "one");
+    const parts = await writer.close();
+    await prepared.finishPreparedSet({
+      exportId,
+      manifest: { ...masterManifest(exportId, 1, []), parts: parts.map(({ path: _p, ...rest }) => rest) },
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    });
+    const url = (await prepared.preparedSetStatus(exportId, { links: true }))!.bundleUrl!;
+    fs.appendFileSync(parts[0].path, "tampered");
+    expect((await fetchServed(url)).status).toBe(404);
+    expect((await prepared.preparedSetStatus(exportId, { links: true }))?.bundleUrl).toBeNull();
   });
 
   it("keeps its links after a restart, under the same token", async () => {
@@ -439,6 +524,104 @@ describe("the whole set", () => {
     const after = (await prepared.preparedSetStatus(exportId, { links: true }))!.parts[0].downloadUrl;
     expect(after).toBe(before);
     expect((await fetchServed(after!)).status).toBe(200);
+  });
+});
+
+describe("the note beside a set", () => {
+  /** A manifest full of names a note must never repeat. */
+  function namedManifest(
+    exportId: string,
+    parts: Array<{ partNumber: number; filename: string; sha256: string; bytes: number }>,
+  ) {
+    return {
+      ...masterManifest(exportId, parts.length, [skillEntity("zebra-secret-skill", 1, "body")]),
+      scope: { kind: "instance" },
+      createdAt: "2026-10-01T09:30:00.000Z",
+      projects: [
+        { sourceId: "p-zebra", name: "Project Zebra Holdings", defaultWorkspaceSourceId: null },
+        { sourceId: "p-quokka", name: "Quokka Ventures", defaultWorkspaceSourceId: null },
+      ],
+      summary: {
+        sourceRuntimeVersion: "0.3.278",
+        sourceInstanceLabel: "alice-laptop.example.com",
+        counts: { agent: 30, skill: 167, chat: 1204, workspace: 12, instance: 1 },
+        restoredBytes: 123,
+        hasInstanceEntity: true,
+        includesSecrets: true,
+        encrypted: false,
+      },
+      parts,
+    };
+  }
+
+  async function finishedNote(encrypted: boolean): Promise<string> {
+    const exportId = encrypted ? "noteenc" : "noteplain";
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted });
+    const outDir = prepared.preparedSetDir(exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const passphrase = BackupPassphrase.from("correct horse battery staple"); // secret-scan-ok: a test passphrase
+    const encryption = encrypted ? passphrasePartEncryption(passphrase) : undefined;
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId,
+      ...(encryption ? { encryption } : {}),
+      onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+    });
+    await writer.append("workspaces/zebra/notes.md", "/home/alice/workspaces/zebra secret-token-abc");
+    const parts = await writer.close();
+    await prepared.finishPreparedSet({
+      exportId,
+      manifest: namedManifest(
+        exportId,
+        parts.map(({ path: _p, ...rest }) => rest),
+      ) as unknown as Record<string, unknown> & { parts: unknown[] },
+      ...(encryption ? { encryption } : {}),
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    });
+    const status = (await prepared.preparedSetStatus(exportId, { links: true }))!;
+    expect(status.infoUrl).toMatch(new RegExp(`export-${exportId}-info\\.txt$`));
+    const body = (await fetchServed(status.infoUrl!)).body;
+    // Never encrypted, whatever the set.
+    expect(body.subarray(0, 14).toString("utf-8")).toBe("An Easy backup");
+    return body.toString("utf-8");
+  }
+
+  it("says what the backup holds in counts, and nothing that names the instance or its contents", async () => {
+    const note = await finishedNote(false);
+    // The facts are there...
+    expect(note).toContain("Easy version: 0.3.278");
+    expect(note).toContain("Covers: the whole instance, with its settings");
+    expect(note).toContain("Holds: 2 projects, 30 agents, 167 shared skills, 12 workspaces, 1,204 chats");
+    expect(note).toContain("Secrets: included");
+    expect(note).toContain("Encryption: not encrypted.");
+    expect(note).toMatch(/Made: 1 October 2026/);
+    expect(note).toMatch(/Parts: 1 part, /);
+    expect(note).toContain("keep every part, the manifest and this file together");
+    // ...and no name, path, address, file or secret from the instance.
+    for (const leak of [
+      "Zebra",
+      "Quokka",
+      "alice",
+      "example.com",
+      "laptop",
+      "/home",
+      "workspaces/",
+      "secret-token",
+      "zebra-secret-skill",
+      "notes.md",
+      "noteplain",
+    ]) {
+      expect(note, leak).not.toContain(leak);
+    }
+  });
+
+  it("says an encrypted backup needs its passphrase, which is stored nowhere", async () => {
+    const note = await finishedNote(true);
+    expect(note).toContain(
+      "Encryption: encrypted with a passphrase, using age (.age files). The passphrase is not stored anywhere",
+    );
+    expect(note).not.toContain("correct horse");
   });
 });
 
