@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../config/config.js";
-import { MEDIA_MAX_BYTES } from "../../media/store.js";
+import { MEDIA_MAX_BYTES, saveMediaBuffer } from "../../media/store.js";
 import type { GeneratedMediaDestination } from "../../sessions/generated-media-destination.js";
 import { importInboundMediaAttachments, resolveInboundMediaCopyMaxBytes } from "./inbound-media-attachments.js";
 
@@ -107,39 +107,24 @@ describe("importInboundMediaAttachments", () => {
     await expect(run({ MediaPath: photo, MediaType: "image/jpeg" })).resolves.toEqual(refs);
   });
 
-  it("never copies past the media size limit", async () => {
-    const big = await inboundFile(`big---${UUID}.jpg`, "x".repeat(2 * 1024 * 1024));
-    const cfg = { channels: { telegram: { mediaMaxMb: 1 } } } as unknown as EasyConfig;
+  it("copies a file the channel admitted over the media store's default, up to the channel's own limit", async () => {
+    const MB = 1024 * 1024;
+    // A channel whose own limit is 100 MB saves a 6 MB document.
+    const saved = await saveMediaBuffer(Buffer.alloc(6 * MB, 1), "application/pdf", "inbound", 100 * MB, "report.pdf");
+    expect(resolveInboundMediaCopyMaxBytes(saved.path)).toBe(100 * MB);
 
-    const refs = await importInboundMediaAttachments({
-      ctx: { MediaPath: big, MediaType: "image/jpeg", Provider: "telegram" },
-      cfg,
-      agentId: "main",
-      sessionKey: "agent:main:telegram:direct:1",
-      workspaceDir,
-      resolveDestination: () => destination,
-    });
+    const refs = await run({ MediaPath: saved.path, MediaType: "application/pdf" });
 
-    expect(refs).toEqual([]);
-    await expect(fs.readdir(workspaceDir)).resolves.toEqual([]);
+    expect(refs).toEqual([expect.objectContaining({ fileName: "report.pdf", size: 6 * MB })]);
   });
 
-  it("takes the channel's limit, then the agents' default, then the media store's", () => {
-    const MB = 1024 * 1024;
-    const telegram = { Provider: "telegram", AccountId: "work" };
-    expect(resolveInboundMediaCopyMaxBytes({} as EasyConfig, telegram)).toBe(MEDIA_MAX_BYTES);
-    expect(
-      resolveInboundMediaCopyMaxBytes({ agents: { defaults: { mediaMaxMb: 30 } } } as unknown as EasyConfig, telegram),
-    ).toBe(30 * MB);
-    expect(
-      resolveInboundMediaCopyMaxBytes(
-        {
-          agents: { defaults: { mediaMaxMb: 30 } },
-          channels: { telegram: { mediaMaxMb: 50, accounts: { work: { mediaMaxMb: 70 } } } },
-        } as unknown as EasyConfig,
-        telegram,
-      ),
-    ).toBe(70 * MB);
+  it("holds a file the store has no admission record for to the store's own default", async () => {
+    // Written behind the store's back (or before a restart): no channel limit on record.
+    const unrecorded = await inboundFile(`big---${UUID}.pdf`, "x".repeat(MEDIA_MAX_BYTES + 1));
+    expect(resolveInboundMediaCopyMaxBytes(unrecorded)).toBe(MEDIA_MAX_BYTES);
+
+    await expect(run({ MediaPath: unrecorded, MediaType: "application/pdf" })).resolves.toEqual([]);
+    await expect(fs.readdir(workspaceDir)).resolves.toEqual([]);
   });
 
   it("leaves out a file the model already reads as words, as the note does", async () => {

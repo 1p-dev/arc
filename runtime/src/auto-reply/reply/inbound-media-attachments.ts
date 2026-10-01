@@ -2,12 +2,11 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { resolveChannelMediaMaxBytes } from "../../channels/plugins/media-limits.js";
 import type { EasyConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { copyFileWithinRoot } from "../../infra/fs-safe.js";
 import { detectMime, normalizeMimeType } from "../../media/mime.js";
-import { extractOriginalFilename, MEDIA_MAX_BYTES } from "../../media/store.js";
+import { extractOriginalFilename, MEDIA_MAX_BYTES, mediaAdmissionLimit } from "../../media/store.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import {
   type GeneratedMediaDestination,
@@ -36,8 +35,9 @@ import { isMediaStoreSourcePath, resolveInboundMediaAbsolutePath } from "./stage
  * the media store's own absolute paths. Only a regular file inside the media
  * store is copied (`isMediaStoreSourcePath`, the rule sandbox staging uses);
  * a remote attachment or a path from anywhere else keeps its old treatment and
- * gets no reference. A file over the media size limit
- * (`resolveInboundMediaCopyMaxBytes`) is not copied either. A file already
+ * gets no reference. A file is copied only within the limit it was admitted
+ * under (`resolveInboundMediaCopyMaxBytes`), so any file the channel accepted
+ * shows in the bubble and nothing larger is ever copied. A file already
  * copied is not copied again, so a retried turn does no extra work; a different
  * file that already holds the name gets a fresh name beside it, never reuse.
  * Never throws: a file that cannot be copied is left out, and the message is no
@@ -72,7 +72,6 @@ export async function importInboundMediaAttachments(params: {
   if (!destination) {
     return [];
   }
-  const maxBytes = resolveInboundMediaCopyMaxBytes(params.cfg, ctx);
   const refs: ChatAttachmentManifestRef[] = [];
   const seen = new Set<string>();
   for (const entry of noted) {
@@ -85,6 +84,7 @@ export async function importInboundMediaAttachments(params: {
       if (!(await isMediaStoreSourcePath(source))) {
         continue;
       }
+      const maxBytes = resolveInboundMediaCopyMaxBytes(source);
       if ((await fs.stat(source)).size > maxBytes) {
         logVerbose(`inbound media: a file over ${maxBytes} bytes stays out of the chat's workspace`);
         continue;
@@ -111,26 +111,16 @@ export async function importInboundMediaAttachments(params: {
 }
 
 /**
- * The most a channel file may weigh to be copied into the workspace: the
- * channel account's `mediaMaxMb`, else the channel's, else the agents' default
- * `mediaMaxMb`, else the media store's own limit (`MEDIA_MAX_BYTES`, the cap
- * sandbox staging copies under). Resolved as outbound media resolves a channel's
- * limit (`resolveChannelMediaMaxBytes`).
+ * The most a channel file may weigh to be copied into the workspace: the limit
+ * the channel itself applied when it admitted the file (`mediaAdmissionLimit`,
+ * recorded by the media store from the channel's own resolver: Telegram's
+ * 100 MB default or a configured `mediaMaxMb`, each channel's own otherwise).
+ * A file the store has no record of in this process (saved before a restart)
+ * gets the store's own default, `MEDIA_MAX_BYTES`, the limit a save that names
+ * none is held to. No channel default is restated here.
  */
-export function resolveInboundMediaCopyMaxBytes(cfg: EasyConfig, ctx: MsgContext): number {
-  const provider = ctx.Provider?.trim().toLowerCase();
-  type ChannelMediaLimits = { mediaMaxMb?: number; accounts?: Record<string, { mediaMaxMb?: number } | undefined> };
-  const channels = cfg.channels as Record<string, ChannelMediaLimits | undefined> | undefined;
-  return (
-    resolveChannelMediaMaxBytes({
-      cfg,
-      accountId: ctx.AccountId,
-      resolveChannelLimitMb: ({ accountId }) => {
-        const channel = provider ? channels?.[provider] : undefined;
-        return channel?.accounts?.[accountId]?.mediaMaxMb ?? channel?.mediaMaxMb;
-      },
-    }) ?? MEDIA_MAX_BYTES
-  );
+export function resolveInboundMediaCopyMaxBytes(source: string): number {
+  return mediaAdmissionLimit(source) ?? MEDIA_MAX_BYTES;
 }
 
 /** How many `<name>-<n>` alternatives to try before giving a file up. */
