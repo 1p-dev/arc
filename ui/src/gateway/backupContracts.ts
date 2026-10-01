@@ -385,7 +385,8 @@ export interface ExportStartRequest {
 
 export interface ExportStartResponse {
   exportId: string;
-  mode: PreparedSetMode;
+  /** Null when the reply came before the backup was sized: the export's status carries it. */
+  mode: PreparedSetMode | null;
 }
 
 export interface ExportEstimateRequest {

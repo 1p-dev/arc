@@ -39,8 +39,8 @@
 // vault from its store rather than decrypted.
 
 import { createHash } from "node:crypto";
-import { createReadStream, realpathSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
+import { createReadStream, realpathSync, type Stats } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import JSON5 from "json5";
@@ -81,12 +81,22 @@ import {
 } from "./instance-databases.js";
 import { packVaultForBackup } from "./instance-vault.js";
 import type { ManifestEntity } from "./manifest.js";
-import { isSecretPath, walkFilesAsync } from "./pack-files.js";
+import { isSecretPath } from "./pack-files.js";
 import type { EntityPacker, PackContext } from "./pack-types.js";
 import { pageFromListed } from "./paging.js";
 import { SECRET_SENTINEL, isSecretReference, redactSecretValues } from "./redact.js";
 import { SizingPartWriter } from "./sizing-writer.js";
 import { ObservedZipPartWriter, hasTokenShape } from "./token-scan.js";
+import {
+  isInside,
+  listFolder,
+  openFolder,
+  openListedFile,
+  realPathOf,
+  walkFolder,
+  type OpenFile,
+  type OpenFolder,
+} from "./verified-walk.js";
 import { sha256Buffer } from "./zip-stream.js";
 
 const log = createSubsystemLogger("backup");
@@ -98,6 +108,14 @@ export const INSTANCE_ENTITY_NAME = "Settings and stores";
 const IN_MEMORY_FILE_BYTES = 8 * 1024 * 1024;
 /** JSON files at most this size are parsed and redacted when secrets are not included; larger ones travel as they are, scanned. */
 const REDACTABLE_JSON_BYTES = 4 * 1024 * 1024;
+
+/**
+ * What an estimate adds to the bundle for the list of vault items a backup
+ * without secrets leaves out (`omitted.vaultItems`), which it does not read:
+ * an id, a title of at most 200 characters and a kind each, about 300 bytes,
+ * so several hundred items.
+ */
+export const OMITTED_VAULT_LIST_ALLOWANCE_BYTES = 128 * 1024;
 
 /** What an estimate records for a SHA-256 it does not compute: the same length, so the bundle is the size it will be. */
 const UNHASHED = "0".repeat(64);
@@ -307,9 +325,14 @@ export async function packInstanceVault(params: {
   roots?: InstanceRoots;
 }): Promise<{ vault: InstanceBundle["vault"]; omittedVaultItems: OmittedVaultItem[] }> {
   const { ctx } = params;
-  if (ctx.includeSecrets && ctx.writer instanceof SizingPartWriter) {
-    // Sized from its store, never decrypted for an estimate: every item's
-    // value is held there sealed, which is longer than the value itself.
+  if (ctx.writer instanceof SizingPartWriter) {
+    // An estimate never opens the vault: opening it would make its key ring
+    // and audit a read. Ticked, the items are sized from the store, where each
+    // value is held sealed, longer than the value itself; unticked, the list
+    // of left-out items is covered by `OMITTED_VAULT_LIST_ALLOWANCE_BYTES`.
+    if (!ctx.includeSecrets) {
+      return { vault: null, omittedVaultItems: [] };
+    }
     const store = join((params.roots ?? resolveInstanceRoots()).state, "vault.db");
     const bytes = (await sizeOrZero(store)) + (await sizeOrZero(`${store}-wal`));
     await ctx.writer.measureData(INSTANCE_ARCHIVE_PATHS.vault, bytes, store);
@@ -347,14 +370,44 @@ async function sha256OfFile(path: string): Promise<string> {
   return hash.digest("hex");
 }
 
+/**
+ * True when the file the walk opened may count as the customer's own content
+ * (`AppendOptions.customerContent`): its census store says so, the walk read
+ * it through an open folder handle (no link on the way, nothing swapped), it
+ * has no other name (a hard link to a system store's file is not content), and
+ * its real path lies inside the store's own folder as the walk opened it.
+ * Anything short of that is a system store.
+ */
+async function verifiedCustomerContent(
+  entry: CensusEntry,
+  file: OpenFile | null,
+  storeRealPath: string | null,
+): Promise<boolean> {
+  if (entry.owner !== "instance" || entry.customerContent !== true) {
+    return false;
+  }
+  if (!file?.anchored || file.info.nlink !== 1 || !storeRealPath) {
+    return false;
+  }
+  const real = await realPathOf(file.handle);
+  return real !== null && isInside(real, storeRealPath);
+}
+
 async function carryFile(params: {
   state: PackState;
-  absPath: string;
   root: InstanceRoot;
   relPath: string;
   entry: CensusEntry;
+  /** Where the walk reached it, valid while its folder is open: an estimate reads a JSON file from here. */
+  path: string;
+  /** What the walk listed. */
+  listed: Stats;
+  /** The file, opened and checked by the walk; null for an estimate, which opens nothing it need not. */
+  file: OpenFile | null;
+  /** The real path of the open folder of the census store this file was reached under. */
+  storeRealPath: string | null;
 }): Promise<void> {
-  const { state, absPath, root, relPath, entry } = params;
+  const { state, root, relPath, entry, file } = params;
   const { ctx, bundle } = state;
   const secret = entry.secret; // secret-scan-ok: a flag or field name, not a credential
   const key = censusKey(entry.store);
@@ -365,15 +418,22 @@ async function carryFile(params: {
   if (!isSafeRelativePath(relPath) || (!ctx.includeSecrets && isSecretPath(relPath))) {
     return;
   }
-  const info = await stat(absPath);
-  const archivePath = instanceArchivePath("files", root, relPath, secret);
   const sizing = ctx.writer instanceof SizingPartWriter ? ctx.writer : null;
+  if (!file && !sizing) {
+    return;
+  }
+  const info = file?.info ?? params.listed;
+  const archivePath = instanceArchivePath("files", root, relPath, secret);
+  const customerContent = (await verifiedCustomerContent(entry, file, params.storeRealPath))
+    ? { customerContent: "verified" as const }
+    : {};
   // A JSON file redaction may rewrite is read even for an estimate: its size is the rewritten one.
   const redactable =
     !ctx.includeSecrets && relPath.toLowerCase().endsWith(".json") && info.size <= REDACTABLE_JSON_BYTES;
   let data: Buffer | null = null;
   if (info.size <= IN_MEMORY_FILE_BYTES && (!sizing || redactable)) {
-    data = await readFile(absPath);
+    // From the handle the walk checked, never from the path again.
+    data = file ? await file.handle.readFile() : await readFile(params.path);
     if (redactable) {
       data = redactJsonFile(data, key);
     }
@@ -381,22 +441,30 @@ async function carryFile(params: {
   let sha256: string;
   let bytes: number;
   if (data) {
-    await ctx.writer.append(archivePath, data);
+    await ctx.writer.append(archivePath, data, customerContent);
     sha256 = sizing ? UNHASHED : sha256Buffer(data);
     bytes = data.length;
   } else if (sizing) {
     // Sized as the backup takes it: from memory up to the in-memory bound, else from disk.
     if (info.size <= IN_MEMORY_FILE_BYTES) {
-      await sizing.measureData(archivePath, info.size, absPath);
+      await sizing.measureData(archivePath, info.size, params.path);
     } else {
-      await sizing.measureFile(archivePath, info.size, absPath);
+      await sizing.measureFile(archivePath, info.size, params.path);
     }
     sha256 = UNHASHED;
     bytes = info.size;
   } else {
-    sha256 = await sha256OfFile(absPath);
-    await ctx.writer.appendFile(absPath, archivePath);
-    bytes = info.size;
+    // Hashed as the archive takes it, from the same handle: what is hashed is what is carried.
+    const hash = createHash("sha256");
+    bytes = 0;
+    await ctx.writer.appendHandle(file!.handle, info.size, archivePath, {
+      ...customerContent,
+      onChunk: (chunk) => {
+        hash.update(chunk);
+        bytes += chunk.length;
+      },
+    });
+    sha256 = hash.digest("hex");
   }
   bundle.files.push({
     censusKey: key,
@@ -425,55 +493,80 @@ function redactJsonFile(data: Buffer, key: string): Buffer {
   return Buffer.from(`${JSON.stringify(redacted, null, 2)}\n`, "utf-8");
 }
 
-/** Carries a file or a whole folder that one census entry owns. */
+/**
+ * Carries a file or a whole folder that one census entry owns, as the walk
+ * listed it (`listed`, reached at `path` through its open parent). A folder is
+ * opened and checked before it is read, and every file in it is opened and
+ * checked as it is reached (`verified-walk.ts`), so nothing swapped in while
+ * the backup runs is followed. An estimate opens no file.
+ */
 async function carryTree(params: {
   state: PackState;
-  absPath: string;
-  isDirectory: boolean;
+  path: string;
+  listed: Stats;
   root: InstanceRoot;
   relPath: string;
   entry: CensusEntry;
 }): Promise<void> {
-  const { state, absPath, isDirectory, root, relPath, entry } = params;
-  if (!isDirectory) {
-    await carryFile({ state, absPath, root, relPath, entry });
+  const { state, path, listed, root, relPath, entry } = params;
+  const openFiles = !(state.ctx.writer instanceof SizingPartWriter);
+  if (!listed.isDirectory()) {
+    const file = openFiles ? await openListedFile(path, listed) : null;
+    try {
+      await carryFile({ state, root, relPath, entry, path, listed, file, storeRealPath: null });
+    } finally {
+      await file?.handle.close();
+    }
     return;
   }
   if (entry.secret && !state.ctx.includeSecrets) {
     state.omittedStores.add(censusKey(entry.store));
     return;
   }
-  for await (const file of walkFilesAsync(absPath)) {
-    await carryFile({ state, absPath: file.absPath, root, relPath: `${relPath}/${file.relPath}`, entry });
+  const folder = await openFolder(path, listed);
+  if (!folder) {
+    return;
+  }
+  try {
+    const storeRealPath = folder.anchored ? await realPathOf(folder.handle) : null;
+    for await (const walked of walkFolder(folder, { openFiles, statFiles: true })) {
+      if (!walked.info) {
+        continue;
+      }
+      await carryFile({
+        state,
+        root,
+        relPath: `${relPath}/${walked.relPath}`,
+        entry,
+        path: walked.path,
+        listed: walked.info,
+        file: walked.file,
+        storeRealPath,
+      });
+    }
+  } finally {
+    await folder.handle.close();
   }
 }
 
-/** Walks one directory of a root, letting the most specific census entry decide each entry. */
-async function walkRoot(state: PackState, physical: PhysicalRoot, relDir: string): Promise<void> {
-  const absDir = relDir ? join(physical.dir, relDir) : physical.dir;
-  let names: string[];
-  try {
-    names = (await readdir(absDir)).toSorted();
-  } catch {
-    return;
-  }
-  for (const name of names) {
-    const relPath = relDir ? `${relDir}/${name}` : name;
-    const absPath = join(absDir, name);
-    let info;
-    try {
-      info = await lstat(absPath);
-    } catch {
+/** Walks one open folder of a root, letting the most specific census entry decide each entry. */
+async function walkRoot(state: PackState, physical: PhysicalRoot, folder: OpenFolder, relDir: string): Promise<void> {
+  for (const listed of await listFolder(folder, { statFiles: true })) {
+    if (!listed.info) {
       continue;
     }
-    if (info.isSymbolicLink() || (!info.isDirectory() && !info.isFile())) {
-      // Links are this host's wiring (the target's boot makes its own); sockets and pipes are live.
-      continue;
-    }
+    const relPath = relDir ? `${relDir}/${listed.name}` : listed.name;
     const candidates = physical.roots.map((root) => ({ root, path: relPath }));
     const entry = resolveCensusPathOwner(candidates);
-    if (info.isDirectory() && censusHasEntriesBelow(candidates)) {
-      await walkRoot(state, physical, relPath);
+    if (listed.isDirectory && censusHasEntriesBelow(candidates)) {
+      const child = await openFolder(listed.path, listed.info);
+      if (child) {
+        try {
+          await walkRoot(state, physical, child, relPath);
+        } finally {
+          await child.handle.close();
+        }
+      }
       continue;
     }
     if (!entry) {
@@ -486,8 +579,8 @@ async function walkRoot(state: PackState, physical: PhysicalRoot, relDir: string
     }
     await carryTree({
       state,
-      absPath,
-      isDirectory: info.isDirectory(),
+      path: listed.path,
+      listed: listed.info,
       root: entry.store.kind === "path" ? entry.store.root : physical.roots[0],
       relPath,
       entry,
@@ -728,7 +821,16 @@ export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
   await ctx.writer.append(INSTANCE_ARCHIVE_PATHS.config, `${JSON.stringify(config, null, 2)}\n`);
 
   for (const root of physical) {
-    await walkRoot(state, root, "");
+    // The root itself was resolved through its links (`physicalRoots`); below it, nothing is followed.
+    const folder = await openFolder(root.dir, null);
+    if (!folder) {
+      continue;
+    }
+    try {
+      await walkRoot(state, root, folder, "");
+    } finally {
+      await folder.handle.close();
+    }
   }
 
   // An estimate takes no copies, so it makes no folder to take them in.
@@ -751,7 +853,14 @@ export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
   bundle.omitted.secretStores = [...state.omittedStores].toSorted();
 
   const primary = Buffer.from(`${JSON.stringify(bundle, null, 2)}\n`, "utf-8");
-  await ctx.writer.append(INSTANCE_ARCHIVE_PATHS.primary, primary);
+  if (ctx.writer instanceof SizingPartWriter) {
+    await ctx.writer.measureData(
+      INSTANCE_ARCHIVE_PATHS.primary,
+      primary.length + (ctx.includeSecrets ? 0 : OMITTED_VAULT_LIST_ALLOWANCE_BYTES),
+    );
+  } else {
+    await ctx.writer.append(INSTANCE_ARCHIVE_PATHS.primary, primary);
+  }
   return {
     type: INSTANCE_ENTITY_TYPE,
     id: INSTANCE_ENTITY_ID,

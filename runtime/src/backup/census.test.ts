@@ -485,11 +485,15 @@ describe("the customer's own content in the instance part", () => {
   // customer's own content it is a warning (ruled 2026-10-01). Which is which
   // is read from the archive path, so a path that is not exactly what the
   // packer writes must read as a system store.
-  it("names hosted sites, installed plugins and hooks, and no store the runtime writes", () => {
+  it("names hosted sites and plugins' and hooks' vendored packages, and no store the runtime writes", () => {
     const content = CENSUS.filter((entry) => entry.owner === "instance" && entry.customerContent === true)
       .map((entry) => censusKey(entry.store))
       .toSorted();
-    expect(content).toEqual(["path:cfg:extensions", "path:cfg:hooks", "path:state:canvas"]);
+    expect(content).toEqual([
+      "path:cfg:extensions/*/node_modules",
+      "path:cfg:hooks/*/node_modules",
+      "path:state:canvas",
+    ]);
     for (const entry of CENSUS) {
       if (entry.owner === "instance" && entry.customerContent) {
         // Content is never also a secret store or a database snapshot.
@@ -499,15 +503,18 @@ describe("the customer's own content in the instance part", () => {
     }
   });
 
-  it("reads a hosted site's, a plugin's and a hook's files as the customer's, at any depth", () => {
+  it("reads a hosted site's files and vendored packages as the customer's, at any depth, once the packer vouches for the file", () => {
     for (const archivePath of [
       "instance/files/state/canvas/assets/index-0D45E3IL.js",
       "instance/files/state/canvas/index.html",
       "instance/files/cfg/extensions/acme/node_modules/left-pad/index.js",
-      "instance/files/cfg/hooks/greeter/handler.js",
+      "instance/files/cfg/extensions/acme/node_modules/@scope/pkg/dist/x.js",
+      "instance/files/cfg/hooks/greeter/node_modules/dep/index.js",
     ]) {
       expect(isCustomerContentArchivePath(archivePath), archivePath).toBe(true);
-      expect(isSystemStoreEntry(archivePath), archivePath).toBe(false);
+      expect(isSystemStoreEntry(archivePath, "verified"), archivePath).toBe(false);
+      // The name alone is not enough: a file the packer did not vouch for is a system store.
+      expect(isSystemStoreEntry(archivePath), archivePath).toBe(true);
     }
   });
 
@@ -516,6 +523,13 @@ describe("the customer's own content in the instance part", () => {
       // System stores beside the content, and the other kinds of entry.
       "instance/files/state/telegram/notes.txt",
       "instance/files/state/dynamic-tools/fetcher/definition.json",
+      // A plugin's and a hook's own code and state, beside their vendored packages.
+      "instance/files/cfg/extensions/acme/index.js",
+      "instance/files/cfg/extensions/acme/plugin-state.json",
+      "instance/files/cfg/extensions/acme/dist/node_modules.js",
+      "instance/files/cfg/hooks/greeter/handler.ts",
+      "instance/files/cfg/hooks/greeter/HOOK.md",
+      "instance/files/cfg/hooks/node_modules/dep/index.js",
       "instance/files/state/branding/manifest.json",
       "instance/files/cfg/cron/runs/job.jsonl",
       "instance/config.json",
@@ -542,7 +556,7 @@ describe("the customer's own content in the instance part", () => {
       "instance/files/",
     ]) {
       expect(isCustomerContentArchivePath(archivePath), archivePath).toBe(false);
-      expect(isSystemStoreEntry(archivePath), archivePath).toBe(true);
+      expect(isSystemStoreEntry(archivePath, "verified"), archivePath).toBe(true);
     }
     // Outside the instance part, everything is the customer's own.
     expect(isSystemStoreEntry("workspaces/ws1/files/notes.md")).toBe(false);

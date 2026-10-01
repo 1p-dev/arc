@@ -23,12 +23,14 @@
 // store is left out and named in the bundle's `omitted.secretStores`.
 //
 // `customerContent` marks an `instance` store whose files the customer or their
-// agents made or installed (a hosted site's build, an installed plugin or
-// hook), as opposed to a store the runtime writes. A secrets-off backup's token
-// scan lists a credential's shape there as a warning, like a workspace file,
-// where in a system store it fails the backup (`token-scan.ts`, ruled
-// 2026-10-01): minified bundles and vendored packages are full of strings that
-// look like keys, and a false positive must never block a backup.
+// agents made (a hosted site's build) or vendored (a plugin's or a hook pack's
+// `node_modules`), as opposed to a store the runtime writes. A secrets-off
+// backup's token scan lists a credential's shape there as a warning, like a
+// workspace file, where in a system store it fails the backup (`token-scan.ts`,
+// ruled 2026-10-01): minified bundles and vendored packages are full of strings
+// that look like keys, and a false positive must never block a backup. A
+// plugin's or a hook's own code and state stay system stores. The packer
+// downgrades only a file it has opened and checked (`pack-instance.ts`).
 //
 // Roots come from the canon resolvers: `state` is `resolveEasyStateDir()`,
 // `home` is `resolveEasyConfigHome()`, `cfg` is `resolveConfigDir()` (the state
@@ -385,12 +387,20 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "cfg", "cron", "The scheduler's working files; jobs and run history are owned below."),
   packedBy("cfg", "cron/jobs.json", "scheduledTask", "Scheduled tasks."),
   carry("cfg", "cron/runs", "Scheduled task run history."),
-  carry("cfg", "hooks", "Installed hooks: the packs the operator or an agent installed, code and all.", {
-    customerContent: true,
-  }),
-  carry("cfg", "extensions", "Installed plugins: the packages the operator installed, vendored dependencies and all.", {
-    customerContent: true,
-  }),
+  carry("cfg", "hooks", "Installed hooks: their handlers and settings are scanned as a system store."),
+  carry(
+    "cfg",
+    "hooks/*/node_modules",
+    "A hook pack's vendored packages: third-party code whose fixtures look like keys.",
+    { customerContent: true },
+  ),
+  carry("cfg", "extensions", "Installed plugins: their own code and state are scanned as a system store."),
+  carry(
+    "cfg",
+    "extensions/*/node_modules",
+    "A plugin's vendored packages: third-party code whose fixtures look like keys.",
+    { customerContent: true },
+  ),
   pathOwner("leave", "cfg", "mpm", "Plugin manager working files."),
   carry("cfg", "mpm/plugins.json", "The plugin manager's install list."),
   carry("cfg", "settings", "Speech settings (`settings/tts.json`)."),

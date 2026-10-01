@@ -679,10 +679,10 @@ export interface ExportStartRequest {
 
 /** `backup.export.start` response. */
 export interface ExportStartResponse {
-  /** New export id. */
+  /** New export id, or the full backup already building that this start is a retry of. */
   exportId: string;
-  /** How the set will be prepared. */
-  mode: PreparedSetMode;
+  /** How the set will be prepared; null when the reply came before the backup was sized (`backup.export.status` then carries it, or the reason it failed). */
+  mode: PreparedSetMode | null;
 }
 
 /** `backup.export.estimate` request. */

@@ -811,6 +811,29 @@ describe("the token scan", () => {
     await writer.close().catch(() => undefined);
   });
 
+  it("lists a vendored package once, and never lets vendored packages crowd a finding of the customer's own out of the list", async () => {
+    const writer = new ObservedZipPartWriter({ outDir: root, exportId: "vendored", scanForTokenShapes: true });
+    // One package, many matching files: one warning, named by the package.
+    for (const file of ["index.js", "test/a.js", "test/b.js"]) {
+      await writer.append(`workspaces/ws-1/files/app/node_modules/@scope/pkg/${file}`, canary("scoped"));
+    }
+    expect(writer.warningCount).toBe(1);
+    expect(writer.warnings).toEqual([
+      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/app/node_modules/@scope/pkg/" },
+    ]);
+    // Enough other packages to fill the list...
+    for (let n = 0; n < EXPORT_WARNINGS_LISTED + 20; n++) {
+      await writer.append(`workspaces/ws-1/files/app/node_modules/pkg-${n}/index.js`, canary(`p${n}`));
+    }
+    expect(writer.warnings).toHaveLength(EXPORT_WARNINGS_LISTED);
+    // ...and a finding of the customer's own still gets a place, at a package's expense.
+    await writer.append("workspaces/ws-1/files/notes.md", canary("own"));
+    expect(writer.warnings).toHaveLength(EXPORT_WARNINGS_LISTED);
+    expect(writer.warnings.map((warning) => warning.archivePath)).toContain("workspaces/ws-1/files/notes.md");
+    expect(writer.warningCount).toBe(EXPORT_WARNINGS_LISTED + 22);
+    await writer.close().catch(() => undefined);
+  });
+
   it("scans a file across its read steps and skips binaries", async () => {
     const big = path.join(root, "big.txt");
     // The token straddles the 1 MiB step boundary.

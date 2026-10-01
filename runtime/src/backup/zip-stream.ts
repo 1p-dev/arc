@@ -20,10 +20,11 @@
 // so the estimate cuts parts exactly as a real backup does.
 
 import { createHash } from "node:crypto";
-import { createReadStream, createWriteStream, rmSync, statSync } from "node:fs";
+import { constants, createWriteStream, rmSync, statSync } from "node:fs";
 import type { WriteStream } from "node:fs";
+import { open, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
-import type { Duplex } from "node:stream";
+import { Readable, Transform, type Duplex } from "node:stream";
 import archiver from "archiver";
 import type { Archiver } from "archiver";
 import { FolderFileCounts, archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
@@ -59,10 +60,25 @@ export interface ZipPartWriterOptions {
   maxEntries?: number;
 }
 
-/** What one entry is made of: bytes in memory, a file on disk, or (sizing only) a size. */
+/** How an entry is appended. */
+export interface AppendOptions {
+  /**
+   * The `instance` packer opened this file without following a link, checked
+   * it is the file it listed, that it has no other name, and that it lies in a
+   * store of the customer's own content (`pack-instance.ts`); only then may a
+   * credential's shape in it be a warning rather than a failure (`token-scan.ts`).
+   */
+  customerContent?: "verified";
+  /** Sees every chunk of a file's bytes as the archive takes them; a throw fails the part. */
+  onChunk?: (chunk: Buffer) => void;
+  /** Called once the last chunk has been seen, before the entry ends; a throw fails the part. */
+  onEnd?: () => void;
+}
+
+/** What one entry is made of: bytes in memory, an open file, or (sizing only) a size. */
 export type PartEntrySource =
   | { kind: "data"; data: Buffer | string; size: number }
-  | { kind: "file"; path: string; size: number }
+  | { kind: "handle"; handle: FileHandle; size: number; onChunk?: (chunk: Buffer) => void; onEnd?: () => void }
   | { kind: "size"; size: number; path?: string };
 
 export interface WrittenPart {
@@ -123,6 +139,8 @@ export class ZipPartWriter {
   // Rejects with `failure` when it is recorded, so a step already waiting on the part
   // (an entry being consumed, a finalize waiting for `close`) stops waiting.
   private partFailed: Promise<never> | null = null;
+  // Fails the open part with an error (set while a part is open).
+  private failPart: ((error: Error) => void) | null = null;
 
   constructor(options: ZipPartWriterOptions) {
     this.outDir = options.outDir;
@@ -177,7 +195,7 @@ export class ZipPartWriter {
   }
 
   /** Append an in-memory buffer as an entry named `name` in the zip. */
-  async append(name: string, data: Buffer | string): Promise<void> {
+  async append(name: string, data: Buffer | string, _options: AppendOptions = {}): Promise<void> {
     const size = Buffer.isBuffer(data) ? data.length : Buffer.byteLength(data);
     await this.appendInMemory({ kind: "data", data, size }, name);
   }
@@ -185,9 +203,37 @@ export class ZipPartWriter {
   /**
    * Append a file from disk as `name` in the zip (streaming). A file that would
    * carry a part holding other entries past the threshold starts a new part.
+   * The file is opened once, without following a link in its last part, and
+   * read from that handle: a link swapped in for the file is refused.
    */
-  async appendFile(sourcePath: string, name: string): Promise<void> {
-    await this.appendFromDisk({ kind: "file", path: sourcePath, size: statSync(sourcePath).size }, name);
+  async appendFile(sourcePath: string, name: string, options: AppendOptions = {}): Promise<void> {
+    const handle = await open(sourcePath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    try {
+      const info = await handle.stat();
+      if (!info.isFile()) {
+        throw new Error(`backup: ${name} is not a file`);
+      }
+      await this.appendHandle(handle, info.size, name, options);
+    } finally {
+      await handle.close();
+    }
+  }
+
+  /**
+   * Append the first `size` bytes of an open file as `name`, read from the
+   * handle itself (never from a path again). The caller closes the handle.
+   */
+  async appendHandle(handle: FileHandle, size: number, name: string, options: AppendOptions = {}): Promise<void> {
+    await this.appendFromDisk(
+      {
+        kind: "handle",
+        handle,
+        size,
+        ...(options.onChunk ? { onChunk: options.onChunk } : {}),
+        ...(options.onEnd ? { onEnd: options.onEnd } : {}),
+      },
+      name,
+    );
   }
 
   /** An in-memory entry: never rotates early, so it lands in the part open now. */
@@ -248,7 +294,7 @@ export class ZipPartWriter {
       return Promise.reject(new Error("backup: a sized entry has no bytes to write"));
     }
     const archive = this.archive!;
-    const content = source.kind === "file" ? createReadStream(source.path) : source.data;
+    const content = source.kind === "handle" ? this.handleContent(source) : source.data;
     return this.untilPartFails(
       new Promise<void>((resolve, reject) => {
         let settled = false;
@@ -273,6 +319,50 @@ export class ZipPartWriter {
         archive.append(content as Buffer, { name, ...(options.store ? { store: true } : {}) });
       }),
     );
+  }
+
+  /**
+   * A stream of an open file's first `size` bytes, through the source's own
+   * `onChunk` and `onEnd`. archiver attaches no error listener to a source, so
+   * an error here (a read that fails, a check that throws) fails the part
+   * directly: the entry never completes and the part is never finalised.
+   */
+  private handleContent(source: Extract<PartEntrySource, { kind: "handle" }>): NodeJS.ReadableStream | Buffer {
+    const { onChunk, onEnd } = source;
+    if (source.size === 0 && !onEnd) {
+      return Buffer.alloc(0);
+    }
+    const read =
+      source.size === 0
+        ? Readable.from([])
+        : source.handle.createReadStream({ start: 0, end: source.size - 1, autoClose: false });
+    const through = new Transform({
+      transform(chunk: Buffer, _encoding, callback) {
+        try {
+          onChunk?.(chunk);
+          callback(null, chunk);
+        } catch (error) {
+          callback(error as Error);
+        }
+      },
+      flush(callback) {
+        try {
+          onEnd?.();
+          callback();
+        } catch (error) {
+          callback(error as Error);
+        }
+      },
+    });
+    const fail = (error: Error): void => {
+      read.destroy();
+      through.destroy();
+      this.failPart?.(error);
+    };
+    read.on("error", fail);
+    through.on("error", fail);
+    read.pipe(through);
+    return through;
   }
 
   /**
@@ -318,6 +408,7 @@ export class ZipPartWriter {
     this.archive = null;
     this.out = null;
     this.partFailed = null;
+    this.failPart = null;
   }
 
   // -------------------------------------------------------------------------
@@ -394,6 +485,7 @@ export class ZipPartWriter {
         }
         reject(this.failure);
       };
+      this.failPart = fail;
       out.on("error", fail);
       archive.on("error", fail);
       encoder?.on("error", fail);
@@ -455,6 +547,7 @@ export class ZipPartWriter {
     this.archive = null;
     this.out = null;
     this.partFailed = null;
+    this.failPart = null;
     return { partNumber, filename, path, bytes: stat.size, sha256 };
   }
 }

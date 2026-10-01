@@ -31,6 +31,8 @@ import { EmptyEntityError, getPacker } from "./pack.js";
 import {
   PREPARED_SET_TTL_MS,
   beginPreparedSet,
+  discardPreparedSet,
+  settlePreparedSetPlan,
   exportsRootDir,
   failPreparedSet,
   finishPreparedSet,
@@ -39,7 +41,14 @@ import {
   registerFinalizedPart,
   waitForWindowSlot,
 } from "./prepared-set.js";
-import { createExport, markExportFailed, markExportReady, type ExportRecord } from "./registry.js";
+import {
+  createExport,
+  deleteExport,
+  getExport,
+  markExportFailed,
+  markExportReady,
+  type ExportRecord,
+} from "./registry.js";
 import {
   captureExportProjectGraph,
   type ExportProjectGraph,
@@ -85,22 +94,24 @@ export function backupsDir(): string {
   return exportsRootDir();
 }
 
+/** What a claim needs: who asked, for what, and how its prepared set is kept. */
+export type ExportClaimOptions = Pick<
+  StartExportOptions,
+  "selection" | "exclude" | "scope" | "flags" | "actor" | "ttlMs" | "encryption" | "preparedSetMode" | "summary"
+>;
+
 /**
- * Kick off an export. Returns the exportId synchronously; the build runs
- * in the background and the caller is notified via onPartFinalized /
- * onComplete.
+ * Registers an export before it runs: its row, building, and its prepared set
+ * (phase `packing`, no parts yet), so `backup.export.status` answers for it
+ * and a second full backup sees it. A backup still being sized is claimed with
+ * a provisional mode that `launchExport` settles. Synchronous: nothing else
+ * runs between a check for a building export and this.
  */
-export function startExport(options: StartExportOptions): string {
+export function claimExport(options: ExportClaimOptions): ExportRecord {
   const exportId = randomUUID().replace(/-/g, "").slice(0, 22);
   const record = createExport({
     id: exportId,
     createdBy: options.actor,
-    selection: options.selection,
-    ...(options.exclude ? { exclude: options.exclude } : {}),
-    scope: options.scope,
-    flags: options.flags,
-  });
-  writeAudit(options.actor, "export.start", exportId, {
     selection: options.selection,
     ...(options.exclude ? { exclude: options.exclude } : {}),
     scope: options.scope,
@@ -113,12 +124,54 @@ export function startExport(options: StartExportOptions): string {
     ttlMs: options.ttlMs ?? PREPARED_SET_TTL_MS,
     summary: options.summary ?? null,
   });
+  return record;
+}
 
+/** Withdraws a claim that never ran, leaving nothing behind: no row, no prepared set, no files. */
+export function abandonClaim(exportId: string): void {
+  discardPreparedSet(exportId);
+  deleteExport(exportId);
+}
+
+/** Fails a claim that never ran, keeping its row with the reason, for an operator who was already told it started. */
+export function failClaim(
+  exportId: string,
+  options: Pick<StartExportOptions, "actor" | "onComplete">,
+  error: string,
+): void {
+  const record = getExport(exportId);
+  if (record) {
+    failExport(exportId, options, record, new Error(error));
+  }
+}
+
+/** Runs a claimed export: its plan settled, the start audited, the build in the background. */
+export function launchExport(record: ExportRecord, options: StartExportOptions): void {
+  const exportId = record.id;
+  settlePreparedSetPlan(exportId, {
+    mode: options.preparedSetMode ?? "wholeSet",
+    summary: options.summary ?? null,
+  });
+  writeAudit(options.actor, "export.start", exportId, {
+    selection: options.selection,
+    ...(options.exclude ? { exclude: options.exclude } : {}),
+    scope: options.scope,
+    flags: options.flags,
+  });
   void runExport(exportId, options, record)
     .catch((err) => failExport(exportId, options, record, err))
     .finally(() => options.storageReservation?.release());
+}
 
-  return exportId;
+/**
+ * Kick off an export. Returns the exportId synchronously; the build runs
+ * in the background and the caller is notified via onPartFinalized /
+ * onComplete.
+ */
+export function startExport(options: StartExportOptions): string {
+  const record = claimExport(options);
+  launchExport(record, options);
+  return record.id;
 }
 
 /**
@@ -127,7 +180,12 @@ export function startExport(options: StartExportOptions): string {
  * throws) would be an unhandled rejection in the gateway. Each step is attempted, and
  * what cannot be recorded is logged.
  */
-function failExport(exportId: string, options: StartExportOptions, record: ExportRecord, err: unknown): void {
+function failExport(
+  exportId: string,
+  options: Pick<StartExportOptions, "actor" | "onComplete">,
+  record: ExportRecord,
+  err: unknown,
+): void {
   const msg = err instanceof Error ? err.message : String(err);
   log.warn(`export ${exportId} failed: ${msg}`);
   try {

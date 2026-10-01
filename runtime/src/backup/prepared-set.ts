@@ -438,6 +438,30 @@ export function beginPreparedSet(params: {
   });
 }
 
+/** The mode an export's prepared set has now, or null when it has none. */
+export function preparedSetMode(exportId: string): PreparedSetMode | null {
+  return getSetRow(exportId)?.mode ?? null;
+}
+
+/**
+ * Settles how a set begun before its backup was sized is prepared, once the
+ * estimate has said: its mode (a whole set or the rolling window) and the
+ * summary it shows until the manifest exists. Called before its parts are
+ * written; `backup.export.status` reads the mode from here.
+ */
+export function settlePreparedSetPlan(
+  exportId: string,
+  plan: { mode: PreparedSetMode; summary: ManifestSummaryV7 | null },
+): void {
+  getDb()
+    .prepare(`UPDATE backup_prepared_sets SET mode = ?, summaryJson = ? WHERE exportId = ?`)
+    .run(...sqlParams(plan.mode, plan.summary ? JSON.stringify(plan.summary) : null, exportId));
+  const run = runs().get(exportId);
+  if (run) {
+    run.mode = plan.mode;
+  }
+}
+
 /** Entities packed so far; written at most once a second, and always at the end. */
 export function notePackProgress(exportId: string, entitiesDone: number, entitiesTotal: number): void {
   const run = runs().get(exportId);

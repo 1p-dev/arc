@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { EventEmitter } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,13 +16,14 @@ import { captureEnv } from "../test-utils/env.js";
 import { listAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
 import { setArchiveEntryLimitForTests } from "./entry-limit.js";
-import { estimateExport } from "./estimate.js";
+import { clearEstimateCacheForTests, estimateExport, estimateRunsStarted, measureBackup } from "./estimate.js";
 import { startExport } from "./export.js";
-import { startFullBackup } from "./full-backup.js";
+import { setStartReplyBoundForTests, startFullBackup } from "./full-backup.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
-import { registerBackupGatewayMethods } from "./gateway.js";
+import { connectionClosedSignal, registerBackupGatewayMethods } from "./gateway.js";
 import { StagedArchive } from "./import-archive.js";
 import { isMasterManifestV7, SELECTION_KEY_BY_TYPE, SUPPORTED_BACKUP_SCHEMA_VERSIONS } from "./manifest.js";
+import { OMITTED_VAULT_LIST_ALLOWANCE_BYTES, instancePacker } from "./pack-instance.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
 import { BackupPassphrase, passphrasePartEncryption } from "./part-encryption.js";
 import { DEFAULT_PART_BYTES, exportsRootDir, preparedSetDir } from "./prepared-set.js";
@@ -37,7 +39,23 @@ import {
   validateSelectionExclusions,
 } from "./scope.js";
 import { SizingPartWriter } from "./sizing-writer.js";
+import { ObservedZipPartWriter } from "./token-scan.js";
+import { setFolderListedHookForTests } from "./verified-walk.js";
 import { ZipPartWriter, type PartStreamEncryption } from "./zip-stream.js";
+
+// Counts every opening of the vault service, passing each through: an
+// estimate must never open it (it would make its key ring and audit a read).
+const vaultServiceCalls = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../vault/runtime.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../vault/runtime.js")>();
+  return {
+    ...actual,
+    getVaultService: async () => {
+      vaultServiceCalls.count += 1;
+      return await actual.getVaultService();
+    },
+  };
+});
 
 // The password re-check reads the user signed in on a browser device; these
 // tests stand one in for the right password and keep the real refusals.
@@ -65,6 +83,7 @@ let home = "";
 let env: ReturnType<typeof captureEnv>;
 
 beforeEach(() => {
+  clearEstimateCacheForTests();
   env = captureEnv(ENV_KEYS);
   root = fs.mkdtempSync(path.join(os.tmpdir(), "instance-scope-"));
   state = path.join(root, "state");
@@ -132,6 +151,15 @@ function seedSharedSkill(): string {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "SKILL.md"), "---\nname: greeter\ndescription: Says hello.\n---\n\n# Greeter\n");
   return "greeter";
+}
+
+/** A gate a test opens: `promise` settles once `resolve` is called. */
+function released(): { promise: Promise<void>; resolve: () => void } {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
 }
 
 function runInstanceExport(
@@ -295,29 +323,28 @@ describe("the instance scope", () => {
     await expect(runInstanceExport({ skipOnError: true })).rejects.toThrow("instance/files/state/telegram/notes.txt");
   });
 
-  it("carries a hosted site's bundle, an installed plugin and a hook that look like they hold a key, each listed as a warning", async () => {
+  it("carries a hosted site's bundle and a plugin's vendored packages that look like they hold a key, listed as warnings", async () => {
     // The live round trip failed on a minified bundle an agent built: a site's
     // build is the customer's own content, so a key's shape there is flagged,
-    // never a reason to refuse the backup.
+    // never a reason to refuse the backup. So is a plugin's vendored package,
+    // once per package however many of its files match.
     const bundle = path.join(state, "canvas", "assets", "index-0D45E3IL.js");
     fs.mkdirSync(path.dirname(bundle), { recursive: true });
     fs.writeFileSync(bundle, 'var a="sk-bundleA1b2C3d4E5f6G7h8",b=function(){return a};export{b};\n'); // secret-scan-ok: a test canary, not a credential
-    // With EASY_STATE_DIR set, the config dir is the state dir: plugins and hooks live beside canvas.
-    const plugin = path.join(state, "extensions", "acme", "dist", "index.js");
-    fs.mkdirSync(path.dirname(plugin), { recursive: true });
-    fs.writeFileSync(plugin, 'const example = "ghp_vendoredFixtureA1b2C3d4E5f6G7h8";\n'); // secret-scan-ok: a test canary, not a credential
-    const hook = path.join(state, "hooks", "greeter", "handler.js");
-    fs.mkdirSync(path.dirname(hook), { recursive: true });
-    fs.writeFileSync(hook, 'export const token = "xoxb-hookFixture-A1b2C3d4E5";\n'); // secret-scan-ok: a test canary, not a credential
+    // With EASY_STATE_DIR set, the config dir is the state dir: plugins live beside canvas.
+    const vendored = path.join(state, "extensions", "acme", "node_modules", "fixtures-lib");
+    fs.mkdirSync(path.join(vendored, "test"), { recursive: true });
+    fs.writeFileSync(path.join(vendored, "index.js"), 'const example = "ghp_vendoredFixtureA1b2C3d4E5f6G7h8";\n'); // secret-scan-ok: a test canary, not a credential
+    fs.writeFileSync(path.join(vendored, "test", "keys.js"), 'const other = "ghp_vendoredFixtureZ9y8X7w6V5u4T3s2";\n'); // secret-scan-ok: a test canary, not a credential
+    fs.writeFileSync(path.join(state, "extensions", "acme", "index.js"), "export default {};\n");
 
     const { record, parts } = await runInstanceExport();
     expect(record.status).toBe("ready");
     const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
-    expect(ready?.details?.warningCount).toBe(3);
+    expect(ready?.details?.warningCount).toBe(2);
     const warnings = (ready?.details?.warnings ?? []) as Array<{ archivePath: string }>;
     expect(warnings.map((w) => w.archivePath).toSorted()).toEqual([
-      "instance/files/cfg/extensions/acme/dist/index.js",
-      "instance/files/cfg/hooks/greeter/handler.js",
+      "instance/files/cfg/extensions/acme/node_modules/fixtures-lib/",
       "instance/files/state/canvas/assets/index-0D45E3IL.js",
     ]);
     // Carried as they are: the operator's own files, flagged.
@@ -330,6 +357,126 @@ describe("the instance scope", () => {
     ).toContain(
       "sk-bundleA1b2C3d4E5f6G7h8", // secret-scan-ok: a test canary, not a credential
     );
+  });
+
+  it("R4: fails a backup without secrets on a key in a hook's own handler, and in a plugin's own code", async () => {
+    const hook = path.join(state, "hooks", "greeter", "handler.ts");
+    fs.mkdirSync(path.dirname(hook), { recursive: true });
+    fs.writeFileSync(hook, 'export const token = "xoxb-hookFixture-A1b2C3d4E5";\n'); // secret-scan-ok: a test canary, not a credential
+    await expect(runInstanceExport()).rejects.toThrow("instance/files/cfg/hooks/greeter/handler.ts");
+    fs.rmSync(path.join(state, "hooks"), { recursive: true, force: true });
+
+    const plugin = path.join(state, "extensions", "acme", "dist", "index.js");
+    fs.mkdirSync(path.dirname(plugin), { recursive: true });
+    fs.writeFileSync(plugin, 'const key = "ghp_pluginOwnA1b2C3d4E5f6G7h8i9";\n'); // secret-scan-ok: a test canary, not a credential
+    await expect(runInstanceExport()).rejects.toThrow("instance/files/cfg/extensions/acme/dist/index.js");
+  });
+
+  it("R1, R2: a system store's file hard-linked into a hosted site or a vendored package is scanned as the system store it is", async () => {
+    // A second name for a secret store's file gives it no new owner: the
+    // packer downgrades only a file with one name.
+    fs.writeFileSync(path.join(state, ".env"), "OPENAI_API_KEY=sk-envFileA1b2C3d4E5f6G7h8\n"); // secret-scan-ok: a test canary, not a credential
+    fs.mkdirSync(path.join(state, "canvas", "site"), { recursive: true });
+    fs.linkSync(path.join(state, ".env"), path.join(state, "canvas", "site", "notes.txt"));
+    await expect(runInstanceExport()).rejects.toThrow("instance/files/state/canvas/site/notes.txt");
+    fs.rmSync(path.join(state, "canvas"), { recursive: true, force: true });
+
+    fs.writeFileSync(
+      path.join(state, "tool-secrets.json"),
+      '{"github": {"token": "ghp_toolSecretA1b2C3d4E5f6G7h8i9"}}\n',
+    ); // secret-scan-ok: a test canary, not a credential
+    const pkg = path.join(state, "extensions", "acme", "node_modules", "cache-pkg");
+    fs.mkdirSync(pkg, { recursive: true });
+    fs.linkSync(path.join(state, "tool-secrets.json"), path.join(pkg, "cache.dat"));
+    await expect(runInstanceExport()).rejects.toThrow(
+      "instance/files/cfg/extensions/acme/node_modules/cache-pkg/cache.dat",
+    );
+    // The control: the same bytes with one name, in the same package, are the customer's own and only warned about.
+    fs.rmSync(path.join(pkg, "cache.dat"));
+    fs.copyFileSync(path.join(state, "tool-secrets.json"), path.join(pkg, "cache.dat"));
+    const { record } = await runInstanceExport();
+    expect(record.status).toBe("ready");
+    expect(listAudit(1, 0, { action: "export.ready", targetId: record.id })[0]?.details?.warningCount).toBe(1);
+  });
+
+  it("R3, R5: a hosted site's folder swapped for a link after it is listed is never followed, into credentials or live databases", async () => {
+    fs.mkdirSync(path.join(state, "credentials"), { recursive: true });
+    fs.writeFileSync(path.join(state, "credentials", "token.json"), '{"access": "sk-swappedA1b2C3d4E5f6G7h8"}\n'); // secret-scan-ok: a test canary, not a credential
+    const site = path.join(state, "canvas", "site");
+    // `creds` becomes a link to the credentials folder; `data` to the
+    // orchestration store's folder: live databases, binary, which the scan never reads.
+    const targets: Record<string, string> = { creds: path.join(state, "credentials"), data: path.join(state, "jobs") };
+    for (const sub of Object.keys(targets)) {
+      fs.mkdirSync(path.join(site, sub), { recursive: true });
+      fs.writeFileSync(path.join(site, sub, "page.html"), `<p>${sub}</p>\n`);
+    }
+    expect(fs.readdirSync(path.join(state, "jobs"))).toContain("orchestration.db");
+    // Once canvas/site is listed, and before its folders are opened, each is swapped for a link: the race.
+    const swapped: string[] = [];
+    setFolderListedHookForTests((entries) => {
+      for (const entry of entries) {
+        const target = targets[entry.name] ?? null;
+        const real = path.join(site, entry.name);
+        if (target && entry.isDirectory && fs.existsSync(real) && !fs.lstatSync(real).isSymbolicLink()) {
+          fs.renameSync(real, path.join(root, `moved-${entry.name}`));
+          fs.symlinkSync(target, real);
+          swapped.push(entry.name);
+        }
+      }
+    });
+    try {
+      const { record, parts } = await runInstanceExport();
+      expect(record.status).toBe("ready");
+      // The race happened: both folders were links when the walk came to open them.
+      expect(swapped.toSorted()).toEqual(["creds", "data"]);
+      const dir = path.join(root, "extracted");
+      for (const part of parts) {
+        await extractAllToDir(part, dir);
+      }
+      const carried = (sub: string) => path.join(dir, "instance", "files", "state", "canvas", "site", sub);
+      expect(fs.existsSync(carried("creds"))).toBe(false);
+      expect(fs.existsSync(carried("data"))).toBe(false);
+      expect(listAudit(1, 0, { action: "export.ready", targetId: record.id })[0]?.details?.warningCount ?? 0).toBe(0);
+    } finally {
+      setFolderListedHookForTests(null);
+    }
+  });
+
+  it("scans a large file as the archive takes it: a key written into it during the copy fails the backup", async () => {
+    // Over the in-memory bound, the file streams from one handle: what is
+    // scanned is what is carried, so a change between a scan and a copy
+    // cannot slip through, and the part holding it is never finalised.
+    const big = path.join(state, "telegram", "updates.log");
+    fs.mkdirSync(path.dirname(big), { recursive: true });
+    fs.writeFileSync(big, "update line\n".repeat(900_000));
+    expect(fs.statSync(big).size).toBeGreaterThan(8 * 1024 * 1024);
+    const outDir = path.join(root, "parts-big");
+    fs.mkdirSync(outDir);
+    const finalised: number[] = [];
+    const writer = new ObservedZipPartWriter({
+      outDir,
+      exportId: "bigscan",
+      scanForTokenShapes: true,
+      onPartFinalized: async (part) => {
+        finalised.push(part.partNumber);
+      },
+    });
+    let written = false;
+    const appending = writer.appendFile(big, "instance/files/state/telegram/updates.log", {
+      onChunk: () => {
+        if (!written) {
+          written = true;
+          // In place, same file, near its end: after the copy began and before it reaches there.
+          const fd = fs.openSync(big, "r+");
+          fs.writeSync(fd, "\nsk-writtenDuringCopyA1b2C3d4E5\n", fs.statSync(big).size - 4096); // secret-scan-ok: a test canary, not a credential
+          fs.closeSync(fd);
+        }
+      },
+    });
+    await expect(appending).rejects.toThrow("instance/files/state/telegram/updates.log");
+    expect(written).toBe(true);
+    await expect(writer.close()).rejects.toThrow("instance/files/state/telegram/updates.log");
+    expect(finalised).toEqual([]);
   });
 
   it("never lets a link inside a hosted site carry a system store's credential out as the customer's own", async () => {
@@ -375,7 +522,8 @@ describe("sizing a full backup before it starts", () => {
     );
     expect(off.response.counts).toMatchObject({ instance: 1, workspace: 1, skill: 1 });
     expect(off.response.bytes).toBeGreaterThan(600);
-    expect(on.response.bytes - off.response.bytes).toBeGreaterThanOrEqual(4000);
+    // Without secrets the bundle carries room for the vault items it leaves out, which an estimate never lists.
+    expect(on.response.bytes - (off.response.bytes - OMITTED_VAULT_LIST_ALLOWANCE_BYTES)).toBeGreaterThanOrEqual(4000);
     expect(off.response.archiveBytes).toBeGreaterThan(0);
     expect(off.response).toMatchObject({ mode: "wholeSet", fits: true, partCount: 1 });
     expect(off.summary).toMatchObject({
@@ -567,6 +715,101 @@ describe("sizing a full backup before it starts", () => {
     expect(seen[0].largestPartBytes).toBeGreaterThanOrEqual(2_500_000);
   });
 
+  it("sizes a backup once for two callers asking at once, and answers from that for a while", async () => {
+    seedUnlinkedWorkspace();
+    const flags = { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false };
+    const packs = vi.spyOn(instancePacker, "pack");
+    try {
+      const runs = estimateRunsStarted();
+      const [first, second] = await Promise.all([
+        estimateExport({ scope: { kind: "instance" }, flags }, { plan, partBytes: DEFAULT_PART_BYTES }),
+        estimateExport({ scope: { kind: "instance" }, flags }, { plan, partBytes: DEFAULT_PART_BYTES }),
+      ]);
+      expect(estimateRunsStarted() - runs).toBe(1);
+      expect(packs).toHaveBeenCalledTimes(1);
+      expect(second.response).toEqual(first.response);
+      // Asked again a moment later (the tab's Include secrets ticked off and on): the same answer, no new run.
+      await estimateExport({ scope: { kind: "instance" }, flags }, { plan, partBytes: DEFAULT_PART_BYTES });
+      expect(estimateRunsStarted() - runs).toBe(1);
+      expect(packs).toHaveBeenCalledTimes(1);
+      // Another backup is its own run.
+      await estimateExport(
+        { scope: { kind: "instance" }, flags: { ...flags, includeWorkspaceFiles: false } },
+        { plan, partBytes: DEFAULT_PART_BYTES },
+      );
+      expect(estimateRunsStarted() - runs).toBe(2);
+    } finally {
+      packs.mockRestore();
+    }
+  });
+
+  it("stops sizing once every caller has gone, and keeps nothing of it", async () => {
+    const gate = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      await gate.promise;
+      return await original(id, ctx);
+    });
+    try {
+      const flags = { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false };
+      const runs = estimateRunsStarted();
+      const left = new AbortController();
+      const asked = measureBackup(
+        { scope: { kind: "instance" }, flags, selection: instanceScopeSelection() },
+        DEFAULT_PART_BYTES,
+        {
+          signal: left.signal,
+        },
+      );
+      await vi.waitFor(() => expect(packs).toHaveBeenCalledTimes(1));
+      left.abort(new Error("closed"));
+      await expect(asked).rejects.toThrow("closed");
+      gate.resolve();
+      // The run stopped at its next entry and left no answer behind: the next caller starts afresh.
+      await measureBackup(
+        { scope: { kind: "instance" }, flags, selection: instanceScopeSelection() },
+        DEFAULT_PART_BYTES,
+      );
+      expect(estimateRunsStarted() - runs).toBe(2);
+    } finally {
+      packs.mockRestore();
+    }
+  });
+
+  it("aborts when the connection that asked closes, and never without one", () => {
+    const socket = Object.assign(new EventEmitter(), { readyState: 1 });
+    const open = connectionClosedSignal({ socket });
+    expect(open.signal.aborted).toBe(false);
+    socket.emit("close");
+    expect(open.signal.aborted).toBe(true);
+    expect(
+      connectionClosedSignal({ socket: Object.assign(new EventEmitter(), { readyState: 3 }) }).signal.aborted,
+    ).toBe(true);
+    expect(connectionClosedSignal(null).signal.aborted).toBe(false);
+  });
+
+  it("never opens the vault to size a backup, with or without secrets", async () => {
+    vaultServiceCalls.count = 0;
+    const vaultFiles = () =>
+      [path.join(state, "vault-keys"), path.join(state, "vault.db"), path.join(home, "vault-keys")].filter((file) =>
+        fs.existsSync(file),
+      );
+    for (const includeSecrets of [false, true]) {
+      await estimateExport(
+        {
+          scope: { kind: "instance" },
+          flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets },
+        },
+        { plan, partBytes: DEFAULT_PART_BYTES },
+      );
+    }
+    expect(vaultFiles()).toEqual([]);
+    expect(vaultServiceCalls.count).toBe(0);
+    // The check can see the vault opened: a real backup without secrets lists its items.
+    await runInstanceExport();
+    expect(vaultServiceCalls.count).toBeGreaterThan(0);
+  });
+
   it("answers over the gateway, and lists every item of a type in the instance scope", async () => {
     const workspaceId = seedUnlinkedWorkspace();
     const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
@@ -574,13 +817,41 @@ describe("sizing a full backup before it starts", () => {
       { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
       { platformVersion: "test" },
     );
-    const call = async (method: string, params: Record<string, unknown>) =>
-      await new Promise<{ ok: boolean; payload?: unknown; error?: { code: string } }>((resolve) => {
+    const call = async (method: string, params: Record<string, unknown>, client?: unknown) =>
+      await new Promise<{ ok: boolean; payload?: unknown; error?: { code: string; message?: string } }>((resolve) => {
         void handlers.get(method)!({
           params,
-          respond: (ok: boolean, payload?: unknown, error?: { code: string }) => resolve({ ok, payload, error }),
+          ...(client ? { client } : {}),
+          respond: (ok: boolean, payload?: unknown, error?: { code: string; message?: string }) =>
+            resolve({ ok, payload, error }),
         });
       });
+
+    // An estimate with secrets measures the secret stores: it asks for the scope an export with secrets needs.
+    const withSecrets = {
+      scope: { kind: "instance" },
+      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: true },
+    };
+    const writer = { connect: { scopes: ["operator.read", "operator.write"] } };
+    expect(await call("backup.export.estimate", withSecrets, writer)).toMatchObject({
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "missing scope: operator.admin" },
+    });
+    const admin = { connect: { scopes: ["operator.read", "operator.write", "operator.admin"] } };
+    expect((await call("backup.export.estimate", withSecrets, admin)).ok).toBe(true);
+    // Without secrets, writing is enough.
+    expect(
+      (
+        await call(
+          "backup.export.estimate",
+          {
+            scope: { kind: "instance" },
+            flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+          },
+          writer,
+        )
+      ).ok,
+    ).toBe(true);
 
     const estimate = await call("backup.export.estimate", {
       scope: { kind: "instance" },
@@ -698,6 +969,73 @@ describe("a project scope, an exclusion and the full backup", () => {
       expect(listExports()).toEqual([]);
       expect(fs.readdirSync(exportsRootDir())).toEqual([]);
     } finally {
+      setArchiveEntryLimitForTests(null);
+    }
+  });
+
+  it("answers a start that outlasts its wait with the export id, and never builds two full backups at once", async () => {
+    seedUnlinkedWorkspace();
+    // Sizing held until released: the start must not wait for it past its bound.
+    const gate = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      if (ctx.writer instanceof SizingPartWriter) {
+        await gate.promise;
+      }
+      return await original(id, ctx);
+    });
+    setStartReplyBoundForTests(50);
+    try {
+      const first = await startFullBackup({ actor: "tester", includeSecrets: false });
+      expect(first).toEqual({ exportId: expect.any(String), mode: null });
+      // Claimed: its status answers while it is sized.
+      expect(getExport(first.exportId)?.status).toBe("building");
+      // A retry after the page timed out: the same backup, not a second one.
+      expect(await startFullBackup({ actor: "tester", includeSecrets: false })).toMatchObject({
+        exportId: first.exportId,
+      });
+      // A different full backup waits its turn.
+      await expect(
+        startFullBackup({ actor: "tester", includeSecrets: false, passphrase: "a different passphrase" }), // secret-scan-ok: a test passphrase
+      ).rejects.toMatchObject({ code: "in_progress" });
+      await expect(
+        startFullBackup({ actor: "tester", includeSecrets: true, passphrase: "a different passphrase" }), // secret-scan-ok: a test passphrase
+      ).rejects.toMatchObject({ code: "in_progress" });
+      expect(listExports().map((record) => record.id)).toEqual([first.exportId]);
+      gate.resolve();
+      await vi.waitFor(() => expect(getExport(first.exportId)?.status).toBe("ready"), { timeout: 30_000 });
+      expect(listExports()).toHaveLength(1);
+    } finally {
+      gate.resolve();
+      packs.mockRestore();
+      setStartReplyBoundForTests(null);
+    }
+  });
+
+  it("fails a backup refused after its start replied, with the refusal as its reason", async () => {
+    seedUnlinkedWorkspace();
+    const gate = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      if (ctx.writer instanceof SizingPartWriter) {
+        await gate.promise;
+      }
+      return await original(id, ctx);
+    });
+    setStartReplyBoundForTests(50);
+    setArchiveEntryLimitForTests(1);
+    try {
+      const started = await startFullBackup({ actor: "tester", includeSecrets: false });
+      expect(started.mode).toBeNull();
+      gate.resolve();
+      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"));
+      expect(getExport(started.exportId)?.error).toMatch(/more than the 1 a restore reads/);
+      // Nothing of it stays to be offered.
+      expect(fs.existsSync(preparedSetDir(started.exportId))).toBe(false);
+    } finally {
+      gate.resolve();
+      packs.mockRestore();
+      setStartReplyBoundForTests(null);
       setArchiveEntryLimitForTests(null);
     }
   });

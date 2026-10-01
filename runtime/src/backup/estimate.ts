@@ -18,14 +18,20 @@
 //
 // Packing for an estimate reads only what a packer needs to know what it would
 // write: folders are walked and files sized, not read; the `instance` packer
-// sizes a database snapshot from its file and write-ahead log, and the vault
-// from its store, rather than taking or decrypting them; the chat packer reads
-// each transcript for its attachments but writes no redacted copy. The same
-// count of entries, per folder, lets a backup that would hold more entries
-// than a restore reads be refused before a part is written, naming the
-// folders that hold the most.
+// sizes a database snapshot from its file and write-ahead log, and never opens
+// the vault; the chat packer searches each transcript for its attachments,
+// picking up where it left off when the transcript only grew, and writes no
+// redacted copy. The same count of entries, per folder, lets a backup that
+// would hold more entries than a restore reads be refused before a part is
+// written, naming the folders that hold the most.
+//
+// It is still real work, so it is done once: callers asking for the same
+// backup share one run (single flight), a finished one answers for
+// `ESTIMATE_CACHE_MS` (the Backup tab asks on opening and on every tick of
+// Include secrets, and the start reuses it), and a run whose callers have all
+// gone (their connections closed) stops at its next entry.
 
-import { isAbsolute, relative } from "node:path";
+import { relativeWithin } from "../canon/paths.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import type { FolderFileCounts } from "./entry-limit.js";
 import { appendProjectAvatars, buildMasterManifest, packContextFor, resolveExportEntities } from "./export.js";
@@ -118,8 +124,8 @@ function instanceFolderPath(): (absPath: string) => string | null {
   const dirs = physicalRoots(resolveInstanceRoots()).map((root) => root.dir);
   return (absPath) => {
     for (const dir of dirs) {
-      const rel = relative(dir, absPath);
-      if (rel && !rel.startsWith("..") && !isAbsolute(rel)) {
+      const rel = relativeWithin(dir, absPath, { realpath: false });
+      if (rel) {
         return rel.split("\\").join("/");
       }
     }
@@ -137,10 +143,15 @@ function instanceFolderPath(): (absPath: string) => string | null {
 export async function measureSelection(
   request: Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection },
   partBytes: number = DEFAULT_PART_BYTES,
+  signal?: AbortSignal,
 ): Promise<SelectionMeasure> {
   const options = { selection: request.selection, scope: request.scope, flags: request.flags };
   const plan = await resolveExportEntities(options);
-  const writer = new SizingPartWriter({ partBytesThreshold: partBytes, folderPathOf: instanceFolderPath() });
+  const writer = new SizingPartWriter({
+    partBytesThreshold: partBytes,
+    folderPathOf: instanceFolderPath(),
+    ...(signal ? { signal } : {}),
+  });
   const ctx = packContextFor(writer, request.flags, plan.selectedProjectIds);
   const entities: ManifestEntity[] = [];
   const skipped: Array<{ type: string; id: string; reason: string }> = [];
@@ -154,10 +165,12 @@ export async function measureSelection(
         ...(item.dependencyReason ? { dependencyReason: item.dependencyReason } : {}),
       });
     } catch (err) {
+      signal?.throwIfAborted();
       skipped.push({ type: item.type, id: item.id, reason: err instanceof Error ? err.message : String(err) });
     }
     await yieldTick();
   }
+  signal?.throwIfAborted();
   const graph = filterGraphToExportedEntities(plan.selectedProjectGraph, entities, plan.selectedProjectIds);
   const projects = await appendProjectAvatars(writer, graph);
   await writer.ensureOpen();
@@ -187,21 +200,147 @@ export async function measureSelection(
   };
 }
 
+/** What one sizing measured, shared by every caller of the same backup. */
+export interface MeasuredBackup {
+  counts: Partial<Record<EntityTypeV7, number>>;
+  measure: SelectionMeasure;
+}
+
+/** How long a finished sizing answers the same backup again. */
+export const ESTIMATE_CACHE_MS = 60_000;
+
+interface Flight {
+  promise: Promise<MeasuredBackup>;
+  controller: AbortController;
+  waiters: number;
+  settled: boolean;
+}
+
+const flights = new Map<string, Flight>();
+const finished = new Map<string, { at: number; value: MeasuredBackup }>();
+let runsStarted = 0;
+
+/** Sizings started since the process began (tests: two callers, one run). */
+export function estimateRunsStarted(): number {
+  return runsStarted;
+}
+
+/** Tests: forget every finished sizing. */
+export function clearEstimateCacheForTests(): void {
+  finished.clear();
+}
+
+function sizingKey(
+  request: Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection },
+  partBytes: number,
+): string {
+  return JSON.stringify([request.scope, request.selection, request.flags, partBytes]);
+}
+
+/** `promise`, or a rejection as soon as `signal` aborts. */
+function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
+  if (!signal) {
+    return promise;
+  }
+  signal.throwIfAborted();
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = (): void => reject(signal.reason);
+    signal.addEventListener("abort", onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener("abort", onAbort);
+        resolve(value);
+      },
+      (error: unknown) => {
+        signal.removeEventListener("abort", onAbort);
+        reject(error);
+      },
+    );
+  });
+}
+
+/**
+ * Sizes a backup once for every caller asking for the same one: a finished
+ * sizing younger than `ESTIMATE_CACHE_MS` answers at once, a running one is
+ * joined, and otherwise one starts. A caller whose `signal` aborts (its
+ * connection closed) stops waiting; once no caller waits, the run stops at its
+ * next entry and nothing is kept.
+ */
+export async function measureBackup(
+  request: Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection },
+  partBytes: number,
+  options: { signal?: AbortSignal } = {},
+): Promise<MeasuredBackup> {
+  const key = sizingKey(request, partBytes);
+  const now = Date.now();
+  for (const [cachedKey, entry] of finished) {
+    if (now - entry.at >= ESTIMATE_CACHE_MS) {
+      finished.delete(cachedKey);
+    }
+  }
+  const cached = finished.get(key);
+  if (cached) {
+    return cached.value;
+  }
+  let flight = flights.get(key);
+  // A run being stopped (everyone left) is not joined: this caller starts afresh.
+  if (!flight || flight.controller.signal.aborted) {
+    const controller = new AbortController();
+    runsStarted += 1;
+    const promise = (async (): Promise<MeasuredBackup> => {
+      const counts = await countSelection(request.scope, request.selection);
+      const measure = await measureSelection(request, partBytes, controller.signal);
+      return { counts, measure };
+    })();
+    const started: Flight = { promise, controller, waiters: 0, settled: false };
+    flight = started;
+    flights.set(key, started);
+    promise.then(
+      (value) => {
+        finished.set(key, { at: Date.now(), value });
+      },
+      () => undefined,
+    );
+    void promise
+      .finally(() => {
+        started.settled = true;
+        if (flights.get(key) === started) {
+          flights.delete(key);
+        }
+      })
+      .catch(() => undefined);
+  }
+  const joined = flight;
+  joined.waiters += 1;
+  try {
+    return await untilAborted(joined.promise, options.signal);
+  } finally {
+    joined.waiters -= 1;
+    if (joined.waiters === 0 && !joined.settled) {
+      joined.controller.abort(new Error("backup: the estimate was cancelled: nobody is waiting for it"));
+    }
+  }
+}
+
 /**
  * The estimate and the summary the export starts with, and the entries it
- * would write, every part's header included, counted per folder.
+ * would write, every part's header included, counted per folder. The sizing is
+ * shared (`measureBackup`); the plan against free space is made fresh each time.
  */
 export async function estimateExport(
   request: ExportEstimateRequest,
-  deps: { plan: PreparedSetPlanner; partBytes: number },
+  deps: { plan: PreparedSetPlanner; partBytes: number; signal?: AbortSignal },
 ): Promise<{
   response: ExportEstimateResponse;
   summary: ManifestSummaryV7;
   entries: { total: number; files: FolderFileCounts };
 }> {
   const selection = exportSelectionFor(request.scope, request.selection);
-  const counts = await countSelection(request.scope, selection);
-  const measured = await measureSelection({ scope: request.scope, flags: request.flags, selection }, deps.partBytes);
+  const { counts, measure: measured } = await measureBackup(
+    { scope: request.scope, flags: request.flags, selection },
+    deps.partBytes,
+    deps.signal ? { signal: deps.signal } : {},
+  );
   const plan = await deps.plan(measured.archiveBytes, { largestPartBytes: measured.largestPartBytes });
   const summary = await buildManifestSummary({
     counts,

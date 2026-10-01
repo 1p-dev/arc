@@ -845,7 +845,10 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     "job.usage",
     "job.healthCheck",
     "backup.export.candidates",
-    // Sizes a backup before it starts: walks the data roots and writes nothing.
+    // Sizes a backup before it starts by packing it into a writer that keeps
+    // nothing: it reads what a backup reads (shared and cached, so a busy
+    // page costs one run). One with secrets asks for operator.admin in its
+    // handler, as an export with secrets does.
     "backup.export.estimate",
     "backup.import.plan",
   ],

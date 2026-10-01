@@ -315,6 +315,18 @@ describe("chat export and import", () => {
       expect(realNames.some((name) => name.endsWith("uploads/briefing.txt"))).toBe(true);
       expect(sizing.appendedBytes).toBeGreaterThanOrEqual(real.appendedBytes);
     }
+
+    // The transcript grows: the next estimate reads only what was added, and finds the new upload there.
+    nodeFs.writeFileSync(nodePath.join(workspaceRoot, "uploads", "second.txt"), "the second upload\n");
+    nodeFs.appendFileSync(transcript, `\n${attachmentsLine.replaceAll("briefing.txt", "second.txt")}\n`);
+    const grown = await pack(new SizingPartWriter({ partBytesThreshold: 512 * 1024 * 1024 }), false);
+    expect(grown.filter((name) => name.endsWith("uploads/briefing.txt"))).toHaveLength(1);
+    expect(grown.filter((name) => name.endsWith("uploads/second.txt"))).toHaveLength(1);
+    // Rewritten shorter, it is read again from the start: the upload it no longer names is not counted.
+    nodeFs.writeFileSync(transcript, [header, attachmentsLine.replaceAll("briefing.txt", "second.txt"), ...rest].join("\n"));
+    const rewritten = await pack(new SizingPartWriter({ partBytesThreshold: 512 * 1024 * 1024 }), false);
+    expect(rewritten.filter((name) => name.endsWith("uploads/briefing.txt"))).toHaveLength(0);
+    expect(rewritten.filter((name) => name.endsWith("uploads/second.txt"))).toHaveLength(1);
   });
 
   it("redacts token-shaped strings in the transcript when the export runs without secrets", async () => {

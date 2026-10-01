@@ -14,12 +14,25 @@
 //   customer's download.
 // - The customer's own content, everything else (workspace files, uploads,
 //   transcripts after the chat packer's redaction, all of a selective export,
-//   and the `instance` stores the census marks `customerContent`: hosted
-//   sites, installed plugins and hooks, ruled 2026-10-01): a warning naming
-//   the entry, and the export goes on. It is their own file going to their own
-//   computer, and a false positive must never block a backup; a minified
-//   site bundle is full of strings shaped like keys. The warnings reach the
-//   `export.ready` audit entry and `backup.export.status` (`ExportWarning`).
+//   and files of the `instance` stores the census marks `customerContent`:
+//   hosted sites, and the vendored packages of installed plugins and hooks,
+//   ruled 2026-10-01): a warning naming the entry, and the export goes on. It
+//   is their own file going to their own computer, and a false positive must
+//   never block a backup; a minified site bundle is full of strings shaped
+//   like keys. The warnings reach the `export.ready` audit entry and
+//   `backup.export.status` (`ExportWarning`).
+//
+// An `instance` entry is the customer's own only when the packer vouches for
+// the very file it read (`AppendOptions.customerContent`: opened without a
+// link, the file it listed, with no other name, inside the store) AND its name
+// is in such a store; anything else under `instance/` is a system store. And a
+// file is scanned as the archive takes it, from the one handle it is read
+// from, so it cannot change between the scan and the copy. A system store's
+// hit fails the part there and then, so the part holding it is never
+// finalised or offered.
+//
+// Vendored packages (`node_modules`) are listed once per package, and a
+// package never takes the place of another finding in the capped list.
 //
 // The shapes are the logs' own dictionary (`TOKEN_SHAPE_PATTERNS` in
 // `logging/redact.ts`), so what the logs would mask is exactly what a
@@ -47,6 +60,7 @@
 // stores that hold them by the census.
 
 import { createReadStream } from "node:fs";
+import type { FileHandle } from "node:fs/promises";
 import { StringDecoder } from "node:string_decoder";
 import {
   getDefaultRedactPatterns,
@@ -56,7 +70,7 @@ import {
 } from "../logging/redact.js";
 import { isCustomerContentArchivePath } from "./census.js";
 import { EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, type ExportWarning } from "./full-contracts.js";
-import { ZipPartWriter, type ZipPartWriterOptions } from "./zip-stream.js";
+import { ZipPartWriter, type AppendOptions, type ZipPartWriterOptions } from "./zip-stream.js";
 
 /** Bytes read from a file per scan step. */
 const SCAN_CHUNK_BYTES = 1024 * 1024;
@@ -70,11 +84,30 @@ const INSTANCE_PREFIX = `${INSTANCE_ARCHIVE_PATHS.primary.split("/")[0]}/`;
 
 /**
  * True for an entry of a system store the `instance` packer carries, where a
- * credential's shape fails the export: everything under `instance/` but the
- * customer's own content the census marks (`isCustomerContentArchivePath`).
+ * credential's shape fails the export: everything under `instance/` but a file
+ * the packer vouched for (`customerContent: "verified"`) whose name is in a
+ * store the census marks as the customer's own (`isCustomerContentArchivePath`).
  */
-export function isSystemStoreEntry(archivePath: string): boolean {
-  return archivePath.startsWith(INSTANCE_PREFIX) && !isCustomerContentArchivePath(archivePath);
+export function isSystemStoreEntry(archivePath: string, customerContent?: AppendOptions["customerContent"]): boolean {
+  return (
+    archivePath.startsWith(INSTANCE_PREFIX) &&
+    !(customerContent === "verified" && isCustomerContentArchivePath(archivePath))
+  );
+}
+
+/**
+ * The vendored package an entry belongs to (`…/node_modules/<name>/` or
+ * `…/node_modules/@scope/<name>/`, the outermost one), or null outside one.
+ * Its warnings are listed once, under the package.
+ */
+export function vendoredPackageOf(archivePath: string): string | null {
+  const segments = archivePath.split("/");
+  const at = segments.indexOf("node_modules");
+  if (at < 0) {
+    return null;
+  }
+  const end = at + (segments[at + 1]?.startsWith("@") ? 3 : 2);
+  return end < segments.length ? `${segments.slice(0, end).join("/")}/` : null;
 }
 
 /** The export refused an entry that holds text shaped like a credential. */
@@ -214,30 +247,64 @@ export function assertNoTokenShape(archivePath: string, data: Buffer | string): 
 }
 
 /**
- * True when a file on disk is text holding a credential's shape. Read in
- * bounded steps, carrying an overlap so a shape that straddles two steps is
- * still seen; binary files are skipped.
+ * The scan over a stream of bytes, a chunk at a time, carrying an overlap so
+ * a shape that straddles two chunks is still seen. A NUL in the first bytes
+ * makes the stream binary, which is not scanned.
  */
-export async function fileHasTokenShape(sourcePath: string): Promise<boolean> {
-  const decoder = new StringDecoder("utf8");
-  let carry = "";
-  let first = true;
-  for await (const chunk of createReadStream(sourcePath, { highWaterMark: SCAN_CHUNK_BYTES })) {
-    const bytes = chunk as Buffer;
-    if (first) {
-      first = false;
-      if (isBinaryPrefix(bytes)) {
-        return false;
+export class TokenShapeScanner {
+  readonly #decoder = new StringDecoder("utf8");
+  #carry = "";
+  #first = true;
+  #binary = false;
+  #hit = false;
+
+  /** True once a credential's shape has been seen. */
+  get hit(): boolean {
+    return this.#hit;
+  }
+
+  write(chunk: Buffer): void {
+    if (this.#hit || this.#binary) {
+      return;
+    }
+    if (this.#first) {
+      this.#first = false;
+      if (isBinaryPrefix(chunk)) {
+        this.#binary = true;
+        return;
       }
     }
-    const text = carry + decoder.write(bytes);
+    const text = this.#carry + this.#decoder.write(chunk);
     if (hasTokenShape(text)) {
+      this.#hit = true;
+      return;
+    }
+    this.#carry = text.slice(-SCAN_OVERLAP_CHARS);
+  }
+
+  /** Ends the stream; true when a credential's shape was seen anywhere in it. */
+  end(): boolean {
+    if (!this.#hit && !this.#binary) {
+      const rest = this.#decoder.end();
+      this.#hit = rest ? hasTokenShape(this.#carry + rest) : false;
+    }
+    return this.#hit;
+  }
+}
+
+/**
+ * True when a file on disk is text holding a credential's shape. Read in
+ * bounded steps (`TokenShapeScanner`); binary files are skipped.
+ */
+export async function fileHasTokenShape(sourcePath: string): Promise<boolean> {
+  const scanner = new TokenShapeScanner();
+  for await (const chunk of createReadStream(sourcePath, { highWaterMark: SCAN_CHUNK_BYTES })) {
+    scanner.write(chunk as Buffer);
+    if (scanner.hit) {
       return true;
     }
-    carry = text.slice(-SCAN_OVERLAP_CHARS);
   }
-  const rest = decoder.end();
-  return rest ? hasTokenShape(carry + rest) : false;
+  return scanner.end();
 }
 
 /** Scans one file from disk; throws `TokenShapeError` naming it. */
@@ -267,20 +334,40 @@ export class ObservedZipPartWriter extends ZipPartWriter {
     return [...this.#warnings];
   }
 
-  /** How many such entries there were in all. */
+  /** How many such entries there were in all, a vendored package counted once. */
   get warningCount(): number {
     return this.#warningCount;
   }
 
+  readonly #packagesWarned = new Set<string>();
+
   #warn(archivePath: string): void {
+    // A vendored package is one finding, named by its folder, however many of its files match.
+    const vendored = vendoredPackageOf(archivePath);
+    if (vendored) {
+      if (this.#packagesWarned.has(vendored)) {
+        return;
+      }
+      this.#packagesWarned.add(vendored);
+    }
     this.#warningCount += 1;
+    const warning: ExportWarning = { kind: "tokenShape", archivePath: vendored ?? archivePath };
     if (this.#warnings.length < EXPORT_WARNINGS_LISTED) {
-      this.#warnings.push({ kind: "tokenShape", archivePath });
+      this.#warnings.push(warning);
+      return;
+    }
+    // Full: a finding of the customer's own takes the place of a vendored package, never the other way round.
+    if (!vendored) {
+      const at = this.#warnings.findLastIndex((listed) => vendoredPackageOf(listed.archivePath) !== null);
+      if (at >= 0) {
+        this.#warnings.splice(at, 1);
+        this.#warnings.push(warning);
+      }
     }
   }
 
-  #onTokenShape(archivePath: string): void {
-    if (isSystemStoreEntry(archivePath)) {
+  #onTokenShape(archivePath: string, customerContent?: AppendOptions["customerContent"]): void {
+    if (isSystemStoreEntry(archivePath, customerContent)) {
       throw new TokenShapeError(archivePath);
     }
     this.#warn(archivePath);
@@ -296,17 +383,48 @@ export class ObservedZipPartWriter extends ZipPartWriter {
     this.#warn(archivePath);
   }
 
-  override async append(name: string, data: Buffer | string): Promise<void> {
+  override async append(name: string, data: Buffer | string, options: AppendOptions = {}): Promise<void> {
     if (this.#scanForTokenShapes && dataHasTokenShape(data)) {
-      this.#onTokenShape(name);
+      this.#onTokenShape(name, options.customerContent);
     }
-    await super.append(name, data);
+    await super.append(name, data, options);
   }
 
-  override async appendFile(sourcePath: string, name: string): Promise<void> {
-    if (this.#scanForTokenShapes && (await fileHasTokenShape(sourcePath))) {
-      this.#onTokenShape(name);
+  /**
+   * A file is scanned as the archive takes it, from the handle it is read
+   * from: what is scanned is what is carried. A system store's hit fails the
+   * part before the entry ends; the customer's own is listed once it has.
+   */
+  override async appendHandle(
+    handle: FileHandle,
+    size: number,
+    name: string,
+    options: AppendOptions = {},
+  ): Promise<void> {
+    if (!this.#scanForTokenShapes) {
+      await super.appendHandle(handle, size, name, options);
+      return;
     }
-    await super.appendFile(sourcePath, name);
+    const scanner = new TokenShapeScanner();
+    const system = isSystemStoreEntry(name, options.customerContent);
+    await super.appendHandle(handle, size, name, {
+      ...options,
+      onChunk: (chunk) => {
+        options.onChunk?.(chunk);
+        scanner.write(chunk);
+        if (system && scanner.hit) {
+          throw new TokenShapeError(name);
+        }
+      },
+      onEnd: () => {
+        options.onEnd?.();
+        if (scanner.end() && system) {
+          throw new TokenShapeError(name);
+        }
+      },
+    });
+    if (scanner.hit) {
+      this.#onTokenShape(name, options.customerContent);
+    }
   }
 }

@@ -89,6 +89,32 @@ function holdsAdmin(client: { connect?: { scopes?: unknown } | null } | null | u
   return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
 }
 
+/**
+ * Aborts when the requesting connection closes: its socket (the gateway's own
+ * client carries one) reports `close`. A caller without one never aborts.
+ */
+export function connectionClosedSignal(client: unknown): { signal: AbortSignal; dispose: () => void } {
+  const controller = new AbortController();
+  const socket = (client as { socket?: unknown } | null | undefined)?.socket as
+    | {
+        readyState?: number;
+        once?: (event: "close", listener: () => void) => unknown;
+        off?: (event: "close", listener: () => void) => unknown;
+      }
+    | undefined;
+  if (!socket || typeof socket.once !== "function") {
+    return { signal: controller.signal, dispose: () => undefined };
+  }
+  const onClose = (): void => controller.abort(new Error("backup: the connection that asked closed"));
+  // CLOSING (2) or CLOSED (3): gone before the request was even read.
+  if (typeof socket.readyState === "number" && socket.readyState >= 2) {
+    onClose();
+    return { signal: controller.signal, dispose: () => undefined };
+  }
+  socket.once("close", onClose);
+  return { signal: controller.signal, dispose: () => socket.off?.("close", onClose) };
+}
+
 /** A backup that carries secrets, or the whole instance, asks for the password again (`ExportStartRequest.reauth`). */
 function needsReauth(scope: ExportScope, flags: ExportFlags): boolean {
   return flags.includeSecrets || scope.kind === "instance";
@@ -145,7 +171,10 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   // What the Backup tab says before the button is pressed: counts, bytes,
   // parts, free space and the mode the prepared set would use (estimate.ts).
-  api.registerGatewayMethod("backup.export.estimate", async ({ params, respond, context }) => {
+  // One with secrets measures the secret stores, so it asks for the scope an
+  // export with secrets needs. The sizing is shared and cached, and stops when
+  // every connection waiting for it has closed.
+  api.registerGatewayMethod("backup.export.estimate", async ({ params, respond, context, client }) => {
     configureBackupRuntime(context);
     const scope = params?.scope as ExportEstimateRequest["scope"] | undefined;
     if (!scope) {
@@ -157,11 +186,16 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       includeWorkspaceFiles: false,
       includeSecrets: false,
     };
+    if (flags.includeSecrets && !holdsAdmin(client)) {
+      respond(false, undefined, { code: "INVALID_REQUEST", message: `missing scope: ${ADMIN_SCOPE}` });
+      return;
+    }
+    const closed = connectionClosedSignal(client);
     try {
       const { estimateExport, preparedSetPlanner } = await import("./estimate.js");
       const { response } = await estimateExport(
         { scope, selection: params?.selection as ExportEstimateRequest["selection"], flags },
-        { plan: preparedSetPlanner(), partBytes: DEFAULT_PART_BYTES },
+        { plan: preparedSetPlanner(), partBytes: DEFAULT_PART_BYTES, signal: closed.signal },
       );
       const payload: ExportEstimateResponse = response;
       respond(true, payload);
@@ -170,6 +204,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         code: "estimate_failed",
         message: err instanceof Error ? err.message : String(err),
       });
+    } finally {
+      closed.dispose();
     }
   });
 

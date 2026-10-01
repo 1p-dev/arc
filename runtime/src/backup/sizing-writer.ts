@@ -18,8 +18,9 @@
 // snapshot from the file and its write-ahead log instead of taking one, and
 // the chat packer a redacted transcript from the transcript.
 
+import { stat } from "node:fs/promises";
 import { AGE_CHUNK_BYTES } from "./part-encryption.js";
-import { type PartEntrySource, type WrittenPart, ZipPartWriter } from "./zip-stream.js";
+import { type AppendOptions, type PartEntrySource, type WrittenPart, ZipPartWriter } from "./zip-stream.js";
 
 /**
  * Zip bytes per entry besides its data and its name, which a zip holds twice:
@@ -61,12 +62,16 @@ export interface SizingPartWriterOptions {
   partBytesThreshold: number;
   /** The path a file on disk is counted under per folder, for naming the busiest folders; its archive name when null. */
   folderPathOf?: (absPath: string) => string | null;
+  /** Stops the sizing at the next entry once aborted (the caller went away). */
+  signal?: AbortSignal;
 }
 
 /** A part writer that cuts parts as a backup would and sizes them, writing nothing. */
 export class SizingPartWriter extends ZipPartWriter {
   readonly #folderPathOf: ((absPath: string) => string | null) | undefined;
+  readonly #signal: AbortSignal | undefined;
   #partBytes = 0;
+  readonly #sizes = new Map<string, number>();
 
   constructor(options: SizingPartWriterOptions) {
     // Nothing is written, so there is no directory; and the entry bound is the
@@ -78,6 +83,22 @@ export class SizingPartWriter extends ZipPartWriter {
       maxEntries: Number.POSITIVE_INFINITY,
     });
     this.#folderPathOf = options.folderPathOf;
+    this.#signal = options.signal;
+  }
+
+  /**
+   * Sized from `stat`, never opened: an estimate reads no file it does not
+   * have to. Never a synchronous call (a workspace may hold a network mount),
+   * and a file two packers carry (an agent's workspace is also a Workspace) is
+   * stat'ed once per sizing.
+   */
+  override async appendFile(sourcePath: string, name: string, _options: AppendOptions = {}): Promise<void> {
+    let size = this.#sizes.get(sourcePath);
+    if (size === undefined) {
+      size = (await stat(sourcePath)).size;
+      this.#sizes.set(sourcePath, size);
+    }
+    await this.measureFile(name, size, sourcePath);
   }
 
   /** Counted as encrypted whatever the backup chooses, so the size holds either way. */
@@ -110,6 +131,11 @@ export class SizingPartWriter extends ZipPartWriter {
   }
 
   protected override writeEntry(source: PartEntrySource, name: string, options: { store?: boolean }): Promise<void> {
+    if (this.#signal?.aborted) {
+      return Promise.reject(
+        this.#signal.reason instanceof Error ? this.#signal.reason : new Error("estimate cancelled"),
+      );
+    }
     this.#partBytes += entryArchiveBytes(name, source.size, options.store === true);
     return Promise.resolve();
   }
@@ -123,7 +149,7 @@ export class SizingPartWriter extends ZipPartWriter {
   }
 
   protected override folderPathOf(source: PartEntrySource, name: string): string {
-    const path = source.kind === "data" ? undefined : source.path;
+    const path = source.kind === "size" ? source.path : undefined;
     return (path && this.#folderPathOf?.(path)) || name;
   }
 }

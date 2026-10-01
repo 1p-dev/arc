@@ -6,9 +6,8 @@
 // workspaces, and the agent packer applies the same rule.
 
 import { lstatSync, readdirSync } from "node:fs";
-import { lstat, readdir } from "node:fs/promises";
 import { join, relative } from "node:path";
-import { yieldTick } from "./pack-types.js";
+import { openFolder, walkFolder } from "./verified-walk.js";
 
 // ---------------------------------------------------------------------------
 // Utility: recursively walk a directory, yielding files relative to root
@@ -44,42 +43,24 @@ export function* walkFiles(root: string): Generator<{ absPath: string; relPath: 
   }
 }
 
-/** Async version of walkFiles — yields to the event loop every N files. */
-export async function* walkFilesAsync(
-  root: string,
-  yieldEvery = 50,
-): AsyncGenerator<{ absPath: string; relPath: string }> {
-  const stack: string[] = [root];
-  let count = 0;
-  while (stack.length > 0) {
-    const dir = stack.pop()!;
-    let entries: string[];
-    try {
-      entries = await readdir(dir);
-    } catch {
-      continue;
+/**
+ * Async version of walkFiles, which never follows a link: each folder is
+ * opened without following one and checked to be the folder that was listed
+ * before it is read (`verified-walk.ts`), so a folder swapped for a link
+ * while the walk runs is left out rather than followed into another tree.
+ * The root itself may be a link, as before.
+ */
+export async function* walkFilesAsync(root: string): AsyncGenerator<{ absPath: string; relPath: string }> {
+  const folder = await openFolder(root, null);
+  if (!folder) {
+    return;
+  }
+  try {
+    for await (const file of walkFolder(folder, { openFiles: false })) {
+      yield { absPath: join(root, ...file.relPath.split("/")), relPath: file.relPath };
     }
-    for (const name of entries) {
-      const abs = join(dir, name);
-      let st;
-      try {
-        st = await lstat(abs);
-      } catch {
-        continue;
-      }
-      if (st.isSymbolicLink()) {
-        continue;
-      }
-      if (st.isDirectory()) {
-        stack.push(abs);
-      } else if (st.isFile()) {
-        yield { absPath: abs, relPath: relative(root, abs).split("\\").join("/") };
-        count++;
-        if (count % yieldEvery === 0) {
-          await yieldTick();
-        }
-      }
-    }
+  } finally {
+    await folder.handle.close();
   }
 }
 

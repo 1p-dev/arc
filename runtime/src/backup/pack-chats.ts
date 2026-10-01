@@ -12,19 +12,21 @@
 // unless the export is running without secrets, in which case each line goes
 // through the same token redaction the logs use.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
   closeSync,
   createReadStream,
   createWriteStream,
   existsSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readSync,
   rmSync,
   statSync,
 } from "node:fs";
+import { open, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../agents/policy/system-agents.js";
@@ -315,20 +317,91 @@ async function scanTranscript(params: { sourcePath: string; redactedCopyPath?: s
   return { entryLines, attachments };
 }
 
+/** True for a file that is not a link (lstat), the only kind an attachment is carried as. */
+function isPlainFile(path: string): boolean {
+  try {
+    return lstatSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** The marker every user message carrying attachments holds, as bytes, for the estimate's scan. */
 const ATTACHMENTS_MARKER = Buffer.from("<chat-attachments>", "utf8");
 const NEWLINE = 0x0a;
 
+/** What the estimate's search found in one transcript, and how far it read. */
+interface SizingScan {
+  dev: number;
+  ino: number;
+  size: number;
+  mtimeMs: number;
+  /** Bytes read, up to and including the last newline: where the next search picks up. */
+  readTo: number;
+  /** The SHA-256 of the last bytes before `readTo`, so a rewritten transcript is read again from the start. */
+  tail: string;
+  /** Complete lines up to `readTo`. */
+  lines: number;
+  attachments: ChatAttachmentManifestRef[];
+}
+
+/** How many bytes before `readTo` stand for what was read. */
+const SIZING_TAIL_BYTES = 4096;
+
+/**
+ * Each transcript's last search, by path. A transcript is appended to and
+ * only grows, so the next estimate reads only what was added; one that shrank,
+ * was replaced or changed before that point is read again from the start.
+ */
+const sizingScans = new Map<string, SizingScan>();
+
+async function tailDigest(sourcePath: string, readTo: number): Promise<string> {
+  const start = Math.max(0, readTo - SIZING_TAIL_BYTES);
+  const handle = await open(sourcePath, "r");
+  try {
+    const buffer = Buffer.alloc(readTo - start);
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, start);
+    return createHash("sha256").update(buffer.subarray(0, bytesRead)).digest("hex");
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * What `scanTranscript` collects, read the fast way for an estimate: the bytes
  * are searched for the attachments marker and only a line that holds it is
- * decoded and parsed, so a large transcript costs about what reading it does.
- * The line count is the newlines, an upper bound of the entry lines.
+ * decoded and parsed, so a large transcript costs about what reading it does,
+ * and a transcript read before costs what was added since. The line count is
+ * the newlines, an upper bound of the entry lines.
  */
 async function scanTranscriptForSizing(sourcePath: string): Promise<TranscriptScan> {
-  const attachments: ChatAttachmentManifestRef[] = [];
-  const seen = new Set<string>();
-  let entryLines = 0;
+  const info = await stat(sourcePath);
+  let earlier = sizingScans.get(sourcePath);
+  if (
+    earlier &&
+    earlier.dev === info.dev &&
+    earlier.ino === info.ino &&
+    earlier.size === info.size &&
+    earlier.mtimeMs === info.mtimeMs
+  ) {
+    return {
+      entryLines: earlier.lines + (earlier.readTo < earlier.size ? 1 : 0),
+      attachments: [...earlier.attachments],
+    };
+  }
+  if (
+    earlier &&
+    (earlier.dev !== info.dev ||
+      earlier.ino !== info.ino ||
+      info.size < earlier.readTo ||
+      (await tailDigest(sourcePath, earlier.readTo)) !== earlier.tail)
+  ) {
+    earlier = undefined;
+  }
+  const attachments: ChatAttachmentManifestRef[] = [...(earlier?.attachments ?? [])];
+  const seen = new Set(attachments.map((ref) => `${ref.workspaceId}:${ref.path}`));
+  let lines = earlier?.lines ?? 0;
+  let readTo = earlier?.readTo ?? 0;
   const scanLine = (line: Buffer): void => {
     if (!line.includes(ATTACHMENTS_MARKER)) {
       return;
@@ -352,29 +425,43 @@ async function scanTranscriptForSizing(sourcePath: string): Promise<TranscriptSc
     }
   };
   // The pieces of the line still open at the end of the last chunk, joined once it ends.
-  let open: Buffer[] = [];
-  for await (const chunk of createReadStream(sourcePath, { highWaterMark: 1024 * 1024 })) {
+  let pending: Buffer[] = [];
+  let offset = readTo;
+  for await (const chunk of createReadStream(sourcePath, { start: readTo, highWaterMark: 1024 * 1024 })) {
     const bytes = chunk as Buffer;
+    const chunkStart = offset;
+    offset += bytes.length;
     const first = bytes.indexOf(NEWLINE);
     if (first < 0) {
-      open.push(bytes);
+      pending.push(bytes);
       continue;
     }
-    scanLine(open.length > 0 ? Buffer.concat([...open, bytes.subarray(0, first)]) : bytes.subarray(0, first));
+    scanLine(pending.length > 0 ? Buffer.concat([...pending, bytes.subarray(0, first)]) : bytes.subarray(0, first));
     const last = bytes.lastIndexOf(NEWLINE);
     if (last > first) {
       scanLines(bytes.subarray(first + 1, last));
     }
     for (let at = first; at >= 0; at = bytes.indexOf(NEWLINE, at + 1)) {
-      entryLines += 1;
+      lines += 1;
     }
-    open = last + 1 < bytes.length ? [bytes.subarray(last + 1)] : [];
+    readTo = chunkStart + last + 1;
+    pending = last + 1 < bytes.length ? [bytes.subarray(last + 1)] : [];
   }
-  if (open.length > 0) {
-    scanLine(Buffer.concat(open));
-    entryLines += 1;
+  // The last line, still being written, is searched now and again next time.
+  if (pending.length > 0) {
+    scanLine(Buffer.concat(pending));
   }
-  return { entryLines, attachments };
+  sizingScans.set(sourcePath, {
+    dev: info.dev,
+    ino: info.ino,
+    size: offset,
+    mtimeMs: info.mtimeMs,
+    readTo,
+    tail: await tailDigest(sourcePath, readTo),
+    lines,
+    attachments: [...attachments],
+  });
+  return { entryLines: lines + (pending.length > 0 ? 1 : 0), attachments };
 }
 
 /**
@@ -520,7 +607,8 @@ export const chatPacker: EntityPacker = {
       const attachments: ChatBundleAttachment[] = [];
       for (const ref of scan.attachments) {
         const absolute = await resolveChatAttachmentPath(ref);
-        if (!absolute || !existsSync(absolute)) {
+        // A link is never followed out of the workspace: an upload that is one counts as missing.
+        if (!absolute || !isPlainFile(absolute)) {
           attachments.push({ ...ref, missing: true });
           continue;
         }
