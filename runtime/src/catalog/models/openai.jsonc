@@ -357,10 +357,14 @@
       // gave speech_started, speech_stopped, committed and completed, as gpt-4o-mini-transcribe did; a file request
       // with `language=en` returned the transcript, with `languages` [en] and usage by duration.
       //
-      // Inside a speech-to-speech session (fast voice, #821) it transcribes the caller: the Realtime reference's
+      // OpenAI takes it inside a speech-to-speech session too: the Realtime reference's
       // `audio.input.transcription.model` lists "whisper-1, gpt-transcribe, gpt-live-transcribe,
       // gpt-4o-mini-transcribe, ..." for both session types, and that transcription "runs asynchronously through the
-      // /audio/transcriptions endpoint" on each committed turn, which this model serves (read 2026-09-30).
+      // /audio/transcriptions endpoint" on each committed turn, which this model serves (read 2026-09-30). Fast voice
+      // (#821) does not use it yet: OpenAI's session reply for it carries `languages`, which the voice-bot's Pipecat
+      // 0.0.105 cannot parse, and the call went silent (mai, v0.3.278). The voice-bot transcribes the Fast voice caller
+      // with gpt-4o-mini-transcribe until Pipecat reads `languages`, and OpenAI removes that model on 26 Feb 2027
+      // (services/voice-bot/src/voice_bot/speech_models.py).
       //
       // The default for files (voice notes, audio attachments) and live calls since revision 179, when
       // gpt-4o-mini-transcribe was superseded to it (see `superseded`).
@@ -382,8 +386,9 @@
       // (pricing page, 2026-09-24): gpt-transcribe costs half as much again ($0.0045 a minute), so this move rests on
       // the withdrawal rule, not the same-or-cheaper one. Of OpenAI's two named replacements it is the one that takes
       // server VAD (checked on mai, see its row) and serves /audio/transcriptions, so it replaces the old model for
-      // files, live calls and fast voice's caller transcript alike (agency-agent#819). It was the default for files and
-      // live calls until revision 178.
+      // files and live calls (agency-agent#819). It was the default for files and live calls until revision 178. Fast
+      // voice's caller transcript still uses this id, until the voice-bot's Pipecat parses the session reply for
+      // gpt-transcribe (see its row).
       "gpt-4o-mini-transcribe": "gpt-transcribe",
       // Deprecated (26 Feb 2027, see above). "gpt-4o-transcribe | Transcription | $2.50 | $10.00 | $0.006 / minute"
       // (pricing page): gpt-transcribe is $0.0045 a minute, newer, and takes server VAD in a live session (checked on

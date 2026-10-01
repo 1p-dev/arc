@@ -473,9 +473,10 @@ def build_realtime_service(session: SessionDescriptor, config: AppConfig) -> Ope
     )
 
     # Pin the input transcription language so the Realtime model doesn't
-    # auto-detect Dutch / German / etc. on quiet first frames. The model is
-    # the session's live transcription model, the one the runtime chose,
-    # when it serves committed turns (speech_models owns the set).
+    # auto-detect Dutch / German / etc. on quiet first frames. speech_models
+    # chooses the model: not the session's live transcription model for now,
+    # because Pipecat cannot parse OpenAI's session reply for gpt-transcribe
+    # (see OPENAI_REALTIME_INPUT_TRANSCRIPTION).
     transcription = realtime_events.InputAudioTranscription(
         model=openai_realtime_input_transcription_model(session.stt_model),
         language=language,

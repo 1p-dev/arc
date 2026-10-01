@@ -267,10 +267,17 @@ describe("one owner", () => {
     expect(constant("ELEVENLABS_STT")).toBe(liveTranscription("elevenlabs").id);
     expect(constant("ELEVENLABS_REPLY_TTS")).toBe(reply("elevenlabs").id);
     expect(constant("OPENAI_STT")).toBe(liveTranscription("openai").id);
-    // The unified realtime path transcribes the caller with the live
-    // transcription model: the one the runtime sends as the session's
-    // stt_model, else this default.
-    expect(constant("OPENAI_REALTIME_INPUT_TRANSCRIPTION")).toBe(liveTranscription("openai").id);
+    // The unified realtime path (Fast voice) transcribes the caller with an id
+    // the catalogue supersedes by its live transcription model, not with that
+    // model: Pipecat 0.0.105 cannot parse OpenAI's session reply for it (the
+    // reply carries `languages`), and the call goes silent. OpenAI removes the
+    // old id on 26 Feb 2027; pin it back to the live transcription model once
+    // the voice-bot's Pipecat reads `languages`.
+    const supersededTranscription =
+      bundledCatalogue().providers.find((entry) => entry.id === "openai")?.kinds?.transcription?.superseded ?? {};
+    const realtimeInputTranscription = constant("OPENAI_REALTIME_INPUT_TRANSCRIPTION") ?? "";
+    expect(Object.hasOwn(supersededTranscription, realtimeInputTranscription), realtimeInputTranscription).toBe(true);
+    expect(supersededTranscription[realtimeInputTranscription]).toBe(liveTranscription("openai").id);
     expect(read("services", "voice-bot", "src", "voice_bot", "providers.py")).toContain(
       "model=openai_realtime_input_transcription_model(session.stt_model),",
     );
