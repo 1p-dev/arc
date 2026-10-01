@@ -19,6 +19,22 @@ export function isRequiredSystemAgentId(agentId: string): boolean {
 }
 
 /**
+ * Why a system agent the roster lists cannot be given work, or null for any
+ * other agent. One owner for the sentence: the roster's `notDispatchableReason`
+ * (`agents_list`) and the team chat refusal both read it, so an agent the
+ * roster shows is never refused elsewhere as unknown.
+ */
+export function systemAgentDispatchBlock(agentId: string): string | null {
+  if (agentId === PASSTHROUGH_AGENT_ID) {
+    return "Relay endpoint, not a teammate: no tools, no skills and no memory, so it cannot claim a task, report completion or reply. Reachable only as a model endpoint.";
+  }
+  if (agentId === ENGRAM_AGENT_ID) {
+    return "Reserved memory-maintenance agent: its prompt and fixed tools are isolated from ordinary work and its target is supplied by the sleep run. It cannot take team or job work.";
+  }
+  return null;
+}
+
+/**
  * The scope segment the browser chat surface mints, and nothing else does.
  *
  * `agent:<id>:<scope>:<rest>` -- the scope says WHAT KIND of run this is, which

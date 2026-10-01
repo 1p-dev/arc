@@ -60,6 +60,37 @@ function resolveReportedStorePath(cfg: EasyConfig, targets: ReadonlyArray<{ stor
   return typeof storeConfig === "string" && storeConfig.trim() ? storeConfig.trim() : "(multiple)";
 }
 
+/** What a session key looks like, for a refusal that has to say so. */
+const SESSION_KEY_SHAPE = "A session key reads agent:<agentId>:<name>, for example agent:main:main";
+
+/**
+ * The refusal for a link passed where a session key belongs, or null when the
+ * key is not link-shaped. A key never has a scheme and never starts with `/`,
+ * so the shape alone decides. A chat link (`/chat/agent/<agentId>/<rest>`) is
+ * the session key with its colons written as path separators, so the refusal
+ * can name the key it points at (v0.3.280 shakedown: a chat URL was answered
+ * "No session found", which told the caller nothing about what to pass).
+ */
+function linkPassedAsSessionKey(key: string): string | null {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(key) && !key.startsWith("/")) {
+    return null;
+  }
+  let segments: string[] = [];
+  try {
+    segments = new URL(key, "http://link.invalid").pathname
+      .split("/")
+      .filter(Boolean)
+      .map((segment) => decodeURIComponent(segment));
+  } catch {
+    segments = [];
+  }
+  if (segments[0] === "chat" && segments[1] === "agent" && segments.length >= 4) {
+    const pointsAt = `agent:${segments.slice(2).join(":")}`;
+    return `"${key}" is a chat link, not a session key. The session key it points at is ${pointsAt}; pass that. ${SESSION_KEY_SHAPE}.`;
+  }
+  return `"${key}" is a link, not a session key. ${SESSION_KEY_SHAPE}; a chat's sessionId goes in sessionId instead.`;
+}
+
 export async function resolveSessionKeyFromResolveParams(params: {
   cfg: EasyConfig;
   p: SessionsResolveParams;
@@ -86,6 +117,10 @@ export async function resolveSessionKeyFromResolveParams(params: {
   }
 
   if (hasKey) {
+    const linkRefusal = linkPassedAsSessionKey(key);
+    if (linkRefusal) {
+      return { ok: false, error: errorShape(ErrorCodes.INVALID_REQUEST, linkRefusal) };
+    }
     const target = resolveGatewaySessionStoreTarget({ cfg, key });
     if (SessionStore.get(target.storePath, target.canonicalKey)) {
       return { ok: true, key: target.canonicalKey };
