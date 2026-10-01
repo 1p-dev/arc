@@ -21,6 +21,8 @@ import type {
   ExportEstimateResponse,
   ExportListRequest,
   ExportListResponse,
+  ExportNotesRequest,
+  ExportNotesResponse,
   ExportStartRequest,
   ExportStartResponse,
   ExportStatusResponse,
@@ -120,6 +122,7 @@ export function createBackupApi(gw: RequestClient) {
     estimateExport: (req: ExportEstimateRequest) => call<ExportEstimateResponse>(gw, "backup.export.estimate", req),
     exportStatus: (exportId: string) => call<ExportStatusResponse>(gw, "backup.export.status", { exportId }),
     listExports: (req: ExportListRequest) => call<ExportListResponse>(gw, "backup.export.list", req),
+    exportNotes: (req: ExportNotesRequest) => call<ExportNotesResponse>(gw, "backup.export.notes", req),
     listCandidates: (req: ExportCandidatesRequest) =>
       call<ExportCandidatesResponse>(gw, "backup.export.candidates", req),
     countCandidates: (req: ExportCountsRequest) => call<ExportCountsResponse>(gw, "backup.export.counts", req),

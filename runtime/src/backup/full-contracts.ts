@@ -714,8 +714,10 @@ export interface ExportStatusResponse {
   manifestUrl: string | null;
   /** ISO expiry of the prepared parts. */
   expiresAt: string | null;
-  /** What the export deliberately left out. */
+  /** What the export deliberately left out, capped at `EXPORT_SKIPPED_LISTED`; `backup.export.notes` pages them all. */
   skipped: Array<{ type: string; id: string; reason: string }>;
+  /** How many items the export left out in all. */
+  skippedCount: number;
   /** Credential-shaped strings found in the customer's own content and carried anyway, capped at `EXPORT_WARNINGS_LISTED`. */
   warnings: ExportWarning[];
   /** How many warnings there were in all. */
@@ -734,6 +736,21 @@ export interface ExportWarning {
 
 /** Warnings an export lists at most; `warningCount` says how many there were. */
 export const EXPORT_WARNINGS_LISTED = 100;
+
+/** Skipped items `backup.export.status` lists at most; `skippedCount` says how many there were. */
+export const EXPORT_SKIPPED_LISTED = 100;
+
+/** `backup.export.notes` request, new: what a finished export recorded about itself, a page at a time. */
+export interface ExportNotesRequest extends PageRequest {
+  /** Export id. */
+  exportId: string;
+}
+
+/** One thing a finished export recorded: an item it left out and why, or an entry it carried that looked like a password or key. */
+export type ExportNote = { kind: "skipped"; type: string; id: string; reason: string } | ExportWarning;
+
+/** `backup.export.notes` response: every skipped item, then the listed warnings; `total` counts both. */
+export type ExportNotesResponse = Page<ExportNote>;
 
 /** `backup.export.candidates` request, now paged and searchable. */
 export interface ExportCandidatesRequest extends PageRequest {

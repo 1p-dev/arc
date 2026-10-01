@@ -71,7 +71,7 @@ vi.mock("../../runtime/src/backup/gateway.runtime.js", async (importOriginal) =>
 
 const { setOrchestrationDbPathForTests: setDbPathForTests, closeOrchestrationDb: closeDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
 const { registerBackupGatewayMethods } = await import("../../runtime/src/backup/gateway.js");
-const { listAudit } = await import("../../runtime/src/backup/audit.js");
+const { listAudit, writeAudit } = await import("../../runtime/src/backup/audit.js");
 const registry = await import("../../runtime/src/backup/registry.js");
 const { patchRestoreState } = await import("../../runtime/src/backup/restore-state.js");
 const { configureSkillRoots, configureSystemSkillRoots } = await import(
@@ -107,6 +107,7 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.export.delete",
   "backup.export.estimate",
   "backup.export.list",
+  "backup.export.notes",
   "backup.export.rerun",
   "backup.export.start",
   "backup.export.status",
@@ -569,6 +570,84 @@ describe("backup.export.status", () => {
     ]);
     // The seeded part has no file on disk: nothing to download.
     expect(payload.parts[0]).toMatchObject({ state: "deleted", downloadUrl: null, serveToken: "" });
+  });
+});
+
+describe("backup.export.notes", () => {
+  type Note = { kind: string; type?: string; id?: string; reason?: string; archivePath?: string };
+
+  /** A finished export that left out 150 chats and flagged five files, two of them listed. */
+  function seedNotedExport(id: string): void {
+    seedReadyExport(id);
+    writeAudit("operator-1", "export.ready", id, {
+      partCount: 1,
+      skippedCount: 150,
+      skipped: Array.from({ length: 150 }, (_, n) => ({ type: "chat", id: `chat-${n}`, reason: `chat ${n} has no messages` })),
+      warnings: [
+        { kind: "tokenShape", archivePath: "workspaces/ws-1/files/a.txt" },
+        { kind: "tokenShape", archivePath: "chats/c-1/uploads/b.txt" },
+      ],
+      warningCount: 5,
+    });
+  }
+
+  it("lists the first hundred skipped items in the status, and counts them all", async () => {
+    seedNotedExport("exp-notes");
+    const status = (await call("backup.export.status", { exportId: "exp-notes" })).payload as {
+      skipped: unknown[];
+      skippedCount: number;
+      warnings: unknown[];
+      warningCount: number;
+    };
+    expect(status.skipped).toHaveLength(100);
+    expect(status.skippedCount).toBe(150);
+    expect(status.warnings).toHaveLength(2);
+    expect(status.warningCount).toBe(5);
+  });
+
+  it("pages every skipped item with its reason, then the listed warnings", async () => {
+    seedNotedExport("exp-notes");
+    const pages = await walkPages<Note>("backup.export.notes", { exportId: "exp-notes", limit: 60 });
+    expect(pages.map((page) => page.items.length)).toEqual([60, 60, 32]);
+    expect(pages.every((page) => page.total === 152)).toBe(true);
+    const notes = pages.flatMap((page) => page.items);
+    expect(notes.slice(0, 150)).toEqual(
+      Array.from({ length: 150 }, (_, n) => ({ kind: "skipped", type: "chat", id: `chat-${n}`, reason: `chat ${n} has no messages` })),
+    );
+    expect(notes.slice(150)).toEqual([
+      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/a.txt" },
+      { kind: "tokenShape", archivePath: "chats/c-1/uploads/b.txt" },
+    ]);
+  });
+
+  it("answers an export still being prepared with nothing yet", async () => {
+    seedReadyExport("exp-quiet");
+    expect((await call("backup.export.notes", { exportId: "exp-quiet" })).payload).toEqual({
+      items: [],
+      nextCursor: null,
+      total: 0,
+    });
+  });
+
+  it("refuses an unknown export, a cursor of another export's list and a forged cursor", async () => {
+    seedNotedExport("exp-a");
+    seedNotedExport("exp-b");
+    expect((await call("backup.export.notes", { exportId: "nope" })).error).toEqual({
+      code: "not_found",
+      message: "export not found",
+    });
+    const first = (await call("backup.export.notes", { exportId: "exp-a", limit: 10 })).payload as PageAnswer<Note>;
+    expect(first.nextCursor).toEqual(expect.any(String));
+    expect((await call("backup.export.notes", { exportId: "exp-b", cursor: first.nextCursor })).error?.code).toBe(
+      "invalid_cursor",
+    );
+    const forged = Buffer.from(JSON.stringify({ v: 1, k: "exp-a", i: -5 })).toString("base64url");
+    expect((await call("backup.export.notes", { exportId: "exp-a", cursor: forged })).error?.code).toBe(
+      "invalid_cursor",
+    );
+    expect((await call("backup.export.notes", { exportId: "exp-a", cursor: "!" })).error?.code).toBe(
+      "invalid_cursor",
+    );
   });
 });
 

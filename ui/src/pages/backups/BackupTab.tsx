@@ -13,7 +13,7 @@ import {
   type ExportStatusResponse,
 } from "@/gateway/backupApi";
 import { clickDownload, downloadInTurn } from "./downloads";
-import { ExportWarnings } from "./ExportWarnings";
+import { ExportNotes } from "./ExportNotes";
 import { FULL_BACKUP_SELECTION, fullBackupFlags } from "./full-backup";
 import { Part } from "./ExportsList";
 import { MOVE_PANELS_WIRED, MoveMount, type MoveMountProps } from "./move-mount";
@@ -315,7 +315,9 @@ export function PreparedDownload({
           {status.expiresAt ? ` The links work until ${formatWhen(status.expiresAt)}.` : ""}
         </p>
       ) : null}
-      {status.phase === "done" || rolling ? <ExportWarnings warnings={status.warnings ?? []} warningCount={status.warningCount ?? 0} /> : null}
+      {status.phase === "done" || rolling ? (
+        <ExportNotes exportId={exportId} skippedCount={status.skippedCount ?? status.skipped.length} warningCount={status.warningCount ?? 0} />
+      ) : null}
       <ul className="space-y-1.5" aria-label="Backup parts">
         {status.parts
           .filter((part) => part.state !== "deleted")

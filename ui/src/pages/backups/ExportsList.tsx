@@ -22,7 +22,7 @@ import {
 } from "@/gateway/backupApi";
 import { entitySummary } from "./export-summary";
 import { downloadInTurn } from "./downloads";
-import { ExportWarnings } from "./ExportWarnings";
+import { ExportNotes } from "./ExportNotes";
 import { PassphraseFields, passphraseProblem, EMPTY_PASSPHRASE, type PassphraseDraft } from "./PassphraseFields";
 import { usePasswordCheck } from "./PasswordCheck";
 import { toSelectionMode, type PickerSelection } from "./selection";
@@ -363,9 +363,9 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
               {item.encrypted ? " · encrypted" : ""}
             </div>
             {(detail?.error ?? item.error) && <div className="mt-1 text-xs text-destructive">{detail?.error ?? item.error}</div>}
-            {detail && detail.warningCount > 0 ? (
+            {detail && (detail.skippedCount > 0 || detail.warningCount > 0) ? (
               <div className="mt-2">
-                <ExportWarnings warnings={detail.warnings} warningCount={detail.warningCount} />
+                <ExportNotes exportId={item.exportId} skippedCount={detail.skippedCount} warningCount={detail.warningCount} />
               </div>
             ) : null}
           </div>

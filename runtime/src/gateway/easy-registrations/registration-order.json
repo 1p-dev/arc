@@ -165,6 +165,7 @@
     "backup.export.candidates",
     "backup.export.counts",
     "backup.export.list",
+    "backup.export.notes",
     "backup.import.items",
     "backup.audit.list",
     "backup.move.availability",
