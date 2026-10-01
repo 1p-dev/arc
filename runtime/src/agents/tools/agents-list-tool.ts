@@ -1,11 +1,11 @@
 import { Type } from "@sinclair/typebox";
 import { hasAgentExecutionKind } from "../../canon/agent-execution-kind.js";
 import { loadConfig } from "../../config/config.js";
-import { ENGRAM_AGENT_ID, PASSTHROUGH_AGENT_ID } from "../../projects/types.js";
 import { DEFAULT_AGENT_ID, normalizeAgentId, parseAgentSessionKey } from "../../routing/session-key.js";
 import { resolveAgentProjectScope, type AgentProjectScopeDependencies } from "../agent-project-scope.js";
 import { loadAgentRegistry, type AgentRegistryRecord } from "../agent-registry.js";
 import { listAgentIds, resolveAgentConfig } from "../agent-scope.js";
+import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult } from "./common.js";
 import { resolveInternalSessionKey, resolveMainSessionAlias } from "./sessions-helpers.js";
@@ -79,11 +79,9 @@ type AgentListEntry = {
  * half alone sent coordinators away from the one thing that works.
  */
 function resolveDispatchBlock(record: AgentRegistryRecord): string | null {
-  if (record.agentId === PASSTHROUGH_AGENT_ID) {
-    return "Relay endpoint, not a teammate: no tools, no skills and no memory, so it cannot claim a task, report completion or reply. Reachable only as a model endpoint.";
-  }
-  if (record.agentId === ENGRAM_AGENT_ID) {
-    return "Reserved memory-maintenance agent: its prompt and fixed tools are isolated from ordinary work and its target is supplied by the sleep run. It cannot take team or job work.";
+  const systemBlock = systemAgentDispatchBlock(record.agentId);
+  if (systemBlock) {
+    return systemBlock;
   }
   if (record.sandbox) {
     return "Sandboxed customer-facing agent: runs on a tight exclusive allowlist with no shell or workspace access, so internal work assigned to it fails immediately.";

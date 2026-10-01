@@ -6,6 +6,7 @@ import { readSnakeCaseParamRaw } from "../../param-key.js";
 import type { ImageSanitizationLimits } from "../image-sanitization.js";
 import { sanitizeToolResultImages } from "../tool-images.js";
 import type { ToolErrorContext, ToolErrorKind } from "./tool-error-context.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 
 // oxlint-disable-next-line typescript/no-explicit-any
 export type AnyAgentTool = AgentTool<any, unknown> & {
@@ -26,7 +27,15 @@ export type ActionGate<T extends Record<string, boolean | undefined>> = (
 
 export const OWNER_ONLY_TOOL_ERROR = "Tool restricted to owner senders.";
 
-export class ToolInputError extends Error {
+/**
+ * The caller asked for something the tool cannot do as asked: a missing or
+ * malformed argument, an action that does not exist, a resource the call does
+ * not reach. The sentence carries the remedy, so this is a refusal, never a
+ * fault: the boundary logs it at warn and the save_memory nudge stays quiet.
+ * Until the v0.3.280 shakedown it was a bare `Error` to every reader, and a
+ * `"query required"` read as a lesson to distil.
+ */
+export class ToolInputError extends PlatformRefusalError {
   readonly status: number = 400;
 
   constructor(message: string) {

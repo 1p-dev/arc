@@ -42,6 +42,7 @@ import {
   isManagedInfrastructureCredential,
 } from "./auth-profiles/credential-state.js";
 import { resolveContextTokensForModel } from "./context.js";
+import { createProviderAccountFailureReporter } from "./cooldown/provider-account-failure.js";
 import {
   coerceToFailoverError,
   describeFailoverError,
@@ -1903,9 +1904,60 @@ export async function runWithModelFallback<T>(params: {
   throw terminalFailure;
 }
 
+/**
+ * Why a media candidate is passed over: every account of its provider is
+ * unavailable in the shared account store. The same words the chat walk uses
+ * for the same state (`resolveCooldownDecision`).
+ */
+function describeUnavailableMediaProvider(params: {
+  provider: string;
+  authStore: ReturnType<typeof ensureAuthProfileStore>;
+  profileIds: string[];
+  now: number;
+}): { reason: FailoverReason; error: string; until?: number } {
+  const reason =
+    resolveProfilesUnavailableReason({ store: params.authStore, profileIds: params.profileIds, now: params.now }) ??
+    "unknown";
+  const soonest = getSoonestCooldownExpiry(params.authStore, params.profileIds);
+  const until = soonest !== null && Number.isFinite(soonest) ? { until: soonest } : {};
+  if (isPersistentProviderAuthReason(reason)) {
+    return { reason, error: `Provider ${params.provider} has ${reason} issue (skipping all models)`, ...until };
+  }
+  const usageDetail = formatUsageCooldownMessage({
+    providerLabel: providerDisplayName(params.provider),
+    cooldowns: listActiveUsageCooldowns(params.authStore, params.profileIds, params.now),
+    reconnectNeeded: listReconnectNeededAccounts(params.authStore, params.profileIds),
+    now: params.now,
+  });
+  return {
+    reason,
+    error: usageDetail
+      ? `Provider ${params.provider} is in cooldown: ${usageDetail}`
+      : `Provider ${params.provider} is in cooldown (all profiles unavailable)`,
+    ...until,
+  };
+}
+
+/**
+ * The model walk for media read-back (the image and PDF tools).
+ *
+ * It reads and writes the same account store as the chat walk. Until the
+ * v0.3.280 shakedown it did neither: an Anthropic organisation that refuses
+ * OAuth answered every image and PDF call with a 403
+ * (`oauth_not_allowed_for_organization`), the chat walk had already disabled
+ * that account for it (`auth_permanent`), and media asked it first anyway, on
+ * every call, before falling back to the next provider. Now a provider whose
+ * accounts are all unavailable is passed over while a later candidate remains
+ * (the last one is still tried, so a single-provider setup can recover), and a
+ * failure is reported against the account the call used, so the next media
+ * call, and the next chat turn, know.
+ *
+ * `agentDir` names the account store; without it the walk behaves as before.
+ */
 export async function runWithImageModelFallback<T>(params: {
   cfg: EasyConfig | undefined;
   modelOverride?: string;
+  agentDir?: string;
   run: (provider: string, model: string) => Promise<T>;
   onError?: ModelFallbackErrorHandler;
 }): Promise<ModelFallbackRunResult<T>> {
@@ -1918,12 +1970,27 @@ export async function runWithImageModelFallback<T>(params: {
       "No image model configured. Set agents.defaults.imageModel.primary or agents.defaults.imageModel.fallbacks.",
     );
   }
+  const authStore = params.agentDir ? ensureAuthProfileStore(params.agentDir, { allowKeychainPrompt: false }) : null;
 
   const attempts: FallbackAttempt[] = [];
   let lastError: unknown;
 
   for (let i = 0; i < candidates.length; i += 1) {
     const candidate = candidates[i];
+    const profileIds = authStore
+      ? resolveAuthProfileOrder({ cfg: params.cfg, store: authStore, provider: candidate.provider })
+      : [];
+    const availableProfileIds = authStore ? profileIds.filter((id) => !isProfileInCooldown(authStore, id)) : [];
+    if (authStore && profileIds.length > 0 && availableProfileIds.length === 0 && i < candidates.length - 1) {
+      const unavailable = describeUnavailableMediaProvider({
+        provider: candidate.provider,
+        authStore,
+        profileIds,
+        now: Date.now(),
+      });
+      attempts.push({ provider: candidate.provider, model: candidate.model, ...unavailable });
+      continue;
+    }
     const attemptRun = await runFallbackAttempt({ run: params.run, ...candidate, attempts });
     if ("success" in attemptRun) {
       return attemptRun.success;
@@ -1931,10 +1998,28 @@ export async function runWithImageModelFallback<T>(params: {
     {
       const err = attemptRun.error;
       lastError = err;
+      // The account the call used is the first available one in the order
+      // `resolveApiKeyForProvider` walks, which is how media resolves its key.
+      const usedProfileId = availableProfileIds[0];
+      if (authStore && usedProfileId) {
+        await createProviderAccountFailureReporter({
+          provider: candidate.provider,
+          profileId: usedProfileId,
+          modelId: candidate.model,
+          store: authStore,
+          cfg: params.cfg,
+          agentDir: params.agentDir,
+        })
+          .report(err)
+          .catch(() => {
+            // Bookkeeping is best effort; the fallback walk goes on regardless.
+          });
+      }
       attempts.push({
         provider: candidate.provider,
         model: candidate.model,
         error: err instanceof Error ? err.message : String(err),
+        dispatched: true,
       });
       await params.onError?.({
         provider: candidate.provider,

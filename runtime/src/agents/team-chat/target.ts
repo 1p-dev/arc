@@ -10,6 +10,8 @@ import {
 } from "../../routing/session-key.js";
 import type { TeamChatCausalChain } from "../../sessions/team-chat.js";
 import type { GatewayMessageChannel } from "../../utils/message-channel.js";
+import { isRegisteredAgentId } from "../agent-scope.js";
+import { systemAgentDispatchBlock } from "../policy/system-agents.js";
 import { resolveSandboxRuntimeStatus } from "../sandbox/runtime-status.js";
 import { isAuthorizedSessionAgent } from "../session-agent-authority.js";
 import type { OperatorDeviceTurn } from "../tools/policy/operator-devices.js";
@@ -99,6 +101,22 @@ export function checkAgentChatRequesterAccess(
   };
 }
 
+/**
+ * The refusal for a target no local session can be started for. An agent the
+ * roster lists is never called unknown: `agents_list` shows it with
+ * `dispatchable: false`, and a refusal sending the caller back to that roster
+ * is a loop (v0.3.280 shakedown). It is named as listed, with the roster's own
+ * reason.
+ */
+function describeUnreachableTarget(cfg: EasyConfig, targetAgentId: string): string {
+  const systemReason = systemAgentDispatchBlock(targetAgentId);
+  if (!systemReason && !isRegisteredAgentId(cfg, targetAgentId)) {
+    return `Unknown agent "${targetAgentId}". Use oc_agents_list to discover valid targets.`;
+  }
+  const reason = systemReason ?? "No local session can be started for it on this instance.";
+  return `Agent "${targetAgentId}" is on the roster but cannot take team chat messages. ${reason}`;
+}
+
 export async function checkAgentChatTargetAccess(params: {
   context: AgentChatToolContext;
   targetSessionKey: string;
@@ -134,7 +152,7 @@ export async function checkAgentChatTargetAccess(params: {
       status: "error",
       error: isAcpSessionKey(params.targetSessionKey)
         ? "ACP session is unavailable."
-        : `Unknown agent "${targetAgentId}". Use oc_agents_list to discover valid targets.`,
+        : describeUnreachableTarget(params.context.cfg, targetAgentId),
     };
   }
   const sandbox = resolveSandboxRuntimeStatus({

@@ -131,3 +131,32 @@ describe("sessions.resolve", () => {
     });
   });
 });
+
+describe("sessions.resolve with a link where the key belongs", () => {
+  it("names the session key a chat link points at", async () => {
+    seed("main", { "agent:main:aa:abc": { sessionId: "s-abc", updatedAt: 1 } as SessionEntry });
+    const result = await resolveSessionKeyFromResolveParams({
+      cfg,
+      p: { key: "https://ai.example.test/chat/agent/main/aa/abc" },
+    });
+    expect(result.ok).toBe(false);
+    const message = result.ok ? "" : result.error.message;
+    expect(message).toContain("is a chat link, not a session key");
+    expect(message).toContain("The session key it points at is agent:main:aa:abc; pass that.");
+    expect(message).toContain("agent:<agentId>:<name>");
+  });
+
+  it("says what shape is expected for any other link, and for a bare path", async () => {
+    for (const key of ["https://ai.example.test/workspaces/notes", "/settings/providers"]) {
+      const result = await resolveSessionKeyFromResolveParams({ cfg, p: { key } });
+      const message = result.ok ? "" : result.error.message;
+      expect(message).toContain("is a link, not a session key");
+      expect(message).toContain("A session key reads agent:<agentId>:<name>, for example agent:main:main");
+    }
+  });
+
+  it("still answers a well-formed key that matches nothing as not found", async () => {
+    const result = await resolveSessionKeyFromResolveParams({ cfg, p: { key: "agent:main:nothing-here" } });
+    expect(result.ok ? "" : result.error.message).toBe("No session found: agent:main:nothing-here");
+  });
+});

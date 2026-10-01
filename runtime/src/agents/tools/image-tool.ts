@@ -182,6 +182,7 @@ async function runImagePrompt(params: {
   const result = await runWithImageModelFallback({
     cfg: effectiveCfg,
     modelOverride: params.modelOverride,
+    agentDir: params.agentDir,
     run: async (provider, modelId) => {
       const imageProvider = imageToolProviderDeps.getMediaUnderstandingProvider(
         provider,
