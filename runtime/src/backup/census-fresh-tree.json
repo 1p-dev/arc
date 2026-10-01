@@ -26,6 +26,7 @@
     "extensions",
     "gws",
     "identity",
+    "inbound-media-context-cutover.json",
     "inbound-media-note-cutover.json",
     "jobs",
     "logs",

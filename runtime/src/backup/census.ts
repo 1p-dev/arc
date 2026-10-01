@@ -236,6 +236,11 @@ export const CENSUS: readonly CensusEntry[] = [
     "inbound-media-note-cutover.json",
     "When the runtime stopped writing the inbound media note: carried with the chats, so the restored instance reads back only the rows its source wrote before then.",
   ),
+  carry(
+    "state",
+    "inbound-media-context-cutover.json",
+    "When the runtime stopped putting extracted document text and media descriptions in the sender's message: carried with the chats, so the restored instance reads back only the rows its source wrote before then.",
+  ),
   pathOwner("leave", "state", "active-runs.json", "Live run state."),
   pathOwner("leave", "state", "restart-sentinel.json", "Live restart state."),
   pathOwner("leave", "state", "delivery-queue", "The outbound delivery queue, in flight on the source."),

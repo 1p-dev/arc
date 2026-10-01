@@ -371,7 +371,7 @@ describe("the databases a restore replaces whole", () => {
     mkdirSync(join(state, "catalog", "models"), { recursive: true });
     writeFileSync(join(state, "catalog", "models", "index.json"), "{}\n");
     expect(tree.state).toEqual(
-      expect.arrayContaining(["a2a", "catalog", "boot-cpu-record.json", "inbound-media-note-cutover.json"]),
+      expect.arrayContaining(["a2a", "catalog", "boot-cpu-record.json", "inbound-media-note-cutover.json", "inbound-media-context-cutover.json"]),
     );
     expect(tree.home).toEqual(expect.arrayContaining(["exec-approvals.json", "skills-installed.json"]));
     const saved = process.env.EASY_STATE_DIR;
