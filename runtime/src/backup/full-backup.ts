@@ -19,8 +19,9 @@
 // read) and the reply goes at once with the export id and `mode: null`. The
 // sizing is shared with any estimate already running (`measureBackup`), its
 // progress is the status's `measuring` (`startSizingProgress`), and a refusal
-// found while it is sized fails the export with that refusal as its reason,
-// where its status shows it. Refusals that need no sizing (scope, passphrase,
+// found while it is sized (too many files, no room) withdraws the export,
+// leaving no row, and `backup.export.status` answers with the refusal for a
+// while (`startRefusal`). Refusals that need no sizing (scope, passphrase,
 // another full backup building) still come back as the reply. One full backup
 // builds at a time: a second start with the same flags and passphrase (a retry)
 // answers with the one building; any other is refused, `in_progress`.
@@ -29,7 +30,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
 import { estimateExport, preparedSetPlanner, sizingProgressOf } from "./estimate.js";
-import { claimExport, failClaim, launchExport } from "./export.js";
+import { abandonClaim, claimExport, failClaim, launchExport } from "./export.js";
 import type { ExportEstimateProgress, ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import {
@@ -89,6 +90,36 @@ export function cancelBackupStart(exportId: string): boolean {
   start.controller.abort(new Error("backup: this backup was deleted before it started"));
   sizingStarts.delete(exportId);
   return true;
+}
+
+/** How long a refused start's reason is kept for the page that is waiting on it. */
+const REFUSAL_KEPT_MS = 60 * 60 * 1000;
+/** Refused starts remembered at most; the oldest goes first. */
+const REFUSALS_KEPT = 50;
+/** Starts refused while they were sized, by export id: the backup is gone, its reason is not. Memory only. */
+const refusedStarts = new Map<string, { code: BackupStartRefusalCode; message: string; at: number }>();
+
+function rememberRefusal(exportId: string, refusal: BackupStartError): void {
+  const now = Date.now();
+  for (const [id, entry] of refusedStarts) {
+    if (now - entry.at > REFUSAL_KEPT_MS || refusedStarts.size >= REFUSALS_KEPT) {
+      refusedStarts.delete(id);
+    }
+  }
+  refusedStarts.set(exportId, { code: refusal.code, message: refusal.message, at: now });
+}
+
+/**
+ * Why a backup started and then refused while it was sized (too many files,
+ * no room): its row is gone, so `backup.export.status` answers with this.
+ * Null when it was not refused, or long enough ago to be forgotten.
+ */
+export function startRefusal(exportId: string): { code: BackupStartRefusalCode; message: string } | null {
+  const entry = refusedStarts.get(exportId);
+  if (!entry || Date.now() - entry.at > REFUSAL_KEPT_MS) {
+    return null;
+  }
+  return { code: entry.code, message: entry.message };
 }
 
 /** How far the sizing of a backup still `preparing` has got, or null when it is not being sized here. */
@@ -186,15 +217,21 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
 
   const passphrase = params.passphrase !== undefined ? BackupPassphrase.from(params.passphrase) : undefined;
   const encryption = passphrase ? passphrasePartEncryption(passphrase) : undefined;
-  const claimed = claimExport({
-    selection,
-    ...(params.exclude ? { exclude: params.exclude } : {}),
-    scope,
-    flags,
-    actor: params.actor,
-    ttlMs: BACKUP_TTL_MS,
-    ...(encryption ? { encryption } : {}),
-  });
+  let claimed: ExportRecord;
+  try {
+    claimed = claimExport({
+      selection,
+      ...(params.exclude ? { exclude: params.exclude } : {}),
+      scope,
+      flags,
+      actor: params.actor,
+      ttlMs: BACKUP_TTL_MS,
+      ...(encryption ? { encryption } : {}),
+    });
+  } catch (error) {
+    passphrase?.dispose();
+    throw error;
+  }
   if (full) {
     fullStarts.set(claimed.id, { includeSecrets: flags.includeSecrets, passphraseTag: tag }); // secret-scan-ok: a flag and a keyed hash, not a credential
   }
@@ -205,8 +242,9 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
     fullStarts.delete(claimed.id);
   };
 
-  // Sized and run in the background: the reply has gone, so a refusal fails
-  // the export with it as its reason, where its status shows it.
+  // Sized and run in the background: the reply has gone. A refusal (too many
+  // files, no room) leaves no backup behind, only its reason, which the
+  // export's status answers with for a while; anything else fails the export.
   void (async (): Promise<void> => {
     const held: { plan?: Extract<PreparedSetPlan, { ok: true }> } = {};
     try {
@@ -262,6 +300,11 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
       sizingStarts.delete(claimed.id);
       held.plan?.reservation.release();
       done();
+      if (error instanceof BackupStartError) {
+        rememberRefusal(claimed.id, error);
+        abandonClaim(claimed.id);
+        return;
+      }
       // A deleted export has no row left to fail; failClaim leaves it gone.
       failClaim(claimed.id, { actor: params.actor }, error instanceof Error ? error.message : String(error));
     }

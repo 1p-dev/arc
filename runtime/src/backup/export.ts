@@ -32,6 +32,7 @@ import { EmptyEntityError, getPacker } from "./pack.js";
 import {
   PREPARED_SET_TTL_MS,
   beginPreparedSet,
+  discardPreparedSet,
   hasLivePreparedSetRun,
   settlePreparedSetPlan,
   exportsRootDir,
@@ -44,6 +45,7 @@ import {
 } from "./prepared-set.js";
 import {
   createExport,
+  deleteExport,
   getExport,
   markExportFailed,
   markExportReady,
@@ -127,6 +129,12 @@ export function claimExport(options: ExportClaimOptions): ExportRecord {
     summary: options.summary ?? null,
   });
   return record;
+}
+
+/** Withdraws a claim that never ran, leaving nothing behind: no row, no prepared set, no files. */
+export function abandonClaim(exportId: string): void {
+  discardPreparedSet(exportId);
+  deleteExport(exportId);
 }
 
 /** Fails a claim that never ran, keeping its row with the reason, for an operator who was already told it started. */

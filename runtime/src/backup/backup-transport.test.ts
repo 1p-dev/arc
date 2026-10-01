@@ -53,7 +53,7 @@ vi.mock("./apply.js", async (importOriginal) => {
   };
 });
 
-const { createServeFileTool, getServedFile, serveFileHttpHandler, serveFilePath } =
+const { compositeReadsOpenForTests, createServeFileTool, getServedFile, serveFileHttpHandler, serveFilePath } =
   await import("../agents/tools/serve-file.js");
 const { closeOrchestrationDb, setOrchestrationDbPathForTests } = await import("../easy-db/orchestration-store.js");
 const { resetStorageAdmissionForTests } = await import("../infra/storage-admission.js");
@@ -498,6 +498,38 @@ describe("the whole set", () => {
     expect((await prepared.preparedSetStatus(exportId, { links: true }))?.bundleUrl).toBeNull();
   });
 
+  it("stops reading the single file when the client goes away part way", async () => {
+    const exportId = "whole4";
+    seedExport(exportId);
+    prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted: false });
+    const outDir = prepared.preparedSetDir(exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const writer = new ZipPartWriter({
+      outDir,
+      exportId,
+      compressionLevel: 0,
+      onPartFinalized: (part) => prepared.registerFinalizedPart(exportId, part),
+    });
+    await writer.append("big.bin", Buffer.alloc(4 * 1024 * 1024, 7));
+    const parts = await writer.close();
+    await prepared.finishPreparedSet({
+      exportId,
+      manifest: { ...masterManifest(exportId, 1, []), parts: parts.map(({ path: _p, ...rest }) => rest) },
+      expiresAt: Date.now() + 60 * 60 * 1000,
+    });
+    const url = (await prepared.preparedSetStatus(exportId, { links: true }))!.bundleUrl!;
+    // A client that takes the first chunk, then hangs up.
+    const res = new PassThrough({ highWaterMark: 1024 }) as PassThrough & { writeHead: () => void };
+    res.writeHead = () => undefined;
+    const firstChunk = new Promise<void>((resolve) => res.once("data", () => resolve()));
+    await serveFileHttpHandler({ method: "GET", url, headers: {} }, res);
+    await firstChunk;
+    res.pause();
+    expect(compositeReadsOpenForTests()).toBe(1);
+    res.destroy();
+    await vi.waitFor(() => expect(compositeReadsOpenForTests()).toBe(0), { timeout: 2000 });
+  });
+
   it("keeps its links after a restart, under the same token", async () => {
     const exportId = "whole2";
     seedExport(exportId);
@@ -614,6 +646,35 @@ describe("the note beside a set", () => {
     ]) {
       expect(note, leak).not.toContain(leak);
     }
+  });
+
+  it("shows a version only when it reads as a release", async () => {
+    const { backupInfoText } = await import("./backup-info.js");
+    const note = (version: string) =>
+      backupInfoText({
+        createdAt: new Date("2026-10-01T09:30:00.000Z"),
+        timeZone: "Pacific/Auckland",
+        version,
+        wholeInstance: true,
+        counts: { agent: 2 },
+        projects: 0,
+        includesSecrets: false,
+        encrypted: false,
+        partCount: 1,
+        totalBytes: 10,
+      });
+    expect(note("0.3.278")).toContain("Easy version: 0.3.278\n");
+    expect(note("0.3.278-rc.1")).toContain("Easy version: 0.3.278-rc.1\n");
+    for (const odd of [
+      "alice-laptop.example.com",
+      "0.3.278\nSecrets: none",
+      "/home/alice",
+      "b4a551367c2806064dcd62df9f76a5b034572b9c",
+    ]) {
+      expect(note(odd), odd).toContain("Easy version: unknown\n");
+    }
+    // The operator's own zone.
+    expect(note("0.3.278")).toMatch(/Made: 1 October 2026(,| at) 22:30 GMT\+13/);
   });
 
   it("says an encrypted backup needs its passphrase, which is stored nowhere", async () => {

@@ -53,16 +53,31 @@ export interface FolderTarget {
   bytes: number | null;
 }
 
+/** What `saveToFolder` reads of a response. */
+interface Answer {
+  status: number;
+  headers?: { get(name: string): string | null } | null;
+  body: { getReader(): { read(): Promise<{ done: boolean; value?: Uint8Array }> } } | null;
+}
+
+/** Where a `206` answer's bytes start, from its Content-Range; null when it does not say. */
+function rangeStart(answer: Answer): number | null {
+  const match = /^bytes (\d+)-/.exec(answer.headers?.get("Content-Range") ?? "");
+  return match ? Number(match[1]) : null;
+}
+
 /**
  * Saves one file into the folder, resuming what is already there by `Range`.
- * `onProgress` hears the bytes on disk so far. Throws when the server answers
- * with anything but the file or the rest of it, or the stream breaks.
+ * `onProgress` hears the bytes on disk so far. Whatever arrived is kept when
+ * the stream breaks, so the next try carries on from there. Throws when the
+ * server answers with anything but the file or the rest of it, or the stream
+ * breaks or comes up short.
  */
 export async function saveToFolder(
   folder: SaveFolder,
   target: FolderTarget,
   onProgress: (savedBytes: number) => void,
-  fetcher: typeof fetch = fetch,
+  fetcher: (url: string, init?: { headers?: Record<string, string> }) => Promise<Answer> = (url, init) => fetch(url, init),
 ): Promise<void> {
   const handle = await folder.getFileHandle(target.name, { create: true });
   let offset = (await handle.getFile()).size;
@@ -71,31 +86,42 @@ export async function saveToFolder(
     return;
   }
   if (target.bytes !== null && offset > target.bytes) offset = 0;
-  const response = await fetcher(target.url, offset > 0 ? { headers: { Range: `bytes=${offset}-` } } : {});
-  if (response.status === 200) {
-    offset = 0;
-  } else if (response.status !== 206) {
-    throw new Error(`The server answered ${response.status} for ${target.name}.`);
+  let answer = await fetcher(target.url, offset > 0 ? { headers: { Range: `bytes=${offset}-` } } : {});
+  // Nothing past what is saved: the file was already whole (a manifest or note saved by an earlier run).
+  if (offset > 0 && answer.status === 416) {
+    onProgress(offset);
+    return;
   }
-  if (!response.body) throw new Error(`Nothing came back for ${target.name}.`);
+  // A range that is not the rest of this file: start it again from the beginning.
+  if (offset > 0 && answer.status === 206 && rangeStart(answer) !== offset) {
+    offset = 0;
+    answer = await fetcher(target.url, {});
+  }
+  if (answer.status === 200) {
+    offset = 0;
+  } else if (answer.status !== 206 || offset === 0) {
+    throw new Error(`The server answered ${answer.status} for ${target.name}.`);
+  }
+  if (!answer.body) throw new Error(`Nothing came back for ${target.name}.`);
   const writable = await handle.createWritable({ keepExistingData: offset > 0 });
+  let saved = offset;
   try {
     if (offset > 0) await writable.seek(offset);
-    const reader = response.body.getReader();
-    let saved = offset;
+    const reader = answer.body.getReader();
     for (;;) {
       const { done, value } = await reader.read();
-      if (done) break;
+      if (done || !value) break;
       await writable.write(value);
       saved += value.byteLength;
       onProgress(saved);
     }
-    await writable.close();
-    if (target.bytes !== null && saved !== target.bytes) {
-      throw new Error(`${target.name} stopped at ${saved} of ${target.bytes} bytes.`);
-    }
   } catch (error) {
-    await writable.abort().catch(() => undefined);
+    // Keep what arrived: the next try resumes from it instead of starting over.
+    await writable.close().catch(() => writable.abort().catch(() => undefined));
     throw error;
+  }
+  await writable.close();
+  if (target.bytes !== null && saved !== target.bytes) {
+    throw new Error(`${target.name} stopped at ${saved} of ${target.bytes} bytes.`);
   }
 }

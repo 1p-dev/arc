@@ -26,7 +26,7 @@ import {
   SizingBusyError,
 } from "./estimate.js";
 import { startExport } from "./export.js";
-import { startFullBackup } from "./full-backup.js";
+import { startFullBackup, startRefusal } from "./full-backup.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
 import { StagedArchive } from "./import-archive.js";
@@ -1439,7 +1439,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     expect(start?.details?.flags).toMatchObject({ includeAgentSkills: true, includeWorkspaceFiles: true });
   });
 
-  it("fails, before a part is written, a full backup with more files than a restore reads, naming the busiest folders", async () => {
+  it("refuses, before a part is written, a full backup with more files than a restore reads, naming the busiest folders", async () => {
     const files = (folder: string, count: number) => {
       fs.mkdirSync(path.join(home, folder), { recursive: true });
       for (let n = 0; n < count; n++) {
@@ -1464,17 +1464,17 @@ describe("a project scope, an exclusion and the full backup", () => {
     setArchiveEntryLimitForTests(50);
     try {
       const started = await startFullBackup({ actor: "tester", includeSecrets: false });
-      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"), { timeout: 30_000 });
-      const reason = getExport(started.exportId)?.error ?? "";
+      await vi.waitFor(() => expect(startRefusal(started.exportId)?.code).toBe("too_many_files"), { timeout: 30_000 });
+      const reason = startRefusal(started.exportId)?.message ?? "";
       // Everything was counted, dependency folders included, and nothing was left out to make it fit.
       expect(reason).toMatch(
         /^This backup would hold about [\d,]+ files, more than the 50 a restore reads\. The folders with the most files: workspaces\/app\/node_modules: 60 files; workspaces\/web\/node_modules: 30 files; /,
       );
       expect(reason).toContain("workspaces/app/src: 8 files");
       expect(reason).toMatch(/Clean them up or leave them out, then try again\.$/);
-      // The failed backup is listed with its reason, and no part of it was written.
-      expect(listExports().map((record) => record.id)).toEqual([started.exportId]);
-      expect(fs.existsSync(preparedSetDir(started.exportId))).toBe(false);
+      // Nothing of it stays: no row, no part; only the reason, for the page waiting on it.
+      expect(getExport(started.exportId)).toBeNull();
+      expect(listExports()).toEqual([]);
       expect(fs.readdirSync(exportsRootDir())).toEqual([]);
     } finally {
       setArchiveEntryLimitForTests(null);
@@ -1941,8 +1941,8 @@ describe("a project scope, an exclusion and the full backup", () => {
         ).measure.entries,
       ).toBe(shown.measure.entries);
       const started = await startFullBackup({ actor: "tester", includeSecrets: false });
-      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"), { timeout: 30_000 });
-      expect(getExport(started.exportId)?.error).toMatch(/a restore reads/);
+      await vi.waitFor(() => expect(startRefusal(started.exportId)?.code).toBe("too_many_files"), { timeout: 30_000 });
+      expect(startRefusal(started.exportId)?.message).toMatch(/a restore reads/);
     } finally {
       setArchiveEntryLimitForTests(null);
     }
@@ -1957,8 +1957,8 @@ describe("a project scope, an exclusion and the full backup", () => {
     setArchiveEntryLimitForTests(30);
     try {
       const started = await startFullBackup({ actor: "tester", includeSecrets: false });
-      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"), { timeout: 30_000 });
-      const reason = getExport(started.exportId)?.error ?? "";
+      await vi.waitFor(() => expect(startRefusal(started.exportId)?.code).toBe("too_many_files"), { timeout: 30_000 });
+      const reason = startRefusal(started.exportId)?.message ?? "";
       expect(reason).toContain("instance/files/state/canvas/site/assets: 60 files");
       expect(reason).not.toContain("/fd/");
     } finally {
@@ -1966,7 +1966,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     }
   });
 
-  it("fails a backup refused after its start replied, with the refusal as its reason", async () => {
+  it("withdraws a backup refused after its start replied, and its status answers with the refusal", async () => {
     seedUnlinkedWorkspace();
     const gate = released();
     const original = instancePacker.pack.bind(instancePacker);
@@ -1978,13 +1978,32 @@ describe("a project scope, an exclusion and the full backup", () => {
     });
     setArchiveEntryLimitForTests(1);
     try {
+      const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
+      registerBackupGatewayMethods(
+        { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+        { platformVersion: "test" },
+      );
       const started = await startFullBackup({ actor: "tester", includeSecrets: false });
       expect(started.mode).toBeNull();
+      // Listed while it is sized...
+      expect(getExport(started.exportId)?.status).toBe("building");
       gate.resolve();
-      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"));
-      expect(getExport(started.exportId)?.error).toMatch(/more than the 1 a restore reads/);
-      // Nothing of it stays to be offered.
+      // ...then gone, row and all, once refused.
+      await vi.waitFor(() => expect(getExport(started.exportId)).toBeNull());
+      expect(listExports()).toEqual([]);
       expect(fs.existsSync(preparedSetDir(started.exportId))).toBe(false);
+      // The page polling it hears why.
+      const answer = await new Promise<{ ok: boolean; error?: { code: string; message: string } }>((resolve) => {
+        void handlers.get("backup.export.status")!({
+          params: { exportId: started.exportId },
+          client: { connect: { scopes: ["operator.admin"] } },
+          respond: (ok: boolean, _payload: unknown, error?: { code: string; message: string }) =>
+            resolve({ ok, error }),
+        });
+      });
+      expect(answer.ok).toBe(false);
+      expect(answer.error?.code).toBe("too_many_files");
+      expect(answer.error?.message).toMatch(/more than the 1 a restore reads/);
     } finally {
       gate.resolve();
       packs.mockRestore();

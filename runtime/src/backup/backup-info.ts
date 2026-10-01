@@ -78,6 +78,9 @@ function when(date: Date, timeZone: string): string {
   }
 }
 
+/** A release such as `0.3.278` or `0.3.278-rc.1`; anything else is shown as unknown. */
+const VERSION_RE = /^\d{1,4}\.\d{1,4}\.\d{1,6}(?:[-+][0-9A-Za-z.-]{1,32})?$/;
+
 /** The note itself, plain text with a line per fact. */
 export function backupInfoText(input: BackupInfoInput): string {
   const holds = [
@@ -90,7 +93,7 @@ export function backupInfoText(input: BackupInfoInput): string {
     "An Easy backup",
     "",
     `Made: ${when(input.createdAt, input.timeZone)}`,
-    `Easy version: ${input.version}`,
+    `Easy version: ${VERSION_RE.test(input.version) ? input.version : "unknown"}`,
     `Covers: ${input.wholeInstance ? "the whole instance, with its settings" : "chosen items"}`,
     `Holds: ${holds.length > 0 ? holds.join(", ") : "nothing counted"}`,
     `Secrets: ${input.includesSecrets ? "included (passwords, API keys, connected accounts and sign-ins)" : "not included"}`,

@@ -7,6 +7,7 @@ import { Progress } from "@/components/ui/progress";
 import { formatDecimalBytes } from "@/lib/bytes";
 import { cn } from "@/lib/utils";
 import {
+  BackupRpcError,
   describeBackupError,
   formatPreparedSetBundleFileName,
   formatPreparedSetInfoFileName,
@@ -502,6 +503,13 @@ function PathCard({
   );
 }
 
+/**
+ * The runtime's answers that a backup being followed is not there: deleted,
+ * or refused while it was sized (its row is withdrawn and its status answers
+ * with the reason). Any other error is passing, and the next poll asks again.
+ */
+const BACKUP_GONE_CODES: ReadonlySet<string> = new Set(["not_found", "too_many_files", "wont_fit", "start_failed"]);
+
 /** Time between two links "Download all" clicks, so the browser keeps each as its own download. */
 const DOWNLOAD_GAP_MS = 800;
 
@@ -532,6 +540,8 @@ export function PreparedDownload({
   const api = useBackupApi();
   const [status, setStatus] = useState<ExportStatusResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The runtime's own answer that the backup is not there: refused while it was sized, or deleted.
+  const [gone, setGone] = useState<string | null>(null);
   const [followAll, setFollowAll] = useState(false);
   const clicked = useRef<Set<number>>(new Set());
   const [clickedCount, setClickedCount] = useState(0);
@@ -545,13 +555,17 @@ export function PreparedDownload({
   const [folderName, setFolderName] = useState<string | null>(null);
   const [saving, setSaving] = useState<Record<string, SavingState>>({});
 
-  const finished = status?.phase === "done" || status?.phase === "failed" || status?.status === "expired";
+  const finished = gone !== null || status?.phase === "done" || status?.phase === "failed" || status?.status === "expired";
   useEffect(() => {
     let alive = true;
     const tick = () =>
       api.exportStatus(exportId).then(
         (next) => { if (alive) setStatus(next); },
-        (err: unknown) => { if (alive) setError(describeBackupError(err)); },
+        (err: unknown) => {
+          if (!alive) return;
+          if (err instanceof BackupRpcError && BACKUP_GONE_CODES.has(err.code)) setGone(describeBackupError(err));
+          else setError(describeBackupError(err));
+        },
       );
     void tick();
     if (finished) return () => { alive = false; };
@@ -646,6 +660,14 @@ export function PreparedDownload({
     if (followAll && status) queueReady(status);
   }, [followAll, queueReady, status]);
 
+  if (gone !== null) {
+    return (
+      <div className="space-y-2">
+        <p role="alert" className="text-sm text-destructive">{gone}</p>
+        <Button type="button" variant="outline" size="sm" onClick={onStartAnother}>Try again</Button>
+      </div>
+    );
+  }
   if (error && !status) return <p role="alert" className="text-sm text-destructive">{error}</p>;
   if (!status || status.phase === "preparing") {
     return <PreparingLine measuring={status?.measuring ?? null} />;

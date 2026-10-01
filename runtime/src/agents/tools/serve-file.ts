@@ -269,26 +269,47 @@ function compositeSize(segments: ServedSegment[]): number | null {
   return size;
 }
 
-/** The bytes `[start, end]` of a composite serve, read piece by piece as they are sent. */
+/** Composite reads in progress, for tests: a reader the client left must not stay open. */
+let openCompositeReads = 0;
+export function compositeReadsOpenForTests(): number {
+  return openCompositeReads;
+}
+
+/**
+ * The bytes `[start, end]` of a composite serve, read piece by piece as they
+ * are sent. A file that comes up short (it shrank after the size was taken)
+ * throws, so the response ends broken rather than quietly shorter than its
+ * Content-Length.
+ */
 async function* compositeBytes(segments: ServedSegment[], start: number, end: number): AsyncGenerator<Buffer> {
-  let offset = 0;
-  for (const segment of segments) {
-    const length = segment.kind === "bytes" ? segment.data.length : segment.size;
-    const from = Math.max(start, offset);
-    const to = Math.min(end, offset + length - 1);
-    if (from <= to) {
-      if (segment.kind === "bytes") {
-        yield segment.data.subarray(from - offset, to - offset + 1);
-      } else {
-        for await (const chunk of fsSync.createReadStream(segment.path, { start: from - offset, end: to - offset })) {
-          yield chunk as Buffer;
+  openCompositeReads += 1;
+  try {
+    let offset = 0;
+    for (const segment of segments) {
+      const length = segment.kind === "bytes" ? segment.data.length : segment.size;
+      const from = Math.max(start, offset);
+      const to = Math.min(end, offset + length - 1);
+      if (from <= to) {
+        if (segment.kind === "bytes") {
+          yield segment.data.subarray(from - offset, to - offset + 1);
+        } else {
+          let sent = 0;
+          for await (const chunk of fsSync.createReadStream(segment.path, { start: from - offset, end: to - offset })) {
+            sent += (chunk as Buffer).length;
+            yield chunk as Buffer;
+          }
+          if (sent !== to - from + 1) {
+            throw new Error(`serve_file: ${path.basename(segment.path)} changed while it was being sent`);
+          }
         }
       }
+      offset += length;
+      if (offset > end) {
+        return;
+      }
     }
-    offset += length;
-    if (offset > end) {
-      return;
-    }
+  } finally {
+    openCompositeReads -= 1;
   }
 }
 
@@ -642,6 +663,13 @@ export async function serveFileHttpHandler(req: any, res: any) {
   res.on?.("finish", () => {
     if (!failed) {
       noteServedRange(entry, start, end + 1, stat.size);
+    }
+  });
+  // A client that goes away mid-download stops the read, rather than leaving
+  // the file (or a composite's pieces) open behind a paused stream.
+  res.on?.("close", () => {
+    if (!stream.destroyed) {
+      stream.destroy();
     }
   });
   stream.pipe(res);

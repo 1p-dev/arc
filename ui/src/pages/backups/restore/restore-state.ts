@@ -104,7 +104,15 @@ export interface DroppedManifest {
   summary: ManifestSummaryV7 | null;
 }
 
-export type RejectReason = "notBackup" | "duplicate" | "otherBackup" | "unreadable" | "renamedEncrypted" | "zipOfParts";
+export type RejectReason =
+  | "notBackup"
+  | "duplicate"
+  | "otherBackup"
+  | "unreadable"
+  | "renamedEncrypted"
+  | "zipOfParts"
+  /** A backup downloaded as one file that was cut short: the name says what is missing. */
+  | "cutShort";
 
 export interface RejectedFile {
   name: string;

@@ -202,7 +202,9 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     const admin = holdsAdmin(client);
     const status = rec ? await preparedSetStatus(id, { links: admin, paths: admin }) : null;
     if (!rec || !status) {
-      respond(false, undefined, { code: "not_found", message: "export not found" });
+      // A backup refused while it was sized is gone; the page waiting on it hears why.
+      const refused = rec ? null : (await import("./full-backup.js")).startRefusal(id);
+      respond(false, undefined, refused ?? { code: "not_found", message: "export not found" });
       return;
     }
     // A backup still being prepared says how far its sizing has got.

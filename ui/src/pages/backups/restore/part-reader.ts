@@ -43,8 +43,8 @@ export type ReadResult =
   | { kind: "rejected"; file: RejectedFile }
   /** The set's note: for people, passed over without a word. */
   | { kind: "ignored"; name: string }
-  /** A backup downloaded as one file: its entries, each a slice of it. */
-  | { kind: "bundle"; name: string; files: File[] };
+  /** A backup downloaded as one file: its entries, each a slice of it, and what a cut-short file lacks. */
+  | { kind: "bundle"; name: string; files: File[]; missing: string | null };
 
 function reject(name: string, reason: RejectReason): ReadResult {
   return { kind: "rejected", file: { name, reason } };
@@ -184,18 +184,30 @@ function isTar(head: Uint8Array): boolean {
   return head.length >= TAR_BLOCK && headerText(head, 257, 6).startsWith("ustar") && headerChecksumMatches(head.subarray(0, TAR_BLOCK));
 }
 
+/** A ustar archive's regular files, and what is missing when the file was cut short. */
+export interface TarListing {
+  entries: Array<{ name: string; offset: number; size: number }>;
+  /** Null when the archive is whole; else the entry cut off, or what followed the last whole one. */
+  missing: string | null;
+}
+
 /**
  * The regular files of a ustar archive, each as its name and where its bytes
- * are. Null when it is not one this could have written: a bad checksum, an
- * entry that is not a plain file with a plain name, or one running past the
- * end. An archive cut short lists the entries that are whole.
+ * are. Null when it is not one this could have written: a bad checksum, or an
+ * entry that is not a plain file with a plain name. An archive cut short (an
+ * entry running past the end, or no closing blocks) lists the entries that are
+ * whole and names what is missing.
  */
-export async function readTarEntries(file: Blob): Promise<Array<{ name: string; offset: number; size: number }> | null> {
-  const entries: Array<{ name: string; offset: number; size: number }> = [];
+export async function readTarEntries(file: Blob): Promise<TarListing | null> {
+  const entries: TarListing["entries"] = [];
   let offset = 0;
+  let closed = false;
   while (offset + TAR_BLOCK <= file.size) {
     const block = new Uint8Array(await file.slice(offset, offset + TAR_BLOCK).arrayBuffer());
-    if (block.every((byte) => byte === 0)) break;
+    if (block.every((byte) => byte === 0)) {
+      closed = true;
+      break;
+    }
     if (!headerText(block, 257, 6).startsWith("ustar") || !headerChecksumMatches(block)) return null;
     const type = block[156];
     const size = headerNumber(block, 124, 12);
@@ -204,12 +216,16 @@ export async function readTarEntries(file: Blob): Promise<Array<{ name: string; 
     if ((type !== 0x30 && type !== 0) || size === null || prefix !== "") return null;
     if (!/^[^/\\]+$/.test(name) || name === "." || name === "..") return null;
     const start = offset + TAR_BLOCK;
-    if (start + size > file.size) break;
+    if (start + size > file.size) return { entries, missing: name };
     entries.push({ name, offset: start, size });
     if (entries.length > TAR_MAX_ENTRIES) return null;
     offset = start + Math.ceil(size / TAR_BLOCK) * TAR_BLOCK;
   }
-  return entries;
+  if (!closed) {
+    const last = entries.at(-1);
+    return { entries, missing: last ? `Whatever followed ${last.name}` : "Everything" };
+  }
+  return { entries, missing: null };
 }
 
 /** Says what one dropped file is. Never throws: an unreadable file is a rejection. */
@@ -252,19 +268,21 @@ export async function readDroppedFile(file: File): Promise<ReadResult> {
   }
 
   if (isTar(head)) {
-    let entries: Awaited<ReturnType<typeof readTarEntries>>;
+    let listing: TarListing | null;
     try {
-      entries = await readTarEntries(file);
+      listing = await readTarEntries(file);
     } catch {
       return reject(file.name, "unreadable");
     }
-    if (!entries || entries.length === 0) return reject(file.name, "notBackup");
+    if (!listing) return reject(file.name, "notBackup");
+    if (listing.entries.length === 0 && !listing.missing) return reject(file.name, "notBackup");
     return {
       kind: "bundle",
       name: file.name,
-      files: entries.map(
+      files: listing.entries.map(
         (entry) => new File([file.slice(entry.offset, entry.offset + entry.size)], entry.name, { lastModified: file.lastModified }),
       ),
+      missing: listing.missing,
     };
   }
 
@@ -348,10 +366,15 @@ export async function readDrop(files: readonly File[]): Promise<{
       results.push(result);
       continue;
     }
-    // The single file's entries, read as if dropped one by one; one more archive inside is not ours.
-    for (const inner of await Promise.all(result.files.map((file) => readDroppedFile(file)))) {
+    // The single file's entries, read as if dropped one by one, one at a time so a
+    // backup of many parts never has every part's head in memory at once; one more
+    // archive inside is not ours.
+    for (const file of result.files) {
+      const inner = await readDroppedFile(file);
       results.push(inner.kind === "bundle" ? reject(inner.name, "notBackup") : inner);
     }
+    // A file cut short: the whole entries go on, and what is missing is named.
+    if (result.missing) results.push(reject(`${result.missing} (in ${result.name})`, "cutShort"));
   }
   const parts: DroppedPart[] = [];
   const rejected: RejectedFile[] = [];

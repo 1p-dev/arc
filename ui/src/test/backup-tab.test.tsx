@@ -65,6 +65,7 @@ let current: ExportStatusResponse;
 let notes: ExportNote[];
 let notesError: Error | null;
 let listCalls: Array<Record<string, unknown>>;
+let statusError: Error | null;
 let move: MoveStatusResponse | null;
 
 /** `backup.export.notes` as the runtime pages it: a cursor, a limit, the whole count. */
@@ -134,6 +135,7 @@ function install(
   notes = [];
   notesError = null;
   listCalls = [];
+  statusError = null;
   move = options.move ?? null;
   const latest = options.latest === true ? fullBackup() : options.latest || null;
   state.gateway = fakeGateway({
@@ -159,7 +161,10 @@ function install(
       if (options.start) return options.start();
       return { exportId: "e1", mode: "wholeSet" };
     },
-    "backup.export.status": () => current,
+    "backup.export.status": () => {
+      if (statusError) throw statusError;
+      return current;
+    },
     "backup.export.notes": notesPage,
     "backup.move.availability": () => ({
       available: options.moveAvailable ?? true,
@@ -628,6 +633,27 @@ describe("the prepared download", () => {
     return render(<PreparedDownload exportId="e1" aboutParts={9} onStartAnother={() => undefined} />);
   }
 
+  it("says why a backup refused while it was being sized is gone, and offers to try again", async () => {
+    const tryAgain = vi.fn();
+    current = status({ phase: "preparing", status: "building", parts: [], manifestUrl: null });
+    render(<PreparedDownload exportId="e1" aboutParts={9} onStartAnother={tryAgain} />);
+    expect(await screen.findByRole("status")).toHaveTextContent("Preparing your backup…");
+    statusError = rpcError("too_many_files", "This backup would hold about 600,000 files, more than the 500,000 a restore reads.");
+    expect(await screen.findByRole("alert", {}, { timeout: 4000 })).toHaveTextContent(/more than the 500,000 a restore reads/);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(tryAgain).toHaveBeenCalled();
+  });
+
+  it("keeps saying Preparing through a passing error, and asks again", async () => {
+    current = status({ phase: "preparing", status: "building", parts: [], manifestUrl: null });
+    renderPrepared();
+    expect(await screen.findByRole("status")).toHaveTextContent("Preparing your backup…");
+    statusError = rpcError("unavailable", "the runtime is restarting");
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Preparing your backup…");
+  });
+
   it("shows progress while the parts are packed", async () => {
     current = status({ phase: "packing", status: "building", progress: { entitiesDone: 5, entitiesTotal: 20 }, parts: status().parts.slice(0, 2), manifestUrl: null });
     renderPrepared();
@@ -723,11 +749,12 @@ describe("the prepared download", () => {
     return { folder, opened, seeks, written };
   }
 
-  /** A response whose body is `bytes` bytes, in one chunk. */
-  function served(bytes: number, statusCode: number) {
+  /** A response whose body is `bytes` bytes, in one chunk; a 206 says where it starts. */
+  function served(bytes: number, statusCode: number, from = 0) {
     let sent = false;
     return {
       status: statusCode,
+      headers: { get: (name: string) => (name === "Content-Range" && statusCode === 206 ? `bytes ${from}-${from + bytes - 1}/${from + bytes}` : null) },
       body: {
         getReader: () => ({
           read: async () => {
@@ -753,7 +780,7 @@ describe("the prepared download", () => {
         const range = init?.headers?.Range;
         fetches.push([url, range]);
         const from = range ? Number(/bytes=(\d+)-/.exec(range)?.[1] ?? 0) : 0;
-        return served((url.includes("tokm") || url.includes("toki") ? 5 : 10) - from, range ? 206 : 200);
+        return served((url.includes("tokm") || url.includes("toki") ? 5 : 10) - from, range ? 206 : 200, from);
       }),
     );
     const small = status().parts.map((part) => ({ ...part, bytes: 10 }));

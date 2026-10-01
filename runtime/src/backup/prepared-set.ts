@@ -60,6 +60,7 @@ import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalMap, resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { listAudit } from "./audit.js";
 import { backupInfoText } from "./backup-info.js";
+import { tarSegments } from "./bundle.js";
 import {
   BACKUP_SCHEMA_VERSION_V7,
   BUNDLE_INFO_ENTRY,
@@ -996,10 +997,7 @@ function ensureInfoLink(record: ExportRecord, set: PreparedSetRow): string | nul
  * part is still on disk with the size it was written at; served under its
  * stored token, re-made after a restart, and expiring with the set.
  */
-async function ensureBundleLink(
-  record: ExportRecord,
-  set: PreparedSetRow,
-): Promise<{ token: string; bytes: number } | null> {
+function ensureBundleLink(record: ExportRecord, set: PreparedSetRow): { token: string; bytes: number } | null {
   const expiresAt = linksExpireAt(record, set);
   if (expiresAt === null || expiresAt <= Date.now() || !set.manifestFilename || set.manifestBytes === null) {
     return null;
@@ -1028,7 +1026,6 @@ async function ensureBundleLink(
       return null;
     }
   }
-  const { tarSegments } = await import("./bundle.js");
   const { segments, size } = tarSegments(files, new Date(record.createdAt));
   const current = set.bundleServeToken ? getServedFile(set.bundleServeToken) : undefined;
   if (current?.segments) {
@@ -1145,7 +1142,7 @@ async function readPreparedSet(
   const complete = links && set !== null && live && set.phase === "done";
   const manifestToken = complete && set ? ensureManifestLink(record, set) : null;
   const infoToken = complete && set ? ensureInfoLink(record, set) : null;
-  const bundle = complete && set && set.mode === "wholeSet" ? await ensureBundleLink(record, set) : null;
+  const bundle = complete && set && set.mode === "wholeSet" ? ensureBundleLink(record, set) : null;
   const { skipped, skippedCount, warnings, warningCount } = recordedNotes(exportId);
   const status: ExportStatusResponse = {
     exportId,

@@ -57,20 +57,61 @@ describe("a backup downloaded as one file", () => {
     expect(fromOne.manifest?.partCount).toBe(2);
   });
 
-  it("lists every entry with where its bytes are, and only the whole ones of a file cut short", async () => {
+  it("lists every entry with where its bytes are", async () => {
+    const one = await entryOf(zipPart("abc", 1, undefined, 600));
+    const two = await entryOf(zipPart("abc", 2));
+    expect(await readTarEntries(tarOf([one, two]))).toEqual({
+      entries: [
+        { name: one.name, offset: 512, size: one.data.length },
+        { name: two.name, offset: 512 + Math.ceil(one.data.length / 512) * 512 + 512, size: two.data.length },
+      ],
+      missing: null,
+    });
+  });
+
+  it("names what a file cut short is missing, and still hands on the parts that are whole", async () => {
     const one = await entryOf(zipPart("abc", 1, undefined, 600));
     const two = await entryOf(zipPart("abc", 2));
     const whole = tarOf([one, two]);
-    expect(await readTarEntries(whole)).toEqual([
-      { name: one.name, offset: 512, size: one.data.length },
-      { name: two.name, offset: 512 + Math.ceil(one.data.length / 512) * 512 + 512, size: two.data.length },
-    ]);
-    const cut = new File([whole.slice(0, 512 + one.data.length + 600)], "export-abc.tar");
-    expect(await readTarEntries(cut)).toEqual([{ name: one.name, offset: 512, size: one.data.length }]);
-    // A cut file still gives the parts that are whole; the restore then asks for the rest.
-    const read = await readDrop([cut]);
+    // Cut inside the second part.
+    const inside = new File([whole.slice(0, 512 + Math.ceil(one.data.length / 512) * 512 + 512 + 10)], "export-abc.tar");
+    const read = await readDrop([inside]);
     expect(read.parts.map((part) => part.partNumber)).toEqual([1]);
-    expect(read.rejected).toEqual([]);
+    expect(read.rejected).toEqual([{ name: `${two.name} (in export-abc.tar)`, reason: "cutShort" }]);
+    // Cut cleanly after the first part, before the archive's closing blocks.
+    const after = new File([whole.slice(0, 512 + Math.ceil(one.data.length / 512) * 512)], "export-abc.tar");
+    expect((await readDrop([after])).rejected).toEqual([
+      { name: `Whatever followed ${one.name} (in export-abc.tar)`, reason: "cutShort" },
+    ]);
+  });
+
+  it("reads the single file's entries one at a time, never every part at once", async () => {
+    const parts = await Promise.all([1, 2, 3, 4, 5, 6].map((n) => entryOf(zipPart("abc", n, undefined, 300))));
+    const single = tarOf([...parts, await entryOf(manifestFile("abc", 6))]);
+    const original = Object.getOwnPropertyDescriptor(Blob.prototype, "arrayBuffer")!;
+    const read = original.value as (this: Blob) => Promise<ArrayBuffer>;
+    let reading = 0;
+    let most = 0;
+    Object.defineProperty(Blob.prototype, "arrayBuffer", {
+      configurable: true,
+      value: async function arrayBuffer(this: Blob) {
+        reading += 1;
+        most = Math.max(most, reading);
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 1));
+          return await read.call(this);
+        } finally {
+          reading -= 1;
+        }
+      },
+    });
+    try {
+      const dropped = await readDrop([single]);
+      expect(dropped.parts).toHaveLength(6);
+    } finally {
+      Object.defineProperty(Blob.prototype, "arrayBuffer", original);
+    }
+    expect(most).toBe(1);
   });
 
   it("refuses an archive it could not have written: a path, a folder, a link or a bad checksum", async () => {

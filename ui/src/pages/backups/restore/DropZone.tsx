@@ -18,6 +18,7 @@ const REJECT_WORDS: Record<RejectReason, string> = {
   unreadable: "couldn't be read. Check the file and try again.",
   renamedEncrypted: "is encrypted and was renamed, so Easy can't tell which part it is. Use the name it was downloaded with.",
   zipOfParts: "is a zip of backup parts. Unzip it and drop the parts inside.",
+  cutShort: "is missing: the file was cut short, perhaps by a download that stopped. Download the backup again.",
   duplicate: "is already here.",
   otherBackup: "belongs to a different backup.",
 };
