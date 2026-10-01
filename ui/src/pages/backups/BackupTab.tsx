@@ -146,7 +146,8 @@ export default function BackupTab() {
 
   // The last full backup, for the line over Past backups. One still going
   // reopens where the operator left it: a live move on Move, a download still
-  // being prepared on Download. A finished one waits under Past backups.
+  // being prepared on Download. A finished one waits under Past backups, which
+  // opens by itself while that backup's links still work.
   useEffect(() => {
     let alive = true;
     api.listExports({ kind: "full", limit: 1 }).then(
@@ -160,18 +161,31 @@ export default function BackupTab() {
           setExportId((current) => current ?? item.exportId);
           setPath((current) => current ?? "download");
         };
+        // A ready backup whose links still work opens Past backups, where its links are.
+        const showReady = () => {
+          if (item.status === "ready" && item.expiresAt && Date.parse(item.expiresAt) > Date.now()) setPastOpen(true);
+        };
         if (!MOVE_PANELS_WIRED) {
           resumeDownload();
+          showReady();
           return;
         }
         // Only a move has a move status; any other backup answers not_found.
         api.moveStatus({ exportId: item.exportId }).then(
           (move) => {
-            if (!alive || !moveIsLive(move)) return;
+            if (!alive) return;
+            if (!moveIsLive(move)) {
+              showReady();
+              return;
+            }
             setMoveOpened(true);
             setPath((current) => current ?? "move");
           },
-          () => { if (alive) resumeDownload(); },
+          () => {
+            if (!alive) return;
+            resumeDownload();
+            showReady();
+          },
         );
       },
       () => { if (alive) setLatest(null); },

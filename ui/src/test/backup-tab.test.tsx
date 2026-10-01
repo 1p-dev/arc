@@ -79,6 +79,13 @@ function notesPage(params: Record<string, unknown>): Page<ExportNote> {
 
 const CODE = `easy-move-1.${"A".repeat(120)}`;
 
+/** An expiry the links have not reached yet. */
+const FUTURE = new Date(Date.now() + 20 * 60 * 60 * 1000).toISOString();
+
+function pastTrigger() {
+  return within(screen.getByRole("heading", { name: "Past backups" })).getByRole("button", { name: "Past backups" });
+}
+
 function fullBackup(overrides: Partial<ExportListItem> = {}): ExportListItem {
   return {
     exportId: "old1",
@@ -323,20 +330,40 @@ describe("Back up now", () => {
   });
 
   it("reopens on Move when a move is still going, without the download's links", async () => {
-    install({ latest: fullBackup({ exportId: "e1", status: "ready" }), move: moveStatus() });
+    install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }), move: moveStatus() });
     renderTab();
     expect(await screen.findByText(/^Waiting for the new instance\./)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Move to another Easy" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "Backup parts" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Download all" })).not.toBeInTheDocument();
+    // The move's backup stays folded away under Past backups.
+    expect(pastTrigger()).toHaveAttribute("aria-expanded", "false");
   });
 
-  it("leaves a finished backup under Past backups and opens on the choice", async () => {
-    install({ latest: fullBackup({ exportId: "e1", status: "ready" }) });
+  it("opens on the choice with Past backups open when the last backup is ready and its links still work", async () => {
+    install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }) });
     renderTab();
-    await waitFor(() => expect(screen.getByText(/Last backup:/)).toBeInTheDocument());
+    const list = await screen.findByRole("list", { name: "Past backups" });
+    expect(pastTrigger()).toHaveAttribute("aria-expanded", "true");
+    expect(within(list).getByText("Ready")).toBeInTheDocument();
+    expect(within(list).getByRole("button", { name: /Download all/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
+    // Its links are in Past backups, not opened on the download side.
     expect(screen.queryByRole("list", { name: "Backup parts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Download a backup" })).not.toBeInTheDocument();
+  });
+
+  it("keeps Past backups closed when the last backup is ready but its links have gone", async () => {
+    install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: "2026-01-01T00:00:00.000Z" }) });
+    renderTab();
+    await screen.findByText(/Last backup:/);
+    // The move check has answered (not a move) before the tab decides.
+    await waitFor(() => expect(state.gateway.request).toHaveBeenCalledWith("backup.move.status", { exportId: "e1" }));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(pastTrigger()).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Past backups" })).not.toBeInTheDocument();
   });
 });
 
