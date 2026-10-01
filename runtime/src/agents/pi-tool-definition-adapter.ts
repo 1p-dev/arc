@@ -1,6 +1,6 @@
 import type { AgentTool, AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent/core/extensions/types";
-import { logDebug, logError, logWarn } from "../logger.js";
+import { logDebug } from "../logger.js";
 import { isPlainObject } from "../utils.js";
 import type { ClientToolDefinition } from "./pi-embedded-runner/run/params.js";
 import type { HookContext } from "./pi-tools.before-tool-call.js";
@@ -12,14 +12,8 @@ import {
 import { normalizeToolName } from "./tool-policy.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
 import { prepareCheckedToolArguments } from "./tools/tool-arguments.js";
-import { classifyToolError } from "./tools/tool-error-context.js";
-import {
-  isGatewayInvalidRequestRefusal,
-  isMarkedToolRefusal,
-  isThrownPlatformRefusal,
-  readToolResultRefusalCode,
-  TOOL_REFUSAL_RESULT_FIELD,
-} from "./tools/tool-refusal.js";
+import { isToolAbortError, toolErrorResultFromThrown } from "./tools/tool-error-result.js";
+import { isMarkedToolRefusal, readToolResultRefusalCode, TOOL_REFUSAL_RESULT_FIELD } from "./tools/tool-refusal.js";
 
 type AnyAgentTool = AgentTool;
 
@@ -51,28 +45,6 @@ function isLegacyToolExecuteArgs(args: ToolExecuteArgsAny): args is ToolExecuteA
     return true;
   }
   return isAbortSignal(fifth);
-}
-
-/**
- * The level follows the KIND of failure, and the message does not move: a
- * refusal is the same line at warn, which a census counts separately and a text
- * search still finds. Every other failure -- a thrown bug, a timeout, an
- * `UNAVAILABLE` -- stays at error. A tool that builds a malformed request is
- * still a defect, and warn is where a post-deploy log read looks for it.
- *
- * The verdict itself belongs to `tools/tool-refusal.ts`, which the save_memory
- * nudge reads too: one classification, two consumers, no drift.
- */
-
-function describeToolExecutionError(err: unknown): {
-  message: string;
-  stack?: string;
-} {
-  if (err instanceof Error) {
-    const message = err.message?.trim() ? err.message : String(err);
-    return { message, stack: err.stack };
-  }
-  return { message: String(err) };
 }
 
 // pi 0.8x deferred tool loading: a tool result may name tools that became
@@ -148,27 +120,6 @@ function normalizeToolExecutionResult(params: { toolName: string; result: unknow
   return markReturnedRefusal(payloadTextResult(safeDetails));
 }
 
-function buildToolExecutionErrorResult(params: {
-  toolName: string;
-  message: string;
-  /** A coded platform refusal rather than a fault. Carried on the envelope
-   *  because `gatewayCode` does not survive the flattening to a sentence, and
-   *  the save_memory nudge reads the envelope, never the thrown error. */
-  refusal?: boolean;
-}): AgentToolResult<unknown> {
-  // Universal producer: every thrown tool error gets a best-effort structured
-  // kind, even when the tool author did nothing. Conservative — only attached
-  // when classification is confident. See tools/tool-error-context.ts.
-  const errorContext = classifyToolError(params.message);
-  return jsonResult({
-    status: "error",
-    tool: params.toolName,
-    error: params.message,
-    ...(params.refusal ? { [TOOL_REFUSAL_RESULT_FIELD]: true } : {}),
-    ...(errorContext ? { errorContext } : {}),
-  });
-}
-
 function splitToolExecuteArgs(args: ToolExecuteArgsAny): {
   toolCallId: string;
   params: unknown;
@@ -234,47 +185,10 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
           });
           return result;
         } catch (err) {
-          if (signal?.aborted) {
+          if (signal?.aborted || isToolAbortError(err)) {
             throw err;
           }
-          const name = err && typeof err === "object" && "name" in err ? String((err as { name?: unknown }).name) : "";
-          if (name === "AbortError") {
-            throw err;
-          }
-          const described = describeToolExecutionError(err);
-          if (described.stack && described.stack !== described.message) {
-            logDebug(`tools: ${normalizedName} failed stack:\n${described.stack}`);
-          }
-          // BOTH throw-path vocabularies. `gatewayCode` is how a refused RPC
-          // arrives; `PlatformRefusalError` is how a tool that decides for
-          // itself says the same thing. The exec gates are the second kind, and
-          // until they carried the mark every one of them -- the process
-          // inspection grant, the Vault shapes the mediator cannot split, an
-          // approval nobody is there to answer, an allowlist miss -- reached
-          // here as a bare Error and was recorded as a fault (0.3.212
-          // shakedown, abnormality 2).
-          const refusal = isGatewayInvalidRequestRefusal(err) || isThrownPlatformRefusal(err);
-          // "tools: ..." and not "[tools] ...", which is what the console still
-          // renders. logger.ts routes a subsystem-PREFIXED message to the
-          // subsystem logger, which writes each sink once at the level it was
-          // given; a bracketed message misses that split and goes down the
-          // console arm AND the root file logger, so one refusal left two
-          // records. The 0.3.208 shakedown of ai.host.example.com read the pair on one
-          // channel_pairing refusal -- identical text, 11 ms apart, one INFO and
-          // one WARN -- beside this same tool's stack line, which is already
-          // prefixed this way and left exactly one.
-          const failureLine = `tools: ${normalizedName} failed: ${described.message}`;
-          if (refusal) {
-            logWarn(failureLine);
-          } else {
-            logError(failureLine);
-          }
-
-          return buildToolExecutionErrorResult({
-            toolName: normalizedName,
-            message: described.message,
-            refusal,
-          });
+          return toolErrorResultFromThrown({ toolName: normalizedName, error: err });
         }
       },
     } satisfies ToolDefinition;

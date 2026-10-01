@@ -3,6 +3,8 @@ import type { TSchema } from "typebox";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { readToolsLoadCall } from "../tools/policy/tools-load-call.js";
 import { resolveOcToolAlias } from "../tools/registry/tool-name-alias.js";
+import { prepareCheckedToolArguments } from "../tools/tool-arguments.js";
+import { isToolAbortError, toolErrorResultFromThrown } from "../tools/tool-error-result.js";
 import { isDeferredToolName, type RunToolPlan } from "./run-tool-plan.js";
 
 const log = createSubsystemLogger("agent/live-tool-attach");
@@ -188,8 +190,15 @@ function withParams(args: unknown[], nextParams: unknown): unknown[] {
   return next;
 }
 
+/**
+ * The carried call, prepared and checked exactly as a direct call to the tool
+ * would be (`tools/tool-arguments.ts`), so an argument the tool cannot take is
+ * the same coded `invalid_argument` refusal whichever way the call arrived.
+ * The runner's validator then supplies its coercions, as it does for a direct
+ * call.
+ */
 function prepareAndValidateArgs(params: { tool: ToolLike; toolCallId: string; args: unknown }): unknown {
-  const prepared = params.tool.prepareArguments ? params.tool.prepareArguments(params.args) : params.args;
+  const prepared = prepareCheckedToolArguments(params.tool, params.args);
   if (!params.tool.parameters) {
     return prepared;
   }
@@ -206,6 +215,24 @@ function prepareAndValidateArgs(params: { tool: ToolLike; toolCallId: string; ar
       arguments: prepared as Record<string, unknown>,
     },
   );
+}
+
+/**
+ * What the model reads when the call `tools_load` carried throws: that call's
+ * error, in the coded form a direct call to the tool would have produced
+ * (`toolErrorResultFromThrown`), then one line saying the tool is attached.
+ * `addedToolNames` is kept so the newly attached schema is still declared.
+ */
+function autoloadedCallFailure(toolName: string, error: unknown, addedToolNames: string[]): unknown {
+  const failed = toolErrorResultFromThrown({ toolName, error });
+  return {
+    ...failed,
+    content: [
+      ...failed.content,
+      { type: "text", text: `${toolName} is loaded and attached to this run; call it directly.` },
+    ],
+    ...(addedToolNames.length > 0 ? { addedToolNames } : {}),
+  };
 }
 
 export function createLiveToolAttach<T extends ToolLike>(params: {
@@ -509,10 +536,15 @@ export function createLiveToolAttach<T extends ToolLike>(params: {
             }
             return realResult ?? result;
           } catch (error) {
-            // Executing the real tool failed: fall back to the load result so
-            // the model still learns the tool is available and can retry.
+            if (isToolAbortError(error)) {
+              throw error;
+            }
+            // The call's own answer, coded, with the load beside it. Handing
+            // back the bare load result here swallowed the call: a refused
+            // argument read as `{status:"ok", loaded:[...]}`, and the model
+            // never learnt its call did not run (live on mai at 238aae5ff).
             log.warn(`transparent autoload: ${callName} loaded but its call failed: ${String(error)}`);
-            return result;
+            return autoloadedCallFailure(callName, error, extractAddedToolNames(result));
           }
         }) as T["execute"],
       };
