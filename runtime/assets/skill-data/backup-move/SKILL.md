@@ -40,7 +40,7 @@ Each part is `waiting`, `sending`, `confirmed` (arrived on the new instance and 
 
 ## On the new instance
 
-Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Easy version, the size once restored, encrypted or not, whether it is the whole instance). **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
+Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first: paste the code, press **Pull** and confirm the password. It claims the code, asks for the passphrase first when the backup is encrypted, then shows what is coming (the old instance's address, taken from the code, its Easy version, the size once restored, encrypted or not, whether it is the whole instance). For the whole instance it also lists which of this instance's built-in items the restore will replace with the backup's (its built-in agents with their settings and files, the core Memory Spaces, the contacts in the Main list, the Default and Memory systems Workspaces), and that Engram stays as it is; the review after the pull lists them again, narrowed to what the backup holds. **Nothing moves until the operator presses Start pulling**, and the button stays off while any of these checks fails, each named with its detail:
 
 - `too_new`: the backup is from a newer Easy; update this instance first.
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.

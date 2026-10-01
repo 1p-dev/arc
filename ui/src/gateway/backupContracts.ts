@@ -635,6 +635,16 @@ export interface ImportPreviewSummary {
   leftBehindCount: number;
   itemProblems?: PreviewItemProblem[];
   itemProblemCount?: number;
+  /** This instance's built-in items a full restore replaces with the backup's; null for a merge. */
+  replacesBuiltIns?: ReplacedBuiltIns | null;
+}
+
+/** This instance's built-in items a full restore replaces, by group and by their names here. Never Engram's. */
+export interface ReplacedBuiltIns {
+  agents: string[];
+  memorySpaces: string[];
+  contactLists: string[];
+  workspaces: string[];
 }
 
 export type RestoreAccessStoreKind =

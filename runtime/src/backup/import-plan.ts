@@ -11,6 +11,7 @@ import { DEFAULT_PROJECT_ID, getProject, getProjectLink, listProjects } from "..
 import { isStandaloneProjectWorkspaceId } from "../projects/workspace-scope.js";
 import { getApplier, hasApplier, rewriteSessionKeyAgent } from "./apply.js";
 import { bootDefaultKey } from "./census.js";
+import { INSTANCE_ENTITY_ID, INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
 import { safeStagingPath } from "./import-archive.js";
 import { importExtractDir, importStagingDir, readMasterManifest } from "./import-staging.js";
 import type { EntityDiff, ImportResolution } from "./import-types.js";
@@ -95,6 +96,22 @@ export function bootDefaultWorkspaceTargets(
     }
   }
   return targets;
+}
+
+/** The key of the `instance` singleton in a selection or a plan. */
+const INSTANCE_KEY = `${INSTANCE_ENTITY_TYPE}:${INSTANCE_ENTITY_ID}`;
+
+/**
+ * True when a plan restores the whole instance: the archive holds the
+ * `instance` part and the resolution selects it (Import chosen items leaves
+ * it out). Only a fresh instance takes one (fresh-check.ts), so everything the
+ * target already holds is a built-in item it booted with.
+ */
+function restoresWholeInstance(master: MasterManifestV2, resolution: ImportResolution): boolean {
+  return (
+    master.entities.some((entity) => `${entity.type}:${entity.id}` === INSTANCE_KEY) &&
+    (resolution.selectedEntityKeys === undefined || resolution.selectedEntityKeys.includes(INSTANCE_KEY))
+  );
 }
 
 /**
@@ -185,6 +202,17 @@ export function buildPlanForApply(
     }
   }
   const preservedDefaultWorkspaceKeys = new Set(Object.keys(automaticDefaultWorkspaceMap));
+  const wholeInstance = restoresWholeInstance(master, resolution);
+  /**
+   * Whether the target item a source item lands on is one of the target's
+   * built-in items: a census boot default (`bootDefaultKey`), what the fresh
+   * check lets a fresh instance hold. A Workspace is one when it lands on the
+   * target's own boot default or on its Default Project Home.
+   */
+  const landsOnBuiltIn = (type: ManifestEntity["type"], key: string, targetId: string): boolean =>
+    type === "workspace"
+      ? bootDefaultTargets[key] === targetId || preservedDefaultWorkspaceKeys.has(key)
+      : bootDefaultKey(type, targetId) !== null;
   const requestedMap = {
     // A boot default is the target's own unless the operator maps it elsewhere.
     ...bootDefaultTargets,
@@ -247,10 +275,13 @@ export function buildPlanForApply(
       const key = `${entity.type}:${entity.id}`;
       const targetId = requestedTargetIdByKey[key];
       if (preservedDefaultWorkspaceKeys.has(key)) {
+        // Never redirected. A merge keeps it as it is here; a whole-instance
+        // restore writes the backup's Home into it, in place, as it does every
+        // other built-in item (below).
         return [
           key,
           {
-            operation: "keep" as const,
+            operation: wholeInstance ? ("overwrite" as const) : ("keep" as const),
             targetId,
             linkToProjects: false,
           },
@@ -266,7 +297,12 @@ export function buildPlanForApply(
         return [key, { operation: "keep" as const, targetId, linkToProjects: false }];
       }
       if (existingEntityIdByKey[key]) {
-        const overwrite = resolution.perEntity[key] === "overwrite";
+        // A whole-instance restore brings the backup's version of every
+        // built-in item the target booted with, whatever the collision rule
+        // says (ruled 2026-10-01): the review lists them first
+        // (`wholeRestoreOverwrites`). Engram's stay the target's, above.
+        const overwrite =
+          resolution.perEntity[key] === "overwrite" || (wholeInstance && landsOnBuiltIn(entity.type, key, targetId));
         return [
           key,
           {
@@ -289,4 +325,25 @@ export function buildPlanForApply(
     targetFoldSources: discoverTargetFoldSources(),
     liveProjectIds: new Set(liveProjects.map((project) => project.id)),
   });
+}
+
+/**
+ * The target items a whole-instance restore of this archive writes over, as
+ * `<type>:<target id>`: its plan with no choice of the operator's, which
+ * overwrites exactly the built-in items the target booted with, Engram's
+ * excepted (`buildPlanForApply`). What the review lists before the operator
+ * confirms, so the list is what the apply does.
+ */
+export function wholeRestoreOverwrites(master: MasterManifestV2, diff: EntityDiff[], extractDir: string): Set<string> {
+  const plan = buildPlanForApply(
+    master,
+    diff,
+    { perEntity: {}, missingDeps: "skip" },
+    bootDefaultWorkspaceTargets(master, extractDir),
+  );
+  return new Set(
+    plan.entities
+      .filter((entity) => entity.operation === "overwrite")
+      .map((entity) => `${entity.type}:${entity.targetId}`),
+  );
 }

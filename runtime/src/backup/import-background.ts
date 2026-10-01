@@ -50,10 +50,11 @@ import {
   type ManifestSummaryV7,
   type PreviewBlocker,
   type PreviewItemProblem,
+  type ReplacedBuiltIns,
   type RestoreAccessStore,
 } from "./full-contracts.js";
 import { StagedArchive, isAgeFile, safeStagingPath } from "./import-archive.js";
-import { planImport } from "./import-plan.js";
+import { planImport, wholeRestoreOverwrites } from "./import-plan.js";
 import { applyImport, previewImport, type ApplyImportResult } from "./import-run.js";
 import {
   countStagedParts,
@@ -66,11 +67,12 @@ import {
 import type { EntityDiff, ImportDiff, ImportResolution } from "./import-types.js";
 import { forgetImportUnlock, isImportUnlocked } from "./import-unlock.js";
 import type { VaultImportSummary } from "./instance-vault.js";
-import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, type MasterManifest } from "./manifest.js";
+import { SUPPORTED_BACKUP_SCHEMA_VERSIONS, isMasterManifestV2, type MasterManifest } from "./manifest.js";
 import { expandImportResolution } from "./paging.js";
 import type { ImportPlan } from "./planner.js";
 import { getImport, updateImportStatus, type ImportRecord } from "./registry.js";
 import { BRINGS_FILES, describeRestoreBrings, workspacePluginNames } from "./restore-brings.js";
+import { replacedBuiltIns } from "./restore-builtins.js";
 import { bundleCensusProblems } from "./restore-census.js";
 import { RestoreHoldCollector, sameA2aOrigin } from "./restore-hold.js";
 import { requestRestoreRestart } from "./restore-restart.js";
@@ -312,6 +314,7 @@ export async function buildPreviewSummary(
   let brings: RestoreAccessStore[] = [];
   let leftBehind: string[] = [];
   let leftBehindCount = 0;
+  let replacesBuiltIns: ReplacedBuiltIns | null = null;
   let encrypted: boolean;
   // The `instance` part itself cannot be read: the backup cannot be restored
   // whole, and Import chosen items, which leaves that part out, still can.
@@ -337,6 +340,11 @@ export async function buildPreviewSummary(
     if (!blockers.some((blocker) => blocker.code === "integrity")) {
       brings = await readRestoreBrings(importId, master.exportId ?? null, bundle, resolveRestoreRoots());
     }
+    // What the restore writes over of this instance's built-in items, from
+    // the plan it will run: the review lists it before the operator confirms.
+    if (isMasterManifestV2(master)) {
+      replacesBuiltIns = replacedBuiltIns(wholeRestoreOverwrites(master, diff.entities, importExtractDir(importId)));
+    }
   } else {
     encrypted = await stagedPartsEncrypted(importId);
   }
@@ -359,6 +367,7 @@ export async function buildPreviewSummary(
     // Kept on the import and sent on every poll, like the left-behind list: the first names, and the count.
     itemProblems: boundedItemProblems(diff.itemProblems.slice(0, MAX_ITEM_PROBLEMS_LISTED)),
     itemProblemCount: diff.itemProblems.length,
+    replacesBuiltIns,
   };
 }
 

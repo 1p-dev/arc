@@ -22,7 +22,7 @@ import {
 } from "@/gateway/backupWords";
 import { formatDecimalBytes } from "@/lib/bytes";
 import type { PullMountProps } from "../move-mount";
-import { FreshFindings } from "../restore/PreviewLists";
+import { BuiltInsReplaced, FreshFindings } from "../restore/PreviewLists";
 import { looksLikeMoveCode, pullProgress } from "./move-view";
 
 const STATUS_POLL_MS = 2000;
@@ -236,10 +236,13 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
             ) : null}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">
-            Nothing moves until you start. The old instance sends each part once; after that it may
-            delete it.
-          </p>
+          <>
+            <BuiltInsReplaced replaces={state.server?.preview?.replacesBuiltIns} />
+            <p className="text-xs text-muted-foreground">
+              Nothing moves until you start. The old instance sends each part once; after that it may
+              delete it.
+            </p>
+          </>
         )}
         <div className="flex flex-wrap gap-2">
           <Button

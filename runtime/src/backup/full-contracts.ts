@@ -1081,6 +1081,27 @@ export interface ImportPreviewSummary {
   itemProblems?: PreviewItemProblem[];
   /** How many items cannot be restored in all; more than `itemProblems.length` when the list was cut short. */
   itemProblemCount?: number;
+  /** This instance's built-in items a full restore replaces with the backup's versions, which the review lists before the operator confirms; null for a merge, and absent from a preview made before it was recorded. */
+  replacesBuiltIns?: ReplacedBuiltIns | null;
+}
+
+/**
+ * The built-in items of this instance a full restore replaces with the
+ * backup's versions, grouped as the review lists them, each by its name here.
+ * Built-in items are the census's boot defaults (`CENSUS_BOOT_DEFAULTS`):
+ * every instance boots with them, so a backup of a whole instance carries the
+ * source's. Engram's agent, Workspace and memory are never written, so never
+ * listed (ruled 2026-10-01).
+ */
+export interface ReplacedBuiltIns {
+  /** Built-in agents whose settings, own Workspace files or both are replaced. */
+  agents: string[];
+  /** Core Memory Spaces whose content is replaced. */
+  memorySpaces: string[];
+  /** Contact lists whose contacts are replaced: the Main list. */
+  contactLists: string[];
+  /** Other built-in Workspaces whose files are replaced: the default Workspace and the Memory Spaces home. */
+  workspaces: string[];
 }
 
 /** A kind of store a full restore brings that runs code or grants access. */
