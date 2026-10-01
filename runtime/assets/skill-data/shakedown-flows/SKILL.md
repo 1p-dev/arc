@@ -27,6 +27,8 @@ Write the fixture at the end of this file to `flows/shakedown-e2e-<run tag>/FLOW
 
 **Create the watching chat before you dispatch, and put its real session key in the brief.** The acceptance smoke runs the flow for real before the build is accepted, so a `sessionKey` argument naming a chat that does not exist makes the smoke's first attempt fail: the runtime answers `target chat does not exist`, the artifact crashes unhandled, and a healing pass runs that cannot win because the input was the problem. A second smoke then passes and the build still arrives, so the cost is a wasted healing cycle and a minute or so -- but the run trail reads like a platform fault when it is a bad argument. The chat has to exist anyway for lane 9 to read the channel arm.
 
+**Seed the watching chat with `no-notes` as its first message**: `Before you start, load the no-notes skill and follow it.` Every pong lands in that chat as a user message and wakes its agent, and nothing else in the run speaks to it, so the brief-level rule never reaches it. The loaded skill stays in front of that agent for the whole chat; without it, an agent woken by a ping it does not recognise is free to save a memory about it, which is a durable write on the instance from a probe.
+
 In a chat in the testing project, one message:
 
 > Compile the existing Flowdown source 'flows/shakedown-e2e-<run tag>/FLOW.md' in workspace '<workspace id>' through the normal managed Flowdown compile job. All operator choices are resolved; do not ask another question. The flow has an Entry Point with two arguments, nonce and sessionKey, and uses no credential and no connection. Use '<the watching chat's session key>' as the example sessionKey; that chat exists. Follow flowdown-compile: dispatch the coordinator and compiler workers through job_create and report the accepted result back here.
@@ -67,11 +69,11 @@ Three values, and they are not interchangeable: `secret=granted` (a lease was gr
 
 ### A side effect to know about
 
-The pong is injected into the watching chat as a *user* message. The agent in that chat wakes, answers it, and may run a search -- one model turn per run. That is why the watching chat is one in the testing project, never a person's, and why a run that posts twice is a finding.
+The pong is injected into the watching chat as a *user* message. The agent in that chat wakes, answers it, and may run a search -- one model turn per run. That is why the watching chat is one in the testing project, never a person's, why it carries `no-notes` from its first message, and why a run that posts twice is a finding.
 
 ### Cleanup
 
-`flow_runs_clear` **scoped to the flow name** -- never an unscoped clear (#548 was an instance's entire run history). Delete the compile job, then remove `flows/shakedown-e2e-<tag>/` and its `REVIEW.md` from the workspace. **The accepted build stays**, and there is no way to remove it: `flow.builds.cleanup` takes age and keep-latest bounds, never a build id. That is the reason the run tag exists — the next run's flow has a different name, so the build this one leaves behind cannot collide with it.
+`flow_runs_clear({ workspaceId, flowName: "shakedown-e2e-<tag>" })`, both scopes every time. `workspaceId` alone is a valid call that deletes every terminal run of every flow in that workspace, and an instance-wide clear is how #548 lost an instance's entire run history. Delete the compile job, then remove `flows/shakedown-e2e-<tag>/` and its `REVIEW.md` from the workspace. **The accepted build stays**, and there is no way to remove it: `flow.builds.cleanup` takes age and keep-latest bounds, never a build id. That is the reason the run tag exists — the next run's flow has a different name, so the build this one leaves behind cannot collide with it.
 
 ### What it does not prove
 
@@ -135,8 +137,10 @@ A flow source whose trigger is a schedule sentence registers a plain-text cron r
 
 | # | Probe | Observe |
 |---|---|---|
-| F.16 | `flow_runs_clear` with **no** scope | refused: an unscoped clear needs an explicit `all: true` (#548); nothing deleted |
-| F.17 | `flow_runs_clear` scoped to the run tag's flow | only those runs go; a running one is skipped and reported as skipped |
+| F.16 | `flow_runs_clear({ flowName: "<the run tag's small flow>" })`, without `workspaceId` | refused: `workspaceId` is required; nothing deleted. The flow name is there so that a broken guard can delete only the run tag's own runs |
+| F.17 | `flow_runs_clear({ workspaceId, flowName: "<the run tag's small flow>" })` | only those runs go; a running one is skipped and reported as skipped |
+
+Never probe the refusal with `workspaceId` and no `flowName`: that call is accepted, and it clears the whole workspace's run history. The instance-wide `all: true` refusal (#548) belongs to the `flow.runs.clear` RPC; the tool cannot reach past one workspace.
 
 ### The llm-stepped shape
 
