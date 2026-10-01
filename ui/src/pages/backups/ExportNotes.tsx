@@ -24,12 +24,17 @@ function warningWords(note: Exclude<ExportNote, { kind: "skipped" }>): string {
 
 function noteLabel(note: ExportNote): string {
   if (note.kind !== "skipped") return note.archivePath.endsWith("/") ? "Package" : "File";
+  // A count of files left out for their names, in one store, for a caller who may not read their paths.
+  if (note.type === "secretFiles") return "Files";
+  // The last note when an export recorded more than it keeps: how many more.
+  if (note.type === "more") return "Notes";
   return note.type === "file" ? "File" : entityTypeLabel(note.type);
 }
 
 /** The store a note belongs to, shown above the first of its rows. */
 function noteGroup(note: ExportNote | undefined): string | null {
   if (!note) return null;
+  if (note.kind === "skipped" && note.type === "more") return null;
   return note.kind === "skipped" ? "Left out" : note.group || null;
 }
 
@@ -55,8 +60,10 @@ function NoteRow({ note, previous, first }: { note: ExportNote; previous: Export
  * files, uploads or chats that looked like a password or key (carried as they
  * are), and the instance's databases whose such values were masked. The counts
  * are the whole set; the rows come from `backup.export.notes` a page at a
- * time, once the operator opens the list, every one of them, grouped by the
- * store they belong to, each with its reason.
+ * time, once the operator opens the list, grouped by the store they belong
+ * to, each with its reason. The runtime ends a list that holds fewer than the
+ * counts with a row saying how many more; to a caller who may not read them,
+ * files left out for their names are a count per store.
  */
 export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId: string; skippedCount: number; warningCount: number }) {
   const api = useBackupApi();
@@ -75,7 +82,6 @@ export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId
   if (skippedCount <= 0 && warningCount <= 0) return null;
   const oneSkipped = skippedCount === 1;
   const oneWarning = warningCount === 1;
-  const unlisted = list.total === null || list.hasMore ? 0 : Math.max(0, skippedCount + warningCount - list.total);
 
   return (
     <Collapsible
@@ -123,11 +129,6 @@ export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId
             className="mt-1 max-h-64"
             renderRow={(note, index) => <NoteRow note={note} previous={list.items[index - 1]} first={index === 0} />}
           />
-        ) : null}
-        {unlisted > 0 ? (
-          <p className="mt-1 text-xs text-muted-foreground">
-            and {unlisted.toLocaleString()} more {unlisted === 1 ? "file" : "files"}, counted but not listed
-          </p>
         ) : null}
       </CollapsibleContent>
     </Collapsible>

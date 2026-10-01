@@ -189,36 +189,122 @@ export function markExportReady(id: string, partCount: number, totalBytes: numbe
   ).run(...sqlParams(partCount, totalBytes, ttlExpiresAt, id));
 }
 
-/** What a finished export recorded about itself, whole: what `backup.export.notes` pages. */
-export interface ExportNotesRecord {
-  skipped: Array<{ type: string; id: string; reason: string }>;
-  warnings: ExportWarning[];
+/** The most notes an export keeps; beyond them the counts say how many more there were. */
+export const EXPORT_NOTES_KEPT = 20_000;
+
+let notesKept = EXPORT_NOTES_KEPT;
+
+/** Tests: how many notes an export keeps (null restores the default). */
+export function setExportNotesKeptForTests(kept: number | null): void {
+  notesKept = kept ?? EXPORT_NOTES_KEPT;
 }
 
-/** Keeps everything an export recorded about itself with its row. */
-export function setExportNotes(id: string, notes: ExportNotesRecord): void {
-  getDb()
-    .prepare(`UPDATE backup_exports SET notesJson = ? WHERE id = ?`)
-    .run(...sqlParams(JSON.stringify(notes), id));
-}
+/** One thing a finished export recorded, as kept with it (`backup_export_notes`). */
+export type ExportNoteRecord =
+  | { kind: "skipped"; type: string; id: string; reason: string; group: string; secretName: boolean }
+  | ExportWarning;
 
-/** Everything an export recorded about itself, or null for one that kept none (made before they were kept). */
-export function getExportNotes(id: string): ExportNotesRecord | null {
-  const row = getDb()
-    .prepare(`SELECT notesJson FROM backup_exports WHERE id = ?`)
-    .get(...sqlParams(id)) as { notesJson: string | null } | undefined;
-  if (!row?.notesJson) {
-    return null;
-  }
+/**
+ * Keeps everything an export recorded about itself with it, a row each, in
+ * order, up to `EXPORT_NOTES_KEPT`; returns how many were kept.
+ */
+export function setExportNotes(id: string, notes: readonly ExportNoteRecord[]): number {
+  const db = getDb();
+  const insert = db.prepare(
+    `INSERT INTO backup_export_notes (exportId, seq, kind, type, id, reason, archivePath, groupName, secretName)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  );
+  const kept = notes.slice(0, notesKept);
+  db.exec("BEGIN");
   try {
-    const parsed = JSON.parse(row.notesJson) as Partial<ExportNotesRecord>;
-    return {
-      skipped: Array.isArray(parsed.skipped) ? parsed.skipped : [],
-      warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
-    };
-  } catch {
-    return null;
+    db.prepare(`DELETE FROM backup_export_notes WHERE exportId = ?`).run(...sqlParams(id));
+    kept.forEach((note, seq) => {
+      if (note.kind === "skipped") {
+        insert.run(
+          ...sqlParams(id, seq, "skipped", note.type, note.id, note.reason, null, note.group, note.secretName ? 1 : 0),
+        );
+      } else {
+        insert.run(...sqlParams(id, seq, note.kind, null, null, null, note.archivePath, note.group, 0));
+      }
+    });
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
   }
+  return kept.length;
+}
+
+interface NoteRow {
+  seq: number;
+  kind: string;
+  type: string | null;
+  id: string | null;
+  reason: string | null;
+  archivePath: string | null;
+  groupName: string;
+  secretName: number;
+}
+
+/** True when an export kept its notes in their own rows (exports made before kept them in the audit entry). */
+export function hasExportNotes(id: string): boolean {
+  return Boolean(
+    getDb()
+      .prepare(`SELECT 1 FROM backup_export_notes WHERE exportId = ? LIMIT 1`)
+      .get(...sqlParams(id)),
+  );
+}
+
+/** A page of an export's notes after `afterSeq`, in order; without `secretNames`, files left out for their names are not among them. */
+export function pageExportNotes(
+  id: string,
+  options: { afterSeq: number; limit: number; secretNames: boolean },
+): Array<ExportNoteRecord & { seq: number }> {
+  const rows = getDb()
+    .prepare(
+      `SELECT seq, kind, type, id, reason, archivePath, groupName, secretName FROM backup_export_notes
+        WHERE exportId = ? AND seq > ? ${options.secretNames ? "" : "AND secretName = 0"}
+        ORDER BY seq LIMIT ?`,
+    )
+    .all(...sqlParams(id, options.afterSeq, options.limit)) as unknown as NoteRow[];
+  return rows.map((row) =>
+    row.kind === "skipped"
+      ? {
+          seq: row.seq,
+          kind: "skipped" as const,
+          type: row.type ?? "",
+          id: row.id ?? "",
+          reason: row.reason ?? "",
+          group: row.groupName,
+          secretName: row.secretName === 1,
+        }
+      : {
+          seq: row.seq,
+          kind: row.kind === "masked" ? ("masked" as const) : ("tokenShape" as const),
+          archivePath: row.archivePath ?? "",
+          group: row.groupName,
+        },
+  );
+}
+
+/** How many notes an export kept; without `secretNames`, not counting files left out for their names. */
+export function countExportNotes(id: string, secretNames: boolean): number {
+  const row = getDb()
+    .prepare(
+      `SELECT count(*) AS n FROM backup_export_notes WHERE exportId = ? ${secretNames ? "" : "AND secretName = 0"}`,
+    )
+    .get(...sqlParams(id)) as { n: number };
+  return row.n;
+}
+
+/** Files an export left out for a credential store's name, counted per store, for a caller who may not read their paths. */
+export function secretNameCountsByGroup(id: string): Array<{ group: string; files: number }> {
+  return getDb()
+    .prepare(
+      `SELECT groupName AS "group", count(*) AS files FROM backup_export_notes
+        WHERE exportId = ? AND secretName = 1 GROUP BY groupName ORDER BY groupName`,
+    )
+    .all(...sqlParams(id)) as unknown as Array<{ group: string; files: number }>;
 }
 
 export function markExportFailed(id: string, error: string): void {
@@ -236,6 +322,7 @@ export function deleteExport(id: string): void {
   db.exec("BEGIN");
   try {
     db.prepare(`DELETE FROM backup_export_parts WHERE exportId = ?`).run(...sqlParams(id));
+    db.prepare(`DELETE FROM backup_export_notes WHERE exportId = ?`).run(...sqlParams(id));
     db.prepare(`DELETE FROM backup_prepared_sets WHERE exportId = ?`).run(...sqlParams(id));
     db.prepare(`DELETE FROM backup_exports WHERE id = ?`).run(...sqlParams(id));
     db.exec("COMMIT");

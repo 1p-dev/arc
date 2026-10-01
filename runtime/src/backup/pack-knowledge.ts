@@ -11,7 +11,7 @@ import { listContactLists } from "../flowdown/runtime/contacts.js";
 import { getMemorySystem, listMemorySystems } from "../knowledge/memory-systems.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
-import { walkFilesAsync } from "./pack-files.js";
+import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import { UncarriableEntityError, type EntityPacker } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
@@ -164,7 +164,13 @@ export const memorySystemPacker: EntityPacker = {
       if (!includeMemoryFile(file.relPath)) {
         continue;
       }
-      await ctx.writer.appendFile(file.absPath, `memorySystems/${segment}/files/${file.relPath}`);
+      // The same name rule as a Workspace's files: a Space inside a Workspace
+      // must not carry what the Workspace left out.
+      const archivePath = `memorySystems/${segment}/files/${file.relPath}`;
+      if (leftOutAsSecret(ctx, file.relPath, archivePath)) {
+        continue;
+      }
+      await ctx.writer.appendFile(file.absPath, archivePath);
     }
     return {
       type: "memorySystem",

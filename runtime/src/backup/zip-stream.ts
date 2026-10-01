@@ -81,6 +81,16 @@ export type PartEntrySource =
   | { kind: "handle"; handle: FileHandle; size: number; onChunk?: (chunk: Buffer) => void; onEnd?: () => void }
   | { kind: "size"; size: number; path?: string };
 
+/** Files a writer left out that it keeps by name; past it, it counts them. */
+const LEFT_OUT_LISTED = 10_000;
+
+/** Something a backup without secrets left out, and why; `forName` when a file's name is a credential store's. */
+export interface LeftOutFile {
+  archivePath: string;
+  reason: string;
+  forName: boolean;
+}
+
 export interface WrittenPart {
   partNumber: number;
   filename: string;
@@ -114,7 +124,9 @@ export class ZipPartWriter {
   // Uncompressed bytes appended across every part, part headers excluded: what a restore writes back.
   private totalAppendedBytes = 0;
   private readonly folders = new FolderFileCounts();
-  private readonly leftOutFiles: Array<{ archivePath: string; reason: string }> = [];
+  private readonly leftOutFiles: LeftOutFile[] = [];
+  private leftOutTotal = 0;
+  private leftOutForNameTotal = 0;
   private archive: Archiver | null = null;
   private out: WriteStream | null = null;
   private currentPath: string = "";
@@ -180,14 +192,38 @@ export class ZipPartWriter {
     return this.entriesWritten;
   }
 
-  /** Files a backup without secrets left out for their names, with why: the export lists them with what it skipped. */
-  get leftOut(): ReadonlyArray<{ archivePath: string; reason: string }> {
+  /**
+   * What a backup without secrets left out, with why: files for their names
+   * (`forName`) and database tables it could not clean. The export lists them
+   * with what it skipped.
+   */
+  get leftOut(): readonly LeftOutFile[] {
     return this.leftOutFiles;
   }
 
-  /** Notes a file left out of the backup (`leftOutAsSecret`). */
-  noteLeftOut(archivePath: string, reason: string): void {
-    this.leftOutFiles.push({ archivePath, reason });
+  /** How many were left out, the listed and the unlisted. */
+  get leftOutCount(): number {
+    return this.leftOutTotal;
+  }
+
+  /** How many files were left out for their names, the listed and the unlisted. */
+  get leftOutForNameCount(): number {
+    return this.leftOutForNameTotal;
+  }
+
+  /**
+   * Notes something left out of the backup: a file for its name
+   * (`leftOutAsSecret`, `forName`) or a table it could not clean. The first
+   * `LEFT_OUT_LISTED` are kept by name.
+   */
+  noteLeftOut(archivePath: string, reason: string, forName: boolean): void {
+    this.leftOutTotal += 1;
+    if (forName) {
+      this.leftOutForNameTotal += 1;
+    }
+    if (this.leftOutFiles.length < LEFT_OUT_LISTED) {
+      this.leftOutFiles.push({ archivePath, reason, forName });
+    }
   }
 
   /** Files counted per folder so far, for naming the busiest folders. */

@@ -50,8 +50,10 @@
 //
 // The scan's view also adds shapes the logs' dictionary does not hold
 // (`SCAN_ONLY_TOKEN_SHAPES`): GitHub OAuth, user and app tokens, Google OAuth
-// access and refresh tokens, Stripe live keys, age identities, and Slack and
-// Discord webhook URLs, whose path is the credential.
+// access and refresh tokens, Stripe live keys, Hugging Face and GitLab tokens,
+// age identities, and Slack and Discord webhook URLs, whose path is the
+// credential. A bare run of hex (a git commit) is never a shape: every shape
+// needs its prefix.
 //
 // What the scan does not do: it reads every text entry whatever its format, so
 // YAML, INI and TOML files are scanned for these shapes, but only JSON is
@@ -95,6 +97,9 @@ export function isSystemStoreEntry(archivePath: string, customerContent?: Append
     !(customerContent === "verified" && isCustomerContentArchivePath(archivePath))
   );
 }
+
+/** Warnings of one store a writer keeps by name; past it, it counts them. */
+const WARNINGS_KEPT_PER_STORE = 2_000;
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
@@ -185,6 +190,9 @@ const SCAN_ONLY_TOKEN_SHAPES: readonly string[] = [
   String.raw`\b(1//0[A-Za-z0-9_-]{20,})`,
   // Stripe live secret and restricted keys.
   String.raw`\b((?:sk|rk)_live_[A-Za-z0-9]{16,})\b`,
+  // Hugging Face access tokens and GitLab personal access tokens.
+  String.raw`\b(hf_[A-Za-z0-9]{30,})\b`,
+  String.raw`\b(glpat-[A-Za-z0-9_-]{20,})\b`,
   // An age identity (a private key).
   String.raw`\b(AGE-SECRET-KEY-1[0-9A-Z]{50,})\b`,
   // Webhook URLs whose path is the credential.
@@ -379,12 +387,12 @@ export class ObservedZipPartWriter extends ZipPartWriter {
    * is one per file.
    */
   get allWarnings(): ExportWarning[] {
-    const warnings: ExportWarning[] = [...this.#found];
+    const warnings: ExportWarning[] = [...this.#found.values()].flatMap((kept) => kept.listed);
     for (const [folder, hits] of this.#candidates) {
       if (this.#packages.has(folder)) {
         warnings.push(warningAt("tokenShape", folder));
       } else {
-        warnings.push(...hits.map((archivePath) => warningAt("tokenShape", archivePath)));
+        warnings.push(...hits.listed.map((archivePath) => warningAt("tokenShape", archivePath)));
       }
     }
     return warnings.toSorted((a, b) => compareText(a.group, b.group) || compareText(a.archivePath, b.archivePath));
@@ -401,19 +409,26 @@ export class ObservedZipPartWriter extends ZipPartWriter {
     return [...all.filter((warning) => !isPackage(warning)), ...all.filter(isPackage)].slice(0, EXPORT_WARNINGS_LISTED);
   }
 
-  /** How many warnings there were in all, a vendored package counted once. */
+  /** How many warnings there were in all, listed or not, a vendored package counted once. */
   get warningCount(): number {
-    let count = this.#found.length;
+    let count = 0;
+    for (const kept of this.#found.values()) {
+      count += kept.count;
+    }
     for (const [folder, hits] of this.#candidates) {
-      count += this.#packages.has(folder) ? 1 : hits.length;
+      count += this.#packages.has(folder) ? 1 : hits.count;
     }
     return count;
   }
 
-  /** Findings outside any folder that could be a package, and every masked store. */
-  readonly #found: ExportWarning[] = [];
+  /**
+   * Findings outside any folder that could be a package, and every masked
+   * store, by store: the first `WARNINGS_KEPT_PER_STORE` of each by name, every
+   * one counted. A store with thousands never crowds another out of the list.
+   */
+  readonly #found = new Map<string, { listed: ExportWarning[]; count: number }>();
   /** Findings in folders that may be vendored packages, by folder, until the archive says which are. */
-  readonly #candidates = new Map<string, string[]>();
+  readonly #candidates = new Map<string, { listed: string[]; count: number }>();
   /** Folders the archive holds a `package.json` for: real packages. */
   readonly #packages = new Set<string>();
 
@@ -425,14 +440,26 @@ export class ObservedZipPartWriter extends ZipPartWriter {
     }
   }
 
+  #keep(warning: ExportWarning): void {
+    const kept = this.#found.get(warning.group) ?? { listed: [], count: 0 };
+    kept.count += 1;
+    if (kept.listed.length < WARNINGS_KEPT_PER_STORE) {
+      kept.listed.push(warning);
+    }
+    this.#found.set(warning.group, kept);
+  }
+
   #warn(archivePath: string): void {
     const folder = vendoredPackageOf(archivePath);
     if (!folder) {
-      this.#found.push(warningAt("tokenShape", archivePath));
+      this.#keep(warningAt("tokenShape", archivePath));
       return;
     }
-    const hits = this.#candidates.get(folder) ?? [];
-    hits.push(archivePath);
+    const hits = this.#candidates.get(folder) ?? { listed: [], count: 0 };
+    hits.count += 1;
+    if (hits.listed.length < WARNINGS_KEPT_PER_STORE) {
+      hits.listed.push(archivePath);
+    }
     this.#candidates.set(folder, hits);
   }
 
@@ -449,7 +476,7 @@ export class ObservedZipPartWriter extends ZipPartWriter {
    * and is listed as masked (`kind: "masked"`), so the masking is never silent.
    */
   noteMaskedStore(archivePath: string): void {
-    this.#found.push(warningAt("masked", archivePath));
+    this.#keep(warningAt("masked", archivePath));
   }
 
   override async append(name: string, data: Buffer | string, options: AppendOptions = {}): Promise<void> {

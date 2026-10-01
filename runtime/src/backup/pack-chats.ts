@@ -42,6 +42,7 @@ import type { ChatAttachmentManifestRef } from "../sessions/chat-attachment-mani
 import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest.js";
 import { sessionStorePathForAgent } from "../sessions/session-restore.js";
 import { depId } from "./manifest.js";
+import { leftOutAsSecret } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
 import { EmptyEntityError, type EntityPacker } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
@@ -613,6 +614,12 @@ export const chatPacker: EntityPacker = {
           continue;
         }
         const archivePath = chatAttachmentArchivePath(segment, ref);
+        // An upload named like a credential store stays out of a backup without
+        // secrets, as it would in its Workspace, and is listed as left out.
+        if (leftOutAsSecret(ctx, ref.path, archivePath)) {
+          attachments.push({ ...ref, missing: true });
+          continue;
+        }
         await ctx.writer.appendFile(absolute, archivePath);
         attachments.push({ ...ref, archivePath });
       }

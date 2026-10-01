@@ -435,15 +435,42 @@ describe("what a backup left out or flagged", () => {
     expect(row).toHaveTextContent("Looked like a password or key; included as it is.");
   });
 
-  it("says how many flagged files are counted but not listed", async () => {
-    const flagged = Array.from({ length: 100 }, (_, i) => ({ kind: "tokenShape" as const, archivePath: `workspaces/w1/files/notes-${i}.txt`, group: "workspaces/w1" }));
-    notes = flagged;
-    current = status({ warnings: flagged, warningCount: 103 });
+  it("ends a list that holds fewer than the counts with the runtime's row saying how many more", async () => {
+    const flagged = Array.from({ length: 3 }, (_, i) => ({ kind: "tokenShape" as const, archivePath: `workspaces/w1/files/notes-${i}.txt`, group: "workspaces/w1" }));
+    notes = [...flagged, { kind: "skipped", type: "more", id: "and 4 more", reason: "Counted but not listed." }];
+    current = status({ warnings: flagged, warningCount: 7 });
     renderPrepared();
-    expect(await screen.findByText(/103 files looked like they contain a password or key; the list says what was done with each\./)).toBeInTheDocument();
+    expect(await screen.findByText(/7 files looked like they contain a password or key; the list says what was done with each\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show the files" }));
-    await screen.findByRole("list", { name: "What this backup left out or flagged" });
-    expect(screen.getByText("and 3 more files, counted but not listed")).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "What this backup left out or flagged" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(4);
+    const last = rows.at(-1)!;
+    expect(last).toHaveTextContent("Notes");
+    expect(last).toHaveTextContent("and 4 more");
+    expect(last).toHaveTextContent("Counted but not listed.");
+    // It closes the list: no store heading above it, and no second count of its own.
+    expect(last).not.toHaveTextContent("Left out");
+    expect(screen.queryByText(/counted but not listed$/)).not.toBeInTheDocument();
+  });
+
+  it("shows a caller who may not read them how many files each store left out for their names", async () => {
+    notes = [
+      { kind: "skipped", type: "secretFiles", id: "workspaces/w1", reason: "3 files left out for a credential store's name; an administrator can see which." },
+      { kind: "tokenShape", archivePath: "workspaces/w1/files/notes.txt", group: "workspaces/w1" },
+    ];
+    current = status({ skippedCount: 3, warningCount: 1 });
+    renderPrepared();
+    fireEvent.click(await screen.findByRole("button", { name: "Show what and why" }));
+    const list = await screen.findByRole("list", { name: "What this backup left out or flagged" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("Left out");
+    expect(rows[0]).toHaveTextContent("Files");
+    expect(rows[0]).toHaveTextContent("workspaces/w1");
+    expect(rows[0]).toHaveTextContent("3 files left out for a credential store's name; an administrator can see which.");
+    // The three files are one row, not three unlisted: nothing counts them again.
+    expect(screen.queryByText(/more files?, counted but not listed/)).not.toBeInTheDocument();
   });
 
   it("lists every warning grouped by its store, says which were masked, and names a file left out for its name", async () => {

@@ -92,6 +92,12 @@ const SECRET_FILE_NAMES = new Set([
   ".dockercfg",
   "rclone.conf",
   "kubeconfig",
+  // A bare credentials file (`~/.aws/credentials`), Yarn's auth token, cloud CLIs' token caches.
+  "credentials",
+  ".credentials",
+  ".yarnrc.yml",
+  "access_tokens.db",
+  "credentials.db",
   // The runtime's own stores (agents/auth-profiles, config/paths, gateway, voice, vault, node host).
   "auth-profiles.json",
   "auth.json",
@@ -118,6 +124,10 @@ const SECRET_FILE_PATHS = [
   ".kube/config",
   "gh/hosts.yml",
   "clawhub/config.json",
+  // Azure CLI's token cache, Wrangler's and Fly's sign-ins.
+  ".azure/accesstokens.json",
+  ".wrangler/config/default.toml",
+  ".fly/config.yml",
   // The gateway's device keypair and the A2A identity's private key.
   "identity/device.json",
   "a2a/identity.json",
@@ -159,6 +169,7 @@ export function isSecretPath(relPath: string): boolean {
     lower.endsWith("credentials.json") ||
     (base.startsWith("credentials-") && base.endsWith(".json")) || // Matrix and Zalo accounts
     base.endsWith("-pairing.json") || // a channel's pairing requests
+    base.startsWith("msal_token_cache.") || // the Microsoft identity library's token cache (Azure CLI)
     lower.endsWith("secrets.json") ||
     SECRET_FILE_NAMES.has(base) ||
     SECRET_FILE_EXTENSIONS.some((extension) => base.endsWith(extension)) ||
@@ -180,6 +191,10 @@ export function leftOutAsSecret(
   if (ctx.includeSecrets || !isSecretPath(relPath)) {
     return false;
   }
-  ctx.writer.noteLeftOut(archivePath, "Its name is a credential store's: it travels only in a backup with secrets.");
+  ctx.writer.noteLeftOut(
+    archivePath,
+    "Its name is a credential store's: it travels only in a backup with secrets.",
+    true,
+  );
   return true;
 }

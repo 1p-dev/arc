@@ -239,6 +239,8 @@ interface Flight {
   promise: Promise<MeasuredBackup>;
   controller: AbortController;
   progress: SizingProgress;
+  /** A backup start waits for it: it goes ahead of runs that only answer estimates. */
+  priority: boolean;
   /** Callers awaiting the answer (a start, a test). */
   waiters: number;
   /** Connections that asked and are still open (the Backup tab, polling): the run goes on for them. */
@@ -311,36 +313,96 @@ function sizingKey(request: SizingRequest, partBytes: number): string {
   return JSON.stringify([request.scope, request.selection, request.flags, partBytes]);
 }
 
-// One sizing at a time on this instance: a sizing of another backup waits for
-// the slot (or stops waiting when everyone waiting for it has gone).
-let slotHeld = false;
-const slotWaiters: Array<() => void> = [];
+// One sizing at a time on this instance. A run waits for the slot in a
+// queue of at most `MAX_QUEUED_SIZINGS` (a start is never turned away), a run
+// a backup start waits for goes ahead of runs that only answer estimates, and
+// a run that holds the slot past `SIZING_TIME_LIMIT_MS` (a read that never
+// returns, on a network mount say) is failed and gives the slot up.
 
-async function takeSizingSlot(signal: AbortSignal): Promise<() => void> {
-  while (slotHeld) {
-    signal.throwIfAborted();
+/** Runs that may wait for the slot at once; one more is refused, busy. */
+export const MAX_QUEUED_SIZINGS = 3;
+/** The longest a run may hold the slot. */
+export const SIZING_TIME_LIMIT_MS = 10 * 60_000;
+
+let maxQueued = MAX_QUEUED_SIZINGS;
+let timeLimitMs = SIZING_TIME_LIMIT_MS;
+
+/** Tests: the queue's length and the time limit (null restores the defaults). */
+export function setSizingLimitsForTests(limits: { queued?: number | null; timeLimitMs?: number | null }): void {
+  if (limits.queued !== undefined) {
+    maxQueued = limits.queued ?? MAX_QUEUED_SIZINGS;
+  }
+  if (limits.timeLimitMs !== undefined) {
+    timeLimitMs = limits.timeLimitMs ?? SIZING_TIME_LIMIT_MS;
+  }
+}
+
+/** Easy is already measuring as many backups as it queues: try again shortly. */
+export class SizingBusyError extends Error {
+  constructor() {
+    super("Easy is already measuring other backups. Try again in a minute.");
+    this.name = "SizingBusyError";
+  }
+}
+
+let slotHeld = false;
+const slotQueue: Array<{ flight: Flight; wake: () => void }> = [];
+
+/**
+ * Hands the slot to the next run, still held, so no run arriving meanwhile
+ * can take it first: the first a start waits for, else the first in the
+ * queue. With nobody waiting, the slot is free.
+ */
+function passSlotOn(): void {
+  const first = slotQueue.findIndex((waiting) => waiting.flight.priority);
+  const [next] = slotQueue.splice(Math.max(0, first), 1);
+  if (next) {
+    next.wake();
+  } else {
+    slotHeld = false;
+  }
+}
+
+/** Waits for the instance's one sizing slot; returns how to give it up (once). */
+async function takeSizingSlot(flight: Flight): Promise<() => void> {
+  const signal = flight.controller.signal;
+  signal.throwIfAborted();
+  if (slotHeld) {
+    // Woken by `passSlotOn`, which hands the slot over held.
     await new Promise<void>((resolve, reject) => {
-      const wake = (): void => {
-        signal.removeEventListener("abort", onAbort);
-        resolve();
+      const entry = {
+        flight,
+        wake: (): void => {
+          signal.removeEventListener("abort", onAbort);
+          resolve();
+        },
       };
       const onAbort = (): void => {
-        const at = slotWaiters.indexOf(wake);
+        const at = slotQueue.indexOf(entry);
         if (at >= 0) {
-          slotWaiters.splice(at, 1);
+          slotQueue.splice(at, 1);
         }
         reject(signal.reason);
       };
-      slotWaiters.push(wake);
+      slotQueue.push(entry);
       signal.addEventListener("abort", onAbort, { once: true });
     });
+  } else {
+    slotHeld = true;
   }
-  signal.throwIfAborted();
-  slotHeld = true;
-  return () => {
-    slotHeld = false;
-    slotWaiters.shift()?.();
+  let released = false;
+  const release = (): void => {
+    if (!released) {
+      released = true;
+      passSlotOn();
+    }
   };
+  // Stopped as it was handed the slot: it passes the slot straight on.
+  if (signal.aborted) {
+    release();
+    signal.throwIfAborted();
+  }
+  return release;
 }
 
 /** `promise`, or a rejection as soon as `signal` aborts. */
@@ -382,35 +444,66 @@ function forgetExpired(now: number): void {
   }
 }
 
-/** The run for `key`: the one under way, or a new one that waits for the instance's one sizing slot. */
-function flightFor(key: string, request: SizingRequest, partBytes: number): Flight {
+/**
+ * The run for `key`: the one under way, or a new one that waits for the
+ * instance's one sizing slot. A new run past a full queue is refused
+ * (`SizingBusyError`), unless a backup start waits for it (`priority`).
+ */
+function flightFor(key: string, request: SizingRequest, partBytes: number, priority = false): Flight {
   const running = flights.get(key);
   // A run being stopped (everyone left) is not joined: this caller starts afresh.
   if (running && !running.controller.signal.aborted) {
+    running.priority ||= priority;
     return running;
+  }
+  if (!priority && slotHeld && slotQueue.length >= maxQueued) {
+    throw new SizingBusyError();
   }
   const controller = new AbortController();
   const progress: SizingProgress = { entitiesDone: 0, entitiesTotal: 0, writer: null };
   runsStarted += 1;
-  const promise = (async (): Promise<MeasuredBackup> => {
-    const release = await takeSizingSlot(controller.signal);
+  let timedOut = false;
+  const flight = {
+    controller,
+    progress,
+    priority,
+    waiters: 0,
+    sockets: new Map<object, () => void>(),
+    pinned: false,
+    settled: false,
+  } as Omit<Flight, "promise"> as Flight;
+  flight.promise = (async (): Promise<MeasuredBackup> => {
+    const release = await takeSizingSlot(flight);
+    // A read that never returns cannot keep the slot: past the limit the run
+    // is failed, stopped and gives the slot up, whatever it is waiting for.
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        const error = new Error(
+          `backup: measuring this backup took longer than ${Math.round(timeLimitMs / 1000)} seconds`,
+        );
+        timedOut = true;
+        controller.abort(error);
+        release();
+        reject(error);
+      }, timeLimitMs);
+      timer.unref?.();
+    });
     try {
-      const counts = await countSelection(request.scope, request.selection);
-      const measure = await measureSelection(request, partBytes, controller.signal, progress);
-      return { counts, measure };
+      return await Promise.race([
+        (async (): Promise<MeasuredBackup> => {
+          const counts = await countSelection(request.scope, request.selection);
+          const measure = await measureSelection(request, partBytes, controller.signal, progress);
+          return { counts, measure };
+        })(),
+        limit,
+      ]);
     } finally {
+      clearTimeout(timer);
       release();
     }
   })();
-  const flight: Flight = {
-    promise,
-    controller,
-    progress,
-    waiters: 0,
-    sockets: new Map(),
-    pinned: false,
-    settled: false,
-  };
+  const promise = flight.promise;
   flights.set(key, flight);
   promise.then(
     (value) => {
@@ -418,7 +511,9 @@ function flightFor(key: string, request: SizingRequest, partBytes: number): Flig
       failed.delete(key);
     },
     (error: unknown) => {
-      if (!controller.signal.aborted) {
+      // A run stopped because nobody wanted it is not a failure; one stopped
+      // at the time limit is, so the next look does not start it again at once.
+      if (!controller.signal.aborted || timedOut) {
         failed.set(key, { at: Date.now(), error });
       }
     },
@@ -445,6 +540,9 @@ type WatchedSocket = {
   off?: (event: "close", listener: () => void) => unknown;
 };
 
+/** The run each watching connection keeps going: one per connection. */
+const runOfSocket = new WeakMap<object, Flight>();
+
 function socketOf(client: unknown): WatchedSocket | null {
   const socket = (client as { socket?: unknown } | null | undefined)?.socket as Partial<WatchedSocket> | undefined;
   return socket && typeof socket.once === "function" ? (socket as WatchedSocket) : null;
@@ -460,6 +558,14 @@ function watch(flight: Flight, client: unknown): void {
   if (flight.sockets.has(socket)) {
     return;
   }
+  // One live run per connection: asking for another backup lets the last one go.
+  const previous = runOfSocket.get(socket);
+  if (previous && previous !== flight) {
+    previous.sockets.get(socket)?.();
+    previous.sockets.delete(socket);
+    releaseIfUnwanted(previous);
+  }
+  runOfSocket.set(socket, flight);
   if (typeof socket.readyState === "number" && socket.readyState >= 2) {
     releaseIfUnwanted(flight);
     return;
@@ -484,7 +590,7 @@ function watch(flight: Flight, client: unknown): void {
 export async function measureBackup(
   asked: SizingRequest,
   partBytes: number,
-  options: { signal?: AbortSignal; fresh?: boolean } = {},
+  options: { signal?: AbortSignal; fresh?: boolean; priority?: boolean } = {},
 ): Promise<MeasuredBackup> {
   const request = normaliseSizingRequest(asked);
   const key = sizingKey(request, partBytes);
@@ -493,7 +599,7 @@ export async function measureBackup(
   if (cached) {
     return cached.value;
   }
-  const flight = flightFor(key, request, partBytes);
+  const flight = flightFor(key, request, partBytes, options.priority === true);
   flight.waiters += 1;
   try {
     return await untilAborted(flight.promise, options.signal);
@@ -549,7 +655,7 @@ export function lookAtBackupSizing(asked: SizingRequest, partBytes: number, clie
  */
 export async function estimateExport(
   request: ExportEstimateRequest,
-  deps: { plan: PreparedSetPlanner; partBytes: number; signal?: AbortSignal; fresh?: boolean },
+  deps: { plan: PreparedSetPlanner; partBytes: number; signal?: AbortSignal; fresh?: boolean; priority?: boolean },
 ): Promise<{
   response: ExportEstimateReady;
   summary: ManifestSummaryV7;
@@ -559,6 +665,7 @@ export async function estimateExport(
   const measured = await measureBackup({ scope: request.scope, flags: request.flags, selection }, deps.partBytes, {
     ...(deps.signal ? { signal: deps.signal } : {}),
     ...(deps.fresh ? { fresh: true } : {}),
+    ...(deps.priority ? { priority: true } : {}),
   });
   return await planEstimate(request, measured, deps.plan);
 }

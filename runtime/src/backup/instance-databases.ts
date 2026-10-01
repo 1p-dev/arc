@@ -119,7 +119,52 @@ export function redactDatabaseText(value: string, tally?: MaskTally): string {
   return maskText(value, tally);
 }
 
-function redactCell(column: string, value: unknown, tally?: MaskTally): unknown {
+/**
+ * Binary columns known to hold no secret, as `table.column`: a BLOB there is
+ * carried as it is. None of the databases a backup carries has one today; a
+ * binary BLOB anywhere else makes its table a secret (`BinaryCellError`).
+ */
+const KNOWN_NON_SECRET_BINARY_COLUMNS: ReadonlySet<string> = new Set<string>();
+
+/** A table holds a BLOB that is not text in a column not known to be harmless: carried only with secrets. */
+export class BinaryCellError extends Error {
+  constructor(
+    readonly table: string,
+    readonly column: string,
+  ) {
+    super(`backup: ${table}.${column} holds binary data a backup without secrets cannot vouch for`);
+    this.name = "BinaryCellError";
+  }
+}
+
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+/** A BLOB's text, when its bytes are UTF-8 text; null for binary. */
+function blobText(value: Uint8Array): string | null {
+  if (value.includes(0)) {
+    return null;
+  }
+  try {
+    return UTF8.decode(value);
+  } catch {
+    return null;
+  }
+}
+
+function redactCell(table: string, column: string, value: unknown, tally?: MaskTally): unknown {
+  if (value instanceof Uint8Array) {
+    // A BLOB that is text is scrubbed like text and stays a BLOB; one that is
+    // not cannot be read for a credential, so its table is not carried.
+    const text = blobText(value);
+    if (text === null) {
+      if (KNOWN_NON_SECRET_BINARY_COLUMNS.has(`${table}.${column}`)) {
+        return value;
+      }
+      throw new BinaryCellError(table, column);
+    }
+    const redacted = redactCell(table, column, text, tally) as string;
+    return redacted === text ? value : Buffer.from(redacted, "utf8");
+  }
   if (typeof value !== "string") {
     return value;
   }
@@ -129,74 +174,213 @@ function redactCell(column: string, value: unknown, tally?: MaskTally): unknown 
   return redactDatabaseText(value, tally);
 }
 
+/** A table of a database copy as `pragma_table_list` sees it. */
+interface ListedTable {
+  name: string;
+  type: "table" | "virtual" | "shadow" | "view";
+  withoutRowid: boolean;
+  sql: string;
+}
+
+function listedTables(db: DatabaseSync): ListedTable[] {
+  const rows = db
+    .prepare(
+      `SELECT l.name AS name, l.type AS type, l.wr AS wr, coalesce(m.sql, '') AS sql
+         FROM pragma_table_list AS l LEFT JOIN sqlite_master AS m ON m.name = l.name
+        WHERE l.schema = 'main' AND l.name NOT LIKE 'sqlite_%' ORDER BY l.name`,
+    )
+    .all() as Array<{ name: string; type: ListedTable["type"]; wr: number; sql: string }>;
+  return rows.map((row) => ({ name: row.name, type: row.type, withoutRowid: row.wr === 1, sql: row.sql }));
+}
+
+/** An FTS table whose index can be rebuilt from what it was built from: its own content table, or an external one. */
+function rebuildableFts(table: ListedTable): boolean {
+  return /\busing\s+fts[345]\b/i.test(table.sql) && !/\bcontent\s*=\s*(''|"")/i.test(table.sql);
+}
+
+/**
+ * An FTS index's own content table and the names its columns stand for:
+ * FTS5 keeps column `c0` for the index's first column, FTS3 and FTS4 `c0body`
+ * for a first column `body`.
+ */
+function ftsContentNames(db: DatabaseSync, table: ListedTable): { content: string; names: Map<string, string> } {
+  const declared = tableColumns(db, table.name);
+  const fts5 = /\busing\s+fts5\b/i.test(table.sql);
+  const names = new Map(declared.map((column, index) => [fts5 ? `c${index}` : `c${index}${column}`, column]));
+  return { content: `${table.name}_content`, names };
+}
+
+/** The primary key columns of a table, in key order. */
+function primaryKeyColumns(db: DatabaseSync, table: string): string[] {
+  return (db.prepare(`PRAGMA table_info(${quoteIdentifier(table)})`).all() as Array<{ name: string; pk: number }>)
+    .filter((column) => column.pk > 0)
+    .toSorted((a, b) => a.pk - b.pk)
+    .map((column) => column.name);
+}
+
+/**
+ * Scrubs every cell of one table in place, a page at a time: by rowid, or for
+ * a WITHOUT ROWID table by its primary key. A row whose key itself would be
+ * redacted is deleted (it could not be restored as itself). A binary BLOB not
+ * known to be harmless throws `BinaryCellError`. `names` gives a column the
+ * name it is redacted under (an FTS content table's `c0` is its index's first
+ * column).
+ */
+async function scrubTable(
+  db: DatabaseSync,
+  table: ListedTable,
+  tally: MaskTally,
+  names: ReadonlyMap<string, string> = new Map(),
+): Promise<void> {
+  const quotedTable = quoteIdentifier(table.name);
+  const columns = tableColumns(db, table.name);
+  const selectList = columns.map(quoteIdentifier).join(", ");
+  const key = table.withoutRowid ? primaryKeyColumns(db, table.name) : ["rowid"];
+  const keyColumns = new Set(key);
+  const keyWhere = key.map((column) => `${column === "rowid" ? "rowid" : quoteIdentifier(column)} = ?`).join(" AND ");
+  const page = table.withoutRowid
+    ? db.prepare(
+        `SELECT ${selectList} FROM ${quotedTable} ORDER BY ${key.map(quoteIdentifier).join(", ")} LIMIT ? OFFSET ?`,
+      )
+    : db.prepare(
+        `SELECT rowid AS "__backup_rowid", ${selectList} FROM ${quotedTable} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+      );
+  const remove = db.prepare(`DELETE FROM ${quotedTable} WHERE ${keyWhere}`);
+  const updateByColumn = new Map<string, StatementSync>();
+  let after = Number.MIN_SAFE_INTEGER;
+  let offset = 0;
+  for (;;) {
+    const rows = (table.withoutRowid ? page.all(PAGE_ROWS, offset) : page.all(after, PAGE_ROWS)) as Array<
+      Record<string, unknown>
+    >;
+    if (rows.length === 0) {
+      break;
+    }
+    const updates: Array<{ keyValues: unknown[]; column: string; value: unknown }> = [];
+    const deletes: unknown[][] = [];
+    for (const row of rows) {
+      const keyValues = key.map((column) => (column === "rowid" ? row.__backup_rowid : row[column]));
+      if (!table.withoutRowid) {
+        after = Number(row.__backup_rowid);
+      }
+      let keyChanged = false;
+      const changes: Array<{ column: string; value: unknown }> = [];
+      for (const column of columns) {
+        const current = row[column];
+        const next = redactCell(table.name, names.get(column) ?? column, current, tally);
+        if (next !== current) {
+          if (keyColumns.has(column)) {
+            keyChanged = true;
+          }
+          changes.push({ column, value: next });
+        }
+      }
+      if (keyChanged) {
+        deletes.push(keyValues);
+      } else {
+        updates.push(...changes.map((change) => ({ keyValues, ...change })));
+      }
+    }
+    offset += rows.length - deletes.length;
+    if (updates.length > 0 || deletes.length > 0) {
+      db.exec("BEGIN");
+      try {
+        for (const update of updates) {
+          let statement = updateByColumn.get(update.column);
+          if (!statement) {
+            statement = db.prepare(`UPDATE ${quotedTable} SET ${quoteIdentifier(update.column)} = ? WHERE ${keyWhere}`);
+            updateByColumn.set(update.column, statement);
+          }
+          statement.run(update.value as string, ...(update.keyValues as Array<string | number>));
+        }
+        for (const keyValues of deletes) {
+          remove.run(...(keyValues as Array<string | number>));
+        }
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    }
+    await yieldTick();
+  }
+}
+
+/** Rebuilds an FTS index from its content; false when it cannot be (an external content table that is gone). */
+function rebuildIndex(db: DatabaseSync, table: string): boolean {
+  try {
+    db.exec(`INSERT INTO ${quoteIdentifier(table)}(${quoteIdentifier(table)}) VALUES ('rebuild')`);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** What a scrub left out of a database copy: tables it emptied or dropped, each with why. */
+export interface ScrubResult {
+  maskedValues: number;
+  leftOut: Array<{ table: string; reason: string }>;
+}
+
 /**
  * Redacts a database copy in place for a secrets-off backup (see the header),
  * then compacts it off the event loop so no redacted value survives in a free
  * page, and leaves it in rollback-journal mode as one self-contained file.
- * Answers how many values were masked for holding a credential's shape.
+ *
+ * Every ordinary table is scrubbed, WITHOUT ROWID ones included, and so is the
+ * content table an FTS index keeps its text in; each FTS index is then rebuilt
+ * from what it was built from, so no term of a redacted value survives in it.
+ * A virtual table that cannot be rebuilt (a contentless FTS, another module)
+ * is dropped with its shadow tables, and a table holding a binary BLOB that is
+ * not known to be harmless is emptied: both are listed as left out. The
+ * store's own schema code makes either again, empty, when the restored copy
+ * first opens.
  */
-export async function redactDatabaseCopy(path: string): Promise<{ maskedValues: number }> {
+export async function redactDatabaseCopy(path: string): Promise<ScrubResult> {
   const tally: MaskTally = { masked: 0 };
+  const leftOut: ScrubResult["leftOut"] = [];
   const db = new DatabaseSync(path);
   try {
     db.exec("PRAGMA journal_mode = DELETE");
     db.exec("PRAGMA secure_delete = ON");
-    for (const table of listTables(db)) {
-      if (table.virtual || !hasRowid(db, table.name)) {
+    const tables = listedTables(db);
+    const virtual = tables.filter((table) => table.type === "virtual");
+    const rebuild = virtual.filter(rebuildableFts);
+    const contentOf = new Map(
+      rebuild.map((table) => ftsContentNames(db, table)).map(({ content, names }) => [content, names]),
+    );
+    for (const table of tables) {
+      const scrubbed = table.type === "table" || (table.type === "shadow" && contentOf.has(table.name));
+      if (!scrubbed) {
         continue;
       }
-      const quotedTable = quoteIdentifier(table.name);
-      const columns = tableColumns(db, table.name);
-      const selectList = columns.map(quoteIdentifier).join(", ");
-      const page = db.prepare(
-        `SELECT rowid AS "__backup_rowid", ${selectList} FROM ${quotedTable} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
-      );
-      const updateByColumn = new Map<string, StatementSync>();
-      let after = Number.MIN_SAFE_INTEGER;
-      for (;;) {
-        const rows = page.all(after, PAGE_ROWS) as Array<Record<string, unknown>>;
-        if (rows.length === 0) {
-          break;
+      try {
+        await scrubTable(db, table, tally, contentOf.get(table.name));
+      } catch (error) {
+        if (!(error instanceof BinaryCellError)) {
+          throw error;
         }
-        const updates: Array<{ rowid: number; column: string; value: unknown }> = [];
-        for (const row of rows) {
-          const rowid = Number(row.__backup_rowid);
-          after = rowid;
-          for (const column of columns) {
-            const current = row[column];
-            const next = redactCell(column, current, tally);
-            if (next !== current) {
-              updates.push({ rowid, column, value: next });
-            }
-          }
-        }
-        if (updates.length > 0) {
-          db.exec("BEGIN");
-          try {
-            for (const update of updates) {
-              let statement = updateByColumn.get(update.column);
-              if (!statement) {
-                statement = db.prepare(
-                  `UPDATE ${quotedTable} SET ${quoteIdentifier(update.column)} = ? WHERE rowid = ?`,
-                );
-                updateByColumn.set(update.column, statement);
-              }
-              statement.run(update.value as string, update.rowid);
-            }
-            db.exec("COMMIT");
-          } catch (error) {
-            db.exec("ROLLBACK");
-            throw error;
-          }
-        }
-        await yieldTick();
+        db.exec(`DELETE FROM ${quoteIdentifier(table.name)}`);
+        leftOut.push({ table: table.name, reason: `${error.column} holds binary data: carried only with secrets` });
       }
+    }
+    for (const table of virtual) {
+      if (rebuild.includes(table) && rebuildIndex(db, table.name)) {
+        continue;
+      }
+      // Dropped with its shadow tables. A module this process does not have
+      // cannot be dropped either: that fails the backup, naming the table.
+      db.exec(`DROP TABLE ${quoteIdentifier(table.name)}`);
+      leftOut.push({
+        table: table.name,
+        reason: "a search index that cannot be rebuilt here: carried only with secrets",
+      });
     }
   } finally {
     db.close();
   }
   await compactSqliteFile(path);
-  return { maskedValues: tally.masked };
+  return { maskedValues: tally.masked, leftOut };
 }
 
 /** Rewrites a copy as one self-contained file (rollback-journal mode, compacted), for a snapshot carried as it is. */
@@ -258,9 +442,12 @@ export interface RowDumpResult {
 /**
  * The JSON lines of one table (one object per row, keyed by column name; a
  * blob as `{ "$base64": ... }`), optionally filtered by the census's `WHERE`
- * expression, redacted unless `redact` is false, read a page at a time. A row
- * whose identifying value (see `uniqueColumns`) is redacted or masked is left
- * out: it could not be restored as itself, and would overwrite its neighbours.
+ * expression, redacted unless `redact` is false, read a page at a time: by
+ * rowid, or for a WITHOUT ROWID table in primary-key order. A row whose
+ * identifying value (see `uniqueColumns`) is redacted or masked is left out:
+ * it could not be restored as itself, and would overwrite its neighbours. A
+ * BLOB that is text is redacted as text; a binary one in a column not known to
+ * be harmless throws `BinaryCellError` (the table is then not carried).
  */
 async function* tableRowLines(params: {
   db: DatabaseSync;
@@ -273,23 +460,34 @@ async function* tableRowLines(params: {
   const columns = tableColumns(db, table);
   const quotedTable = quoteIdentifier(table);
   const selectList = columns.map(quoteIdentifier).join(", ");
-  const where = filter ? `(${filter}) AND ` : "";
-  const page = db.prepare(
-    `SELECT rowid AS "__backup_rowid", ${selectList} FROM ${quotedTable} WHERE ${where}rowid > ? ORDER BY rowid LIMIT ?`,
-  );
+  const withRowid = hasRowid(db, table);
+  const order = withRowid ? "rowid" : primaryKeyColumns(db, table).map(quoteIdentifier).join(", ");
+  const page = withRowid
+    ? db.prepare(
+        `SELECT rowid AS "__backup_rowid", ${selectList} FROM ${quotedTable} WHERE ${filter ? `(${filter}) AND ` : ""}rowid > ? ORDER BY rowid LIMIT ?`,
+      )
+    : db.prepare(
+        `SELECT ${selectList} FROM ${quotedTable} ${filter ? `WHERE (${filter})` : ""} ORDER BY ${order} LIMIT ? OFFSET ?`,
+      );
   const identifying = redact ? uniqueColumns(db, table) : new Set<string>();
   let after = Number.MIN_SAFE_INTEGER;
+  let offset = 0;
   for (;;) {
-    const rows = page.all(after, PAGE_ROWS) as Array<Record<string, unknown>>;
+    const rows = (withRowid ? page.all(after, PAGE_ROWS) : page.all(PAGE_ROWS, offset)) as Array<
+      Record<string, unknown>
+    >;
     if (rows.length === 0) {
       break;
     }
+    offset += rows.length;
     for (const row of rows) {
-      after = Number(row.__backup_rowid);
+      if (withRowid) {
+        after = Number(row.__backup_rowid);
+      }
       const record: Record<string, unknown> = {};
       let identityRedacted = false;
       for (const column of columns) {
-        const value = redact ? redactCell(column, row[column], tally) : row[column];
+        const value = redact ? redactCell(table, column, row[column], tally) : row[column];
         if (identifying.has(column) && value !== row[column]) {
           identityRedacted = true;
         }

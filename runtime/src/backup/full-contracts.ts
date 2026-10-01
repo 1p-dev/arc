@@ -799,7 +799,14 @@ export interface ExportNotesRequest extends PageRequest {
   exportId: string;
 }
 
-/** One thing a finished export recorded: an item it left out and why, or an entry it carried that looked like a password or key. */
+/**
+ * One thing a finished export recorded: an item it left out and why, or an
+ * entry it carried that looked like a password or key. A skipped note's `type`
+ * is an entity type, "file" (a file left out for its name, or a table left
+ * out), "secretFiles" (how many files one store left out for their names, for
+ * a caller who may not read their paths; `id` is the store) or "more" (the
+ * last note, when the export counted more than it lists).
+ */
 export type ExportNote = { kind: "skipped"; type: string; id: string; reason: string } | ExportWarning;
 
 /** `backup.export.notes` response: every skipped item, then the listed warnings; `total` counts both. */

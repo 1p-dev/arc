@@ -382,6 +382,23 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
 
     CREATE INDEX IF NOT EXISTS idx_backup_export_parts_exportId ON backup_export_parts(exportId);
 
+    -- Everything a finished export recorded about itself, a row each, paged by
+    -- backup.export.notes (backup/registry.ts): the items it left out, then
+    -- every warning, grouped by store. secretName marks a file left out for a
+    -- credential store's name, whose path only an administrator reads.
+    CREATE TABLE IF NOT EXISTS backup_export_notes (
+      exportId    TEXT NOT NULL,
+      seq         INTEGER NOT NULL,
+      kind        TEXT NOT NULL,
+      type        TEXT,
+      id          TEXT,
+      reason      TEXT,
+      archivePath TEXT,
+      groupName   TEXT NOT NULL DEFAULT '',
+      secretName  INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (exportId, seq)
+    );
+
     -- How an export is prepared for download or a move (backup/prepared-set.ts):
     -- whole set or rolling window, where it is, and its manifest's link.
     CREATE TABLE IF NOT EXISTS backup_prepared_sets (
@@ -961,10 +978,6 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // Server-side select all (the full backup round): the ids left out of a
   // selection key that stays "all", so a stored selection never lists every id.
   migrateAddColumn(db, "backup_exports", "excludeJson", "TEXT");
-  // Everything a finished export recorded about itself: every item it left
-  // out and every warning, grouped by store (backup/prepared-set.ts pages it
-  // through `backup.export.notes`). The audit row keeps the first hundred.
-  migrateAddColumn(db, "backup_exports", "notesJson", "TEXT");
   // A restore's own state beside the import row: phase, progress, the preview
   // summary, the plan digest, the hold and the Finish setting up checklist
   // (backup/restore-state.ts). JSON, because every field is a shared contract

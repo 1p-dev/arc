@@ -222,6 +222,8 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
           // Sized now, or by a run already under way: a minute-old answer is
           // the tab's to show, never the start's to decide on.
           fresh: true,
+          // A start goes ahead of runs that only answer estimates.
+          priority: true,
           signal: sizing.signal,
         },
       );

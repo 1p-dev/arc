@@ -329,6 +329,41 @@ describe("chat export and import", () => {
     expect(rewritten.filter((name) => name.endsWith("uploads/second.txt"))).toHaveLength(1);
   });
 
+  it("leaves an upload named like a credential store out of a chat without secrets, and lists it as left out", async () => {
+    const transcript = resolveSessionTranscriptPath(SOURCE_SESSION_ID, AGENT_ID);
+    const attachmentsLine = nodeFs
+      .readFileSync(transcript, "utf-8")
+      .split("\n")
+      .find((line) => line.includes("<chat-attachments>"))!;
+    nodeFs.writeFileSync(nodePath.join(workspaceRoot, "uploads", ".env"), "OPENAI_API_KEY=not-a-real-key\n"); // secret-scan-ok: a fake key in a test upload
+    nodeFs.appendFileSync(transcript, `\n${attachmentsLine.replaceAll("briefing.txt", ".env")}\n`);
+    for (const includeSecrets of [false, true]) {
+      const outDir = nodeFs.mkdtempSync(nodePath.join(directory, "parts-"));
+      const writer = new ZipPartWriter({ outDir, exportId: "chatsecret" });
+      const names: string[] = [];
+      const appendFile = writer.appendFile.bind(writer);
+      writer.appendFile = async (source, archivePath, ...rest) => {
+        names.push(archivePath);
+        return await appendFile(source, archivePath, ...rest);
+      };
+      await chatPacker.pack(SESSION_KEY, { writer, includeWorkspaceFiles: false, includeSecrets, includeAgentSkills: false });
+      await writer.close();
+      // The check sees the upload it carries...
+      expect(names.some((name) => name.endsWith("uploads/briefing.txt"))).toBe(true);
+      const carried = names.some((name) => name.endsWith("uploads/.env"));
+      const listed = writer.leftOut.filter((file) => file.archivePath.endsWith("uploads/.env"));
+      if (includeSecrets) {
+        // ...a backup with secrets carries the credential store too...
+        expect(carried).toBe(true);
+        expect(listed).toEqual([]);
+      } else {
+        // ...and one without leaves it out and says so.
+        expect(carried).toBe(false);
+        expect(listed).toEqual([expect.objectContaining({ forName: true })]);
+      }
+    }
+  });
+
   it("redacts token-shaped strings in the transcript when the export runs without secrets", async () => {
     const record = await runExport(false);
     const { importId, staging } = await stageExport(record);

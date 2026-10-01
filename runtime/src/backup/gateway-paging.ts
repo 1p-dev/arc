@@ -5,6 +5,7 @@
 // Rules: paging.ts. The packers load on a handler's first call, as they always
 // have here, so registration stays synchronous and light.
 
+import { ADMIN_SCOPE } from "../gateway/method-scopes.js";
 import { snapshotProjectGraph } from "../projects/store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { listAuditPage } from "./audit.js";
@@ -188,6 +189,16 @@ function listExportPage(request: {
 // Registration
 // ---------------------------------------------------------------------------
 
+/**
+ * True when the requesting connection holds `operator.admin`. A backup's
+ * download links are the whole of its parts' protection, so only such a
+ * caller is given them; `backup.export.status` itself is a read.
+ */
+export function holdsAdmin(client: { connect?: { scopes?: unknown } | null } | null | undefined): boolean {
+  const scopes = client?.connect?.scopes;
+  return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
+}
+
 export function registerBackupPagingMethods(api: GatewayApi): void {
   // The selectable items of one type for the export pickers, a page at a time.
   api.registerGatewayMethod("backup.export.candidates", async ({ params, respond, context }) => {
@@ -274,14 +285,19 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
   });
 
   // What a finished export left out, and what it carried but flagged, each with its reason.
-  api.registerGatewayMethod("backup.export.notes", async ({ params, respond }) => {
+  // A read: the paths of files left out for a credential store's name go only
+  // to an administrator; anyone else reads how many there were, per store.
+  api.registerGatewayMethod("backup.export.notes", async ({ params, respond, client }) => {
     const exportId = textFromUnknown(params?.exportId ?? "");
     try {
-      const page: ExportNotesResponse | null = exportNotesPage({
-        exportId,
-        cursor: params?.cursor as string | undefined,
-        limit: params?.limit as number | undefined,
-      });
+      const page: ExportNotesResponse | null = exportNotesPage(
+        {
+          exportId,
+          cursor: params?.cursor as string | undefined,
+          limit: params?.limit as number | undefined,
+        },
+        { secretNames: holdsAdmin(client) },
+      );
       if (!page) {
         respond(false, undefined, { code: "not_found", message: "export not found" });
         return;

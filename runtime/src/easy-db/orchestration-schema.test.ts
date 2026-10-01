@@ -34,6 +34,7 @@ export const ORCHESTRATION_TABLES = [
   "agent_tags",
   "applied_updates",
   "backup_audit",
+  "backup_export_notes",
   "backup_export_parts",
   "backup_exports",
   "backup_imports",

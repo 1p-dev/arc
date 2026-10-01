@@ -12,6 +12,7 @@ import { readProjectAvatarImage } from "../projects/avatars.js";
 import { writeAudit } from "./audit.js";
 import { resolveSelection, type ResolvedEntity } from "./deps.js";
 import {
+  EXPORT_SKIPPED_LISTED,
   INSTANCE_ENTITY_TYPE,
   type ManifestSummaryV7,
   type MasterManifestV7,
@@ -49,6 +50,7 @@ import {
   markExportFailed,
   markExportReady,
   setExportNotes,
+  type ExportNoteRecord,
   type ExportRecord,
 } from "./registry.js";
 import {
@@ -62,7 +64,7 @@ import {
   validateSelectionExclusions,
   type SelectionExclusions,
 } from "./scope.js";
-import { ObservedZipPartWriter } from "./token-scan.js";
+import { ObservedZipPartWriter, warningGroupOf } from "./token-scan.js";
 import { sha256Buffer, type PartStreamEncryption, type ZipPartWriter } from "./zip-stream.js";
 
 export interface StartExportOptions {
@@ -430,10 +432,6 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   }
 
   notePackProgress(exportId, resolved.length, resolved.length);
-  // Files left out for their names (a credential store's, `leftOutAsSecret`) are listed with the rest.
-  for (const file of writer.leftOut) {
-    skipped.push({ type: "file", id: file.archivePath, reason: file.reason });
-  }
 
   const exportedGraph = filterGraphToExportedEntities(selectedProjectGraph, entities, selectedProjectIds);
   const exportedProjects = await appendProjectAvatars(writer, exportedGraph);
@@ -488,18 +486,38 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     expiresAt: ttlExpiresAt,
   });
 
-  // Everything it recorded, whole, with the export: `backup.export.notes` pages it, grouped by store.
-  setExportNotes(exportId, { skipped, warnings: writer.allWarnings });
+  // Everything it recorded, a row each, with the export (`backup_export_notes`):
+  // the items it left out, the files it left out for a credential store's
+  // name (paths an administrator alone reads) and the tables it could not
+  // clean, then every warning, grouped by store. `backup.export.notes` pages it.
+  setExportNotes(exportId, [
+    ...skipped.map((item): ExportNoteRecord => ({ kind: "skipped", ...item, group: item.type, secretName: false })),
+    ...writer.leftOut.map(
+      (file): ExportNoteRecord => ({
+        kind: "skipped",
+        type: "file",
+        id: file.archivePath,
+        reason: file.reason,
+        group: warningGroupOf(file.archivePath),
+        secretName: file.forName,
+      }),
+    ),
+    ...writer.allWarnings,
+  ]);
   markExportReady(exportId, writtenParts.length, totalBytes, ttlExpiresAt);
+  // The audit entry is small whatever the export held: the first hundred
+  // items left out and the first hundred warnings, with the counts; no path of
+  // a file left out for its name. The audit log is itself backed up.
   writeAudit(options.actor, "export.ready", exportId, {
     partCount: writtenParts.length,
     totalBytes,
     entityCount: entities.length,
-    skippedCount: skipped.length,
-    ...(skipped.length > 0 ? { skipped } : {}),
+    skippedCount: skipped.length + writer.leftOutCount,
+    ...(skipped.length > 0 ? { skipped: skipped.slice(0, EXPORT_SKIPPED_LISTED) } : {}),
+    ...(writer.leftOutForNameCount > 0 ? { leftOutForNameCount: writer.leftOutForNameCount } : {}),
     // Credential-shaped strings in the customer's own content, carried anyway,
     // and masked instance databases (token-scan.ts): the first hundred, which
-    // `backup.export.status` reads back from here; the row keeps them all.
+    // `backup.export.status` reads back from here.
     ...(writer.warningCount > 0 ? { warnings: writer.warnings, warningCount: writer.warningCount } : {}),
   });
 

@@ -20,7 +20,7 @@ import {
   type InstanceBundle,
 } from "./full-contracts.js";
 import { StagedArchive } from "./import-archive.js";
-import { dumpTableRows } from "./instance-databases.js";
+import { BinaryCellError, dumpTableRows, redactDatabaseCopy } from "./instance-databases.js";
 import { isSecretPath } from "./pack-files.js";
 import { packInstance } from "./pack-instance.js";
 import { SECRET_SENTINEL } from "./redact.js";
@@ -34,6 +34,7 @@ import {
   TokenShapeError,
   vendoredPackageOf,
 } from "./token-scan.js";
+import type { LeftOutFile } from "./zip-stream.js";
 
 // The vault's own export is tested where it lives (backup-vault-import.test.ts).
 // Here the packer's call into it is observed: these parts are not encrypted,
@@ -274,6 +275,8 @@ interface PackedArchive {
   entries: Map<string, Buffer>;
   /** What the writer listed as warnings. */
   warnings: ExportWarning[];
+  /** What the writer listed as left out. */
+  leftOut: readonly LeftOutFile[];
 }
 
 /**
@@ -318,7 +321,12 @@ async function pack(includeSecrets: boolean): Promise<PackedArchive> {
   }
   const primary = entries.get(INSTANCE_ARCHIVE_PATHS.primary);
   expect(primary, "instance/instance.json").toBeDefined();
-  return { bundle: JSON.parse(primary!.toString("utf8")) as InstanceBundle, entries, warnings: writer.warnings };
+  return {
+    bundle: JSON.parse(primary!.toString("utf8")) as InstanceBundle,
+    entries,
+    warnings: writer.warnings,
+    leftOut: writer.leftOut,
+  };
 }
 
 function entriesHolding(entries: Map<string, Buffer>, needle: string): string[] {
@@ -466,6 +474,161 @@ describe("the instance packer without secrets", () => {
     await expect(run).rejects.toThrow(TokenShapeError);
     await expect(run).rejects.toThrow("instance/files/state/telegram/notes.txt");
     await writer.close().catch(() => undefined);
+  });
+
+  /**
+   * A database with every kind of table the scrub must reach: an FTS5 index
+   * over a table of its own (external content), FTS5 and FTS4 indexes keeping
+   * their own content, a contentless FTS5 index, a WITHOUT ROWID table, a BLOB
+   * holding text and a BLOB holding binary data. Each holds a credential.
+   */
+  function seedSearchDatabase(file: string, token: string): void {
+    const db = new DatabaseSync(file);
+    db.exec(`
+      CREATE TABLE docs (id INTEGER PRIMARY KEY, body TEXT);
+      CREATE VIRTUAL TABLE docs_fts USING fts5(body, content='docs', content_rowid='id');
+      CREATE VIRTUAL TABLE notes_fts USING fts5(title, password);
+      CREATE VIRTUAL TABLE old_fts USING fts4(body);
+      CREATE VIRTUAL TABLE bare_fts USING fts5(body, content='');
+      CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
+      CREATE TABLE files (id INTEGER PRIMARY KEY, name TEXT, data BLOB);
+      CREATE TABLE images (id INTEGER PRIMARY KEY, png BLOB);
+    `);
+    db.prepare("INSERT INTO docs (id, body) VALUES (?, ?)").run(1, `deploy with ${token} today`);
+    db.prepare("INSERT INTO docs (id, body) VALUES (?, ?)").run(2, "nothing secret here");
+    db.exec("INSERT INTO docs_fts(docs_fts) VALUES ('rebuild')");
+    db.prepare("INSERT INTO notes_fts (title, password) VALUES (?, ?)").run("wifi", "hunterTwoPlain");
+    db.prepare("INSERT INTO notes_fts (title, password) VALUES (?, ?)").run(`deploy ${token}`, "");
+    db.prepare("INSERT INTO old_fts (body) VALUES (?)").run(`old entry ${token}`);
+    db.prepare("INSERT INTO bare_fts (body) VALUES (?)").run(`bare entry ${token}`);
+    db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run("api", `use ${token}`);
+    db.prepare("INSERT INTO settings (key, value) VALUES (?, ?)").run("greeting", "hello");
+    db.prepare("INSERT INTO files (id, name, data) VALUES (?, ?, ?)").run(
+      1,
+      "a.txt",
+      Buffer.from(`key ${token} inside`),
+    );
+    db.prepare("INSERT INTO files (id, name, data) VALUES (?, ?, ?)").run(2, "b.txt", Buffer.from("plain words"));
+    db.prepare("INSERT INTO images (id, png) VALUES (?, ?)").run(
+      1,
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 0xff, 0xfe]),
+    );
+    db.close();
+  }
+
+  it("scrubs search indexes, WITHOUT ROWID tables and text BLOBs out of a snapshot, and leaves out what it cannot read", async () => {
+    const token = canary("search");
+    const middle = "searchA1b2C3d4E5f6".toLowerCase();
+    seedSearchDatabase(path.join(state, "usage.db"), token);
+    // The check can see the credential where the backup with secrets carries it...
+    const ticked = await pack(true);
+    const carried = ticked.entries.get(
+      ticked.bundle.databases.find((database) => database.path === "usage.db")!.archivePath,
+    )!;
+    expect(carried.toString("latin1").toLowerCase()).toContain(middle);
+    // ...and it is nowhere in the snapshot without secrets, not even as a term of a search index.
+    const { bundle, entries, leftOut } = await pack(false);
+    const archivePath = bundle.databases.find((database) => database.path === "usage.db")!.archivePath;
+    const scrubbed = entries.get(archivePath)!;
+    expect(scrubbed.toString("latin1").toLowerCase()).not.toContain(middle);
+    expect(scrubbed.toString("latin1")).not.toContain("hunterTwoPlain");
+    const copy = path.join(root, "restored-usage.db");
+    fs.writeFileSync(copy, scrubbed);
+    const db = new DatabaseSync(copy);
+    try {
+      // The indexes were rebuilt from what they index: they still find every other word.
+      expect(db.prepare("SELECT rowid FROM docs_fts WHERE docs_fts MATCH 'deploy'").all()).toEqual([{ rowid: 1 }]);
+      expect(db.prepare("SELECT rowid FROM docs_fts WHERE docs_fts MATCH 'nothing'").all()).toEqual([{ rowid: 2 }]);
+      expect(db.prepare("SELECT title FROM notes_fts WHERE notes_fts MATCH 'wifi'").all()).toEqual([{ title: "wifi" }]);
+      expect(db.prepare("SELECT password FROM notes_fts WHERE notes_fts MATCH 'wifi'").all()).toEqual([
+        { password: SECRET_SENTINEL },
+      ]);
+      expect(db.prepare("SELECT count(*) AS n FROM old_fts WHERE old_fts MATCH 'entry'").get()).toEqual({ n: 1 });
+      expect(db.prepare("PRAGMA integrity_check").get()).toEqual({ integrity_check: "ok" });
+      // A WITHOUT ROWID table is scrubbed like any other.
+      expect(db.prepare("SELECT value FROM settings WHERE key = 'greeting'").get()).toEqual({ value: "hello" });
+      expect(
+        String((db.prepare("SELECT value FROM settings WHERE key = 'api'").get() as { value: string }).value),
+      ).not.toContain(token);
+      // A BLOB holding text is scrubbed as text and stays a BLOB; one that needs nothing is as it was.
+      const files = db.prepare("SELECT id, data FROM files ORDER BY id").all() as Array<{ data: Uint8Array }>;
+      expect(files[0].data).toBeInstanceOf(Uint8Array);
+      expect(Buffer.from(files[0].data).toString("utf8")).toMatch(/^key \S+ inside$/);
+      expect(Buffer.from(files[0].data).toString("utf8")).not.toContain(token);
+      expect(Buffer.from(files[1].data).toString("utf8")).toBe("plain words");
+      // Binary data it cannot read is not carried: the table is emptied; the index it cannot rebuild is dropped.
+      expect(db.prepare("SELECT count(*) AS n FROM images").get()).toEqual({ n: 0 });
+      expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'bare_fts'").all()).toEqual([]);
+    } finally {
+      db.close();
+    }
+    // Both are listed as left out, by table; nothing else is.
+    expect(leftOut.filter((file) => file.archivePath.startsWith(`${archivePath}#`))).toEqual([
+      expect.objectContaining({ archivePath: `${archivePath}#images`, forName: false }),
+      expect.objectContaining({ archivePath: `${archivePath}#bare_fts`, forName: false }),
+    ]);
+  });
+
+  it("scrubs one database copy the same way, whichever kind of FTS index it holds", async () => {
+    const file = path.join(root, "search.db");
+    seedSearchDatabase(file, canary("unit"));
+    const result = await redactDatabaseCopy(file);
+    expect(result.leftOut.map((table) => table.table)).toEqual(["images", "bare_fts"]);
+    expect(result.maskedValues).toBeGreaterThanOrEqual(5);
+    expect(fs.readFileSync(file).toString("latin1").toLowerCase()).not.toContain("unita1b2c3d4e5f6");
+  });
+
+  it("dumps a WITHOUT ROWID table and a text BLOB scrubbed, and refuses a binary BLOB it cannot read", async () => {
+    const file = path.join(root, "rows.db");
+    const token = canary("rows");
+    seedSearchDatabase(file, token);
+    const db = new DatabaseSync(file);
+    try {
+      const dump = async (table: string) => {
+        const destinationPath = path.join(root, `${table}.jsonl`);
+        await dumpTableRows({ db, table, filter: null, destinationPath, redact: true });
+        return fs
+          .readFileSync(destinationPath, "utf8")
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line) as Record<string, unknown>);
+      };
+      const settings = await dump("settings");
+      expect(settings.map((row) => row.key)).toEqual(["api", "greeting"]);
+      expect(JSON.stringify(settings)).not.toContain(token);
+      const files = await dump("files");
+      const text = (row: Record<string, unknown>) =>
+        Buffer.from((row.data as { $base64: string }).$base64, "base64").toString("utf8");
+      expect(text(files[0])).toMatch(/^key \S+ inside$/);
+      expect(text(files[0])).not.toContain(token);
+      expect(text(files[1])).toBe("plain words");
+      await expect(dump("images")).rejects.toBeInstanceOf(BinaryCellError);
+      // With secrets the binary table is carried as it is.
+      await dumpTableRows({
+        db,
+        table: "images",
+        filter: null,
+        destinationPath: path.join(root, "raw.jsonl"),
+        redact: false,
+      });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("leaves a carried table holding binary data out of a backup without secrets, and lists it", async () => {
+    getOrchestrationDb()
+      .prepare("INSERT INTO agent_tags (agentId, tag) VALUES (?, ?)")
+      .run("main", Buffer.from([0x00, 0x01, 0xfe, 0xff]));
+    const dumpPath = rowDumpArchivePath("orchestration.db", "agent_tags", false);
+    // The check sees the table where the backup with secrets carries it...
+    const ticked = await pack(true);
+    expect([...ticked.entries.keys()].some((name) => name.includes("agent_tags"))).toBe(true);
+    // ...and without secrets it is left out, named as a store left out, and listed.
+    const { bundle, entries, leftOut } = await pack(false);
+    expect(entries.has(dumpPath)).toBe(false);
+    expect(bundle.omitted.secretStores).toContain("table:orchestration.db:agent_tags");
+    expect(leftOut).toContainEqual(expect.objectContaining({ archivePath: dumpPath, forName: false }));
   });
 
   it("lists each database and row dump it masked a credential in, and no other", async () => {
@@ -860,6 +1023,58 @@ describe("the token scan", () => {
     ]) {
       expect(isSecretPath(file), file).toBe(false);
     }
+  });
+
+  it("knows the cloud and package tools' credential files, at the top of a folder and inside one", () => {
+    for (const file of [
+      // A bare credentials file (`~/.aws/credentials`, a tool's own `.credentials`), at the top as well as nested.
+      "credentials",
+      ".credentials",
+      "home/.aws/credentials",
+      // Yarn Berry's auth token.
+      ".yarnrc.yml",
+      "app/.yarnrc.yml",
+      // The Azure CLI's token caches.
+      "msal_token_cache.json",
+      "home/.azure/msal_token_cache.bin",
+      ".azure/accessTokens.json",
+      "home/.azure/accessTokens.json",
+      // gcloud's token databases.
+      "home/.config/gcloud/access_tokens.db",
+      "home/.config/gcloud/credentials.db",
+      // Wrangler's and Fly's sign-ins.
+      "home/.wrangler/config/default.toml",
+      "home/.fly/config.yml",
+    ]) {
+      expect(isSecretPath(file), file).toBe(true);
+    }
+    // Only in their own tool's folder: the same names elsewhere are a project's own.
+    for (const file of ["app/accessTokens.json", "site/config/default.toml", "deploy/config.yml", "app/yarnrc.yml"]) {
+      expect(isSecretPath(file), file).toBe(false);
+    }
+  });
+
+  it("finds Hugging Face and GitLab tokens, and never a git commit's hex", () => {
+    // Built from pieces, so no whole token sits in the source.
+    const body = "A1b2C3d4E5f6G7h8J9k0L1m2N3p4Q5r6S7t8";
+    for (const value of [
+      ["hf", body].join("_"),
+      ["glpat", body.slice(0, 20)].join("-"),
+      ["rk", "live", body].join("_"),
+    ]) {
+      expect(hasTokenShape(`token: ${value}`), value).toBe(true);
+      expect(maskTokenShapesInText(`token: ${value}`), value).not.toContain(body.slice(0, 20));
+    }
+    // A commit id or a content hash: hex alone, with no prefix, is never a credential.
+    for (const hex of [
+      "6a76b7aad1c3e5f7091b2d4f6a8c0e2a4c6e8f01",
+      "f2b477879",
+      "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    ]) {
+      expect(hasTokenShape(`commit ${hex}`), hex).toBe(false);
+    }
+    // Words that only start like one are not either.
+    expect(hasTokenShape("the hf_hub_download helper")).toBe(false);
   });
 
   it("fails on a private key in a system store, and neither fails nor warns on a certificate or public key", async () => {

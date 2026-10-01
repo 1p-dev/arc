@@ -652,6 +652,7 @@ export const CENSUS: readonly CensusEntry[] = [
   table("orchestration.db", "backup_audit", { owner: "instance" }, "The backup audit log."),
   table("orchestration.db", "backup_exports", { owner: "leave" }, "The workbench's own export registry."),
   table("orchestration.db", "backup_export_parts", { owner: "leave" }, "The workbench's own export registry."),
+  table("orchestration.db", "backup_export_notes", { owner: "leave" }, "The notes of the workbench's own exports."),
   table("orchestration.db", "backup_imports", { owner: "leave" }, "The workbench's own import registry."),
   table("orchestration.db", "backup_prepared_sets", { owner: "leave" }, "The workbench's own prepared-set registry."),
   table(

@@ -25,7 +25,7 @@ import type {
   ImportStatusResponse,
   ImportUnlockResponse,
 } from "./full-contracts.js";
-import { registerBackupPagingMethods } from "./gateway-paging.js";
+import { holdsAdmin, registerBackupPagingMethods } from "./gateway-paging.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import { registerBackupMoveGatewayMethods } from "./move/gateway.js";
 import { endPullOfCancelledImport } from "./move/readers.js";
@@ -77,16 +77,6 @@ function actorOf(
   connection: { principal?: { id?: string } } | undefined,
 ): string {
   return signedInUserId(client) ?? connection?.principal?.id ?? "unknown";
-}
-
-/**
- * True when the requesting connection holds `operator.admin`. A backup's
- * download links are the whole of its parts' protection, so only such a
- * caller is given them; `backup.export.status` itself is a read.
- */
-function holdsAdmin(client: { connect?: { scopes?: unknown } | null } | null | undefined): boolean {
-  const scopes = client?.connect?.scopes;
-  return Array.isArray(scopes) && scopes.includes(ADMIN_SCOPE);
 }
 
 /** A backup that carries secrets, or the whole instance, asks for the password again (`ExportStartRequest.reauth`). */

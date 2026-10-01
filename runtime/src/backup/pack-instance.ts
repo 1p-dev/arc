@@ -73,6 +73,7 @@ import {
   type RowDumpDatabase,
 } from "./full-contracts.js";
 import {
+  BinaryCellError,
   dumpTableRows,
   finishDatabaseCopy,
   measureTableRows,
@@ -667,7 +668,12 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
     if (ctx.includeSecrets) {
       await finishDatabaseCopy(copy);
     } else {
-      ({ maskedValues } = await redactDatabaseCopy(copy));
+      const scrub = await redactDatabaseCopy(copy);
+      maskedValues = scrub.maskedValues;
+      // Tables the scrub could not vouch for are emptied or dropped in the copy, and listed.
+      for (const table of scrub.leftOut) {
+        ctx.writer.noteLeftOut(`${archivePath}#${table.table}`, `The table ${table.table}: ${table.reason}.`, false);
+      }
     }
     const info = await stat(copy);
     const sha256 = await sha256OfFile(copy);
@@ -690,6 +696,15 @@ const ROW_DUMP_SOURCES: ReadonlyArray<{ database: RowDumpDatabase; connection: (
   { database: "easy.db", connection: getEasyDb },
   { database: "orchestration.db", connection: getOrchestrationDb },
 ];
+
+/**
+ * A table holding binary data a backup without secrets cannot read for a
+ * credential: not carried, named as a secret store left out, and listed.
+ */
+function leaveOutBinaryTable(state: PackState, entry: CensusEntry, archivePath: string, error: BinaryCellError): void {
+  state.omittedStores.add(censusKey(entry.store));
+  state.ctx.writer.noteLeftOut(archivePath, `${error.column} holds binary data: carried only with secrets.`, false);
+}
 
 /** An estimate's row dumps: each table measured from the live database, a page at a time, nothing written. */
 async function measureRowDumps(state: PackState, sizing: SizingPartWriter): Promise<void> {
@@ -716,8 +731,17 @@ async function measureRowDumps(state: PackState, sizing: SizingPartWriter): Prom
         continue;
       }
       const filter = entry.filter ?? null;
-      const result = await measureTableRows({ db, table: entry.store.table, filter, redact: !ctx.includeSecrets });
       const archivePath = rowDumpArchivePath(database, entry.store.table, entry.secret);
+      let result: Awaited<ReturnType<typeof measureTableRows>>;
+      try {
+        result = await measureTableRows({ db, table: entry.store.table, filter, redact: !ctx.includeSecrets });
+      } catch (error) {
+        if (error instanceof BinaryCellError) {
+          leaveOutBinaryTable(state, entry, archivePath, error);
+          continue;
+        }
+        throw error;
+      }
       await sizing.measureFile(archivePath, result.bytes);
       bundle.rows.push({
         censusKey: censusKey(entry.store),
@@ -771,14 +795,24 @@ async function packRowDumps(state: PackState, tempDir: string): Promise<void> {
         }
         const dump = join(tempDir, `rows-${database}-${entry.store.table}.jsonl`);
         const filter = entry.filter ?? null;
-        const result = await dumpTableRows({
-          db,
-          table: entry.store.table,
-          filter,
-          destinationPath: dump,
-          redact: !ctx.includeSecrets,
-        });
         const archivePath = rowDumpArchivePath(database, entry.store.table, entry.secret);
+        let result: Awaited<ReturnType<typeof dumpTableRows>>;
+        try {
+          result = await dumpTableRows({
+            db,
+            table: entry.store.table,
+            filter,
+            destinationPath: dump,
+            redact: !ctx.includeSecrets,
+          });
+        } catch (error) {
+          await rm(dump, { force: true });
+          if (error instanceof BinaryCellError) {
+            leaveOutBinaryTable(state, entry, archivePath, error);
+            continue;
+          }
+          throw error;
+        }
         noteMaskedStore(ctx, archivePath, result.maskedValues);
         await ctx.writer.appendFile(dump, archivePath);
         bundle.rows.push({

@@ -73,9 +73,12 @@ import {
 import { InvalidCursorError, clampLimit, encodeCursor, readCursor } from "./paging.js";
 import {
   addExportPart,
+  countExportNotes,
   getExport,
-  getExportNotes,
   getExportPart,
+  hasExportNotes,
+  pageExportNotes,
+  secretNameCountsByGroup,
   listExportParts,
   updateExportPart,
   type ExportPartRecord,
@@ -986,7 +989,7 @@ async function readPreparedSet(
     };
   });
   const manifestToken = links && set && live && set.phase === "done" ? ensureManifestLink(record, set) : null;
-  const { skipped, warnings, warningCount } = recordedNotes(exportId);
+  const { skipped, skippedCount, warnings, warningCount } = recordedNotes(exportId);
   const status: ExportStatusResponse = {
     exportId,
     status: record.status,
@@ -996,8 +999,8 @@ async function readPreparedSet(
     parts,
     manifestUrl: manifestToken && set?.manifestFilename ? downloadUrl(manifestToken, set.manifestFilename) : null,
     expiresAt: expiresAt === null ? null : new Date(expiresAt).toISOString(),
-    skipped: skipped.slice(0, EXPORT_SKIPPED_LISTED),
-    skippedCount: skipped.length,
+    skipped,
+    skippedCount,
     warnings,
     warningCount,
     error: record.error,
@@ -1011,66 +1014,134 @@ async function readPreparedSet(
  * (the token scan's warnings, listed up to `EXPORT_WARNINGS_LISTED`). Empty
  * until the export is ready.
  */
-function recordedNotes(exportId: string): {
+function recordedNotes(
+  exportId: string,
+  options: { all: boolean } = { all: false },
+): {
   skipped: ExportStatusResponse["skipped"];
+  skippedCount: number;
   warnings: ExportWarning[];
   warningCount: number;
-  all: { skipped: ExportStatusResponse["skipped"]; warnings: ExportWarning[] };
 } {
   const ready = listAudit(1, 0, { action: "export.ready", targetId: exportId })[0];
-  const auditSkipped = Array.isArray(ready?.details?.skipped)
-    ? (ready.details.skipped as ExportStatusResponse["skipped"])
+  const skipped = Array.isArray(ready?.details?.skipped)
+    ? (ready.details.skipped as ExportStatusResponse["skipped"]).slice(
+        0,
+        options.all ? undefined : EXPORT_SKIPPED_LISTED,
+      )
     : [];
-  const listed = Array.isArray(ready?.details?.warnings)
-    ? (ready.details.warnings as ExportWarning[]).slice(0, EXPORT_WARNINGS_LISTED)
+  const skippedCount = typeof ready?.details?.skippedCount === "number" ? ready.details.skippedCount : skipped.length;
+  const warnings = Array.isArray(ready?.details?.warnings)
+    ? (ready.details.warnings as ExportWarning[]).slice(0, options.all ? undefined : EXPORT_WARNINGS_LISTED)
     : [];
-  const kept = getExportNotes(exportId);
-  const warningCount =
-    kept?.warnings.length ??
-    (typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : listed.length);
-  return {
-    skipped: kept?.skipped ?? auditSkipped,
-    warnings: listed,
-    warningCount,
-    // Exports made before the whole list was kept page through what their audit row listed.
-    all: kept ?? { skipped: auditSkipped, warnings: listed },
-  };
+  const warningCount = typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : warnings.length;
+  return { skipped, skippedCount, warnings, warningCount };
+}
+
+/** What a caller who may not read the path of a file left out for its name is shown in its place: how many, per store. */
+function secretNameSummaries(exportId: string): ExportNote[] {
+  return secretNameCountsByGroup(exportId).map(({ group, files }) => ({
+    kind: "skipped",
+    type: "secretFiles",
+    id: group,
+    reason: `${files} ${files === 1 ? "file" : "files"} left out for a credential store's name; an administrator can see which.`,
+  }));
 }
 
 /**
- * `backup.export.notes`: one page of what a finished export recorded, every
- * skipped item first and then every warning, grouped by the store it belongs
- * to, each with what the UI words as its reason. The list never changes once
- * the export is ready, so the cursor is the position of the last row served,
- * bound to its export. Null for an unknown export.
+ * `backup.export.notes`: one page of what a finished export recorded, kept a
+ * row each with the export (`backup_export_notes`) and paged in SQL: every item
+ * it left out, then every warning, grouped by the store it belongs to, each
+ * with what the UI words as its reason. Only an administrator (`secretNames`)
+ * reads the path of a file left out for a credential store's name; any other
+ * caller is given how many there were per store, first. When the export counted
+ * more than it kept (`EXPORT_NOTES_KEPT`), a last note says how many more. The
+ * list never changes once the export is ready, so the cursor is the last row
+ * served, bound to its export. An export made before its notes were kept in
+ * rows pages its audit entry's. Null for an unknown export.
  */
-export function exportNotesPage(request: ExportNotesRequest): ExportNotesResponse | null {
+export function exportNotesPage(
+  request: ExportNotesRequest,
+  options: { secretNames: boolean } = { secretNames: false },
+): ExportNotesResponse | null {
   if (!getExport(request.exportId)) {
     return null;
   }
-  const { all } = recordedNotes(request.exportId);
+  const limit = clampLimit(request.limit);
+  const after = readCursor(request.cursor, { key: "string", id: "number" });
+  if (after && (after.key !== request.exportId || !Number.isInteger(after.id) || after.id < -1)) {
+    throw new InvalidCursorError("cursor was issued for another export");
+  }
+  if (!hasExportNotes(request.exportId)) {
+    return legacyNotesPage(request.exportId, after?.id ?? -1, limit);
+  }
+  const summaries = options.secretNames ? [] : secretNameSummaries(request.exportId);
+  const lead = after ? [] : summaries.slice(0, limit);
+  const afterSeq = after?.id ?? -1;
+  const take = limit - lead.length;
+  // One more than the page holds says whether another page follows.
+  const fetched = pageExportNotes(request.exportId, { afterSeq, limit: take + 1, secretNames: options.secretNames });
+  const rows = fetched.slice(0, take);
+  const items: ExportNote[] = [
+    ...lead,
+    ...rows.map(
+      (row): ExportNote =>
+        row.kind === "skipped"
+          ? { kind: "skipped", type: row.type, id: row.id, reason: row.reason }
+          : { kind: row.kind, archivePath: row.archivePath, group: row.group },
+    ),
+  ];
+  // Past the rows an export keeps, one last note says how many more there were.
+  const more = notesNotKept(request.exportId);
+  let follows = fetched.length > take;
+  if (!follows && more > 0) {
+    if (items.length < limit) {
+      items.push(moreNote(more));
+    } else {
+      follows = true;
+    }
+  }
+  return {
+    items,
+    nextCursor: follows ? encodeCursor({ key: request.exportId, id: rows.at(-1)?.seq ?? afterSeq }) : null,
+    total: summaries.length + countExportNotes(request.exportId, options.secretNames) + (more > 0 ? 1 : 0),
+  };
+}
+
+/** The last note of a list that holds fewer than the export counted: how many more, counted but not listed. */
+function moreNote(more: number): ExportNote {
+  return { kind: "skipped", type: "more", id: `and ${more} more`, reason: "Counted but not listed." };
+}
+
+/** How many of what an export recorded (its counts) it did not keep a row for. */
+function notesNotKept(exportId: string): number {
+  const { skippedCount, warningCount } = recordedNotes(exportId);
+  return Math.max(0, skippedCount + warningCount - countExportNotes(exportId, true));
+}
+
+/** The notes of an export made before they were kept in rows: what its audit entry listed. */
+function legacyNotesPage(exportId: string, afterIndex: number, limit: number): ExportNotesResponse {
+  // An export made before this release kept every item it skipped in its audit entry: all of them are listed.
+  const { skipped, skippedCount, warnings, warningCount } = recordedNotes(exportId, { all: true });
+  const more = Math.max(0, skippedCount + warningCount - skipped.length - warnings.length);
   const notes: ExportNote[] = [
-    ...all.skipped.map((item): ExportNote => ({ kind: "skipped", type: item.type, id: item.id, reason: item.reason })),
-    ...all.warnings.map(
+    ...skipped.map((item): ExportNote => ({ kind: "skipped", type: item.type, id: item.id, reason: item.reason })),
+    ...warnings.map(
       (warning): ExportNote => ({
         kind: warning.kind === "masked" ? "masked" : "tokenShape",
         archivePath: warning.archivePath,
-        // Warnings recorded before they were grouped have no group.
+        // Recorded before warnings were grouped by store: no group.
         group: warning.group ?? "",
       }),
     ),
+    ...(more > 0 ? [moreNote(more)] : []),
   ];
-  const limit = clampLimit(request.limit);
-  const after = readCursor(request.cursor, { key: "string", id: "number" });
-  if (after && (after.key !== request.exportId || !Number.isInteger(after.id) || after.id < 0)) {
-    throw new InvalidCursorError("cursor was issued for another export");
-  }
-  const start = after ? after.id + 1 : 0;
+  const start = afterIndex + 1;
   const items = notes.slice(start, start + limit);
   const last = start + items.length - 1;
   return {
     items,
-    nextCursor: last + 1 < notes.length ? encodeCursor({ key: request.exportId, id: last }) : null,
+    nextCursor: last + 1 < notes.length ? encodeCursor({ key: exportId, id: last }) : null,
     total: notes.length,
   };
 }

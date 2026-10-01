@@ -605,11 +605,11 @@ describe("backup.export.notes", () => {
     expect(status.warningCount).toBe(5);
   });
 
-  it("pages every skipped item with its reason, then the listed warnings", async () => {
+  it("pages every skipped item with its reason, then the listed warnings, then how many more were counted", async () => {
     seedNotedExport("exp-notes");
     const pages = await walkPages<Note>("backup.export.notes", { exportId: "exp-notes", limit: 60 });
-    expect(pages.map((page) => page.items.length)).toEqual([60, 60, 32]);
-    expect(pages.every((page) => page.total === 152)).toBe(true);
+    expect(pages.map((page) => page.items.length)).toEqual([60, 60, 33]);
+    expect(pages.every((page) => page.total === 153)).toBe(true);
     const notes = pages.flatMap((page) => page.items);
     expect(notes.slice(0, 150)).toEqual(
       Array.from({ length: 150 }, (_, n) => ({ kind: "skipped", type: "chat", id: `chat-${n}`, reason: `chat ${n} has no messages` })),
@@ -618,6 +618,8 @@ describe("backup.export.notes", () => {
       // Recorded before warnings were grouped by store: they carry no group.
       { kind: "tokenShape", archivePath: "workspaces/ws-1/files/a.txt", group: "" },
       { kind: "tokenShape", archivePath: "chats/c-1/uploads/b.txt", group: "" },
+      // Five warnings were counted and two listed.
+      { kind: "skipped", type: "more", id: "and 3 more", reason: "Counted but not listed." },
     ]);
   });
 
