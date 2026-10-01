@@ -433,6 +433,34 @@ describe("the most specific census entry decides", () => {
     expect(censusHasEntriesBelow([{ root: "cfg", path: "cron/runs" }])).toBe(false);
   });
 
+  it("leaves Chromium's caches and downloads behind, and carries a browser profile's own state with secrets", () => {
+    const profile = "browser/openclaw/user-data";
+    for (const kept of [
+      "Local State",
+      "Default/Cookies",
+      "Default/Login Data",
+      "Default/Local Storage/leveldb/000003.log",
+      "Default/Service Worker/CacheStorage/abc/index",
+      "Profile 1/Preferences",
+    ]) {
+      expect(ownerOf(["cfg"], `${profile}/${kept}`), kept).toMatchObject({ owner: "instance", secret: true });
+    }
+    for (const left of [
+      "OptGuideOnDeviceModel/2025.6.30.1229/weights.bin",
+      "component_crx_cache/abc_1.crx3",
+      "GrShaderCache/data_0",
+      "Default/Cache/Cache_Data/f_000001",
+      "Profile 1/Code Cache/js/index",
+      "Default/Service Worker/ScriptCache/index",
+    ]) {
+      expect(ownerOf(["cfg"], `${profile}/${left}`)?.owner, left).toBe("leave");
+    }
+    // The walk looks inside the profile and each profile folder, so the deeper entries can decide.
+    expect(censusHasEntriesBelow([{ root: "cfg", path: profile }])).toBe(true);
+    expect(censusHasEntriesBelow([{ root: "cfg", path: `${profile}/Default` }])).toBe(true);
+    expect(censusHasEntriesBelow([{ root: "cfg", path: `${profile}/Default/IndexedDB` }])).toBe(false);
+  });
+
   it("on bare metal, where the three roots are one directory, lets the deeper entry win", () => {
     const all: InstanceRoot[] = ["state", "home", "cfg"];
     expect(ownerOf(all, "agents/default/agent/auth-profiles.json")).toMatchObject({ owner: "instance", secret: false });

@@ -476,6 +476,52 @@ describe("the instance packer without secrets", () => {
     expect(warnings.every((warning) => warning.kind === "tokenShape")).toBe(true);
   });
 
+  it("carries the config when an environment variable is named like a key, and a reference to it", async () => {
+    // A live instance named its second Fold key FOLD_TOKEN_G1: the NAME matched
+    // the Fold key's shape and failed every backup without secrets.
+    const configPath = path.join(state, "easy.json");
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, Record<string, unknown>>;
+    (config.env.vars as Record<string, string>).FOLD_TOKEN_G1 = canary("foldvar");
+    (config.models.providers as Record<string, unknown>).fold = {
+      baseUrl: "https://fold.example.test",
+      apiKey: "${FOLD_TOKEN_G1}",
+      models: [],
+    };
+    writeJson(configPath, config);
+
+    const { entries } = await pack(false);
+    const carried = JSON.parse(entries.get(INSTANCE_ARCHIVE_PATHS.config)!.toString("utf8")) as {
+      env: { vars: Record<string, string> };
+      models: { providers: { fold: { apiKey: unknown } } };
+    };
+    expect(carried.env.vars.FOLD_TOKEN_G1).toBe(SECRET_SENTINEL);
+    expect(carried.models.providers.fold.apiKey).toBe("${FOLD_TOKEN_G1}");
+    expect(entriesHolding(entries, canary("foldvar"))).toEqual([]);
+  });
+
+  it("redacts a credential-shaped config value under a key that does not say so", async () => {
+    const inUrl = canary("mcpurl");
+    const inQuery = ["AIza", "Sy", "A1b2C3d4E5f6G7h8J9k0L1m2N3p4Q5r6"].join("");
+    const configPath = path.join(state, "easy.json");
+    const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, unknown>;
+    config.mcp = { servers: { zap: { url: `https://actions.example.test/mcp/${inUrl}/sse`, enabled: true } } };
+    config.skills = {
+      entries: { maps: { config: { endpoint: `https://maps.example.test/v1?key=${inQuery}`, zoom: 3 } } },
+    };
+    writeJson(configPath, config);
+
+    const { entries } = await pack(false);
+    const carried = JSON.parse(entries.get(INSTANCE_ARCHIVE_PATHS.config)!.toString("utf8")) as {
+      mcp: { servers: { zap: Record<string, unknown> } };
+      skills: { entries: { maps: { config: Record<string, unknown> } } };
+    };
+    // The control: the settings beside them travel as they are.
+    expect(carried.mcp.servers.zap).toEqual({ url: SECRET_SENTINEL, enabled: true });
+    expect(carried.skills.entries.maps.config).toEqual({ endpoint: SECRET_SENTINEL, zoom: 3 });
+    expect(entriesHolding(entries, inUrl)).toEqual([]);
+    expect(entriesHolding(entries, inQuery)).toEqual([]);
+  });
+
   it("leaves behind and lists a store the census does not name", async () => {
     writeJson(path.join(state, "a-new-store", "data.json"), { hello: "world" });
     const { bundle, entries } = await pack(false);
@@ -540,6 +586,58 @@ describe("the instance packer with secrets", () => {
       archivePath: "instance/secrets/files/state/site-mounts.json",
     });
   });
+
+  it("carries a browser profile's own state and none of the caches Chromium rebuilds", async () => {
+    // The largest part of a live backup was Chromium's on-device model, 2.36 GB,
+    // over the 1 GB a move can send.
+    const profile = path.join(state, "browser", "work", "user-data");
+    const kept = [
+      "Local State",
+      "Default/Cookies",
+      "Default/Login Data",
+      "Default/Preferences",
+      "Default/Local Storage/leveldb/000003.log",
+      "Default/Service Worker/CacheStorage/abc/index",
+      "Default/Extensions/ext-id/1.0/manifest.json",
+    ];
+    const rebuilt = [
+      "OptGuideOnDeviceModel/2025.6.30.1229/weights.bin",
+      "OptGuideOnDeviceClassifierModel/1/model.tflite",
+      "OnDeviceHeadSuggestModel/2/model.bin",
+      "component_crx_cache/abc_1.crx3",
+      "extensions_crx_cache/def_2.crx3",
+      "GrShaderCache/data_0",
+      "GraphiteDawnCache/data_1",
+      "ShaderCache/data_2",
+      "GPUPersistentCache/index",
+      "Crashpad/reports/x.dmp",
+      "BrowserMetrics/BrowserMetrics-1.pma",
+      "BrowserMetrics-spare.pma",
+      "Safe Browsing/UrlMalware.store",
+      "WidevineCdm/4.10/manifest.json",
+      "Default/Cache/Cache_Data/f_000001",
+      "Default/Code Cache/js/index",
+      "Default/GPUCache/data_0",
+      "Default/DawnWebGPUCache/data_0",
+      "Default/DawnGraphiteCache/data_0",
+      "Default/Service Worker/ScriptCache/index",
+      "Profile 1/Cache/Cache_Data/f_000002",
+    ];
+    for (const file of [...kept, ...rebuilt]) {
+      write(path.join(profile, file), `${file}\n`);
+    }
+
+    const { bundle } = await pack(true);
+    const carried = new Set(
+      bundle.files.filter((file) => file.path.startsWith("browser/work/user-data/")).map((file) => file.path),
+    );
+    for (const file of kept) {
+      expect(carried.has(`browser/work/user-data/${file}`), file).toBe(true);
+    }
+    for (const file of rebuilt) {
+      expect(carried.has(`browser/work/user-data/${file}`), file).toBe(false);
+    }
+  });
 });
 
 describe("the token scan", () => {
@@ -584,6 +682,13 @@ describe("the token scan", () => {
     expect(hasTokenShape("masked sk-abc123…wxyz in a log")).toBe(false);
     expect(hasTokenShape("-----BEGIN RSA PRIVATE KEY-----\n…redacted…\n-----END RSA PRIVATE KEY-----")).toBe(false); // secret-scan-ok: a fake PEM block the scan must recognise
     expect(hasTokenShape(SECRET_SENTINEL)).toBe(false);
+    // An environment variable's name is a name, wherever it is mentioned; a key in its place is not.
+    expect(hasTokenShape('{"FOLD_TOKEN_G1": "__REDACTED__"}')).toBe(false);
+    expect(hasTokenShape("apiKey: ${FOLD_TOKEN_G1}")).toBe(false);
+    expect(hasTokenShape("FOLD_API_KEY_2026")).toBe(false);
+    expect(hasTokenShape(["fold", "A1b2C3d4E5f6G7h8J9k0L1m2"].join("_"))).toBe(true);
+    expect(hasTokenShape(["FOLD", "A1b2C3d4E5f6G7h8J9k0L1m2"].join("_"))).toBe(true);
+    expect(hasTokenShape(["AKIA", "Q7X2M4N8P1R5T9V3"].join(""))).toBe(true);
   });
 
   it("finds the shapes the logs' dictionary does not hold, and masks each of them", () => {

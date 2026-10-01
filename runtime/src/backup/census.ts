@@ -106,6 +106,43 @@ const ORCHESTRATION_DB = `${ORCHESTRATION_DB_DIRNAME}/${ORCHESTRATION_DB_FILENAM
 /** The state dir's migration-marker folder; named once here so the census reads as a store list, not a marker writer. */
 const MIGRATION_MARKERS_DIR = "migrations";
 
+/** Chromium's on-device models and components in a profile's user-data folder, downloaded again on demand. */
+const CHROMIUM_DOWNLOADS = [
+  "OptGuideOnDeviceModel",
+  "OptGuideOnDeviceClassifierModel",
+  "OnDeviceHeadSuggestModel",
+  "SODA",
+  "SODALanguagePacks",
+  "screen_ai",
+  "TranslateKit",
+  "WasmTtsEngine",
+  "WidevineCdm",
+  "Safe Browsing",
+] as const;
+
+/** Caches and Chromium's own reports at the top of a user-data folder. */
+const CHROMIUM_CACHES = [
+  "component_crx_cache",
+  "extensions_crx_cache",
+  "GrShaderCache",
+  "GraphiteDawnCache",
+  "ShaderCache",
+  "GPUPersistentCache",
+  "Crashpad",
+  "BrowserMetrics",
+  "BrowserMetrics-spare.pma",
+] as const;
+
+/** Caches inside each profile folder of a user-data folder (`Default`, `Profile 1`). */
+const CHROMIUM_PROFILE_CACHES = [
+  "Cache",
+  "Code Cache",
+  "GPUCache",
+  "DawnGraphiteCache",
+  "DawnWebGPUCache",
+  "Service Worker/ScriptCache",
+] as const;
+
 /** Where the two row-dump databases live, relative to the state root. */
 export const ROW_DUMP_DATABASE_PATHS: Readonly<Record<RowDumpDatabase, string>> = {
   "easy.db": "easy.db",
@@ -331,6 +368,34 @@ export const CENSUS: readonly CensusEntry[] = [
   carry("cfg", "settings", "Speech settings (`settings/tts.json`)."),
   pathOwner("leave", "cfg", "browser", "Managed browser working files; profiles are owned below."),
   carry("cfg", "browser/*/user-data", "Browser profiles and their signed-in sessions.", { secret: true }),
+  // Inside a profile, what Chromium downloads or rebuilds by itself travels in
+  // no backup. The on-device model alone was 2.36 GB on a live instance, a
+  // part over the 1 GB a move sends. The profile's own state (cookies, logins,
+  // site storage, extensions, settings) travels with the profile.
+  ...CHROMIUM_DOWNLOADS.map((path) =>
+    pathOwner(
+      "leave",
+      "cfg",
+      `browser/*/user-data/${path}`,
+      "A model or component Chromium downloads again by itself when it needs it.",
+    ),
+  ),
+  ...CHROMIUM_CACHES.map((path) =>
+    pathOwner(
+      "leave",
+      "cfg",
+      `browser/*/user-data/${path}`,
+      "A cache Chromium rebuilds by itself: compiled shaders, downloaded packages, its own crash reports and metrics.",
+    ),
+  ),
+  ...CHROMIUM_PROFILE_CACHES.map((path) =>
+    pathOwner(
+      "leave",
+      "cfg",
+      `browser/*/user-data/*/${path}`,
+      "A profile's HTTP, script and GPU caches, which pages fill again as they load.",
+    ),
+  ),
   pathOwner("leave", "cfg", "media", "Inbound media cache, pruned by age; chat attachments travel with their chat."),
   pathOwner("keepTarget", "cfg", "gateway", "This machine's gateway TLS material."),
   pathOwner("keepTarget", "cfg", "dns", "This machine's wide-area DNS zone."),
