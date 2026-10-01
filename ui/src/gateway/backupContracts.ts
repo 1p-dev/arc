@@ -527,6 +527,9 @@ export interface ExportListRequest extends PageRequest {
   section?: ExportSection;
 }
 
+/** Why a listed backup failed, for its row's short reason. */
+export type ExportFailureCode = "credentialShaped" | "interrupted" | "notDownloadedInTime" | "failed";
+
 export interface ExportListItem {
   exportId: string;
   kind: "full" | "selective";
@@ -541,6 +544,7 @@ export interface ExportListItem {
   exclude?: NonNullable<ExportStartRequest["exclude"]>;
   expiresAt: string | null;
   error: string | null;
+  errorCode?: ExportFailureCode | null;
 }
 
 export type ExportListResponse = Page<ExportListItem>;

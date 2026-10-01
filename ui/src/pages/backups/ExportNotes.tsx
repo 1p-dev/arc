@@ -69,7 +69,18 @@ function NoteRow({ note, previous, first }: { note: ExportNote; previous: Export
  * counts with a row saying how many more; to a caller who may not read them,
  * files left out for their names are a count per store.
  */
-export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId: string; skippedCount: number; warningCount: number }) {
+export function ExportNotes({
+  exportId,
+  skippedCount,
+  warningCount,
+  variant = "box",
+}: {
+  exportId: string;
+  skippedCount: number;
+  warningCount: number;
+  /** `box` under a download's links; `line`, one quiet line, in a list row (Past backups, the sections). */
+  variant?: "box" | "line";
+}) {
   const api = useBackupApi();
   const [open, setOpen] = useState(false);
   const [asked, setAsked] = useState(false);
@@ -87,13 +98,57 @@ export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId
   const oneSkipped = skippedCount === 1;
   const oneWarning = warningCount === 1;
 
+  const listContent = (
+    <CollapsibleContent>
+      {list.error ? <p role="alert" className="mt-1 text-xs text-destructive">{list.error}</p> : null}
+      {list.loading && list.items.length === 0 ? (
+        <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          Loading the list…
+        </p>
+      ) : list.items.length > 0 ? (
+        <VirtualRows
+          items={list.items}
+          total={list.total}
+          rowHeight={ROW_HEIGHT}
+          variableHeight
+          getKey={noteKey}
+          hasMore={list.hasMore}
+          loadingMore={list.loadingMore}
+          onLoadMore={list.loadMore}
+          label="What this backup left out or flagged"
+          className="mt-1 max-h-64"
+          renderRow={(note, index) => <NoteRow note={note} previous={list.items[index - 1]} first={index === 0} />}
+        />
+      ) : null}
+    </CollapsibleContent>
+  );
+  const onOpenChange = (next: boolean) => {
+    setOpen(next);
+    if (next) setAsked(true);
+  };
+
+  if (variant === "line") {
+    const counts = [
+      ...(skippedCount > 0 ? [`${skippedCount.toLocaleString()} ${oneSkipped ? "item" : "items"} left out`] : []),
+      ...(warningCount > 0 ? [`${warningCount.toLocaleString()} ${oneWarning ? "file" : "files"} flagged`] : []),
+    ];
+    return (
+      <Collapsible open={open} onOpenChange={onOpenChange} className="text-xs text-muted-foreground">
+        <p>
+          {counts.join(" · ")}
+          {" · "}
+          <CollapsibleTrigger className="text-primary hover:underline">{skippedCount > 0 ? "Show what and why" : "Show"}</CollapsibleTrigger>
+        </p>
+        {listContent}
+      </Collapsible>
+    );
+  }
+
   return (
     <Collapsible
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) setAsked(true);
-      }}
+      onOpenChange={onOpenChange}
       className={cn(
         "rounded-lg border border-l-4 border-border bg-card px-3 py-2 text-sm",
         skippedCount > 0 ? "border-l-amber-400" : "border-l-blue-400",
@@ -112,29 +167,7 @@ export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId
         <ChevronDown className="h-3.5 w-3.5 transition-transform group-data-[state=open]:rotate-180" aria-hidden="true" />
         {skippedCount > 0 ? "Show what and why" : oneWarning ? "Show the file" : "Show the files"}
       </CollapsibleTrigger>
-      <CollapsibleContent>
-        {list.error ? <p role="alert" className="mt-1 text-xs text-destructive">{list.error}</p> : null}
-        {list.loading && list.items.length === 0 ? (
-          <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
-            Loading the list…
-          </p>
-        ) : list.items.length > 0 ? (
-          <VirtualRows
-            items={list.items}
-            total={list.total}
-            rowHeight={ROW_HEIGHT}
-            variableHeight
-            getKey={noteKey}
-            hasMore={list.hasMore}
-            loadingMore={list.loadingMore}
-            onLoadMore={list.loadMore}
-            label="What this backup left out or flagged"
-            className="mt-1 max-h-64"
-            renderRow={(note, index) => <NoteRow note={note} previous={list.items[index - 1]} first={index === 0} />}
-          />
-        ) : null}
-      </CollapsibleContent>
+      {listContent}
     </Collapsible>
   );
 }

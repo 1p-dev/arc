@@ -160,6 +160,26 @@ describe("the move view", () => {
 });
 
 describe("Move to another Easy", () => {
+  it("can be pressed at once, while the size is still being measured, and goes straight to Preparing", async () => {
+    let issue: (value: unknown) => void = () => undefined;
+    state.gateway = fakeGateway({
+      // Neither answer has come yet.
+      "backup.move.availability": () => new Promise(() => undefined),
+      "backup.export.list": () => ({ items: [], nextCursor: null, total: 0 }),
+      "backup.export.start": () => ({ exportId: "exp1", mode: null }),
+      "backup.move.issue": () => new Promise((resolve) => { issue = resolve; }),
+      "backup.move.status": () => moveStatus({ state: "preparing" }),
+    });
+    render(<MovePanel {...moveProps} estimate={null} />);
+    const button = screen.getByRole("button", { name: /Get a move code/ });
+    expect((button as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(button);
+    expect(await screen.findByRole("status")).toHaveTextContent("Preparing your backup…");
+    expect(screen.queryByRole("button", { name: /Get a move code/ })).toBeNull();
+    issue({ exportId: "exp1", code: CODE, expiresAt: "2026-09-30T18:00:00.000Z" });
+    expect(((await screen.findByLabelText(/Your move code/)) as HTMLInputElement).value).toBe(CODE);
+  });
+
   it("is offered disabled, with the download instead, when this instance has no public address", async () => {
     state.gateway = fakeGateway({
       "backup.move.availability": () => ({

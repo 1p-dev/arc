@@ -361,7 +361,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             <p className="text-xs text-muted-foreground">
               {intent === "chosen"
                 ? "Drop a backup, full or selective. You pick what comes in; this instance's own settings stay as they are."
-                : "Drop the parts you downloaded. A full backup restores into a new, empty instance; any other backup goes to Import chosen items."}
+                : "Drop the single file you downloaded with Download as one file, or the parts. A full backup restores into a new, empty instance; any other backup goes to Import chosen items."}
             </p>
           </div>
           <DropZone

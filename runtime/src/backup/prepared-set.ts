@@ -420,6 +420,14 @@ function noteRequested(exportId: string, item: number | "manifest"): void {
   releaseIfDue(exportId, item - 1);
 }
 
+/** A rolling window whose deadline passed with parts still waiting to be downloaded or moved. */
+export class PartsNotTakenError extends Error {
+  constructor() {
+    super("the backup expired while waiting for its parts to be downloaded");
+    this.name = "PartsNotTakenError";
+  }
+}
+
 /** True while this process is still writing the export's parts. */
 export function hasLivePreparedSetRun(exportId: string): boolean {
   return runs().has(exportId);
@@ -523,7 +531,7 @@ export async function waitForWindowSlot(exportId: string): Promise<void> {
     }
     const remaining = run.deadlineAt - Date.now();
     if (remaining <= 0) {
-      throw new Error("the backup expired while waiting for its parts to be downloaded");
+      throw new PartsNotTakenError();
     }
     await new Promise<void>((resolve) => {
       const done = (): void => {

@@ -7,6 +7,7 @@ import {
   MAX_BACKUP_PASSPHRASE_LENGTH,
   MIN_BACKUP_PASSPHRASE_LENGTH,
   type ExportEstimateProgress,
+  type ExportFailureCode,
   type FreshCheckStore,
   type HeldItem,
   type MoveRefusal,
@@ -22,6 +23,14 @@ import {
 } from "./backupContracts";
 
 /** The password re-check's refusals, in plain words. Exhaustive over the contract's codes. */
+/** A failed backup's short reason in a list row; the full message is behind Details. */
+export const EXPORT_FAILURE_WORDS: Record<ExportFailureCode, string> = {
+  credentialShaped: "A file looked like it held a password or key. Back up with secrets, or remove the file.",
+  interrupted: "Easy restarted before the backup finished. Start it again.",
+  notDownloadedInTime: "The parts were not downloaded in time, so the backup stopped. Start it again and keep the page open.",
+  failed: "The backup stopped before it finished. Start it again.",
+};
+
 export const REAUTH_REFUSAL_WORDS: Record<ReauthRefusalCode, string> = {
   reauth_required: "Enter your password to do this.",
   reauth_failed: "That password is wrong. Try again.",

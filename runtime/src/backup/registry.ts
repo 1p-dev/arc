@@ -1,7 +1,13 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import type { ExportStartRequest, ExportWarning, ImportStatusV7, PreparedPartState } from "./full-contracts.js";
+import type {
+  ExportFailureCode,
+  ExportStartRequest,
+  ExportWarning,
+  ImportStatusV7,
+  PreparedPartState,
+} from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
@@ -33,6 +39,8 @@ export interface ExportRecord {
   totalBytes: number | null;
   ttlExpiresAt: number | null;
   error: string | null;
+  /** What kind of failure, set with `error`. */
+  errorCode: ExportFailureCode | null;
 }
 
 export interface ExportPartRecord {
@@ -82,6 +90,7 @@ interface ExportRow {
   totalBytes: number | null;
   ttlExpiresAt: number | null;
   error: string | null;
+  errorCode?: string | null;
 }
 
 function rowToExport(row: ExportRow): ExportRecord {
@@ -102,6 +111,7 @@ function rowToExport(row: ExportRow): ExportRecord {
     totalBytes: row.totalBytes,
     ttlExpiresAt: row.ttlExpiresAt,
     error: row.error,
+    errorCode: row.status === "failed" ? ((row.errorCode as ExportFailureCode | null | undefined) ?? "failed") : null,
   };
 }
 
@@ -146,6 +156,7 @@ export function createExport(
     totalBytes: null,
     ttlExpiresAt: null,
     error: null,
+    errorCode: null,
   };
 }
 
@@ -322,9 +333,11 @@ export function readerNoteCountsByGroup(
     .all(...sqlParams(id)) as unknown as Array<{ group: string; secretFiles: number; flaggedFiles: number }>;
 }
 
-export function markExportFailed(id: string, error: string): void {
+export function markExportFailed(id: string, error: string, code: ExportFailureCode = "failed"): void {
   const db = getDb();
-  db.prepare(`UPDATE backup_exports SET status = 'failed', error = ? WHERE id = ?`).run(...sqlParams(error, id));
+  db.prepare(`UPDATE backup_exports SET status = 'failed', error = ?, errorCode = ? WHERE id = ?`).run(
+    ...sqlParams(error, code, id),
+  );
 }
 
 /**

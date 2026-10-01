@@ -1,13 +1,15 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Copy, Download, FileArchive, FolderDown, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Download, FileArchive, ListTree, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { RowActionsContextMenu, RowActionsDropdown, type RowAction } from "@/components/RowActionsMenu";
 import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { formatDecimalBytes } from "@/lib/bytes";
+import { cn } from "@/lib/utils";
 import {
+  EXPORT_FAILURE_WORDS,
   describeBackupError,
   selectionToWire,
   useBackupApi,
@@ -23,7 +25,7 @@ import {
 import { entitySummary } from "./export-summary";
 import { clickDownload } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
-import { SetDownloadButtons, setDownloadChoices, useSetDownload } from "./set-download";
+import { SET_DOWNLOAD_ICONS, SetDownloadButton, setDownloadChoices, useSetDownload } from "./set-download";
 import { PassphraseFields, passphraseProblem, EMPTY_PASSPHRASE, type PassphraseDraft } from "./PassphraseFields";
 import { usePasswordCheck } from "./PasswordCheck";
 import { toSelectionMode, type PickerSelection } from "./selection";
@@ -175,15 +177,23 @@ function formatWhen(iso: string): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
-function formatTimeUntil(iso: string | null): string {
-  if (!iso) return "—";
+/** "links expire in 21 h", or null when there are no links to speak of. */
+function linksExpire(iso: string | null): string | null {
+  if (!iso) return null;
   const remaining = new Date(iso).getTime() - Date.now();
-  if (!Number.isFinite(remaining)) return "—";
-  if (remaining <= 0) return "expired";
-  const h = Math.floor(remaining / (60 * 60 * 1000));
-  const m = Math.floor((remaining % (60 * 60 * 1000)) / (60 * 1000));
-  return h > 0 ? `${h}h ${m}m` : `${m}m`;
+  if (!Number.isFinite(remaining)) return null;
+  if (remaining <= 0) return "links expired";
+  const hours = Math.floor(remaining / (60 * 60 * 1000));
+  return hours > 0 ? `links expire in ${hours} h` : `links expire in ${Math.max(1, Math.floor(remaining / 60_000))} min`;
 }
+
+/** The status chip's colours, with the status-tone tokens the site's lists use. */
+const STATUS_CHIP: Record<ExportStatus, string> = {
+  ready: "bg-[hsl(var(--status-done)/0.12)] text-[hsl(var(--status-done))]",
+  building: "bg-[hsl(var(--status-warn)/0.12)] text-[hsl(var(--status-warn))]",
+  failed: "bg-destructive/10 text-destructive",
+  expired: "bg-muted text-muted-foreground",
+};
 
 const STATUS_LABEL: Record<ExportStatus, string> = {
   building: "Preparing",
@@ -262,9 +272,9 @@ export function ExportsList({
           </p>
         </div>
       ) : (
-        <ul className="space-y-2" aria-label={label}>
+        <ul className="divide-y divide-border overflow-hidden rounded-lg border border-border" aria-label={label}>
           {list.items.map((item) => (
-            <li key={item.exportId}>
+            <li key={item.exportId} className="bg-card">
               <ExportRow item={item} onChange={list.reload} />
             </li>
           ))}
@@ -282,6 +292,7 @@ export function ExportsList({
 function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => void }) {
   const api = useBackupApi();
   const [expanded, setExpanded] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [detail, setDetail] = useState<ExportStatusResponse | null>(null);
   const status = detail?.status ?? item.status;
 
@@ -306,10 +317,12 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
     };
   }, [api, building, item.exportId, needsDetail]);
 
-  // The same ways to take the set as the Backup tab's download area: one
-  // file, or into a folder; never a burst of links.
+  // The same ways to take the set as the Backup tab's download area: the
+  // first on the row, the rest in its menu, never the same one twice.
   const download = useSetDownload(item.exportId, detail);
   const choices = setDownloadChoices(item.exportId, detail, download);
+  const onRow = choices.find((choice) => choice.primary) ?? null;
+  const inMenu = choices.filter((choice) => choice !== onRow);
 
   const del = async () => {
     if (!window.confirm("Delete this export? Its parts are removed from the server and its download links stop working.")) return;
@@ -332,76 +345,106 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
   };
 
   const summary = item.kind === "full" ? "Full backup" : entitySummary(item.selection);
-  const statusColor =
-    status === "ready"
-      ? "text-[hsl(var(--status-done))]"
-      : status === "failed"
-        ? "text-destructive"
-        : status === "expired"
-          ? "text-muted-foreground"
-          : "text-[hsl(var(--status-warn))]";
+  const failed = status === "failed";
+  const error = detail?.error ?? item.error;
+  const partCount = detail && detail.parts.length > 0 ? detail.parts.length : item.partCount;
+  const hasParts = !failed && (partCount ?? 0) > 0;
+  const expiry = status === "ready" ? linksExpire(detail?.expiresAt ?? item.expiresAt) : null;
+  // Only what exists: a failed backup has no parts or links to count.
+  const meta = failed
+    ? []
+    : [
+        ...(partCount ? [`${partCount} ${partCount === 1 ? "part" : "parts"}`] : []),
+        ...(item.totalBytes != null ? [formatDecimalBytes(item.totalBytes)] : []),
+        ...(item.encrypted ? ["encrypted"] : []),
+        ...(building ? ["being prepared"] : []),
+        ...(expiry ? [expiry] : []),
+      ];
 
-  const rowActions: RowAction[] = choices.map((choice) => ({
-    key: choice.key,
-    label: choice.label,
-    icon: choice.key === "oneFile" ? FileArchive : choice.key === "folder" ? FolderDown : Download,
-    onSelect: () => (choice.link ? clickDownload(choice.link) : choice.run?.()),
-  }));
-  // A backup of everything starts again from Back up now, behind the
-  // password and passphrase a re-run here cannot ask for.
-  if (item.kind !== "full") {
-    rowActions.push({ key: "rerun", label: "Run again", icon: RefreshCw, onSelect: () => void rerun() });
-  }
-  rowActions.push({ key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => void del() });
+  const rowActions: RowAction[] = [
+    ...inMenu.map((choice) => ({
+      key: choice.key,
+      label: choice.shortLabel,
+      icon: SET_DOWNLOAD_ICONS[choice.key],
+      onSelect: () => (choice.link ? clickDownload(choice.link) : choice.run?.()),
+    })),
+    ...(hasParts
+      ? [{ key: "parts", label: expanded ? "Hide parts" : "Show parts", icon: ListTree, onSelect: () => setExpanded((open) => !open) }]
+      : []),
+    // A backup of everything starts again from Back up now, behind the
+    // password and passphrase a re-run here cannot ask for.
+    ...(item.kind !== "full" ? [{ key: "rerun", label: "Run again", icon: RefreshCw, onSelect: () => void rerun() }] : []),
+    { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => void del() },
+  ];
 
   return (
     <RowActionsContextMenu items={rowActions}>
-      <div className="space-y-2">
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setExpanded((open) => !open)}
-            className="p-1 text-muted-foreground hover:text-foreground"
-            aria-expanded={expanded}
-            aria-label={expanded ? `Hide parts of ${summary}` : `Show parts of ${summary}`}
-          >
-            {expanded ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-3 text-sm">
-              <span className={`font-medium ${statusColor}`}>{STATUS_LABEL[status]}</span>
-              <span className="truncate text-muted-foreground">{summary}</span>
+      <div className="px-3 py-2">
+        <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+          {hasParts ? (
+            <button
+              type="button"
+              onClick={() => setExpanded((open) => !open)}
+              className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+              aria-expanded={expanded}
+              aria-label={expanded ? `Hide parts of ${summary}` : `Show parts of ${summary}`}
+            >
+              {expanded ? <ChevronDown className="h-4 w-4" aria-hidden="true" /> : <ChevronRight className="h-4 w-4" aria-hidden="true" />}
+            </button>
+          ) : (
+            <span className="h-5 w-5 shrink-0" aria-hidden="true" />
+          )}
+          <div className="min-w-0 flex-1 space-y-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span className={cn("shrink-0 rounded px-1.5 py-px text-[10px] font-medium", STATUS_CHIP[status])}>{STATUS_LABEL[status]}</span>
+              <span className="min-w-0 truncate text-sm font-medium text-foreground">{summary}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">{formatWhen(item.createdAt)}</span>
             </div>
-            <div className="mt-0.5 text-xs text-muted-foreground">
-              {formatWhen(item.createdAt)} · {item.partCount ?? "?"} parts · {item.totalBytes == null ? "—" : formatDecimalBytes(item.totalBytes)} · links for {formatTimeUntil(detail?.expiresAt ?? item.expiresAt)}
-              {item.encrypted ? " · encrypted" : ""}
-            </div>
-            {(detail?.error ?? item.error) && <div className="mt-1 text-xs text-destructive">{detail?.error ?? item.error}</div>}
-            {detail && (detail.skippedCount > 0 || detail.warningCount > 0) ? (
-              <div className="mt-2">
-                <ExportNotes exportId={item.exportId} skippedCount={detail.skippedCount} warningCount={detail.warningCount} />
+            {meta.length > 0 ? <p className="text-xs text-muted-foreground" data-row-meta>{meta.join(" · ")}</p> : null}
+            {failed ? (
+              <div className="text-xs" data-row-failure>
+                <p className="text-foreground">
+                  {EXPORT_FAILURE_WORDS[item.errorCode ?? "failed"]}
+                  {error ? (
+                    <>
+                      {" "}
+                      <button
+                        type="button"
+                        className="text-primary hover:underline"
+                        aria-expanded={detailsOpen}
+                        onClick={() => setDetailsOpen((open) => !open)}
+                      >
+                        {detailsOpen ? "Hide details" : "Details"}
+                      </button>
+                    </>
+                  ) : null}
+                </p>
+                {detailsOpen && error ? <p className="mt-1 break-words text-muted-foreground">{error}</p> : null}
               </div>
             ) : null}
+            {detail && !failed && (detail.skippedCount > 0 || detail.warningCount > 0) ? (
+              <ExportNotes exportId={item.exportId} skippedCount={detail.skippedCount} warningCount={detail.warningCount} variant="line" />
+            ) : null}
           </div>
-          <div className="flex shrink-0 items-center gap-1">
-            <SetDownloadButtons exportId={item.exportId} status={detail} download={download} size="sm" />
-            <RowActionsDropdown items={rowActions} ariaLabel="Export actions" />
+          <div className="flex basis-full items-center justify-start gap-1 pl-8 sm:basis-auto sm:justify-end sm:pl-0">
+            {onRow ? <SetDownloadButton choice={onRow} compact /> : null}
+            <RowActionsDropdown items={rowActions} ariaLabel="Export actions" contentClassName="w-56" triggerClassName="shrink-0" />
           </div>
         </div>
         {expanded && (
           detail === null ? (
-            <div className="pl-8 text-xs text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" aria-hidden="true" />Loading parts…</div>
+            <div className="mt-2 pl-8 text-xs text-muted-foreground"><Loader2 className="mr-1 inline h-3 w-3 animate-spin" aria-hidden="true" />Loading parts…</div>
           ) : (
-            <ul className="space-y-1 pl-8" aria-label="Parts">
+            <ul className="mt-2 space-y-1 pl-8" aria-label="Parts">
               {detail.parts.map((part) => (
                 <li key={part.partNumber} className="flex items-center gap-3 text-xs">
-                  <span className="w-16 text-muted-foreground">Part {part.partNumber}</span>
-                  <span className="flex-1 truncate font-mono">{part.filename}</span>
-                  <span className="w-16 text-right text-muted-foreground">{part.bytes == null ? "—" : formatDecimalBytes(part.bytes)}</span>
+                  <span className="w-16 shrink-0 text-muted-foreground">Part {part.partNumber}</span>
+                  <span className="min-w-0 flex-1 truncate font-mono">{part.filename}</span>
+                  <span className="w-16 shrink-0 text-right text-muted-foreground">{part.bytes == null ? "" : formatDecimalBytes(part.bytes)}</span>
                   {part.sha256 ? (
                     <button
                       type="button"
-                      className="text-muted-foreground hover:text-foreground"
+                      className="shrink-0 text-muted-foreground hover:text-foreground"
                       title={part.sha256}
                       aria-label={`Copy the SHA-256 of part ${part.partNumber}`}
                       onClick={() => {
@@ -416,13 +459,13 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
                     <a
                       href={part.downloadUrl}
                       download={part.filename}
-                      className="inline-flex h-8 items-center rounded-md px-2 text-muted-foreground hover:bg-accent hover:text-foreground"
+                      className="inline-flex h-8 shrink-0 items-center rounded-md px-2 text-muted-foreground hover:bg-accent hover:text-foreground"
                       aria-label={`Download part ${part.partNumber}`}
                     >
                       <Download className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
                   ) : (
-                    <span className="w-8 text-center text-muted-foreground">—</span>
+                    <span className="w-8 shrink-0" aria-hidden="true" />
                   )}
                 </li>
               ))}

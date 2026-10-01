@@ -134,8 +134,8 @@ export function DropZone({
           </p>
           <p id={hintId} className="text-xs text-muted-foreground">
             {isMobile
-              ? "Every part, and the manifest if you have it. Backups can be several GB: use Wi-Fi and keep this page open."
-              : "Every part, and the manifest if you have it, all at once or a few at a time, in any order."}
+              ? "The single file (Download as one file) on its own, or every part and the manifest if you have it. Backups can be several GB: use Wi-Fi and keep this page open."
+              : "The single file (Download as one file) on its own, or every part and the manifest if you have it, all at once or a few at a time, in any order."}
           </p>
         </div>
         <Button

@@ -218,6 +218,8 @@ export function useSetDownload(exportId: string, status: ExportStatusResponse | 
 export interface SetDownloadChoice {
   key: "oneFile" | "folder" | "eachPart";
   label: string;
+  /** The label without the size, for a compact row button or a menu item. */
+  shortLabel: string;
   /** The way to offer first. */
   primary: boolean;
   /** A plain link to the single file. */
@@ -240,6 +242,7 @@ export function setDownloadChoices(exportId: string, status: ExportStatusRespons
     choices.push({
       key: "oneFile",
       label: `Download as one file${status.bundleBytes ? ` (${formatDecimalBytes(status.bundleBytes)})` : ""}`,
+      shortLabel: "Download as one file",
       primary: true,
       link: { url: status.bundleUrl, filename: formatPreparedSetBundleFileName(exportId) },
     });
@@ -251,6 +254,8 @@ export function setDownloadChoices(exportId: string, status: ExportStatusRespons
         download.following && download.folderName && (building || download.savingNow)
           ? `Saving each part to “${download.folderName}”`
           : "Download all to a folder",
+      shortLabel:
+        download.following && (building || download.savingNow) ? "Saving to the folder" : "Download all to a folder",
       primary: !status.bundleUrl,
       run: () => void download.saveAllToFolder(),
     });
@@ -258,6 +263,7 @@ export function setDownloadChoices(exportId: string, status: ExportStatusRespons
     choices.push({
       key: "eachPart",
       label: download.following && building ? "Downloading each part as it appears" : "Download each part as it appears",
+      shortLabel: download.following && building ? "Downloading each part" : "Download each part",
       primary: true,
       run: download.followEachPart,
     });
@@ -265,36 +271,40 @@ export function setDownloadChoices(exportId: string, status: ExportStatusRespons
   return choices;
 }
 
-/** The choices as buttons: the single file as a plain link, the others as actions. */
-export function SetDownloadButtons({
-  exportId,
-  status,
-  download,
-  size = "default",
-}: {
-  exportId: string;
-  status: ExportStatusResponse | null;
-  download: SetDownload;
-  size?: "default" | "sm";
-}) {
-  const choices = setDownloadChoices(exportId, status, download);
+/** The icon each way to take a set wears, on a button or in a menu. */
+export const SET_DOWNLOAD_ICONS = { oneFile: FileArchive, folder: FolderDown, eachPart: Download } as const;
+
+/**
+ * One choice as a button: the single file as a plain link, the others as
+ * actions. `compact` is a list row's: small, with the short label.
+ */
+export function SetDownloadButton({ choice, compact = false }: { choice: SetDownloadChoice; compact?: boolean }) {
+  const Icon = SET_DOWNLOAD_ICONS[choice.key];
+  const variant = choice.primary ? "default" : "outline";
+  const className = compact ? "h-8 px-3 text-xs" : undefined;
+  const label = compact ? choice.shortLabel : choice.label;
+  return choice.link ? (
+    <Button asChild size={compact ? "sm" : "default"} variant={variant} className={className}>
+      <a href={choice.link.url} download={choice.link.filename}>
+        <Icon className="h-4 w-4" aria-hidden="true" />
+        {label}
+      </a>
+    </Button>
+  ) : (
+    <Button type="button" size={compact ? "sm" : "default"} variant={variant} className={className} onClick={choice.run}>
+      <Icon className="h-4 w-4" aria-hidden="true" />
+      {label}
+    </Button>
+  );
+}
+
+/** Every choice as a button, the one to offer first first. */
+export function SetDownloadButtons({ exportId, status, download }: { exportId: string; status: ExportStatusResponse | null; download: SetDownload }) {
   return (
     <>
-      {choices.map((choice) =>
-        choice.link ? (
-          <Button key={choice.key} asChild size={size} variant={choice.primary ? "default" : "outline"}>
-            <a href={choice.link.url} download={choice.link.filename}>
-              <FileArchive className="h-4 w-4" aria-hidden="true" />
-              {choice.label}
-            </a>
-          </Button>
-        ) : (
-          <Button key={choice.key} type="button" size={size} variant={choice.primary ? "default" : "outline"} onClick={choice.run}>
-            {choice.key === "folder" ? <FolderDown className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-            {choice.label}
-          </Button>
-        ),
-      )}
+      {setDownloadChoices(exportId, status, download).map((choice) => (
+        <SetDownloadButton key={choice.key} choice={choice} />
+      ))}
     </>
   );
 }

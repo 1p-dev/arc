@@ -216,7 +216,7 @@ export default function MovePanel({
         <Button
           type="button"
           onClick={() => void getCode()}
-          disabled={availability === null || !fits || Boolean(passphraseProblem)}
+          disabled={!fits || Boolean(passphraseProblem)}
         >
           <Send className="h-4 w-4" aria-hidden="true" />
           Get a move code

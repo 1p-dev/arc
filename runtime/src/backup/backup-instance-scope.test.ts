@@ -459,6 +459,12 @@ describe("the instance scope", () => {
     // And one outside the instance altogether.
     fs.linkSync(path.join(site, "index.js"), path.join(root, "outside.js"));
     await expect(runInstanceExport()).rejects.toThrow("instance/files/state/canvas/site/");
+    // Each failed backup knows its kind, for the row's short reason.
+    expect(
+      listExports()
+        .filter((record) => record.status === "failed")
+        .map((record) => record.errorCode),
+    ).toEqual(["credentialShaped", "credentialShaped"]);
   });
 
   it("R3, R5: a hosted site's folder swapped for a link after it is listed is never followed, into credentials or live databases", async () => {

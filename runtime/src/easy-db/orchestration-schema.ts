@@ -988,6 +988,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   migrateAddColumn(db, "backup_prepared_sets", "infoFilename", "TEXT");
   migrateAddColumn(db, "backup_prepared_sets", "infoServeToken", "TEXT");
   migrateAddColumn(db, "backup_prepared_sets", "bundleServeToken", "TEXT");
+  // What kind of failure a failed export had, for its row's short reason (backup/registry.ts).
+  migrateAddColumn(db, "backup_exports", "errorCode", "TEXT");
   migrateAddColumn(
     db,
     "memory_systems",

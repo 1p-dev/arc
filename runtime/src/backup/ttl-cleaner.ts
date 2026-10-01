@@ -85,7 +85,7 @@ async function runOnce(): Promise<void> {
       continue;
     }
     const error = "the backup was interrupted by a restart before it finished";
-    markExportFailed(exp.id, error);
+    markExportFailed(exp.id, error, "interrupted");
     discardPreparedSet(exp.id);
     writeAudit("system", "export.failed", exp.id, { error });
   }
