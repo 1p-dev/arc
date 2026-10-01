@@ -125,6 +125,7 @@ export class ZipPartWriter {
   private totalAppendedBytes = 0;
   private readonly folders = new FolderFileCounts();
   private readonly leftOutFiles: LeftOutFile[] = [];
+  private readonly omittedStoreKeys = new Set<string>();
   private leftOutTotal = 0;
   private leftOutForNameTotal = 0;
   private archive: Archiver | null = null;
@@ -224,6 +225,20 @@ export class ZipPartWriter {
     if (this.leftOutFiles.length < LEFT_OUT_LISTED) {
       this.leftOutFiles.push({ archivePath, reason, forName });
     }
+  }
+
+  /**
+   * Notes a whole store a backup without secrets left out because it holds
+   * credentials (the `instance` packer's `omitted.secretStores`, by census
+   * key), so the export lists it with what it left out.
+   */
+  noteOmittedStore(key: string): void {
+    this.omittedStoreKeys.add(key);
+  }
+
+  /** The stores noted as left out for holding credentials, sorted. */
+  get omittedStores(): string[] {
+    return [...this.omittedStoreKeys].toSorted();
   }
 
   /** Files counted per folder so far, for naming the busiest folders. */

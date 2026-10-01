@@ -1117,6 +1117,37 @@ describe("the token scan", () => {
     }
   });
 
+  it("reads no folder name inside a vendored package, but still every file name", () => {
+    // Firebase ships its typings under a `credentials` folder (seen in a job workspace on mai).
+    const firebase = "node_modules/firebase/node_modules/@firebase/auth/dist/src/core/credentials";
+    for (const file of [
+      `${firebase}/phone.d.ts`,
+      `${firebase}/oauth.d.ts`,
+      "node_modules/pkg/.credentials/notes.md",
+      "app/node_modules/x/vault-keys/index.js",
+    ]) {
+      expect(isSecretPath(file), file).toBe(false);
+    }
+    // A store's own file name is one wherever it is, a package included.
+    for (const file of [
+      `${firebase}/.env`,
+      `${firebase}/credentials`,
+      "node_modules/pkg/auth-profiles.json",
+      "node_modules/pkg/.docker/config.json",
+    ]) {
+      expect(isSecretPath(file), file).toBe(true);
+    }
+    // Outside a package the folder rule holds, a folder merely named like one included.
+    for (const file of [
+      "credentials/phone.d.ts",
+      "src/core/credentials/phone.d.ts",
+      "app/vault-keys/index.js",
+      "node_modules_backup/credentials/a.ts",
+    ]) {
+      expect(isSecretPath(file), file).toBe(true);
+    }
+  });
+
   it("finds Hugging Face and GitLab tokens, and never a git commit's hex", () => {
     // Built from pieces, so no whole token sits in the source.
     const body = "A1b2C3d4E5f6G7h8J9k0L1m2N3p4Q5r6S7t8";

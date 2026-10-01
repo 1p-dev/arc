@@ -357,6 +357,8 @@ interface PackState {
   ctx: PackContext;
   bundle: InstanceBundle;
   omittedStores: Set<string>;
+  /** Of `omittedStores`, the tables left out for binary data (listed with that reason as they are met). */
+  binaryStores: Set<string>;
 }
 
 function isSnapshotEntry(entry: CensusEntry): boolean {
@@ -736,6 +738,7 @@ const ROW_DUMP_SOURCES: ReadonlyArray<{ database: RowDumpDatabase; connection: (
  */
 function leaveOutBinaryTable(state: PackState, entry: CensusEntry, archivePath: string, error: BinaryCellError): void {
   state.omittedStores.add(censusKey(entry.store));
+  state.binaryStores.add(censusKey(entry.store));
   state.ctx.writer.noteLeftOut(archivePath, `${error.column} holds binary data: carried only with secrets.`, false);
 }
 
@@ -897,7 +900,7 @@ export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
     unclassified: [],
     sourceA2aOrigin: resolveA2aExpectedOrigin(),
   };
-  const state: PackState = { ctx, bundle, omittedStores: new Set() };
+  const state: PackState = { ctx, bundle, omittedStores: new Set(), binaryStores: new Set() };
 
   const { config, unclassifiedKeys, omittedKeys } = await readCarriedConfig(ctx.includeSecrets);
   bundle.configKeys = Object.keys(config).toSorted();
@@ -938,6 +941,13 @@ export async function packInstance(ctx: PackContext): Promise<ManifestEntity> {
     state.omittedStores.add(VAULT_STORE_KEY);
   }
   bundle.omitted.secretStores = [...state.omittedStores].toSorted();
+  // Named in the export's notes too, not only inside the archive: the
+  // operator sees on the Backups page which stores this backup does not hold.
+  for (const key of bundle.omitted.secretStores) {
+    if (!state.binaryStores.has(key)) {
+      ctx.writer.noteOmittedStore(key);
+    }
+  }
 
   const primary = Buffer.from(`${JSON.stringify(bundle, null, 2)}\n`, "utf-8");
   if (ctx.writer instanceof SizingPartWriter) {
