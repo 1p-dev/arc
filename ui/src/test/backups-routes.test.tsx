@@ -141,6 +141,12 @@ describe("Backups routes", () => {
     expect(heading()).toHaveTextContent("Backup");
     expect(screen.getByRole("button", { name: "Backup" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("button", { name: "Restore" })).not.toHaveAttribute("aria-current");
+    // It opens on Back up now and its two choices; each way's controls wait until one is chosen.
+    expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Download a backup/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Move to another Easy/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Past backups" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Download a backup/ }));
     await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts/)).toBeInTheDocument());
   });
 

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { CheckCircle2, Download, FileText, Loader2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { ArrowLeft, ArrowRightLeft, CheckCircle2, ChevronRight, Download, FileText, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Progress } from "@/components/ui/progress";
 import { formatDecimalBytes } from "@/lib/bytes";
+import { cn } from "@/lib/utils";
 import {
   describeBackupError,
   formatPreparedSetManifestFileName,
@@ -13,12 +15,14 @@ import {
   type ExportEstimateReady,
   type ExportListItem,
   type ExportStatusResponse,
+  type MoveAvailabilityResponse,
 } from "@/gateway/backupApi";
 import { clickDownload, downloadInTurn } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
 import { FULL_BACKUP_SELECTION, fullBackupFlags } from "./full-backup";
-import { Part } from "./ExportsList";
+import { ExportsList, Part } from "./ExportsList";
 import { MOVE_PANELS_WIRED, MoveMount, type MoveMountProps } from "./move-mount";
+import { moveIsLive } from "./move/move-view";
 import { EMPTY_PASSPHRASE, PassphraseFields, passphraseProblem, type PassphraseDraft } from "./PassphraseFields";
 import { usePasswordCheck } from "./PasswordCheck";
 
@@ -33,13 +37,37 @@ function formatWhen(iso: string | null | undefined): string {
 /** How often the tab asks how far the measuring has got. */
 const ESTIMATE_POLL_MS = 2_000;
 
+/** The two ways a backup of everything can go. */
+export type BackupPath = "download" | "move";
+
+const PATH_WORDS: Record<BackupPath, { title: string; card: string; area: string }> = {
+  download: {
+    title: "Download a backup",
+    card: "Save the whole instance as files on this computer.",
+    area: "Easy prepares the backup as files to download to this computer, now or later. A broken download resumes where it stopped.",
+  },
+  move: {
+    title: "Move to another Easy",
+    card: "Copy everything straight to another Easy, using a move code.",
+    area: "Easy prepares the backup and gives you a one-time code. On the other Easy, open Backups, then Restore, and paste the code under Pull from another Easy. The backup goes straight across; nothing passes through this computer.",
+  },
+};
+
+const NO_PUBLIC_ADDRESS = "This instance has no public address, so another Easy can't pull from it. Download a backup instead.";
+
 /**
- * The Backup tab: one backup of the whole instance, with two ways out, in this
- * order: Move to another Easy (lane 6's panel) and Download backup.
+ * The Backup tab: Back up now, then one of two plain choices, Download a
+ * backup or Move to another Easy. Choosing one shows only that way's area;
+ * Change goes back to the choice. Past backups sit below, folded away.
  */
 export default function BackupTab() {
   const api = useBackupApi();
   const [passwordDialog, askReauth] = usePasswordCheck();
+  const [path, setPath] = useState<BackupPath | null>(null);
+  // The move's area stays mounted once opened, hidden while another is shown,
+  // so Change never loses a code that is shown only once.
+  const [moveOpened, setMoveOpened] = useState(false);
+  const [moveAvailability, setMoveAvailability] = useState<MoveAvailabilityResponse | null>(null);
   const [includeSecrets, setIncludeSecrets] = useState(false);
   const [protect, setProtect] = useState(false);
   const [passphrase, setPassphrase] = useState<PassphraseDraft>(EMPTY_PASSPHRASE);
@@ -51,6 +79,15 @@ export default function BackupTab() {
   const [latest, setLatest] = useState<ExportListItem | null | undefined>(undefined);
   const [exportId, setExportId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [pastOpen, setPastOpen] = useState(false);
+  const [pastReload, setPastReload] = useState(0);
+
+  const areaHeadingRef = useRef<HTMLHeadingElement>(null);
+  const downloadCardRef = useRef<HTMLButtonElement>(null);
+  const moveCardRef = useRef<HTMLButtonElement>(null);
+  // Where focus goes after the operator chooses or changes the way; a resumed
+  // backup opens its area without taking focus.
+  const focusAfter = useRef<"area" | BackupPath | null>(null);
 
   const usePassphrase = includeSecrets || protect;
   const problem = usePassphrase ? passphraseProblem(passphrase) : null;
@@ -95,8 +132,21 @@ export default function BackupTab() {
     };
   }, [api, includeSecrets, measureAgain]);
 
-  // The last full backup: its line under the heading, and its links when it
-  // is still being prepared or ready.
+  // Whether a move can be offered at all: without a public address its choice
+  // is shown off, with the reason, rather than opening onto a dead end.
+  useEffect(() => {
+    if (!MOVE_PANELS_WIRED) return;
+    let alive = true;
+    api.moveAvailability().then(
+      (answer) => { if (alive) setMoveAvailability(answer); },
+      () => undefined,
+    );
+    return () => { alive = false; };
+  }, [api]);
+
+  // The last full backup, for the line over Past backups. One still going
+  // reopens where the operator left it: a live move on Move, a download still
+  // being prepared on Download. A finished one waits under Past backups.
   useEffect(() => {
     let alive = true;
     api.listExports({ kind: "full", limit: 1 }).then(
@@ -104,14 +154,60 @@ export default function BackupTab() {
         if (!alive) return;
         const item = page.items[0] ?? null;
         setLatest(item);
-        if (item && (item.status === "building" || item.status === "ready")) {
+        if (!item || (item.status !== "building" && item.status !== "ready")) return;
+        const resumeDownload = () => {
+          if (item.status !== "building") return;
           setExportId((current) => current ?? item.exportId);
+          setPath((current) => current ?? "download");
+        };
+        if (!MOVE_PANELS_WIRED) {
+          resumeDownload();
+          return;
         }
+        // Only a move has a move status; any other backup answers not_found.
+        api.moveStatus({ exportId: item.exportId }).then(
+          (move) => {
+            if (!alive || !moveIsLive(move)) return;
+            setMoveOpened(true);
+            setPath((current) => current ?? "move");
+          },
+          () => { if (alive) resumeDownload(); },
+        );
       },
       () => { if (alive) setLatest(null); },
     );
     return () => { alive = false; };
   }, [api]);
+
+  // After a backup starts or Past backups is refreshed, the line over it follows.
+  useEffect(() => {
+    if (pastReload === 0) return;
+    let alive = true;
+    api.listExports({ kind: "full", limit: 1 }).then(
+      (page) => { if (alive) setLatest(page.items[0] ?? null); },
+      () => undefined,
+    );
+    return () => { alive = false; };
+  }, [api, pastReload]);
+
+  useEffect(() => {
+    const target = focusAfter.current;
+    focusAfter.current = null;
+    if (target === "area") areaHeadingRef.current?.focus();
+    else if (target === "download") downloadCardRef.current?.focus();
+    else if (target === "move") moveCardRef.current?.focus();
+  }, [path]);
+
+  const choose = useCallback((next: BackupPath) => {
+    focusAfter.current = "area";
+    if (next === "move") setMoveOpened(true);
+    setPath(next);
+  }, []);
+
+  const change = useCallback(() => {
+    focusAfter.current = path;
+    setPath(null);
+  }, [path]);
 
   const startDownload = async () => {
     if (problem) {
@@ -136,6 +232,7 @@ export default function BackupTab() {
         reauth: { password },
       });
       setExportId(started.exportId);
+      setPastReload((n) => n + 1);
     } catch (err) {
       toast.error(describeBackupError(err));
     } finally {
@@ -151,89 +248,236 @@ export default function BackupTab() {
     estimate,
     askReauth,
   };
+  const moveOff = moveAvailability !== null && !moveAvailability.available;
+  // Once a download has started, its options no longer change anything.
+  const showOptions = path === "move" || (path === "download" && !exportId);
+
+  const sizeWords = path === "move" ? "Size to send" : "Download size";
+  const options = (
+    <div className="space-y-4">
+      <div className="space-y-3">
+        <Part
+          label="Include secrets"
+          sub="passwords, API keys, connected accounts and sign-ins; the backup is then encrypted with a passphrase"
+          checked={includeSecrets}
+          onChange={setIncludeSecrets}
+          danger
+        />
+        {!includeSecrets ? (
+          <Part label="Protect with a passphrase" sub="encrypt the backup even without secrets" checked={protect} onChange={setProtect} />
+        ) : null}
+        {usePassphrase ? (
+          <div className="pl-6">
+            <PassphraseFields value={passphrase} onChange={setPassphrase} idPrefix="backup-passphrase" />
+          </div>
+        ) : (
+          <p className="text-xs text-muted-foreground">
+            Even without secrets, a backup holds every chat, contact and file. Keep it somewhere safe, or protect it with a passphrase.
+          </p>
+        )}
+      </div>
+      <div className="space-y-1">
+        <p className="text-sm text-muted-foreground">
+          {estimate
+            ? `${sizeWords}: about ${formatDecimalBytes(estimate.archiveBytes)} in ${estimate.partCount} ${estimate.partCount === 1 ? "part" : "parts"}.`
+            : estimateError
+              ? estimateError
+              : measuring
+                ? measuringWords(measuring)
+                : "Working out the size…"}
+        </p>
+        {estimateError ? (
+          <Button type="button" variant="outline" size="sm" onClick={() => setMeasureAgain((n) => n + 1)}>Measure again</Button>
+        ) : null}
+        {estimate?.notMeasured?.length ? (
+          <p className="text-sm text-muted-foreground">
+            {`Not measured: ${estimate.notMeasured.length === 1 ? "a folder" : `${estimate.notMeasured.length} folders`} on a network drive (${estimate.notMeasured.join(", ")}). The backup will be larger by what ${estimate.notMeasured.length === 1 ? "it holds" : "they hold"}, so it is prepared a part or two at a time.`}
+          </p>
+        ) : null}
+        {estimate && !estimate.fits ? (
+          <p role="alert" className="text-sm text-destructive">
+            This instance hasn't room to prepare the backup, even two parts at a time: it needs about{" "}
+            {formatDecimalBytes(Math.ceil((estimate.archiveBytes / Math.max(1, estimate.partCount)) * 2))} free and has {formatDecimalBytes(estimate.freeBytes)}.
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
 
   return (
     <div className="space-y-8" data-assist-surface="Backups › Backup">
-      <section aria-labelledby="backup-heading" className="space-y-4">
-        <div className="space-y-1">
-          <h2 id="backup-heading" className="text-lg font-semibold">Back up everything</h2>
-          <p className="text-sm text-muted-foreground">
-            {estimate
-              ? `Download size: about ${formatDecimalBytes(estimate.archiveBytes)} in ${estimate.partCount} ${estimate.partCount === 1 ? "part" : "parts"}.`
-              : estimateError
-                ? estimateError
-                : measuring
-                  ? measuringWords(measuring)
-                  : "Working out the size…"}
-            {latest ? ` Last backup: ${formatWhen(latest.createdAt)}.` : latest === null ? " No backup yet." : ""}
-          </p>
-          {estimateError ? (
-            <Button type="button" variant="outline" size="sm" onClick={() => setMeasureAgain((n) => n + 1)}>Measure again</Button>
-          ) : null}
-          {estimate?.notMeasured?.length ? (
-            <p className="text-sm text-muted-foreground">
-              {`Not measured: ${estimate.notMeasured.length === 1 ? "a folder" : `${estimate.notMeasured.length} folders`} on a network drive (${estimate.notMeasured.join(", ")}). The backup will be larger by what ${estimate.notMeasured.length === 1 ? "it holds" : "they hold"}, so it is prepared a part or two at a time.`}
-            </p>
-          ) : null}
-          {estimate && !estimate.fits ? (
-            <p role="alert" className="text-sm text-destructive">
-              This instance hasn't room to prepare the backup, even two parts at a time: it needs about{" "}
-              {formatDecimalBytes(Math.ceil((estimate.archiveBytes / Math.max(1, estimate.partCount)) * 2))} free and has {formatDecimalBytes(estimate.freeBytes)}.
-            </p>
-          ) : null}
-        </div>
-        <div className="space-y-3">
-          <Part
-            label="Include secrets"
-            sub="passwords, API keys, connected accounts and sign-ins; the backup is then encrypted with a passphrase"
-            checked={includeSecrets}
-            onChange={setIncludeSecrets}
-            danger
-          />
-          {!includeSecrets ? (
-            <Part label="Protect with a passphrase" sub="encrypt the backup even without secrets" checked={protect} onChange={setProtect} />
-          ) : null}
-          {usePassphrase ? (
-            <div className="pl-6">
-              <PassphraseFields value={passphrase} onChange={setPassphrase} idPrefix="backup-passphrase" />
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              Even without secrets, a backup holds every chat, contact and file. Keep it somewhere safe, or protect it with a passphrase.
-            </p>
-          )}
-        </div>
-      </section>
-
-      {MOVE_PANELS_WIRED ? (
-        <section aria-labelledby="move-heading" className="space-y-3">
-          <div>
-            <h2 id="move-heading" className="text-lg font-semibold">Move to another Easy</h2>
-            <p className="text-xs text-muted-foreground">
-              Get a one-time code and paste it on the new instance. The backup goes straight across; nothing passes through this computer.
-            </p>
+      {path === null ? (
+        <section aria-labelledby="backup-now-heading" className="space-y-4 animate-in fade-in-0 duration-200 motion-reduce:animate-none">
+          <div className="space-y-1">
+            <h2 id="backup-now-heading" className="text-lg font-semibold">Back up now</h2>
+            <p className="text-sm text-muted-foreground">Choose where the backup goes.</p>
           </div>
-          <MoveMount {...moveProps} />
+          <div className="grid gap-3 sm:grid-cols-2" data-testid="backup-choices">
+            <PathCard
+              cardRef={downloadCardRef}
+              icon={<Download className="h-5 w-5" aria-hidden="true" />}
+              title={PATH_WORDS.download.title}
+              description={PATH_WORDS.download.card}
+              onChoose={() => choose("download")}
+            />
+            {MOVE_PANELS_WIRED ? (
+              <PathCard
+                cardRef={moveCardRef}
+                icon={<ArrowRightLeft className="h-5 w-5" aria-hidden="true" />}
+                title={PATH_WORDS.move.title}
+                description={moveOff ? NO_PUBLIC_ADDRESS : PATH_WORDS.move.card}
+                disabled={moveOff}
+                onChoose={() => choose("move")}
+              />
+            ) : null}
+          </div>
         </section>
       ) : null}
 
-      <section aria-labelledby="download-heading" className="space-y-3">
-        <div>
-          <h2 id="download-heading" className="text-lg font-semibold">{MOVE_PANELS_WIRED ? "Or download backup" : "Download backup"}</h2>
-          <p className="text-xs text-muted-foreground">Prepared links you can download now or later; a broken download resumes where it stopped.</p>
+      {/* The chosen way's area. It stays mounted, hidden, while the choice is
+          shown again, so Change never drops a move's code or a download's links. */}
+      <section
+        hidden={path === null}
+        aria-labelledby={path ? "backup-path-heading" : undefined}
+        className="space-y-5 animate-in fade-in-0 slide-in-from-bottom-1 duration-200 motion-reduce:animate-none"
+        data-assist-surface={path === "move" ? "Backups › Backup › Move" : path === "download" ? "Backups › Backup › Download" : undefined}
+      >
+        {path ? (
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex min-w-0 items-start gap-3">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sidebar-accent text-brand-icon" aria-hidden="true">
+                {path === "move" ? <ArrowRightLeft className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+              </span>
+              <div className="min-w-0 space-y-1">
+                <h2 id="backup-path-heading" ref={areaHeadingRef} tabIndex={-1} className="text-lg font-semibold focus:outline-none">
+                  {PATH_WORDS[path].title}
+                </h2>
+                <p className="text-sm text-muted-foreground">{PATH_WORDS[path].area}</p>
+              </div>
+            </div>
+            <Button type="button" variant="ghost" size="sm" className="h-8 shrink-0" onClick={change} aria-label="Change how to back up">
+              <ArrowLeft className="h-4 w-4" aria-hidden="true" />
+              Change
+            </Button>
+          </div>
+        ) : null}
+
+        {showOptions ? options : null}
+
+        <div hidden={path !== "download"} className="space-y-2">
+          {exportId ? (
+            <PreparedDownload
+              exportId={exportId}
+              aboutParts={estimate?.partCount ?? null}
+              onStartAnother={() => {
+                setExportId(null);
+                setPastReload((n) => n + 1);
+              }}
+            />
+          ) : (
+            <>
+              <Button type="button" onClick={() => void startDownload()} disabled={starting || !fits || Boolean(usePassphrase && problem)}>
+                {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
+                {starting ? "Starting…" : "Download backup"}
+              </Button>
+              {usePassphrase && problem ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
+            </>
+          )}
         </div>
-        {exportId ? (
-          <PreparedDownload exportId={exportId} aboutParts={estimate?.partCount ?? null} onStartAnother={() => setExportId(null)} />
-        ) : (
-          <Button type="button" onClick={() => void startDownload()} disabled={starting || !fits || Boolean(usePassphrase && problem)}>
-            {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-            {starting ? "Starting…" : "Download backup"}
-          </Button>
-        )}
-        {usePassphrase && problem && !exportId ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
+
+        {MOVE_PANELS_WIRED && moveOpened ? (
+          <div hidden={path !== "move"}>
+            <MoveMount {...moveProps} />
+          </div>
+        ) : null}
       </section>
+
+      <Collapsible open={pastOpen} onOpenChange={setPastOpen} asChild>
+        <section aria-labelledby="past-backups-heading" className="space-y-3 border-t border-border pt-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <h2 id="past-backups-heading" className="text-base font-semibold">
+                <CollapsibleTrigger className="group inline-flex min-h-8 items-center gap-1.5 rounded-md text-left hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
+                  Past backups
+                </CollapsibleTrigger>
+              </h2>
+              <p className="pl-6 text-xs text-muted-foreground">
+                {latest ? `Last backup: ${formatWhen(latest.createdAt)}.` : latest === null ? "No backup yet." : ""}
+              </p>
+            </div>
+            {pastOpen ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-8 w-8 shrink-0 rounded-full p-0"
+                onClick={() => setPastReload((n) => n + 1)}
+                aria-label="Refresh past backups"
+              >
+                <RefreshCw className="h-4 w-4" aria-hidden="true" />
+              </Button>
+            ) : null}
+          </div>
+          <CollapsibleContent>
+            <ExportsList
+              kind="full"
+              reloadKey={pastReload}
+              label="Past backups"
+              showHeading={false}
+              emptyText="No backups yet. Back up now prepares one, and it is listed here."
+            />
+          </CollapsibleContent>
+        </section>
+      </Collapsible>
       {passwordDialog}
     </div>
+  );
+}
+
+/** One of the two choices: a large card, side by side with the other, stacked on a phone. */
+function PathCard({
+  cardRef,
+  icon,
+  title,
+  description,
+  disabled = false,
+  onChoose,
+}: {
+  cardRef: RefObject<HTMLButtonElement>;
+  icon: ReactNode;
+  title: string;
+  description: string;
+  disabled?: boolean;
+  onChoose: () => void;
+}) {
+  return (
+    <button
+      ref={cardRef}
+      type="button"
+      onClick={onChoose}
+      disabled={disabled}
+      className={cn(
+        "flex w-full items-start gap-3 rounded-lg border border-border p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-[9rem] sm:flex-col sm:p-5",
+        disabled
+          ? "cursor-not-allowed bg-muted/40"
+          : "bg-card hover:border-brand-icon/40 hover:shadow-[0_4px_18px_-6px_hsl(var(--brand-icon)/0.18)]",
+      )}
+    >
+      <span
+        className={cn(
+          "flex h-10 w-10 shrink-0 items-center justify-center rounded-lg",
+          disabled ? "bg-muted text-muted-foreground" : "bg-sidebar-accent text-brand-icon",
+        )}
+        aria-hidden="true"
+      >
+        {icon}
+      </span>
+      <span className="min-w-0 space-y-1">
+        <span className={cn("block text-base font-semibold", disabled ? "text-muted-foreground" : "text-foreground")}>{title}</span>
+        <span className="block text-sm text-muted-foreground">{description}</span>
+      </span>
+    </button>
   );
 }
 

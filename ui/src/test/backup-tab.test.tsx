@@ -1,8 +1,10 @@
 /** @vitest-environment jsdom */
 
 /**
- * The Backup tab: the estimate and the last backup, Include secrets and
- * Protect with a passphrase, the password re-check, one prepared backup of the
+ * The Backup tab: Back up now with two choices, Download a backup or Move to
+ * another Easy, each opening only its own area, Change going back, and Past
+ * backups folded below. In each area: Include secrets and Protect with a
+ * passphrase, the estimate, the password re-check, one prepared backup of the
  * whole instance, and its download view in both modes, with what the backup
  * left out or flagged, read a page at a time. Download all clicks
  * each prepared link through the browser's download manager: no part is ever
@@ -11,7 +13,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ExportNote, ExportStatusResponse, Page } from "@/gateway/backupApi";
+import type { ExportListItem, ExportNote, ExportStatusResponse, MoveStatusResponse, Page } from "@/gateway/backupApi";
 import { fakeGateway, rpcError } from "./backup-fixtures";
 
 const state = vi.hoisted(() => ({
@@ -62,6 +64,8 @@ let starts: Array<Record<string, unknown>>;
 let current: ExportStatusResponse;
 let notes: ExportNote[];
 let notesError: Error | null;
+let listCalls: Array<Record<string, unknown>>;
+let move: MoveStatusResponse | null;
 
 /** `backup.export.notes` as the runtime pages it: a cursor, a limit, the whole count. */
 function notesPage(params: Record<string, unknown>): Page<ExportNote> {
@@ -73,11 +77,58 @@ function notesPage(params: Record<string, unknown>): Page<ExportNote> {
   return { items, nextCursor: next < notes.length ? String(next) : null, total: notes.length };
 }
 
-function install(options: { fits?: boolean; latest?: boolean; start?: () => unknown; estimate?: () => unknown } = {}) {
+const CODE = `easy-move-1.${"A".repeat(120)}`;
+
+function fullBackup(overrides: Partial<ExportListItem> = {}): ExportListItem {
+  return {
+    exportId: "old1",
+    kind: "full",
+    createdAt: "2026-09-29T12:02:00.000Z",
+    status: "expired",
+    includesSecrets: false,
+    encrypted: false,
+    partCount: 9,
+    totalBytes: 4 * GB,
+    section: null,
+    selection: FULL_BACKUP_SELECTION,
+    expiresAt: null,
+    error: null,
+    ...overrides,
+  };
+}
+
+function moveStatus(overrides: Partial<MoveStatusResponse> = {}): MoveStatusResponse {
+  return {
+    exportId: "e1",
+    state: "waiting",
+    expiresAt: "2026-10-01T18:00:00.000Z",
+    claimedBy: null,
+    partsConfirmed: 0,
+    partsTotal: 3,
+    refusal: null,
+    parts: [],
+    refusalDetail: null,
+    ...overrides,
+  };
+}
+
+function install(
+  options: {
+    fits?: boolean;
+    latest?: boolean | ExportListItem;
+    start?: () => unknown;
+    estimate?: () => unknown;
+    moveAvailable?: boolean;
+    move?: MoveStatusResponse | null;
+  } = {},
+) {
   starts = [];
   current = status();
   notes = [];
   notesError = null;
+  listCalls = [];
+  move = options.move ?? null;
+  const latest = options.latest === true ? fullBackup() : options.latest || null;
   state.gateway = fakeGateway({
     "backup.export.estimate": () => options.estimate?.() ?? ({
       state: "ready",
@@ -90,29 +141,11 @@ function install(options: { fits?: boolean; latest?: boolean; start?: () => unkn
       fits: options.fits ?? true,
     }),
     "backup.export.list": (params) => {
-      expect(params).toMatchObject({ kind: "full", limit: 1 });
-      return options.latest
-        ? {
-            items: [
-              {
-                exportId: "old1",
-                kind: "full",
-                createdAt: "2026-09-29T12:02:00.000Z",
-                status: "expired",
-                includesSecrets: false,
-                encrypted: false,
-                partCount: 9,
-                totalBytes: 4 * GB,
-                section: null,
-                selection: FULL_BACKUP_SELECTION,
-                expiresAt: null,
-                error: null,
-              },
-            ],
-            nextCursor: null,
-            total: 1,
-          }
-        : { items: [], nextCursor: null, total: 0 };
+      // The tab asks only for backups of everything: the latest one, or Past backups a page at a time.
+      expect(params).toMatchObject({ kind: "full" });
+      expect(params).not.toHaveProperty("section");
+      listCalls.push(params);
+      return latest ? { items: [latest], nextCursor: null, total: 1 } : { items: [], nextCursor: null, total: 0 };
     },
     "backup.export.start": (params) => {
       starts.push(params);
@@ -121,6 +154,19 @@ function install(options: { fits?: boolean; latest?: boolean; start?: () => unkn
     },
     "backup.export.status": () => current,
     "backup.export.notes": notesPage,
+    "backup.move.availability": () => ({
+      available: options.moveAvailable ?? true,
+      refusal: options.moveAvailable === false ? "no_public_address" : null,
+      maxPartBytes: GB,
+    }),
+    "backup.move.issue": () => {
+      move = moveStatus();
+      return { exportId: "e1", code: CODE, expiresAt: "2026-10-01T18:00:00.000Z" };
+    },
+    "backup.move.status": () => {
+      if (!move) throw rpcError("not_found", "There is no move code for that backup.");
+      return move;
+    },
   });
 }
 
@@ -142,18 +188,210 @@ function renderTab() {
   );
 }
 
-async function enterPassword(value = "hunter2") {
+async function enterPassword(value = "hunter2", confirm = "Prepare backup") {
   const dialog = await screen.findByRole("dialog");
   fireEvent.change(within(dialog).getByLabelText("Your password"), { target: { value } });
-  fireEvent.click(within(dialog).getByRole("button", { name: "Prepare backup" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: confirm }));
 }
 
-describe("the Backup tab", () => {
-  it("states the size of everything and the last backup", async () => {
+function choice(name: "Download a backup" | "Move to another Easy") {
+  return screen.getByRole("button", { name: new RegExp(`^${name}`) });
+}
+
+/** Back up now, then Download a backup. */
+async function openDownload() {
+  fireEvent.click(await screen.findByRole("button", { name: /^Download a backup/ }));
+  return screen.findByRole("button", { name: "Download backup" });
+}
+
+/** Back up now, then Move to another Easy. */
+async function openMove() {
+  fireEvent.click(await screen.findByRole("button", { name: /^Move to another Easy/ }));
+  return screen.findByRole("button", { name: /Get a move code/ });
+}
+
+describe("Back up now", () => {
+  it("opens on two choices, download first, and nothing from either way yet", async () => {
+    renderTab();
+    expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
+    const download = choice("Download a backup");
+    const moveCard = choice("Move to another Easy");
+    expect(download).toHaveTextContent("Save the whole instance as files on this computer.");
+    expect(moveCard).toHaveTextContent("Copy everything straight to another Easy, using a move code.");
+    expect(download.compareDocumentPosition(moveCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(moveCard).toBeEnabled());
+    // Neither way's controls show until one is chosen.
+    expect(screen.queryByRole("checkbox", { name: /Include secrets/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download backup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Download size|Size to send/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Change/ })).not.toBeInTheDocument();
+  });
+
+  it("stacks the two choices on a phone and sets them side by side from the small breakpoint", () => {
+    renderTab();
+    const grid = screen.getByTestId("backup-choices");
+    expect(grid).toHaveClass("grid", "sm:grid-cols-2");
+    expect(grid.className.split(/\s+/)).not.toContain("grid-cols-2");
+    expect(within(grid).getAllByRole("button")).toHaveLength(2);
+  });
+
+  it("choosing Download shows only the download controls, with the size, and moves focus to it", async () => {
+    renderTab();
+    await openDownload();
+    expect(screen.getByRole("heading", { name: "Download a backup" })).toHaveFocus();
+    expect(screen.queryByRole("heading", { name: "Back up now" })).not.toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Pull from another Easy/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Move to another Easy/ })).not.toBeInTheDocument();
+  });
+
+  it("choosing Move shows only the move controls: how to use the code, the options, the size and Get a move code", async () => {
+    renderTab();
+    const get = await openMove();
+    expect(screen.getByRole("heading", { name: "Move to another Easy" })).toHaveFocus();
+    expect(screen.getByText(/open Backups, then Restore, and paste the code under Pull from another Easy/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/Size to send: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
+    await waitFor(() => expect(get).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Download backup" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Download size/)).not.toBeInTheDocument();
+  });
+
+  it("Change goes back to the choice, focused on the way just left", async () => {
+    renderTab();
+    await openDownload();
+    fireEvent.click(screen.getByRole("button", { name: /Change/ }));
+    expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
+    expect(choice("Download a backup")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "Download backup" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Include secrets/ })).not.toBeInTheDocument();
+
+    await openMove();
+    fireEvent.click(screen.getByRole("button", { name: /Change/ }));
+    expect(choice("Move to another Easy")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
+  });
+
+  it("keeps a move's code, shown only once, through Change and the other way", async () => {
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    renderTab();
+    const get = await openMove();
+    await waitFor(() => expect(get).toBeEnabled());
+    fireEvent.click(get);
+    await enterPassword("hunter2", "Get code");
+    const field = await screen.findByRole("textbox", { name: /Your move code/ });
+    expect(field).toHaveValue(CODE);
+    expect(screen.getByText(/Use it by/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /^Copy$/ }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(CODE));
+
+    fireEvent.click(screen.getByRole("button", { name: /Change/ }));
+    await openDownload();
+    // Nothing of the move shows on the download side.
+    expect(screen.queryByRole("textbox", { name: /Your move code/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Revoke code/ })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Change/ }));
+    fireEvent.click(choice("Move to another Easy"));
+    expect(await screen.findByRole("textbox", { name: /Your move code/ })).toHaveValue(CODE);
+    expect(screen.queryByRole("button", { name: "Download backup" })).not.toBeInTheDocument();
+  });
+
+  it("shows Move off, with the reason and the download instead, when this instance has no public address", async () => {
+    install({ moveAvailable: false });
+    renderTab();
+    await waitFor(() => expect(choice("Move to another Easy")).toBeDisabled());
+    expect(choice("Move to another Easy")).toHaveTextContent(/has no public address.*Download a backup instead/);
+    expect(choice("Download a backup")).toBeEnabled();
+  });
+
+  it("reopens on Download when a download is still being prepared", async () => {
+    install({ latest: fullBackup({ exportId: "e1", status: "building" }) });
+    current = status({ phase: "packing", status: "building", progress: { entitiesDone: 5, entitiesTotal: 20 }, parts: status().parts.slice(0, 2), manifestUrl: null });
+    renderTab();
+    expect(await screen.findByText(/Preparing your backup: part 2/)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Download a backup" })).toBeInTheDocument();
+    // A resumed area does not take focus from wherever the operator is.
+    expect(screen.getByRole("heading", { name: "Download a backup" })).not.toHaveFocus();
+    // Its options no longer change anything, so they are not shown.
+    expect(screen.queryByRole("checkbox", { name: /Include secrets/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
+  });
+
+  it("reopens on Move when a move is still going, without the download's links", async () => {
+    install({ latest: fullBackup({ exportId: "e1", status: "ready" }), move: moveStatus() });
+    renderTab();
+    expect(await screen.findByText(/^Waiting for the new instance\./)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Move to another Easy" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Backup parts" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Download all" })).not.toBeInTheDocument();
+  });
+
+  it("leaves a finished backup under Past backups and opens on the choice", async () => {
+    install({ latest: fullBackup({ exportId: "e1", status: "ready" }) });
+    renderTab();
+    await waitFor(() => expect(screen.getByText(/Last backup:/)).toBeInTheDocument());
+    expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Backup parts" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Past backups", () => {
+  it("sit below the start, folded, with the last backup's date", async () => {
     install({ latest: true });
     renderTab();
-    await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
-    expect(screen.getByText(/Last backup:/)).toBeInTheDocument();
+    const past = screen.getByRole("heading", { name: "Past backups" });
+    const start = screen.getByRole("heading", { name: "Back up now" });
+    expect(start.compareDocumentPosition(past) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(await screen.findByText(/Last backup:/)).toBeInTheDocument();
+    expect(within(past).getByRole("button", { name: "Past backups" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("list", { name: "Past backups" })).not.toBeInTheDocument();
+    // Folded, only the latest is read, for its date.
+    expect(listCalls).toEqual([{ kind: "full", limit: 1 }]);
+  });
+
+  it("says when there is none yet", async () => {
+    renderTab();
+    expect(await screen.findByText("No backup yet.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Past backups" }));
+    expect(await screen.findByText(/No backups yet\. Back up now prepares one/)).toBeInTheDocument();
+  });
+
+  it("opens to list backups of everything a page at a time, without Run again", async () => {
+    install({ latest: true });
+    renderTab();
+    await screen.findByText(/Last backup:/);
+    fireEvent.click(screen.getByRole("button", { name: "Past backups" }));
+    const list = await screen.findByRole("list", { name: "Past backups" });
+    expect(within(list).getByText("Full backup")).toBeInTheDocument();
+    expect(within(list).getByText("Expired")).toBeInTheDocument();
+    expect(listCalls.at(-1)).toEqual({ kind: "full", cursor: undefined, limit: 20 });
+    fireEvent.click(screen.getByRole("button", { name: "Refresh past backups" }));
+    await waitFor(() => expect(listCalls.filter((call) => call.limit === 20).length).toBe(2));
+    // A backup of everything starts again from Back up now, never by Run again.
+    const trigger = within(await screen.findByRole("list", { name: "Past backups" })).getByRole("button", { name: "Export actions" });
+    await act(async () => {
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      await Promise.resolve();
+    });
+    const menu = await screen.findByRole("menu");
+    expect(within(menu).getByRole("menuitem", { name: /Delete/ })).toBeInTheDocument();
+    expect(within(menu).queryByRole("menuitem", { name: /Run again/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("the download area", () => {
+  it("states the size of everything after the options, and the start below them", async () => {
+    renderTab();
+    const start = await openDownload();
+    const size = await screen.findByText(/Download size: about 4\.20 GB in 9 parts\./);
+    const includeTick = screen.getByRole("checkbox", { name: /Include secrets/ });
+    expect(includeTick.compareDocumentPosition(size) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(size.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(state.gateway.request).toHaveBeenCalledWith("backup.export.estimate", {
       scope: { kind: "instance" },
       selection: FULL_BACKUP_SELECTION,
@@ -172,6 +410,7 @@ describe("the Backup tab", () => {
       },
     });
     renderTab();
+    await openDownload();
     expect(await screen.findByText(/Measuring… 3 of 9 items, 1,200 files so far\./)).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument(), { timeout: 5000 });
     expect(asked).toBe(2);
@@ -189,6 +428,7 @@ describe("the Backup tab", () => {
       },
     });
     renderTab();
+    await openDownload();
     expect(await screen.findByText(/took longer than 600 seconds/)).toBeInTheDocument();
     // Nothing asks again on its own.
     expect(asked).toHaveLength(1);
@@ -215,6 +455,7 @@ describe("the Backup tab", () => {
       }),
     });
     renderTab();
+    await openDownload();
     expect(await screen.findByText(/Not measured: a folder on a network drive \(\/mnt\/nas\)\. The backup will be larger by what it holds/)).toBeInTheDocument();
   });
 
@@ -225,7 +466,7 @@ describe("the Backup tab", () => {
 
   it("prepares one backup of the instance after the password check, without a passphrase by default", async () => {
     renderTab();
-    fireEvent.click(await screen.findByRole("button", { name: "Download backup" }));
+    fireEvent.click(await openDownload());
     await enterPassword();
     await waitFor(() => expect(starts).toHaveLength(1));
     expect(starts[0]).toEqual({
@@ -234,16 +475,20 @@ describe("the Backup tab", () => {
       flags: { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false, includeAgentSkills: true, skipOnError: true },
       reauth: { password: "hunter2" },
     });
+    // The prepared links take the start's place, and the options go.
+    expect(await screen.findByText(/Your backup is ready: 3 parts/)).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Include secrets/ })).not.toBeInTheDocument();
   });
 
   it("asks for a passphrase with secrets, checks it, and warns that a lost one is a lost backup", async () => {
     renderTab();
-    fireEvent.click(await screen.findByRole("checkbox", { name: /Include secrets/ }));
+    await openDownload();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Include secrets/ }));
     expect(screen.getByText(/If you lose this passphrase, the backup cannot be opened/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download backup" })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Passphrase"), { target: { value: "short" } });
     expect(screen.getByText("Strength: Too short")).toBeInTheDocument();
-    expect(screen.getByText("Use at least 8 characters.")).toBeInTheDocument();
+    expect(screen.getAllByText("Use at least 8 characters.").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText("Passphrase"), { target: { value: "correct horse battery staple" } });
     fireEvent.change(screen.getByLabelText("Type it again"), { target: { value: "correct horse battery stapl" } });
     expect(screen.getAllByText("The two passphrases don't match.").length).toBeGreaterThan(0);
@@ -262,7 +507,8 @@ describe("the Backup tab", () => {
 
   it("offers Protect with a passphrase when secrets are off", async () => {
     renderTab();
-    fireEvent.click(await screen.findByRole("checkbox", { name: /Protect with a passphrase/ }));
+    await openDownload();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Protect with a passphrase/ }));
     fireEvent.change(screen.getByLabelText("Passphrase"), { target: { value: "a long enough one" } });
     fireEvent.change(screen.getByLabelText("Type it again"), { target: { value: "a long enough one" } });
     fireEvent.click(screen.getByRole("button", { name: "Download backup" }));
@@ -271,10 +517,20 @@ describe("the Backup tab", () => {
     expect(starts[0]).toMatchObject({ flags: expect.objectContaining({ includeSecrets: false }), passphrase: "a long enough one" });
   });
 
+  it("keeps the options chosen when the operator changes the way", async () => {
+    renderTab();
+    await openDownload();
+    fireEvent.click(screen.getByRole("checkbox", { name: /Include secrets/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Change/ }));
+    await openMove();
+    expect(screen.getByRole("checkbox", { name: /Include secrets/ })).toBeChecked();
+    expect(screen.getByText(/If you lose this passphrase, the backup cannot be opened/)).toBeInTheDocument();
+  });
+
   it("words a refused password check", async () => {
     install({ start: () => { throw rpcError("reauth_failed"); } });
     renderTab();
-    fireEvent.click(await screen.findByRole("button", { name: "Download backup" }));
+    fireEvent.click(await openDownload());
     await enterPassword("wrong");
     await waitFor(() => expect(state.toast.error).toHaveBeenCalledWith("That password is wrong. Try again."));
   });
@@ -282,17 +538,22 @@ describe("the Backup tab", () => {
   it("refuses up front when not even two parts fit", async () => {
     install({ fits: false });
     renderTab();
+    await openDownload();
     expect(await screen.findByRole("alert")).toHaveTextContent(/hasn't room to prepare the backup/);
     expect(screen.getByRole("button", { name: "Download backup" })).toBeDisabled();
   });
+});
 
-  it("offers Move to another Easy before the download, now its panel is wired", async () => {
+describe("the move area", () => {
+  it("keeps Get a move code off while not even two parts fit, pointing at the size above it", async () => {
+    install({ fits: false });
     renderTab();
-    await screen.findByRole("button", { name: "Download backup" });
-    const move = screen.getByRole("heading", { name: "Move to another Easy" });
-    const download = screen.getByRole("heading", { name: "Or download backup" });
-    // Move comes first, as the plan orders the two actions.
-    expect(move.compareDocumentPosition(download) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const get = await openMove();
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/hasn't room to prepare the backup/);
+    await waitFor(() => expect(screen.getByText(/There isn't room to prepare the backup; see above\./)).toBeInTheDocument());
+    expect(get).toBeDisabled();
+    expect(alert.compareDocumentPosition(get) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });
 

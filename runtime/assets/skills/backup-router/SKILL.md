@@ -11,15 +11,15 @@ disable-model-invocation: true
 
 # Backups, moves and restores
 
-Everything happens on Admin > Backups, and the operator drives every step. **Backup** (`/admin/backups`) prepares one backup of the whole instance, with **Move to another Easy** first; **Restore** (`/admin/backups/restore`) brings one in, with **Pull from another Easy** first. The "..." menu beside the tabs holds the finer sections (backing up chosen projects, agents, skills and the rest), **Import chosen items** (`/admin/backups/restore/chosen`) and the **Audit log**.
+Everything happens on Admin > Backups, and the operator drives every step. **Backup** (`/admin/backups`) prepares one backup of the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Easy**, and shows only the chosen one; **Restore** (`/admin/backups/restore`) brings one in, with **Pull from another Easy** first. The "..." menu beside the tabs holds the finer sections (backing up chosen projects, agents, skills and the rest), **Import chosen items** (`/admin/backups/restore/chosen`) and the **Audit log**.
 
 ## Which way
 
 One walk, first match wins; do not revisit.
 
 1. **Moving to another Easy** (a new instance, a new provider, a bigger plan): **Move to another Easy** by code. The old instance's Backup tab prepares the backup and shows a one-time code; the new instance's Restore tab takes it under **Pull from another Easy**, shows what is coming and moves nothing until the operator starts the pull. Then the parts travel between the two instances by themselves, with nothing passing through the operator's computer. The old instance needs a public address for this. The `backup-move` skill.
-2. **Moving, but Move is not offered or is refused** (the old instance has no public address, a part is too large to move, the new instance cannot reach the old one, or one side is on a release without Move): **Download backup** on the old instance, then drop the files on the new instance's Restore tab. The `backup-move` skill says which refusal means this; the `backup-restore` skill takes it from the drop.
-3. **Keeping a copy** (before a big change, or for peace of mind): **Download backup**, and keep every file somewhere safe. The links work for 24 hours. The `ui-backups` skill has the page.
+2. **Moving, but Move is not offered or is refused** (the old instance has no public address, a part is too large to move, the new instance cannot reach the old one, or one side is on a release without Move): **Download a backup** on the old instance, then drop the files on the new instance's Restore tab. The `backup-move` skill says which refusal means this; the `backup-restore` skill takes it from the drop.
+3. **Keeping a copy** (before a big change, or for peace of mind): **Download a backup**, and keep every file somewhere safe. The links work for 24 hours. The `ui-backups` skill has the page.
 4. **Restoring from files the operator already has**: the Restore tab's drop zone. The `backup-restore` skill.
 5. **Bringing some things into an instance already in use** (one project, a few agents, some chats): **Import chosen items** in the "..." menu (`/admin/backups/restore/chosen`), the merge that keeps or overwrites item by item. The `ui-backups` skill.
 

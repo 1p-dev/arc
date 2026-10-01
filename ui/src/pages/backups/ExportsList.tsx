@@ -14,6 +14,7 @@ import {
   useBackupApi,
   type ExportFlags,
   type ExportListItem,
+  type ExportListKind,
   type ExportScope,
   type ExportSection,
   type ExportStatus,
@@ -191,12 +192,34 @@ const STATUS_LABEL: Record<ExportStatus, string> = {
   expired: "Expired",
 };
 
-/** One section's exports, newest first, paged from the server with the section filter applied there. */
-export function ExportsList({ section, reloadKey = 0 }: { section: ExportSection; reloadKey?: number }) {
+/**
+ * Exports, newest first, paged from the server with the filter applied there:
+ * one section's (the "..." sections) or one kind's (the Backup tab's Past
+ * backups, `kind: "full"`).
+ */
+export function ExportsList({
+  section,
+  kind,
+  reloadKey = 0,
+  label = "Exports",
+  showHeading = true,
+  emptyText,
+}: {
+  section?: ExportSection;
+  kind?: ExportListKind;
+  reloadKey?: number;
+  /** The list's heading and accessible name. */
+  label?: string;
+  /** False when the caller draws the heading itself. */
+  showHeading?: boolean;
+  /** A compact list: a loading line, and this one line when empty, in place of the large empty state. */
+  emptyText?: string;
+}) {
   const api = useBackupApi();
   const list = usePagedList<ExportListItem>({
-    key: `${section}|${reloadKey}`,
-    fetchPage: (cursor) => api.listExports({ section, cursor, limit: EXPORTS_PAGE_SIZE }),
+    key: `${section ?? ""}|${kind ?? ""}|${reloadKey}`,
+    fetchPage: (cursor) =>
+      api.listExports({ ...(section ? { section } : {}), ...(kind ? { kind } : {}), cursor, limit: EXPORTS_PAGE_SIZE }),
     itemKey: (item) => item.exportId,
   });
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -204,21 +227,30 @@ export function ExportsList({ section, reloadKey = 0 }: { section: ExportSection
 
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Exports</h2>
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={list.reload}
-          disabled={list.loading}
-          className="rounded-full"
-          aria-label="Refresh exports"
-        >
-          <RefreshCw className={`h-4 w-4 ${list.loading ? "animate-spin" : ""}`} aria-hidden="true" />
-        </Button>
-      </div>
+      {showHeading ? (
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="text-lg font-semibold">{label}</h2>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={list.reload}
+            disabled={list.loading}
+            className="rounded-full"
+            aria-label={`Refresh ${label.toLowerCase()}`}
+          >
+            <RefreshCw className={`h-4 w-4 ${list.loading ? "animate-spin" : ""}`} aria-hidden="true" />
+          </Button>
+        </div>
+      ) : null}
       {list.error ? (
         <div role="alert" className="text-sm text-destructive">{list.error}</div>
+      ) : list.loading && list.items.length === 0 && emptyText ? (
+        <p className="flex items-center gap-1.5 text-sm text-muted-foreground">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          Loading…
+        </p>
+      ) : !list.loading && list.items.length === 0 && emptyText ? (
+        <p className="text-sm text-muted-foreground">{emptyText}</p>
       ) : !list.loading && list.items.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-lg border border-dashed border-border bg-card/40 px-6 py-12 text-center">
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-sidebar-accent">
@@ -230,7 +262,7 @@ export function ExportsList({ section, reloadKey = 0 }: { section: ExportSection
           </p>
         </div>
       ) : (
-        <ul className="space-y-2" aria-label="Exports">
+        <ul className="space-y-2" aria-label={label}>
           {list.items.map((item) => (
             <li key={item.exportId}>
               <ExportRow item={item} onChange={list.reload} />
@@ -335,10 +367,12 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
       onSelect: () => void downloadAll(),
     });
   }
-  rowActions.push(
-    { key: "rerun", label: "Run again", icon: RefreshCw, onSelect: () => void rerun() },
-    { key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => void del() },
-  );
+  // A backup of everything starts again from Back up now, behind the
+  // password and passphrase a re-run here cannot ask for.
+  if (item.kind !== "full") {
+    rowActions.push({ key: "rerun", label: "Run again", icon: RefreshCw, onSelect: () => void rerun() });
+  }
+  rowActions.push({ key: "delete", label: "Delete", icon: Trash2, destructive: true, separatorBefore: true, onSelect: () => void del() });
 
   return (
     <RowActionsContextMenu items={rowActions}>

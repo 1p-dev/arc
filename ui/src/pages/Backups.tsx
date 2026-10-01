@@ -49,8 +49,9 @@ const BACKUPS_ASSIST_DEF = defineAssist({
       "The assistant explains, reads the state with the read-only backup_status tool and links to the exact tab or import.",
   },
   summary:
-    "Backups: the Backup tab prepares one backup of the whole instance, to move to another Easy by code or to " +
-    "download and keep. The Restore tab pulls one by code or takes dropped files, restarts Easy once and arrives " +
+    "Backups: the Backup tab prepares one backup of the whole instance. Back up now offers two choices, Download a " +
+    "backup or Move to another Easy by code; choosing one shows only that way, Change goes back, and Past backups " +
+    "are listed, folded, below. The Restore tab pulls one by code or takes dropped files, restarts Easy once and arrives " +
     "paused until Go live. The ... menu holds the per-type sections, Import chosen items (the merge into an " +
     "instance in use) and the audit log. The backup-router skill holds the detail.",
   skills: ["ui-backups"],
