@@ -1,0 +1,172 @@
+// Media read-back reads and writes the shared account store.
+//
+// v0.3.280 shakedown on the Kubernetes dev tenant: every image describe and
+// PDF read asked Anthropic first and got `403 permission_error: OAuth
+// authentication is currently not allowed for this organization`, then fell
+// back to Gemini. The chat walk had already disabled that account
+// (`auth_permanent`, window=disabled, in the tenant log), but the media walk
+// never looked at the store and never wrote to it, so it paid the 403 on every
+// call. The store and the reporter here are the real ones; only the disk under
+// them is doubled, by behaviour, so a later walk reads what an earlier one
+// wrote (the harness of model-fallback.probe-floor.test.ts).
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { EasyConfig } from "../config/config.js";
+import type { AuthProfileStore } from "./auth-profiles.js";
+
+const harness = vi.hoisted(() => ({ disk: null as unknown }));
+
+vi.mock("./auth-profiles.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./auth-profiles.js")>();
+  return { ...actual, ensureAuthProfileStore: vi.fn() };
+});
+
+vi.mock("./auth-profiles/store.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./auth-profiles/store.js")>();
+  return {
+    ...actual,
+    updateAuthProfileStoreWithLock: async (params: {
+      updater: (store: AuthProfileStore) => boolean | Promise<boolean>;
+    }) => {
+      const disk = harness.disk as AuthProfileStore | null;
+      if (!disk) {
+        return null;
+      }
+      return (await params.updater(disk)) ? disk : null;
+    },
+  };
+});
+
+type AuthProfilesModule = typeof import("./auth-profiles.js");
+type ModelFallbackModule = typeof import("./model-fallback.js");
+type FixtureModule = typeof import("./test-helpers/model-fallback-config-fixture.js");
+
+let mockedEnsureAuthProfileStore: ReturnType<typeof vi.mocked<AuthProfilesModule["ensureAuthProfileStore"]>>;
+let runWithImageModelFallback: ModelFallbackModule["runWithImageModelFallback"];
+let makeCfg: FixtureModule["makeModelFallbackCfg"];
+let resetFixture: FixtureModule["resetModelFallbackFixture"];
+
+const NOW = 1_700_000_000_000;
+const ANTHROPIC_PROFILE = "anthropic:org-oauth";
+const GOOGLE_PROFILE = "google:default";
+
+/** The 403 the tenant logged, as pi-ai hands it back. */
+const ORG_REFUSES_OAUTH =
+  '403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}}}';
+
+function makeDisk(anthropicStats: Record<string, unknown> = { errorCount: 0 }): AuthProfileStore {
+  const disk: AuthProfileStore = {
+    version: 1,
+    profiles: {
+      // A credential is required: a credential-less profile is ineligible and
+      // never reaches any cooldown decision (see the account-wide test).
+      [ANTHROPIC_PROFILE]: { provider: "anthropic", type: "api_key", key: "test-anthropic", label: "Org" },
+      [GOOGLE_PROFILE]: { provider: "google", type: "api_key", key: "test-google", label: "Gemini" },
+    } as AuthProfileStore["profiles"],
+    usageStats: {
+      [ANTHROPIC_PROFILE]: anthropicStats,
+      [GOOGLE_PROFILE]: { errorCount: 0 },
+    } as AuthProfileStore["usageStats"],
+  };
+  harness.disk = disk;
+  return disk;
+}
+
+function mediaCfg(fallbacks = ["google/gemini-2.5-flash"]): EasyConfig {
+  return makeCfg({
+    agents: {
+      defaults: {
+        imageModel: { primary: "anthropic/claude-opus-5-5", fallbacks },
+      },
+    },
+  } as unknown as Partial<EasyConfig>);
+}
+
+function mediaRun() {
+  return vi.fn(async (provider: string, model: string) => {
+    if (provider === "anthropic") {
+      throw new Error(ORG_REFUSES_OAUTH);
+    }
+    return `${provider}/${model} described it`;
+  });
+}
+
+describe("runWithImageModelFallback and the account store", () => {
+  let realDateNow: () => number;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    const authProfilesModule = await import("./auth-profiles.js");
+    const modelFallbackModule = await import("./model-fallback.js");
+    const fixtureModule: FixtureModule = await import("./test-helpers/model-fallback-config-fixture.js");
+    mockedEnsureAuthProfileStore = vi.mocked(authProfilesModule.ensureAuthProfileStore);
+    runWithImageModelFallback = modelFallbackModule.runWithImageModelFallback;
+    makeCfg = fixtureModule.makeModelFallbackCfg;
+    resetFixture = fixtureModule.resetModelFallbackFixture;
+    realDateNow = Date.now;
+    Date.now = vi.fn(() => NOW);
+  });
+
+  afterEach(() => {
+    Date.now = realDateNow;
+    resetFixture();
+    harness.disk = null;
+    vi.clearAllMocks();
+  });
+
+  it("passes over a provider whose only account the store has disabled", async () => {
+    const disk = makeDisk({
+      errorCount: 1,
+      disabledUntil: NOW + 6 * 60 * 60 * 1000,
+      disabledReason: "auth_permanent",
+    });
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+    const run = mediaRun();
+
+    const result = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run });
+
+    expect(run.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
+    expect(result.provider).toBe("google");
+    expect(result.attempts[0]).toMatchObject({ provider: "anthropic", reason: "auth_permanent" });
+    expect(result.attempts[0]?.dispatched).toBeUndefined();
+  });
+
+  it("records the refusal against the account, so the next call does not ask again", async () => {
+    const disk = makeDisk();
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+
+    const first = mediaRun();
+    const firstResult = await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run: first });
+    expect(first.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
+    expect(firstResult.provider).toBe("google");
+    expect(disk.usageStats?.[ANTHROPIC_PROFILE]).toMatchObject({ disabledReason: "auth_permanent" });
+
+    const second = mediaRun();
+    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run: second });
+    expect(second.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
+  });
+
+  it("still tries the last candidate, so a single-provider setup can recover", async () => {
+    const disk = makeDisk({
+      errorCount: 1,
+      disabledUntil: NOW + 6 * 60 * 60 * 1000,
+      disabledReason: "auth_permanent",
+    });
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+    const run = vi.fn(async () => "recovered");
+
+    const result = await runWithImageModelFallback({ cfg: mediaCfg([]), agentDir: "/agent", run });
+
+    expect(run).toHaveBeenCalledWith("anthropic", "claude-opus-5-5");
+    expect(result.result).toBe("recovered");
+  });
+
+  it("leaves the walk as it was without an account store", async () => {
+    const run = mediaRun();
+
+    await runWithImageModelFallback({ cfg: mediaCfg(), run });
+
+    expect(mockedEnsureAuthProfileStore).not.toHaveBeenCalled();
+    expect(run.mock.calls.map(([provider]) => provider)).toEqual(["anthropic", "google"]);
+  });
+});
