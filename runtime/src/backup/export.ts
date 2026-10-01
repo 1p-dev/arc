@@ -14,6 +14,7 @@ import { resolveSelection, type ResolvedEntity } from "./deps.js";
 import {
   EXPORT_SKIPPED_LISTED,
   INSTANCE_ENTITY_TYPE,
+  type ExportFailureCode,
   type ManifestSummaryV7,
   type MasterManifestV7,
   type PreparedSetMode,
@@ -31,6 +32,7 @@ import type { PackContext } from "./pack-types.js";
 import { EmptyEntityError, getPacker } from "./pack.js";
 import {
   PREPARED_SET_TTL_MS,
+  PartsNotTakenError,
   beginPreparedSet,
   discardPreparedSet,
   hasLivePreparedSetRun,
@@ -64,7 +66,7 @@ import {
   validateSelectionExclusions,
   type SelectionExclusions,
 } from "./scope.js";
-import { ObservedZipPartWriter, warningGroupOf } from "./token-scan.js";
+import { ObservedZipPartWriter, TokenShapeError, warningGroupOf } from "./token-scan.js";
 import { sha256Buffer, type PartStreamEncryption, type ZipPartWriter } from "./zip-stream.js";
 
 /** Why a whole store is not in a backup without secrets (`ZipPartWriter.noteOmittedStore`). */
@@ -188,6 +190,17 @@ export function startExport(options: StartExportOptions): string {
   return record.id;
 }
 
+/** The kind of failure, for the row's short reason; the message stays whole in `error`. */
+function failureCodeOf(err: unknown): ExportFailureCode {
+  if (err instanceof TokenShapeError) {
+    return "credentialShaped";
+  }
+  if (err instanceof PartsNotTakenError) {
+    return "notDownloadedInTime";
+  }
+  return "failed";
+}
+
 /**
  * The export's failure path. It runs detached from any request, so nothing may escape
  * it: a throw here (the store closed under the export, a caller's `onComplete` that
@@ -203,7 +216,7 @@ function failExport(
   const msg = err instanceof Error ? err.message : String(err);
   log.warn(`export ${exportId} failed: ${msg}`);
   try {
-    markExportFailed(exportId, msg);
+    markExportFailed(exportId, msg, failureCodeOf(err));
     writeAudit(options.actor, "export.failed", exportId, { error: msg });
   } catch (recordErr) {
     log.warn(

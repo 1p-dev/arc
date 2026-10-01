@@ -126,6 +126,7 @@ function toExportListItem(record: ExportRecord, paths: boolean): ExportListItem 
       record.status === "ready" && record.ttlExpiresAt !== null ? new Date(record.ttlExpiresAt).toISOString() : null,
     error:
       record.status === "failed" && record.error !== null ? (paths ? record.error : readerText(record.error)) : null,
+    errorCode: record.status === "failed" ? (record.errorCode ?? "failed") : null,
   };
 }
 

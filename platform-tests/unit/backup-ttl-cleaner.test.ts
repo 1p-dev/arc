@@ -219,6 +219,7 @@ describe("backup TTL cleaner", () => {
     expect(getExport("exp-orphan")).toMatchObject({
       status: "failed",
       error: "the backup was interrupted by a restart before it finished",
+      errorCode: "interrupted",
     });
     expect(listAudit(100, 0, { action: "export.failed" }).map((entry) => entry.targetId)).toEqual(["exp-orphan"]);
   });

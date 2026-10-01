@@ -440,6 +440,7 @@ describe("a past backup's ways to download", () => {
     install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }) });
     current = status({
       parts: status().parts.map((part) => ({ ...part, bytes: partBytes })),
+      expiresAt: FUTURE,
       bundleUrl: "/__files__/tokb/export-e1.tar",
       bundleBytes: 3 * GB,
       infoUrl: "/__files__/toki/export-e1-info.txt",
@@ -448,26 +449,77 @@ describe("a past backup's ways to download", () => {
     return await screen.findByRole("list", { name: "Past backups" });
   }
 
-  it("offers Download as one file first, and never a burst of links, in the row and its menu", async () => {
-    const clicks = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
-    const list = await openReadyPast();
-    const one = await within(list).findByRole("link", { name: /Download as one file \(3\.00 GB\)/ });
-    expect(one).toHaveAttribute("href", "/__files__/tokb/export-e1.tar");
-    expect(one).toHaveAttribute("download", "export-e1.tar");
-    expect(within(list).queryByRole("button", { name: /^Download all$|Download all parts|Download each part/ })).not.toBeInTheDocument();
+  async function openMenu(list: HTMLElement) {
     const trigger = within(list).getByRole("button", { name: "Export actions" });
     await act(async () => {
       fireEvent.keyDown(trigger, { key: "Enter" });
       await Promise.resolve();
     });
-    const menu = await screen.findByRole("menu");
-    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
-    expect(items).toContain("Download as one file (3.00 GB)");
-    expect(items).not.toContain("Download all parts");
-    // The menu's one file is one link, clicked once.
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /Download as one file/ }));
-    expect(clicks).toHaveBeenCalledTimes(1);
-    expect((clicks.mock.contexts[0] as HTMLAnchorElement).getAttribute("href")).toBe("/__files__/tokb/export-e1.tar");
+    return await screen.findByRole("menu");
+  }
+
+  it("offers Download as one file on the row, and its menu holds only what the row does not", async () => {
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const list = await openReadyPast();
+    const one = await within(list).findByRole("link", { name: "Download as one file" });
+    expect(one).toHaveAttribute("href", "/__files__/tokb/export-e1.tar");
+    expect(one).toHaveAttribute("download", "export-e1.tar");
+    expect(within(list).queryByRole("button", { name: /^Download all$|Download all parts|Download each part/ })).not.toBeInTheDocument();
+    // The row's line under the title: what exists, nothing made up.
+    expect(within(list).getByText("3 parts · 4.00 GB · links expire in 19 h")).toBeInTheDocument();
+    const menu = await openMenu(list);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Show parts", "Delete"]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Show parts" }));
+    expect(await within(list).findByRole("list", { name: "Parts" })).toBeInTheDocument();
+    expect(clicks).not.toHaveBeenCalled();
+  });
+
+  it("with folders, puts Download all to a folder in the menu, beside the row's one file, never the one file twice", async () => {
+    vi.stubGlobal("showDirectoryPicker", vi.fn());
+    const list = await openReadyPast();
+    await within(list).findByRole("link", { name: "Download as one file" });
+    const menu = await openMenu(list);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual([
+      "Download all to a folder",
+      "Show parts",
+      "Delete",
+    ]);
+    vi.unstubAllGlobals();
+  });
+
+  it("says what a backup left out on one quiet line under the row, not in a box", async () => {
+    install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }) });
+    current = status({ bundleUrl: "/__files__/tokb/export-e1.tar", bundleBytes: 3 * GB, skippedCount: 184, warningCount: 12 });
+    renderTab();
+    const list = await screen.findByRole("list", { name: "Past backups" });
+    const line = await within(list).findByText(/184 items left out · 12 files flagged ·/);
+    expect(within(line).getByRole("button", { name: "Show what and why" })).toBeInTheDocument();
+    expect(list.querySelector(".border-l-4")).toBeNull();
+    fireEvent.click(within(line).getByRole("button", { name: "Show what and why" }));
+    await waitFor(() => expect(state.gateway.request).toHaveBeenCalledWith("backup.export.notes", { exportId: "e1", cursor: undefined, limit: 100 }));
+  });
+
+  it("gives a failed backup a short plain reason, its full message behind Details, and no empty counts", async () => {
+    const raw =
+      "backup: instance/files/state/canvas/assets/index-abc.js (in path:state:canvas) holds text shaped like a credential, and this backup does not include secrets.";
+    install({
+      latest: fullBackup({ exportId: "f1", status: "failed", partCount: null, totalBytes: null, error: raw, errorCode: "credentialShaped" }),
+    });
+    renderTab();
+    fireEvent.click(screen.getByRole("button", { name: "Past backups" }));
+    const list = await screen.findByRole("list", { name: "Past backups" });
+    expect(within(list).getByText("Failed")).toBeInTheDocument();
+    expect(within(list).getByText(/A file looked like it held a password or key\. Back up with secrets, or remove the file\./)).toBeInTheDocument();
+    // No placeholders for what a failed backup does not have.
+    expect(list.textContent).not.toMatch(/\? parts|links for|—/);
+    expect(list.querySelector("[data-row-meta]")).toBeNull();
+    // The raw message waits behind Details.
+    expect(within(list).queryByText(raw)).not.toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("button", { name: "Details" }));
+    expect(within(list).getByText(raw)).toBeInTheDocument();
+    // Nothing to download or show: the menu is Delete alone.
+    const menu = await openMenu(list);
+    expect(within(menu).getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["Delete"]);
   });
 
   it("saves a past backup into a folder where the browser can, with no click per file", async () => {
@@ -495,7 +547,9 @@ describe("a past backup's ways to download", () => {
       })),
     );
     const list = await openReadyPast(null);
-    fireEvent.click(await within(list).findByRole("button", { name: "Download all to a folder" }));
+    await within(list).findByRole("link", { name: "Download as one file" });
+    const menu = await openMenu(list);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "Download all to a folder" }));
     await waitFor(() =>
       expect(opened).toEqual([
         "export-e1-part-001.zip",

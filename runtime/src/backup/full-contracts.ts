@@ -904,6 +904,14 @@ export type ExportSection =
   | "chats"
   | "other";
 
+/**
+ * Why a backup of the list failed, for its row's short reason: a file shaped
+ * like a credential in a backup without secrets, a restart while it was
+ * prepared, a rolling window whose parts were not taken in time, or anything
+ * else. The full message stays in `error`.
+ */
+export type ExportFailureCode = "credentialShaped" | "interrupted" | "notDownloadedInTime" | "failed";
+
 /** `backup.export.list` request, now cursor-paged and filtered on the server. */
 export interface ExportListRequest extends PageRequest {
   /** Kind filter; defaults to all. */
@@ -940,6 +948,8 @@ export interface ExportListItem {
   expiresAt: string | null;
   /** Plain failure message for a failed export; never carries a secret, path or token. */
   error: string | null;
+  /** What kind of failure, for a short plain reason in the row; null unless failed. */
+  errorCode?: ExportFailureCode | null;
 }
 
 /** `backup.export.list` response. */

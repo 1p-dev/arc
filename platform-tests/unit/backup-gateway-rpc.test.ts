@@ -838,8 +838,16 @@ describe("backup.export.list", () => {
       selection: { agents: "all" },
       expiresAt: new Date(readyRecord!.ttlExpiresAt!).toISOString(),
       error: null,
+      errorCode: null,
     });
-    expect(failed).toMatchObject({ status: "failed", section: "chats", expiresAt: null, error: "packing chat c1 failed" });
+    // A failure with no kind of its own is "failed", for the row's general reason.
+    expect(failed).toMatchObject({
+      status: "failed",
+      section: "chats",
+      expiresAt: null,
+      error: "packing chat c1 failed",
+      errorCode: "failed",
+    });
   });
 
   it("filters the kind on the server: a full backup is one whose scope is the instance", async () => {
