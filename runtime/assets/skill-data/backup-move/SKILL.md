@@ -16,7 +16,7 @@ The old instance prepares one backup and hands out a one-time code. The new inst
 
 ## On the old instance
 
-Backup tab (`/admin/backups`), **Back up now**, choose **Move to another Easy**, then **Get a move code**. The move's area shows only the move: how to use the code, **Include secrets** and its passphrase, the size, then the button. It asks for the password again, starts preparing the backup with the secrets and passphrase chosen there, and shows the code at once with a copy button, when it expires, and **Revoke**. The new instance can use the code while the backup is still being prepared.
+Backup tab (`/admin/backups`), **Back up now**, choose **Move to another Easy**, then **Get a move code**. It asks for the password again, starts preparing the backup with the secrets and passphrase chosen in that area, and shows the code at once with a copy button, when it expires, and **Revoke**. The new instance can use the code while the backup is still being prepared.
 
 - **The code** is one long string starting `easy-move-1.`, made to be copied and pasted, never typed. It holds the old instance's address and a secret that allows pulling this one backup. It never holds the passphrase, which the operator types on the new instance.
 - **One hour, one instance.** It must be used within an hour, and the first instance to pull claims it; nobody else can use it after that. Once claimed, each part stays available to that instance for up to 12 hours, so a slow or interrupted pull still finishes.
