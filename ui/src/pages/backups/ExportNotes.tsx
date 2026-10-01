@@ -29,6 +29,8 @@ function noteLabel(note: ExportNote): string {
   if (note.type === "secretFiles" || note.type === "flaggedFiles") return "Files";
   // The last note when an export recorded more than it keeps: how many more.
   if (note.type === "more") return "Notes";
+  // A whole store left out of a backup without secrets for holding credentials.
+  if (note.type === "secretStore") return "Store";
   return note.type === "file" ? "File" : entityTypeLabel(note.type);
 }
 

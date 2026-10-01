@@ -157,15 +157,27 @@ function isAllowList(base: string): boolean {
   return base.endsWith("-allowfrom.json");
 }
 
+/**
+ * True when a file's name or path says it is a credential store. Inside a
+ * vendored package (anything under `node_modules`) only the file's own name
+ * and the known store paths count, never a folder's name: packages name
+ * source folders `credentials/` (Firebase's `core/credentials/phone.d.ts`).
+ */
 export function isSecretPath(relPath: string): boolean {
   const lower = relPath.toLowerCase();
   const segments = lower.split("/");
   const base = segments.at(-1) ?? lower;
+  const folders = segments.slice(0, -1);
+  const vendored = folders.includes("node_modules");
+  const folderNamed =
+    !vendored &&
+    (lower.includes("/credentials") ||
+      lower.includes("/.credentials") ||
+      (folders.some((segment) => SECRET_FOLDER_NAMES.has(segment)) && !isAllowList(base)));
   return (
+    folderNamed ||
     lower.endsWith(".env") ||
     base.startsWith(".env") || // .env.local, .env.production, ...
-    lower.includes("/credentials") ||
-    lower.includes("/.credentials") ||
     lower.endsWith("credentials.json") ||
     (base.startsWith("credentials-") && base.endsWith(".json")) || // Matrix and Zalo accounts
     base.endsWith("-pairing.json") || // a channel's pairing requests
@@ -173,8 +185,7 @@ export function isSecretPath(relPath: string): boolean {
     lower.endsWith("secrets.json") ||
     SECRET_FILE_NAMES.has(base) ||
     SECRET_FILE_EXTENSIONS.some((extension) => base.endsWith(extension)) ||
-    SECRET_FILE_PATHS.some((path) => lower === path || lower.endsWith(`/${path}`)) ||
-    (segments.slice(0, -1).some((segment) => SECRET_FOLDER_NAMES.has(segment)) && !isAllowList(base))
+    SECRET_FILE_PATHS.some((path) => lower === path || lower.endsWith(`/${path}`))
   );
 }
 

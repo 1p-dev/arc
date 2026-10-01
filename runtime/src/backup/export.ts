@@ -67,6 +67,9 @@ import {
 import { ObservedZipPartWriter, warningGroupOf } from "./token-scan.js";
 import { sha256Buffer, type PartStreamEncryption, type ZipPartWriter } from "./zip-stream.js";
 
+/** Why a whole store is not in a backup without secrets (`ZipPartWriter.noteOmittedStore`). */
+export const SECRET_STORE_LEFT_OUT = "Left out: it holds credentials, so it travels only in a backup with secrets.";
+
 export interface StartExportOptions {
   selection: Selection;
   /** Ids left out of a selection key that stays `"all"`; the stored selection and the manifest keep `"all"`. */
@@ -490,8 +493,14 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   // the items it left out, the files it left out for a credential store's
   // name (paths an administrator alone reads) and the tables it could not
   // clean, then every warning, grouped by store. `backup.export.notes` pages it.
+  // Whole stores left out for holding credentials come first: the operator
+  // reads which stores this backup does not hold before anything else.
+  const leftOut = [
+    ...writer.omittedStores.map((key) => ({ type: "secretStore", id: key, reason: SECRET_STORE_LEFT_OUT })),
+    ...skipped,
+  ];
   setExportNotes(exportId, [
-    ...skipped.map((item): ExportNoteRecord => ({ kind: "skipped", ...item, group: item.type, secretName: false })),
+    ...leftOut.map((item): ExportNoteRecord => ({ kind: "skipped", ...item, group: item.type, secretName: false })),
     ...writer.leftOut.map(
       (file): ExportNoteRecord => ({
         kind: "skipped",
@@ -512,8 +521,8 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     partCount: writtenParts.length,
     totalBytes,
     entityCount: entities.length,
-    skippedCount: skipped.length + writer.leftOutCount,
-    ...(skipped.length > 0 ? { skipped: skipped.slice(0, EXPORT_SKIPPED_LISTED) } : {}),
+    skippedCount: leftOut.length + writer.leftOutCount,
+    ...(leftOut.length > 0 ? { skipped: leftOut.slice(0, EXPORT_SKIPPED_LISTED) } : {}),
     ...(writer.leftOutForNameCount > 0 ? { leftOutForNameCount: writer.leftOutForNameCount } : {}),
     // Credential-shaped strings in the customer's own content, carried anyway,
     // and masked instance databases (token-scan.ts): the first hundred, which

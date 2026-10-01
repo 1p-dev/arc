@@ -1621,8 +1621,12 @@ describe("a project scope, an exclusion and the full backup", () => {
     expect(JSON.stringify(counted)).not.toContain("auth-profiles.json");
     const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
     expect(ready?.details?.warningCount ?? 0).toBe(0);
-    // The audit log counts it and names no path: it is read with read scope, and is itself backed up.
-    expect(ready?.details).toMatchObject({ skippedCount: 1, leftOutForNameCount: 1 });
+    // The audit log counts it, with the stores left out for holding credentials, and names no path:
+    // it is read with read scope, and is itself backed up.
+    const stores = ((ready?.details?.skipped ?? []) as Array<{ type: string }>).filter(
+      (item) => item.type === "secretStore",
+    );
+    expect(ready?.details).toMatchObject({ skippedCount: 1 + stores.length, leftOutForNameCount: 1 });
     expect(JSON.stringify(ready)).not.toContain("auth-profiles.json");
   });
 
@@ -1728,7 +1732,16 @@ describe("a project scope, an exclusion and the full backup", () => {
       const { record } = await runInstanceExport({ includeWorkspaceFiles: true });
       // The audit entry is small whatever the export held: the first hundred warnings, and the counts.
       const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
-      expect(ready?.details).toMatchObject({ warningCount: 120, skippedCount: 3, leftOutForNameCount: 3 });
+      // Every store left out for holding credentials is counted and listed first (the vault's at least).
+      const stores = ((ready?.details?.skipped ?? []) as Array<{ type: string }>).filter(
+        (item) => item.type === "secretStore",
+      );
+      expect(stores.length).toBeGreaterThan(0);
+      expect(ready?.details).toMatchObject({
+        warningCount: 120,
+        skippedCount: 3 + stores.length,
+        leftOutForNameCount: 3,
+      });
       expect(((ready?.details?.warnings ?? []) as unknown[]).length).toBe(100);
       expect(JSON.stringify(ready)).not.toContain(".env");
       // The notes are rows of their own, no more than the limit.
@@ -1757,7 +1770,7 @@ describe("a project scope, an exclusion and the full backup", () => {
       expect(all.at(-1)).toEqual({
         kind: "skipped",
         type: "more",
-        id: "and 73 more",
+        id: `and ${73 + stores.length} more`,
         reason: "Counted but not listed.",
       });
       expect(all.filter((note) => note.type === "more")).toHaveLength(1);
@@ -1828,6 +1841,69 @@ describe("a project scope, an exclusion and the full backup", () => {
       omitted: { secretStores: string[] };
     };
     expect(bundle.omitted.secretStores).toContain("path:state:phone-lines.db");
+    // Not only inside the archive: every store left out is a note the Backups page lists, first, and counts.
+    const notes = exportNotesPage({ exportId: record.id, limit: 500 }, { paths: true })!;
+    const stores = notes.items.filter((note) => note.kind === "skipped" && note.type === "secretStore");
+    expect(stores.map((note) => (note as { id: string }).id)).toEqual(bundle.omitted.secretStores);
+    expect(notes.items.slice(0, stores.length)).toEqual(stores);
+    expect(stores).toContainEqual({
+      kind: "skipped",
+      type: "secretStore",
+      id: "path:state:phone-lines.db",
+      reason: "Left out: it holds credentials, so it travels only in a backup with secrets.",
+    });
+    const status = await preparedSetStatus(record.id, { paths: true });
+    expect(status?.skippedCount).toBeGreaterThanOrEqual(bundle.omitted.secretStores.length);
+    expect(status?.skipped).toContainEqual(
+      expect.objectContaining({ type: "secretStore", id: "path:state:phone-lines.db" }),
+    );
+  });
+
+  it("does not take a vendored package's folder named credentials for a credential store, in a job workspace", async () => {
+    const workspaceId = seedUnlinkedWorkspace();
+    const workspace = path.join(root, "unlinked-workspace");
+    const typings = path.join(
+      workspace,
+      "node_modules",
+      "firebase",
+      "node_modules",
+      "@firebase",
+      "auth",
+      "dist",
+      "src",
+      "core",
+      "credentials",
+    );
+    fs.mkdirSync(typings, { recursive: true });
+    for (const name of ["phone.d.ts", "oauth.d.ts", "email.d.ts"]) {
+      fs.writeFileSync(path.join(typings, name), "export declare class Credential {}\n");
+    }
+    // A file named as a store is still one inside a package, and a credentials folder outside one is still a store.
+    fs.writeFileSync(path.join(typings, ".env"), "KEY=value\n");
+    fs.mkdirSync(path.join(workspace, "credentials"), { recursive: true });
+    fs.writeFileSync(path.join(workspace, "credentials", "phone.d.ts"), "export {};\n");
+    const { record, parts } = await runInstanceExport({ includeWorkspaceFiles: true });
+    const dir = path.join(root, "extracted");
+    for (const part of parts) {
+      await extractAllToDir(part, dir);
+    }
+    const files = path.join(dir, "workspaces", workspaceId, "files");
+    const carried = path.join(files, path.relative(workspace, typings));
+    expect(fs.readdirSync(carried).toSorted((a, b) => a.localeCompare(b))).toEqual([
+      "email.d.ts",
+      "oauth.d.ts",
+      "phone.d.ts",
+    ]);
+    expect(fs.existsSync(path.join(files, "credentials", "phone.d.ts"))).toBe(false);
+    const leftOut = exportNotesPage({ exportId: record.id, limit: 500 }, { paths: true })!
+      .items.filter((note) => note.kind === "skipped" && note.type === "file")
+      .map((note) => (note as { id: string }).id);
+    expect(
+      leftOut.filter((id) => id.startsWith(`workspaces/${workspaceId}/`)).toSorted((a, b) => a.localeCompare(b)),
+    ).toEqual([
+      `workspaces/${workspaceId}/files/credentials/phone.d.ts`,
+      `workspaces/${workspaceId}/files/${path.relative(workspace, typings).split(path.sep).join("/")}/.env`,
+    ]);
   });
 
   it("keeps every warning with the export and pages through them all, grouped by store", async () => {
