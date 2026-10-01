@@ -518,8 +518,8 @@ function telegramPress(ctx: PluginInteractiveTelegramHandlerContext): ChoicePres
 
 /**
  * A Slack press. Its conversation is named as Slack's inbound messages name
- * it (`extensions/slack/src/monitor/message-handler/prepare.ts`): a direct
- * message (a `D` channel id) by its user, anything else by its channel. The
+ * it (the Slack extension's message `prepare` step): a direct message (a `D`
+ * channel id) by its user, anything else by its channel. The
  * operator's Slack address is a user id, so only that user's presses in their
  * own direct message count. The notice is an ephemeral reply, and a settled
  * press rewrites its message without its blocks: Slack keeps a message's
