@@ -32,7 +32,7 @@ import {
   sanitizeUserFacingText,
 } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
-import { turnCarriesImageInput } from "../../agents/pi-embedded-runner/run/images.js";
+import { imageReferenceText, turnCarriesImageInput } from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
@@ -88,6 +88,21 @@ export type AgentRunLoopResult =
   | { kind: "final"; payload: ReplyPayload };
 
 const CONTEXT_RECOVERY_PRESERVED_TEXT = CONTEXT_RECOVERY_PRESERVED_NOTICE;
+
+/**
+ * The request context a CLI backend receives: one prompt, no transcript of
+ * typed entries, so the message's own entries (the inbound media note) join the
+ * request context that already leads it.
+ */
+function joinRequestContextForCli(
+  inboundSystemContext: string | undefined,
+  inboundSystemEntries: readonly { text: string }[] | undefined,
+): string | undefined {
+  const joined = [inboundSystemContext, ...(inboundSystemEntries ?? []).map((entry) => entry.text)]
+    .filter((part): part is string => Boolean(part))
+    .join("\n\n");
+  return joined || undefined;
+}
 
 type AgentTurnTerminalScope = {
   release: (error: unknown) => void;
@@ -175,6 +190,7 @@ async function runAgentTurnWithFallbackUnchecked(
     pendingInputTokens: estimateModelFallbackPendingInputTokens(
       params.commandBody,
       params.followupRun.inboundSystemContext,
+      ...(params.followupRun.inboundSystemEntries ?? []).map((entry) => entry.text),
     ),
     compact: async (candidate) => {
       const { embeddedContext, senderContext, runBaseParams } = buildEmbeddedRunExecutionParams({
@@ -315,7 +331,7 @@ async function runAgentTurnWithFallbackUnchecked(
         // The image travels with the persisted user turn, so a continuation
         // resends it to whichever candidate answers (agency-agent#242).
         requiresImageInput: turnCarriesImageInput({
-          prompt: params.commandBody,
+          prompt: imageReferenceText(params.commandBody, params.followupRun.inboundSystemEntries),
           images: params.opts?.images,
         }),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),
@@ -346,7 +362,12 @@ async function runAgentTurnWithFallbackUnchecked(
           if (isCliProvider(provider, params.followupRun.run.config)) {
             const startedAt = Date.now();
             const timedPrompt = buildAgentTurnPromptWithTimeContext({
-              requestSystemContext: params.followupRun.inboundSystemContext,
+              // A CLI backend takes one prompt and writes no typed entries, so
+              // the message's own entries join the request context there.
+              requestSystemContext: joinRequestContextForCli(
+                params.followupRun.inboundSystemContext,
+                params.followupRun.inboundSystemEntries,
+              ),
               prompt: attemptPrompt,
               requestTimestampMs: params.followupRun.enqueuedAt,
               replyTimestampMs: startedAt,
@@ -470,6 +491,7 @@ async function runAgentTurnWithFallbackUnchecked(
                 // System-provided request context rides a hidden entry ahead of
                 // the clean turn and stays out of the visible prompt body.
                 inboundSystemContext: params.followupRun.inboundSystemContext,
+                inboundSystemEntries: params.followupRun.inboundSystemEntries,
                 extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
                 toolResultFormat: (() => {
                   const channel = resolveMessageChannel(params.sessionCtx.Surface, params.sessionCtx.Provider);

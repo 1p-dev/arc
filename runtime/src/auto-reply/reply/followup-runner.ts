@@ -204,9 +204,15 @@ export function createFollowupRunner(params: {
       let bootstrapPromptWarningSignaturesSeen = resolveBootstrapWarningSignaturesSeen(
         activeSessionEntry?.systemPromptReport,
       );
+      // The message's own typed entries are input this turn sends too.
+      const pendingInputs = [
+        queued.prompt,
+        queued.inboundSystemContext,
+        ...(queued.inboundSystemEntries ?? []).map((entry) => entry.text),
+      ];
       const fallbackCompaction = createModelFallbackCompactionController({
         initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(activeSessionEntry),
-        pendingInputTokens: estimateModelFallbackPendingInputTokens(queued.prompt, queued.inboundSystemContext),
+        pendingInputTokens: estimateModelFallbackPendingInputTokens(...pendingInputs), // secret-scan-ok -- token estimate
         compact: async (candidate) =>
           await compactEmbeddedPiSession({
             sessionId: queued.run.sessionId,
@@ -314,6 +320,7 @@ export function createFollowupRunner(params: {
                 // System-provided request context rides a hidden entry ahead of
                 // the clean turn and stays out of the visible prompt body.
                 inboundSystemContext: queued.inboundSystemContext,
+                inboundSystemEntries: queued.inboundSystemEntries,
                 extraSystemPrompt: queued.run.extraSystemPrompt,
                 ownerNumbers: queued.run.ownerNumbers,
                 clientMessageId: queued.run.clientMessageId,

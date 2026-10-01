@@ -195,27 +195,35 @@ async function isAllowedSourcePath(params: {
     }
     return true;
   }
-  const mediaDir = getMediaDir();
-  if (
-    !isInboundPathAllowed({
-      filePath: params.source,
-      roots: [mediaDir],
-    })
-  ) {
+  if (!(await isMediaStoreSourcePath(params.source))) {
     logVerbose(`Blocking attempt to stage media from outside media directory: ${params.source}`);
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Whether a local inbound media path really is a file the channels saved into
+ * the media store: inside its directory, and still inside it once symlinks are
+ * resolved. Anything a channel hands over from elsewhere is left where it is.
+ * Shared by sandbox staging and the workspace import of a message's files.
+ */
+export async function isMediaStoreSourcePath(source: string): Promise<boolean> {
+  const mediaDir = getMediaDir();
+  if (!isInboundPathAllowed({ filePath: source, roots: [mediaDir] })) {
     return false;
   }
   try {
-    await assertSandboxPath({
-      filePath: params.source,
-      cwd: mediaDir,
-      root: mediaDir,
-    });
+    await assertSandboxPath({ filePath: source, cwd: mediaDir, root: mediaDir });
     return true;
   } catch {
-    logVerbose(`Blocking attempt to stage media from outside media directory: ${params.source}`);
     return false;
   }
+}
+
+/** An absolute local path for a media path or `file://` URL, or null. */
+export function resolveInboundMediaAbsolutePath(value: string): string | null {
+  return resolveAbsolutePath(value);
 }
 
 function allocateStagedFileName(source: string, usedNames: Set<string>): string | null {

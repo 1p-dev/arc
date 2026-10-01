@@ -7,6 +7,7 @@ import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { SafeOpenError, readLocalFileSafely } from "../infra/fs-safe.js";
 import { resolvePinnedHostname } from "../infra/net/ssrf.js";
+import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { resolveConfigDir } from "../utils.js";
 import { detectMime, extensionForMime } from "./mime.js";
 
@@ -253,6 +254,18 @@ export type SavedMedia = {
   contentType?: string;
 };
 
+/**
+ * The shape `buildSavedMediaId` gives a stored file: an optional sanitised
+ * original name and `---`, a random UUID, an optional extension.
+ */
+const SAVED_MEDIA_ID_RE =
+  /^(?:[\p{L}\p{N}._-]{1,60}---)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\.[A-Za-z0-9]{1,16})?$/u;
+
+/** Is `id` a file name the media store could have written? */
+export function isSavedMediaId(id: string): boolean {
+  return SAVED_MEDIA_ID_RE.test(id);
+}
+
 function buildSavedMediaId(params: { baseId: string; ext: string; originalFilename?: string }): string {
   if (!params.originalFilename) {
     return params.ext ? `${params.baseId}${params.ext}` : params.baseId;
@@ -360,6 +373,40 @@ export async function saveMediaSource(
   }
 }
 
+/**
+ * The limit each saved file was admitted under, by absolute path: the
+ * `maxBytes` the channel passed to `saveMediaBuffer`, which is the channel's own
+ * effective inbound limit (Telegram's 100 MB default, a configured
+ * `mediaMaxMb`, ...), or this store's default when it passed none. The channel
+ * stays the one owner of that number; this only remembers what it decided, so a
+ * later step that copies the file (the chat-workspace import of a message's
+ * files) holds it to exactly the limit it came in under, never a second guess.
+ *
+ * In memory and bounded: the copy follows the save within the same message's
+ * handling. One map per process, shared by every module graph that loads this
+ * store (core, and the channel plugins through the SDK).
+ */
+const admissionLimits = resolveGlobalMap<string, number>(Symbol.for("easy.media.store.admission-limits"));
+const ADMISSION_LIMITS_KEPT = 4096;
+
+function rememberAdmissionLimit(filePath: string, maxBytes: number): void {
+  const key = path.resolve(filePath);
+  admissionLimits.delete(key);
+  admissionLimits.set(key, maxBytes);
+  while (admissionLimits.size > ADMISSION_LIMITS_KEPT) {
+    const oldest = admissionLimits.keys().next().value;
+    if (oldest === undefined) {
+      break;
+    }
+    admissionLimits.delete(oldest);
+  }
+}
+
+/** The limit `filePath` was admitted under by `saveMediaBuffer` in this process, if it was. */
+export function mediaAdmissionLimit(filePath: string): number | undefined {
+  return admissionLimits.get(path.resolve(filePath));
+}
+
 export async function saveMediaBuffer(
   buffer: Buffer,
   contentType?: string,
@@ -377,6 +424,7 @@ export async function saveMediaBuffer(
   const mime = await detectMime({ buffer, headerMime: contentType });
   const ext = headerExt ?? extensionForMime(mime) ?? "";
   const id = buildSavedMediaId({ baseId: uuid, ext, originalFilename });
-  await writeSavedMediaBuffer({ dir, id, buffer });
+  const saved = await writeSavedMediaBuffer({ dir, id, buffer });
+  rememberAdmissionLimit(saved, maxBytes);
   return buildSavedMediaResult({ dir, id, size: buffer.byteLength, contentType: mime });
 }

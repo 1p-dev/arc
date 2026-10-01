@@ -40,3 +40,41 @@ export function rebuildManifestRowContent(
   next.push(...mediaBlocks);
   return next;
 }
+
+/**
+ * Give the media blocks the runtime names by media-store path a URL to draw.
+ *
+ * An older channel message stored the runtime's note about its files at the
+ * head of the sender's words. The runtime now reads that note back on the way
+ * out and hands the row over as the caption plus one block per file, each
+ * naming the file by `mediaPath` (`gateway/chat-sanitize.ts`). Those files never
+ * reached a workspace, so they are signed through the media route instead of a
+ * workspace link. Returns null when the row has no such block, so the caller
+ * keeps the row it had. A file that cannot be signed keeps its block without a
+ * URL, which the converter drops, exactly like an unreachable manifest entry.
+ */
+export async function hydrateMediaPathBlocks(
+  content: string | ChatContentBlock[],
+  sign: (mediaPath: string) => Promise<string>,
+): Promise<ChatContentBlock[] | null> {
+  if (!Array.isArray(content)) return null;
+  const pending = content.some(
+    (block) => typeof block.mediaPath === "string" && block.mediaPath.length > 0 && !block.url && !block.source,
+  );
+  if (!pending) return null;
+  const next: ChatContentBlock[] = [];
+  for (const block of content) {
+    const mediaPath = typeof block.mediaPath === "string" ? block.mediaPath : "";
+    if (!mediaPath || block.url || block.source) {
+      next.push(block);
+      continue;
+    }
+    try {
+      const url = await sign(mediaPath);
+      next.push({ ...block, url, source: { type: "url", url } });
+    } catch {
+      next.push(block);
+    }
+  }
+  return next;
+}

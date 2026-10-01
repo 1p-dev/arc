@@ -13,11 +13,13 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
 import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
+import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
+import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { hasControlCommand } from "../command-detection.js";
 import { resolveEnvelopeFormatOptions } from "../envelope.js";
-import { buildInboundMediaNote } from "../media-note.js";
+import { buildInboundMediaSystemEntry, INBOUND_MEDIA_WITHOUT_CAPTION_BODY } from "../media-note.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import {
   type ElevatedLevel,
@@ -118,6 +120,13 @@ type RunPreparedReplyParams = {
   storePath?: string;
   workspaceDir: string;
   abortedLastRun: boolean;
+  /**
+   * The message's files as the agent workspace holds them
+   * (`importInboundMediaAttachments`). They ride the message as its
+   * `<chat-attachments>` manifest: what the web chat draws in the sender's
+   * bubble, and the same reference a web upload gives the agent.
+   */
+  inboundAttachments?: readonly ChatAttachmentManifestRef[];
 };
 
 export async function runPreparedReply(
@@ -156,6 +165,7 @@ export async function runPreparedReply(
     workspaceDir,
     sessionStore,
   } = params;
+  const inboundAttachments = params.inboundAttachments ?? [];
   let {
     sessionEntry,
     resolvedThinkLevel,
@@ -262,11 +272,15 @@ export async function runPreparedReply(
   }
   // When the user sends media (or only metadata) without text, provide a minimal
   // body so the agent run proceeds and the image/document is injected by the
-  // embedded runner.
+  // embedded runner. Files that reached the workspace need no stand-in: their
+  // manifest is the message, exactly as for a web upload sent without words,
+  // and a stand-in would show in the sender's bubble as if they had typed it.
   const effectiveBaseBody = baseBodyTrimmed
     ? baseBodyForPrompt
     : hasMediaAttachment
-      ? "[User sent media without caption]"
+      ? inboundAttachments.length > 0
+        ? ""
+        : INBOUND_MEDIA_WITHOUT_CAPTION_BODY
       : "[No text in message]";
   let prefixedBodyBase = await applySessionHints({
     baseBody: effectiveBaseBody,
@@ -344,13 +358,13 @@ export async function runPreparedReply(
   currentSystemSent = skillResult.systemSent;
   const skillsSnapshot = skillResult.skillsSnapshot;
   const prefixedBody = [threadContextNote, prefixedBodyBase].filter(Boolean).join("\n\n");
-  const mediaNote = buildInboundMediaNote(ctx);
-  const mediaReplyHint = mediaNote
-    ? "To send an image back, prefer the message tool (media/path/filePath). If you must inline, use MEDIA:https://example.com/image.jpg (spaces ok, quote if needed) or a safe relative path like MEDIA:./image.jpg. Avoid absolute paths (MEDIA:/...) and ~ paths — they are blocked for security. Keep caption in the text body."
-    : undefined;
-  let prefixedCommandBody = mediaNote
-    ? [mediaNote, mediaReplyHint, prefixedBody ?? ""].filter(Boolean).join("\n").trim()
-    : prefixedBody;
+  // The runtime's note about the files is model-only context, so it travels as
+  // a typed entry written just before the turn, never inside the sender's
+  // message (`media-note.ts`). The message keeps what was sent: the caption,
+  // and the files as its manifest.
+  const inboundMediaEntry = buildInboundMediaSystemEntry(ctx);
+  const inboundSystemEntries = inboundMediaEntry ? [inboundMediaEntry] : undefined;
+  const prefixedCommandBody = appendAttachmentManifestToText(prefixedBody, inboundAttachments);
   // Each attempt below resolves its own level from these inputs and the chain
   // entry for the model it tries. The chat's stored level is the `session`
   // rung; it is not handed to a fallback candidate (see `requestedModel`).
@@ -394,9 +408,7 @@ export async function runPreparedReply(
   // Use bodyWithEvents (events prepended, but no session hints / untrusted context) so
   // deferred turns receive system events while keeping the same scope as effectiveBaseBody did.
   const queueBodyBase = [threadContextNote, bodyWithEvents].filter(Boolean).join("\n\n");
-  const queuedBody = mediaNote
-    ? [mediaNote, mediaReplyHint, queueBodyBase].filter(Boolean).join("\n").trim()
-    : queueBodyBase;
+  const queuedBody = appendAttachmentManifestToText(queueBodyBase, inboundAttachments);
   const resolvedQueue = resolveQueueSettings({
     cfg,
     channel: sessionCtx.Provider,
@@ -450,6 +462,7 @@ export async function runPreparedReply(
     // Compact time plus optional inbound metadata, injected as a hidden entry
     // immediately before the clean turn. It is a new suffix, never base prompt.
     inboundSystemContext: requestSystemContext,
+    ...(inboundSystemEntries ? { inboundSystemEntries } : {}),
     messageId: sessionCtx.MessageSidFull ?? sessionCtx.MessageSid,
     summaryLine: baseBodyTrimmedRaw,
     enqueuedAt,

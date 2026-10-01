@@ -602,6 +602,21 @@ export async function buildSignedWorkspaceFileUrl(
 }
 
 /**
+ * A signed URL for a file in the runtime's media store (`/__jobs__/media-file`),
+ * named by its absolute media-store path. The route serves only files under the
+ * store and checks that on every request; this only builds and signs the link.
+ * Used for the files an older channel message names in its stored media note,
+ * which never reached a workspace.
+ */
+export async function buildSignedMediaFileUrl(gateway: GatewayClient, mediaPath: string): Promise<string> {
+  const base = gateway.httpBaseUrl;
+  if (!base) throw new Error("No HTTP base URL available");
+  const u = new URL("/__jobs__/media-file", base);
+  u.searchParams.set("path", mediaPath);
+  return gateway.signedUrl(u.toString());
+}
+
+/**
  * Which attachments belong in a turn's `<chat-attachments>` manifest.
  *
  * "Uploaded" is the test, and `workspaceId` + `path` is what establishes it:

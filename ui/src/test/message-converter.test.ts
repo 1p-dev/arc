@@ -6,6 +6,7 @@ import {
   type RawChatMessage,
   type UiSystemTimelineEntry,
 } from "@/lib/message-converter";
+import { hydrateMediaPathBlocks } from "@/lib/chat-attachment-row";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
 
@@ -2608,5 +2609,96 @@ describe("message-converter tools_load carrying a call", () => {
 
     expect(part?.toolName).toBe("tools_load");
     expect(part?.args).toEqual({ tools: ["write"] });
+  });
+});
+
+describe("message-converter channel photos in the sender's bubble", () => {
+  const photoManifest = `<chat-attachments>${JSON.stringify([
+    {
+      workspaceId: "ws-main",
+      path: "media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg",
+      fileName: "file_133.jpg",
+      mimeType: "image/jpeg",
+      size: 95_708,
+    },
+  ])}</chat-attachments>`;
+
+  it("shows the caption alone before the photo is signed, never the manifest", () => {
+    // How the runtime stores an inbound channel photo: the caption and the
+    // manifest in one text block, plus the model's inline copy, which history
+    // hands over without its bytes.
+    const out = convertToThreadMessages([
+      {
+        role: "user",
+        content: [
+          { type: "text", text: `look at this\n\n${photoManifest}` },
+          { type: "image", omitted: true, bytes: 95_708, mimeType: "image/jpeg" },
+        ],
+        messageId: "tg-1",
+        transcriptSeqs: [7],
+      },
+    ]);
+
+    expect(out).toHaveLength(1);
+    expect(out[0].content).toBe("look at this");
+  });
+
+  it("reserves a card for a document sent without words", () => {
+    const manifest = `<chat-attachments>${JSON.stringify([
+      {
+        workspaceId: "ws-main",
+        path: "media/inbound/report---6f1c2d3e-0000-4000-8000-000000000002.pdf",
+        fileName: "report.pdf",
+        mimeType: "application/pdf",
+        size: 2_048,
+      },
+    ])}</chat-attachments>`;
+    const out = convertToThreadMessages([
+      { role: "user", content: [{ type: "text", text: manifest }], messageId: "tg-2", transcriptSeqs: [8] },
+    ]);
+
+    expect(out[0].content).toEqual([
+      {
+        type: "file",
+        data: "",
+        filename: "report.pdf",
+        mimeType: "application/pdf",
+        workspaceId: "ws-main",
+        path: "media/inbound/report---6f1c2d3e-0000-4000-8000-000000000002.pdf",
+        size: 2_048,
+      },
+    ]);
+  });
+
+  it("draws an older message's photo from its signed media-store link, under the caption", async () => {
+    // What the runtime hands over for a message stored with the old note in
+    // front (gateway/chat-sanitize.ts): the caption, then the file by path.
+    const content = [
+      { type: "text", text: "look at this" },
+      {
+        type: "image",
+        mediaPath: "/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg",
+        fileName: "file_133.jpg",
+        mimeType: "image/jpeg",
+      },
+    ];
+    // Before signing, the bubble shows the words and no broken picture.
+    expect(convertToThreadMessages([{ role: "user", content, messageId: "tg-3", transcriptSeqs: [9] }])[0].content).toBe(
+      "look at this",
+    );
+
+    const signed = await hydrateMediaPathBlocks(content, async (mediaPath) => `https://easy.test/signed?p=${encodeURIComponent(mediaPath)}`);
+    const out = convertToThreadMessages([{ role: "user", content: signed!, messageId: "tg-3", transcriptSeqs: [9] }]);
+
+    expect(out[0].content).toEqual([
+      { type: "text", text: "look at this" },
+      expect.objectContaining({
+        type: "image",
+        image: `https://easy.test/signed?p=${encodeURIComponent("/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg")}`,
+        filename: "file_133.jpg",
+        mimeType: "image/jpeg",
+      }),
+    ]);
+    expect(JSON.stringify(out)).not.toContain("[media attached");
   });
 });

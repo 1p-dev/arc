@@ -1333,16 +1333,62 @@ function cleanUserDisplayText(text: string): string {
   );
 }
 
+/**
+ * The cards a manifest reserves before its URLs are signed: audio and plain
+ * files, never images (a picture has no card to hold its place). One answer for
+ * a row stored as a string and a row stored as blocks.
+ */
+function reservedAttachmentParts(
+  attachments: ReturnType<typeof extractAttachmentManifest>["attachments"],
+): ContentPart[] {
+  const parts: ContentPart[] = [];
+  for (const ref of attachments) {
+    if (ref.mimeType.startsWith("image/")) continue;
+    if (ref.mimeType.startsWith("audio/")) {
+      parts.push({
+        type: "audio",
+        url: "",
+        filename: ref.fileName,
+        mimeType: ref.mimeType,
+        workspaceId: ref.workspaceId,
+        path: ref.path,
+        size: ref.size,
+        origin: ref.origin,
+      });
+      continue;
+    }
+    parts.push({
+      type: "file",
+      data: "",
+      filename: ref.fileName,
+      mimeType: ref.mimeType || "application/octet-stream",
+      workspaceId: ref.workspaceId,
+      path: ref.path,
+      size: ref.size,
+    });
+  }
+  return parts;
+}
+
 /** Convert user message content blocks, preserving text, image, audio, and file parts. */
 function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
   const parts: ContentPart[] = [];
+  // A row stored as blocks carries its manifest inside a text block: a channel
+  // message (its files, `media/inbound/`) or any row painted before the async
+  // attachment pass. The manifest is markup, never words, so it is lifted out
+  // here exactly as for a row stored as a string, and its cards reserved.
+  const manifestRefs: ReturnType<typeof extractAttachmentManifest>["attachments"] = [];
   for (const block of blocks) {
     if (block.type === "text" && block.text) {
       // Hide the "[Audio message]" placeholder text when audio blocks are present
       if (block.text === "[Audio message]" && blocks.some((b) => b.type === "audio")) {
         continue;
       }
-      parts.push({ type: "text", text: cleanUserDisplayText(block.text) });
+      const { text, attachments } = extractAttachmentManifest(block.text);
+      manifestRefs.push(...attachments);
+      const displayText = cleanUserDisplayText(text);
+      if (attachments.length > 0 && !displayText.trim()) continue;
+      parts.push({ type: "text", text: displayText });
     } else if (block.type === "image") {
       const dataUrl = extractImageDataUrl(block);
       if (dataUrl) {
@@ -1397,6 +1443,7 @@ function convertUserContentBlocks(blocks: ChatContentBlock[]): ContentPart[] {
       }
     }
   }
+  parts.push(...reservedAttachmentParts(manifestRefs));
   return parts;
 }
 
@@ -1799,36 +1846,11 @@ function convertMessage(
       // while these stable placeholders prevent the controls from popping in.
       const { text: strippedText, attachments } = extractAttachmentManifest(msg.content);
       const displayText = cleanUserDisplayText(strippedText);
-      const displayRefs = attachments.filter(
-        (attachment) => !attachment.mimeType.startsWith("image/"),
-      );
-      if (displayRefs.length > 0) {
+      const reserved = reservedAttachmentParts(attachments);
+      if (reserved.length > 0) {
         const parts: ContentPart[] = [];
         if (displayText.trim()) parts.push({ type: "text", text: displayText });
-        for (const ref of displayRefs) {
-          if (ref.mimeType.startsWith("audio/")) {
-            parts.push({
-              type: "audio",
-              url: "",
-              filename: ref.fileName,
-              mimeType: ref.mimeType,
-              workspaceId: ref.workspaceId,
-              path: ref.path,
-              size: ref.size,
-              origin: ref.origin,
-            });
-            continue;
-          }
-          parts.push({
-            type: "file",
-            data: "",
-            filename: ref.fileName,
-            mimeType: ref.mimeType || "application/octet-stream",
-            workspaceId: ref.workspaceId,
-            path: ref.path,
-            size: ref.size,
-          });
-        }
+        parts.push(...reserved);
         return { role, content: parts, id, createdAt, metadata };
       }
       if (!displayText) return null;
@@ -2024,8 +2046,12 @@ function fingerprint(
         const len = typeof c === "string" ? c.length : Array.isArray(c) ? c.length : 0;
         const omission = isToolResultOmission(b.resultOmission) ? b.resultOmission : undefined;
         sig += `|r${(b as { tool_use_id?: string }).tool_use_id ?? ""}:${len}:${omission?.reason ?? ""}:${omission?.bytes ?? ""}`;
-      } else if (bt === "image") {
-        sig += "|i";
+      } else if (bt === "image" || bt === "audio" || bt === "file") {
+        // A file whose link is signed after the first paint (an older channel
+        // message's photo, named by its media-store path) has to re-convert,
+        // or the bubble keeps serving the first, link-less conversion.
+        const url = (b as { url?: unknown }).url;
+        sig += `|${bt === "image" ? "i" : bt}${typeof url === "string" ? url.length : 0}`;
       } else if (bt === "reasoning" || bt === "thinking") {
         sig += `|n${(b as { text?: string }).text?.length ?? 0}`;
       } else {

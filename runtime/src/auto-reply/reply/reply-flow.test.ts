@@ -1257,6 +1257,41 @@ describe("followup queue collect routing", () => {
     expect(calls[0]?.originatingTo).toBe("channel:A");
   });
 
+  it("carries each collected photo's inbound media note into the batch, once per message", async () => {
+    // The note left the message for a typed entry (2026-10-01). A batch builds
+    // a new prompt from the messages, so it has to carry their entries too, or
+    // the model would get the photos' manifests and lose the note.
+    const key = `test-collect-inbound-media-${Date.now()}`;
+    const calls: FollowupRun[] = [];
+    const done = createDeferred<void>();
+    const runFollowup = async (run: FollowupRun) => {
+      calls.push(run);
+      done.resolve();
+    };
+    const settings: QueueSettings = { mode: "collect", debounceMs: 0, cap: 50, dropPolicy: "summarize" };
+    const withNote = (prompt: string, note: string): FollowupRun => ({
+      ...createRun({ prompt, originatingChannel: "telegram", originatingTo: "chat:1" }),
+      inboundSystemEntries: [{ type: "inbound-media", text: note, idempotencyKey: "inbound-media" }],
+    });
+
+    enqueueFollowupRun(key, withNote("one", "[media attached: /m/a.jpg]"), settings);
+    enqueueFollowupRun(
+      key,
+      createRun({ prompt: "words only", originatingChannel: "telegram", originatingTo: "chat:1" }),
+      settings,
+    );
+    enqueueFollowupRun(key, withNote("three", "[media attached: /m/c.jpg]"), settings);
+
+    scheduleFollowupDrain(key, runFollowup);
+    await done.promise;
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.prompt).not.toContain("[media attached");
+    expect(calls[0]?.inboundSystemEntries).toEqual([
+      { type: "inbound-media", text: "[media attached: /m/a.jpg]", idempotencyKey: "inbound-media:1" },
+      { type: "inbound-media", text: "[media attached: /m/c.jpg]", idempotencyKey: "inbound-media:3" },
+    ]);
+  });
+
   it("collects Slack messages in same thread and preserves string thread id", async () => {
     const key = `test-collect-slack-thread-same-${Date.now()}`;
     const calls: FollowupRun[] = [];

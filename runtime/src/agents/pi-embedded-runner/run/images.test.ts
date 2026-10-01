@@ -7,6 +7,7 @@ import { createUnsafeMountedSandbox } from "../../test-helpers/unsafe-mounted-sa
 import {
   detectAndLoadPromptImages,
   detectImageReferences,
+  imageReferenceText,
   loadImageFromRef,
   modelSupportsImages,
   turnCarriesImageInput,
@@ -352,5 +353,32 @@ describe("detectAndLoadPromptImages", () => {
     } finally {
       await fs.rm(stateDir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a channel photo named by its inbound-media entry", () => {
+  // The note left the prompt for a typed entry written before the turn
+  // (2026-10-01). The same picture has to reach a vision model, and the same
+  // turn has to refuse a text-only fallback, as when the note opened the prompt.
+  const note =
+    "[media attached: /state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg (image/jpeg) | /state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg]\nTo send an image back, prefer the message tool (media/path/filePath).";
+
+  it("finds the picture in the entry, as it did in the prompt", () => {
+    const text = imageReferenceText("look at this", [{ text: note }]);
+    expect(text).toBe(`${note}\nlook at this`);
+    expect(detectImageReferences(text).map((ref) => ref.resolved)).toEqual(
+      detectImageReferences(`${note}\nlook at this`).map((ref) => ref.resolved),
+    );
+    expect(detectImageReferences(text)).toHaveLength(1);
+  });
+
+  it("still marks the turn as carrying an image", () => {
+    expect(turnCarriesImageInput({ prompt: "look at this" })).toBe(false);
+    expect(turnCarriesImageInput({ prompt: imageReferenceText("look at this", [{ text: note }]) })).toBe(true);
+  });
+
+  it("is the prompt alone when the turn has no entries", () => {
+    expect(imageReferenceText("look at this", undefined)).toBe("look at this");
+    expect(imageReferenceText("look at this", [])).toBe("look at this");
   });
 });

@@ -1,4 +1,9 @@
+import path from "node:path";
+import { type InboundMediaNoteAttachment, parseStoredInboundMediaNote } from "../auto-reply/media-note.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
+import { easyStatePath, isSamePath } from "../canon/paths.js";
+import { extractOriginalFilename, isSavedMediaId } from "../media/store.js";
+import { readInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 
 export { stripEnvelope };
@@ -58,11 +63,122 @@ function stripEnvelopeFromContentWithRole(
   return { content: next, changed };
 }
 
+/** A MIME type as the runtime wrote it: one token, a slash, one token. */
+const MIME_TYPE_RE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
+
+/**
+ * Is this note line exactly what the runtime wrote for a file a channel saved:
+ * a media-store file name directly in the store's `inbound` folder, a MIME type
+ * token, and a URL that is the same path (the only URL channels on the shared
+ * pipeline ever gave it)? Compared as written, in either spelling of the root.
+ * Anything else is somebody's text, and the row is shown as stored.
+ */
+function isRuntimeWrittenNoteEntry(attachment: InboundMediaNoteAttachment): boolean {
+  const filePath = attachment.path;
+  if (!path.isAbsolute(filePath) || path.normalize(filePath) !== filePath) {
+    return false;
+  }
+  if (!isSamePath(easyStatePath("media", "inbound"), path.dirname(filePath), { realpath: false })) {
+    return false;
+  }
+  if (!isSavedMediaId(path.basename(filePath))) {
+    return false;
+  }
+  if (attachment.mimeType !== undefined && !MIME_TYPE_RE.test(attachment.mimeType)) {
+    return false;
+  }
+  return attachment.url === undefined || attachment.url === filePath;
+}
+
+function storedNoteMediaBlock(attachment: InboundMediaNoteAttachment): Record<string, unknown> {
+  const mimeType = attachment.mimeType;
+  const type = mimeType?.startsWith("image/") ? "image" : mimeType?.startsWith("audio/") ? "audio" : "file";
+  return {
+    type,
+    mediaPath: attachment.path,
+    fileName: extractOriginalFilename(attachment.path),
+    ...(mimeType ? { mimeType } : {}),
+  };
+}
+
+/**
+ * Show a message an older runtime stored with its inbound media note in front
+ * as what the sender sent: the caption, then the files.
+ *
+ * Until 2026-10-01 the note (`[media attached: ...]` and the reply hint) was
+ * written into the sender's own message, so the web chat showed it in their
+ * bubble instead of the picture. New messages carry the note as a typed entry
+ * and their files as a manifest; rows already on disk are read here, on the
+ * way out, and never rewritten: the transcript is append-only and the model
+ * replays it as it was. `parseStoredInboundMediaNote` owns the grammar and
+ * explains why reading it is not gating on English.
+ *
+ * An outside sender can type the note's shape, and reading theirs back would
+ * hide their words from the operator while the model reads them all. So a row
+ * is read back only when all of these hold, and is otherwise shown as stored:
+ * it is a person's row (no provenance: a typed entry, a teammate's or a peer's
+ * message is left alone); it was stored before this instance's cut-over
+ * (`inbound-media-note-cutover.ts`), after which no row carries the note; and
+ * every note line is exactly what the runtime wrote for a media-store file
+ * (`isRuntimeWrittenNoteEntry`).
+ *
+ * Each file becomes a media block naming its media-store path (`mediaPath`);
+ * the UI signs that path through the media route to draw it. The row's own
+ * inline image blocks are the model's copy of the same files and give way to
+ * those blocks, as inline media gives way to a manifest's.
+ */
+function projectStoredInboundMediaNote(entry: Record<string, unknown>): Record<string, unknown> | null {
+  if (entry.provenance !== undefined || typeof entry.timestamp !== "number") {
+    return null;
+  }
+  const content = entry.content;
+  const blocks: unknown[] =
+    typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
+  const textIndex = blocks.findIndex(
+    (block) =>
+      !!block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string",
+  );
+  if (textIndex === -1) {
+    return null;
+  }
+  const textBlock = blocks[textIndex] as Record<string, unknown> & { text: string };
+  const parsed = parseStoredInboundMediaNote(textBlock.text.trimStart());
+  if (!parsed || !parsed.attachments.every(isRuntimeWrittenNoteEntry)) {
+    return null;
+  }
+  const cutover = readInboundMediaNoteCutover();
+  if (cutover === undefined || entry.timestamp >= cutover) {
+    return null;
+  }
+  const next: unknown[] = [];
+  for (const [index, block] of blocks.entries()) {
+    if (index === textIndex) {
+      if (parsed.caption) {
+        next.push({ ...textBlock, text: parsed.caption });
+      }
+      continue;
+    }
+    if (block && typeof block === "object" && (block as { type?: unknown }).type === "image") {
+      continue;
+    }
+    next.push(block);
+  }
+  next.push(...parsed.attachments.map(storedNoteMediaBlock));
+  return { ...entry, content: next };
+}
+
 export function stripEnvelopeFromMessage(message: unknown): unknown {
   if (!message || typeof message !== "object") {
     return message;
   }
-  const entry = message as Record<string, unknown>;
+  const projected =
+    (message as { role?: unknown }).role === "user"
+      ? projectStoredInboundMediaNote(message as Record<string, unknown>)
+      : null;
+  const entry = projected ?? (message as Record<string, unknown>);
   const role = typeof entry.role === "string" ? entry.role.toLowerCase() : "";
   const stripUserEnvelope = role === "user";
 
@@ -96,7 +212,7 @@ export function stripEnvelopeFromMessage(message: unknown): unknown {
     }
   }
 
-  return changed ? next : message;
+  return changed ? next : (projected ?? message);
 }
 
 export function stripEnvelopeFromMessages(messages: unknown[]): unknown[] {

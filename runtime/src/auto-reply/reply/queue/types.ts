@@ -6,6 +6,7 @@ import type { EasyConfig } from "../../../config/config.js";
 import type { SessionEntry } from "../../../config/sessions.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
+import type { InboundSystemEntry } from "../../../sessions/system-entry.js";
 import type { OriginatingChannelType } from "../../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../directives.js";
 
@@ -54,6 +55,14 @@ export type FollowupRun = {
    * clean turn. It stays out of both the visible body and the base prompt.
    */
   inboundSystemContext?: string;
+  /**
+   * Typed model-only entries about this message (`inbound-media`), written into
+   * the transcript immediately before its turn. Unlike `inboundSystemContext`
+   * they are durable typed entries: the model reads them labelled as system
+   * messages, the UI renders them by type, and the sender's message holds only
+   * what the sender sent.
+   */
+  inboundSystemEntries?: InboundSystemEntry[];
   /** Provider message ID, when available (for deduplication). */
   messageId?: string;
   summaryLine?: string;
