@@ -709,7 +709,9 @@ export function createJobCreateTool(
             role: "coordinator",
             mode: "delegate",
           },
-          members: input.members ?? [],
+          // The members given here are the ones the job was created to use, and
+          // stay marked so: a claim that passes them over needs a reason (#641).
+          members: (input.members ?? []).map((member) => ({ ...member, named: true })),
           config: {
             planApproval: input.config?.planApproval ?? false,
             maxSpawnDepth: input.config?.maxSpawnDepth,

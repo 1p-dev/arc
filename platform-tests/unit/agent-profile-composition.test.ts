@@ -389,7 +389,7 @@ describe("buildAgentSelectionBlock", () => {
     );
   });
 
-  it("always closes with the four selection rules", () => {
+  it("always closes with the five selection rules", () => {
     register([{ id: "general" }]);
 
     const block = selectionFor(["general"]);
@@ -401,6 +401,9 @@ describe("buildAgentSelectionBlock", () => {
     expect(block).toContain(
       "4. If no listed agent fits, report the gap instead of guessing another agent id.",
     );
+    // #641: the rule the claim enforces is stated where the coordinator picks.
+    expect(block).toContain("5. When the job names agents for its work");
+    expect(block).toContain("`assignmentReason`");
   });
 
   it("still renders the rules when the registration authority is unreadable", () => {

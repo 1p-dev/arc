@@ -166,6 +166,8 @@ export const JobCreateInput = {
     },
     members: {
       type: "array",
+      description:
+        "Agents this job is for, when the operator named who should do the work. Leave empty to let the coordinator choose. A coordinator that assigns a task to an agent outside this list must record why.",
       items: {
         type: "object",
         required: ["agentId", "role"],
@@ -318,6 +320,11 @@ export const TaskClaimInput = {
     agentId: {
       type: "string",
       description: "Agent that will execute this task (e.g. coder, researcher, designer, general)",
+    },
+    assignmentReason: {
+      type: "string",
+      description:
+        "Why this agent gets the task. Required when the job names agents for its work (as members, or by id in the brief or the task) and this agent is not one of them; the claim is refused without it. Also give it when you assign the generic worker work a specialist exists for. Stored on the task and shown to the operator. One sentence.",
     },
   },
 } as const;

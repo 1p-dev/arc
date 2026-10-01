@@ -99,7 +99,25 @@ function rowToTask(row: Record<string, unknown>): Task {
     workspaceIndexes: JSON.parse((row.workspaceIndexes as string) || "[]"),
     artifacts: JSON.parse((row.artifacts as string) || "[]"),
     recoveryAttempts: typeof row.recoveryAttempts === "number" ? row.recoveryAttempts : 0,
+    // The note explains the current assignee, so a task with none has none to
+    // explain: every path that hands a task back clears `assignedTo`, and this
+    // keeps them from each having to clear the note too.
+    ...(row.assignedTo ? readAssignment(row.assignment) : {}),
   };
+}
+
+function readAssignment(raw: unknown): Pick<Task, "assignment"> {
+  if (typeof raw !== "string" || !raw) {
+    return {};
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? { assignment: parsed as NonNullable<Task["assignment"]> }
+      : {};
+  } catch {
+    return {};
+  }
 }
 
 function rowToRun(row: Record<string, unknown>): Run {

@@ -14,7 +14,7 @@ A job has **phases**, which run in order, and **tasks**, which run in parallel i
 |---|---|---|
 | `Job` | `title`, `description` (the coordinator's brief), `status`, `workspaces[]`, `team`, `orchestrator`, `runs[]` | `jobs` |
 | `Run` (a phase) | `instruction`, `status`, `tasks[]`, `dependsOn[]`, `order`, `coordinatorSessionKey` | `runs` |
-| `Task` | `title`, `description`, `status`, `assignedTo`, `dependsOn[]`, `sessionKey`, `artifacts[]` | `tasks` |
+| `Task` | `title`, `description`, `status`, `assignedTo`, `assignment`, `dependsOn[]`, `sessionKey`, `artifacts[]` | `tasks` |
 | `TaskActivity` | the audit trail, one row per state change | `activities` |
 | `MailboxMessage` | team traffic and operator alerts, with `inputNeeded` | `messages` |
 | `WorkerRun` | the restart-safe worker ledger | `job_worker_runs` |
@@ -35,7 +35,7 @@ A job belongs to exactly one project, and the coordinator and worker rosters der
 1. A trusted caller calls `job_create` with a `title` and the whole brief in `description`. The tool persists the job and its first phase, resolves the workspace and starts the coordinator before returning; a failed start marks the phase failed and returns a tool error.
 2. The coordinator plans. Its session key is `agent:<coordinatorId>:subagent:job-<jobId>-<runId>`, from `makeCoordinationSessionKey`, so a session always names the phase it belongs to.
 3. It writes the plan to `plan.md` in the job's own directory, `<workspace>/jobs/<year>/<Mon>/<slug>`, and keeps it current.
-4. For each task it calls `task_spawn_worker`, which claims the task and spawns the worker session in one call.
+4. For each task it calls `task_spawn_worker`, which claims the task and spawns the worker session in one call. The claim checks the assignment first (`runtime/src/jobs/model/task-assignment.ts`, #641): when the job names agents for its work (the members `job_create` was given, or roster agent ids in the brief or the task), a task given to any other agent is refused without an `assignmentReason`; when the generic worker gets coding or research work while a specialist declaring that domain is on the roster, the claim goes ahead and is flagged. Either note is stored on the task as `assignment` and shown on the operator's task view and in `job_status`.
 5. The worker loads the `job-worker` contract skill, calls `task_link_session` to take the claim over, works, and closes with `task_complete` or `task_fail`.
 6. That call wakes the coordinator through `wakeCoordinatorForTaskEvent`, which delivers an `[[oc:task-event]]` turn into its session.
 7. The coordinator verifies, calls `run_complete`, then opens the next phase or finishes.

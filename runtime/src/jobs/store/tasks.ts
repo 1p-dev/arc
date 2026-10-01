@@ -107,6 +107,11 @@ function coerceTaskStatus(status: string, taskId: string): Task["status"] {
   return "pending";
 }
 
+/** The `assignment` column: the note as JSON, or NULL when there is none. */
+function serialiseAssignment(note: Task["assignment"]): string | null {
+  return note && Object.keys(note).length > 0 ? JSON.stringify(note) : null;
+}
+
 export async function saveTasks(jobId: string, tasks: Task[], _base?: string): Promise<void> {
   const db = getOrchestrationDb();
   db.exec("BEGIN");
@@ -115,8 +120,8 @@ export async function saveTasks(jobId: string, tasks: Task[], _base?: string): P
     db.prepare("DELETE FROM tasks WHERE jobId = ?").run(jobId);
 
     const stmt = db.prepare(
-      `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, dependsOn, createdBy, createdAt, claimedAt, completedAt, result, plan, planApprovedBy, sessionKey, workspaceIndexes, artifacts, recoveryAttempts)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, dependsOn, createdBy, createdAt, claimedAt, completedAt, result, plan, planApprovedBy, sessionKey, workspaceIndexes, artifacts, recoveryAttempts, assignment)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
 
     for (const t of tasks) {
@@ -144,6 +149,7 @@ export async function saveTasks(jobId: string, tasks: Task[], _base?: string): P
         JSON.stringify(t.workspaceIndexes ?? []),
         JSON.stringify(t.artifacts ?? []),
         t.recoveryAttempts ?? 0,
+        serialiseAssignment(t.assignment),
       );
     }
 
@@ -192,6 +198,7 @@ const TASK_PATCH_COLUMNS = new Set<keyof Task>([
   "workspaceIndexes",
   "artifacts",
   "recoveryAttempts",
+  "assignment",
 ]);
 const TASK_JSON_COLUMNS = new Set<keyof Task>(["dependsOn", "workspaceIndexes", "artifacts"]);
 
@@ -219,6 +226,8 @@ export async function updateTaskFields(jobId: string, taskId: string, patch: Par
       values.push(JSON.stringify(raw ?? []));
     } else if (key === "recoveryAttempts") {
       values.push(typeof raw === "number" ? raw : 0);
+    } else if (key === "assignment") {
+      values.push(serialiseAssignment(raw as Task["assignment"]));
     } else {
       values.push(sql(raw));
     }
@@ -245,15 +254,24 @@ export async function updateTaskFields(jobId: string, taskId: string, patch: Par
 export async function claimTaskConditional(
   jobId: string,
   taskId: string,
-  fields: { assignedTo: string; sessionKey?: string; claimedAt: string },
+  fields: { assignedTo: string; sessionKey?: string; claimedAt: string; assignment?: Task["assignment"] },
 ): Promise<boolean> {
   const db = getOrchestrationDb();
+  // `assignment` is written on every claim, NULL when this one needs no note,
+  // so a re-claim never inherits the reason an earlier assignee was given.
   const info = db
     .prepare(
-      `UPDATE tasks SET status = 'claimed', assignedTo = ?, sessionKey = ?, claimedAt = ?
+      `UPDATE tasks SET status = 'claimed', assignedTo = ?, sessionKey = ?, claimedAt = ?, assignment = ?
      WHERE id = ? AND jobId = ? AND status IN ('pending', 'approved')`,
     )
-    .run(sql(fields.assignedTo), sql(fields.sessionKey), sql(fields.claimedAt), taskId, jobId);
+    .run(
+      sql(fields.assignedTo),
+      sql(fields.sessionKey),
+      sql(fields.claimedAt),
+      serialiseAssignment(fields.assignment),
+      taskId,
+      jobId,
+    );
   const won = Number(info.changes) > 0;
   if (won) {
     emitTasksUpdated(jobId);
@@ -271,8 +289,8 @@ export async function insertTask(jobId: string, task: Task): Promise<void> {
   const db = getOrchestrationDb();
   const safeStatus = coerceTaskStatus(task.status, task.id);
   db.prepare(
-    `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, dependsOn, createdBy, createdAt, claimedAt, completedAt, result, plan, planApprovedBy, sessionKey, workspaceIndexes, artifacts, recoveryAttempts)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO tasks (id, jobId, runId, title, description, status, assignedTo, dependsOn, createdBy, createdAt, claimedAt, completedAt, result, plan, planApprovedBy, sessionKey, workspaceIndexes, artifacts, recoveryAttempts, assignment)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     sql(task.id),
     sql(task.jobId || jobId),
@@ -293,6 +311,7 @@ export async function insertTask(jobId: string, task: Task): Promise<void> {
     JSON.stringify(task.workspaceIndexes ?? []),
     JSON.stringify(task.artifacts ?? []),
     task.recoveryAttempts ?? 0,
+    serialiseAssignment(task.assignment),
   );
   emitTasksUpdated(jobId);
 }

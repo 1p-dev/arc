@@ -6,6 +6,7 @@ import remarkGfm from "remark-gfm";
 import { useJobsApi, type Task, type TaskActivity } from "@/gateway/jobsApi";
 import ActivityTimeline from "./ActivityTimeline";
 import ArtifactViewer from "./ArtifactViewer";
+import TaskAssignmentNote from "./TaskAssignmentNote";
 
 interface Props {
   task: Task;
@@ -135,6 +136,8 @@ export default function TaskDetail({ task, jobId, onClose }: Props) {
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
+          <TaskAssignmentNote note={task.assignment} assignee={task.assignedTo} />
+
           {task.description && (
             <div>
               <p className="text-xs font-medium text-muted-foreground mb-1">Description</p>

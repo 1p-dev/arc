@@ -559,6 +559,19 @@ export type Task = {
   sessionKey?: string;
   workspaceIndexes?: number[];
   artifacts?: TaskArtifact[];
+  /** Why the assignee got this task, when the claim had to say (#641). */
+  assignment?: TaskAssignmentNote;
+};
+
+/**
+ * The runtime's record of an assignment that was not the obvious one: the job
+ * named other agents, or the generic worker took a specialist's kind of work.
+ * Mirrors `TaskAssignmentNote` in runtime/src/orchestration/types.ts.
+ */
+export type TaskAssignmentNote = {
+  reason?: string;
+  namedAgents?: string[];
+  matchingSpecialists?: string[];
 };
 
 export type TaskActivityKind =

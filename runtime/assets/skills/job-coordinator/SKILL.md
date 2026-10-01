@@ -267,7 +267,8 @@ task_spawn_worker({
   agentId: "<worker-agent>",   // e.g. "general", "flowdown-compiler"
   brief: "<the worker's prompt>",
   label: "<optional UI label>",
-  taskType: "coding"           // REQUIRED — the task's domain (see below)
+  taskType: "coding",          // REQUIRED — the task's domain (see below)
+  assignmentReason: "<why>"    // only when the agent is not one the job names (see Agent selection)
 })
 ```
 
@@ -430,7 +431,8 @@ no further activity for 15 min), then `task_retry` is the right move
 
 ### Agent selection
 
-- **Default to `general`** when no specialist is a clear match.
+- **The agents the job names come first, and the runtime holds you to it.** A job names agents when it was created with them as `members`, or when the brief or a task carries their agent ids. Give each task to one of them. `task_spawn_worker` (and `task_claim`) refuses any other agent with `assignment_reason_required`, before any claim or spawn, unless you pass `assignmentReason`: one sentence saying why this agent is right for this task, such as the named agent lacking a credential the task needs. The reason is stored on the task and shown to the operator, so write it for them.
+- **Check the live roster before you fall back to `general`.** Call `oc_agents_list` and match each task to an agent's domain and strengths. Default to `general` only when no specialist is a clear match. When you send `general` coding or research work while the roster holds a specialist whose declared domain is that work, the claim goes ahead but the task is flagged to the operator with those specialists named; pass `assignmentReason` so the flag carries your reason.
 - **Never assign worker tasks to `main`.** `main` is the operator chat agent;
   it loads tools and chats instead of producing the deliverable. Excluded
   from worker routing entirely.
