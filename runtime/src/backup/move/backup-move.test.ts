@@ -187,6 +187,7 @@ async function fakePreparedSet(
             manifestUrl: null,
             expiresAt: null,
             skipped: [],
+            skippedCount: 0,
             warnings: [],
             warningCount: 0,
             error: null,
