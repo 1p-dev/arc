@@ -84,11 +84,12 @@ describe("the modes", () => {
 });
 
 describe("the everyday list (section 3, decision 7)", () => {
-  it("is the 69 programs the operator confirmed, the 21 document and system tools and the 2 shell tests added on 2026-09-28", () => {
-    expect(EVERYDAY_PROGRAMS).toHaveLength(92);
-    expect(new Set(EVERYDAY_PROGRAMS).size).toBe(92);
+  it("is the 69 programs the operator confirmed, the 21 document and system tools and the 2 shell tests added on 2026-09-28, and sleep added on 2026-10-01", () => {
+    expect(EVERYDAY_PROGRAMS).toHaveLength(93);
+    expect(new Set(EVERYDAY_PROGRAMS).size).toBe(93);
     expect(isEverydayProgram("[")).toBe(true);
     expect(isEverydayProgram("/usr/bin/test")).toBe(true);
+    expect(isEverydayProgram("/usr/bin/sleep")).toBe(true);
     for (const name of ["python3", "node", "git", "curl", "ls", "cat", "grep", "find", "ffmpeg", "jq"]) {
       expect(isEverydayProgram(name), name).toBe(true);
     }
