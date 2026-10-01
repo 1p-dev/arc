@@ -26,22 +26,22 @@ export default function AuditPanel() {
 
   return (
     <div className="space-y-4">
-      <div className="mb-1 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Audit log</h2>
+      {/* The page header names the Log tab; this row says what it holds and refreshes it. */}
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs text-muted-foreground">
+          Every backup, restore, move and delete is recorded here{list.total !== null ? ` (${list.total.toLocaleString()} entries)` : ""}.
+        </p>
         <Button
           variant="ghost"
           size="sm"
           onClick={() => setReloadKey((key) => key + 1)}
           disabled={list.loading}
-          className="rounded-full"
-          aria-label="Refresh the audit log"
+          className="shrink-0 rounded-full"
+          aria-label="Refresh the log"
         >
           <RefreshCw className={`h-4 w-4 ${list.loading ? "animate-spin" : ""}`} aria-hidden="true" />
         </Button>
       </div>
-      <p className="mb-4 text-xs text-muted-foreground">
-        Every backup, restore, move and delete is recorded here{list.total !== null ? ` (${list.total.toLocaleString()} entries)` : ""}.
-      </p>
       {list.error ? (
         <div role="alert" className="text-sm text-destructive">{list.error}</div>
       ) : !list.loading && list.items.length === 0 ? (
@@ -49,7 +49,7 @@ export default function AuditPanel() {
           <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-lg bg-sidebar-accent">
             <ClipboardList className="h-6 w-6 text-brand-icon" strokeWidth={1.75} aria-hidden="true" />
           </div>
-          <p className="text-sm font-medium text-foreground">No audit entries</p>
+          <p className="text-sm font-medium text-foreground">Nothing in the log yet</p>
           <p className="mt-1 max-w-sm text-xs text-muted-foreground">Once you create or restore a backup the action will show up here.</p>
         </div>
       ) : (

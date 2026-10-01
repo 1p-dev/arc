@@ -70,7 +70,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 | `invalid_code` | That is not a working move code | Copy it again with the copy button and paste the whole string; if it still fails, ask for a new code on the old instance |
 | `expired` | The code was not used within its hour | **Get a move code** again on the old instance and paste the new one |
 | `revoked` | The code was revoked on the old instance | Ask for a new code, if the move is still wanted |
-| `already_claimed` | Another instance, or an earlier pull, already used this code | If an earlier pull on this instance is still running, follow that one; otherwise ask for a new code, and if nobody knows who used this one, check the old instance's audit log |
+| `already_claimed` | Another instance, or an earlier pull, already used this code | If an earlier pull on this instance is still running, follow that one; otherwise ask for a new code, and if nobody knows who used this one, check the old instance's Log tab |
 | `own_code` | This instance issued the code itself | Paste it on the new instance |
 | `unreachable` | This instance cannot reach the old one | Check the old instance is running and opens in a browser from outside its own network; the pull keeps retrying. If it never gets through, download the backup there and restore from files |
 | `no_public_address` | The old instance has no public HTTPS address | Download the backup there and restore from files |

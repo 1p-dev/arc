@@ -38,8 +38,8 @@ export const BACKUP_STATUS_TOOL_NAME = "backup_status";
 /** The Backup tab, where every backup and move is shown. */
 export const BACKUP_TAB_LINK = "/admin/backups";
 
-/** The Audit log section, for audit rows about no particular import. */
-export const AUDIT_LOG_LINK = "/admin/backups/audit";
+/** The Backups page's Log tab, for audit rows about no particular import. */
+export const AUDIT_LOG_LINK = "/admin/backups/log";
 
 /** The Restore tab showing one import's current state. */
 export function restoreImportLink(importId: string): string {

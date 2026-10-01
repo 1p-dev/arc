@@ -423,7 +423,8 @@ export interface ExportEstimateReady {
   notMeasured?: string[];
 }
 
-export type ExportPhase = "packing" | "waitingForDownload" | "finishing" | "done" | "failed";
+/** `preparing` from the moment a start claims the export while it is sized and planned, then `packing`. */
+export type ExportPhase = "preparing" | "packing" | "waitingForDownload" | "finishing" | "done" | "failed";
 
 export interface ExportStatusResponse {
   exportId: string;
@@ -431,6 +432,8 @@ export interface ExportStatusResponse {
   mode: PreparedSetMode;
   phase: ExportPhase;
   progress: { entitiesDone: number; entitiesTotal: number };
+  /** How far the sizing has got while the phase is `preparing`. */
+  measuring?: ExportEstimateProgress | null;
   parts: PreparedPartStatus[];
   manifestUrl: string | null;
   expiresAt: string | null;

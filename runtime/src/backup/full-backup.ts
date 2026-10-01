@@ -12,23 +12,25 @@
 // The password re-check comes before either is called (the RPC handler's, or
 // lane 6's); nothing here asks for it.
 //
-// Sizing can take a while on a large instance, and the Backup tab gives up on
-// a request after 30 seconds. So the export is claimed first (its row and its
-// prepared set, which `backup.export.status` reads), the sizing is shared with
-// any estimate already running or just finished (`measureBackup`), and the
-// reply waits for it only `START_REPLY_BOUND_MS`: within that, a refusal comes
-// back as before and leaves nothing behind; past it, the reply carries the
-// export id with `mode: null`, and the export goes on, or fails with the
-// refusal as its reason, where its status shows it. One full backup builds at
-// a time: a second start with the same flags and passphrase (a retry after a
-// timeout) answers with the one building; any other is refused, `in_progress`.
+// Sizing can take a minute on a large instance, and the operator should see
+// the backup being prepared from the moment they press the button, on any page
+// that looks. So the export is claimed first (its row, and its prepared set in
+// phase `preparing`, which `backup.export.status` and `backup.export.list`
+// read) and the reply goes at once with the export id and `mode: null`. The
+// sizing is shared with any estimate already running (`measureBackup`), its
+// progress is the status's `measuring` (`startSizingProgress`), and a refusal
+// found while it is sized fails the export with that refusal as its reason,
+// where its status shows it. Refusals that need no sizing (scope, passphrase,
+// another full backup building) still come back as the reply. One full backup
+// builds at a time: a second start with the same flags and passphrase (a retry)
+// answers with the one building; any other is refused, `in_progress`.
 
 import { createHmac, randomBytes } from "node:crypto";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { archiveEntryLimit, tooManyFilesMessage } from "./entry-limit.js";
-import { estimateExport, preparedSetPlanner } from "./estimate.js";
-import { abandonClaim, claimExport, failClaim, launchExport } from "./export.js";
-import type { ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
+import { estimateExport, preparedSetPlanner, sizingProgressOf } from "./estimate.js";
+import { claimExport, failClaim, launchExport } from "./export.js";
+import type { ExportEstimateProgress, ExportStartResponse, PassphraseRefusalCode } from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 import {
   BackupPassphrase,
@@ -59,15 +61,6 @@ export type BackupStartRefusalCode =
   | "start_failed"
   | PassphraseRefusalCode;
 
-/** How long a start waits for the backup to be sized before it replies with the export id alone. */
-export const START_REPLY_BOUND_MS = 8_000;
-let startReplyBoundMs = START_REPLY_BOUND_MS;
-
-/** Tests: how long a start waits for the sizing (null restores the default). */
-export function setStartReplyBoundForTests(ms: number | null): void {
-  startReplyBoundMs = ms ?? START_REPLY_BOUND_MS;
-}
-
 /** What a building full backup was started with, to tell a retry from a different backup. Held in memory only. */
 interface FullBackupStart {
   includeSecrets: boolean;
@@ -77,8 +70,11 @@ interface FullBackupStart {
 
 const PASSPHRASE_TAG_KEY = randomBytes(32);
 const fullStarts = new Map<string, FullBackupStart>();
-/** Starts still being sized, by export id: deleting the export stops its sizing. */
-const sizingStarts = new Map<string, AbortController>();
+/** Starts still being sized, by export id: deleting the export stops its sizing, and its status reads its progress. */
+const sizingStarts = new Map<
+  string,
+  { controller: AbortController; request: { scope: ExportScope; selection: Selection; flags: ExportFlags } }
+>();
 
 /**
  * Stops the sizing of a backup whose export is being deleted before it ran;
@@ -86,13 +82,19 @@ const sizingStarts = new Map<string, AbortController>();
  * one full backup at a time is free once the row has gone.
  */
 export function cancelBackupStart(exportId: string): boolean {
-  const controller = sizingStarts.get(exportId);
-  if (!controller) {
+  const start = sizingStarts.get(exportId);
+  if (!start) {
     return false;
   }
-  controller.abort(new Error("backup: this backup was deleted before it started"));
+  start.controller.abort(new Error("backup: this backup was deleted before it started"));
   sizingStarts.delete(exportId);
   return true;
+}
+
+/** How far the sizing of a backup still `preparing` has got, or null when it is not being sized here. */
+export function startSizingProgress(exportId: string): ExportEstimateProgress | null {
+  const start = sizingStarts.get(exportId);
+  return start ? sizingProgressOf(start.request, DEFAULT_PART_BYTES) : null;
 }
 
 function passphraseTag(passphrase: string | undefined): string | null {
@@ -136,8 +138,10 @@ function buildingFullBackup(): ExportRecord | null {
 }
 
 /**
- * Starts one backup. Throws `BackupStartError` for a request it refuses. The
- * reply's `mode` is null when it came before the backup was sized.
+ * Starts one backup and replies at once. Throws `BackupStartError` for a
+ * request it refuses before claiming an export; a refusal found while the
+ * backup is sized fails the export instead. The reply's `mode` is null until
+ * the backup has been sized.
  */
 export async function startBackup(params: StartBackupParams): Promise<ExportStartResponse> {
   const { scope, flags } = params;
@@ -195,17 +199,15 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
     fullStarts.set(claimed.id, { includeSecrets: flags.includeSecrets, passphraseTag: tag }); // secret-scan-ok: a flag and a keyed hash, not a credential
   }
   const sizing = new AbortController();
-  sizingStarts.set(claimed.id, sizing);
+  sizingStarts.set(claimed.id, { controller: sizing, request: { scope, selection, flags } });
   const done = (): void => {
     passphrase?.dispose();
     fullStarts.delete(claimed.id);
   };
 
-  // Once the reply has gone, a refusal can no longer be answered: the export
-  // fails with it as its reason instead, where its status shows it. Each side
-  // reads and sets `turn.phase` with no await between, so they cannot cross.
-  const turn: { phase: "waiting" | "replied" | "refused" } = { phase: "waiting" };
-  const sized = (async (): Promise<ExportStartResponse> => {
+  // Sized and run in the background: the reply has gone, so a refusal fails
+  // the export with it as its reason, where its status shows it.
+  void (async (): Promise<void> => {
     const held: { plan?: Extract<PreparedSetPlan, { ok: true }> } = {};
     try {
       const {
@@ -256,46 +258,16 @@ export async function startBackup(params: StartBackupParams): Promise<ExportStar
         summary: { ...summary, encrypted: passphrase !== undefined },
         onComplete: done,
       });
-      return { exportId: claimed.id, mode: plan.mode };
     } catch (error) {
       sizingStarts.delete(claimed.id);
       held.plan?.reservation.release();
       done();
-      const refusal =
-        error instanceof BackupStartError
-          ? error
-          : new BackupStartError("start_failed", error instanceof Error ? error.message : String(error));
-      if (turn.phase === "replied") {
-        failClaim(claimed.id, { actor: params.actor }, refusal.message);
-      } else {
-        turn.phase = "refused";
-        abandonClaim(claimed.id);
-      }
-      throw refusal;
+      // A deleted export has no row left to fail; failClaim leaves it gone.
+      failClaim(claimed.id, { actor: params.actor }, error instanceof Error ? error.message : String(error));
     }
   })();
 
-  let timer: NodeJS.Timeout | undefined;
-  const bound = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), startReplyBoundMs);
-    timer.unref?.();
-  });
-  try {
-    const answer = await Promise.race([sized, bound]);
-    if (answer) {
-      return answer;
-    }
-    if (turn.phase === "refused") {
-      // Refused in the same moment the wait ran out: still a refusal, and nothing was left behind.
-      return await sized;
-    }
-    turn.phase = "replied";
-    // The export goes on, or fails with its reason, in the background.
-    sized.catch(() => undefined);
-    return { exportId: claimed.id, mode: null };
-  } finally {
-    clearTimeout(timer);
-  }
+  return { exportId: claimed.id, mode: null };
 }
 
 /** What a full backup carries besides every entity: workspace files and each agent's own skills. */

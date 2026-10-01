@@ -205,8 +205,11 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;
     }
+    // A backup still being prepared says how far its sizing has got.
+    const measuring = status.phase === "preparing" ? (await import("./full-backup.js")).startSizingProgress(id) : null;
     respond(true, {
       ...status,
+      measuring,
       // The record's error is the status's: a reader is told the store, not the file (reader-view.ts).
       export: { ...rec, error: status.error },
       parts: status.parts.map((part) => ({

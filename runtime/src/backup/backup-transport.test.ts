@@ -339,7 +339,7 @@ describe("the rolling window", () => {
 });
 
 describe("the whole set", () => {
-  it("offers every part only when the set is complete, and keeps a part after it is downloaded", async () => {
+  it("offers each part as soon as it is written, the manifest once the set is complete, and keeps a part after it is downloaded", async () => {
     const exportId = "whole1";
     seedExport(exportId);
     prepared.beginPreparedSet({ exportId, mode: "wholeSet", encrypted: false });
@@ -360,32 +360,49 @@ describe("the whole set", () => {
     });
     await writer.append("one.bin", Buffer.alloc(1024, 1));
     await writer.append("two.bin", Buffer.alloc(16, 2));
+
+    // Part 1 is written while part 2 is still open: it has its size, its SHA-256 and a link, and no manifest yet.
+    const building = (await prepared.preparedSetStatus(exportId, { links: true }))!;
+    expect(building.parts.map((part) => [part.partNumber, part.state])).toEqual([[1, "ready"]]);
+    expect(building.parts[0].bytes).toBeGreaterThan(0);
+    expect(building.parts[0].sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(building.parts[0].downloadUrl).toMatch(/part-001\.zip$/);
+    expect(building.manifestUrl).toBeNull();
+    expect(events).toEqual(["partReady"]);
+    // It downloads now, and a broken download resumes by range.
+    expect((await fetchServed(building.parts[0].downloadUrl!, { range: "bytes=0-0" })).status).toBe(206);
+    const early = await fetchServed(building.parts[0].downloadUrl!);
+    expect(early.status).toBe(200);
+    expect(early.body.length).toBe(building.parts[0].bytes);
+    // The set keeps a downloaded part: only a rolling window deletes one.
+    expect(fs.existsSync(path.join(outDir, building.parts[0].filename))).toBe(true);
+
     const parts = await writer.close();
-
-    const preparing = await prepared.preparedSetStatus(exportId);
-    expect(preparing?.parts.map((part) => [part.state, part.bytes, part.downloadUrl])).toEqual([
-      ["preparing", null, null],
-      ["preparing", null, null],
-    ]);
-
+    const token = building.parts[0].downloadUrl!.split("/")[2]; // secret-scan-ok: a serve link id read from the URL
+    const servedUntil = getServedFile(token)!.expiresAt;
+    const expiresAt = Date.now() + 48 * 60 * 60 * 1000;
     await prepared.finishPreparedSet({
       exportId,
       manifest: { ...masterManifest(exportId, 2, []), parts: parts.map(({ path: _p, ...rest }) => rest) },
-      expiresAt: Date.now() + 60 * 60 * 1000,
+      expiresAt,
     });
     unsubscribe();
-    expect(events).toEqual(["partReady", "partReady", "complete"]);
+    // Part 1 was offered, downloaded, then part 2 offered and the set completed.
+    expect(events).toEqual(["partReady", "partDelivered", "partReady", "complete"]);
+    // Every part's link now lasts as long as the complete set's.
+    expect(servedUntil).toBeLessThan(expiresAt);
+    expect(getServedFile(token)!.expiresAt).toBe(expiresAt);
 
     const ready = await prepared.preparedSetStatus(exportId, { links: true });
     expect(ready?.phase).toBe("done");
     expect(ready).toMatchObject({ warnings: [], warningCount: 0, skipped: [] });
     expect(ready?.manifestUrl).toMatch(/master-manifest\.json$/);
-    const download = await fetchServed(ready!.parts[0].downloadUrl!);
-    expect(download.status).toBe(200);
+    // The same links as while it was building, the first already downloaded and still offered.
+    expect(ready?.parts[0].downloadUrl).toBe(building.parts[0].downloadUrl);
+    expect(ready?.parts[0].state).toBe("downloaded");
     expect(fs.existsSync(parts[0].path)).toBe(true);
-    const after = await prepared.preparedSetStatus(exportId, { links: true });
-    expect(after?.parts[0].state).toBe("downloaded");
-    expect(after?.parts[0].downloadUrl).not.toBeNull();
+    const second = await fetchServed(ready!.parts[1].downloadUrl!);
+    expect(second.status).toBe(200);
 
     const manifest = await fetchServed(ready!.manifestUrl!);
     const parsed = JSON.parse(manifest.body.toString("utf-8")) as {

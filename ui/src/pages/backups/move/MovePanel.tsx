@@ -19,6 +19,7 @@ import {
 import { formatDecimalBytes } from "@/lib/bytes";
 import { FULL_BACKUP_SELECTION, fullBackupFlags } from "../full-backup";
 import type { MoveMountProps } from "../move-mount";
+import { PreparingLine } from "../PreparingLine";
 import { MOVE_PART_WORDS, formatClock, moveHeadline, moveIsLive } from "./move-view";
 
 const STATUS_POLL_MS = 2000;
@@ -206,19 +207,19 @@ export default function MovePanel({
     const reason = !fits
       ? "There isn't room to prepare the backup; see above."
       : (passphraseProblem ?? null);
+    if (busy) {
+      // Straight to the status the move then keeps reporting, never a busy button.
+      return <PreparingLine />;
+    }
     return (
       <div className="space-y-2">
         <Button
           type="button"
           onClick={() => void getCode()}
-          disabled={busy || availability === null || !fits || Boolean(passphraseProblem)}
+          disabled={availability === null || !fits || Boolean(passphraseProblem)}
         >
-          {busy ? (
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-          ) : (
-            <Send className="h-4 w-4" aria-hidden="true" />
-          )}
-          {busy ? "Preparing…" : "Get a move code"}
+          <Send className="h-4 w-4" aria-hidden="true" />
+          Get a move code
         </Button>
         {reason ? <p className="text-xs text-muted-foreground">{reason}</p> : null}
         {error ? (

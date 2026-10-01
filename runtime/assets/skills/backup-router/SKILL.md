@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Backups, moves and restores
 
-Everything happens on Admin > Backups, and the operator drives every step. **Backup** (`/admin/backups`) prepares one backup of the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Easy**, and shows only the chosen one; **Restore** (`/admin/backups/restore`) brings one in, with **Pull from another Easy** first. The "..." menu beside the tabs holds the finer sections (backing up chosen projects, agents, skills and the rest), **Import chosen items** (`/admin/backups/restore/chosen`) and the **Audit log**.
+Everything happens on Admin > Backups, and the operator drives every step. **Backup** (`/admin/backups`) prepares one backup of the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Easy**, and shows only the chosen one; **Restore** (`/admin/backups/restore`) brings one in, with **Pull from another Easy** first; **Log** (`/admin/backups/log`) lists what was done. The "..." menu beside the tabs holds the way back (**Back up or restore everything**), the finer sections (backing up chosen projects, agents, skills and the rest) and **Import chosen items** (`/admin/backups/restore/chosen`).
 
 ## Which way
 
@@ -44,5 +44,5 @@ The `backup_status` tool reads what is happening: recent backups and moves, rece
 |---|---|
 | Moving by code: issuing and pasting the code, its hour, revoking, a move or pull refused or stuck, stopping the old instance | `backup-move` |
 | Restoring from files or a pull: a refused or failed restore, the restart, Go live, the Finish setting up checklist, reindexing | `backup-restore` |
-| The page itself: the two tabs, Download backup, the "..." sections, Import chosen items, the audit log | `ui-backups` |
+| The page itself: the three tabs, Download a backup, the "..." sections, Import chosen items, the Log | `ui-backups` |
 | Something broken after the restore that is not about the restore | `heal` |

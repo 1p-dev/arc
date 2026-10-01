@@ -17,13 +17,14 @@ import {
   type ExportStatusResponse,
   type MoveAvailabilityResponse,
 } from "@/gateway/backupApi";
-import { clickDownload, downloadInTurn } from "./downloads";
+import { clickDownload, type DownloadLink } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
 import { FULL_BACKUP_SELECTION, fullBackupFlags } from "./full-backup";
 import { ExportsList, Part } from "./ExportsList";
 import { MOVE_PANELS_WIRED, MoveMount, type MoveMountProps } from "./move-mount";
 import { moveIsLive } from "./move/move-view";
 import { EMPTY_PASSPHRASE, PassphraseFields, passphraseProblem, type PassphraseDraft } from "./PassphraseFields";
+import { PreparingLine } from "./PreparingLine";
 import { usePasswordCheck } from "./PasswordCheck";
 
 const STATUS_POLL_MS = 2000;
@@ -264,7 +265,7 @@ export default function BackupTab() {
   };
   const moveOff = moveAvailability !== null && !moveAvailability.available;
   // Once a download has started, its options no longer change anything.
-  const showOptions = path === "move" || (path === "download" && !exportId);
+  const showOptions = path === "move" || (path === "download" && !exportId && !starting);
 
   const sizeWords = path === "move" ? "Size to send" : "Download size";
   const options = (
@@ -388,11 +389,14 @@ export default function BackupTab() {
                 setPastReload((n) => n + 1);
               }}
             />
+          ) : starting ? (
+            // Straight to the status the server goes on reporting: the start replies at once.
+            <PreparingLine />
           ) : (
             <>
-              <Button type="button" onClick={() => void startDownload()} disabled={starting || !fits || Boolean(usePassphrase && problem)}>
-                {starting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-                {starting ? "Starting…" : "Download backup"}
+              <Button type="button" onClick={() => void startDownload()} disabled={!fits || Boolean(usePassphrase && problem)}>
+                <Download className="h-4 w-4" aria-hidden="true" />
+                Download backup
               </Button>
               {usePassphrase && problem ? <p className="text-xs text-muted-foreground">{problem}</p> : null}
             </>
@@ -495,7 +499,16 @@ function PathCard({
   );
 }
 
-/** The prepared set: progress while parts are packed, then a plain link per part. */
+/** Time between two links "Download all" clicks, so the browser keeps each as its own download. */
+const DOWNLOAD_GAP_MS = 800;
+
+type QueuedLink = DownloadLink & { partNumber?: number };
+
+/**
+ * The prepared set: "Preparing your backup…" while it is sized, then a row
+ * per part, each offered the moment it is written, the one being written, and
+ * those still to come; the manifest once the set is complete.
+ */
 export function PreparedDownload({
   exportId,
   aboutParts = null,
@@ -512,6 +525,10 @@ export function PreparedDownload({
   const [followAll, setFollowAll] = useState(false);
   const clicked = useRef<Set<number>>(new Set());
   const [clickedCount, setClickedCount] = useState(0);
+  // Download all's queue: links click one at a time, a beat apart, in part order.
+  const queued = useRef<Set<string>>(new Set());
+  const queue = useRef<QueuedLink[]>([]);
+  const pump = useRef<number | null>(null);
 
   const finished = status?.phase === "done" || status?.phase === "failed" || status?.status === "expired";
   useEffect(() => {
@@ -530,56 +547,59 @@ export function PreparedDownload({
     };
   }, [api, exportId, finished]);
 
+  useEffect(() => () => {
+    if (pump.current !== null) window.clearTimeout(pump.current);
+    queue.current = [];
+  }, []);
+
   const markClicked = useCallback((partNumber: number) => {
     if (clicked.current.has(partNumber)) return;
     clicked.current.add(partNumber);
     setClickedCount(clicked.current.size);
   }, []);
 
-  // "Download all" in a rolling window follows the links as they appear.
-  useEffect(() => {
-    if (!followAll || !status || status.mode !== "rollingWindow") return;
-    for (const part of status.parts) {
-      if (part.downloadUrl && part.state === "ready" && !clicked.current.has(part.partNumber)) {
-        clickDownload({ url: part.downloadUrl, filename: part.filename });
-        markClicked(part.partNumber);
-      }
-    }
-  }, [followAll, markClicked, status]);
-
-  if (error && !status) return <p role="alert" className="text-sm text-destructive">{error}</p>;
-  if (!status) {
-    return (
-      <p className="flex items-center gap-2 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-        Preparing your backup…
-      </p>
-    );
-  }
-
-  const rolling = status.mode === "rollingWindow";
-  const readyBytes = status.parts.reduce((sum, part) => sum + (part.bytes ?? 0), 0);
-  const packing = status.phase === "packing" || status.phase === "waitingForDownload" || status.phase === "finishing";
-  const percent = status.progress.entitiesTotal > 0 ? Math.round((status.progress.entitiesDone / status.progress.entitiesTotal) * 100) : 0;
-
-  const downloadAll = () => {
-    if (rolling) {
-      setFollowAll(true);
+  const step = useCallback(function next() {
+    const link = queue.current.shift();
+    if (!link) {
+      pump.current = null;
       return;
     }
-    const links = status.parts
-      .filter((part) => part.downloadUrl)
-      .map((part) => ({ url: part.downloadUrl as string, filename: part.filename, partNumber: part.partNumber }));
-    const manifest = status.manifestUrl
-      ? [{ url: status.manifestUrl, filename: formatPreparedSetManifestFileName(exportId, status.parts.some((p) => p.filename.endsWith(".age"))) }]
-      : [];
-    downloadInTurn([...links, ...manifest], {
-      onEach: (link) => {
-        const partNumber = (link as { partNumber?: number }).partNumber;
-        if (partNumber) markClicked(partNumber);
-      },
-    });
-  };
+    clickDownload(link);
+    if (link.partNumber) markClicked(link.partNumber);
+    pump.current = window.setTimeout(next, DOWNLOAD_GAP_MS);
+  }, [markClicked]);
+
+  // Queues every link that is ready and not queued yet, in part order, and the
+  // manifest last once the set is complete.
+  const queueReady = useCallback((current: ExportStatusResponse) => {
+    const links: QueuedLink[] = [];
+    for (const part of [...current.parts].sort((a, b) => a.partNumber - b.partNumber)) {
+      const key = `part:${part.partNumber}`;
+      if (!part.downloadUrl || part.state === "deleted" || queued.current.has(key)) continue;
+      queued.current.add(key);
+      links.push({ url: part.downloadUrl, filename: part.filename, partNumber: part.partNumber });
+    }
+    if (current.phase === "done" && current.manifestUrl && !queued.current.has("manifest")) {
+      queued.current.add("manifest");
+      links.push({
+        url: current.manifestUrl,
+        filename: formatPreparedSetManifestFileName(exportId, current.parts.some((part) => part.filename.endsWith(".age"))),
+      });
+    }
+    if (links.length === 0) return;
+    queue.current.push(...links);
+    if (pump.current === null) step();
+  }, [exportId, step]);
+
+  // Download all keeps going as more parts are written.
+  useEffect(() => {
+    if (followAll && status) queueReady(status);
+  }, [followAll, queueReady, status]);
+
+  if (error && !status) return <p role="alert" className="text-sm text-destructive">{error}</p>;
+  if (!status || status.phase === "preparing") {
+    return <PreparingLine measuring={status?.measuring ?? null} />;
+  }
 
   if (status.phase === "failed" || status.status === "failed") {
     return (
@@ -598,13 +618,33 @@ export function PreparedDownload({
     );
   }
 
+  const rolling = status.mode === "rollingWindow";
+  const done = status.phase === "done";
+  const building = !done && status.status === "building";
+  const readyBytes = status.parts.reduce((sum, part) => sum + (part.bytes ?? 0), 0);
+  const percent = status.progress.entitiesTotal > 0 ? Math.round((status.progress.entitiesDone / status.progress.entitiesTotal) * 100) : 0;
+  // Every part written so far, a rolling window's sent ones included, numbers the one being written.
+  const lastWritten = status.parts.reduce((max, part) => Math.max(max, part.partNumber), 0);
+  const writing = building && status.phase === "packing" ? lastWritten + 1 : null;
+  const firstWaiting = (writing ?? lastWritten) + 1;
+  const lastWaiting = building && aboutParts ? aboutParts : 0;
+  const readyNow = status.parts.filter((part) => part.downloadUrl && part.state !== "deleted").length;
+  const shown = status.parts.filter((part) => part.state !== "deleted");
+
+  const downloadAll = () => {
+    // A second press once everything has gone downloads it all again.
+    if (!followAll || (done && queue.current.length === 0)) queued.current.clear();
+    setFollowAll(true);
+    queueReady(status);
+  };
+
   return (
     <div className="space-y-3" data-assist-surface="Backups › Backup › Download">
-      {packing && !rolling ? (
+      {building && !rolling ? (
         <div className="space-y-2">
           <p className="text-sm">
-            Preparing your backup: part {Math.max(1, status.parts.length)}
-            {aboutParts ? ` of about ${aboutParts}` : ""}
+            Preparing your backup: part {writing ?? lastWritten}
+            {aboutParts && (writing ?? lastWritten) <= aboutParts ? ` of about ${aboutParts}` : ""}
           </p>
           <Progress value={percent} aria-label="Backup progress" aria-valuenow={percent} aria-valuetext={`${percent}% prepared`} className="h-2" />
         </div>
@@ -613,45 +653,59 @@ export function PreparedDownload({
         <p className="text-sm text-muted-foreground">
           This instance hasn't room to keep the whole backup, so it prepares two parts at a time and deletes each part once it has been sent. Keep this page open and download each part as it appears. If a part fails to save, start the backup again.
         </p>
-      ) : status.phase === "done" ? (
+      ) : done ? (
         <p className="text-sm">
           Your backup is ready: {status.parts.length} {status.parts.length === 1 ? "part" : "parts"}, {formatDecimalBytes(readyBytes)} to download.
           {status.expiresAt ? ` The links work until ${formatWhen(status.expiresAt)}.` : ""}
         </p>
       ) : null}
-      {status.phase === "done" || rolling ? (
+      {done || rolling ? (
         <ExportNotes exportId={exportId} skippedCount={status.skippedCount ?? status.skipped.length} warningCount={status.warningCount ?? 0} />
       ) : null}
       <ul className="space-y-1.5" aria-label="Backup parts">
-        {status.parts
-          .filter((part) => part.state !== "deleted")
-          .map((part) => {
-            const done = part.state === "downloaded" || part.state === "moved" || clicked.current.has(part.partNumber);
-            return (
-              <li key={part.partNumber} className="flex items-center gap-3 text-sm">
-                {done ? (
-                  <CheckCircle2 className="h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-label="Downloaded" />
-                ) : part.state === "preparing" ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-label="Preparing" />
-                ) : (
-                  <Download className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
-                )}
-                {part.downloadUrl ? (
-                  <a
-                    href={part.downloadUrl}
-                    download={part.filename}
-                    onClick={() => markClicked(part.partNumber)}
-                    className="min-w-0 flex-1 truncate font-mono text-xs text-primary hover:underline"
-                  >
-                    {part.filename}
-                  </a>
-                ) : (
-                  <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{part.filename}</span>
-                )}
-                <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{part.bytes == null ? "…" : formatDecimalBytes(part.bytes)}</span>
-              </li>
-            );
-          })}
+        {shown.map((part) => {
+          const downloaded = part.state === "downloaded" || part.state === "moved" || clicked.current.has(part.partNumber);
+          return (
+            <li key={part.partNumber} className="flex items-center gap-3 text-sm" data-part-state={part.downloadUrl ? "written" : "held"}>
+              {downloaded ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 text-[hsl(var(--status-done))]" aria-label="Downloaded" />
+              ) : part.downloadUrl ? (
+                <Download className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
+              ) : (
+                <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              )}
+              {part.downloadUrl ? (
+                <a
+                  href={part.downloadUrl}
+                  download={part.filename}
+                  onClick={() => markClicked(part.partNumber)}
+                  className="min-w-0 flex-1 truncate font-mono text-xs text-primary hover:underline"
+                >
+                  {part.filename}
+                </a>
+              ) : (
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{part.filename}</span>
+              )}
+              <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{part.bytes == null ? "…" : formatDecimalBytes(part.bytes)}</span>
+            </li>
+          );
+        })}
+        {writing !== null ? (
+          <li className="flex items-center gap-3 text-sm" data-part-state="writing">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-xs">Part {writing}</span>
+            <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">Being written</span>
+          </li>
+        ) : null}
+        {lastWaiting >= firstWaiting ? (
+          <li className="flex items-center gap-3 text-sm text-muted-foreground" data-part-state="waiting">
+            <span className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 truncate text-xs">
+              {lastWaiting === firstWaiting ? `Part ${firstWaiting}` : `Parts ${firstWaiting} to about ${lastWaiting}`}
+            </span>
+            <span className="w-20 shrink-0 text-right text-xs">Waiting</span>
+          </li>
+        ) : null}
         {status.manifestUrl ? (
           <li className="flex items-center gap-3 text-sm">
             <FileText className="h-4 w-4 shrink-0 text-brand-icon" aria-hidden="true" />
@@ -661,12 +715,20 @@ export function PreparedDownload({
           </li>
         ) : null}
       </ul>
+      {shown.length > 0 || status.manifestUrl ? (
+        <p className="text-xs text-muted-foreground">Keep every part and the manifest together to restore.</p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" onClick={downloadAll} disabled={status.parts.every((part) => !part.downloadUrl) && !rolling}>
+        <Button type="button" onClick={downloadAll} disabled={done && readyNow === 0 && !status.manifestUrl}>
           <Download className="h-4 w-4" aria-hidden="true" />
-          {followAll ? "Downloading each part as it's ready" : "Download all"}
+          {followAll && building ? "Downloading each part as it's ready" : "Download all"}
         </Button>
-        {status.phase === "done" ? (
+        {building ? (
+          <span className="text-xs text-muted-foreground" aria-live="polite">
+            {readyNow === 0 ? "No part is ready yet." : `${readyNow} ${readyNow === 1 ? "part is" : "parts are"} ready to download.`}
+          </span>
+        ) : null}
+        {done ? (
           <Button type="button" variant="ghost" size="sm" className="h-8" onClick={onStartAnother}>
             Prepare a new backup
           </Button>

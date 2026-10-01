@@ -2,11 +2,12 @@
 
 /**
  * The Backups page's places: Backup at the bare path, Restore at /restore,
- * Import chosen items at /restore/chosen, each "..." section at its slug
- * (Project Bundle moved to /projects), and the old Import tab's paths, which
- * are in shipped skills and in links agents have already written, landing on
- * Restore. The "..." menu is the site's RowActionsDropdown, a bottom sheet on
- * a phone.
+ * Log at /log, Import chosen items at /restore/chosen, each "..." section at
+ * its slug (Project Bundle moved to /projects), and the old Import tab's paths
+ * and the old audit log's, which are in shipped skills and in links agents
+ * have already written, landing on Restore and Log. The "..." menu is the
+ * site's RowActionsDropdown, a bottom sheet on a phone, with the way back to
+ * the tabs first; an open section shows as its own tab.
  *
  * Old paths are assembled from fragments on purpose: a repo-wide rewrite of
  * the old slug must not be able to rewrite the assertion that it still works.
@@ -57,6 +58,7 @@ import Backups from "@/pages/Backups";
 
 const OLD_IMPORT = `/admin/backups/${"im"}port`;
 const OLD_IMPORTS = `${OLD_IMPORT}${"s"}`;
+const OLD_AUDIT = `/admin/backups/${"au"}dit`;
 
 function LegacyRedirect() {
   const location = useLocation();
@@ -78,6 +80,7 @@ function renderAt(path: string) {
         <Route path="/admin/backups/:tab" element={<Backups />} />
         <Route path="/admin/backups/restore/chosen" element={<Backups />} />
         <Route path={OLD_IMPORT} element={<LegacyRedirect />} />
+        <Route path={OLD_AUDIT} element={<LegacyRedirect />} />
         <Route path={OLD_IMPORTS} element={<LegacyRedirect />} />
       </Routes>
       <Where />
@@ -120,7 +123,7 @@ describe("Backups routes", () => {
     expect(path("flowsJobs")).toBe("/admin/backups/flows-jobs");
     expect(path("memorySpaces")).toBe("/admin/backups/memory-spaces");
     expect(path("scheduledTasks")).toBe("/admin/backups/scheduled-tasks");
-    expect(path("audit")).toBe("/admin/backups/audit");
+    expect(path("log")).toBe("/admin/backups/log");
     expect(CHOSEN_ITEMS_PATH).toBe("/admin/backups/restore/chosen");
   });
 
@@ -128,6 +131,21 @@ describe("Backups routes", () => {
     expect(adminRouteForLegacyPath(OLD_IMPORT)).toBe("/admin/backups/restore");
     expect(adminRouteForLegacyPath(OLD_IMPORTS)).toBe("/admin/backups/restore");
     expect(adminRouteForLegacyPath("/backups")).toBe("/admin/backups");
+    expect(adminRouteForLegacyPath(OLD_AUDIT)).toBe("/admin/backups/log");
+  });
+
+  it("puts Log in the tab bar beside Backup and Restore, and lands the old audit log link on it", async () => {
+    renderAt(OLD_AUDIT);
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/admin\/backups\/log$/));
+    expect(heading()).toHaveTextContent("Log");
+    const tabs = screen.getAllByRole("button").filter((button) => ["Backup", "Restore", "Log"].includes(button.textContent ?? ""));
+    expect(tabs.map((tab) => tab.textContent)).toEqual(["Backup", "Restore", "Log"]);
+    expect(screen.getByRole("button", { name: "Log" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByText(/Every backup, restore, move and delete is recorded here/)).toBeInTheDocument();
+    // The log is a tab, not a section: no way-back link, and not in the "..." menu.
+    expect(screen.queryByRole("link", { name: "Back up or restore everything" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Backup" }));
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/admin\/backups$/);
   });
 
   it("declares Import chosen items as a route in App.tsx", () => {
@@ -160,12 +178,20 @@ describe("Backups routes", () => {
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/admin\/backups$/);
   });
 
-  it("puts Project Bundle at /projects, with the way back to the tabs", () => {
+  it("puts Project Bundle at /projects, shown in the tab bar beside the tabs that lead back", () => {
     renderAt("/admin/backups/projects");
     expect(heading()).toHaveTextContent("Projects");
     expect(screen.getByRole("button", { name: "Create Project bundle" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Backup and Restore" })).toHaveAttribute("href", "/admin/backups");
+    expect(screen.getByRole("link", { name: "Back up or restore everything" })).toHaveAttribute("href", "/admin/backups");
     expect(screen.getByRole("button", { name: "Backup" })).not.toHaveAttribute("aria-current");
+    // The open section is a tab of its own, the current one, after Backup, Restore and Log.
+    const section = screen.getByRole("button", { name: "Projects" });
+    expect(section).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("button", { name: "Log" }).compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    expect(screen.getByTestId("where")).toHaveTextContent("/admin/backups/restore");
+    // Back on a tab, the section's own tab goes.
+    expect(screen.queryByRole("button", { name: "Projects" })).not.toBeInTheDocument();
   });
 
   it("lands an old Import link on Restore", async () => {
@@ -191,6 +217,7 @@ describe("Backups routes", () => {
     const menu = await screen.findByRole("menu");
     const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
     expect(items).toEqual([
+      "Back up or restore everything",
       "Projects",
       "Agents",
       "Skills",
@@ -201,11 +228,29 @@ describe("Backups routes", () => {
       "Contacts",
       "Chats",
       "Import chosen items",
-      "Audit log",
     ]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: "Memory Spaces" }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/admin/backups/memory-spaces"));
     expect(heading()).toHaveTextContent("Memory Spaces");
+  });
+
+  it("leads back from a section to the whole page with the menu's first entry, set apart from the sections", async () => {
+    renderAt("/admin/backups/agents");
+    const trigger = screen.getByRole("button", { name: "More backup sections" });
+    await act(async () => {
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      await Promise.resolve();
+    });
+    const menu = await screen.findByRole("menu");
+    const back = within(menu).getAllByRole("menuitem")[0];
+    expect(back).toHaveTextContent("Back up or restore everything");
+    // A separator stands between it and the first section.
+    const rows = Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]'));
+    expect(rows[1]?.getAttribute("role")).toBe("separator");
+    expect(rows[2]).toHaveTextContent("Projects");
+    fireEvent.click(back);
+    await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent(/^\/admin\/backups$/));
+    expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
   });
 
   it("opens the ... menu as a bottom sheet on a phone", async () => {

@@ -41,7 +41,7 @@ import { open as openFile, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { getServedFile, removeServedFile, serveFilePath } from "../agents/tools/serve-file.js";
+import { extendServedFile, getServedFile, removeServedFile, serveFilePath } from "../agents/tools/serve-file.js";
 import {
   getOrchestrationDb as getDb,
   orchestrationDataDir as dataDir,
@@ -408,7 +408,11 @@ export function hasLivePreparedSetRun(exportId: string): boolean {
   return runs().has(exportId);
 }
 
-/** Start the prepared set of a new export: its row and its window. Called by `startExport` before the export runs. */
+/**
+ * Start the prepared set of a new export: its row and its window, in phase
+ * `preparing` until its plan is settled. Called by `claimExport` before the
+ * export is sized and run.
+ */
 export function beginPreparedSet(params: {
   exportId: string;
   mode: PreparedSetMode;
@@ -420,7 +424,7 @@ export function beginPreparedSet(params: {
   getDb()
     .prepare(
       `INSERT INTO backup_prepared_sets (exportId, mode, encrypted, phase, deadlineAt, summaryJson)
-       VALUES (?, ?, ?, 'packing', ?, ?)`,
+       VALUES (?, ?, ?, 'preparing', ?, ?)`,
     )
     .run(
       ...sqlParams(
@@ -452,14 +456,19 @@ export function preparedSetMode(exportId: string): PreparedSetMode | null {
  * Settles how a set begun before its backup was sized is prepared, once the
  * estimate has said: its mode (a whole set or the rolling window) and the
  * summary it shows until the manifest exists. Called before its parts are
- * written; `backup.export.status` reads the mode from here.
+ * written; `backup.export.status` reads the mode from here, and the phase
+ * moves from `preparing` to `packing`.
  */
 export function settlePreparedSetPlan(
   exportId: string,
   plan: { mode: PreparedSetMode; summary: ManifestSummaryV7 | null },
 ): void {
   getDb()
-    .prepare(`UPDATE backup_prepared_sets SET mode = ?, summaryJson = ? WHERE exportId = ?`)
+    .prepare(
+      `UPDATE backup_prepared_sets
+          SET mode = ?, summaryJson = ?, phase = CASE WHEN phase = 'preparing' THEN 'packing' ELSE phase END
+        WHERE exportId = ?`,
+    )
     .run(...sqlParams(plan.mode, plan.summary ? JSON.stringify(plan.summary) : null, exportId));
   const run = runs().get(exportId);
   if (run) {
@@ -582,48 +591,42 @@ export async function registerFinalizedPart(exportId: string, part: WrittenPart)
   if (!set) {
     throw new Error(`prepared set missing for export ${exportId}`);
   }
-  if (set.mode === "rollingWindow") {
-    const token = servePart({
-      exportId,
-      partNumber: part.partNumber,
-      path: part.path,
-      filename: part.filename,
-      sha256: part.sha256,
-      encrypted: set.encrypted === 1,
-      expiresAt: set.deadlineAt,
-    });
-    addExportPart({
-      exportId,
-      partNumber: part.partNumber,
-      filename: part.filename,
-      sha256: part.sha256,
-      bytes: part.bytes,
-      serveToken: token,
-      state: "ready",
-    });
-    run?.onDisk.add(part.partNumber);
-    emit({
-      kind: "partReady",
-      exportId,
-      part: {
-        partNumber: part.partNumber,
-        filename: part.filename,
-        bytes: part.bytes,
-        sha256: part.sha256,
-        state: "ready",
-        downloadUrl: downloadUrl(token, part.filename),
-      },
-    });
-    return;
-  }
+  // Offered the moment it is written, in either mode, so the operator can
+  // download (or a move send) each part while the rest are still being
+  // prepared. Its link lives to the set's deadline; a whole set's are moved
+  // to the set's own expiry when it completes (finishPreparedSet).
+  const token = servePart({
+    exportId,
+    partNumber: part.partNumber,
+    path: part.path,
+    filename: part.filename,
+    sha256: part.sha256,
+    encrypted: set.encrypted === 1,
+    expiresAt: set.deadlineAt,
+  });
   addExportPart({
     exportId,
     partNumber: part.partNumber,
     filename: part.filename,
     sha256: part.sha256,
     bytes: part.bytes,
-    serveToken: "",
-    state: "preparing",
+    serveToken: token,
+    state: "ready",
+  });
+  if (set.mode === "rollingWindow") {
+    run?.onDisk.add(part.partNumber);
+  }
+  emit({
+    kind: "partReady",
+    exportId,
+    part: {
+      partNumber: part.partNumber,
+      filename: part.filename,
+      bytes: part.bytes,
+      sha256: part.sha256,
+      state: "ready",
+      downloadUrl: downloadUrl(token, part.filename),
+    },
   });
 }
 
@@ -674,32 +677,13 @@ export async function finishPreparedSet(params: {
 
   const parts = listExportParts(exportId);
   if (set.mode === "wholeSet") {
+    // Each part was offered as it was written, until the set's deadline; the
+    // complete set's links all last to its own expiry. A link this process no
+    // longer holds is re-served with that expiry when it is next read.
     for (const part of parts) {
-      if (part.state !== "preparing") {
-        continue;
+      if (part.serveToken) {
+        extendServedFile(part.serveToken, params.expiresAt);
       }
-      const token = servePart({
-        exportId,
-        partNumber: part.partNumber,
-        path: join(outDir, part.filename),
-        filename: part.filename,
-        sha256: part.sha256,
-        encrypted,
-        expiresAt: params.expiresAt,
-      });
-      updateExportPart(exportId, part.partNumber, { state: "ready", serveToken: token });
-      emit({
-        kind: "partReady",
-        exportId,
-        part: {
-          partNumber: part.partNumber,
-          filename: part.filename,
-          bytes: part.bytes,
-          sha256: part.sha256,
-          state: "ready",
-          downloadUrl: downloadUrl(token, part.filename),
-        },
-      });
     }
   }
   const summary = (params.manifest as { summary?: unknown }).summary;

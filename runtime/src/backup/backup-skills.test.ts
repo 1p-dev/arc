@@ -168,17 +168,22 @@ function uiBackupsRoutes(): Set<string> {
   const base = /BACKUPS_BASE_PATH = "([^"]+)"/.exec(text)?.[1];
   const chosen = /CHOSEN_ITEMS_SEGMENT = "([^"]+)"/.exec(text)?.[1];
   const block = /BACKUPS_SECTIONS: readonly BackupsSection\[\] = \[([\s\S]*?)\]/.exec(text)?.[1] ?? "";
+  const tabs = /BACKUPS_TABS: readonly BackupsTab\[\] = \[([\s\S]*?)\]/.exec(text)?.[1] ?? "";
   const slugs = Object.fromEntries(
     [...(/BACKUPS_ROUTE_SLUGS[^{]*\{([\s\S]*?)\}/.exec(text)?.[1] ?? "").matchAll(/(\w+): "([^"]+)"/g)].map((m) => [
       m[1],
       m[2],
     ]),
   );
-  if (!base || !chosen || !block) {
+  if (!base || !chosen || !block || !tabs) {
     throw new Error("the UI's Backups route table has changed shape; update this reader");
   }
-  const sections = [...block.matchAll(/"(\w+)"/g)].map((m) => slugs[m[1]] ?? m[1]);
-  return new Set([base, `${base}/restore`, `${base}/restore/${chosen}`, ...sections.map((slug) => `${base}/${slug}`)]);
+  // Backup is the bare path; every other tab and section is a slug under it.
+  const places = [...tabs.matchAll(/"(\w+)"/g), ...block.matchAll(/"(\w+)"/g)]
+    .map((m) => m[1])
+    .filter((place) => place !== "backup")
+    .map((place) => slugs[place] ?? place);
+  return new Set([base, `${base}/restore/${chosen}`, ...places.map((slug) => `${base}/${slug}`)]);
 }
 
 describe("the backup skills word every code the contracts can report", () => {

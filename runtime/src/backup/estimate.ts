@@ -749,6 +749,25 @@ export function lookAtBackupSizing(
 }
 
 /**
+ * How far a running sizing of this backup has got, without starting one or
+ * joining it: what a start's export reports while it is `preparing`. Null
+ * when no sizing of it is running.
+ */
+export function sizingProgressOf(asked: SizingRequest, partBytes: number): ExportEstimateProgress | null {
+  const flight = flights.get(sizingKey(normaliseSizingRequest(asked), partBytes));
+  if (!flight) {
+    return null;
+  }
+  const writer = flight.progress.writer;
+  return {
+    entitiesDone: flight.progress.entitiesDone,
+    entitiesTotal: flight.progress.entitiesTotal,
+    files: writer?.entryCount ?? 0,
+    bytes: writer?.appendedBytes ?? 0,
+  };
+}
+
+/**
  * The estimate and the summary the export starts with, and the entries it
  * would write, every part's header included, counted per folder. The sizing is
  * shared (`measureBackup`); the plan against free space is made fresh each time.

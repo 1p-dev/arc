@@ -756,8 +756,11 @@ export interface ExportEstimateReady {
   notMeasured?: string[];
 }
 
-/** Phases of an export, for the Backup tab's progress line. */
-export type ExportPhase = "packing" | "waitingForDownload" | "finishing" | "done" | "failed";
+/**
+ * Phases of an export, for the Backup tab's progress line: `preparing` from
+ * the moment a start claims it while it is sized and planned, then `packing`.
+ */
+export type ExportPhase = "preparing" | "packing" | "waitingForDownload" | "finishing" | "done" | "failed";
 
 /** `backup.export.status` response, changed: preparation mode, part states and links, progress. */
 export interface ExportStatusResponse {
@@ -771,6 +774,8 @@ export interface ExportStatusResponse {
   phase: ExportPhase;
   /** Entities packed so far and in total. */
   progress: { entitiesDone: number; entitiesTotal: number };
+  /** How far the sizing has got while the phase is `preparing`; null otherwise, or while it is not known. */
+  measuring?: ExportEstimateProgress | null;
   /** Every part known so far. */
   parts: PreparedPartStatus[];
   /** Link to the prepared-set manifest once the set is complete, else null. */

@@ -23,6 +23,9 @@ export const LEGACY_ROUTE_MAP: ReadonlyArray<readonly [from: string, to: string]
   // links agents have already written, so they land on Restore.
   ["/admin/backups/imports", "/admin/backups/restore"],
   ["/admin/backups/import", "/admin/backups/restore"],
+  // The audit log became the Log tab (operator, 2026-10-01); the backup_status
+  // tool and shipped skills linked its old section path.
+  ["/admin/backups/audit", "/admin/backups/log"],
   // Settings tabs.
   ["/settings/development-testing", "/admin/development-testing"],
   ["/settings/appearance", "/admin/branding"],

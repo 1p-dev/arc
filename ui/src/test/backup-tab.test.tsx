@@ -320,13 +320,31 @@ describe("Back up now", () => {
     install({ latest: fullBackup({ exportId: "e1", status: "building" }) });
     current = status({ phase: "packing", status: "building", progress: { entitiesDone: 5, entitiesTotal: 20 }, parts: status().parts.slice(0, 2), manifestUrl: null });
     renderTab();
-    expect(await screen.findByText(/Preparing your backup: part 2/)).toBeInTheDocument();
+    expect(await screen.findByText(/Preparing your backup: part 3 of about 9/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Download a backup" })).toBeInTheDocument();
     // A resumed area does not take focus from wherever the operator is.
     expect(screen.getByRole("heading", { name: "Download a backup" })).not.toHaveFocus();
     // Its options no longer change anything, so they are not shown.
     expect(screen.queryByRole("checkbox", { name: /Include secrets/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Get a move code/ })).not.toBeInTheDocument();
+  });
+
+  it("reopens a backup claimed a moment ago on the same status: Preparing your backup, with the sizing's progress", async () => {
+    install({ latest: fullBackup({ exportId: "e1", status: "building" }) });
+    current = status({
+      phase: "preparing",
+      status: "building",
+      progress: { entitiesDone: 0, entitiesTotal: 0 },
+      parts: [],
+      manifestUrl: null,
+      measuring: { entitiesDone: 3, entitiesTotal: 9, files: 1200, bytes: 5e8 },
+    });
+    renderTab();
+    const line = await screen.findByRole("status");
+    expect(line).toHaveTextContent("Preparing your backup…");
+    expect(line).toHaveTextContent("Measuring… 3 of 9 items, 1,200 files so far.");
+    expect(screen.getByRole("heading", { name: "Download a backup" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Download backup|Starting/ })).not.toBeInTheDocument();
   });
 
   it("reopens on Move when a move is still going, without the download's links", async () => {
@@ -491,6 +509,27 @@ describe("the download area", () => {
     expect(FULL_BACKUP_SELECTION).not.toHaveProperty("projects");
   });
 
+  it("goes straight to Preparing your backup once the password is given, never a busy button", async () => {
+    let reply: (value: unknown) => void = () => undefined;
+    install({ start: () => new Promise((resolve) => { reply = resolve; }) });
+    current = status({ phase: "preparing", status: "building", parts: [], manifestUrl: null, measuring: null });
+    renderTab();
+    fireEvent.click(await openDownload());
+    await enterPassword();
+    // Before the start has even replied: the status, no button.
+    expect(await screen.findByRole("status")).toHaveTextContent("Preparing your backup…");
+    expect(screen.queryByRole("button", { name: /Download backup|Starting/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: /Include secrets/ })).not.toBeInTheDocument();
+    await act(async () => {
+      reply({ exportId: "e1", mode: null });
+      await Promise.resolve();
+    });
+    // The server's own status takes over, saying the same.
+    await waitFor(() => expect(state.gateway.request).toHaveBeenCalledWith("backup.export.status", { exportId: "e1" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Preparing your backup…");
+    expect(screen.queryByRole("button", { name: /Download backup|Starting/ })).not.toBeInTheDocument();
+  });
+
   it("prepares one backup of the instance after the password check, without a passphrase by default", async () => {
     renderTab();
     fireEvent.click(await openDownload());
@@ -592,8 +631,68 @@ describe("the prepared download", () => {
   it("shows progress while the parts are packed", async () => {
     current = status({ phase: "packing", status: "building", progress: { entitiesDone: 5, entitiesTotal: 20 }, parts: status().parts.slice(0, 2), manifestUrl: null });
     renderPrepared();
-    expect(await screen.findByText(/Preparing your backup: part 2 of about 9/)).toBeInTheDocument();
+    expect(await screen.findByText(/Preparing your backup: part 3 of about 9/)).toBeInTheDocument();
     expect(screen.getByRole("progressbar", { name: "Backup progress" })).toHaveAttribute("aria-valuenow", "25");
+  });
+
+  it("offers each written part's link while the rest are still being prepared, and the manifest only once done", async () => {
+    current = status({ phase: "packing", status: "building", parts: status().parts.slice(0, 2), manifestUrl: null });
+    renderPrepared();
+    const list = await screen.findByRole("list", { name: "Backup parts" });
+    expect(within(list).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
+      "/__files__/tok1/export-e1-part-001.zip",
+      "/__files__/tok2/export-e1-part-002.zip",
+    ]);
+    expect(within(list).queryByText(/Manifest/)).not.toBeInTheDocument();
+    expect(screen.getByText("Keep every part and the manifest together to restore.")).toBeInTheDocument();
+    expect(screen.getByText("2 parts are ready to download.")).toBeInTheDocument();
+  });
+
+  it("spins only for the part being written; parts still to come wait without a spinner", async () => {
+    current = status({ phase: "packing", status: "building", parts: status().parts.slice(0, 2), manifestUrl: null });
+    const { container } = renderPrepared();
+    const list = await screen.findByRole("list", { name: "Backup parts" });
+    expect(list.querySelectorAll(".animate-spin")).toHaveLength(1);
+    const writing = list.querySelector('[data-part-state="writing"]')!;
+    expect(writing).toHaveTextContent("Part 3");
+    expect(writing).toHaveTextContent("Being written");
+    expect(writing.querySelector(".animate-spin")).not.toBeNull();
+    const waiting = list.querySelector('[data-part-state="waiting"]')!;
+    expect(waiting).toHaveTextContent("Parts 4 to about 9");
+    expect(waiting).toHaveTextContent("Waiting");
+    expect(waiting.querySelector(".animate-spin")).toBeNull();
+    for (const row of list.querySelectorAll('[data-part-state="written"]')) {
+      expect(row.querySelector(".animate-spin")).toBeNull();
+    }
+    expect(container.querySelectorAll(".animate-spin")).toHaveLength(1);
+  });
+
+  it("Download all takes what is ready, says how many, and keeps going as more parts are written", async () => {
+    const clicked: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.getAttribute("href") ?? "");
+    });
+    const parts = status().parts;
+    current = status({ phase: "packing", status: "building", parts: parts.slice(0, 2), manifestUrl: null });
+    renderPrepared();
+    expect(await screen.findByText("2 parts are ready to download.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+    expect(screen.getByRole("button", { name: "Downloading each part as it's ready" })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(clicked).toEqual(["/__files__/tok1/export-e1-part-001.zip", "/__files__/tok2/export-e1-part-002.zip"]),
+    );
+    // The set completes: the last part, then the manifest, each once.
+    current = status();
+    await waitFor(
+      () =>
+        expect(clicked).toEqual([
+          "/__files__/tok1/export-e1-part-001.zip",
+          "/__files__/tok2/export-e1-part-002.zip",
+          "/__files__/tok3/export-e1-part-003.zip",
+          "/__files__/tokm/export-e1.master-manifest.json",
+        ]),
+      { timeout: 6000 },
+    );
   });
 
   it("offers a plain link per part and the manifest once ready", async () => {

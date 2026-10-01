@@ -26,7 +26,7 @@ import {
   SizingBusyError,
 } from "./estimate.js";
 import { startExport } from "./export.js";
-import { setStartReplyBoundForTests, startFullBackup } from "./full-backup.js";
+import { startFullBackup } from "./full-backup.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
 import { registerBackupGatewayMethods } from "./gateway.js";
 import { StagedArchive } from "./import-archive.js";
@@ -35,7 +35,13 @@ import { workspacePacker } from "./pack-entities.js";
 import { OMITTED_VAULT_LIST_ALLOWANCE_BYTES, instancePacker } from "./pack-instance.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
 import { BackupPassphrase, passphrasePartEncryption } from "./part-encryption.js";
-import { DEFAULT_PART_BYTES, exportNotesPage, exportsRootDir, preparedSetDir } from "./prepared-set.js";
+import {
+  DEFAULT_PART_BYTES,
+  exportNotesPage,
+  exportsRootDir,
+  preparedSetDir,
+  preparedSetStatus,
+} from "./prepared-set.js";
 import { deleteExport, getExport, listExports, setExportNotesKeptForTests, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -1422,8 +1428,10 @@ describe("a project scope, an exclusion and the full backup", () => {
   it("prepares a full backup through startFullBackup: the instance scope, workspace files and agent skills", async () => {
     seedUnlinkedWorkspace();
     const started = await startFullBackup({ actor: "tester", includeSecrets: false });
-    expect(started).toMatchObject({ exportId: expect.any(String), mode: "wholeSet" });
+    // Replied at once, before the backup was sized.
+    expect(started).toEqual({ exportId: expect.any(String), mode: null });
     await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("ready"), { timeout: 30_000 });
+    expect((await preparedSetStatus(started.exportId))?.mode).toBe("wholeSet");
     const record = getExport(started.exportId)!;
     expect(record.scope).toEqual({ kind: "instance" });
     expect(record.flags).toMatchObject({ includeWorkspaceFiles: true, includeSecrets: false });
@@ -1431,7 +1439,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     expect(start?.details?.flags).toMatchObject({ includeAgentSkills: true, includeWorkspaceFiles: true });
   });
 
-  it("refuses, before a part is written, a full backup with more files than a restore reads, naming the busiest folders", async () => {
+  it("fails, before a part is written, a full backup with more files than a restore reads, naming the busiest folders", async () => {
     const files = (folder: string, count: number) => {
       fs.mkdirSync(path.join(home, folder), { recursive: true });
       for (let n = 0; n < count; n++) {
@@ -1455,26 +1463,27 @@ describe("a project scope, an exclusion and the full backup", () => {
     }
     setArchiveEntryLimitForTests(50);
     try {
-      const refused = await startFullBackup({ actor: "tester", includeSecrets: false }).catch(
-        (error: unknown) => error,
-      );
-      expect(refused).toMatchObject({ code: "too_many_files" });
+      const started = await startFullBackup({ actor: "tester", includeSecrets: false });
+      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"), { timeout: 30_000 });
+      const reason = getExport(started.exportId)?.error ?? "";
       // Everything was counted, dependency folders included, and nothing was left out to make it fit.
-      expect((refused as Error).message).toMatch(
+      expect(reason).toMatch(
         /^This backup would hold about [\d,]+ files, more than the 50 a restore reads\. The folders with the most files: workspaces\/app\/node_modules: 60 files; workspaces\/web\/node_modules: 30 files; /,
       );
-      expect((refused as Error).message).toContain("workspaces/app/src: 8 files");
-      expect((refused as Error).message).toMatch(/Clean them up or leave them out, then try again\.$/);
-      expect(listExports()).toEqual([]);
+      expect(reason).toContain("workspaces/app/src: 8 files");
+      expect(reason).toMatch(/Clean them up or leave them out, then try again\.$/);
+      // The failed backup is listed with its reason, and no part of it was written.
+      expect(listExports().map((record) => record.id)).toEqual([started.exportId]);
+      expect(fs.existsSync(preparedSetDir(started.exportId))).toBe(false);
       expect(fs.readdirSync(exportsRootDir())).toEqual([]);
     } finally {
       setArchiveEntryLimitForTests(null);
     }
   });
 
-  it("answers a start that outlasts its wait with the export id, and never builds two full backups at once", async () => {
+  it("answers a start at once, listed and reported as preparing, and never builds two full backups at once", async () => {
     seedUnlinkedWorkspace();
-    // Sizing held until released: the start must not wait for it past its bound.
+    // Sizing held until released: the start must not wait for it at all.
     const gate = released();
     const original = instancePacker.pack.bind(instancePacker);
     const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
@@ -1483,12 +1492,41 @@ describe("a project scope, an exclusion and the full backup", () => {
       }
       return await original(id, ctx);
     });
-    setStartReplyBoundForTests(50);
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const rpc = async (method: string, params: Record<string, unknown>) =>
+      await new Promise<{ ok: boolean; payload?: Record<string, unknown> }>((resolve) => {
+        void handlers.get(method)!({
+          params,
+          client: { connect: { scopes: ["operator.admin"] } },
+          respond: (ok: boolean, payload?: Record<string, unknown>) => resolve({ ok, payload }),
+        });
+      });
     try {
       const first = await startFullBackup({ actor: "tester", includeSecrets: false });
       expect(first).toEqual({ exportId: expect.any(String), mode: null });
-      // Claimed: its status answers while it is sized.
+      // Claimed: listed as building, and its status says it is being prepared, with how far the sizing has got.
       expect(getExport(first.exportId)?.status).toBe("building");
+      const listed = await rpc("backup.export.list", { kind: "full", limit: 1 });
+      expect(listed.payload?.items).toMatchObject([{ exportId: first.exportId, kind: "full", status: "building" }]);
+      const status = await rpc("backup.export.status", { exportId: first.exportId });
+      expect(status.payload).toMatchObject({
+        exportId: first.exportId,
+        status: "building",
+        phase: "preparing",
+        parts: [],
+      });
+      await vi.waitFor(async () =>
+        expect((await rpc("backup.export.status", { exportId: first.exportId })).payload?.measuring).toMatchObject({
+          entitiesDone: expect.any(Number),
+          entitiesTotal: expect.any(Number),
+          files: expect.any(Number),
+          bytes: expect.any(Number),
+        }),
+      );
       // A retry after the page timed out: the same backup, not a second one.
       expect(await startFullBackup({ actor: "tester", includeSecrets: false })).toMatchObject({
         exportId: first.exportId,
@@ -1504,14 +1542,16 @@ describe("a project scope, an exclusion and the full backup", () => {
       gate.resolve();
       await vi.waitFor(() => expect(getExport(first.exportId)?.status).toBe("ready"), { timeout: 30_000 });
       expect(listExports()).toHaveLength(1);
+      // Sized and packed, it left preparing behind and reports no sizing progress.
+      const ready = await rpc("backup.export.status", { exportId: first.exportId });
+      expect(ready.payload).toMatchObject({ phase: "done", measuring: null });
     } finally {
       gate.resolve();
       packs.mockRestore();
-      setStartReplyBoundForTests(null);
     }
   });
 
-  it("replies to a start within its bound even while thousands of items are resolved", async () => {
+  it("replies to a start at once even while thousands of items are resolved", async () => {
     // Each item's dependencies are read synchronously: back to back they
     // would hold the event loop, and with it the reply, for seconds.
     const now = new Date().toISOString();
@@ -1529,7 +1569,6 @@ describe("a project scope, an exclusion and the full backup", () => {
       }
       return [];
     });
-    setStartReplyBoundForTests(50);
     try {
       const started = performance.now();
       const reply = await startFullBackup({ actor: "tester", includeSecrets: false });
@@ -1540,7 +1579,6 @@ describe("a project scope, an exclusion and the full backup", () => {
       await vi.waitFor(() => expect(getExport(reply.exportId)?.status).not.toBe("building"), { timeout: 60_000 });
     } finally {
       deps.mockRestore();
-      setStartReplyBoundForTests(null);
     }
   });
 
@@ -1845,7 +1883,6 @@ describe("a project scope, an exclusion and the full backup", () => {
       { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
       { platformVersion: "test" },
     );
-    setStartReplyBoundForTests(50);
     try {
       const first = await startFullBackup({ actor: "tester", includeSecrets: false });
       expect(first.mode).toBeNull();
@@ -1870,7 +1907,6 @@ describe("a project scope, an exclusion and the full backup", () => {
     } finally {
       gate.resolve();
       packs.mockRestore();
-      setStartReplyBoundForTests(null);
     }
   });
 
@@ -1904,9 +1940,9 @@ describe("a project scope, an exclusion and the full backup", () => {
           )
         ).measure.entries,
       ).toBe(shown.measure.entries);
-      await expect(startFullBackup({ actor: "tester", includeSecrets: false })).rejects.toMatchObject({
-        code: "too_many_files",
-      });
+      const started = await startFullBackup({ actor: "tester", includeSecrets: false });
+      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"), { timeout: 30_000 });
+      expect(getExport(started.exportId)?.error).toMatch(/a restore reads/);
     } finally {
       setArchiveEntryLimitForTests(null);
     }
@@ -1920,12 +1956,11 @@ describe("a project scope, an exclusion and the full backup", () => {
     }
     setArchiveEntryLimitForTests(30);
     try {
-      const refused = await startFullBackup({ actor: "tester", includeSecrets: false }).catch(
-        (error: unknown) => error,
-      );
-      expect(refused).toMatchObject({ code: "too_many_files" });
-      expect((refused as Error).message).toContain("instance/files/state/canvas/site/assets: 60 files");
-      expect((refused as Error).message).not.toContain("/fd/");
+      const started = await startFullBackup({ actor: "tester", includeSecrets: false });
+      await vi.waitFor(() => expect(getExport(started.exportId)?.status).toBe("failed"), { timeout: 30_000 });
+      const reason = getExport(started.exportId)?.error ?? "";
+      expect(reason).toContain("instance/files/state/canvas/site/assets: 60 files");
+      expect(reason).not.toContain("/fd/");
     } finally {
       setArchiveEntryLimitForTests(null);
     }
@@ -1941,7 +1976,6 @@ describe("a project scope, an exclusion and the full backup", () => {
       }
       return await original(id, ctx);
     });
-    setStartReplyBoundForTests(50);
     setArchiveEntryLimitForTests(1);
     try {
       const started = await startFullBackup({ actor: "tester", includeSecrets: false });
@@ -1954,7 +1988,6 @@ describe("a project scope, an exclusion and the full backup", () => {
     } finally {
       gate.resolve();
       packs.mockRestore();
-      setStartReplyBoundForTests(null);
       setArchiveEntryLimitForTests(null);
     }
   });
@@ -1996,7 +2029,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     });
     const started = await call({ scope: { kind: "instance" }, flags, reauth: { password: "right" } }); // secret-scan-ok: a test password
     expect(started.ok).toBe(true);
-    expect(started.payload).toMatchObject({ exportId: expect.any(String), mode: "wholeSet" });
+    expect(started.payload).toMatchObject({ exportId: expect.any(String), mode: null });
     await vi.waitFor(
       () => expect(getExport((started.payload as { exportId: string }).exportId)?.status).toBe("ready"),
       { timeout: 30_000 },

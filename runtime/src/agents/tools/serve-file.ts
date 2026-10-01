@@ -375,6 +375,23 @@ export function listAgentServedFiles(agentId: string | undefined): ServedFile[] 
   return listServedFiles().filter((entry) => entry.ownerAgentId === agentId);
 }
 
+/**
+ * Moves a runtime serve's expiry later, never earlier: a backup's whole set
+ * offers each part as it is written, then keeps every part's link until the
+ * set's own expiry once it is complete. False for an unknown or expired
+ * token, and for an agent's serve, which only its own TTL governs.
+ */
+export function extendServedFile(token: string, expiresAt: number): boolean {
+  const entry = getServedFile(token);
+  if (!entry || entry.ownerAgentId) {
+    return false;
+  }
+  if (expiresAt > entry.expiresAt) {
+    entry.expiresAt = expiresAt;
+  }
+  return true;
+}
+
 export function removeServedFile(token: string): boolean {
   const store = getStore();
   const entry = store.get(token);

@@ -36,7 +36,8 @@ Every page below is its own route, and so is every sub-tab, so a link opens exac
 | `/admin/backups` | Backups: Backup | Back up the whole instance: **Back up now** offers two choices, **Download a backup** or **Move to another Easy** by code, each with **Include secrets** and its passphrase; **Past backups** is folded below. The "..." menu opens the per-type sections. |
 | `/admin/backups/restore` | Backups: Restore | **Pull from another Easy** with a move code, or restore from files on the drop zone; `?import=<id>` opens one import at its current state. |
 | `/admin/backups/restore/chosen` | Backups: Import chosen items | The merge review: bring chosen items from a backup into this instance as it is. Also in the "..." menu. |
-| `/admin/backups/<section>` | Backups: one "..." section | `projects` (the Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts`, `chats` and `audit` (the audit log). |
+| `/admin/backups/log` | Backups: Log | What has been backed up, restored, moved or deleted here, and when. |
+| `/admin/backups/<section>` | Backups: one "..." section | `projects` (the Project Bundle), `agents`, `skills`, `flows-jobs`, `workspaces`, `memory-spaces`, `scheduled-tasks`, `contacts` and `chats`; the menu's first entry, Back up or restore everything, leads back to the tabs. |
 
 ## Models
 

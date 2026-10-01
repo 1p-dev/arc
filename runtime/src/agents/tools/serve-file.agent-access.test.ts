@@ -47,7 +47,7 @@ vi.mock("./host-site.js", () => ({
 }));
 
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
-import { createServeFileTool, getServedFile, serveFilePath } from "./serve-file.js";
+import { createServeFileTool, extendServedFile, getServedFile, serveFilePath } from "./serve-file.js";
 
 let base: string;
 const previous = { EASY_STATE_DIR: process.env.EASY_STATE_DIR, EASY_CONFIG_PATH: process.env.EASY_CONFIG_PATH };
@@ -171,6 +171,30 @@ describe("the runtime's own serves", () => {
     expect(getServedFile(part.token)?.filename).toBe("part-1.zip");
     // A backup part may live a day; nothing an agent serves outlives the cap.
     expect(Math.round((part.expiresAt - part.createdAt) / 60_000)).toBe(24 * 60);
+  });
+
+  it("lets the runtime keep its own serve longer, never shorter, and never an agent's", async () => {
+    const part = serveFilePath(write(path.join(base, "exports", "part-2.zip"), "zip"), {
+      filename: "part-2.zip",
+      ttlMinutes: 60,
+      maxTtlMinutes: 24 * 60,
+      ownsFile: true,
+      servedFor: "backup export",
+    });
+    const later = part.expiresAt + 23 * 60 * 60_000;
+    expect(extendServedFile(part.token, later)).toBe(true);
+    expect(getServedFile(part.token)?.expiresAt).toBe(later);
+    // Never earlier than it already is.
+    expect(extendServedFile(part.token, part.createdAt)).toBe(true);
+    expect(getServedFile(part.token)?.expiresAt).toBe(later);
+    // An agent's serve keeps its hour, and an unknown token is refused.
+    const file = write(path.join(roots.own, "mine.txt"), "mine");
+    const result = await createServeFileTool({ agentId: "writer" }).execute("call", { action: "serve", path: file });
+    const token = String((JSON.parse(result.content[0].text) as { token: string }).token); // secret-scan-ok: a serve link id read back from the tool
+    const agentUntil = getServedFile(token)!.expiresAt;
+    expect(extendServedFile(token, agentUntil + 24 * 60 * 60_000)).toBe(false);
+    expect(getServedFile(token)?.expiresAt).toBe(agentUntil);
+    expect(extendServedFile("0".repeat(32), later)).toBe(false);
   });
 
   it("caps an agent's serve at an hour whatever it asks for", async () => {

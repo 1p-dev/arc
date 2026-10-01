@@ -281,7 +281,7 @@ describe("backup_status: never a passphrase, code, token or secret", () => {
     expect(restore.checklist.map((item) => item.link)).toEqual([null, null, "/admin/backups/restore?import=imp1"]);
     expect(output.audit[0].details).toMatchObject({ partCount: 9 });
     // An audit row about an import opens that import; any other opens the Audit log.
-    expect(output.audit.map((row) => row.link)).toEqual(["/admin/backups/audit", "/admin/backups/restore?import=imp1"]);
+    expect(output.audit.map((row) => row.link)).toEqual(["/admin/backups/log", "/admin/backups/restore?import=imp1"]);
   });
 
   it("reports nothing held once Go live has released the hold", () => {
@@ -394,9 +394,9 @@ describe("backup_status: reading the backup records", () => {
     });
     expect(failed?.error).toContain("stopped:");
     expect(output.audit.map((row) => [row.action, row.link]).toSorted((a, b) => a[0].localeCompare(b[0]))).toEqual([
-      ["export.ready", "/admin/backups/audit"],
+      ["export.ready", "/admin/backups/log"],
       ["import.failed", restoreImportLink("imp1")],
-      ["move.issue", "/admin/backups/audit"],
+      ["move.issue", "/admin/backups/log"],
       ["move.part", restoreImportLink("imp2")],
     ]);
     expect(failed?.pullState).toBeNull();

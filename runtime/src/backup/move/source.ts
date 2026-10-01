@@ -698,7 +698,9 @@ function sourceState(
     if (move.expiresAt <= now) {
       return "expired";
     }
-    return prepared.phase === "packing" && parts.length === 0 ? "preparing" : "waiting";
+    return (prepared.phase === "preparing" || prepared.phase === "packing") && parts.length === 0
+      ? "preparing"
+      : "waiting";
   }
   const confirmed = parts.filter((part) => part.state === "confirmed").length;
   if (partsTotal !== null && confirmed === partsTotal && manifestConfirmed) {
