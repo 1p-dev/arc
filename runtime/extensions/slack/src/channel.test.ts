@@ -54,8 +54,11 @@ function requireSlackSendMedia() {
   return sendMedia;
 }
 
+// The plugin's own outbound, which the gateway delivers through. This once
+// read `slackOutbound.sendPayload` instead, which the plugin never used, so the
+// tests passed while every payload with buttons went out as text (#904).
 function requireSlackSendPayload() {
-  const sendPayload = slackOutbound.sendPayload;
+  const sendPayload = slackPlugin.outbound?.sendPayload;
   if (!sendPayload) {
     throw new Error("slack outbound.sendPayload unavailable");
   }
@@ -373,6 +376,76 @@ describe("slackPlugin outbound", () => {
       }),
     );
     expect(result).toEqual({ channel: "slack", messageId: "m-final" });
+  });
+
+  // mai, 2026-10-02: an operator question's A, B and C and an exec approval's
+  // Once, Always and No reached the operator's Slack DM as plain text, with no
+  // buttons: the plugin's outbound had no payload sender, so the gateway sent
+  // the text alone.
+  it("sends a payload's buttons as Slack blocks, its text above them", async () => {
+    const sendSlack = vi.fn().mockResolvedValue({ messageId: "m-question", channelId: "D0OPER" });
+    const sendPayload = requireSlackSendPayload();
+
+    const result = await sendPayload({
+      cfg,
+      to: "user:U0OPER",
+      text: "",
+      payload: {
+        text: "Test for #904: please press B.",
+        interactive: {
+          blocks: [
+            {
+              type: "buttons",
+              buttons: [
+                { label: "A", value: "opr:op_1:0" },
+                { label: "B", value: "opr:op_1:1" },
+                { label: "C", value: "opr:op_1:2" },
+              ],
+            },
+          ],
+        },
+      },
+      accountId: "default",
+      deps: { sendSlack },
+    });
+
+    expect(sendSlack).toHaveBeenCalledTimes(1);
+    expect(sendSlack).toHaveBeenCalledWith(
+      "user:U0OPER",
+      "Test for #904: please press B.",
+      expect.objectContaining({
+        blocks: [
+          { type: "section", text: { type: "mrkdwn", text: "Test for #904: please press B." } },
+          expect.objectContaining({
+            type: "actions",
+            elements: [
+              expect.objectContaining({ action_id: "easy:reply_button", value: "opr:op_1:0" }),
+              expect.objectContaining({ action_id: "easy:reply_button", value: "opr:op_1:1" }),
+              expect.objectContaining({ action_id: "easy:reply_button", value: "opr:op_1:2" }),
+            ],
+          }),
+        ],
+      }),
+    );
+    expect(result).toMatchObject({ channel: "slack", messageId: "m-question" });
+  });
+
+  it("sends a payload with nothing to render as blocks as its text", async () => {
+    const sendSlack = vi.fn().mockResolvedValue({ messageId: "m-text-only" });
+    const sendPayload = requireSlackSendPayload();
+
+    await sendPayload({
+      cfg,
+      to: "C999",
+      text: "",
+      payload: { text: "Pick one", interactive: { blocks: [{ type: "buttons", buttons: [] }] } },
+      accountId: "default",
+      deps: { sendSlack },
+    });
+
+    expect(sendSlack).toHaveBeenCalledTimes(1);
+    expect(sendSlack.mock.calls[0]?.[1]).toBe("Pick one");
+    expect(sendSlack.mock.calls[0]?.[2]).not.toHaveProperty("blocks");
   });
 });
 

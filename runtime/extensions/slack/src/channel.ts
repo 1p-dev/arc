@@ -33,6 +33,7 @@ import { resolveSlackGroupRequireMention, resolveSlackGroupToolPolicy } from "./
 import { isSlackInteractiveRepliesEnabled } from "./interactive-replies.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
 import { normalizeAllowListLower } from "./monitor/allow-list.js";
+import { sendSlackPayload } from "./payload-send.js";
 import type { SlackProbe } from "./probe.js";
 import { resolveSlackUserAllowlist } from "./resolve-users.js";
 import {
@@ -568,6 +569,30 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
       deliveryMode: "direct",
       chunker: null,
       textChunkLimit: SLACK_TEXT_LIMIT,
+      // A payload with buttons or Slack blocks: an operator question's
+      // choices, an exec approval's Once, Always and No, a reply's Slack
+      // directives. Without this the gateway sent each as its text alone.
+      sendPayload: async ({ to, payload, mediaLocalRoots, accountId, deps, replyToId, threadId, cfg }) => {
+        const { send, threadTsValue, tokenOverride } = resolveSlackSendContext({
+          cfg,
+          accountId: accountId ?? undefined,
+          deps,
+          replyToId,
+          threadId,
+        });
+        return await sendSlackPayload({
+          payload,
+          send: async ({ text, mediaUrl, blocks }) =>
+            await send(to, text, {
+              cfg,
+              threadTs: threadTsValue != null ? String(threadTsValue) : undefined,
+              accountId: accountId ?? undefined,
+              ...(mediaUrl ? { mediaUrl, mediaLocalRoots } : {}),
+              ...(blocks ? { blocks } : {}),
+              ...(tokenOverride ? { token: tokenOverride } : {}), // secret-scan-ok: a variable, as in sendText
+            }),
+        });
+      },
     },
     attachedResults: {
       channel: "slack",
