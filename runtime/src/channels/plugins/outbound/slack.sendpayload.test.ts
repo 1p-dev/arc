@@ -124,6 +124,7 @@ describe("slackOutbound sendPayload", () => {
       "Approval required",
       expect.objectContaining({
         blocks: [
+          { type: "section", text: { type: "mrkdwn", text: "Approval required" } },
           expect.objectContaining({
             type: "actions",
           }),
@@ -131,6 +132,95 @@ describe("slackOutbound sendPayload", () => {
       }),
     );
     expect(result).toMatchObject({ channel: "slack", messageId: "sl-controls" });
+  });
+
+  // Slack renders a message's blocks and not its text once it has any (#904):
+  // an operator question with choices, or an exec approval's Once, Always and
+  // No, arrived as bare buttons with the question only in the notification.
+  it("leads buttons sent with text by that text, as Slack would not show it", async () => {
+    const { run, sendMock, to } = createHarness({
+      payload: {
+        text: "Ship the **release**?",
+        interactive: {
+          blocks: [
+            {
+              type: "buttons",
+              buttons: [
+                { label: "Ship it", value: "opr:op_1:0" },
+                { label: "Hold", value: "opr:op_1:1" },
+              ],
+            },
+          ],
+        },
+      },
+    });
+
+    await run();
+
+    expect(sendMock).toHaveBeenCalledTimes(1);
+    expect(sendMock).toHaveBeenCalledWith(
+      to,
+      "Ship the **release**?",
+      expect.objectContaining({
+        blocks: [
+          { type: "section", text: { type: "mrkdwn", text: "Ship the *release*?" } },
+          expect.objectContaining({
+            type: "actions",
+            elements: [
+              expect.objectContaining({ value: "opr:op_1:0" }),
+              expect.objectContaining({ value: "opr:op_1:1" }),
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("leaves interactive content that carries its own text as it is", async () => {
+    const { run, sendMock, to } = createHarness({
+      payload: {
+        text: "Pick one",
+        interactive: {
+          blocks: [
+            { type: "text", text: "Pick one" },
+            { type: "buttons", buttons: [{ label: "A", value: "a" }] },
+          ],
+        },
+      },
+    });
+
+    await run();
+
+    expect(sendMock).toHaveBeenCalledWith(
+      to,
+      "Pick one",
+      expect.objectContaining({
+        blocks: [
+          { type: "section", text: { type: "mrkdwn", text: "Pick one" } },
+          expect.objectContaining({ type: "actions" }),
+        ],
+      }),
+    );
+  });
+
+  it("does not add the text beside a sender's own Slack blocks", async () => {
+    const { run, sendMock, to } = createHarness({
+      payload: {
+        text: "Fallback summary",
+        channelData: { slack: { blocks: [{ type: "divider" }] } },
+        interactive: { blocks: [{ type: "buttons", buttons: [{ label: "A", value: "a" }] }] },
+      },
+    });
+
+    await run();
+
+    expect(sendMock).toHaveBeenCalledWith(
+      to,
+      "Fallback summary",
+      expect.objectContaining({
+        blocks: [{ type: "divider" }, expect.objectContaining({ type: "actions" })],
+      }),
+    );
   });
 
   it("fails when merged Slack blocks exceed the platform limit", async () => {

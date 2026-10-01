@@ -13,6 +13,7 @@ import {
 } from "easy/plugin-sdk/reply-payload";
 import { parseSlackBlocksInput } from "./blocks-input.js";
 import { buildSlackInteractiveBlocks, type SlackBlock } from "./blocks-render.js";
+import { markdownToSlackMrkdwn } from "./format.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
 import { sendMessageSlack, type SlackSendIdentity } from "./send.js";
 
@@ -24,6 +25,21 @@ function resolveRenderedInteractiveBlocks(interactive?: InteractiveReply): Slack
   }
   const blocks = buildSlackInteractiveBlocks(interactive);
   return blocks.length > 0 ? blocks : undefined;
+}
+
+/**
+ * Slack shows a message's blocks and not its text once it has any, so text
+ * sent with nothing but buttons leads them as a section of its own. Without
+ * it an operator question or an exec approval arrived as bare buttons, the
+ * question only in the notification. Interactive content that carries its own
+ * text (a reply's Slack directives) already shows it.
+ */
+function withVisibleText(text: string | undefined, interactive?: InteractiveReply): InteractiveReply | undefined {
+  const visible = text?.trim();
+  if (!interactive || !visible || interactive.blocks.some((block) => block.type === "text")) {
+    return interactive;
+  }
+  return { ...interactive, blocks: [{ type: "text", text: markdownToSlackMrkdwn(visible) }, ...interactive.blocks] };
 }
 
 function resolveSlackSendIdentity(identity?: OutboundIdentity): SlackSendIdentity | undefined {
@@ -111,11 +127,15 @@ async function sendSlackOutboundMessage(params: {
   return result;
 }
 
-function resolveSlackBlocks(payload: { channelData?: Record<string, unknown>; interactive?: InteractiveReply }) {
+function resolveSlackBlocks(payload: {
+  text?: string;
+  channelData?: Record<string, unknown>;
+  interactive?: InteractiveReply;
+}) {
   const slackData = payload.channelData?.slack;
   const renderedInteractive = resolveRenderedInteractiveBlocks(payload.interactive);
   if (!slackData || typeof slackData !== "object" || Array.isArray(slackData)) {
-    return renderedInteractive;
+    return renderedInteractive && resolveRenderedInteractiveBlocks(withVisibleText(payload.text, payload.interactive));
   }
   const existingBlocks = parseSlackBlocksInput((slackData as { blocks?: unknown }).blocks) as SlackBlock[] | undefined;
   const mergedBlocks = [...(existingBlocks ?? []), ...(renderedInteractive ?? [])];
