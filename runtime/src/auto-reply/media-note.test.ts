@@ -199,6 +199,43 @@ describe("the inbound media note as a typed entry", () => {
     expect(buildInboundMediaSystemEntry({ Body: "just words" })).toBeUndefined();
   });
 
+  it("carries what the media understanding pass made of the files, after the note", () => {
+    const ctx = {
+      MediaPath: "/state/media/inbound/report---6f1c2d3e-0000-4000-8000-000000000001.pdf",
+      MediaType: "application/pdf",
+      InboundMediaContext: '<file name="report.pdf" mime="application/pdf">\nquarterly figures\n</file>',
+    };
+    expect(buildInboundMediaSystemEntry(ctx)?.text).toBe(
+      `${buildInboundMediaNote(ctx)}\n${INBOUND_MEDIA_REPLY_HINT}\n\n${ctx.InboundMediaContext}`,
+    );
+  });
+
+  it("carries a described picture's description alone, the picture being left out of the note", () => {
+    const entry = buildInboundMediaSystemEntry({
+      MediaPath: "/state/media/inbound/a.jpg",
+      MediaType: "image/jpeg",
+      MediaUnderstanding: [{ kind: "image.description", attachmentIndex: 0, text: "a cat", provider: "p" }],
+      InboundMediaContext: "[Image]\nDescription:\na cat",
+    });
+    expect(entry?.text).toBe("[Image]\nDescription:\na cat");
+  });
+
+  it("leaves out a voice note the web chat's voice-note step transcribed, as a web voice note has no note", () => {
+    const ctx = {
+      MediaPaths: ["/state/media/inbound/voice.ogg", "/state/media/inbound/b.jpg"],
+      MediaTypes: ["audio/ogg", "image/jpeg"],
+      TranscribedVoiceNoteIndexes: [0],
+    };
+    expect(buildInboundMediaNote(ctx)).toBe("[media attached: /state/media/inbound/b.jpg (image/jpeg)]");
+    expect(
+      buildInboundMediaSystemEntry({
+        ...ctx,
+        MediaPaths: ["/state/media/inbound/voice.ogg"],
+        MediaTypes: ["audio/ogg"],
+      }),
+    ).toBeUndefined();
+  });
+
   it("keeps the reply hint the model has always been given, byte for byte", () => {
     expect(INBOUND_MEDIA_REPLY_HINT).toBe(
       "To send an image back, prefer the message tool (media/path/filePath). If you must inline, use MEDIA:https://example.com/image.jpg (spaces ok, quote if needed) or a safe relative path like MEDIA:./image.jpg. Avoid absolute paths (MEDIA:/...) and ~ paths \u2014 they are blocked for security. Keep caption in the text body.",

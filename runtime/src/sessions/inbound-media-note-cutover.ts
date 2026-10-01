@@ -20,12 +20,25 @@ import { easyStatePath } from "../canon/paths.js";
  * as stored.
  */
 
-const CUTOVER_FILE = "inbound-media-note-cutover.json";
+/**
+ * Which read-back a cut-over gates. `note`: the inbound media note at the head
+ * of the message (2026-10-01, `[media attached: ...]`). `context`: what the
+ * media understanding pass wrote after the sender's words (a document's text
+ * as `<file>` blocks), and the channel placeholder a manifest made redundant,
+ * which rows kept until the same day's later change. Each is recorded once, at
+ * the first start of the code that stopped writing it.
+ */
+export type ReadBackCutover = "note" | "context";
+
+const CUTOVER_FILES: Record<ReadBackCutover, string> = {
+  note: "inbound-media-note-cutover.json",
+  context: "inbound-media-context-cutover.json",
+};
 
 const cache = new Map<string, number | null>();
 
-function cutoverPath(): string {
-  return easyStatePath(CUTOVER_FILE);
+function cutoverPath(kind: ReadBackCutover = "note"): string {
+  return easyStatePath(CUTOVER_FILES[kind]);
 }
 
 /**
@@ -34,8 +47,8 @@ function cutoverPath(): string {
  * later ones change nothing. Never throws: a failed write leaves the read-back
  * off, which only costs old rows their tidy display.
  */
-export function recordInboundMediaNoteCutover(now: number = Date.now()): void {
-  const file = cutoverPath();
+export function recordInboundMediaNoteCutover(now: number = Date.now(), kind: ReadBackCutover = "note"): void {
+  const file = cutoverPath(kind);
   cache.delete(file);
   if (fs.existsSync(file)) {
     return;
@@ -56,8 +69,8 @@ export function recordInboundMediaNoteCutover(now: number = Date.now()): void {
 }
 
 /** The recorded cut-over in epoch milliseconds, or undefined when none is recorded. */
-export function readInboundMediaNoteCutover(): number | undefined {
-  const file = cutoverPath();
+export function readInboundMediaNoteCutover(kind: ReadBackCutover = "note"): number | undefined {
+  const file = cutoverPath(kind);
   if (cache.has(file)) {
     return cache.get(file) ?? undefined;
   }

@@ -43,7 +43,13 @@ import { isMediaStoreSourcePath, resolveInboundMediaAbsolutePath } from "./stage
  * Never throws: a file that cannot be copied is left out, and the message is no
  * worse than it was.
  */
-export async function importInboundMediaAttachments(params: {
+export async function importInboundMediaAttachments(
+  params: ImportInboundMediaParams,
+): Promise<ChatAttachmentManifestRef[]> {
+  return (await importInboundMedia(params)).files.map((file) => file.ref);
+}
+
+type ImportInboundMediaParams = {
   ctx: MsgContext;
   cfg: EasyConfig;
   agentId: string;
@@ -51,17 +57,27 @@ export async function importInboundMediaAttachments(params: {
   workspaceDir: string;
   /** Tests substitute the destination; production resolves the chat's workspace. */
   resolveDestination?: (params: GeneratedMediaParams) => GeneratedMediaDestination | null;
-}): Promise<ChatAttachmentManifestRef[]> {
+};
+
+/** The message's files in the chat's workspace, each with its position in `MediaPaths`. */
+export type ImportedInboundMedia = {
+  /** The workspace root the refs' paths are relative to, when one resolved. */
+  workspaceDir?: string;
+  files: Array<{ ref: ChatAttachmentManifestRef; index: number }>;
+};
+
+/** `importInboundMediaAttachments`, keeping where each file came from and where it went. */
+export async function importInboundMedia(params: ImportInboundMediaParams): Promise<ImportedInboundMedia> {
   const { ctx } = params;
   if (ctx.MediaRemoteHost) {
-    return [];
+    return { files: [] };
   }
   // The files the inbound media note names, and only those: a voice note
   // already transcribed, or a picture already described, reaches the model as
   // words, and a manifest entry would put the file back in front of it.
   const noted = resolveInboundMediaNoteEntries(ctx);
   if (noted.length === 0) {
-    return [];
+    return { files: [] };
   }
   const destination = (params.resolveDestination ?? resolveInboundMediaDestination)({
     sessionKey: params.sessionKey,
@@ -70,9 +86,9 @@ export async function importInboundMediaAttachments(params: {
     config: params.cfg,
   });
   if (!destination) {
-    return [];
+    return { files: [] };
   }
-  const refs: ChatAttachmentManifestRef[] = [];
+  const files: ImportedInboundMedia["files"] = [];
   const seen = new Set<string>();
   for (const entry of noted) {
     const source = resolveInboundMediaAbsolutePath(entry.path);
@@ -93,12 +109,15 @@ export async function importInboundMediaAttachments(params: {
       const stat = await fs.stat(path.join(destination.workspaceDir, ...relativePath.split("/")));
       const declared = normalizeMimeType(entry.type);
       const mimeType = declared ?? (await detectMime({ filePath: relativePath })) ?? "application/octet-stream";
-      refs.push({
-        workspaceId: destination.workspaceId,
-        path: relativePath,
-        fileName: extractOriginalFilename(source),
-        mimeType,
-        size: stat.size,
+      files.push({
+        ref: {
+          workspaceId: destination.workspaceId,
+          path: relativePath,
+          fileName: extractOriginalFilename(source),
+          mimeType,
+          size: stat.size,
+        },
+        index: entry.index,
       });
     } catch (error) {
       // The path names the sender's file, so only the failure's code is logged.
@@ -107,7 +126,7 @@ export async function importInboundMediaAttachments(params: {
       logVerbose(`inbound media: could not add a file to the chat's workspace (${code})`);
     }
   }
-  return refs;
+  return { workspaceDir: destination.workspaceDir, files };
 }
 
 /**

@@ -2,7 +2,10 @@ import path from "node:path";
 import { type InboundMediaNoteAttachment, parseStoredInboundMediaNote } from "../auto-reply/media-note.js";
 import { extractInboundSenderLabel, stripInboundMetadata } from "../auto-reply/reply/strip-inbound-meta.js";
 import { easyStatePath, isSamePath } from "../canon/paths.js";
+import { extractMediaUserText } from "../media-understanding/format.js";
+import { readTrailingFileContextBlocks } from "../media/file-context.js";
 import { extractOriginalFilename, isSavedMediaId } from "../media/store.js";
+import { INBOUND_MEDIA_RELATIVE_DIR } from "../sessions/generated-media-destination.js";
 import { readInboundMediaNoteCutover } from "../sessions/inbound-media-note-cutover.js";
 import { stripEnvelope, stripMessageIdHints } from "../shared/chat-envelope.js";
 
@@ -165,11 +168,16 @@ function projectStoredInboundMediaNote(entry: Record<string, unknown>): Record<s
   if (cutover === undefined || entry.timestamp >= cutover) {
     return null;
   }
+  const caption = storedSenderWords(
+    parsed.caption,
+    new Set(parsed.attachments.map((attachment) => path.basename(attachment.path))),
+    entry.timestamp,
+  );
   const next: unknown[] = [];
   for (const [index, block] of blocks.entries()) {
     if (index === textIndex) {
-      if (parsed.caption) {
-        next.push({ ...textBlock, text: parsed.caption });
+      if (caption) {
+        next.push({ ...textBlock, text: caption });
       }
       continue;
     }
@@ -182,13 +190,102 @@ function projectStoredInboundMediaNote(entry: Record<string, unknown>): Record<s
   return { ...entry, content: next };
 }
 
+/**
+ * The sender's words in a row this runtime wrote, without what it appended to
+ * them before the context cut-over (`inbound-media-note-cutover.ts`): the
+ * media understanding pass's `<file>` blocks with a document's text, each
+ * naming one of the row's own files (`ownFiles`, by stored file name), and the
+ * channel placeholder (`<media:document>`) a message that is only a file
+ * carried. A block that names any other file, or a row stored after the
+ * cut-over, keeps its text as stored.
+ */
+function storedSenderWords(text: string, ownFiles: ReadonlySet<string>, timestamp: number): string {
+  const cutover = readInboundMediaNoteCutover("context");
+  if (cutover === undefined || timestamp >= cutover) {
+    return text;
+  }
+  let words = text;
+  const trailing = readTrailingFileContextBlocks(words);
+  if (
+    trailing?.blocks.every(
+      (block) => ownFiles.has(block.name) && (block.mimeType === undefined || MIME_TYPE_RE.test(block.mimeType)),
+    )
+  ) {
+    words = trailing.before;
+  }
+  return extractMediaUserText(words) ?? "";
+}
+
+const TRAILING_MANIFEST_RE = /<chat-attachments>([\s\S]*?)<\/chat-attachments>\s*$/;
+
+/**
+ * Show a message stored between the two cut-overs as what the sender sent. Such
+ * a row already carries its files as a manifest the runtime wrote (every entry
+ * a file it put in the chat's `media/inbound/`), but kept, in front of it, the
+ * text the media understanding pass extracted from a document and the
+ * channel's placeholder. Those go (`storedSenderWords`); the manifest stays,
+ * and the UI draws the files from it as for any message.
+ */
+function projectStoredManifestRow(entry: Record<string, unknown>): Record<string, unknown> | null {
+  if (entry.provenance !== undefined || typeof entry.timestamp !== "number") {
+    return null;
+  }
+  const content = entry.content;
+  const blocks: unknown[] =
+    typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
+  const textIndex = blocks.findIndex(
+    (block) =>
+      !!block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string",
+  );
+  if (textIndex === -1) {
+    return null;
+  }
+  const textBlock = blocks[textIndex] as Record<string, unknown> & { text: string };
+  const manifest = TRAILING_MANIFEST_RE.exec(textBlock.text);
+  if (!manifest) {
+    return null;
+  }
+  const files = new Set<string>();
+  try {
+    const refs = JSON.parse(manifest[1] ?? "") as unknown;
+    if (!Array.isArray(refs) || refs.length === 0) {
+      return null;
+    }
+    for (const ref of refs) {
+      const refPath = (ref as { path?: unknown } | null)?.path;
+      if (
+        typeof refPath !== "string" ||
+        path.posix.dirname(refPath) !== INBOUND_MEDIA_RELATIVE_DIR ||
+        !isSavedMediaId(path.posix.basename(refPath))
+      ) {
+        return null;
+      }
+      files.add(path.posix.basename(refPath));
+    }
+  } catch {
+    return null;
+  }
+  const stored = textBlock.text.slice(0, manifest.index).trimEnd();
+  const words = storedSenderWords(stored, files, entry.timestamp);
+  if (words === stored) {
+    return null;
+  }
+  const text = words ? `${words}\n\n${manifest[0].trim()}` : manifest[0].trim();
+  const next = blocks.map((block, index) => (index === textIndex ? { ...textBlock, text } : block));
+  return { ...entry, content: next };
+}
+
 export function stripEnvelopeFromMessage(message: unknown): unknown {
   if (!message || typeof message !== "object") {
     return message;
   }
   const projected =
     (message as { role?: unknown }).role === "user"
-      ? projectStoredInboundMediaNote(message as Record<string, unknown>)
+      ? (projectStoredInboundMediaNote(message as Record<string, unknown>) ??
+        projectStoredManifestRow(message as Record<string, unknown>))
       : null;
   const entry = projected ?? (message as Record<string, unknown>);
   const role = typeof entry.role === "string" ? entry.role.toLowerCase() : "";

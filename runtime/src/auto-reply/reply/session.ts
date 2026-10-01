@@ -99,7 +99,8 @@ export type SessionInitResult = {
  * input is settled at the top of the init and none of it is mutated on the way
  * to `resolveSessionKey`, so asking early gives the same answer.
  */
-function resolveSessionStateKey(params: { ctx: MsgContext; cfg: EasyConfig }): string {
+/** The session a message belongs to, as `initSessionState` resolves it, for a step that runs before it. */
+export function resolveSessionStateKey(params: { ctx: MsgContext; cfg: EasyConfig }): string {
   const { ctx, cfg } = params;
   const targetSessionKey = ctx.CommandSource === "native" ? ctx.CommandTargetSessionKey?.trim() : undefined;
   const sessionCtxForState =

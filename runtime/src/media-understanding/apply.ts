@@ -438,8 +438,21 @@ export async function applyMediaUnderstanding(params: {
   agentDir?: string;
   providers?: Record<string, MediaUnderstandingProvider>;
   activeModel?: ActiveMediaModel;
+  /**
+   * An inbound channel message on its way to an ordinary reply turn. Two
+   * things change, both so the sender's message stores only what they sent:
+   * - voice notes are not transcribed here: they go through the web chat's
+   *   voice-note step (`auto-reply/reply/inbound-voice-notes.ts`), as a web
+   *   voice note does, so audio is skipped;
+   * - what this pass produces (image and video descriptions, extracted
+   *   document text) is recorded on `ctx.InboundMediaContext` for the
+   *   message's `inbound-media` entry instead of being written into the body.
+   * Unset (the ACP path), both are folded into the body as before.
+   */
+  inboundTurn?: boolean;
 }): Promise<ApplyMediaUnderstandingResult> {
   const { ctx, cfg } = params;
+  const inboundTurn = params.inboundTurn === true;
   const commandCandidates = [ctx.CommandBody, ctx.RawBody, ctx.Body];
   const originalUserText =
     commandCandidates.map((value) => extractMediaUserText(value)).find((value) => value && value.trim()) ?? undefined;
@@ -451,7 +464,10 @@ export async function applyMediaUnderstanding(params: {
   });
 
   try {
-    const tasks = CAPABILITY_ORDER.map((capability) => async () => {
+    const capabilities = inboundTurn
+      ? CAPABILITY_ORDER.filter((capability) => capability !== "audio")
+      : CAPABILITY_ORDER;
+    const tasks = capabilities.map((capability) => async () => {
       const config = cfg.tools?.media?.[capability];
       return await runCapability({
         capability,
@@ -481,6 +497,34 @@ export async function applyMediaUnderstanding(params: {
 
     if (decisions.length > 0) {
       ctx.MediaUnderstandingDecisions = [...(ctx.MediaUnderstandingDecisions ?? []), ...decisions];
+    }
+
+    if (inboundTurn) {
+      const fileBlocks = await extractFileBlocks({
+        attachments,
+        cache,
+        limits: resolveFileLimits(cfg),
+      });
+      if (outputs.length > 0) {
+        ctx.MediaUnderstanding = [...(ctx.MediaUnderstanding ?? []), ...outputs];
+      }
+      // The same sections and file blocks the body used to carry, without the
+      // sender's own text, which stays where it is.
+      const context = [formatMediaUnderstandingBody({ outputs }), ...fileBlocks]
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .join("\n\n");
+      if (context) {
+        ctx.InboundMediaContext = context;
+      }
+      return {
+        outputs,
+        decisions,
+        appliedImage: outputs.some((output) => output.kind === "image.description"),
+        appliedAudio: false,
+        appliedVideo: outputs.some((output) => output.kind === "video.description"),
+        appliedFile: fileBlocks.length > 0,
+      };
     }
 
     if (outputs.length > 0) {

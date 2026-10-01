@@ -2671,6 +2671,33 @@ describe("message-converter channel photos in the sender's bubble", () => {
     ]);
   });
 
+  it("draws a channel voice note exactly as a web voice note", () => {
+    // Both are stored as the transcript, then the recording's manifest with
+    // origin voice-recorder; the web row may arrive as a string, a channel
+    // row as text blocks.
+    const manifest = `<chat-attachments>${JSON.stringify([
+      {
+        workspaceId: "ws-main",
+        path: "media/inbound/voice---6f1c2d3e-0000-4000-8000-000000000001.ogg",
+        fileName: "voice.ogg",
+        mimeType: "audio/ogg",
+        size: 9,
+        origin: "voice-recorder",
+      },
+    ])}</chat-attachments>`;
+    const text = `remind me to call the bank\n\n${manifest}`;
+    const web = convertToThreadMessages([{ role: "user", content: text, messageId: "web-voice", transcriptSeqs: [20] }]);
+    const channel = convertToThreadMessages([
+      { role: "user", content: [{ type: "text", text }], messageId: "tg-voice", transcriptSeqs: [21] },
+    ]);
+
+    expect(channel[0].content).toEqual(web[0].content);
+    expect(web[0].content).toEqual([
+      { type: "text", text: "remind me to call the bank" },
+      expect.objectContaining({ type: "audio", filename: "voice.ogg", origin: "voice-recorder" }),
+    ]);
+  });
+
   it("plays an older voice note as audio, never as a picture", async () => {
     // What the runtime hands over for a Telegram voice note stored with the old
     // note in front: one audio block naming its media-store file.
