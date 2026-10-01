@@ -192,10 +192,12 @@ describe("the hooks the operator channel installs (C1, C2)", () => {
     expect(hooks.message_received.opts).toEqual({ priority: 100 });
   });
 
-  it("takes the question and approval buttons' presses on Telegram, and only those", () => {
-    expect(hasPluginInteractiveHandler("telegram", "opr:op_abc_123:0")).toBe(true);
-    expect(hasPluginInteractiveHandler("telegram", "exa:allow-once:3f9c2a1e")).toBe(true);
-    expect(hasPluginInteractiveHandler("telegram", "triage_yes")).toBe(false);
+  it("takes the question and approval buttons' presses on Telegram and Slack, and only those", () => {
+    for (const channel of ["telegram", "slack"]) {
+      expect(hasPluginInteractiveHandler(channel, "opr:op_abc_123:0")).toBe(true);
+      expect(hasPluginInteractiveHandler(channel, "exa:allow-once:3f9c2a1e")).toBe(true);
+      expect(hasPluginInteractiveHandler(channel, "triage_yes")).toBe(false);
+    }
     expect(hasPluginInteractiveHandler("discord", "opr:op_abc_123:0")).toBe(false);
   });
 });
@@ -538,6 +540,112 @@ describe("inbound_claim: an exec approval button", () => {
     expect(notices).toEqual(["⌛"]);
     expect(resolve).not.toHaveBeenCalled();
     expect(deliver).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A press on Slack, as its block-action handler dispatches it (Slack makes an
+ * unhandled press a system event, never an inbound): the press's ephemeral
+ * replies and message edits recorded. `D0OPER` is the operator's direct
+ * message with the app, `U0OPER` the operator.
+ */
+async function slackPress(value: string, opts: { channelId?: string; userId?: string } = {}) {
+  const reply = vi.fn(async (_params: { text: string; responseType?: "ephemeral" | "in_channel" }) => {});
+  const editMessage = vi.fn(async (_params: { text?: string; blocks?: unknown[] }) => {});
+  const result = await dispatchPluginInteractiveHandler({
+    channel: "slack",
+    data: value,
+    interactionId: freshMessageId(),
+    ctx: {
+      accountId: "default",
+      interactionId: "slack-press",
+      conversationId: opts.channelId ?? "D0OPER",
+      senderId: opts.userId ?? "U0OPER",
+      auth: { isAuthorizedSender: true },
+      interaction: { kind: "button", actionId: "easy:reply_button", messageTs: "1727800000.000100", value },
+    },
+    respond: { acknowledge: vi.fn(async () => {}), reply, followUp: vi.fn(async () => {}), editMessage },
+  });
+  return {
+    result,
+    notices: reply.mock.calls.map(([params]) => params),
+    edits: editMessage.mock.calls.map(([params]) => params),
+  };
+}
+
+// #904: with Slack interactive replies on, Once, Always and No went out as
+// Slack buttons, and a press only became a system event: the approval waited
+// on regardless.
+describe("Slack: an exec approval button (#904)", () => {
+  const approvalId = "7c1e9a2b-4d3f-4e65-8b0a-1f2e3d4c5b6a";
+  let resolve: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    resolve = vi.fn(async () => undefined);
+    configureExecApprovalChat({
+      getConfig: () => ({}) as never,
+      channelHasButtons: () => true,
+      deliver: vi.fn(async () => [{ conversationId: "D0OPER", messageId: "1727800000.000100" }]) as never,
+      editMessage: async () => true,
+      resolve,
+      isOperatorSender: ({ channel, senderId }) => channel === "slack" && senderId === "U0OPER",
+      warn: vi.fn(),
+    });
+    presentExecApprovalInChat({
+      id: approvalId,
+      createdAtMs: Date.now(),
+      expiresAtMs: Date.now() + 60_000,
+      request: {
+        command: "rsync -a src/ backup/",
+        turnSourceChannel: "slack",
+        turnSourceTo: "user:U0OPER",
+        turnSourceOwner: true,
+      },
+    });
+    await new Promise((done) => setImmediate(done));
+  });
+
+  afterEach(() => {
+    execApprovalChatTesting.reset();
+  });
+
+  for (const [decision, mark] of [
+    ["allow-once", "✅"],
+    ["allow-always", "✅ ∞"],
+    ["deny", "⛔"],
+  ] as const) {
+    it(`${decision} answers that approval, and the pressed message loses its buttons`, async () => {
+      const { result, notices, edits } = await slackPress(`exa:${decision}:${approvalId}`);
+
+      expect(result).toMatchObject({ matched: true, handled: true });
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(resolve).toHaveBeenCalledWith({ approvalId, decision, resolvedBy: "slack" });
+      expect(notices).toEqual([]);
+      expect(edits).toHaveLength(1);
+      expect(edits[0].blocks).toEqual([]);
+      expect(edits[0].text).toContain("rsync -a src/ backup/");
+      expect(edits[0].text?.endsWith(`\n\n${mark}`)).toBe(true);
+    });
+  }
+
+  it("a press on one no longer waiting gets its notice, to the presser alone", async () => {
+    const { notices, edits } = await slackPress("exa:allow-once:0b7d3f9c-2a1e-4c55-9a1f-2d6e8b4c7a10");
+
+    expect(notices).toEqual([{ text: "⌛", responseType: "ephemeral" }]);
+    expect(edits).toEqual([]);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a press from another Slack user answers nothing", async () => {
+    const { result, notices, edits } = await slackPress(`exa:allow-once:${approvalId}`, {
+      channelId: "C0SHARED",
+      userId: "U0OTHER",
+    });
+
+    expect(result).toMatchObject({ matched: true, handled: true });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(notices).toEqual([]);
+    expect(edits).toEqual([]);
   });
 });
 
@@ -1207,6 +1315,99 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
       await reply("telegram", { content: "no", replyTo: "501", sessionKey: conversationOf("telegram") });
       expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
       expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
+    });
+  });
+
+  // #904: with Slack interactive replies on, a question's choices went out as
+  // Slack buttons, and a press only became a system event: the question
+  // waited on regardless. The operator's Slack address is their user id, and
+  // a press arrives from their direct message with the app.
+  describe("Slack: a press answers only the question it names (#904)", () => {
+    beforeEach(() => {
+      mocks.readOperatorChannelConfig.mockReturnValue({
+        channels: { telegram: [{ chat_id: "c-1" }], slack: [{ user_id: "U0OPER" }] },
+      });
+    });
+
+    async function twoQuestions() {
+      const older = await askOperator({
+        question: "Mark the email read?",
+        options: ["Mark read", "Leave unread"],
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["slack"],
+      });
+      const newer = await askOperator({
+        question: "Publish the release now?",
+        options: ["Publish", "Wait"],
+        source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-2" },
+        channels: ["slack"],
+      });
+      return { older, newer };
+    }
+
+    it("answers the question it names and no other, and settles the pressed message", async () => {
+      const { older, newer } = await twoQuestions();
+
+      const { result, notices, edits } = await slackPress(`opr:${older.requestId}:1`);
+
+      expect(result).toMatchObject({ matched: true, handled: true });
+      expect(getOperatorRequest(older.requestId)).toMatchObject({
+        status: "answered",
+        answer: "Leave unread",
+        answeredVia: "slack",
+      });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+      expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
+      expect(delivered[0].input.text).toContain("Answer: Leave unread");
+      expect(notices).toEqual([]);
+      // Slack keeps a message's blocks through a text-only edit: the press
+      // drops them itself, leaving the question and how it ended.
+      expect(edits).toEqual([{ text: "Mark the email read?\n\n✅ Leave unread\n↪ “Release checklist”", blocks: [] }]);
+    });
+
+    it("a press on a question already answered gets a notice, to the presser alone, and answers nothing else", async () => {
+      const { older, newer } = await twoQuestions();
+      await respondToOperatorRequest({ requestId: older.requestId, answer: "Mark read", via: "in-app" });
+      delivered.length = 0;
+
+      const { notices, edits } = await slackPress(`opr:${older.requestId}:1`);
+
+      expect(notices).toEqual([{ text: "✅ Mark read", responseType: "ephemeral" }]);
+      expect(edits).toEqual([{ text: "Mark the email read?\n\n✅ Mark read\n↪ “Release checklist”", blocks: [] }]);
+      expect(getOperatorRequest(older.requestId)).toMatchObject({ answer: "Mark read", answeredVia: "in-app" });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+      expect(delivered).toEqual([]);
+    });
+
+    it("a press on a question that closed, or that is gone, says it closed", async () => {
+      const { older } = await twoQuestions();
+      await cancelOperatorRequest({ requestId: older.requestId, reason: "withdrawn" });
+
+      expect((await slackPress(`opr:${older.requestId}:0`)).notices).toEqual([{ text: "⌛", responseType: "ephemeral" }]);
+      const gone = await slackPress("opr:op_gone_0000:0");
+      expect(gone.notices).toEqual([{ text: "⌛", responseType: "ephemeral" }]);
+      expect(gone.edits).toEqual([]);
+      expect(getOperatorRequest(older.requestId)?.status).toBe("cancelled");
+      expect(delivered).toEqual([]);
+    });
+
+    it("a press from a conversation that is not the operator's is refused", async () => {
+      const { older } = await twoQuestions();
+
+      // Another user in a shared channel, another user in their own direct
+      // message, and the operator's own id from a channel rather than their DM.
+      for (const from of [
+        { channelId: "C0SHARED", userId: "U0OTHER" },
+        { channelId: "D0OTHER", userId: "U0OTHER" },
+        { channelId: "C0SHARED", userId: "U0OPER" },
+      ]) {
+        const { result, notices, edits } = await slackPress(`opr:${older.requestId}:0`, from);
+        expect(result).toMatchObject({ matched: true, handled: true });
+        expect(notices).toEqual([]);
+        expect(edits).toEqual([]);
+      }
+      expect(getOperatorRequest(older.requestId)?.status).toBe("pending");
+      expect(delivered).toEqual([]);
     });
   });
 

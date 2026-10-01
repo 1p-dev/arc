@@ -319,7 +319,7 @@ function editDeliveries(
   text: string,
   outcome: ExecApprovalReplyDecision | "expired",
 ): void {
-  const settled = `${text}\n\n${EXEC_APPROVAL_CHAT_MARKS[outcome]}`;
+  const settled = settledExecApprovalText(text, outcome);
   for (const delivery of deliveries) {
     void host
       .editMessage({ ...delivery, text: settled })
@@ -327,6 +327,11 @@ function editDeliveries(
         host.warn(`exec approvals: could not edit ${delivery.channel} message ${delivery.messageId}: ${String(err)}`),
       );
   }
+}
+
+/** The question's message once it has ended: the question, then the mark. */
+function settledExecApprovalText(text: string, outcome: ExecApprovalReplyDecision | "expired"): string {
+  return `${text}\n\n${EXEC_APPROVAL_CHAT_MARKS[outcome]}`;
 }
 
 /**
@@ -397,6 +402,13 @@ export async function answerExecApprovalChoice(params: {
    * instead of with a message in it.
    */
   answerPress?: (notice: string) => Promise<void>;
+  /**
+   * Rewrites the pressed message as settled, buttons gone, once the press has
+   * answered the approval: for a channel whose edit keeps a message's buttons
+   * (Slack keeps its blocks through a text-only edit), where the settling edit
+   * every answer makes would leave them live.
+   */
+  settlePress?: (text: string) => Promise<void>;
 }): Promise<boolean> {
   const choice = parseExecApprovalChoiceValue(params.content);
   if (!choice) {
@@ -444,6 +456,15 @@ export async function answerExecApprovalChoice(params: {
   } catch (err) {
     host.warn(`exec approvals: a ${channel} button press on ${choice.approvalId} was not taken: ${String(err)}`);
     return true;
+  }
+  if (params.settlePress) {
+    await params
+      .settlePress(settledExecApprovalText(entry.text, choice.decision))
+      .catch((err) =>
+        host.warn(
+          `exec approvals: could not settle the pressed ${channel} message on ${choice.approvalId}: ${String(err)}`,
+        ),
+      );
   }
   if (choice.decision !== "deny") {
     startTypingForApprovedRun(host, entry, params.conversationId);

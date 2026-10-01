@@ -3,8 +3,8 @@
  *   - sync config reader from the resolved state dir's operator.json
  *   - outbound sender via Easy's session-aware channel runtime
  *   - the per-channel return adapters
- *   - the Telegram handlers for question and exec-approval buttons, which
- *     answer a press on a closed one with a notice
+ *   - the Telegram and Slack handlers for question and exec-approval
+ *     buttons, which answer a press on a closed one with a notice
  *   - inbound_claim hook -- matching replies update the request registry but
  *     remain normal conversation unless an active flow owns the chat; a button
  *     press is never taken for a reply
@@ -30,7 +30,11 @@
 import { emitProviderEvent } from "../../flowdown/runtime/provider-events.js";
 import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../infra/exec-approval-chat.js";
 import { registerCoreInteractiveHandler } from "../../plugins/interactive.js";
-import type { EasyPluginApi, PluginInteractiveTelegramHandlerContext } from "../../plugins/types.js";
+import type {
+  EasyPluginApi,
+  PluginInteractiveSlackHandlerContext,
+  PluginInteractiveTelegramHandlerContext,
+} from "../../plugins/types.js";
 import { isConversationLocked } from "../flow-conversation-locks.js";
 import { sendRuntimeChannelMessage } from "../runtime-channel-send.js";
 import { createConversationReplyAdapter } from "./adapters/conversation.js";
@@ -46,6 +50,7 @@ import {
   respondToOperatorRequest as opRespondToRequest,
   setOperatorConfigReader,
   setOperatorOutboundSender,
+  settledOperatorRequestMessage,
   timeoutPastDeadline as opTimeoutPastDeadline,
   type OperatorConfig,
   type OperatorRequest,
@@ -124,55 +129,46 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     }),
   );
 
-  // -- Telegram choice buttons -------------------------------------------
-  // On Telegram a press is answered by the press itself, so a press on a
-  // question that has closed says so there, in the notice over the chat,
-  // instead of doing nothing in silence. The press still answers only the
-  // question its value names. Every other channel's press comes through
-  // inbound_claim below, as the button's value.
+  // -- Telegram and Slack choice and approval buttons ----------------------
+  // On Telegram and Slack a press goes to a handler of its own rather than
+  // arriving as an inbound (Slack makes an unhandled press a system event, so
+  // without these it answered nothing). The press answers only the question
+  // or approval its value names; a press on one that has closed is told so,
+  // to the presser alone, instead of doing nothing in silence. Every other
+  // channel's press comes through inbound_claim below, as the button's value.
   registerCoreInteractiveHandler(api.id, {
     channel: "telegram",
     namespace: OPERATOR_CHOICE_PREFIX,
     handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
-      const choice = parseOperatorChoiceValue(ctx.callback.data);
-      if (!choice) {
-        return { handled: true };
-      }
-      const outcome = await answerOperatorChoice({
-        api,
-        channel: "telegram",
-        choice,
-        conversationId: ctx.conversationId,
-        accountId: ctx.accountId,
-        senderId: ctx.senderId,
-      });
-      if (outcome.kind === "closed") {
-        await ctx.respond.acknowledge?.({
-          text: operatorRequestClosedMark(outcome.request, TELEGRAM_NOTICE_ANSWER_LIMIT),
-        });
-      }
+      await pressOperatorChoice(api, telegramPress(ctx));
+      return { handled: true };
+    },
+  });
+  registerCoreInteractiveHandler(api.id, {
+    channel: "slack",
+    namespace: OPERATOR_CHOICE_PREFIX,
+    handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
+      await pressOperatorChoice(api, slackPress(api, ctx));
       return { handled: true };
     },
   });
 
   // The same for an exec approval's Once, Always and No put into the
-  // operator's Telegram chat (infra/exec-approval-chat.ts): a press on one no
-  // longer waiting gets its `⌛` as the press's own notice.
+  // operator's chat (infra/exec-approval-chat.ts), which checks the presser
+  // is the operator: a press on one no longer waiting gets its `⌛`.
   registerCoreInteractiveHandler(api.id, {
     channel: "telegram",
     namespace: EXEC_APPROVAL_CHOICE_PREFIX,
     handler: async (ctx: PluginInteractiveTelegramHandlerContext) => {
-      await answerExecApprovalChoice({
-        content: ctx.callback.data,
-        channel: "telegram",
-        accountId: ctx.accountId,
-        senderId: ctx.senderId,
-        conversationId: ctx.conversationId,
-        isGroup: ctx.isGroup,
-        ...(ctx.respond.acknowledge
-          ? { answerPress: async (notice: string) => await ctx.respond.acknowledge?.({ text: notice }) }
-          : {}),
-      });
+      await pressExecApprovalChoice(telegramPress(ctx));
+      return { handled: true };
+    },
+  });
+  registerCoreInteractiveHandler(api.id, {
+    channel: "slack",
+    namespace: EXEC_APPROVAL_CHOICE_PREFIX,
+    handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
+      await pressExecApprovalChoice(slackPress(api, ctx));
       return { handled: true };
     },
   });
@@ -213,9 +209,9 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         }
 
         // A pressed choice button, on a channel whose presses arrive as an
-        // inbound whose text is the button's value (Telegram's go to the
-        // handler above). It answers the question it names and is claimed,
-        // because a button press is not something to say to the
+        // inbound whose text is the button's value (Telegram's and Slack's go
+        // to the handlers above). It answers the question it names and is
+        // claimed, because a button press is not something to say to the
         // conversation's agent.
         const choice = parseOperatorChoiceValue(typeof event.content === "string" ? event.content : undefined);
         if (choice) {
@@ -481,6 +477,113 @@ async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, 
 
 /** Telegram shows at most 200 characters over the chat; the mark and a space take two. */
 const TELEGRAM_NOTICE_ANSWER_LIMIT = 190;
+
+/**
+ * A pressed question or approval button, as its channel's handler hands it
+ * on, with the channel's own ways of answering the press.
+ */
+type ChoicePress = {
+  channel: string;
+  /** The button's value. */
+  data: string;
+  /** The conversation pressed in, named as the channel's inbound messages name it. */
+  conversationId: string;
+  accountId: string | undefined;
+  senderId: string | undefined;
+  isGroup: boolean;
+  /** Tells the presser alone how a closed one ended. */
+  notice?: (text: string) => Promise<void>;
+  /** The longest answer the notice can show. */
+  noticeAnswerLimit?: number;
+  /**
+   * Rewrites the pressed message as settled, buttons gone. Only where the
+   * channel's edit keeps the buttons, so the settling edit leaves them live.
+   */
+  settle?: (text: string) => Promise<void>;
+};
+
+/** A Telegram press: answered by the press itself, with a short notice over the chat. */
+function telegramPress(ctx: PluginInteractiveTelegramHandlerContext): ChoicePress {
+  return {
+    channel: "telegram",
+    data: ctx.callback.data,
+    conversationId: ctx.conversationId,
+    accountId: ctx.accountId,
+    senderId: ctx.senderId,
+    isGroup: ctx.isGroup,
+    ...(ctx.respond.acknowledge ? { notice: async (text: string) => await ctx.respond.acknowledge?.({ text }) } : {}),
+    noticeAnswerLimit: TELEGRAM_NOTICE_ANSWER_LIMIT,
+  };
+}
+
+/**
+ * A Slack press. Its conversation is named as Slack's inbound messages name
+ * it (`extensions/slack/src/monitor/message-handler/prepare.ts`): a direct
+ * message (a `D` channel id) by its user, anything else by its channel. The
+ * operator's Slack address is a user id, so only that user's presses in their
+ * own direct message count. The notice is an ephemeral reply, and a settled
+ * press rewrites its message without its blocks: Slack keeps a message's
+ * blocks through the text-only edit that settles it on every channel.
+ */
+function slackPress(api: EasyPluginApi, ctx: PluginInteractiveSlackHandlerContext): ChoicePress {
+  const direct = ctx.conversationId.startsWith("D");
+  const feedback = async (what: string, send: () => Promise<void>) => {
+    try {
+      await send();
+    } catch (err) {
+      api.logger.warn(`[operator-channel] could not ${what} a slack press: ${(err as Error).message}`);
+    }
+  };
+  return {
+    channel: "slack",
+    data: ctx.interaction.data,
+    conversationId: direct && ctx.senderId ? ctx.senderId : ctx.conversationId,
+    accountId: ctx.accountId,
+    senderId: ctx.senderId,
+    isGroup: !direct,
+    notice: (text) => feedback("answer", () => ctx.respond.reply({ text, responseType: "ephemeral" })),
+    settle: (text) => feedback("settle the message of", () => ctx.respond.editMessage({ text, blocks: [] })),
+  };
+}
+
+/** A pressed choice button: answers exactly the question it names, while it is open. */
+async function pressOperatorChoice(api: EasyPluginApi, press: ChoicePress): Promise<void> {
+  const choice = parseOperatorChoiceValue(press.data);
+  if (!choice) {
+    return;
+  }
+  const outcome = await answerOperatorChoice({
+    api,
+    channel: press.channel,
+    choice,
+    conversationId: press.conversationId,
+    accountId: press.accountId,
+    senderId: press.senderId,
+  });
+  if (outcome.kind === "ignored") {
+    return;
+  }
+  if (outcome.kind === "closed") {
+    await press.notice?.(operatorRequestClosedMark(outcome.request, press.noticeAnswerLimit));
+  }
+  if (outcome.request && outcome.request.status !== "pending") {
+    await press.settle?.(settledOperatorRequestMessage(outcome.request, press.channel));
+  }
+}
+
+/** A pressed Once, Always or No: answers exactly the approval it names, for the operator. */
+async function pressExecApprovalChoice(press: ChoicePress): Promise<void> {
+  await answerExecApprovalChoice({
+    content: press.data,
+    channel: press.channel,
+    accountId: press.accountId,
+    senderId: press.senderId,
+    conversationId: press.conversationId,
+    isGroup: press.isGroup,
+    ...(press.notice ? { answerPress: press.notice } : {}),
+    ...(press.settle ? { settlePress: press.settle } : {}),
+  });
+}
 
 type OperatorChoicePress =
   /** The press answered the question its value names. */

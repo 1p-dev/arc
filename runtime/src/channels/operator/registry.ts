@@ -41,6 +41,7 @@ import {
   noteOperatorRequestSent,
   operatorChannelFormatting,
   operatorChannelHasButtons,
+  operatorRequestSettledText,
   returnOperatorAnswerToChat,
   settleOperatorRequestMessages,
   tellChatOperatorRequestExpired,
@@ -1846,6 +1847,19 @@ function settleDeliveredMessages(request: OperatorRequest, outcome: "answered" |
       messageId: delivery.messageId,
     })),
     textFor: (channel) => formatForChannel(request.question, channel),
+  });
+}
+
+/**
+ * A closed request's message on one channel, as `settleDeliveredMessages`
+ * writes it there: for a press that rewrites its own message, where the
+ * channel's edit cannot take the buttons away.
+ */
+export function settledOperatorRequestMessage(request: OperatorRequest, channel: string): string {
+  return operatorRequestSettledText({
+    request,
+    outcome: request.status === "answered" ? "answered" : "expired",
+    text: formatForChannel(request.question, channel),
   });
 }
 

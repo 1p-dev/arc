@@ -559,13 +559,7 @@ export function settleOperatorRequestMessages(params: {
   if (!bridge || !edit) {
     return;
   }
-  // Where an answer went, when it went to a chat: the channel's own
-  // acknowledgement, in symbols and the chat's title rather than in words.
-  const chat = operatorRequestSourceChat(params.request.source);
-  const title = chat ? bridge.chatTitle(chat)?.trim() : undefined;
-  const destination = title ? `\n↪ “${bounded(title, 80)}”` : "";
-  const mark =
-    params.outcome === "answered" ? `${operatorRequestClosedMark(params.request)}${destination}` : EXPIRED_MARK;
+  const mark = settledMark(bridge, params.request, params.outcome);
   for (const delivery of params.deliveries) {
     const text = `${params.textFor(delivery.channel)}\n\n${mark}`;
     void guarded(bridge, `edit of ${delivery.channel} message ${delivery.messageId}`, () =>
@@ -578,4 +572,34 @@ export function settleOperatorRequestMessages(params: {
       }),
     );
   }
+}
+
+/**
+ * A settled question's message, as `settleOperatorRequestMessages` writes it:
+ * the question as it was sent on the channel, then how it ended. For a channel
+ * whose edit keeps the buttons, so that a press can rewrite its own message.
+ */
+export function operatorRequestSettledText(params: {
+  request: OperatorRequest;
+  outcome: "answered" | "expired";
+  /** The question as it was sent on the channel, without the reply mark. */
+  text: string;
+}): string {
+  return `${params.text}\n\n${settledMark(bridgeSlot.current, params.request, params.outcome)}`;
+}
+
+function settledMark(
+  bridge: OperatorChatBridge | undefined,
+  request: OperatorRequest,
+  outcome: "answered" | "expired",
+): string {
+  if (outcome !== "answered") {
+    return EXPIRED_MARK;
+  }
+  // Where an answer went, when it went to a chat: the channel's own
+  // acknowledgement, in symbols and the chat's title rather than in words.
+  const chat = operatorRequestSourceChat(request.source);
+  const title = chat ? bridge?.chatTitle(chat)?.trim() : undefined;
+  const destination = title ? `\n↪ “${bounded(title, 80)}”` : "";
+  return `${operatorRequestClosedMark(request)}${destination}`;
 }

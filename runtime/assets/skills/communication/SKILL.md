@@ -291,7 +291,7 @@ You do not write the reply-matching code. Every external prompt is recorded as a
 1. A provider-native Reply to the delivered message selects that exact request.
 2. An ordinary new message, one that replies to nothing, selects the request only when exactly one recent pending request was delivered to that channel, account and conversation. A Reply to any other message is about that message and answers nothing.
 3. If several requests are pending, the operator must use the channel's Reply feature on the intended message. The observer does not guess, but the message still reaches the channel agent as an ordinary turn.
-4. A choice button answers only the question it belongs to, and only while that question is open; on Telegram a press on a closed question shows `✅ <answer>` or `⌛` over the chat. A press on any other button, such as one you sent with the message tool, answers no question: it reaches the channel agent as the button's value.
+4. A choice button answers only the question it belongs to, and only while that question is open; on Telegram a press on a closed question shows `✅ <answer>` or `⌛` over the chat, and on Slack as a reply only the operator sees. A press on any other button, such as one you sent with the message tool, answers no question: it reaches the channel agent as the button's value.
 
 A question sent to a channel with a native Reply (Telegram, Slack, WhatsApp, Discord) ends with a ↩︎ mark on its own line, unless it carries choice buttons; a notice carries none. Native Reply is the reliable way to pick among concurrent asks. Messages carry no visible correlation marker.
 
