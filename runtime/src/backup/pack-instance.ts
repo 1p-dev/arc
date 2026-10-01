@@ -374,20 +374,26 @@ async function sha256OfFile(path: string): Promise<string> {
 /**
  * True when the file the walk opened may count as the customer's own content
  * (`AppendOptions.customerContent`): its census store says so, the walk read
- * it through an open folder handle (no link on the way, nothing swapped), it
- * has no other name (a hard link to a system store's file is not content), and
- * its real path lies inside the store's own folder as the walk opened it.
- * Anything short of that is a system store.
+ * it through an open folder handle (no link on the way, nothing swapped),
+ * every name it has lies inside that same store (`linkedNames`: a site pnpm
+ * built hard-links its files to each other, while a hard link to a system
+ * store's file, or to another store's, is not content), and its real path lies
+ * inside the store's own folder as the walk opened it. Anything short of that
+ * is a system store.
  */
 async function verifiedCustomerContent(
   entry: CensusEntry,
   file: OpenFile | null,
   storeRealPath: string | null,
+  linkedNames: ReadonlyMap<string, number> | null,
 ): Promise<boolean> {
   if (entry.owner !== "instance" || entry.customerContent !== true) {
     return false;
   }
-  if (!file?.anchored || file.info.nlink !== 1 || !storeRealPath) {
+  if (!file?.anchored || !storeRealPath) {
+    return false;
+  }
+  if (file.info.nlink !== 1 && linkedNames?.get(identityKey(file.info)) !== file.info.nlink) {
     return false;
   }
   const real = await realPathOf(file.handle);
@@ -407,6 +413,8 @@ async function carryFile(params: {
   file: OpenFile | null;
   /** The real path of the open folder of the census store this file was reached under. */
   storeRealPath: string | null;
+  /** How many names each file with more than one has inside that store (`countLinkedNames`); null outside one. */
+  linkedNames: ReadonlyMap<string, number> | null;
 }): Promise<void> {
   const { state, root, relPath, entry, file } = params;
   const { ctx, bundle } = state;
@@ -432,7 +440,7 @@ async function carryFile(params: {
   }
   const info = file?.info ?? params.listed;
   const archivePath = instanceArchivePath("files", root, relPath, secret);
-  const customerContent = (await verifiedCustomerContent(entry, file, params.storeRealPath))
+  const customerContent = (await verifiedCustomerContent(entry, file, params.storeRealPath, params.linkedNames))
     ? { customerContent: "verified" as const }
     : {};
   // A JSON file redaction may rewrite is read even for an estimate: its size is the rewritten one.
@@ -514,6 +522,22 @@ function redactJsonFile(data: Buffer, key: string): Buffer {
   return Buffer.from(`${JSON.stringify(redacted, null, 2)}\n`, "utf-8");
 }
 
+function identityKey(info: { dev: number; ino: number }): string {
+  return `${info.dev}:${info.ino}`;
+}
+
+/** For each file in `folder` with more than one name, how many of its names are inside `folder`. */
+async function countLinkedNames(folder: OpenFolder): Promise<Map<string, number>> {
+  const names = new Map<string, number>();
+  for await (const walked of walkFolder(folder, { openFiles: false, statFiles: true })) {
+    if (walked.info && walked.info.nlink > 1) {
+      const key = identityKey(walked.info);
+      names.set(key, (names.get(key) ?? 0) + 1);
+    }
+  }
+  return names;
+}
+
 /**
  * Carries a file or a whole folder that one census entry owns, as the walk
  * listed it (`listed`, reached at `path` through its open parent). A folder is
@@ -534,7 +558,7 @@ async function carryTree(params: {
   if (!listed.isDirectory()) {
     const file = openFiles ? await openListedFile(path, listed) : null;
     try {
-      await carryFile({ state, root, relPath, entry, path, listed, file, storeRealPath: null });
+      await carryFile({ state, root, relPath, entry, path, listed, file, storeRealPath: null, linkedNames: null });
     } finally {
       await file?.handle.close();
     }
@@ -550,6 +574,10 @@ async function carryTree(params: {
   }
   try {
     const storeRealPath = folder.anchored ? await realPathOf(folder.handle) : null;
+    // A customer's store is listed once first, so a file with several names
+    // is known to have them all inside it before it is read.
+    const linkedNames =
+      openFiles && entry.owner === "instance" && entry.customerContent === true ? await countLinkedNames(folder) : null;
     for await (const walked of walkFolder(folder, { openFiles, statFiles: true })) {
       if (!walked.info) {
         continue;
@@ -563,6 +591,7 @@ async function carryTree(params: {
         listed: walked.info,
         file: walked.file,
         storeRealPath,
+        linkedNames,
       });
     }
   } finally {
@@ -671,8 +700,12 @@ async function packDatabaseSnapshots(state: PackState, roots: InstanceRoots, tem
       const scrub = await redactDatabaseCopy(copy);
       maskedValues = scrub.maskedValues;
       // Tables the scrub could not vouch for are emptied or dropped in the copy, and listed.
-      for (const table of scrub.leftOut) {
-        ctx.writer.noteLeftOut(`${archivePath}#${table.table}`, `The table ${table.table}: ${table.reason}.`, false);
+      for (const item of scrub.leftOut) {
+        ctx.writer.noteLeftOut(
+          `${archivePath}#${item.table}`,
+          `The ${item.what} ${item.table}: ${item.reason}.`,
+          false,
+        );
       }
     }
     const info = await stat(copy);

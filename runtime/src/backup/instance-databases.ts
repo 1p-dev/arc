@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { createWriteStream } from "node:fs";
+import { basename } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { compactSqliteFile } from "../easy-db/sqlite-snapshot.js";
 import { yieldTick } from "./pack-types.js";
@@ -37,7 +38,9 @@ interface TableInfo {
 
 function listTables(db: DatabaseSync): TableInfo[] {
   const rows = db
-    .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .prepare(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name",
+    )
     .all() as Array<{ name: string; sql: string | null }>;
   const virtualNames = rows.filter((row) => /^\s*CREATE\s+VIRTUAL\s+TABLE/i.test(row.sql ?? "")).map((row) => row.name);
   return rows.map((row) => ({
@@ -187,7 +190,7 @@ function listedTables(db: DatabaseSync): ListedTable[] {
     .prepare(
       `SELECT l.name AS name, l.type AS type, l.wr AS wr, coalesce(m.sql, '') AS sql
          FROM pragma_table_list AS l LEFT JOIN sqlite_master AS m ON m.name = l.name
-        WHERE l.schema = 'main' AND l.name NOT LIKE 'sqlite_%' ORDER BY l.name`,
+        WHERE l.schema = 'main' AND substr(l.name, 1, 7) <> 'sqlite_' ORDER BY l.name`,
     )
     .all() as Array<{ name: string; type: ListedTable["type"]; wr: number; sql: string }>;
   return rows.map((row) => ({ name: row.name, type: row.type, withoutRowid: row.wr === 1, sql: row.sql }));
@@ -316,10 +319,35 @@ function rebuildIndex(db: DatabaseSync, table: string): boolean {
   }
 }
 
-/** What a scrub left out of a database copy: tables it emptied or dropped, each with why. */
+/** What a scrub left out of a database copy: tables it emptied or dropped, and triggers it did not put back, each with why. */
 export interface ScrubResult {
   maskedValues: number;
-  leftOut: Array<{ table: string; reason: string }>;
+  leftOut: Array<{ what: "table" | "trigger"; table: string; reason: string }>;
+}
+
+/**
+ * The statistics tables that keep sample rows of an index (`ANALYZE` with
+ * STAT4, or STAT3 before it): their samples are column values, which a
+ * scrub cannot reach. Node's SQLite builds without them today.
+ */
+const SAMPLE_STAT_TABLES: ReadonlySet<string> = new Set(["sqlite_stat3", "sqlite_stat4"]);
+
+/** A copy keeping index samples cannot be scrubbed: refused, naming the table. */
+function refuseSampleStats(db: DatabaseSync, path: string): void {
+  const found = (
+    db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>
+  ).find((row) => SAMPLE_STAT_TABLES.has(row.name.toLowerCase()));
+  if (found) {
+    throw new Error(
+      `backup: ${basename(path)} keeps index samples (${found.name}), which hold column values a backup without secrets cannot scrub`,
+    );
+  }
+}
+
+/** True when a trigger's SQL names `table`, quoted or not: the name with no identifier character either side. */
+function mentions(sql: string, table: string): boolean {
+  const name = table.replaceAll(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+  return new RegExp(`(^|[^A-Za-z0-9_$])${name}([^A-Za-z0-9_$]|$)`, "i").test(sql);
 }
 
 /**
@@ -343,6 +371,16 @@ export async function redactDatabaseCopy(path: string): Promise<ScrubResult> {
   try {
     db.exec("PRAGMA journal_mode = DELETE");
     db.exec("PRAGMA secure_delete = ON");
+    refuseSampleStats(db, path);
+    // No trigger fires while the copy is scrubbed: one could copy a value
+    // not yet scrubbed into a table already scrubbed. They are put back after.
+    const triggers = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND sql IS NOT NULL ORDER BY name")
+      .all() as Array<{ name: string; sql: string }>;
+    for (const trigger of triggers) {
+      db.exec(`DROP TRIGGER ${quoteIdentifier(trigger.name)}`);
+    }
+    const dropped: string[] = [];
     const tables = listedTables(db);
     const virtual = tables.filter((table) => table.type === "virtual");
     const rebuild = virtual.filter(rebuildableFts);
@@ -361,7 +399,11 @@ export async function redactDatabaseCopy(path: string): Promise<ScrubResult> {
           throw error;
         }
         db.exec(`DELETE FROM ${quoteIdentifier(table.name)}`);
-        leftOut.push({ table: table.name, reason: `${error.column} holds binary data: carried only with secrets` });
+        leftOut.push({
+          what: "table",
+          table: table.name,
+          reason: `${error.column} holds binary data: carried only with secrets`,
+        });
       }
     }
     for (const table of virtual) {
@@ -371,10 +413,26 @@ export async function redactDatabaseCopy(path: string): Promise<ScrubResult> {
       // Dropped with its shadow tables. A module this process does not have
       // cannot be dropped either: that fails the backup, naming the table.
       db.exec(`DROP TABLE ${quoteIdentifier(table.name)}`);
+      dropped.push(table.name);
       leftOut.push({
+        what: "table",
         table: table.name,
         reason: "a search index that cannot be rebuilt here: carried only with secrets",
       });
+    }
+    // The triggers go back as they were, but for one that names a table the
+    // scrub dropped: it would fail every write to the table it is on.
+    for (const trigger of triggers) {
+      const gone = dropped.find((table) => mentions(trigger.sql, table));
+      if (gone) {
+        leftOut.push({
+          what: "trigger",
+          table: trigger.name,
+          reason: `it writes to ${gone}, which was left out: carried only with secrets`,
+        });
+        continue;
+      }
+      db.exec(trigger.sql);
     }
   } finally {
     db.close();

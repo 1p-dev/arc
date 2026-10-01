@@ -1,8 +1,9 @@
 // Periodic cleaner for expired backup exports.
 //
 // Runs every 5 minutes. For each export whose TTL has passed, withdraws its
-// links, deletes its part files from disk, marks the export as expired, and
-// leaves the audit log + registry rows in place for historical reference.
+// links, deletes its part files from disk and its notes, marks the export as
+// expired, and leaves the audit log + registry rows in place for historical
+// reference.
 //
 // It also ends exports that can no longer finish: one still `building` with no
 // run in this process was cut off by a restart (its writer is gone, so its set
@@ -12,6 +13,7 @@ import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
 import { discardPreparedSet, hasLivePreparedSetRun } from "./prepared-set.js";
 import {
+  deleteNotesOfEndedExports,
   listBuildingExports,
   listExpiredExports,
   listExportParts,
@@ -87,6 +89,9 @@ async function runOnce(): Promise<void> {
     discardPreparedSet(exp.id);
     writeAudit("system", "export.failed", exp.id, { error });
   }
+  // Notes of exports that ended before they were deleted with them (and any
+  // left behind): cleared on the first pass, nothing after.
+  deleteNotesOfEndedExports();
 }
 
 /** Tests: one sweep, awaited. */

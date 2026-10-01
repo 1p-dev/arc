@@ -160,13 +160,22 @@ export function vendoredPackageOf(archivePath: string): string | null {
   return null;
 }
 
-/** The export refused an entry that holds text shaped like a credential. */
+/**
+ * The export refused an entry that holds text shaped like a credential. The
+ * message names the entry and its store; a reader without `operator.admin` is
+ * shown the store alone (`readerText`, reader-view.ts), which reads these
+ * words, so they change together.
+ */
 export class TokenShapeError extends Error {
+  readonly group: string;
+
   constructor(readonly archivePath: string) {
+    const group = warningGroupOf(archivePath);
     super(
-      `backup: ${archivePath} holds text shaped like a credential, and this backup does not include secrets. ` +
+      `backup: ${archivePath} (in ${group}) holds text shaped like a credential, and this backup does not include secrets. ` +
         `Tick "Include secrets" to carry it encrypted, or remove it and try again.`,
     );
+    this.group = group;
     this.name = "TokenShapeError";
   }
 }

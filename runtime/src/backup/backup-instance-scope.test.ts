@@ -47,6 +47,7 @@ import {
   validateExportScope,
   validateSelectionExclusions,
 } from "./scope.js";
+import { setMountInfoForTests } from "./sizing-mounts.js";
 import { SizingPartWriter } from "./sizing-writer.js";
 import { ObservedZipPartWriter } from "./token-scan.js";
 import { setFolderListedHookForTests } from "./verified-walk.js";
@@ -411,6 +412,47 @@ describe("the instance scope", () => {
     const { record } = await runInstanceExport();
     expect(record.status).toBe("ready");
     expect(listAudit(1, 0, { action: "export.ready", targetId: record.id })[0]?.details?.warningCount).toBe(1);
+  });
+
+  it("warns on a hard-linked file whose every name is inside the same hosted site or package, and fails on one reaching outside it", async () => {
+    // pnpm builds a site by hard-linking its files to each other: every name inside the site's own store.
+    const site = path.join(state, "canvas", "site");
+    fs.mkdirSync(path.join(site, "assets"), { recursive: true });
+    fs.writeFileSync(path.join(site, "assets", "index.js"), 'var k="sk-pnpmSiteA1b2C3d4E5f6G7h8";\n'); // secret-scan-ok: a test canary, not a credential
+    fs.linkSync(path.join(site, "assets", "index.js"), path.join(site, "index.js"));
+    const pkg = path.join(state, "extensions", "acme", "node_modules");
+    fs.mkdirSync(path.join(pkg, "left-pad"), { recursive: true });
+    fs.mkdirSync(path.join(pkg, ".pnpm", "left-pad@1.0.0"), { recursive: true });
+    fs.writeFileSync(
+      path.join(pkg, ".pnpm", "left-pad@1.0.0", "index.js"),
+      'var t="ghp_vendoredA1b2C3d4E5f6G7h8i9";\n',
+    ); // secret-scan-ok: a test canary, not a credential
+    fs.linkSync(path.join(pkg, ".pnpm", "left-pad@1.0.0", "index.js"), path.join(pkg, "left-pad", "index.js"));
+    const { record } = await runInstanceExport();
+    expect(record.status).toBe("ready");
+    const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
+    const warned = ((ready?.details?.warnings ?? []) as Array<{ archivePath: string }>).map(
+      (warning) => warning.archivePath,
+    );
+    expect(warned).toEqual(
+      expect.arrayContaining([
+        "instance/files/state/canvas/site/index.js",
+        "instance/files/state/canvas/site/assets/index.js",
+      ]),
+    );
+    expect(warned.some((file) => file.includes("extensions/acme/node_modules/"))).toBe(true);
+
+    // A name outside the site, even in another customer's store, is not the site's: the backup fails on it.
+    const other = path.join(state, "extensions", "other", "node_modules", "dep");
+    fs.mkdirSync(other, { recursive: true });
+    fs.linkSync(path.join(site, "index.js"), path.join(other, "copy.js"));
+    await expect(runInstanceExport()).rejects.toThrow(
+      /(canvas\/site|other\/node_modules\/dep)\/\S+ \(in \S+\) holds text shaped like a credential/,
+    );
+    fs.rmSync(path.join(other, "copy.js"));
+    // And one outside the instance altogether.
+    fs.linkSync(path.join(site, "index.js"), path.join(root, "outside.js"));
+    await expect(runInstanceExport()).rejects.toThrow("instance/files/state/canvas/site/");
   });
 
   it("R3, R5: a hosted site's folder swapped for a link after it is listed is never followed, into credentials or live databases", async () => {
@@ -1068,6 +1110,176 @@ describe("sizing a full backup before it starts", () => {
     }
   });
 
+  it("keeps one sizing run per person, over all of their pages, and leaves another person's alone", async () => {
+    const gate = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      await gate.promise;
+      return await original(id, ctx);
+    });
+    try {
+      const runs = estimateRunsStarted();
+      const page = () => Object.assign(new EventEmitter(), { readyState: 1 });
+      const [first, second, bobs] = [page(), page(), page()];
+      // Alice asks on one page, Bob for another backup on his.
+      expect(
+        lookAtBackupSizing(sizingOf(false, false), DEFAULT_PART_BYTES, { socket: first }, { owner: "alice" }).state,
+      ).toBe("measuring");
+      expect(
+        lookAtBackupSizing(sizingOf(false, true), DEFAULT_PART_BYTES, { socket: bobs }, { owner: "bob" }).state,
+      ).toBe("measuring");
+      // Alice asks for another backup on a second page: her first run goes, though that page is still open.
+      expect(
+        lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, { socket: second }, { owner: "alice" }).state,
+      ).toBe("measuring");
+      expect(first.listenerCount("close")).toBe(0);
+      gate.resolve();
+      await vi.waitFor(() =>
+        expect(
+          lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, { socket: second }, { owner: "alice" }).state,
+        ).toBe("ready"),
+      );
+      // Bob's run went on to its end; Alice's first left no answer.
+      expect(lookAtBackupSizing(sizingOf(false, true), DEFAULT_PART_BYTES, null).state).toBe("ready");
+      expect(lookAtBackupSizing(sizingOf(false, false), DEFAULT_PART_BYTES, null).state).toBe("measuring");
+      expect(estimateRunsStarted() - runs).toBe(4);
+      await vi.waitFor(() =>
+        expect(lookAtBackupSizing(sizingOf(false, false), DEFAULT_PART_BYTES, null).state).toBe("ready"),
+      );
+    } finally {
+      gate.resolve();
+      packs.mockRestore();
+    }
+  });
+
+  it("measures an administrator's estimate ahead of other estimates, and never turns it away", async () => {
+    setSizingLimitsForTests({ queued: 1 });
+    const gate = released();
+    const order: string[] = [];
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      order.push(labelOf(ctx));
+      await gate.promise;
+      return await original(id, ctx);
+    });
+    try {
+      expect(lookAtBackupSizing(sizingOf(false, false), DEFAULT_PART_BYTES, null).state).toBe("measuring");
+      expect(lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, null).state).toBe("measuring");
+      // The queue is full for anyone else...
+      expect(() => lookAtBackupSizing(sizingOf(true, true), DEFAULT_PART_BYTES, null)).toThrow(SizingBusyError);
+      // ...not for the administrator, who goes ahead of the estimate already waiting.
+      expect(lookAtBackupSizing(sizingOf(false, true), DEFAULT_PART_BYTES, null, { admin: true }).state).toBe(
+        "measuring",
+      );
+      await vi.waitFor(() => expect(order).toEqual(["plain"]));
+      gate.resolve();
+      await vi.waitFor(() =>
+        expect(lookAtBackupSizing(sizingOf(true, false), DEFAULT_PART_BYTES, null).state).toBe("ready"),
+      );
+      expect(order).toEqual(["plain", "plain+secrets", "files"]);
+    } finally {
+      gate.resolve();
+      packs.mockRestore();
+      setSizingLimitsForTests({ queued: null });
+    }
+  });
+
+  it("keeps a sizing stopped at the time limit failed until someone asks again on purpose", async () => {
+    setSizingLimitsForTests({ timeLimitMs: 200 });
+    const stuck = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    let first = true;
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      if (first) {
+        first = false;
+        await stuck.promise;
+      }
+      return await original(id, ctx);
+    });
+    const request = sizingOf(false, false);
+    try {
+      const runs = estimateRunsStarted();
+      expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("measuring");
+      await vi.waitFor(() =>
+        expect(() => lookAtBackupSizing(request, DEFAULT_PART_BYTES, null)).toThrow("took longer than"),
+      );
+      // Long after an ordinary failure would be forgotten, a page that is only polling still reads the failure...
+      const later = Date.now() + 10 * 60_000;
+      const now = vi.spyOn(Date, "now").mockReturnValue(later);
+      try {
+        expect(() => lookAtBackupSizing(request, DEFAULT_PART_BYTES, null)).toThrow("took longer than");
+        expect(estimateRunsStarted() - runs).toBe(1);
+        // ...and Measure again tries once more.
+        expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null, { retry: true }).state).toBe("measuring");
+        expect(estimateRunsStarted() - runs).toBe(2);
+      } finally {
+        now.mockRestore();
+      }
+      await vi.waitFor(() => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("ready"));
+    } finally {
+      stuck.resolve();
+      packs.mockRestore();
+      setSizingLimitsForTests({ timeLimitMs: null });
+    }
+  });
+
+  it("names a workspace on a network mount as not measured, sizes the rest, and plans the rolling window", async () => {
+    seedUnlinkedWorkspace();
+    const share = path.join(root, "unlinked-workspace");
+    fs.writeFileSync(path.join(share, "video.bin"), randomBytes(3 * 1024 * 1024));
+    const real = fs.realpathSync(share);
+    const mountInfo = (point: string, type: string) =>
+      [
+        "22 1 8:1 / / rw,relatime shared:1 - ext4 /dev/sda1 rw",
+        `90 22 0:52 / ${point.replaceAll(" ", "\\040")} rw,relatime shared:60 - ${type} nas:/export rw`,
+      ].join("\n");
+    const planned: number[] = [];
+    const planner = async (archiveBytes: number) => {
+      planned.push(archiveBytes);
+      return { mode: "rollingWindow" as const, fits: true, freeBytes: 10 * 1024 * 1024 * 1024 };
+    };
+    const flags = { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false };
+    try {
+      setMountInfoForTests(mountInfo(real, "nfs4"));
+      const skipped = await estimateExport(
+        { scope: { kind: "instance" }, flags },
+        { plan: planner, partBytes: DEFAULT_PART_BYTES },
+      );
+      expect(skipped.response.notMeasured).toEqual([real]);
+      expect(skipped.response.archiveBytes).toBeLessThan(3 * 1024 * 1024);
+      // A size partly unknown is planned as if it had no end: only the rolling window holds that.
+      expect(planned).toEqual([Number.MAX_SAFE_INTEGER]);
+      // The same folder on a local disk is measured: the check can see the file it skipped.
+      clearEstimateCacheForTests();
+      setMountInfoForTests(mountInfo(real, "ext4"));
+      const local = await estimateExport(
+        { scope: { kind: "instance" }, flags },
+        { plan: planner, partBytes: DEFAULT_PART_BYTES },
+      );
+      expect(local.response.notMeasured).toBeUndefined();
+      expect(local.response.archiveBytes).toBeGreaterThan(3 * 1024 * 1024);
+      // A network mount holding the instance's own folders is the instance: measured.
+      clearEstimateCacheForTests();
+      setMountInfoForTests(mountInfo(fs.realpathSync(root), "nfs4"));
+      const own = await estimateExport(
+        { scope: { kind: "instance" }, flags },
+        { plan: planner, partBytes: DEFAULT_PART_BYTES },
+      );
+      expect(own.response.notMeasured).toBeUndefined();
+      expect(own.response.archiveBytes).toBeGreaterThan(3 * 1024 * 1024);
+      // The backup itself reads the share as always.
+      setMountInfoForTests(mountInfo(real, "nfs4"));
+      const { parts } = await runInstanceExport({ includeWorkspaceFiles: true });
+      const dir = path.join(root, "extracted");
+      for (const part of parts) {
+        await extractAllToDir(part, dir);
+      }
+      expect(fs.existsSync(path.join(dir, "workspaces", "ws-unlinked", "files", "video.bin"))).toBe(true);
+    } finally {
+      setMountInfoForTests(null);
+    }
+  });
+
   it("never opens the vault to size a backup, with or without secrets", async () => {
     vaultServiceCalls.count = 0;
     const vaultFiles = () =>
@@ -1353,7 +1565,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     // ...and the credential store is not in it.
     expect(fs.existsSync(path.join(files, "auth-profiles.json"))).toBe(false);
     // An administrator reads which file it was...
-    const notes = exportNotesPage({ exportId: record.id, limit: 500 }, { secretNames: true });
+    const notes = exportNotesPage({ exportId: record.id, limit: 500 }, { paths: true });
     expect(notes?.items).toContainEqual({
       kind: "skipped",
       type: "file",
@@ -1407,7 +1619,7 @@ describe("a project scope, an exclusion and the full backup", () => {
       [],
     );
     const segment = space!.split("/")[1];
-    const leftOut = exportNotesPage({ exportId: record.id, limit: 500 }, { secretNames: true })!
+    const leftOut = exportNotesPage({ exportId: record.id, limit: 500 }, { paths: true })!
       .items.filter((note) => note.kind === "skipped" && note.type === "file")
       .map((note) => (note as { id: string }).id);
     expect(leftOut).toEqual(
@@ -1418,6 +1630,49 @@ describe("a project scope, an exclusion and the full backup", () => {
         `memorySystems/${segment}/files/credentials`,
       ]),
     );
+  });
+
+  it("leaves out a Memory Space's files when the Space's own folder carries a credential store's name", async () => {
+    seedUnlinkedWorkspace();
+    const folder = path.join(root, "unlinked-workspace");
+    const spaces: Record<string, [string, string]> = {
+      "ws-people": ["people", "alice.md"],
+      "ws-credentials": ["credentials", "notes.md"],
+      "ws-docker": [".docker", "config.json"],
+      "ws-devices": ["devices", "paired.json"],
+    };
+    const now = new Date().toISOString();
+    for (const [slug, [dir, file]] of Object.entries(spaces)) {
+      fs.mkdirSync(path.join(folder, dir), { recursive: true });
+      fs.writeFileSync(path.join(folder, dir, file), "{}\n");
+      getOrchestrationDb()
+        .prepare(
+          "INSERT INTO memory_systems (slug, workspace_path, system_root, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .run(slug, folder, path.join(folder, dir), now, now);
+    }
+    const { record, parts } = await runInstanceExport({ includeWorkspaceFiles: true });
+    expect(record.status).toBe("ready");
+    const dir = path.join(root, "extracted");
+    for (const part of parts) {
+      await extractAllToDir(part, dir);
+    }
+    const carried = (fs.readdirSync(dir, { recursive: true }) as string[])
+      .map((file) => file.split(path.sep).join("/"))
+      .filter((file) => file.startsWith("memorySystems/") && file.includes("/files/"));
+    // The check sees the ordinary Space's file, carried by the Memory Space packer...
+    expect(carried.filter((file) => file.endsWith("/files/alice.md"))).toHaveLength(1);
+    // ...and none of the three whose folder is a credential store's.
+    expect(carried.filter((file) => !file.endsWith("/files/alice.md"))).toEqual([]);
+    const leftOut = exportNotesPage({ exportId: record.id, limit: 500 }, { paths: true })!
+      .items.filter((note) => note.kind === "skipped" && note.type === "file")
+      .map((note) => (note as { id: string }).id)
+      .filter((id) => id.startsWith("memorySystems/"));
+    expect(leftOut.map((id) => id.split("/").at(-1) ?? "").toSorted((a, b) => a.localeCompare(b))).toEqual([
+      "config.json",
+      "notes.md",
+      "paired.json",
+    ]);
   });
 
   it("keeps an export's notes in their own rows, pages them, counts past its limit, and deletes them with it", async () => {
@@ -1453,7 +1708,7 @@ describe("a project scope, an exclusion and the full backup", () => {
       do {
         const page = exportNotesPage(
           { exportId: record.id, limit: 25, ...(cursor ? { cursor } : {}) },
-          { secretNames: true },
+          { paths: true },
         )!;
         all.push(...page.items);
         total = page.total;
@@ -1556,7 +1811,7 @@ describe("a project scope, an exclusion and the full backup", () => {
     const all: Array<{ kind: string; archivePath?: string; group?: string }> = [];
     let cursor: string | undefined;
     do {
-      const page = exportNotesPage({ exportId: record.id, limit: 40, ...(cursor ? { cursor } : {}) })!;
+      const page = exportNotesPage({ exportId: record.id, limit: 40, ...(cursor ? { cursor } : {}) }, { paths: true })!;
       all.push(...page.items);
       cursor = page.nextCursor ?? undefined;
     } while (cursor);

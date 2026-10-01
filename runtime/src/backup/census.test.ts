@@ -333,7 +333,9 @@ describe("the census owns every table of the row-dump databases", () => {
     const db = database === "easy.db" ? getEasyDb() : getOrchestrationDb();
     return (
       db
-        .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND substr(name, 1, 7) <> 'sqlite_' ORDER BY name",
+        )
         .all() as Array<{ name: string }>
     ).map((row) => row.name);
   }

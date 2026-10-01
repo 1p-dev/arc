@@ -88,6 +88,7 @@ const importPlan = await import("../../runtime/src/backup/import-plan.js");
 const { getOrchestrationDb } = await import("../../runtime/src/easy-db/orchestration-store.js");
 const { DEFAULT_PROJECT_ID, linkEntity } = await import("easy/plugin-sdk/projects");
 const { SELECTION_KEY_BY_TYPE } = await import("../../runtime/src/backup/manifest.js");
+const { TokenShapeError } = await import("../../runtime/src/backup/token-scan.js");
 
 type GatewayApiArg = Parameters<typeof registerBackupGatewayMethods>[0];
 type Handler = Parameters<GatewayApiArg["registerGatewayMethod"]>[1];
@@ -152,7 +153,7 @@ function register(): void {
 async function call(
   method: string,
   params?: Record<string, unknown>,
-  extra?: { actor?: string; cron?: CronAdapter; deviceId?: string },
+  extra?: { actor?: string; cron?: CronAdapter; deviceId?: string; scopes?: string[] },
 ): Promise<Answer> {
   const handler = handlers.get(method);
   if (!handler) throw new Error(`no handler registered for ${method}`);
@@ -163,7 +164,15 @@ async function call(
       answer = { ok, payload, error };
     },
     connection: extra?.actor ? { principal: { id: extra.actor } } : undefined,
-    client: extra?.deviceId ? { connect: { device: { id: extra.deviceId } } } : undefined,
+    client:
+      extra?.deviceId || extra?.scopes
+        ? {
+            connect: {
+              ...(extra.deviceId ? { device: { id: extra.deviceId } } : {}),
+              ...(extra.scopes ? { scopes: extra.scopes } : {}),
+            },
+          }
+        : undefined,
     context: extra?.cron ? { cron: extra.cron } : undefined,
   });
   if (!answer) throw new Error(`${method} never responded`);
@@ -303,11 +312,15 @@ interface PageAnswer<T> {
 }
 
 /** Every page of a paged method, following its cursor to the end. */
-async function walkPages<T>(method: string, params: Record<string, unknown>): Promise<PageAnswer<T>[]> {
+async function walkPages<T>(
+  method: string,
+  params: Record<string, unknown>,
+  extra?: Parameters<typeof call>[2],
+): Promise<PageAnswer<T>[]> {
   const pages: PageAnswer<T>[] = [];
   let cursor: string | undefined;
   for (;;) {
-    const answer = await call(method, { ...params, ...(cursor ? { cursor } : {}) });
+    const answer = await call(method, { ...params, ...(cursor ? { cursor } : {}) }, extra);
     expect(answer.error ?? null, method).toBeNull();
     const page = answer.payload as PageAnswer<T>;
     pages.push(page);
@@ -593,7 +606,7 @@ describe("backup.export.notes", () => {
 
   it("lists the first hundred skipped items in the status, and counts them all", async () => {
     seedNotedExport("exp-notes");
-    const status = (await call("backup.export.status", { exportId: "exp-notes" })).payload as {
+    const status = (await call("backup.export.status", { exportId: "exp-notes" }, { scopes: ["operator.admin"] })).payload as {
       skipped: unknown[];
       skippedCount: number;
       warnings: unknown[];
@@ -607,7 +620,8 @@ describe("backup.export.notes", () => {
 
   it("pages every skipped item with its reason, then the listed warnings, then how many more were counted", async () => {
     seedNotedExport("exp-notes");
-    const pages = await walkPages<Note>("backup.export.notes", { exportId: "exp-notes", limit: 60 });
+    // As an administrator reads them: a reader is told the flagged files' store and count (reader-view.ts).
+    const pages = await walkPages<Note>("backup.export.notes", { exportId: "exp-notes", limit: 60 }, { scopes: ["operator.admin"] });
     expect(pages.map((page) => page.items.length)).toEqual([60, 60, 33]);
     expect(pages.every((page) => page.total === 153)).toBe(true);
     const notes = pages.flatMap((page) => page.items);
@@ -651,6 +665,116 @@ describe("backup.export.notes", () => {
     expect((await call("backup.export.notes", { exportId: "exp-a", cursor: "!" })).error?.code).toBe(
       "invalid_cursor",
     );
+  });
+});
+
+describe("what a caller without operator.admin reads of an export", () => {
+  const ADMIN = ["operator.read", "operator.write", "operator.admin"];
+  const READER = ["operator.read"];
+  const LEFT_OUT = "Its name is a credential store's: it travels only in a backup with secrets.";
+
+  function seedFailedExport(id: string, error: string): void {
+    registry.createExport({
+      id,
+      createdBy: "operator-1",
+      selection: { agents: "all" },
+      scope: { kind: "global" },
+      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+    });
+    registry.markExportFailed(id, error);
+    writeAudit("operator-1", "export.failed", id, { error });
+  }
+
+  it("never names a file failed on, flagged or left out for a credential on any surface; an administrator reads them all", async () => {
+    // Failed by the token scan on a system store's file, and an older failure worded before the store was named.
+    seedFailedExport("exp-failed", new TokenShapeError("instance/files/state/agents/main/agent/models.json").message);
+    seedFailedExport(
+      "exp-failed-old",
+      "backup: instance/files/state/telegram/notes.txt holds text shaped like a credential, and this backup does not include secrets.",
+    );
+    // An export whose notes are rows: a file left out for its name, a flagged file, a masked store, an empty chat.
+    seedReadyExport("exp-rows");
+    registry.setExportNotes("exp-rows", [
+      { kind: "skipped", type: "chat", id: "chat-1", reason: "chat chat-1 has no messages", group: "chat", secretName: false },
+      { kind: "skipped", type: "file", id: "workspaces/ws-1/files/agents/voice/auth-profiles.json", reason: LEFT_OUT, group: "workspaces/ws-1", secretName: true },
+      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/flagged.md", group: "workspaces/ws-1" },
+      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+    ]);
+    writeAudit("operator-1", "export.ready", "exp-rows", {
+      skippedCount: 2,
+      skipped: [{ type: "chat", id: "chat-1", reason: "chat chat-1 has no messages" }],
+      leftOutForNameCount: 1,
+      warnings: [
+        { kind: "tokenShape", archivePath: "workspaces/ws-1/files/flagged.md", group: "workspaces/ws-1" },
+        { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+      ],
+      warningCount: 2,
+    });
+    // An export made before notes were rows, whose audit entry kept every file left out for its name.
+    seedReadyExport("exp-legacy");
+    writeAudit("operator-1", "export.ready", "exp-legacy", {
+      skippedCount: 2,
+      skipped: [
+        { type: "file", id: "workspaces/ws-2/files/.npmrc", reason: LEFT_OUT },
+        { type: "chat", id: "chat-2", reason: "chat chat-2 has no messages" },
+      ],
+      warnings: [{ kind: "tokenShape", archivePath: "workspaces/ws-2/files/legacy-notes.md" }],
+      warningCount: 1,
+    });
+    const named = ["agent/models.json", "telegram/notes.txt", "auth-profiles.json", "flagged.md", ".npmrc", "legacy-notes.md"];
+
+    const read = async (scopes: string[]) => {
+      const answers = [
+        ...(await Promise.all(
+          ["exp-failed", "exp-failed-old", "exp-rows", "exp-legacy"].map((exportId) =>
+            call("backup.export.status", { exportId }, { scopes }),
+          ),
+        )),
+        await call("backup.export.list", { limit: 100 }, { scopes }),
+        await call("backup.audit.list", { limit: 100 }, { scopes }),
+        await call("backup.export.notes", { exportId: "exp-rows", limit: 100 }, { scopes }),
+        await call("backup.export.notes", { exportId: "exp-legacy", limit: 100 }, { scopes }),
+      ];
+      expect(answers.every((answer) => answer.ok)).toBe(true);
+      return answers;
+    };
+
+    // The check can see every path where an administrator reads it...
+    const forAdmin = JSON.stringify(await read(ADMIN));
+    for (const path of named) {
+      expect(forAdmin, path).toContain(path);
+    }
+    // ...and a reader reads none of them, only each store and how many.
+    const forReader = await read(READER);
+    const text = JSON.stringify(forReader);
+    for (const path of named) {
+      expect(text, path).not.toContain(path);
+    }
+    const [failed, failedOld, rows] = forReader.map((answer) => answer.payload as Record<string, unknown>);
+    expect(failed.error).toMatch(/^backup: a file in \S+ \(an administrator can see which\) holds text shaped like a credential/);
+    expect(failedOld.error).toContain("a file in path:state:telegram (an administrator can see which)");
+    expect(rows.warnings).toEqual([
+      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+    ]);
+    expect(rows.warningCount).toBe(2);
+    const notes = forReader[6].payload as { items: Array<Record<string, unknown>>; total: number };
+    expect(notes.items).toEqual([
+      expect.objectContaining({ kind: "skipped", type: "secretFiles", id: "workspaces/ws-1" }),
+      expect.objectContaining({ kind: "skipped", type: "flaggedFiles", id: "workspaces/ws-1" }),
+      { kind: "skipped", type: "chat", id: "chat-1", reason: "chat chat-1 has no messages" },
+      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+    ]);
+    expect(notes.total).toBe(4);
+    const legacy = forReader[7].payload as { items: Array<Record<string, unknown>> };
+    expect(legacy.items).toEqual([
+      expect.objectContaining({ type: "secretFiles", id: "workspaces/ws-2", reason: expect.stringMatching(/^1 file left out/) }),
+      expect.objectContaining({ type: "flaggedFiles", id: "workspaces/ws-2" }),
+      { kind: "skipped", type: "chat", id: "chat-2", reason: "chat chat-2 has no messages" },
+    ]);
+    const audit = forReader[5].payload as { items: Array<{ targetId: string; details: Record<string, unknown> }> };
+    const legacyEntry = audit.items.find((entry) => entry.targetId === "exp-legacy")!;
+    expect(legacyEntry.details.leftOutForNameByStore).toEqual([{ store: "workspaces/ws-2", files: 1 }]);
+    expect(legacyEntry.details.flaggedByStore).toEqual([{ store: "workspaces/ws-2", files: 1 }]);
   });
 });
 

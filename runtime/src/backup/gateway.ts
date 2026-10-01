@@ -140,7 +140,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // is shared and cached, and stops once every connection that asked has
   // closed. One with secrets measures the secret stores, so it asks for the
   // scope an export with secrets needs.
-  api.registerGatewayMethod("backup.export.estimate", async ({ params, respond, context, client }) => {
+  api.registerGatewayMethod("backup.export.estimate", async ({ params, respond, context, client, connection }) => {
     configureBackupRuntime(context);
     const scope = params?.scope as ExportEstimateRequest["scope"] | undefined;
     if (!scope) {
@@ -164,10 +164,17 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
         selection: params?.selection as ExportEstimateRequest["selection"],
         flags,
       };
+      // One run per person however many pages they have open, and an
+      // administrator's estimate ahead of anyone else's (estimate.ts).
       const look = lookAtBackupSizing(
         { scope, flags, selection: exportSelectionFor(scope, request.selection) },
         DEFAULT_PART_BYTES,
         client,
+        {
+          owner: signedInUserId(client) ?? connection?.principal?.id ?? null,
+          admin: holdsAdmin(client),
+          retry: params?.retry === true,
+        },
       );
       const payload: ExportEstimateResponse =
         look.state === "ready"
@@ -192,14 +199,16 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   api.registerGatewayMethod("backup.export.status", async ({ params, respond, client }) => {
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
-    const status = rec ? await preparedSetStatus(id, { links: holdsAdmin(client) }) : null;
+    const admin = holdsAdmin(client);
+    const status = rec ? await preparedSetStatus(id, { links: admin, paths: admin }) : null;
     if (!rec || !status) {
       respond(false, undefined, { code: "not_found", message: "export not found" });
       return;
     }
     respond(true, {
       ...status,
-      export: rec,
+      // The record's error is the status's: a reader is told the store, not the file (reader-view.ts).
+      export: { ...rec, error: status.error },
       parts: status.parts.map((part) => ({
         ...part,
         serveToken: part.downloadUrl ? (part.downloadUrl.split("/")[2] ?? "") : "", // secret-scan-ok: a link id, not a credential

@@ -20,6 +20,7 @@ import { lstat, open, readdir, realpath, type FileHandle } from "node:fs/promise
 import { join } from "node:path";
 import { relativeWithin } from "../canon/paths.js";
 import { yieldTick } from "./pack-types.js";
+import { skippedBySizing } from "./sizing-mounts.js";
 
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
 const DIRECTORY = constants.O_DIRECTORY ?? 0;
@@ -217,6 +218,10 @@ export async function* walkFolder(
   options: { openFiles: boolean; statFiles?: boolean },
   relDir = "",
 ): AsyncGenerator<WalkedFile> {
+  // An estimate does not walk a network mount (sizing-mounts.ts); the backup does.
+  if (await skippedBySizing(folder.path)) {
+    return;
+  }
   let count = 0;
   const statFiles = options.openFiles || options.statFiles === true;
   for (const entry of await listFolder(folder, { statFiles })) {

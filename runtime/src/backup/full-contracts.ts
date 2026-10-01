@@ -693,6 +693,12 @@ export interface ExportEstimateRequest {
   selection?: SelectionV7;
   /** Include flags. */
   flags: ExportFlags;
+  /**
+   * Asked again on purpose (the Backup tab's Measure again): a measuring that
+   * failed is tried once more. Without it a failure is answered for a minute,
+   * and one stopped at the time limit until someone asks again like this.
+   */
+  retry?: boolean;
 }
 
 /**
@@ -742,6 +748,12 @@ export interface ExportEstimateReady {
   mode: PreparedSetMode;
   /** False when even the rolling window does not fit. */
   fits: boolean;
+  /**
+   * Network mounts the backup reads but the estimate did not measure (a
+   * workspace on a NAS, say), by mount point: the backup is larger by what
+   * they hold, so it is planned as a rolling window. Absent when there are none.
+   */
+  notMeasured?: string[];
 }
 
 /** Phases of an export, for the Backup tab's progress line. */
@@ -803,9 +815,10 @@ export interface ExportNotesRequest extends PageRequest {
  * One thing a finished export recorded: an item it left out and why, or an
  * entry it carried that looked like a password or key. A skipped note's `type`
  * is an entity type, "file" (a file left out for its name, or a table left
- * out), "secretFiles" (how many files one store left out for their names, for
- * a caller who may not read their paths; `id` is the store) or "more" (the
- * last note, when the export counted more than it lists).
+ * out), "secretFiles" or "flaggedFiles" (how many files one store left out for
+ * their names, or carried holding text shaped like a credential, for a caller
+ * without `operator.admin`, who reads no such path; `id` is the store) or
+ * "more" (the last note, when the export counted more than it lists).
  */
 export type ExportNote = { kind: "skipped"; type: string; id: string; reason: string } | ExportWarning;
 

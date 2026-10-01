@@ -573,9 +573,72 @@ describe("the instance packer without secrets", () => {
     const file = path.join(root, "search.db");
     seedSearchDatabase(file, canary("unit"));
     const result = await redactDatabaseCopy(file);
-    expect(result.leftOut.map((table) => table.table)).toEqual(["images", "bare_fts"]);
+    expect(result.leftOut.map((item) => `${item.what} ${item.table}`)).toEqual(["table images", "table bare_fts"]);
     expect(result.maskedValues).toBeGreaterThanOrEqual(5);
     expect(fs.readFileSync(file).toString("latin1").toLowerCase()).not.toContain("unita1b2c3d4e5f6");
+  });
+
+  it("fires no trigger while it scrubs, puts the triggers back, and leaves out one that writes to a dropped index", async () => {
+    const file = path.join(root, "triggers.db");
+    const token = canary("trigger");
+    seedSearchDatabase(file, token);
+    const db = new DatabaseSync(file);
+    // `aaa_log` is scrubbed before `settings`: scrubbing `settings` would fire
+    // the trigger and copy the value it replaces into the scrubbed log.
+    db.exec(`
+      CREATE TABLE aaa_log (old TEXT);
+      CREATE TRIGGER settings_history AFTER UPDATE ON settings BEGIN INSERT INTO aaa_log (old) VALUES (OLD.value); END;
+      CREATE TRIGGER docs_bare AFTER INSERT ON docs BEGIN INSERT INTO "bare_fts" (body) VALUES (NEW.body); END;
+    `);
+    db.close();
+    const result = await redactDatabaseCopy(file);
+    expect(fs.readFileSync(file).toString("latin1").toLowerCase()).not.toContain("triggera1b2c3d4e5f6");
+    const copy = new DatabaseSync(file);
+    try {
+      expect(copy.prepare("SELECT count(*) AS n FROM aaa_log").get()).toEqual({ n: 0 });
+      // Put back as it was: it fires again, on the restored copy.
+      const triggers = copy.prepare("SELECT name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").all();
+      expect(triggers).toEqual([{ name: "settings_history" }]);
+      copy.prepare("UPDATE settings SET value = 'bye' WHERE key = 'greeting'").run();
+      expect(copy.prepare("SELECT old FROM aaa_log").all()).toEqual([{ old: "hello" }]);
+      // The one that writes to the index the scrub dropped would fail every insert: it is left out, and listed.
+      copy.prepare("INSERT INTO docs (id, body) VALUES (3, 'more')").run();
+    } finally {
+      copy.close();
+    }
+    expect(result.leftOut).toContainEqual({
+      what: "trigger",
+      table: "docs_bare",
+      reason: expect.stringContaining("bare_fts"),
+    });
+  });
+
+  it("scrubs a table whose name only starts like SQLite's own, and refuses a copy that keeps index samples", async () => {
+    const file = path.join(root, "names.db");
+    const token = canary("cache");
+    const db = new DatabaseSync(file);
+    db.exec("CREATE TABLE SQLiteCache (k TEXT, v TEXT); CREATE TABLE sqlitexcache (v TEXT)");
+    db.prepare("INSERT INTO SQLiteCache VALUES (?, ?)").run("a", `cached ${token}`);
+    db.prepare("INSERT INTO sqlitexcache VALUES (?)").run(`cached ${token}`);
+    db.close();
+    // The check sees the token where it was put...
+    expect(fs.readFileSync(file).toString("latin1").toLowerCase()).toContain("cachea1b2c3d4e5f6");
+    const result = await redactDatabaseCopy(file);
+    // ...and nowhere once scrubbed: neither name is SQLite's own.
+    expect(fs.readFileSync(file).toString("latin1").toLowerCase()).not.toContain("cachea1b2c3d4e5f6");
+    expect(result.maskedValues).toBe(2);
+
+    // A copy whose ANALYZE kept sample rows (STAT4) holds values no scrub reaches: refused.
+    const sampled = path.join(root, "stat4.db");
+    const stats = new DatabaseSync(sampled);
+    stats.exec(
+      "CREATE TABLE t (a TEXT); CREATE TABLE xstat (tbl, idx, neq, nlt, ndlt, sample); PRAGMA writable_schema = ON;",
+    );
+    stats.exec(
+      "UPDATE sqlite_master SET name = 'sqlite_stat4', tbl_name = 'sqlite_stat4', sql = 'CREATE TABLE sqlite_stat4(tbl,idx,neq,nlt,ndlt,sample)' WHERE name = 'xstat'",
+    );
+    stats.close();
+    await expect(redactDatabaseCopy(sampled)).rejects.toThrow(/sqlite_stat4/);
   });
 
   it("dumps a WITHOUT ROWID table and a text BLOB scrubbed, and refuses a binary BLOB it cannot read", async () => {

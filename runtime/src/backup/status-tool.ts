@@ -29,6 +29,7 @@ import {
   type PullStatusResponse,
 } from "./full-contracts.js";
 import { getMove } from "./move/store.js";
+import { readerAuditDetails } from "./reader-view.js";
 import { isSecretKey, SECRET_SENTINEL } from "./redact.js";
 import { getImport, listExports, listImports, type ExportRecord, type ImportRecord } from "./registry.js";
 
@@ -355,7 +356,8 @@ function auditOut({ row, importId }: BackupStatusSnapshot["audit"][number]): Bac
     actor: row.actor,
     action: row.action,
     targetId: row.targetId,
-    details: scrubDetails(row.details),
+    // An agent reads what a reader of the Backups page reads: no path of a file that names a credential's.
+    details: scrubDetails(readerAuditDetails(row.details)),
     link: importId ? restoreImportLink(importId) : AUDIT_LOG_LINK,
   };
 }

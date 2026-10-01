@@ -440,10 +440,18 @@ describe("the export status", () => {
       warnings: [{ kind: "tokenShape", archivePath: "workspaces/w/files/notes.md" }],
       warningCount: 3,
     });
-    const status = await prepared.preparedSetStatus(exportId);
+    // As an administrator reads it...
+    const status = await prepared.preparedSetStatus(exportId, { paths: true });
     expect(status).toMatchObject({
       skipped: [{ type: "skill", id: "empty", reason: "no files" }],
       warnings: [{ kind: "tokenShape", archivePath: "workspaces/w/files/notes.md" }],
+      warningCount: 3,
+    });
+    // ...and as anyone else does: counted, the flagged file not named (reader-view.ts).
+    const read = await prepared.preparedSetStatus(exportId);
+    expect(read).toMatchObject({
+      skipped: [{ type: "skill", id: "empty", reason: "no files" }],
+      warnings: [],
       warningCount: 3,
     });
   });

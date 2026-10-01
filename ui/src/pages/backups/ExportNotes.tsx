@@ -24,8 +24,9 @@ function warningWords(note: Exclude<ExportNote, { kind: "skipped" }>): string {
 
 function noteLabel(note: ExportNote): string {
   if (note.kind !== "skipped") return note.archivePath.endsWith("/") ? "Package" : "File";
-  // A count of files left out for their names, in one store, for a caller who may not read their paths.
-  if (note.type === "secretFiles") return "Files";
+  // Counts, per store, for a caller who may not read the paths: files left out
+  // for their names, and files carried holding text shaped like a credential.
+  if (note.type === "secretFiles" || note.type === "flaggedFiles") return "Files";
   // The last note when an export recorded more than it keeps: how many more.
   if (note.type === "more") return "Notes";
   return note.type === "file" ? "File" : entityTypeLabel(note.type);
@@ -35,6 +36,7 @@ function noteLabel(note: ExportNote): string {
 function noteGroup(note: ExportNote | undefined): string | null {
   if (!note) return null;
   if (note.kind === "skipped" && note.type === "more") return null;
+  if (note.kind === "skipped" && note.type === "flaggedFiles") return note.id;
   return note.kind === "skipped" ? "Left out" : note.group || null;
 }
 

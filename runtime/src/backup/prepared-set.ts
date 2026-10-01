@@ -71,6 +71,7 @@ import {
   type PreparedSetMode,
 } from "./full-contracts.js";
 import { InvalidCursorError, clampLimit, encodeCursor, readCursor } from "./paging.js";
+import { flaggedFilesNote, readerLegacyNotes, readerStatusNotes, readerText, secretFilesNote } from "./reader-view.js";
 import {
   addExportPart,
   countExportNotes,
@@ -78,7 +79,7 @@ import {
   getExportPart,
   hasExportNotes,
   pageExportNotes,
-  secretNameCountsByGroup,
+  readerNoteCountsByGroup,
   listExportParts,
   updateExportPart,
   type ExportPartRecord,
@@ -922,6 +923,12 @@ export interface PreparedSetStatusOptions {
    * no link is served again after a restart.
    */
   links?: boolean;
+  /**
+   * Name the files the export left out for their names, flagged for a
+   * credential's shape, or failed on: only for an `operator.admin` caller.
+   * Without it a reader sees their stores and counts (reader-view.ts).
+   */
+  paths?: boolean;
 }
 
 /**
@@ -934,7 +941,7 @@ export async function preparedSetStatus(
   exportId: string,
   options: PreparedSetStatusOptions = {},
 ): Promise<ExportStatusResponse | null> {
-  return (await readPreparedSet(exportId, options.links === true))?.status ?? null;
+  return (await readPreparedSet(exportId, options.links === true, options.paths === true))?.status ?? null;
 }
 
 /**
@@ -945,7 +952,7 @@ export async function preparedSetStatus(
 export async function preparedSetOverview(
   exportId: string,
 ): Promise<{ mode: PreparedSetMode; partsOffered: number; warningCount: number } | null> {
-  const read = await readPreparedSet(exportId, false);
+  const read = await readPreparedSet(exportId, false, false);
   return read
     ? { mode: read.status.mode, partsOffered: read.partsOffered, warningCount: read.status.warningCount }
     : null;
@@ -954,6 +961,7 @@ export async function preparedSetOverview(
 async function readPreparedSet(
   exportId: string,
   links: boolean,
+  paths: boolean,
 ): Promise<{ status: ExportStatusResponse; partsOffered: number } | null> {
   const record = getExport(exportId);
   if (!record) {
@@ -1005,7 +1013,7 @@ async function readPreparedSet(
     warningCount,
     error: record.error,
   };
-  return { status, partsOffered };
+  return { status: paths ? status : { ...status, ...readerStatusNotes(status) }, partsOffered };
 }
 
 /**
@@ -1038,14 +1046,17 @@ function recordedNotes(
   return { skipped, skippedCount, warnings, warningCount };
 }
 
-/** What a caller who may not read the path of a file left out for its name is shown in its place: how many, per store. */
-function secretNameSummaries(exportId: string): ExportNote[] {
-  return secretNameCountsByGroup(exportId).map(({ group, files }) => ({
-    kind: "skipped",
-    type: "secretFiles",
-    id: group,
-    reason: `${files} ${files === 1 ? "file" : "files"} left out for a credential store's name; an administrator can see which.`,
-  }));
+/**
+ * What a caller who may not read the paths is shown in their place: per store,
+ * how many files were left out for their names, then how many were carried
+ * holding text shaped like a credential.
+ */
+function readerSummaries(exportId: string): ExportNote[] {
+  const counts = readerNoteCountsByGroup(exportId);
+  return [
+    ...counts.filter((row) => row.secretFiles > 0).map((row) => secretFilesNote(row.group, row.secretFiles)),
+    ...counts.filter((row) => row.flaggedFiles > 0).map((row) => flaggedFilesNote(row.group, row.flaggedFiles)),
+  ];
 }
 
 /**
@@ -1062,7 +1073,7 @@ function secretNameSummaries(exportId: string): ExportNote[] {
  */
 export function exportNotesPage(
   request: ExportNotesRequest,
-  options: { secretNames: boolean } = { secretNames: false },
+  options: { paths: boolean } = { paths: false },
 ): ExportNotesResponse | null {
   if (!getExport(request.exportId)) {
     return null;
@@ -1073,21 +1084,21 @@ export function exportNotesPage(
     throw new InvalidCursorError("cursor was issued for another export");
   }
   if (!hasExportNotes(request.exportId)) {
-    return legacyNotesPage(request.exportId, after?.id ?? -1, limit);
+    return legacyNotesPage(request.exportId, after?.id ?? -1, limit, options.paths);
   }
-  const summaries = options.secretNames ? [] : secretNameSummaries(request.exportId);
+  const summaries = options.paths ? [] : readerSummaries(request.exportId);
   const lead = after ? [] : summaries.slice(0, limit);
   const afterSeq = after?.id ?? -1;
   const take = limit - lead.length;
   // One more than the page holds says whether another page follows.
-  const fetched = pageExportNotes(request.exportId, { afterSeq, limit: take + 1, secretNames: options.secretNames });
+  const fetched = pageExportNotes(request.exportId, { afterSeq, limit: take + 1, paths: options.paths });
   const rows = fetched.slice(0, take);
   const items: ExportNote[] = [
     ...lead,
     ...rows.map(
       (row): ExportNote =>
         row.kind === "skipped"
-          ? { kind: "skipped", type: row.type, id: row.id, reason: row.reason }
+          ? { kind: "skipped", type: row.type, id: row.id, reason: options.paths ? row.reason : readerText(row.reason) }
           : { kind: row.kind, archivePath: row.archivePath, group: row.group },
     ),
   ];
@@ -1104,7 +1115,7 @@ export function exportNotesPage(
   return {
     items,
     nextCursor: follows ? encodeCursor({ key: request.exportId, id: rows.at(-1)?.seq ?? afterSeq }) : null,
-    total: summaries.length + countExportNotes(request.exportId, options.secretNames) + (more > 0 ? 1 : 0),
+    total: summaries.length + countExportNotes(request.exportId, options.paths) + (more > 0 ? 1 : 0),
   };
 }
 
@@ -1120,11 +1131,11 @@ function notesNotKept(exportId: string): number {
 }
 
 /** The notes of an export made before they were kept in rows: what its audit entry listed. */
-function legacyNotesPage(exportId: string, afterIndex: number, limit: number): ExportNotesResponse {
+function legacyNotesPage(exportId: string, afterIndex: number, limit: number, paths: boolean): ExportNotesResponse {
   // An export made before this release kept every item it skipped in its audit entry: all of them are listed.
   const { skipped, skippedCount, warnings, warningCount } = recordedNotes(exportId, { all: true });
   const more = Math.max(0, skippedCount + warningCount - skipped.length - warnings.length);
-  const notes: ExportNote[] = [
+  const recorded: ExportNote[] = [
     ...skipped.map((item): ExportNote => ({ kind: "skipped", type: item.type, id: item.id, reason: item.reason })),
     ...warnings.map(
       (warning): ExportNote => ({
@@ -1134,8 +1145,9 @@ function legacyNotesPage(exportId: string, afterIndex: number, limit: number): E
         group: warning.group ?? "",
       }),
     ),
-    ...(more > 0 ? [moreNote(more)] : []),
   ];
+  // A reader is told the stores and counts of what names a credential's file, never the paths.
+  const notes = [...(paths ? recorded : readerLegacyNotes(recorded)), ...(more > 0 ? [moreNote(more)] : [])];
   const start = afterIndex + 1;
   const items = notes.slice(start, start + limit);
   const last = start + items.length - 1;

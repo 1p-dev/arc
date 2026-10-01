@@ -235,6 +235,9 @@ export function setExportNotes(id: string, notes: readonly ExportNoteRecord[]): 
   return kept.length;
 }
 
+/** The notes a caller who may not read paths is shown row by row (the rest are counted per store). */
+const READER_ROWS = "AND secretName = 0 AND kind <> 'tokenShape'";
+
 interface NoteRow {
   seq: number;
   kind: string;
@@ -255,15 +258,19 @@ export function hasExportNotes(id: string): boolean {
   );
 }
 
-/** A page of an export's notes after `afterSeq`, in order; without `secretNames`, files left out for their names are not among them. */
+/**
+ * A page of an export's notes after `afterSeq`, in order. Without `paths`
+ * (any caller but an administrator) the files left out for their names and
+ * the files carried with text shaped like a credential are not among them.
+ */
 export function pageExportNotes(
   id: string,
-  options: { afterSeq: number; limit: number; secretNames: boolean },
+  options: { afterSeq: number; limit: number; paths: boolean },
 ): Array<ExportNoteRecord & { seq: number }> {
   const rows = getDb()
     .prepare(
       `SELECT seq, kind, type, id, reason, archivePath, groupName, secretName FROM backup_export_notes
-        WHERE exportId = ? AND seq > ? ${options.secretNames ? "" : "AND secretName = 0"}
+        WHERE exportId = ? AND seq > ? ${options.paths ? "" : READER_ROWS}
         ORDER BY seq LIMIT ?`,
     )
     .all(...sqlParams(id, options.afterSeq, options.limit)) as unknown as NoteRow[];
@@ -287,24 +294,32 @@ export function pageExportNotes(
   );
 }
 
-/** How many notes an export kept; without `secretNames`, not counting files left out for their names. */
-export function countExportNotes(id: string, secretNames: boolean): number {
+/** How many notes an export kept; without `paths`, only those a reader is shown (`pageExportNotes`). */
+export function countExportNotes(id: string, paths: boolean): number {
   const row = getDb()
-    .prepare(
-      `SELECT count(*) AS n FROM backup_export_notes WHERE exportId = ? ${secretNames ? "" : "AND secretName = 0"}`,
-    )
+    .prepare(`SELECT count(*) AS n FROM backup_export_notes WHERE exportId = ? ${paths ? "" : READER_ROWS}`)
     .get(...sqlParams(id)) as { n: number };
   return row.n;
 }
 
-/** Files an export left out for a credential store's name, counted per store, for a caller who may not read their paths. */
-export function secretNameCountsByGroup(id: string): Array<{ group: string; files: number }> {
+/**
+ * Per store, the files an export left out for a credential store's name and
+ * the files it carried holding text shaped like a credential: what a caller
+ * who may not read their paths is told instead.
+ */
+export function readerNoteCountsByGroup(
+  id: string,
+): Array<{ group: string; secretFiles: number; flaggedFiles: number }> {
   return getDb()
     .prepare(
-      `SELECT groupName AS "group", count(*) AS files FROM backup_export_notes
-        WHERE exportId = ? AND secretName = 1 GROUP BY groupName ORDER BY groupName`,
+      `SELECT groupName AS "group",
+              sum(CASE WHEN secretName = 1 THEN 1 ELSE 0 END) AS secretFiles,
+              sum(CASE WHEN kind = 'tokenShape' THEN 1 ELSE 0 END) AS flaggedFiles
+         FROM backup_export_notes
+        WHERE exportId = ? AND (secretName = 1 OR kind = 'tokenShape')
+        GROUP BY groupName ORDER BY groupName`,
     )
-    .all(...sqlParams(id)) as unknown as Array<{ group: string; files: number }>;
+    .all(...sqlParams(id)) as unknown as Array<{ group: string; secretFiles: number; flaggedFiles: number }>;
 }
 
 export function markExportFailed(id: string, error: string): void {
@@ -312,9 +327,38 @@ export function markExportFailed(id: string, error: string): void {
   db.prepare(`UPDATE backup_exports SET status = 'failed', error = ? WHERE id = ?`).run(...sqlParams(error, id));
 }
 
+/**
+ * An export whose time is up: its row stays for the record, its notes go (up
+ * to `EXPORT_NOTES_KEPT` rows nobody can act on any more). Its parts' rows
+ * stay, a row each, for the history its status shows.
+ */
 export function markExportExpired(id: string): void {
   const db = getDb();
-  db.prepare(`UPDATE backup_exports SET status = 'expired' WHERE id = ?`).run(...sqlParams(id));
+  db.exec("BEGIN");
+  try {
+    db.prepare(`UPDATE backup_exports SET status = 'expired' WHERE id = ?`).run(...sqlParams(id));
+    db.prepare(`DELETE FROM backup_export_notes WHERE exportId = ?`).run(...sqlParams(id));
+    db.exec("COMMIT");
+  } catch (err) {
+    db.exec("ROLLBACK");
+    throw err;
+  }
+}
+
+/**
+ * Deletes the notes of every export that has ended without them mattering:
+ * expired or failed, or no longer there. The cleaner runs it on every pass,
+ * its first at boot, so exports that expired before notes were deleted with
+ * them are cleared once; afterwards it finds nothing. Returns the rows deleted.
+ */
+export function deleteNotesOfEndedExports(): number {
+  const result = getDb()
+    .prepare(
+      `DELETE FROM backup_export_notes
+        WHERE exportId NOT IN (SELECT id FROM backup_exports WHERE status NOT IN ('expired', 'failed'))`,
+    )
+    .run();
+  return Number(result.changes);
 }
 
 export function deleteExport(id: string): void {

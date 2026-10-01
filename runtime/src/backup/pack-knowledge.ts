@@ -5,6 +5,7 @@
 // alone.
 
 import { realpathSync } from "node:fs";
+import { posix } from "node:path";
 import { relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
@@ -164,10 +165,12 @@ export const memorySystemPacker: EntityPacker = {
       if (!includeMemoryFile(file.relPath)) {
         continue;
       }
-      // The same name rule as a Workspace's files: a Space inside a Workspace
-      // must not carry what the Workspace left out.
+      // The same name rule as a Workspace's files, on the same path, from the
+      // Workspace's root: a Space inside a Workspace must not carry what the
+      // Workspace left out, even when the Space's own folder carries the name
+      // (`credentials/`, `.docker/`, `devices/`).
       const archivePath = `memorySystems/${segment}/files/${file.relPath}`;
-      if (leftOutAsSecret(ctx, file.relPath, archivePath)) {
+      if (leftOutAsSecret(ctx, posix.join(workspace.rootRelativeToWorkspace, file.relPath), archivePath)) {
         continue;
       }
       await ctx.writer.appendFile(file.absPath, archivePath);

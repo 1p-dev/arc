@@ -10,14 +10,16 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
-import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir } from "../../runtime/src/easy-db/orchestration-store.js";
+import { setOrchestrationDbPathForTests as setDbPathForTests, closeOrchestrationDb as closeDb, orchestrationDataDir as dataDir, getOrchestrationDb } from "../../runtime/src/easy-db/orchestration-store.js";
 import { listAudit } from "../../runtime/src/backup/audit.js";
 import {
   addExportPart,
   createExport,
   getExport,
   listExportParts,
+  markExportExpired,
   markExportReady,
+  setExportNotes,
   type ExportRecord,
 } from "../../runtime/src/backup/registry.js";
 import type { ExportFlags } from "../../runtime/src/backup/manifest.js";
@@ -109,6 +111,36 @@ describe("backup TTL cleaner", () => {
     expect(rec.totalBytes).toBe(64);
     // The part row survives: the Backups UI still lists what the export held.
     expect(listExportParts("exp-old")).toHaveLength(1);
+  });
+
+  it("deletes an export's notes when it expires, and the notes of exports that expired before", async () => {
+    const notes = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ kind: "tokenShape" as const, archivePath: `workspaces/w/files/${i}.md`, group: "workspaces/w" }));
+    const count = (id: string) =>
+      (getOrchestrationDb().prepare("SELECT count(*) AS n FROM backup_export_notes WHERE exportId = ?").get(id) as { n: number }).n;
+    seedReadyExport("exp-old", Date.now() - 1000);
+    seedReadyExport("exp-live", Date.now() + 60_000);
+    seedReadyExport("exp-before", Date.now() + 60_000);
+    for (const id of ["exp-old", "exp-live", "exp-before", "exp-gone"]) {
+      setExportNotes(id, notes(30));
+    }
+    // Expired by a cleaner that left its notes behind, and an export whose row is gone.
+    getOrchestrationDb().prepare("UPDATE backup_exports SET status = 'expired' WHERE id = ?").run("exp-before");
+    expect(count("exp-before")).toBe(30);
+    expect(count("exp-gone")).toBe(30);
+    // Expiring an export deletes its notes there and then, sweep or not.
+    seedReadyExport("exp-direct", Date.now() + 60_000);
+    setExportNotes("exp-direct", notes(5));
+    markExportExpired("exp-direct");
+    expect(count("exp-direct")).toBe(0);
+
+    await sweepOnce();
+
+    expect(count("exp-old")).toBe(0);
+    expect(count("exp-before")).toBe(0);
+    expect(count("exp-gone")).toBe(0);
+    // An export still on offer keeps every note: the check can see rows that stay.
+    expect(count("exp-live")).toBe(30);
   });
 
   it("writes one export.expired audit entry naming the part count", async () => {

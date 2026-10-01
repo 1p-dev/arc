@@ -179,6 +179,45 @@ describe("the Backup tab", () => {
     expect(measuringWords({ entitiesDone: 0, entitiesTotal: 0, files: 0, bytes: 0 })).toBe("Measuring… listing what to back up.");
   });
 
+  it("offers Measure again after a measuring failed, and asks the runtime to try once more only then", async () => {
+    const asked: Array<Record<string, unknown>> = [];
+    install({
+      estimate: () => {
+        asked.push({});
+        if (asked.length === 1) throw rpcError("estimate_failed", "backup: measuring this backup took longer than 600 seconds, so it was stopped. Ask again to measure it once more.");
+        return undefined;
+      },
+    });
+    renderTab();
+    expect(await screen.findByText(/took longer than 600 seconds/)).toBeInTheDocument();
+    // Nothing asks again on its own.
+    expect(asked).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Measure again" }));
+    await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument());
+    const estimates = state.gateway.request.mock.calls.filter(([method]) => method === "backup.export.estimate");
+    expect(estimates[0][1]).not.toHaveProperty("retry");
+    expect(estimates[1][1]).toMatchObject({ retry: true });
+    expect(screen.queryByRole("button", { name: "Measure again" })).not.toBeInTheDocument();
+  });
+
+  it("names the network drives the estimate did not measure", async () => {
+    install({
+      estimate: () => ({
+        state: "ready",
+        counts: { chat: 5 },
+        bytes: 5 * GB,
+        archiveBytes: 4.2 * GB,
+        partCount: 9,
+        freeBytes: 20 * GB,
+        mode: "rollingWindow",
+        fits: true,
+        notMeasured: ["/mnt/nas"],
+      }),
+    });
+    renderTab();
+    expect(await screen.findByText(/Not measured: a folder on a network drive \(\/mnt\/nas\)\. The backup will be larger by what it holds/)).toBeInTheDocument();
+  });
+
   it("selects every type and the instance itself, never the legacy snapshot", () => {
     expect(FULL_BACKUP_SELECTION).toMatchObject({ chats: "all", agents: "all", skills: "all", systemNotes: "all", instance: "all" });
     expect(FULL_BACKUP_SELECTION).not.toHaveProperty("projects");

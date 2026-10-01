@@ -46,6 +46,8 @@ export default function BackupTab() {
   const [estimate, setEstimate] = useState<ExportEstimateReady | null>(null);
   const [measuring, setMeasuring] = useState<ExportEstimateProgress | null>(null);
   const [estimateError, setEstimateError] = useState<string | null>(null);
+  // Bumped by Measure again: the next ask tells the runtime to try a failed measuring once more.
+  const [measureAgain, setMeasureAgain] = useState(0);
   const [latest, setLatest] = useState<ExportListItem | null | undefined>(undefined);
   const [exportId, setExportId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
@@ -61,9 +63,17 @@ export default function BackupTab() {
     setEstimate(null);
     setMeasuring(null);
     setEstimateError(null);
+    let retry = measureAgain > 0;
     const ask = () => {
+      const again = retry;
+      retry = false;
       api
-        .estimateExport({ scope: { kind: "instance" }, selection: FULL_BACKUP_SELECTION, flags: fullBackupFlags(includeSecrets) })
+        .estimateExport({
+          scope: { kind: "instance" },
+          selection: FULL_BACKUP_SELECTION,
+          flags: fullBackupFlags(includeSecrets),
+          ...(again ? { retry: true } : {}),
+        })
         .then(
           (answer) => {
             if (!alive) return;
@@ -83,7 +93,7 @@ export default function BackupTab() {
       alive = false;
       if (timer) clearTimeout(timer);
     };
-  }, [api, includeSecrets]);
+  }, [api, includeSecrets, measureAgain]);
 
   // The last full backup: its line under the heading, and its links when it
   // is still being prepared or ready.
@@ -157,6 +167,14 @@ export default function BackupTab() {
                   : "Working out the size…"}
             {latest ? ` Last backup: ${formatWhen(latest.createdAt)}.` : latest === null ? " No backup yet." : ""}
           </p>
+          {estimateError ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => setMeasureAgain((n) => n + 1)}>Measure again</Button>
+          ) : null}
+          {estimate?.notMeasured?.length ? (
+            <p className="text-sm text-muted-foreground">
+              {`Not measured: ${estimate.notMeasured.length === 1 ? "a folder" : `${estimate.notMeasured.length} folders`} on a network drive (${estimate.notMeasured.join(", ")}). The backup will be larger by what ${estimate.notMeasured.length === 1 ? "it holds" : "they hold"}, so it is prepared a part or two at a time.`}
+            </p>
+          ) : null}
           {estimate && !estimate.fits ? (
             <p role="alert" className="text-sm text-destructive">
               This instance hasn't room to prepare the backup, even two parts at a time: it needs about{" "}

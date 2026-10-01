@@ -393,6 +393,7 @@ export interface ExportEstimateRequest {
   scope: ExportScopeV7;
   selection?: SelectionV7;
   flags: ExportFlags;
+  retry?: boolean;
 }
 
 /** Answered at once: the size once measured, or how far the measuring has got (ask again to follow it). */
@@ -419,6 +420,7 @@ export interface ExportEstimateReady {
   freeBytes: number;
   mode: PreparedSetMode;
   fits: boolean;
+  notMeasured?: string[];
 }
 
 export type ExportPhase = "packing" | "waitingForDownload" | "finishing" | "done" | "failed";

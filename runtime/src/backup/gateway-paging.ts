@@ -36,6 +36,7 @@ import {
   readCursor,
 } from "./paging.js";
 import { exportNotesPage, preparedSetEncrypted } from "./prepared-set.js";
+import { readerAuditDetails, readerText } from "./reader-view.js";
 import { getImport, listExportsBefore, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -116,7 +117,7 @@ function isFullBackup(record: ExportRecord): boolean {
   return record.scope.kind === "instance";
 }
 
-function toExportListItem(record: ExportRecord): ExportListItem {
+function toExportListItem(record: ExportRecord, paths: boolean): ExportListItem {
   return {
     exportId: record.id,
     kind: isFullBackup(record) ? "full" : "selective",
@@ -131,7 +132,8 @@ function toExportListItem(record: ExportRecord): ExportListItem {
     ...(record.exclude ? { exclude: record.exclude } : {}),
     expiresAt:
       record.status === "ready" && record.ttlExpiresAt !== null ? new Date(record.ttlExpiresAt).toISOString() : null,
-    error: record.status === "failed" ? record.error : null,
+    error:
+      record.status === "failed" && record.error !== null ? (paths ? record.error : readerText(record.error)) : null,
   };
 }
 
@@ -145,6 +147,8 @@ function listExportPage(request: {
   limit: unknown;
   kind: ExportListKind;
   section: ExportSection | undefined;
+  /** An `operator.admin` caller: a failure's error names its file (reader-view.ts). */
+  paths: boolean;
 }): ExportListResponse {
   const limit = clampLimit(request.limit);
   const after = readCursor(request.cursor, { key: "number", id: "string" });
@@ -179,7 +183,7 @@ function listExportPage(request: {
   }
   const last = page.at(-1);
   return {
-    items: page.map(toExportListItem),
+    items: page.map((record) => toExportListItem(record, request.paths)),
     nextCursor: more && last ? encodeCursor({ key: last.createdAt, id: last.id }) : null,
     total,
   };
@@ -263,7 +267,7 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
     }
   });
 
-  api.registerGatewayMethod("backup.export.list", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.export.list", async ({ params, respond, client }) => {
     const kind = params?.kind ?? "all";
     const section = params?.section;
     if (!isExportListKind(kind)) {
@@ -278,7 +282,10 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
       return;
     }
     try {
-      respond(true, listExportPage({ cursor: params?.cursor, limit: params?.limit, kind, section }));
+      respond(
+        true,
+        listExportPage({ cursor: params?.cursor, limit: params?.limit, kind, section, paths: holdsAdmin(client) }),
+      );
     } catch (err) {
       respond(false, undefined, failure("list_failed", err));
     }
@@ -296,7 +303,7 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
           cursor: params?.cursor as string | undefined,
           limit: params?.limit as number | undefined,
         },
-        { secretNames: holdsAdmin(client) },
+        { paths: holdsAdmin(client) },
       );
       if (!page) {
         respond(false, undefined, { code: "not_found", message: "export not found" });
@@ -339,7 +346,7 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
     }
   });
 
-  api.registerGatewayMethod("backup.audit.list", async ({ params, respond }) => {
+  api.registerGatewayMethod("backup.audit.list", async ({ params, respond, client }) => {
     try {
       const page: AuditListResponse = listAuditPage({
         cursor: params?.cursor,
@@ -347,7 +354,15 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
         action: optionalText(params?.action),
         targetId: optionalText(params?.targetId),
       });
-      respond(true, page);
+      // A reader is told the stores and counts of the files that name a
+      // credential's, never their paths; exports made before notes were rows
+      // recorded them here.
+      respond(
+        true,
+        holdsAdmin(client)
+          ? page
+          : { ...page, items: page.items.map((entry) => ({ ...entry, details: readerAuditDetails(entry.details) })) },
+      );
     } catch (err) {
       respond(false, undefined, failure("audit_failed", err));
     }

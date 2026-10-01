@@ -62,6 +62,7 @@ import {
   scopeEligibleIds,
   validateExportScope,
 } from "./scope.js";
+import { sizingMounts, withSizingMounts } from "./sizing-mounts.js";
 import { SizingPartWriter } from "./sizing-writer.js";
 
 /** What packing into the sizing writer measured. */
@@ -78,6 +79,8 @@ export interface SelectionMeasure {
   entries: number;
   /** Files per folder, under their paths in the instance's roots where they have one. */
   files: FolderFileCounts;
+  /** Network mounts the backup reads but this did not measure (sizing-mounts.ts); absent when none. */
+  notMeasured?: string[];
 }
 
 /** How the prepared set would hold an archive of a given size, whose largest part is given: lane 3's `planPreparedSet`, adapted. */
@@ -152,6 +155,21 @@ export async function measureSelection(
   partBytes: number = DEFAULT_PART_BYTES,
   signal?: AbortSignal,
   progress?: SizingProgress,
+): Promise<SelectionMeasure> {
+  // Network mounts other than the instance's own are named, not walked (sizing-mounts.ts).
+  const mounts = sizingMounts(physicalRoots(resolveInstanceRoots()).map((root) => root.dir));
+  const measure = await withSizingMounts(
+    mounts,
+    async () => await measureEntities(request, partBytes, signal, progress),
+  );
+  return mounts.notMeasured.size > 0 ? { ...measure, notMeasured: [...mounts.notMeasured] } : measure;
+}
+
+async function measureEntities(
+  request: Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection },
+  partBytes: number,
+  signal: AbortSignal | undefined,
+  progress: SizingProgress | undefined,
 ): Promise<SelectionMeasure> {
   const options = { selection: request.selection, scope: request.scope, flags: request.flags };
   const plan = await resolveExportEntities(options);
@@ -239,12 +257,12 @@ interface Flight {
   promise: Promise<MeasuredBackup>;
   controller: AbortController;
   progress: SizingProgress;
-  /** A backup start waits for it: it goes ahead of runs that only answer estimates. */
-  priority: boolean;
+  /** Its place in the queue (`SIZING_PRIORITY`): a start's run first, then an administrator's estimate, then any other. */
+  priority: number;
   /** Callers awaiting the answer (a start, a test). */
   waiters: number;
-  /** Connections that asked and are still open (the Backup tab, polling): the run goes on for them. */
-  sockets: Map<object, () => void>;
+  /** Connections that asked and are still open (the Backup tab, polling), each with who asked over it: the run goes on for them. */
+  sockets: Map<object, { owner: unknown; dispose: () => void }>;
   /** Asked by something with no connection to watch, which never goes away: the run goes on to the end. */
   pinned: boolean;
   settled: boolean;
@@ -254,6 +272,13 @@ const flights = new Map<string, Flight>();
 const finished = new Map<string, { at: number; value: MeasuredBackup }>();
 /** Sizings that failed, kept as briefly as answers are, so a page asking again does not start one again and again. */
 const failed = new Map<string, { at: number; error: unknown }>();
+/**
+ * Sizings stopped at the time limit (a read that never returned): failed
+ * until someone asks again on purpose (`retry`), never retried by a page that
+ * is only polling, however long ago. At most `STUCK_KEPT`, the oldest dropped.
+ */
+const stuck = new Map<string, { error: unknown }>();
+const STUCK_KEPT = 32;
 let runsStarted = 0;
 
 /** Sizings started since the process began (tests: two callers, one run). */
@@ -265,6 +290,7 @@ export function estimateRunsStarted(): number {
 export function clearEstimateCacheForTests(): void {
   finished.clear();
   failed.clear();
+  stuck.clear();
 }
 
 type SizingRequest = Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection };
@@ -337,6 +363,14 @@ export function setSizingLimitsForTests(limits: { queued?: number | null; timeLi
   }
 }
 
+/**
+ * Places in the sizing queue: a backup start's run goes first, then an
+ * estimate an administrator asked for, then any other estimate. Only the last
+ * is ever refused for a full queue, so callers without `operator.admin` cannot
+ * keep the operator's Backup tab waiting.
+ */
+export const SIZING_PRIORITY = { estimate: 0, adminEstimate: 1, start: 2 } as const;
+
 /** Easy is already measuring as many backups as it queues: try again shortly. */
 export class SizingBusyError extends Error {
   constructor() {
@@ -354,8 +388,13 @@ const slotQueue: Array<{ flight: Flight; wake: () => void }> = [];
  * queue. With nobody waiting, the slot is free.
  */
 function passSlotOn(): void {
-  const first = slotQueue.findIndex((waiting) => waiting.flight.priority);
-  const [next] = slotQueue.splice(Math.max(0, first), 1);
+  let first = 0;
+  for (let at = 1; at < slotQueue.length; at += 1) {
+    if (slotQueue[at].flight.priority > slotQueue[first].flight.priority) {
+      first = at;
+    }
+  }
+  const [next] = slotQueue.splice(first, 1);
   if (next) {
     next.wake();
   } else {
@@ -449,14 +488,20 @@ function forgetExpired(now: number): void {
  * instance's one sizing slot. A new run past a full queue is refused
  * (`SizingBusyError`), unless a backup start waits for it (`priority`).
  */
-function flightFor(key: string, request: SizingRequest, partBytes: number, priority = false): Flight {
+function flightFor(
+  key: string,
+  request: SizingRequest,
+  partBytes: number,
+  priority: number = SIZING_PRIORITY.estimate,
+): Flight {
   const running = flights.get(key);
   // A run being stopped (everyone left) is not joined: this caller starts afresh.
   if (running && !running.controller.signal.aborted) {
-    running.priority ||= priority;
+    running.priority = Math.max(running.priority, priority);
     return running;
   }
-  if (!priority && slotHeld && slotQueue.length >= maxQueued) {
+  // Only an estimate for a caller without `operator.admin` is ever turned away.
+  if (priority === SIZING_PRIORITY.estimate && slotHeld && slotQueue.length >= maxQueued) {
     throw new SizingBusyError();
   }
   const controller = new AbortController();
@@ -468,7 +513,7 @@ function flightFor(key: string, request: SizingRequest, partBytes: number, prior
     progress,
     priority,
     waiters: 0,
-    sockets: new Map<object, () => void>(),
+    sockets: new Map<object, { owner: unknown; dispose: () => void }>(),
     pinned: false,
     settled: false,
   } as Omit<Flight, "promise"> as Flight;
@@ -480,7 +525,7 @@ function flightFor(key: string, request: SizingRequest, partBytes: number, prior
     const limit = new Promise<never>((_resolve, reject) => {
       timer = setTimeout(() => {
         const error = new Error(
-          `backup: measuring this backup took longer than ${Math.round(timeLimitMs / 1000)} seconds`,
+          `backup: measuring this backup took longer than ${Math.round(timeLimitMs / 1000)} seconds, so it was stopped. Ask again to measure it once more.`,
         );
         timedOut = true;
         controller.abort(error);
@@ -509,11 +554,22 @@ function flightFor(key: string, request: SizingRequest, partBytes: number, prior
     (value) => {
       finished.set(key, { at: Date.now(), value });
       failed.delete(key);
+      stuck.delete(key);
     },
     (error: unknown) => {
-      // A run stopped because nobody wanted it is not a failure; one stopped
-      // at the time limit is, so the next look does not start it again at once.
-      if (!controller.signal.aborted || timedOut) {
+      // A run stopped because nobody wanted it is not a failure. One stopped
+      // at the time limit is, and stays one until someone asks again on
+      // purpose: polling would only start the stuck read again.
+      if (timedOut) {
+        stuck.delete(key);
+        stuck.set(key, { error });
+        for (const old of stuck.keys()) {
+          if (stuck.size <= STUCK_KEPT) {
+            break;
+          }
+          stuck.delete(old);
+        }
+      } else if (!controller.signal.aborted) {
         failed.set(key, { at: Date.now(), error });
       }
     },
@@ -521,10 +577,15 @@ function flightFor(key: string, request: SizingRequest, partBytes: number, prior
   void promise
     .finally(() => {
       flight.settled = true;
-      for (const dispose of flight.sockets.values()) {
+      for (const { dispose } of flight.sockets.values()) {
         dispose();
       }
       flight.sockets.clear();
+      for (const [owner, run] of runOfOwner) {
+        if (run === flight) {
+          runOfOwner.delete(owner);
+        }
+      }
       if (flights.get(key) === flight) {
         flights.delete(key);
       }
@@ -540,32 +601,51 @@ type WatchedSocket = {
   off?: (event: "close", listener: () => void) => unknown;
 };
 
-/** The run each watching connection keeps going: one per connection. */
-const runOfSocket = new WeakMap<object, Flight>();
+/**
+ * The run each caller keeps going: one per person (`owner`, the signed-in
+ * user), or per connection when the caller is no one in particular. Asking
+ * for another backup lets the last one go, over any of that person's
+ * connections, so several open pages cannot hold more than one place in the
+ * queue.
+ */
+const runOfOwner = new Map<unknown, Flight>();
 
 function socketOf(client: unknown): WatchedSocket | null {
   const socket = (client as { socket?: unknown } | null | undefined)?.socket as Partial<WatchedSocket> | undefined;
   return socket && typeof socket.once === "function" ? (socket as WatchedSocket) : null;
 }
 
-/** Keeps a run going while `client`'s connection is open, or to its end when there is no connection to watch. */
-function watch(flight: Flight, client: unknown): void {
+/** Stops watching `flight` over every connection of `owner`, and stops the run if nobody else wants it. */
+function letGo(flight: Flight, owner: unknown): void {
+  for (const [socket, watcher] of flight.sockets) {
+    if (watcher.owner === owner) {
+      watcher.dispose();
+      flight.sockets.delete(socket);
+    }
+  }
+  releaseIfUnwanted(flight);
+}
+
+/**
+ * Keeps a run going while `client`'s connection is open, or to its end when
+ * there is no connection to watch. `owner` is who asked (null: whoever is on
+ * this connection).
+ */
+function watch(flight: Flight, client: unknown, owner: string | null): void {
   const socket = socketOf(client);
   if (!socket) {
     flight.pinned = true;
     return;
   }
+  const who: unknown = owner ?? socket;
+  const previous = runOfOwner.get(who);
+  if (previous && previous !== flight) {
+    letGo(previous, who);
+  }
+  runOfOwner.set(who, flight);
   if (flight.sockets.has(socket)) {
     return;
   }
-  // One live run per connection: asking for another backup lets the last one go.
-  const previous = runOfSocket.get(socket);
-  if (previous && previous !== flight) {
-    previous.sockets.get(socket)?.();
-    previous.sockets.delete(socket);
-    releaseIfUnwanted(previous);
-  }
-  runOfSocket.set(socket, flight);
   if (typeof socket.readyState === "number" && socket.readyState >= 2) {
     releaseIfUnwanted(flight);
     return;
@@ -575,7 +655,7 @@ function watch(flight: Flight, client: unknown): void {
     releaseIfUnwanted(flight);
   };
   socket.once("close", onClose);
-  flight.sockets.set(socket, () => socket.off?.("close", onClose));
+  flight.sockets.set(socket, { owner: who, dispose: () => socket.off?.("close", onClose) });
 }
 
 /**
@@ -599,7 +679,12 @@ export async function measureBackup(
   if (cached) {
     return cached.value;
   }
-  const flight = flightFor(key, request, partBytes, options.priority === true);
+  const flight = flightFor(
+    key,
+    request,
+    partBytes,
+    options.priority === true ? SIZING_PRIORITY.start : SIZING_PRIORITY.estimate,
+  );
   flight.waiters += 1;
   try {
     return await untilAborted(flight.promise, options.signal);
@@ -621,7 +706,12 @@ export type SizingLook =
  * stops once it closes and nothing else wants it. A failed run's error is
  * thrown, here and to the next look for a minute.
  */
-export function lookAtBackupSizing(asked: SizingRequest, partBytes: number, client: unknown): SizingLook {
+export function lookAtBackupSizing(
+  asked: SizingRequest,
+  partBytes: number,
+  client: unknown,
+  caller: { owner?: string | null; admin?: boolean; retry?: boolean } = {},
+): SizingLook {
   const request = normaliseSizingRequest(asked);
   validateExportScope(request.scope, request.selection);
   const key = sizingKey(request, partBytes);
@@ -630,12 +720,22 @@ export function lookAtBackupSizing(asked: SizingRequest, partBytes: number, clie
   if (cached) {
     return { state: "ready", value: cached.value };
   }
-  const failure = failed.get(key);
+  if (caller.retry === true && !flights.has(key)) {
+    // Asked again on purpose: whatever failed before is tried once more.
+    stuck.delete(key);
+    failed.delete(key);
+  }
+  const failure = stuck.get(key) ?? failed.get(key);
   if (failure && !flights.has(key)) {
     throw failure.error;
   }
-  const flight = flightFor(key, request, partBytes);
-  watch(flight, client);
+  const flight = flightFor(
+    key,
+    request,
+    partBytes,
+    caller.admin === true ? SIZING_PRIORITY.adminEstimate : SIZING_PRIORITY.estimate,
+  );
+  watch(flight, client, caller.owner ?? null);
   const writer = flight.progress.writer;
   return {
     state: "measuring",
@@ -680,7 +780,12 @@ export async function planEstimate(
   summary: ManifestSummaryV7;
   entries: { total: number; files: FolderFileCounts };
 }> {
-  const plan = await planner(measured.archiveBytes, { largestPartBytes: measured.largestPartBytes });
+  // Part of the backup was not measured: its size is unknown, so it is
+  // planned as if it had no end, which only the rolling window can hold.
+  const notMeasured = measured.notMeasured ?? [];
+  const plan = await planner(notMeasured.length > 0 ? Number.MAX_SAFE_INTEGER : measured.archiveBytes, {
+    largestPartBytes: measured.largestPartBytes,
+  });
   const summary = await buildManifestSummary({
     counts,
     restoredBytes: measured.bytes,
@@ -697,6 +802,7 @@ export async function planEstimate(
       freeBytes: plan.freeBytes,
       mode: plan.mode,
       fits: plan.fits,
+      ...(notMeasured.length > 0 ? { notMeasured } : {}),
     },
     summary,
     entries: { total: measured.entries, files: measured.files },
