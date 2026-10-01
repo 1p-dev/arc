@@ -260,3 +260,112 @@ describe("a message stored with the inbound media note in front", () => {
     expect(stripEnvelopeFromMessage(lookalike)).toBe(lookalike);
   });
 });
+
+describe("a message stored with a document's text or a channel placeholder among the sender's words", () => {
+  const NOTE_CUTOVER = Date.UTC(2026, 9, 1, 12, 0);
+  const CONTEXT_CUTOVER = Date.UTC(2026, 9, 2, 12, 0);
+  const BETWEEN = NOTE_CUTOVER + 60_000;
+  const BEFORE_BOTH = NOTE_CUTOVER - 60_000;
+  const AFTER_BOTH = CONTEXT_CUTOVER + 60_000;
+  const PDF = "report---6f1c2d3e-0000-4000-8000-000000000005.pdf";
+  const VOICE = "file_150---6f1c2d3e-0000-4000-8000-000000000006.ogg";
+  let stateDir: string;
+
+  beforeEach(() => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "stored-context-"));
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    recordInboundMediaNoteCutover(NOTE_CUTOVER);
+    recordInboundMediaNoteCutover(CONTEXT_CUTOVER, "context");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  const fileBlock = (name: string) =>
+    `<file name="${name}" mime="application/pdf">\nquarterly figures, page one\n</file>`;
+  const manifest = (name: string, mimeType: string) =>
+    `<chat-attachments>${JSON.stringify([
+      { workspaceId: "ws-main", path: `media/inbound/${name}`, fileName: name, mimeType, size: 10 },
+    ])}</chat-attachments>`;
+  const row = (timestamp: number, text: string) => ({ role: "user", timestamp, content: [{ type: "text", text }] });
+
+  test("shows a PDF sent after the note's cut-over as its file alone, without the extracted text", () => {
+    // The operator's report: the PDF's text was shown as the sender's words.
+    const result = stripEnvelopeFromMessage(
+      row(BETWEEN, `<media:document>\n\n${fileBlock(PDF)}\n\n${manifest(PDF, "application/pdf")}`),
+    ) as { content: Array<{ text?: string }> };
+
+    expect(result.content).toEqual([{ type: "text", text: manifest(PDF, "application/pdf") }]);
+  });
+
+  test("keeps the caption the sender wrote with the PDF", () => {
+    const result = stripEnvelopeFromMessage(
+      row(BETWEEN, `the figures you asked for\n\n${fileBlock(PDF)}\n\n${manifest(PDF, "application/pdf")}`),
+    ) as { content: Array<{ text?: string }> };
+
+    expect(result.content[0]?.text).toBe(`the figures you asked for\n\n${manifest(PDF, "application/pdf")}`);
+  });
+
+  test("shows a voice note sent after the note's cut-over without the channel's placeholder", () => {
+    const result = stripEnvelopeFromMessage(row(BETWEEN, `<media:audio>\n\n${manifest(VOICE, "audio/ogg")}`)) as {
+      content: Array<{ text?: string }>;
+    };
+
+    expect(result.content[0]?.text).toBe(manifest(VOICE, "audio/ogg"));
+  });
+
+  test("shows an older PDF, stored with the note in front, as its file alone", () => {
+    const pdfPath = path.join(easyStatePath("media", "inbound"), PDF);
+    const note = buildInboundMediaNote({
+      MediaPath: pdfPath,
+      MediaType: "application/pdf",
+      MediaUrl: pdfPath,
+    }) as string;
+    const result = stripEnvelopeFromMessage(
+      row(BEFORE_BOTH, [note, INBOUND_MEDIA_REPLY_HINT, `<media:document>\n\n${fileBlock(PDF)}`].join("\n")),
+    ) as { content: Array<Record<string, unknown>> };
+
+    expect(result.content).toEqual([
+      { type: "file", mediaPath: pdfPath, fileName: "report.pdf", mimeType: "application/pdf" },
+    ]);
+  });
+
+  test("shows an older voice note as its recording alone, without the placeholder", () => {
+    const voicePath = path.join(easyStatePath("media", "inbound"), VOICE);
+    const note = buildInboundMediaNote({ MediaPath: voicePath, MediaType: "audio/ogg", MediaUrl: voicePath }) as string;
+    const result = stripEnvelopeFromMessage(
+      row(BEFORE_BOTH, [note, INBOUND_MEDIA_REPLY_HINT, "<media:audio>"].join("\n")),
+    ) as { content: Array<Record<string, unknown>> };
+
+    expect(result.content).toEqual([
+      { type: "audio", mediaPath: voicePath, fileName: "file_150.ogg", mimeType: "audio/ogg" },
+    ]);
+  });
+
+  test("shows a row as stored when a block names a file the row does not carry, or the row came later", () => {
+    const strangers = [
+      // A block naming some other file, as a sender could type one.
+      row(
+        BETWEEN,
+        `hello\n\n${fileBlock("other---6f1c2d3e-0000-4000-8000-000000000007.pdf")}\n\n${manifest(PDF, "application/pdf")}`,
+      ),
+      // A manifest naming a file the runtime never put in media/inbound.
+      row(
+        BETWEEN,
+        `<media:document>\n\n${fileBlock(PDF)}\n\n<chat-attachments>${JSON.stringify([{ workspaceId: "ws-main", path: `notes/${PDF}`, fileName: PDF, mimeType: "application/pdf", size: 10 }])}</chat-attachments>`,
+      ),
+      // After the context cut-over no row carries either.
+      row(AFTER_BOTH, `<media:document>\n\n${fileBlock(PDF)}\n\n${manifest(PDF, "application/pdf")}`),
+    ];
+    for (const stranger of strangers) {
+      expect(stripEnvelopeFromMessage(stranger)).toEqual(stranger);
+    }
+    const fromPeer = {
+      ...row(BETWEEN, `<media:audio>\n\n${manifest(VOICE, "audio/ogg")}`),
+      provenance: { kind: "remote_peer" },
+    };
+    expect(stripEnvelopeFromMessage(fromPeer)).toBe(fromPeer);
+  });
+});

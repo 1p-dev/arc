@@ -20,9 +20,10 @@ import { resolveReplyDirectives } from "./get-reply-directives.js";
 import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
 import { finalizeInboundContext } from "./inbound-context.js";
-import { importInboundMediaAttachments } from "./inbound-media-attachments.js";
+import { importInboundMedia } from "./inbound-media-attachments.js";
+import { transcribeInboundVoiceNotes } from "./inbound-voice-notes.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
-import { initSessionState } from "./session.js";
+import { initSessionState, resolveSessionStateKey } from "./session.js";
 import { stageSandboxMedia } from "./stage-sandbox-media.js";
 import { createTypingController } from "./typing.js";
 
@@ -76,6 +77,7 @@ async function applyMediaUnderstandingIfNeeded(params: {
   cfg: EasyConfig;
   agentDir?: string;
   activeModel: { provider: string; model?: string };
+  inboundTurn: true;
 }): Promise<boolean> {
   if (!hasInboundMedia(params.ctx)) {
     return false;
@@ -173,12 +175,34 @@ export async function getReplyFromConfig(
       cfg,
       agentDir,
       activeModel: { provider, model },
+      inboundTurn: true,
     });
     await applyLinkUnderstandingIfNeeded({
       ctx: finalized,
       cfg,
     });
   }
+
+  // The message's files go to the chat's workspace, and its voice notes
+  // through the web chat's voice-note step, before anything reads the
+  // message's text: the transcript is the sender's words for commands, the
+  // session and the turn alike, as a web voice note's is. Before sandbox
+  // staging too, which rewrites the message's paths.
+  const inboundSessionKey = resolveSessionStateKey({ ctx: finalized, cfg });
+  const importedMedia = await importInboundMedia({
+    ctx: finalized,
+    cfg,
+    agentId,
+    sessionKey: inboundSessionKey,
+    workspaceDir,
+  });
+  const inboundAttachments = await transcribeInboundVoiceNotes({
+    ctx: finalized,
+    cfg,
+    agentId,
+    sessionKey: inboundSessionKey,
+    imported: importedMedia,
+  });
   emitPreAgentMessageHooks({
     ctx: finalized,
     cfg,
@@ -347,16 +371,6 @@ export async function getReplyFromConfig(
   }
   directives = inlineActionResult.directives;
   abortedLastRun = inlineActionResult.abortedLastRun ?? abortedLastRun;
-
-  // Before sandbox staging, which rewrites the message's paths: the import
-  // reads the media store's own files.
-  const inboundAttachments = await importInboundMediaAttachments({
-    ctx,
-    cfg,
-    agentId,
-    sessionKey,
-    workspaceDir,
-  });
 
   await stageSandboxMedia({
     ctx,

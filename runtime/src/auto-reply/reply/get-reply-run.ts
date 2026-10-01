@@ -11,6 +11,7 @@ import { resolveSessionFilePath, resolveSessionFilePathOptions } from "../../con
 import { upsertSessionStoreEntry } from "../../config/sessions/store.js";
 import type { SessionEntry } from "../../config/sessions/types.js";
 import { logVerbose } from "../../globals.js";
+import { extractMediaUserText } from "../../media-understanding/format.js";
 import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
@@ -215,7 +216,11 @@ export async function runPreparedReply(
     isNewSession ? sessionCtx : { ...sessionCtx, ThreadStarterBody: undefined },
   );
   const extraSystemPromptParts = [inboundMetaPrompt, groupChatContext, groupIntro, groupSystemPrompt].filter(Boolean);
-  const baseBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
+  const storedBody = sessionCtx.BodyStripped ?? sessionCtx.Body ?? "";
+  // A file the message carries in its manifest needs no channel placeholder
+  // (`<media:document>`) standing in for it among the sender's words; the
+  // placeholder is read as the media understanding pass reads it.
+  const baseBody = inboundAttachments.length > 0 ? (extractMediaUserText(storedBody) ?? "") : storedBody;
   // Use CommandBody/RawBody for command detection (clean message without structural context).
   const rawBodyTrimmed = (ctx.CommandBody ?? ctx.RawBody ?? ctx.Body ?? "").trim();
   const baseBodyTrimmedRaw = baseBody.trim();

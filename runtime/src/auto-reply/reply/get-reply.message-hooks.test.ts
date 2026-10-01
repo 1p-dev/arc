@@ -40,6 +40,7 @@ vi.mock("./get-reply-inline-actions.js", () => ({
 }));
 vi.mock("./session.js", () => ({
   initSessionState: mocks.initSessionState,
+  resolveSessionStateKey: () => "agent:main:telegram:-100123",
 }));
 
 const { getReplyFromConfig } = await import("./get-reply.js");

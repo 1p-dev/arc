@@ -110,6 +110,20 @@ export type MsgContext = {
   Transcript?: string;
   MediaUnderstanding?: MediaUnderstandingOutput[];
   MediaUnderstandingDecisions?: MediaUnderstandingDecision[];
+  /**
+   * Model-only text the media understanding pass produced about this message's
+   * files on an inbound reply turn: image and video descriptions, and the text
+   * extracted from a document. It travels in the message's `inbound-media`
+   * entry (`media-note.ts`), never in the sender's words.
+   */
+  InboundMediaContext?: string;
+  /**
+   * The attachment indexes (`MediaPaths` order) transcribed as voice notes by
+   * the web chat's voice-note step (`inbound-voice-notes.ts`). Their transcript
+   * is the sender's words, so the inbound media note leaves them out, as no
+   * note accompanies a web voice note.
+   */
+  TranscribedVoiceNoteIndexes?: number[];
   LinkUnderstanding?: string[];
   Prompt?: string;
   MaxChars?: number;

@@ -1173,4 +1173,69 @@ describe("applyMediaUnderstanding", () => {
     expect(ctx.Body).toContain("<file");
     expect(ctx.Body).toContain("vendor-json");
   });
+
+  describe("on an inbound reply turn", () => {
+    // The sender's message stores only what they sent: what this pass makes of
+    // the files goes to the message's inbound-media entry instead (2026-10-01).
+    it("keeps a document's text out of the sender's words, and hands the model the same block", async () => {
+      const csvPath = await createTempMediaFile({ fileName: "data.bin", content: '"a","b"\n"1","2"' });
+      const before: MsgContext = { Body: "<media:file> see attached", MediaPath: csvPath };
+      const after: MsgContext = { Body: "<media:file> see attached", MediaPath: csvPath };
+
+      await applyMediaUnderstanding({ ctx: before, cfg: createMediaDisabledConfig() });
+      const result = await applyMediaUnderstanding({ ctx: after, cfg: createMediaDisabledConfig(), inboundTurn: true });
+
+      expect(result.appliedFile).toBe(true);
+      expect(after.Body).toBe("<media:file> see attached");
+      expect(after.InboundMediaContext).toMatch(/^<file name="data\.bin" mime="text\/csv">\n/);
+      // Exactly what the body used to carry after the sender's words.
+      expect(before.Body).toBe(`<media:file> see attached\n\n${after.InboundMediaContext}`);
+    });
+
+    it("keeps an image description out of the sender's words", async () => {
+      const imagePath = await createTempMediaFile({ fileName: "photo.jpg", content: "image-bytes" });
+      const ctx: MsgContext = { Body: "<media:image> show Dom", MediaPath: imagePath, MediaType: "image/jpeg" };
+      mockedRunExec.mockResolvedValue({ stdout: "image description\n", stderr: "" });
+
+      const result = await applyMediaUnderstanding({
+        ctx,
+        cfg: {
+          tools: {
+            media: {
+              image: {
+                enabled: true,
+                models: [
+                  { type: "cli", command: "gemini", args: ["--file", "{{MediaPath}}", "--prompt", "{{Prompt}}"] },
+                ],
+              },
+            },
+          },
+        },
+        inboundTurn: true,
+      });
+
+      expect(result.appliedImage).toBe(true);
+      expect(ctx.Body).toBe("<media:image> show Dom");
+      expect(ctx.CommandBody).toBeUndefined();
+      expect(ctx.InboundMediaContext).toBe("[Image]\nDescription:\nimage description");
+      // Recorded, so the inbound media note and the manifest leave the picture out.
+      expect(ctx.MediaUnderstanding?.map((output) => output.kind)).toEqual(["image.description"]);
+    });
+
+    it("leaves a voice note to the web chat's voice-note step", async () => {
+      const ctx = await createAudioCtx();
+
+      const result = await applyMediaUnderstanding({
+        ctx,
+        cfg: createGroqAudioConfig(),
+        providers: createGroqProviders(),
+        inboundTurn: true,
+      });
+
+      expect(result.appliedAudio).toBe(false);
+      expect(ctx.Transcript).toBeUndefined();
+      expect(ctx.Body).toBe("<media:audio>");
+      expect(ctx.InboundMediaContext).toBeUndefined();
+    });
+  });
 });

@@ -115,6 +115,9 @@ export function resolveInboundMediaNoteEntries(ctx: MsgContext): InboundMediaNot
       }
     }
   }
+  // A voice note transcribed by the web chat's voice-note step is the sender's
+  // words, and a web voice note carries no note either.
+  const voiceNotes = new Set(ctx.TranscribedVoiceNoteIndexes ?? []);
   const pathsFromArray = Array.isArray(ctx.MediaPaths) ? ctx.MediaPaths : undefined;
   const paths =
     pathsFromArray && pathsFromArray.length > 0 ? pathsFromArray : ctx.MediaPath?.trim() ? [ctx.MediaPath.trim()] : [];
@@ -137,7 +140,7 @@ export function resolveInboundMediaNoteEntries(ctx: MsgContext): InboundMediaNot
       index,
     }))
     .filter((entry) => {
-      if (suppressed.has(entry.index)) {
+      if (suppressed.has(entry.index) || voiceNotes.has(entry.index)) {
         return false;
       }
       // Strip audio attachments when transcription succeeded - the transcript is already
@@ -188,18 +191,26 @@ export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
 }
 
 /**
- * The note and the reply hint as the typed entry that carries them, or
- * undefined when the message has no file the model still needs told about.
- * The text is exactly the two lines that used to open the message.
+ * The note and the reply hint as the typed entry that carries them, then what
+ * the media understanding pass made of the files, or undefined when there is
+ * neither. The note's text is exactly the two lines that used to open the
+ * message; the rest is exactly what used to follow the sender's words.
  */
 export function buildInboundMediaSystemEntry(ctx: MsgContext): InboundSystemEntry | undefined {
   const note = buildInboundMediaNote(ctx);
-  if (!note) {
+  // What the media understanding pass made of the files (image and video
+  // descriptions, a document's text), which used to follow the sender's words
+  // in the same message, follows the note here instead.
+  const understood = ctx.InboundMediaContext?.trim();
+  const text = [note ? `${note}\n${INBOUND_MEDIA_REPLY_HINT}` : undefined, understood]
+    .filter((part): part is string => Boolean(part))
+    .join("\n\n");
+  if (!text) {
     return undefined;
   }
   return {
     type: INBOUND_MEDIA_ENTRY_TYPE,
-    text: `${note}\n${INBOUND_MEDIA_REPLY_HINT}`,
+    text,
     idempotencyKey: INBOUND_MEDIA_ENTRY_TYPE,
   };
 }
