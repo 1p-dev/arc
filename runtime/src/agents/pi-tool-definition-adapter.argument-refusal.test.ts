@@ -137,3 +137,95 @@ describe("a tool that refuses its input itself", () => {
     expect(verdict?.exploratory).toBe(false);
   });
 });
+
+/**
+ * Unknown parameters, from the same shakedown: `workspace_id` for
+ * `workspaceId` wrote into the project's default Workspace, and a nested
+ * `settings` object on `memory_system_settings_set` answered "Updated" and
+ * changed nothing. Both ran; neither should have run as it did.
+ */
+describe("a parameter the tool does not take", () => {
+  function writeTool(execute: AgentTool["execute"]): AgentTool {
+    return {
+      name: "workspace_write_file",
+      label: "Write File",
+      description: "write",
+      parameters: {
+        type: "object",
+        required: ["path", "content"],
+        properties: {
+          workspaceId: { type: "string", description: "Omit for the project's default Workspace." },
+          path: { type: "string" },
+          content: { type: "string" },
+        },
+      } as never,
+      execute,
+    };
+  }
+
+  function settingsTool(execute: AgentTool["execute"]): AgentTool {
+    return {
+      name: "memory_system_settings_set",
+      label: "Set Memory System Settings",
+      description: "settings",
+      parameters: {
+        type: "object",
+        required: ["slug"],
+        properties: {
+          slug: { type: "string" },
+          threshold_files: { type: "integer" },
+          threshold_minutes: { type: "integer" },
+          enabled: { type: "boolean" },
+        },
+      } as never,
+      execute,
+    };
+  }
+
+  it("reads the other spelling of a declared parameter as that parameter", async () => {
+    const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
+    await runOneCall(writeTool(execute), { workspace_id: "ws-2", path: "notes.md", content: "hello" });
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    // The write goes where it was aimed, not into the default Workspace.
+    expect(execute.mock.calls[0]?.[1]).toEqual({ workspaceId: "ws-2", path: "notes.md", content: "hello" });
+  });
+
+  it("refuses an undeclared object instead of answering a no-op as done", async () => {
+    const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok", message: "Updated." }));
+    const result = await runOneCall(settingsTool(execute), {
+      slug: "team-notes",
+      settings: { sleep: { enabled: true } },
+    });
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(result.isError).toBe(true);
+    const text = resultText(result);
+    expect(text).toContain("`settings` is not a parameter of memory_system_settings_set");
+    expect(text).toContain("threshold_files");
+    expect(nudgeVerdict(result)?.exploratory).toBe(true);
+  });
+
+  it("names the parameter a typo meant", async () => {
+    const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
+    const result = await runOneCall(writeTool(execute), { workspcaeId: "ws-2", path: "notes.md", content: "x" });
+
+    expect(execute).not.toHaveBeenCalled();
+    expect(resultText(result)).toContain("did you mean `workspaceId`?");
+  });
+
+  it("lets a tool that takes free-form keys keep them", async () => {
+    const execute = vi.fn(async (_id: string, _params: unknown) => jsonResult({ status: "ok" }));
+    const tool: AgentTool = {
+      name: "cron",
+      label: "Cron",
+      description: "cron",
+      parameters: { type: "object", properties: { action: { type: "string" } }, additionalProperties: true } as never,
+      execute,
+    };
+    await runOneCall(tool, { action: "add", project_id: "p-1", schedule: "0 9 * * *" });
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(execute.mock.calls[0]?.[1]).toEqual({ action: "add", project_id: "p-1", schedule: "0 9 * * *" });
+  });
+});

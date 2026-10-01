@@ -2,13 +2,36 @@
  * The model's tool-call arguments, checked once for every tool before the tool
  * runs.
  *
- * AN ARGUMENT ERROR READ AS A FAULT (v0.3.280 shakedown on the Kubernetes dev
- * tenant). The model runner validates arguments before `execute` and turns a
- * failure into a bare sentence ("Validation failed for tool ..."), so the
- * save_memory nudge treated the agent's own malformed call as a lesson to
- * distil, and main went off to write a memory about a mistyped
- * `context_search` argument. The runner keeps only `error.message` from
- * whatever it catches, so a class or a field on the error cannot reach a
+ * Two defects shared a root here (v0.3.280 shakedown on the Kubernetes dev
+ * tenant).
+ *
+ * UNKNOWN PARAMETERS WERE SILENTLY DROPPED. JSON Schema allows any key an
+ * object schema does not name, and almost no tool schema says otherwise, so a
+ * call with a misspelt parameter ran as if the parameter had been left out:
+ * `workspace_id` for `workspaceId` wrote into the project's default Workspace,
+ * and a nested `settings` object on `memory_system_settings_set` answered
+ * "Updated" and changed nothing. Now the other spelling of a declared name
+ * (case and separators only, `workspace_id` for `workspaceId`) is read as that
+ * name, which is what the `common.ts` helpers already did for the tools that
+ * read through them; and any other parameter the tool does not take is
+ * refused, by name, with the parameter it most likely meant. That is the
+ * convention the model already knows from other agent harnesses ("an
+ * unexpected parameter was provided"), and the schema stays exactly what the
+ * provider is sent: the check reads it, it does not rewrite it.
+ *
+ * A schema that takes free-form keys says so and is left alone:
+ * `additionalProperties` set to `true` or to a schema, `patternProperties`, no
+ * `properties` at all, or a union branch that is any of those. Only the top
+ * level is checked. A nested object without `additionalProperties: false`
+ * keeps JSON Schema's default, and one with it is already refused by the
+ * schema validator below.
+ *
+ * AN ARGUMENT ERROR READ AS A FAULT. The model runner validates arguments
+ * before `execute` and turns a failure into a bare sentence ("Validation failed
+ * for tool ..."), so the save_memory nudge treated the agent's own malformed
+ * call as a lesson to distil, and main went off to write a memory about a
+ * mistyped `context_search` argument. The runner keeps only `error.message`
+ * from whatever it catches, so a class or a field on the error cannot reach a
  * reader. The refusal therefore travels as the coded envelope every other
  * refusal uses, `{status:"error", tool, error:"invalid_argument", message}`,
  * serialised into that message: `tool-refusal.ts` reads the code from a text
@@ -21,10 +44,15 @@
  */
 
 import { validateToolArguments } from "@earendil-works/pi-ai";
+import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
 
 /** The refusal code an argument the tool cannot take is answered with. In
  *  `PLATFORM_REFUSAL_CODES`, so it never arms the save_memory nudge. */
 export const TOOL_ARGUMENT_REFUSAL_CODE = "invalid_argument";
+
+/** The longest parameter list a refusal spells out; a larger tool is named
+ *  by count so the refusal stays short. */
+const MAX_LISTED_PARAMETERS = 24;
 
 /** The validator's message ends with the whole call echoed back; the model
  *  already has its call, and a long `content` would make the envelope too big
@@ -35,6 +63,184 @@ type SchemaRecord = Record<string, unknown>;
 
 function asSchema(value: unknown): SchemaRecord | undefined {
   return value && typeof value === "object" && !Array.isArray(value) ? (value as SchemaRecord) : undefined;
+}
+
+/** Does this object schema take keys it does not name? */
+function takesFreeFormKeys(schema: SchemaRecord): boolean {
+  const additional = schema.additionalProperties;
+  if (additional === true || (additional && typeof additional === "object")) {
+    return true;
+  }
+  return asSchema(schema.patternProperties) !== undefined;
+}
+
+/**
+ * Every parameter name the schema declares at its top level, or `null` when
+ * the schema takes free-form keys and an unknown name is not an error.
+ *
+ * Union and intersection branches (`anyOf`, `oneOf`, `allOf`) add their names,
+ * and one free-form branch makes the whole schema free-form. A branch that
+ * names nothing (`{ required: ["query"] }`) is a constraint, not a shape, and
+ * adds nothing. A schema that names no parameter anywhere is free-form.
+ */
+export function declaredParameterNames(schema: unknown): string[] | null {
+  const root = asSchema(schema);
+  if (!root) {
+    return null;
+  }
+  const names = new Set<string>();
+  let sawProperties = false;
+  const visit = (node: SchemaRecord): boolean => {
+    if (takesFreeFormKeys(node)) {
+      return false;
+    }
+    const properties = asSchema(node.properties);
+    if (properties) {
+      sawProperties = true;
+      for (const name of Object.keys(properties)) {
+        names.add(name);
+      }
+    }
+    for (const key of ["anyOf", "oneOf", "allOf"] as const) {
+      const branches = node[key];
+      if (!Array.isArray(branches)) {
+        continue;
+      }
+      for (const branch of branches) {
+        const branchSchema = asSchema(branch);
+        if (branchSchema && !visit(branchSchema)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  if (!visit(root) || !sawProperties) {
+    return null;
+  }
+  return [...names];
+}
+
+/** Lower case with separators dropped: `workspace_id`, `workspaceId` and
+ *  `workspace-id` all read `workspaceid`. */
+function foldName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/** The declared parameter an unknown name most likely meant, if one is close. */
+export function nearestParameterName(unknown: string, declared: readonly string[]): string | undefined {
+  const folded = foldName(unknown);
+  if (!folded) {
+    return undefined;
+  }
+  const sameWhenFolded = declared.find((name) => foldName(name) === folded);
+  if (sameWhenFolded) {
+    return sameWhenFolded;
+  }
+  const maxDistance = folded.length >= 5 ? 2 : 1;
+  let best: { name: string; distance: number } | undefined;
+  for (const name of declared) {
+    const distance = boundedLevenshteinDistance(folded, foldName(name), maxDistance);
+    if (distance !== null && (!best || distance < best.distance)) {
+      best = { name, distance };
+    }
+  }
+  return best?.name;
+}
+
+export interface UnknownParameter {
+  name: string;
+  /** The declared parameter it most likely meant. */
+  suggestion?: string;
+}
+
+/**
+ * The call with each parameter the tool takes under another spelling renamed
+ * to the spelling the schema declares: `workspace_id` for `workspaceId`,
+ * `thresholdFiles` for `threshold_files`. The tool helpers in `common.ts`
+ * already read a camelCase parameter's snake_case spelling
+ * (`readSnakeCaseParamRaw`), but only for tools that read through them; this
+ * makes the spelling mean the same thing for every tool. A spelling whose
+ * declared name is also present is left for the refusal below, which names
+ * both.
+ */
+export function canonicaliseParameterSpellings(schema: unknown, args: unknown): unknown {
+  const record = asSchema(args);
+  if (!record) {
+    return args;
+  }
+  const declared = declaredParameterNames(schema);
+  if (!declared) {
+    return args;
+  }
+  const known = new Set(declared);
+  const byFoldedName = new Map<string, string>();
+  for (const name of declared) {
+    const folded = foldName(name);
+    // Two declared names that fold alike leave the spelling ambiguous.
+    byFoldedName.set(folded, byFoldedName.has(folded) ? "" : name);
+  }
+  let next: Record<string, unknown> | undefined;
+  for (const name of Object.keys(record)) {
+    if (known.has(name)) {
+      continue;
+    }
+    const target = byFoldedName.get(foldName(name));
+    if (!target || Object.hasOwn(record, target) || (next && Object.hasOwn(next, target))) {
+      continue;
+    }
+    next ??= { ...record };
+    next[target] = next[name];
+    delete next[name];
+  }
+  return next ?? args;
+}
+
+/** The top-level arguments the schema does not declare, in call order. */
+export function findUnknownParameters(schema: unknown, args: unknown): UnknownParameter[] {
+  const record = asSchema(args);
+  if (!record) {
+    return [];
+  }
+  const declared = declaredParameterNames(schema);
+  if (!declared) {
+    return [];
+  }
+  const known = new Set(declared);
+  return Object.keys(record)
+    .filter((name) => !known.has(name))
+    .map((name) => {
+      const suggestion = nearestParameterName(name, declared);
+      return suggestion ? { name, suggestion } : { name };
+    });
+}
+
+function quote(name: string): string {
+  return `\`${name}\``;
+}
+
+/** The sentence a call with unknown parameters is refused with. */
+export function describeUnknownParameters(
+  toolName: string,
+  unknown: readonly UnknownParameter[],
+  declared: readonly string[],
+): string {
+  const lines = unknown.map((entry) =>
+    entry.suggestion
+      ? `${quote(entry.name)} is not a parameter of ${toolName}; did you mean ${quote(entry.suggestion)}?`
+      : `${quote(entry.name)} is not a parameter of ${toolName}.`,
+  );
+  if (unknown.some((entry) => !entry.suggestion)) {
+    lines.push(
+      declared.length === 0
+        ? `${toolName} takes no parameters.`
+        : declared.length <= MAX_LISTED_PARAMETERS
+          ? `${toolName} takes: ${declared.join(", ")}.`
+          : `${toolName} takes ${declared.length} parameters; its schema lists them.`,
+    );
+  }
+  lines.push("The call did not run. Call it again with only the parameters it takes.");
+  return lines.join("\n");
 }
 
 function validatorMessage(error: unknown): string {
@@ -62,35 +268,59 @@ export interface CheckableTool {
 /**
  * Refuse a call the tool cannot take; return nothing when it can.
  *
- * Throws `toolArgumentRefusalError`.
+ * Throws `toolArgumentRefusalError`. Unknown parameters are named first; the
+ * schema check then runs on the call without them, so a call with both
+ * problems hears about both at once.
  */
 export function assertToolArguments(tool: CheckableTool, args: unknown): void {
-  if (!asSchema(tool.parameters)) {
+  const schema = asSchema(tool.parameters);
+  if (!schema) {
     return;
   }
+  const unknown = findUnknownParameters(schema, args);
+  const record = asSchema(args);
+  const checked =
+    unknown.length > 0 && record
+      ? Object.fromEntries(Object.entries(record).filter(([name]) => !unknown.some((entry) => entry.name === name)))
+      : args;
+  let schemaProblem: string | undefined;
   try {
     validateToolArguments(
       { name: tool.name, description: tool.description ?? "", parameters: tool.parameters as never },
-      { type: "toolCall", id: "", name: tool.name, arguments: (args ?? {}) as Record<string, unknown> },
+      { type: "toolCall", id: "", name: tool.name, arguments: (checked ?? {}) as Record<string, unknown> },
     );
   } catch (error) {
-    throw toolArgumentRefusalError(
-      tool.name,
-      `${validatorMessage(error)}\nThe call did not run. Correct the arguments and call it again.`,
+    schemaProblem = validatorMessage(error);
+  }
+  if (unknown.length === 0 && !schemaProblem) {
+    return;
+  }
+  const parts: string[] = [];
+  if (unknown.length > 0) {
+    parts.push(describeUnknownParameters(tool.name, unknown, declaredParameterNames(schema) ?? []));
+  }
+  if (schemaProblem) {
+    parts.push(
+      unknown.length > 0
+        ? `Also: ${schemaProblem}`
+        : `${schemaProblem}\nThe call did not run. Correct the arguments and call it again.`,
     );
   }
+  throw toolArgumentRefusalError(tool.name, parts.join("\n"));
 }
 
 /**
  * The `prepareArguments` every tool is given: the tool's own preparation
- * (aliases, legacy shapes), then the check. The check sees what the tool
- * would see, so an alias the tool maps is never refused.
+ * (aliases, legacy shapes), then the declared spelling of each parameter, then
+ * the check. The check sees what the tool would see, so an alias the tool maps
+ * is never refused.
  */
 export function prepareCheckedToolArguments(
   tool: CheckableTool & { prepareArguments?: (args: unknown) => unknown },
   args: unknown,
 ): unknown {
   const prepared = tool.prepareArguments ? tool.prepareArguments(args) : args;
-  assertToolArguments(tool, prepared);
-  return prepared;
+  const canonical = canonicaliseParameterSpellings(tool.parameters, prepared);
+  assertToolArguments(tool, canonical);
+  return canonical;
 }

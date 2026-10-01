@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { assertToolArguments, TOOL_ARGUMENT_REFUSAL_CODE } from "./tool-arguments.js";
+import {
+  assertToolArguments,
+  canonicaliseParameterSpellings,
+  declaredParameterNames,
+  findUnknownParameters,
+  nearestParameterName,
+  prepareCheckedToolArguments,
+  TOOL_ARGUMENT_REFUSAL_CODE,
+} from "./tool-arguments.js";
 import { readPlatformRefusalCodeFromText } from "./tool-refusal.js";
 
 /** The shape of `workspace_write_file`'s parameters that matter here. */
@@ -60,5 +68,130 @@ describe("the schema check", () => {
 
   it("leaves a tool with no schema alone", () => {
     expect(() => assertToolArguments({ name: "free" }, { anything: true })).not.toThrow();
+  });
+});
+
+describe("unknown parameters", () => {
+  it("refuses a nested object the tool does not take, and lists what it does take", () => {
+    const args = { slug: "team-notes", settings: { sleep: { enabled: true } } };
+    const refusal = refusalOf(() => prepareCheckedToolArguments(SETTINGS_SET, args));
+
+    expect(refusal.code).toBe(TOOL_ARGUMENT_REFUSAL_CODE);
+    expect(refusal.message).toContain("`settings` is not a parameter of memory_system_settings_set");
+    expect(refusal.message).toContain("slug, threshold_files, threshold_minutes, enabled");
+    expect(refusal.message).toContain("did not run");
+  });
+
+  it("names the parameter a misspelling most likely meant", () => {
+    const refusal = refusalOf(() =>
+      prepareCheckedToolArguments(WRITE_FILE, { path: "a.md", content: "x", workspcaeId: "ws-2" }),
+    );
+    expect(refusal.message).toContain(
+      "`workspcaeId` is not a parameter of workspace_write_file; did you mean `workspaceId`?",
+    );
+  });
+
+  it("reports a schema failure beside an unknown parameter", () => {
+    const refusal = refusalOf(() => prepareCheckedToolArguments(SETTINGS_SET, { slug: ["team"], settings: {} }));
+    expect(refusal.message).toContain("`settings`");
+    expect(refusal.message).toContain("Also:");
+    expect(refusal.message).toContain("slug");
+  });
+
+  it("says so when the tool takes no parameters", () => {
+    const refusal = refusalOf(() =>
+      prepareCheckedToolArguments(
+        { name: "project_list", parameters: { type: "object", properties: {} } },
+        { all: true },
+      ),
+    );
+    expect(refusal.message).toContain("`all` is not a parameter of project_list.\nproject_list takes no parameters.");
+  });
+
+  it("reads another spelling of a declared parameter as that parameter", () => {
+    const prepared = prepareCheckedToolArguments(WRITE_FILE, {
+      path: "a.md",
+      content: "x",
+      workspace_id: "ws-2",
+    });
+    expect(prepared).toEqual({ path: "a.md", content: "x", workspaceId: "ws-2" });
+    expect(prepareCheckedToolArguments(SETTINGS_SET, { slug: "team", thresholdFiles: 3 })).toEqual({
+      slug: "team",
+      threshold_files: 3,
+    });
+  });
+
+  it("refuses the other spelling when the declared one is there too", () => {
+    const refusal = refusalOf(() =>
+      prepareCheckedToolArguments(WRITE_FILE, {
+        path: "a.md",
+        content: "x",
+        workspaceId: "ws-1",
+        workspace_id: "ws-2",
+      }),
+    );
+    expect(refusal.message).toContain(
+      "`workspace_id` is not a parameter of workspace_write_file; did you mean `workspaceId`?",
+    );
+  });
+
+  it("checks what the tool's own preparation made of the call", () => {
+    const tool = {
+      ...WRITE_FILE,
+      prepareArguments: (args: unknown) => {
+        const { file_path, ...rest } = args as Record<string, unknown>;
+        return file_path === undefined ? rest : { ...rest, path: file_path };
+      },
+    };
+    expect(prepareCheckedToolArguments(tool, { file_path: "a.md", content: "x" })).toEqual({
+      path: "a.md",
+      content: "x",
+    });
+  });
+});
+
+describe("schemas that take free-form keys", () => {
+  it("leaves additionalProperties, patternProperties and property-less schemas alone", () => {
+    expect(declaredParameterNames({ type: "object", properties: { a: {} }, additionalProperties: true })).toBeNull();
+    expect(
+      declaredParameterNames({ type: "object", properties: { a: {} }, additionalProperties: { type: "string" } }),
+    ).toBeNull();
+    expect(declaredParameterNames({ type: "object", patternProperties: { "^x": {} } })).toBeNull();
+    expect(declaredParameterNames({ type: "object" })).toBeNull();
+    expect(
+      findUnknownParameters({ type: "object", properties: { a: {} }, additionalProperties: true }, { b: 1 }),
+    ).toEqual([]);
+  });
+
+  it("reads names from union branches and lets a free-form branch open the schema", () => {
+    expect(
+      declaredParameterNames({
+        type: "object",
+        properties: { action: { type: "string" } },
+        anyOf: [{ required: ["action"] }, { properties: { query: { type: "string" } } }],
+      })?.toSorted(),
+    ).toEqual(["action", "query"]);
+    expect(
+      declaredParameterNames({
+        anyOf: [
+          { type: "object", properties: { a: {} } },
+          { type: "object", additionalProperties: true },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("does not rename into a free-form schema", () => {
+    const schema = { type: "object", properties: { workspaceId: {} }, additionalProperties: true };
+    const args = { workspace_id: "ws-2" };
+    expect(canonicaliseParameterSpellings(schema, args)).toBe(args);
+  });
+});
+
+describe("nearestParameterName", () => {
+  it("matches case and separators first, then short typos", () => {
+    expect(nearestParameterName("WORKSPACE-ID", ["path", "workspaceId"])).toBe("workspaceId");
+    expect(nearestParameterName("qeury", ["query", "brief"])).toBe("query");
+    expect(nearestParameterName("settings", ["slug", "enabled", "threshold_files"])).toBeUndefined();
   });
 });
