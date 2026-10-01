@@ -52,7 +52,9 @@ describe("pi tool definition adapter", () => {
     } satisfies AgentTool;
 
     const [definition] = toToolDefinitions([tool]);
-    expect(definition?.prepareArguments).toBe(prepareArguments);
+    // Composed with the argument check (`tools/tool-arguments.ts`), which reads
+    // what the tool's own preparation made of the call: `legacy` is not a
+    // parameter of this tool, and the prepared call is not refused for it.
     expect(definition?.prepareArguments?.({ legacy: "value" })).toEqual({
       canonical: "value",
     });

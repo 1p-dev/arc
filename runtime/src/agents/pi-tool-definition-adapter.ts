@@ -11,6 +11,7 @@ import {
 } from "./pi-tools.before-tool-call.js";
 import { normalizeToolName } from "./tool-policy.js";
 import { jsonResult, payloadTextResult } from "./tools/common.js";
+import { prepareCheckedToolArguments } from "./tools/tool-arguments.js";
 import { classifyToolError } from "./tools/tool-error-context.js";
 import {
   isGatewayInvalidRequestRefusal,
@@ -203,7 +204,13 @@ export function toToolDefinitions(tools: AnyAgentTool[]): ToolDefinition[] {
       description: tool.description ?? "",
       parameters: tool.parameters,
       constrainedSampling: tool.constrainedSampling,
-      prepareArguments: tool.prepareArguments,
+      // Every model call is checked here before it runs: the tool's own
+      // preparation, then unknown parameters and the schema, answered as a
+      // coded `invalid_argument` refusal (`tools/tool-arguments.ts`). A tool
+      // with no schema keeps its own preparation and nothing else.
+      prepareArguments: tool.parameters
+        ? (args: unknown) => prepareCheckedToolArguments(tool, args)
+        : tool.prepareArguments,
       executionMode: tool.executionMode,
       execute: async (...args: ToolExecuteArgs): Promise<AgentToolResult<unknown>> => {
         const { toolCallId, params, onUpdate, signal } = splitToolExecuteArgs(args);
