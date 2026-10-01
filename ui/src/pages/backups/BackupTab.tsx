@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
-import { ArrowLeft, ArrowRightLeft, CheckCircle2, ChevronRight, Download, FileArchive, FileText, Loader2, RefreshCw } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, CheckCircle2, ChevronRight, Download, FileText, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -9,9 +9,7 @@ import { cn } from "@/lib/utils";
 import {
   BackupRpcError,
   describeBackupError,
-  formatPreparedSetBundleFileName,
   formatPreparedSetInfoFileName,
-  formatPreparedSetManifestFileName,
   useBackupApi,
   measuringWords,
   type ExportEstimateProgress,
@@ -20,8 +18,8 @@ import {
   type ExportStatusResponse,
   type MoveAvailabilityResponse,
 } from "@/gateway/backupApi";
-import { clickDownload, type DownloadLink } from "./downloads";
-import { canSaveToFolder, pickSaveFolder, saveToFolder, type SaveFolder } from "./folder-download";
+import { canSaveToFolder } from "./folder-download";
+import { SetDownloadButtons, useSetDownload } from "./set-download";
 import { ExportNotes } from "./ExportNotes";
 import { FULL_BACKUP_SELECTION, fullBackupFlags } from "./full-backup";
 import { ExportsList, Part } from "./ExportsList";
@@ -510,18 +508,6 @@ function PathCard({
  */
 const BACKUP_GONE_CODES: ReadonlySet<string> = new Set(["not_found", "too_many_files", "wont_fit", "start_failed"]);
 
-/** Time between two links "Download all" clicks, so the browser keeps each as its own download. */
-const DOWNLOAD_GAP_MS = 800;
-
-/** One file Download all takes: a part (with its number), the manifest or the note. */
-type QueuedItem = DownloadLink & { key: string; bytes: number | null; partNumber?: number };
-
-/** What saving one file into the chosen folder has come to. */
-type SavingState = { saved: number; state: "saving" | "saved" | "failed" };
-
-/** Tries to save one file into the folder before it is marked failed; each try resumes where the last stopped. */
-const SAVE_TRIES = 3;
-
 /**
  * The prepared set: "Preparing your backup…" while it is sized, then a row
  * per part, each offered the moment it is written, the one being written, and
@@ -542,18 +528,7 @@ export function PreparedDownload({
   const [error, setError] = useState<string | null>(null);
   // The runtime's own answer that the backup is not there: refused while it was sized, or deleted.
   const [gone, setGone] = useState<string | null>(null);
-  const [followAll, setFollowAll] = useState(false);
-  const clicked = useRef<Set<number>>(new Set());
-  const [clickedCount, setClickedCount] = useState(0);
-  // Download all's queue, in part order: saved one at a time into the chosen
-  // folder where the browser can, else each link clicked a beat apart.
-  const queued = useRef<Set<string>>(new Set());
-  const queue = useRef<QueuedItem[]>([]);
-  const pump = useRef<number | null>(null);
-  const folder = useRef<SaveFolder | null>(null);
-  const savingNow = useRef(false);
-  const [folderName, setFolderName] = useState<string | null>(null);
-  const [saving, setSaving] = useState<Record<string, SavingState>>({});
+  const download = useSetDownload(exportId, status);
 
   const finished = gone !== null || status?.phase === "done" || status?.phase === "failed" || status?.status === "expired";
   useEffect(() => {
@@ -575,90 +550,6 @@ export function PreparedDownload({
       window.clearInterval(timer);
     };
   }, [api, exportId, finished]);
-
-  useEffect(() => () => {
-    if (pump.current !== null) window.clearTimeout(pump.current);
-    queue.current = [];
-    folder.current = null;
-  }, []);
-
-  const markClicked = useCallback((partNumber: number) => {
-    if (clicked.current.has(partNumber)) return;
-    clicked.current.add(partNumber);
-    setClickedCount(clicked.current.size);
-  }, []);
-
-  const clickNext = useCallback(function next() {
-    const link = queue.current.shift();
-    if (!link) {
-      pump.current = null;
-      return;
-    }
-    clickDownload(link);
-    if (link.partNumber) markClicked(link.partNumber);
-    pump.current = window.setTimeout(next, DOWNLOAD_GAP_MS);
-  }, [markClicked]);
-
-  // Saves the queue into the folder one file at a time, each resumed by Range
-  // after a break, until the queue is empty; more parts restart it.
-  const saveNext = useCallback(async () => {
-    if (savingNow.current) return;
-    savingNow.current = true;
-    try {
-      for (let item = queue.current.shift(); item && folder.current; item = queue.current.shift()) {
-        const target = folder.current;
-        const key = item.key;
-        const note = (next: SavingState) => setSaving((current) => ({ ...current, [key]: next }));
-        let failed = true;
-        for (let attempt = 0; attempt < SAVE_TRIES && failed; attempt += 1) {
-          try {
-            await saveToFolder(target, { name: item.filename, url: item.url, bytes: item.bytes }, (saved) => note({ saved, state: "saving" }));
-            failed = false;
-          } catch {
-            // Tried again from where it stopped.
-          }
-        }
-        setSaving((current) => ({ ...current, [key]: { saved: current[key]?.saved ?? 0, state: failed ? "failed" : "saved" } }));
-        if (!failed && item.partNumber) markClicked(item.partNumber);
-      }
-    } finally {
-      savingNow.current = false;
-    }
-  }, [markClicked]);
-
-  // Queues every link that is ready and not queued yet, in part order, and the
-  // manifest last once the set is complete.
-  const queueReady = useCallback((current: ExportStatusResponse) => {
-    const items: QueuedItem[] = [];
-    for (const part of [...current.parts].sort((a, b) => a.partNumber - b.partNumber)) {
-      const key = `part:${part.partNumber}`;
-      if (!part.downloadUrl || part.state === "deleted" || queued.current.has(key)) continue;
-      queued.current.add(key);
-      items.push({ key, url: part.downloadUrl, filename: part.filename, bytes: part.bytes, partNumber: part.partNumber });
-    }
-    if (current.phase === "done" && current.manifestUrl && !queued.current.has("manifest")) {
-      queued.current.add("manifest");
-      items.push({
-        key: "manifest",
-        url: current.manifestUrl,
-        filename: formatPreparedSetManifestFileName(exportId, current.parts.some((part) => part.filename.endsWith(".age"))),
-        bytes: null,
-      });
-    }
-    if (current.phase === "done" && current.infoUrl && !queued.current.has("info")) {
-      queued.current.add("info");
-      items.push({ key: "info", url: current.infoUrl, filename: formatPreparedSetInfoFileName(exportId), bytes: null });
-    }
-    if (items.length === 0) return;
-    queue.current.push(...items);
-    if (folder.current) void saveNext();
-    else if (pump.current === null) clickNext();
-  }, [clickNext, exportId, saveNext]);
-
-  // Download all keeps going as more parts are written.
-  useEffect(() => {
-    if (followAll && status) queueReady(status);
-  }, [followAll, queueReady, status]);
 
   if (gone !== null) {
     return (
@@ -703,42 +594,7 @@ export function PreparedDownload({
   const readyNow = status.parts.filter((part) => part.downloadUrl && part.state !== "deleted").length;
   const shown = status.parts.filter((part) => part.state !== "deleted");
 
-  const downloadAll = async () => {
-    if (canSaveToFolder()) {
-      // One folder, asked for once; every file then streams straight into it.
-      let picked: SaveFolder | null;
-      try {
-        picked = await pickSaveFolder();
-      } catch (err) {
-        toast.error(describeBackupError(err));
-        return;
-      }
-      if (!picked) return;
-      folder.current = picked;
-      setFolderName(picked.name ?? null);
-      // Everything ready goes into this folder; what is already there whole is left as it is.
-      queued.current.clear();
-    } else if (!followAll || (done && queue.current.length === 0)) {
-      // A second press once everything has gone downloads it all again.
-      queued.current.clear();
-    }
-    setFollowAll(true);
-    queueReady(status);
-  };
-  const savingWords = (key: string): string | null => {
-    const entry = saving[key];
-    if (!entry) return null;
-    if (entry.state === "saved") return "Saved";
-    if (entry.state === "failed") return "Not saved";
-    return null;
-  };
-  const savingPercent = (key: string, bytes: number | null): string | null => {
-    const entry = saving[key];
-    if (!entry || entry.state !== "saving" || !bytes) return null;
-    return `${Math.min(99, Math.floor((entry.saved / bytes) * 100))}%`;
-  };
   const encrypted = status.parts.some((part) => part.filename.endsWith(".age"));
-  const oneFileFirst = Boolean(status.bundleUrl) && !canSaveToFolder();
 
   return (
     <div className="space-y-3" data-assist-surface="Backups › Backup › Download">
@@ -766,7 +622,7 @@ export function PreparedDownload({
       ) : null}
       <ul className="space-y-1.5" aria-label="Backup parts">
         {shown.map((part) => {
-          const downloaded = part.state === "downloaded" || part.state === "moved" || clicked.current.has(part.partNumber);
+          const downloaded = part.state === "downloaded" || part.state === "moved" || download.downloaded(part.partNumber);
           return (
             <li key={part.partNumber} className="flex items-center gap-3 text-sm" data-part-state={part.downloadUrl ? "written" : "held"}>
               {downloaded ? (
@@ -780,7 +636,7 @@ export function PreparedDownload({
                 <a
                   href={part.downloadUrl}
                   download={part.filename}
-                  onClick={() => markClicked(part.partNumber)}
+                  onClick={() => download.markClicked(part.partNumber)}
                   className="min-w-0 flex-1 truncate font-mono text-xs text-primary hover:underline"
                 >
                   {part.filename}
@@ -789,8 +645,8 @@ export function PreparedDownload({
                 <span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{part.filename}</span>
               )}
               <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">
-                {savingPercent(`part:${part.partNumber}`, part.bytes) ??
-                  savingWords(`part:${part.partNumber}`) ??
+                {download.savingPercent(`part:${part.partNumber}`, part.bytes) ??
+                  download.savingWords(`part:${part.partNumber}`) ??
                   (part.bytes == null ? "…" : formatDecimalBytes(part.bytes))}
               </span>
             </li>
@@ -818,7 +674,7 @@ export function PreparedDownload({
             <a href={status.manifestUrl} download className="min-w-0 flex-1 truncate font-mono text-xs text-primary hover:underline">
               Manifest (checks each part on restore)
             </a>
-            <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{savingWords("manifest") ?? ""}</span>
+            <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{download.savingWords("manifest") ?? ""}</span>
           </li>
         ) : null}
         {status.infoUrl ? (
@@ -831,7 +687,7 @@ export function PreparedDownload({
             >
               About this backup (a short note to keep with it)
             </a>
-            <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{savingWords("info") ?? ""}</span>
+            <span className="w-20 shrink-0 text-right text-xs text-muted-foreground">{download.savingWords("info") ?? ""}</span>
           </li>
         ) : null}
       </ul>
@@ -843,38 +699,13 @@ export function PreparedDownload({
           Encrypted with your passphrase (.age files). Easy opens them on restore; they also open with the free age tool.
         </p>
       ) : null}
+      {building && !rolling && !canSaveToFolder() ? (
+        <p className="text-xs text-muted-foreground">
+          Download as one file comes here once every part is written. Each part's own link works now.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        {oneFileFirst && status.bundleUrl ? (
-          <Button asChild>
-            <a href={status.bundleUrl} download={formatPreparedSetBundleFileName(exportId)}>
-              <FileArchive className="h-4 w-4" aria-hidden="true" />
-              Download as one file{status.bundleBytes ? ` (${formatDecimalBytes(status.bundleBytes)})` : ""}
-            </a>
-          </Button>
-        ) : null}
-        <Button
-          type="button"
-          variant={oneFileFirst ? "outline" : "default"}
-          onClick={() => void downloadAll()}
-          disabled={done && readyNow === 0 && !status.manifestUrl}
-        >
-          <Download className="h-4 w-4" aria-hidden="true" />
-          {followAll && (building || Object.values(saving).some((entry) => entry.state === "saving"))
-            ? folderName
-              ? `Saving each part to “${folderName}”`
-              : "Downloading each part as it's ready"
-            : canSaveToFolder()
-              ? "Download all to a folder"
-              : "Download all"}
-        </Button>
-        {!oneFileFirst && status.bundleUrl ? (
-          <Button asChild variant="outline">
-            <a href={status.bundleUrl} download={formatPreparedSetBundleFileName(exportId)}>
-              <FileArchive className="h-4 w-4" aria-hidden="true" />
-              Download as one file{status.bundleBytes ? ` (${formatDecimalBytes(status.bundleBytes)})` : ""}
-            </a>
-          </Button>
-        ) : null}
+        <SetDownloadButtons exportId={exportId} status={status} download={download} />
         {building ? (
           <span className="text-xs text-muted-foreground" aria-live="polite">
             {readyNow === 0 ? "No part is ready yet." : `${readyNow} ${readyNow === 1 ? "part is" : "parts are"} ready to download.`}
@@ -885,7 +716,7 @@ export function PreparedDownload({
             Prepare a new backup
           </Button>
         ) : null}
-        <span className="sr-only" aria-live="polite">{clickedCount > 0 ? `${clickedCount} downloaded` : ""}</span>
+        <span className="sr-only" aria-live="polite">{download.downloadedCount > 0 ? `${download.downloadedCount} downloaded` : ""}</span>
       </div>
     </div>
   );

@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronRight, Copy, Download, FileArchive, Loader2, RefreshCw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Download, FileArchive, FolderDown, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -9,7 +9,6 @@ import { useInfiniteSentinel } from "@/hooks/useInfiniteSentinel";
 import { formatDecimalBytes } from "@/lib/bytes";
 import {
   describeBackupError,
-  formatPreparedSetManifestFileName,
   selectionToWire,
   useBackupApi,
   type ExportFlags,
@@ -22,8 +21,9 @@ import {
   type Selection,
 } from "@/gateway/backupApi";
 import { entitySummary } from "./export-summary";
-import { downloadInTurn } from "./downloads";
+import { clickDownload } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
+import { SetDownloadButtons, setDownloadChoices, useSetDownload } from "./set-download";
 import { PassphraseFields, passphraseProblem, EMPTY_PASSPHRASE, type PassphraseDraft } from "./PassphraseFields";
 import { usePasswordCheck } from "./PasswordCheck";
 import { toSelectionMode, type PickerSelection } from "./selection";
@@ -286,9 +286,9 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
   const status = detail?.status ?? item.status;
 
   // A building export is watched on its own, so the list itself never polls;
-  // an expanded one is read once for its part links.
+  // a ready or expanded one is read once, for the ways to take it and its part links.
   const building = status === "building";
-  const needsDetail = building || expanded;
+  const needsDetail = building || expanded || status === "ready";
   useEffect(() => {
     if (!needsDetail) return;
     let alive = true;
@@ -306,27 +306,10 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
     };
   }, [api, building, item.exportId, needsDetail]);
 
-  // Every ready part through the browser's download manager, then the
-  // manifest; the links are read fresh so none has expired in the meantime.
-  const downloadAll = async () => {
-    try {
-      const current = await api.exportStatus(item.exportId);
-      setDetail(current);
-      const links = current.parts
-        .filter((part) => part.downloadUrl)
-        .map((part) => ({ url: part.downloadUrl as string, filename: part.filename }));
-      if (current.manifestUrl) {
-        links.push({ url: current.manifestUrl, filename: formatPreparedSetManifestFileName(item.exportId, item.encrypted) });
-      }
-      if (links.length === 0) {
-        toast.error("This export has no parts left to download.");
-        return;
-      }
-      downloadInTurn(links);
-    } catch (err) {
-      toast.error(describeBackupError(err));
-    }
-  };
+  // The same ways to take the set as the Backup tab's download area: one
+  // file, or into a folder; never a burst of links.
+  const download = useSetDownload(item.exportId, detail);
+  const choices = setDownloadChoices(item.exportId, detail, download);
 
   const del = async () => {
     if (!window.confirm("Delete this export? Its parts are removed from the server and its download links stop working.")) return;
@@ -358,15 +341,12 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
           ? "text-muted-foreground"
           : "text-[hsl(var(--status-warn))]";
 
-  const rowActions: RowAction[] = [];
-  if (status === "ready") {
-    rowActions.push({
-      key: "download-all",
-      label: "Download all parts",
-      icon: Download,
-      onSelect: () => void downloadAll(),
-    });
-  }
+  const rowActions: RowAction[] = choices.map((choice) => ({
+    key: choice.key,
+    label: choice.label,
+    icon: choice.key === "oneFile" ? FileArchive : choice.key === "folder" ? FolderDown : Download,
+    onSelect: () => (choice.link ? clickDownload(choice.link) : choice.run?.()),
+  }));
   // A backup of everything starts again from Back up now, behind the
   // password and passphrase a re-run here cannot ask for.
   if (item.kind !== "full") {
@@ -404,12 +384,7 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-1">
-            {status === "ready" && (
-              <Button variant="outline" size="sm" onClick={() => void downloadAll()}>
-                <Download className="mr-1 h-4 w-4" aria-hidden="true" />
-                Download all
-              </Button>
-            )}
+            <SetDownloadButtons exportId={item.exportId} status={detail} download={download} size="sm" />
             <RowActionsDropdown items={rowActions} ariaLabel="Export actions" />
           </div>
         </div>

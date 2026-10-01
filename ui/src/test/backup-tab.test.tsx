@@ -365,11 +365,12 @@ describe("Back up now", () => {
 
   it("opens on the choice with Past backups open when the last backup is ready and its links still work", async () => {
     install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }) });
+    current = status({ bundleUrl: "/__files__/tokb/export-e1.tar", bundleBytes: 3 * GB });
     renderTab();
     const list = await screen.findByRole("list", { name: "Past backups" });
     expect(pastTrigger()).toHaveAttribute("aria-expanded", "true");
     expect(within(list).getByText("Ready")).toBeInTheDocument();
-    expect(within(list).getByRole("button", { name: /Download all/ })).toBeInTheDocument();
+    expect(await within(list).findByRole("link", { name: /Download as one file/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Back up now" })).toBeInTheDocument();
     // Its links are in Past backups, not opened on the download side.
     expect(screen.queryByRole("list", { name: "Backup parts" })).not.toBeInTheDocument();
@@ -431,6 +432,86 @@ describe("Past backups", () => {
     const menu = await screen.findByRole("menu");
     expect(within(menu).getByRole("menuitem", { name: /Delete/ })).toBeInTheDocument();
     expect(within(menu).queryByRole("menuitem", { name: /Run again/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("a past backup's ways to download", () => {
+  async function openReadyPast(partBytes: number | null = GB) {
+    install({ latest: fullBackup({ exportId: "e1", status: "ready", expiresAt: FUTURE }) });
+    current = status({
+      parts: status().parts.map((part) => ({ ...part, bytes: partBytes })),
+      bundleUrl: "/__files__/tokb/export-e1.tar",
+      bundleBytes: 3 * GB,
+      infoUrl: "/__files__/toki/export-e1-info.txt",
+    });
+    renderTab();
+    return await screen.findByRole("list", { name: "Past backups" });
+  }
+
+  it("offers Download as one file first, and never a burst of links, in the row and its menu", async () => {
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const list = await openReadyPast();
+    const one = await within(list).findByRole("link", { name: /Download as one file \(3\.00 GB\)/ });
+    expect(one).toHaveAttribute("href", "/__files__/tokb/export-e1.tar");
+    expect(one).toHaveAttribute("download", "export-e1.tar");
+    expect(within(list).queryByRole("button", { name: /^Download all$|Download all parts|Download each part/ })).not.toBeInTheDocument();
+    const trigger = within(list).getByRole("button", { name: "Export actions" });
+    await act(async () => {
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      await Promise.resolve();
+    });
+    const menu = await screen.findByRole("menu");
+    const items = within(menu).getAllByRole("menuitem").map((item) => item.textContent);
+    expect(items).toContain("Download as one file (3.00 GB)");
+    expect(items).not.toContain("Download all parts");
+    // The menu's one file is one link, clicked once.
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /Download as one file/ }));
+    expect(clicks).toHaveBeenCalledTimes(1);
+    expect((clicks.mock.contexts[0] as HTMLAnchorElement).getAttribute("href")).toBe("/__files__/tokb/export-e1.tar");
+  });
+
+  it("saves a past backup into a folder where the browser can, with no click per file", async () => {
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    const opened: string[] = [];
+    vi.stubGlobal(
+      "showDirectoryPicker",
+      vi.fn(async () => ({
+        name: "Backups",
+        getFileHandle: async (name: string) => ({
+          getFile: async () => ({ size: 0 }),
+          createWritable: async () => {
+            opened.push(name);
+            return { seek: async () => undefined, write: async () => undefined, close: async () => undefined, abort: async () => undefined };
+          },
+        }),
+      })),
+    );
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({
+        status: 200,
+        headers: { get: () => null },
+        body: { getReader: () => ({ read: async () => ({ done: true }) }) },
+      })),
+    );
+    const list = await openReadyPast(null);
+    fireEvent.click(await within(list).findByRole("button", { name: "Download all to a folder" }));
+    await waitFor(() =>
+      expect(opened).toEqual([
+        "export-e1-part-001.zip",
+        "export-e1-part-002.zip",
+        "export-e1-part-003.zip",
+        "export-e1.master-manifest.json",
+        "export-e1-info.txt",
+      ]),
+    );
+    expect(clicks).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("keeps no helper that clicks a burst of links", async () => {
+    const downloads = await import("@/pages/backups/downloads");
+    expect(Object.keys(downloads)).toEqual(["clickDownload"]);
   });
 });
 
@@ -693,33 +774,20 @@ describe("the prepared download", () => {
     expect(container.querySelectorAll(".animate-spin")).toHaveLength(1);
   });
 
-  it("Download all takes what is ready, says how many, and keeps going as more parts are written", async () => {
-    const clicked: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      clicked.push(this.getAttribute("href") ?? "");
-    });
-    const parts = status().parts;
-    current = status({ phase: "packing", status: "building", parts: parts.slice(0, 2), manifestUrl: null });
+  it("without folders, offers no burst of links while a whole set is prepared, then the one file once it is complete", async () => {
+    const clicks = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+    current = status({ phase: "packing", status: "building", parts: status().parts.slice(0, 2), manifestUrl: null });
     renderPrepared();
     expect(await screen.findByText("2 parts are ready to download.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Download all" }));
-    expect(screen.getByRole("button", { name: "Downloading each part as it's ready" })).toBeInTheDocument();
-    await waitFor(() =>
-      expect(clicked).toEqual(["/__files__/tok1/export-e1-part-001.zip", "/__files__/tok2/export-e1-part-002.zip"]),
+    expect(screen.getByText(/Download as one file comes here once every part is written/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Download all|Download each part/ })).not.toBeInTheDocument();
+    // Complete: the one file, as a plain link.
+    current = status({ bundleUrl: "/__files__/tokb/export-e1.tar", bundleBytes: 3 * GB, infoUrl: "/__files__/toki/export-e1-info.txt" });
+    expect(await screen.findByRole("link", { name: /Download as one file/ }, { timeout: 4000 })).toHaveAttribute(
+      "href",
+      "/__files__/tokb/export-e1.tar",
     );
-    // The set completes: the last part, then the manifest and the note, each once.
-    current = status({ infoUrl: "/__files__/toki/export-e1-info.txt" });
-    await waitFor(
-      () =>
-        expect(clicked).toEqual([
-          "/__files__/tok1/export-e1-part-001.zip",
-          "/__files__/tok2/export-e1-part-002.zip",
-          "/__files__/tok3/export-e1-part-003.zip",
-          "/__files__/tokm/export-e1.master-manifest.json",
-          "/__files__/toki/export-e1-info.txt",
-        ]),
-      { timeout: 6000 },
-    );
+    expect(clicks).not.toHaveBeenCalled();
   });
 
   /** A folder as the File System Access API hands one over, recording what is written into it. */
@@ -840,7 +908,8 @@ describe("the prepared download", () => {
     const one = await screen.findByRole("link", { name: /Download as one file \(3\.20 GB\)/ });
     expect(one).toHaveAttribute("href", "/__files__/tokb/export-e1.tar");
     expect(one).toHaveAttribute("download", "export-e1.tar");
-    expect(one.compareDocumentPosition(screen.getByRole("button", { name: "Download all" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Nothing else bursts the parts out: they stay as their own links.
+    expect(screen.queryByRole("button", { name: /Download all|Download each part/ })).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: /About this backup/ })).toHaveAttribute("download", "export-e1-info.txt");
     // Plain parts: no word about encryption.
     expect(screen.queryByText(/\.age files/)).not.toBeInTheDocument();
@@ -874,28 +943,27 @@ describe("the prepared download", () => {
     expect(links[0]).toHaveAttribute("download", "export-e1-part-001.zip");
   });
 
-  it("Download all clicks each link in turn, never fetching a part into the page", async () => {
+  it("with folders, offers the one file first and the folder beside it once the set is complete", async () => {
+    vi.stubGlobal("showDirectoryPicker", vi.fn());
+    current = status({ bundleUrl: "/__files__/tokb/export-e1.tar", bundleBytes: 3 * GB });
+    renderPrepared();
+    const one = await screen.findByRole("link", { name: /Download as one file/ });
+    const folder = screen.getByRole("button", { name: "Download all to a folder" });
+    expect(one.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
+  it("takes the set without reading a part into the page", async () => {
     const fetchSpy = vi.fn();
     vi.stubGlobal("fetch", fetchSpy);
     const createObjectURL = vi.fn();
     URL.createObjectURL = createObjectURL;
-    const clicked: string[] = [];
-    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
-      clicked.push(this.getAttribute("href") ?? "");
-    });
+    current = status({ bundleUrl: "/__files__/tokb/export-e1.tar", bundleBytes: 3 * GB });
     renderPrepared();
-    await screen.findByText(/Your backup is ready/);
-    vi.useFakeTimers();
-    fireEvent.click(screen.getByRole("button", { name: "Download all" }));
-    await act(async () => {
-      vi.advanceTimersByTime(5000);
-    });
-    expect(clicked).toEqual([
-      "/__files__/tok1/export-e1-part-001.zip",
-      "/__files__/tok2/export-e1-part-002.zip",
-      "/__files__/tok3/export-e1-part-003.zip",
-      "/__files__/tokm/export-e1.master-manifest.json",
-    ]);
+    // A plain link the browser saves by itself.
+    const one = await screen.findByRole("link", { name: /Download as one file/ });
+    expect(one.tagName).toBe("A");
+    expect(one).toHaveAttribute("download", "export-e1.tar");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(createObjectURL).not.toHaveBeenCalled();
     vi.unstubAllGlobals();
@@ -911,7 +979,7 @@ describe("the prepared download", () => {
     renderPrepared();
     expect(await screen.findByText(/prepares two parts at a time/)).toBeInTheDocument();
     expect(screen.getByText(/If a part fails to save, start the backup again\./)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Download all" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download each part as it appears" }));
     await waitFor(() => expect(clicked).toEqual(["/__files__/tok1/export-e1-part-001.zip"]));
     // The next poll (every 2 s) finds part 1 downloaded and gone, part 2 ready.
     current = status({
