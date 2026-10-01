@@ -168,6 +168,22 @@ export function detectImageReferences(prompt: string): DetectedImageRef[] {
 }
 
 /**
+ * The text a turn's image references are read from: the typed entries that
+ * travel with the turn, then the prompt.
+ *
+ * A channel message's pictures are named by its inbound media note
+ * (`auto-reply/media-note.ts`). Until 2026-10-01 the note opened the prompt;
+ * it now rides an `inbound-media` entry written just before the turn, so the
+ * sender's message holds only what they sent. Reading the entries first, in the
+ * order the note used to sit, keeps exactly the same pictures in front of a
+ * vision model and the same answer from `turnCarriesImageInput`.
+ */
+export function imageReferenceText(prompt: string, entries?: readonly { text: string }[]): string {
+  const leading = (entries ?? []).map((entry) => entry.text).filter((text) => text.length > 0);
+  return leading.length > 0 ? [...leading, prompt].join("\n") : prompt;
+}
+
+/**
  * Does this turn put an image in front of the model?
  *
  * The two transports have to be asked together. Inline base64 attachments (API

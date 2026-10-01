@@ -122,10 +122,19 @@ export function scheduleFollowupDrain(key: string, runFollowup: (run: FollowupRu
             summary,
             renderItem: (item, idx) => `---\nQueued #${idx + 1}\n${item.prompt}`.trim(),
           });
+          // Each message's own typed entries (its inbound media note) go with
+          // the batch, keyed per message so the run writes every one of them.
+          const inboundSystemEntries = items.flatMap((item, idx) =>
+            (item.inboundSystemEntries ?? []).map((entry) => ({
+              ...entry,
+              idempotencyKey: `${entry.idempotencyKey}:${idx + 1}`,
+            })),
+          );
           await effectiveRunFollowup({
             prompt,
             run,
             enqueuedAt: Date.now(),
+            ...(inboundSystemEntries.length > 0 ? { inboundSystemEntries } : {}),
             ...routing,
           });
           queue.items.splice(0, items.length);

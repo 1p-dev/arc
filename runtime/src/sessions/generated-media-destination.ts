@@ -71,6 +71,28 @@ export function resolveGeneratedMediaDir(params: GeneratedMediaParams): {
 }
 
 export function resolveGeneratedMediaDestination(params: GeneratedMediaParams): GeneratedMediaDestination | null {
+  return resolveSessionMediaDestination(params, GENERATED_MEDIA_RELATIVE_DIR);
+}
+
+/** `media/inbound`: where a channel message's files land in the chat's workspace. */
+export const INBOUND_MEDIA_RELATIVE_DIR = nodePath.posix.join("media", "inbound");
+
+/**
+ * Where the files a person sent over a channel (Telegram, WhatsApp, ...) belong:
+ * `<workspace>/media/inbound/`, in the same workspace and under the same rules
+ * as generated media. A file there is named by a `<chat-attachments>` manifest
+ * on the message, which is what the web chat draws, exactly as for a web upload.
+ * `null` means no workspace id resolves: the message keeps no manifest and the
+ * file stays in the media store.
+ */
+export function resolveInboundMediaDestination(params: GeneratedMediaParams): GeneratedMediaDestination | null {
+  return resolveSessionMediaDestination(params, INBOUND_MEDIA_RELATIVE_DIR);
+}
+
+function resolveSessionMediaDestination(
+  params: GeneratedMediaParams,
+  relativeDir: string,
+): GeneratedMediaDestination | null {
   const resolved = resolveGeneratedMediaDir(params);
   if (!resolved) {
     return null;
@@ -83,7 +105,7 @@ export function resolveGeneratedMediaDestination(params: GeneratedMediaParams): 
   return {
     workspaceDir: resolved.workspaceDir,
     workspaceId,
-    dir: resolved.dir,
-    relativeDir: GENERATED_MEDIA_RELATIVE_DIR,
+    dir: nodePath.join(resolved.workspaceDir, ...relativeDir.split("/")),
+    relativeDir,
   };
 }

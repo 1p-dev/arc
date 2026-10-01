@@ -20,6 +20,7 @@ import { resolveReplyDirectives } from "./get-reply-directives.js";
 import { handleInlineActions } from "./get-reply-inline-actions.js";
 import { runPreparedReply } from "./get-reply-run.js";
 import { finalizeInboundContext } from "./inbound-context.js";
+import { importInboundMediaAttachments } from "./inbound-media-attachments.js";
 import { emitPreAgentMessageHooks } from "./message-preprocess-hooks.js";
 import { initSessionState } from "./session.js";
 import { stageSandboxMedia } from "./stage-sandbox-media.js";
@@ -347,6 +348,16 @@ export async function getReplyFromConfig(
   directives = inlineActionResult.directives;
   abortedLastRun = inlineActionResult.abortedLastRun ?? abortedLastRun;
 
+  // Before sandbox staging, which rewrites the message's paths: the import
+  // reads the media store's own files.
+  const inboundAttachments = await importInboundMediaAttachments({
+    ctx,
+    cfg,
+    agentId,
+    sessionKey,
+    workspaceDir,
+  });
+
   await stageSandboxMedia({
     ctx,
     sessionCtx,
@@ -398,5 +409,6 @@ export async function getReplyFromConfig(
     storePath,
     workspaceDir,
     abortedLastRun,
+    inboundAttachments,
   });
 }

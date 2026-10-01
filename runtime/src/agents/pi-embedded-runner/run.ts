@@ -1655,6 +1655,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   replyToMessage: params.replyToMessage,
                   inputProvenance: params.inputProvenance,
                   inboundSystemContext: params.inboundSystemContext,
+                  inboundSystemEntries: params.inboundSystemEntries,
                   teamChat: params.teamChat,
                   streamParams: params.streamParams,
                   ownerNumbers: params.ownerNumbers,

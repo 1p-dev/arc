@@ -1,4 +1,31 @@
+import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import type { MsgContext } from "./templating.js";
+
+/**
+ * The inbound media note: the runtime's own, model-only description of the
+ * files on one inbound channel message. This module is the one owner of its
+ * wording and grammar, in both directions: it writes the note, and it reads
+ * back the copies that older transcripts stored inside the sender's message.
+ *
+ * Until 2026-10-01 `get-reply-run.ts` prefixed the note and the reply hint to
+ * the message body, so the transcript stored them as the sender's words and the
+ * web chat showed them in the sender's bubble instead of the picture. The note
+ * now travels as an `inbound-media` system entry written just before the turn,
+ * and the files ride the message itself as its `<chat-attachments>` manifest.
+ */
+
+/** Told to the model with every note; byte-identical to the text it always had. */
+export const INBOUND_MEDIA_REPLY_HINT =
+  "To send an image back, prefer the message tool (media/path/filePath). If you must inline, use MEDIA:https://example.com/image.jpg (spaces ok, quote if needed) or a safe relative path like MEDIA:./image.jpg. Avoid absolute paths (MEDIA:/...) and ~ paths — they are blocked for security. Keep caption in the text body.";
+
+/**
+ * The body the runtime gives a media message that carries no caption and no
+ * manifest to stand in for one: a turn needs some text. A message whose files
+ * made it into a manifest no longer needs it, since the manifest is the text.
+ */
+export const INBOUND_MEDIA_WITHOUT_CAPTION_BODY = "[User sent media without caption]";
+
+const INBOUND_MEDIA_ENTRY_TYPE = "inbound-media" as const;
 
 function formatMediaAttachedLine(params: {
   path: string;
@@ -46,7 +73,22 @@ function isAudioPath(path: string | undefined): boolean {
   return false;
 }
 
-export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
+export type InboundMediaNoteEntry = {
+  path: string;
+  type?: string;
+  url?: string;
+  /** The file's position in `MediaPaths` as the channel supplied it. */
+  index: number;
+};
+
+/**
+ * The files the note names: every inbound file except those the media
+ * understanding pass already turned into text (a transcribed voice note, a
+ * described image), which the model reads as words instead. The same list is
+ * what the message's manifest carries, so the model is told about exactly the
+ * files it was always told about.
+ */
+export function resolveInboundMediaNoteEntries(ctx: MsgContext): InboundMediaNoteEntry[] {
   // Attachment indices follow MediaPaths/MediaUrls ordering as supplied by the channel.
   const suppressed = new Set<number>();
   const transcribedAudioIndices = new Set<number>();
@@ -77,7 +119,7 @@ export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
   const paths =
     pathsFromArray && pathsFromArray.length > 0 ? pathsFromArray : ctx.MediaPath?.trim() ? [ctx.MediaPath.trim()] : [];
   if (paths.length === 0) {
-    return undefined;
+    return [];
   }
 
   const urls = Array.isArray(ctx.MediaUrls) && ctx.MediaUrls.length === paths.length ? ctx.MediaUrls : undefined;
@@ -113,6 +155,11 @@ export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
       }
       return true;
     });
+  return entries;
+}
+
+export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
+  const entries = resolveInboundMediaNoteEntries(ctx);
   if (entries.length === 0) {
     return undefined;
   }
@@ -138,4 +185,111 @@ export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
     );
   }
   return lines.join("\n");
+}
+
+/**
+ * The note and the reply hint as the typed entry that carries them, or
+ * undefined when the message has no file the model still needs told about.
+ * The text is exactly the two lines that used to open the message.
+ */
+export function buildInboundMediaSystemEntry(ctx: MsgContext): InboundSystemEntry | undefined {
+  const note = buildInboundMediaNote(ctx);
+  if (!note) {
+    return undefined;
+  }
+  return {
+    type: INBOUND_MEDIA_ENTRY_TYPE,
+    text: `${note}\n${INBOUND_MEDIA_REPLY_HINT}`,
+    idempotencyKey: INBOUND_MEDIA_ENTRY_TYPE,
+  };
+}
+
+export type InboundMediaNoteAttachment = {
+  path: string;
+  mimeType?: string;
+};
+
+const NOTE_COUNT_HEADER_RE = /^\[media attached: (\d+) files\]$/;
+const NOTE_SINGLE_RE = /^\[media attached: (.+)\]$/;
+const NOTE_INDEXED_RE = /^\[media attached (\d+)\/(\d+): (.+)\]$/;
+// `path`, then ` (type)` and ` | url`, each optional, exactly as
+// `formatMediaAttachedLine` writes them. The path is matched lazily so a path
+// with brackets or spaces of its own still leaves the type to the last group.
+const NOTE_ENTRY_RE = /^(.+?)(?: \(([^()]+)\))?(?: \| .*)?$/;
+
+function parseNoteEntry(body: string): InboundMediaNoteAttachment | null {
+  const match = NOTE_ENTRY_RE.exec(body);
+  const path = match?.[1]?.trim();
+  if (!path) {
+    return null;
+  }
+  const mimeType = match?.[2]?.trim();
+  return mimeType ? { path, mimeType } : { path };
+}
+
+/**
+ * Read back a note that an older transcript stored at the head of the sender's
+ * message, so a reader can show that message as what it was: the caption and
+ * the files. Returns null unless the text opens with the note EXACTLY as
+ * `buildInboundMediaNote` wrote it, followed by `INBOUND_MEDIA_REPLY_HINT` on
+ * its own line, which is the only shape `get-reply-run.ts` ever stored.
+ *
+ * This is not gating on the operator's language. The note and the hint are the
+ * runtime's own serialisation, written by this module in a fixed grammar that
+ * never varies with the language anybody writes in, and the hint is compared
+ * whole, never searched for a phrase. `pi-embedded-runner/run/images.ts` reads
+ * the same grammar to load the pictures for the model. No structured marker
+ * exists on those rows to key on instead: they are plain user rows whose only
+ * evidence of the note is the note.
+ *
+ * `caption` is what the sender actually wrote, with the runtime's
+ * no-caption stand-in removed when that stand-in is all there is.
+ */
+export function parseStoredInboundMediaNote(
+  text: string,
+): { attachments: InboundMediaNoteAttachment[]; caption: string } | null {
+  if (!text.startsWith("[media attached")) {
+    return null;
+  }
+  const lines = text.split("\n");
+  const attachments: InboundMediaNoteAttachment[] = [];
+  let next = 0;
+  const header = NOTE_COUNT_HEADER_RE.exec(lines[0] ?? "");
+  if (header) {
+    const count = Number(header[1]);
+    if (!Number.isSafeInteger(count) || count < 2) {
+      return null;
+    }
+    for (let index = 1; index <= count; index++) {
+      const match = NOTE_INDEXED_RE.exec(lines[index] ?? "");
+      if (!match || Number(match[1]) !== index || Number(match[2]) !== count) {
+        return null;
+      }
+      const entry = parseNoteEntry(match[3] ?? "");
+      if (!entry) {
+        return null;
+      }
+      attachments.push(entry);
+    }
+    next = count + 1;
+  } else {
+    const match = NOTE_SINGLE_RE.exec(lines[0] ?? "");
+    const entry = match ? parseNoteEntry(match[1] ?? "") : null;
+    if (!entry) {
+      return null;
+    }
+    attachments.push(entry);
+    next = 1;
+  }
+  if (lines[next] !== INBOUND_MEDIA_REPLY_HINT) {
+    return null;
+  }
+  const rest = lines
+    .slice(next + 1)
+    .join("\n")
+    .trim();
+  return {
+    attachments,
+    caption: rest === INBOUND_MEDIA_WITHOUT_CAPTION_BODY ? "" : rest,
+  };
 }

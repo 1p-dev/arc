@@ -5,7 +5,7 @@ import type { EasyConfig } from "../../../config/config.js";
 import type { EnqueueCommandOptions } from "../../../process/command-queue.js";
 import type { enqueueCommand } from "../../../process/command-queue.js";
 import type { InputProvenance } from "../../../sessions/input-provenance.js";
-import type { InputSystemEntry } from "../../../sessions/system-entry.js";
+import type { InboundSystemEntry, InputSystemEntry } from "../../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../../sessions/team-chat.js";
 import type { ExecElevatedDefaults, ExecToolDefaults } from "../../bash-tools.js";
 import type { AgentStreamParams } from "../../command/types.js";
@@ -139,6 +139,13 @@ export type RunEmbeddedPiAgentParams = {
    * while the transcript shows only the clean turn.
    */
   inboundSystemContext?: string;
+  /**
+   * Typed model-only entries about this turn's input (`inbound-media`), written
+   * through the live session immediately before the turn, after the request
+   * context. The note they carry is also where this turn's channel pictures
+   * are found for a vision model, as it was when it rode the prompt.
+   */
+  inboundSystemEntries?: InboundSystemEntry[];
   images?: ImageContent[];
   /** Optional client-provided tools (OpenResponses hosted tools). */
   clientTools?: ClientToolDefinition[];

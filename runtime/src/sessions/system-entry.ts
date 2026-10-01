@@ -53,6 +53,14 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   "context-overflow", // context window exceeded
   "inline-user-turn-rejected", // inline user text exceeded the runtime byte limit
   "audio-transcript-ready", // a large uploaded audio transcript was saved for agent processing
+  // The runtime's note about the files on one inbound channel message (their
+  // paths and types, and how to send media back), written immediately before
+  // that message's turn. It used to be prefixed to the message itself, so the
+  // web chat showed it as the sender's words. The files themselves ride the
+  // message as its `<chat-attachments>` manifest, which is what the UI draws.
+  // PASSIVE and hidden: it starts no turn and the UI renders no card for it.
+  // Written by `auto-reply/reply/get-reply-run.ts`, owned by `media-note.ts`.
+  "inbound-media",
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
@@ -228,6 +236,14 @@ export type InputSystemEntry = {
   data?: Record<string, unknown>;
   idempotencyKey: string;
 };
+
+/**
+ * A typed entry that travels WITH an ordinary inbound turn rather than starting
+ * one: model-only context about that message (`inbound-media`), written into
+ * the transcript immediately before the turn's own input. The runner scopes the
+ * idempotency key to its run, so a retried attempt writes it once.
+ */
+export type InboundSystemEntry = Pick<InputSystemEntry, "type" | "text" | "data" | "idempotencyKey">;
 
 /**
  * The typed metadata stored on a system entry under `message.openclawSystem`
@@ -417,6 +433,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   // Model-only context, rewritten as it changes.
   "agent-turn-context": "omit",
   "team-chat-guidance": "omit",
+  "inbound-media": "omit", // the files are in the message's own manifest
   "engram-session-context": "omit",
   // A run's weather: true only at the time.
   "api-error": "omit",

@@ -47,13 +47,14 @@ import { useOrchestrationEvents } from "@/gateway/useOrchestrationEvents";
 import {
   appendAttachmentManifest,
   buildAttachmentManifestRefs,
+  buildSignedMediaFileUrl,
   buildSignedWorkspaceFileUrl,
   extractAttachmentManifest,
   uploadChatAttachment,
   type ChatAttachmentRef,
   type ChatAttachmentUploadCheckpoint,
 } from "@/lib/chat-attachment-store";
-import { rebuildManifestRowContent } from "@/lib/chat-attachment-row";
+import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import { chatDebug } from "@/lib/chat-debug";
 import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { toGatewayAttachment } from "@/lib/gateway-attachment";
@@ -1958,10 +1959,21 @@ async function injectPersistedAttachments(
   let changed = false;
   const result: RawChatMessage[] = [];
 
-  for (const msg of messages) {
-    if (msg.role !== "user" && msg.role !== "assistant") {
-      result.push(msg);
+  for (const original of messages) {
+    if (original.role !== "user" && original.role !== "assistant") {
+      result.push(original);
       continue;
+    }
+    let msg = original;
+    // An older channel message's files, named by media-store path.
+    if (msg.role === "user") {
+      const hydrated = await hydrateMediaPathBlocks(msg.content, (mediaPath) =>
+        buildSignedMediaFileUrl(gw, mediaPath),
+      );
+      if (hydrated) {
+        msg = { ...msg, content: hydrated };
+        changed = true;
+      }
     }
 
     const rawText =

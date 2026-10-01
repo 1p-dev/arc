@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rebuildManifestRowContent } from "@/lib/chat-attachment-row";
+import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-attachment-row";
 import type { ChatContentBlock } from "@/lib/message-converter";
 
 const MANIFEST =
@@ -46,5 +46,44 @@ describe("a row rebuilt from its attachment manifest", () => {
       shot,
     ]);
     expect(rebuildManifestRowContent(MANIFEST, [])).toEqual([]);
+  });
+});
+
+describe("media-store files named by an older channel message", () => {
+  const photo = "/state/media/inbound/file_133---6f1c2d3e-0000-4000-8000-000000000001.jpg";
+
+  it("signs each one, keeping the other blocks in place", async () => {
+    const content = [
+      { type: "text", text: "look at this" },
+      { type: "image", mediaPath: photo, mimeType: "image/jpeg" },
+    ] as unknown as ChatContentBlock[];
+    const signed: string[] = [];
+
+    const next = await hydrateMediaPathBlocks(content, async (mediaPath) => {
+      signed.push(mediaPath);
+      return "https://easy.test/signed";
+    });
+
+    expect(signed).toEqual([photo]);
+    expect(next?.[0]).toBe(content[0]);
+    expect(next?.[1]).toMatchObject({
+      type: "image",
+      mediaPath: photo,
+      url: "https://easy.test/signed",
+      source: { type: "url", url: "https://easy.test/signed" },
+    });
+  });
+
+  it("leaves a row with nothing to sign alone, and a file it cannot sign without a link", async () => {
+    expect(await hydrateMediaPathBlocks("plain words", async () => "unused")).toBeNull();
+    expect(
+      await hydrateMediaPathBlocks([{ type: "text", text: "plain" }] as ChatContentBlock[], async () => "unused"),
+    ).toBeNull();
+
+    const content = [{ type: "image", mediaPath: photo }] as unknown as ChatContentBlock[];
+    const next = await hydrateMediaPathBlocks(content, async () => {
+      throw new Error("offline");
+    });
+    expect(next).toEqual(content);
   });
 });

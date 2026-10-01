@@ -256,7 +256,7 @@ import {
   stripTrailingFailedAssistantMessages,
 } from "./fallback-continuation.js";
 import { pruneProcessedHistoryImages } from "./history-image-prune.js";
-import { detectAndLoadPromptImages } from "./images.js";
+import { detectAndLoadPromptImages, imageReferenceText } from "./images.js";
 import { resolveEngramSessionContextCatalogIdentity } from "./input-system-entry-catalog.js";
 import {
   prepareInputSystemEntryRetryForModel,
@@ -3906,7 +3906,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
           })
             ? { images: [], detectedRefs: [], loadedCount: 0, skippedCount: 0 }
             : await detectAndLoadPromptImages({
-                prompt: promptForModel,
+                prompt: imageReferenceText(promptForModel, params.inboundSystemEntries),
                 workspaceDir: effectiveWorkspace,
                 model: params.model,
                 existingImages: params.images,
@@ -4009,6 +4009,18 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             inboundSystemContext: params.inboundSystemContext,
             resumeFailedTurn: params.resumeFailedTurn,
             session: activeSession,
+          });
+          // This turn's own typed entries (the inbound media note) last, so
+          // the order is [facts][request context][this message's note][turn],
+          // the note sitting where it sat when it opened the message.
+          persistAttemptTranscriptSystemEntries({
+            agentId: sessionAgentId,
+            entries: params.inboundSystemEntries,
+            resumeFailedTurn: params.resumeFailedTurn,
+            runId: params.runId,
+            sessionManager,
+            agent: activeSession.agent,
+            warn: (message) => log.warn(message),
           });
 
           // Canon dispatch seam, class O (fault injection): an active fault

@@ -300,8 +300,15 @@ export async function runReplyAgent(params: {
     const steered = steerIntoActiveRun(
       followupRun.run.sessionId,
       // The steered copy is hidden, so fold the system-provided request context
-      // back in here. The whole steer entry is display:false.
-      [followupRun.inboundSystemContext, followupRun.prompt].filter(Boolean).join("\n\n"),
+      // and the message's own typed entries back in here. The whole steer entry
+      // is display:false.
+      [
+        followupRun.inboundSystemContext,
+        ...(followupRun.inboundSystemEntries ?? []).map((entry) => entry.text),
+        followupRun.prompt,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       pureSteer
         ? {
             source: "user",
