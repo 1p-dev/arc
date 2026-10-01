@@ -74,6 +74,7 @@ import { InvalidCursorError, clampLimit, encodeCursor, readCursor } from "./pagi
 import {
   addExportPart,
   getExport,
+  getExportNotes,
   getExportPart,
   listExportParts,
   updateExportPart,
@@ -1014,33 +1015,50 @@ function recordedNotes(exportId: string): {
   skipped: ExportStatusResponse["skipped"];
   warnings: ExportWarning[];
   warningCount: number;
+  all: { skipped: ExportStatusResponse["skipped"]; warnings: ExportWarning[] };
 } {
   const ready = listAudit(1, 0, { action: "export.ready", targetId: exportId })[0];
-  const skipped = Array.isArray(ready?.details?.skipped)
+  const auditSkipped = Array.isArray(ready?.details?.skipped)
     ? (ready.details.skipped as ExportStatusResponse["skipped"])
     : [];
-  const warnings = Array.isArray(ready?.details?.warnings)
+  const listed = Array.isArray(ready?.details?.warnings)
     ? (ready.details.warnings as ExportWarning[]).slice(0, EXPORT_WARNINGS_LISTED)
     : [];
-  const warningCount = typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : warnings.length;
-  return { skipped, warnings, warningCount };
+  const kept = getExportNotes(exportId);
+  const warningCount =
+    kept?.warnings.length ??
+    (typeof ready?.details?.warningCount === "number" ? ready.details.warningCount : listed.length);
+  return {
+    skipped: kept?.skipped ?? auditSkipped,
+    warnings: listed,
+    warningCount,
+    // Exports made before the whole list was kept page through what their audit row listed.
+    all: kept ?? { skipped: auditSkipped, warnings: listed },
+  };
 }
 
 /**
  * `backup.export.notes`: one page of what a finished export recorded, every
- * skipped item first and then the listed warnings, each with what the UI words
- * as its reason. The list never changes once the export is ready, so the
- * cursor is the position of the last row served, bound to its export. Null for
- * an unknown export.
+ * skipped item first and then every warning, grouped by the store it belongs
+ * to, each with what the UI words as its reason. The list never changes once
+ * the export is ready, so the cursor is the position of the last row served,
+ * bound to its export. Null for an unknown export.
  */
 export function exportNotesPage(request: ExportNotesRequest): ExportNotesResponse | null {
   if (!getExport(request.exportId)) {
     return null;
   }
-  const { skipped, warnings } = recordedNotes(request.exportId);
+  const { all } = recordedNotes(request.exportId);
   const notes: ExportNote[] = [
-    ...skipped.map((item): ExportNote => ({ kind: "skipped", type: item.type, id: item.id, reason: item.reason })),
-    ...warnings.map((warning): ExportNote => ({ kind: "tokenShape", archivePath: warning.archivePath })),
+    ...all.skipped.map((item): ExportNote => ({ kind: "skipped", type: item.type, id: item.id, reason: item.reason })),
+    ...all.warnings.map(
+      (warning): ExportNote => ({
+        kind: warning.kind === "masked" ? "masked" : "tokenShape",
+        archivePath: warning.archivePath,
+        // Warnings recorded before they were grouped have no group.
+        group: warning.group ?? "",
+      }),
+    ),
   ];
   const limit = clampLimit(request.limit);
   const after = readCursor(request.cursor, { key: "string", id: "number" });

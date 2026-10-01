@@ -70,8 +70,14 @@ function carry(
   };
 }
 
-function snapshot(root: InstanceRoot, path: string, reason: Reason): CensusEntry {
-  return { store: { kind: "path", root, path }, owner: "instance", snapshot: true, secret: false, reason };
+function snapshot(root: InstanceRoot, path: string, reason: Reason, options: { secret?: boolean } = {}): CensusEntry {
+  return {
+    store: { kind: "path", root, path },
+    owner: "instance",
+    snapshot: true,
+    secret: options.secret ?? false, // secret-scan-ok: a flag or field name, not a credential
+    reason,
+  };
 }
 
 function packedBy(root: InstanceRoot, path: string, packer: EntityType, reason: Reason): CensusEntry {
@@ -256,7 +262,12 @@ export const CENSUS: readonly CensusEntry[] = [
   pathOwner("leave", "state", "routing.db-*", LIVE_DB_FILE),
   snapshot("state", "team-chat.db", "Team chat threads and posts."),
   pathOwner("leave", "state", "team-chat.db-*", LIVE_DB_FILE),
-  snapshot("state", "phone-lines.db", "Phone lines and call history; restored lines arrive paused."),
+  snapshot(
+    "state",
+    "phone-lines.db",
+    "Phone lines and call history. Secret: a line's control headers can carry the provider's own key, and a line registered before the vault keeps its webhook secret in plain text. Without secrets a line could not answer anyway (its key is a secret API key and a vault item), so it is registered again; with them, restored lines arrive paused.",
+    { secret: true },
+  ),
   pathOwner("leave", "state", "phone-lines.db-*", LIVE_DB_FILE),
   {
     store: { kind: "path", root: "state", path: "vault.db" },

@@ -81,7 +81,7 @@ import {
 } from "./instance-databases.js";
 import { packVaultForBackup } from "./instance-vault.js";
 import type { ManifestEntity } from "./manifest.js";
-import { isSecretPath } from "./pack-files.js";
+import { leftOutAsSecret } from "./pack-files.js";
 import type { EntityPacker, PackContext } from "./pack-types.js";
 import { pageFromListed } from "./paging.js";
 import { SECRET_SENTINEL, isSecretReference, redactSecretValues } from "./redact.js";
@@ -415,7 +415,14 @@ async function carryFile(params: {
     state.omittedStores.add(key);
     return;
   }
-  if (!isSafeRelativePath(relPath) || (!ctx.includeSecrets && isSecretPath(relPath))) {
+  if (!isSafeRelativePath(relPath)) {
+    return;
+  }
+  // A file with a credential store's name stays out, and is listed as left
+  // out, unless its census entry names that very file and redacts it (the
+  // canonical auth store) or calls it policy (a channel's allow-list).
+  const named = entry.store.kind === "path" && !entry.store.path.includes("*") && entry.store.path === relPath;
+  if (!named && leftOutAsSecret(ctx, relPath, instanceArchivePath("files", root, relPath, secret))) {
     return;
   }
   const sizing = ctx.writer instanceof SizingPartWriter ? ctx.writer : null;

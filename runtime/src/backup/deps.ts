@@ -2,7 +2,11 @@
 
 import type { EntityType, Selection } from "./manifest.js";
 import { parseDepId, SELECTION_KEY_BY_TYPE } from "./manifest.js";
+import { yieldTick } from "./pack-types.js";
 import { getPacker, hasPacker } from "./pack.js";
+
+/** Items resolved between two turns of the event loop. */
+const VISITS_PER_TURN = 25;
 
 export interface ResolvedEntity {
   type: EntityType;
@@ -132,8 +136,16 @@ export async function resolveSelection(
     });
   }
 
+  // Each visit is synchronous work (a packer's deps and listing read the
+  // stores directly); thousands of them back to back would hold the event loop
+  // for seconds, and with it every timer and request, a start's reply bound
+  // included. So the loop gives a turn every few items.
+  let visited = 0;
   for (const { type, id } of queue) {
     await visit(type, id);
+    if (++visited % VISITS_PER_TURN === 0) {
+      await yieldTick();
+    }
   }
 
   return result;

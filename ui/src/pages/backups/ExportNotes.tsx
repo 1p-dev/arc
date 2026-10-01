@@ -11,32 +11,52 @@ const PAGE_SIZE = 100;
 const ROW_HEIGHT = 44;
 
 function noteKey(note: ExportNote): string {
-  return note.kind === "skipped" ? `skipped:${note.type}:${note.id}` : `tokenShape:${note.archivePath}`;
+  return note.kind === "skipped" ? `skipped:${note.type}:${note.id}` : `${note.kind}:${note.archivePath}`;
 }
 
-function NoteRow({ note, first }: { note: ExportNote; first: boolean }) {
+/** What was done with a flagged entry, in plain words. */
+function warningWords(note: Exclude<ExportNote, { kind: "skipped" }>): string {
+  if (note.kind === "masked") return "Values that looked like a password or key were masked.";
+  return note.archivePath.endsWith("/")
+    ? "A package with files that look like a password or key; included as it is."
+    : "Looked like a password or key; included as it is.";
+}
+
+function noteLabel(note: ExportNote): string {
+  if (note.kind !== "skipped") return note.archivePath.endsWith("/") ? "Package" : "File";
+  return note.type === "file" ? "File" : entityTypeLabel(note.type);
+}
+
+/** The store a note belongs to, shown above the first of its rows. */
+function noteGroup(note: ExportNote | undefined): string | null {
+  if (!note) return null;
+  return note.kind === "skipped" ? "Left out" : note.group || null;
+}
+
+function NoteRow({ note, previous, first }: { note: ExportNote; previous: ExportNote | undefined; first: boolean }) {
   const skipped = note.kind === "skipped";
   const name = skipped ? note.id : note.archivePath;
+  const group = noteGroup(note);
+  const newGroup = group !== null && group !== noteGroup(previous);
   return (
     <div className={cn("py-1.5 text-xs", !first && "border-t border-border/50")}>
+      {newGroup ? <p className="mb-1 font-medium text-foreground">{group}</p> : null}
       <div className="flex min-w-0 items-baseline gap-2">
-        <span className="shrink-0 text-muted-foreground">{skipped ? entityTypeLabel(note.type) : "File"}</span>
+        <span className="shrink-0 text-muted-foreground">{noteLabel(note)}</span>
         <span className="min-w-0 truncate font-mono" title={name}>{name}</span>
       </div>
-      <p className="mt-0.5 break-words text-muted-foreground">
-        {skipped ? note.reason : "Looked like a password or key; included as it is."}
-      </p>
+      <p className="mt-0.5 break-words text-muted-foreground">{skipped ? note.reason : warningWords(note)}</p>
     </div>
   );
 }
 
 /**
- * What an export left out, and what it carried but flagged: strings in the
- * customer's own files, uploads or chats that looked like a password or key.
- * The counts are the whole set; the rows come from `backup.export.notes` a
- * page at a time, once the operator opens the list, each with its reason.
- * The runtime lists at most `EXPORT_WARNINGS_LISTED` flagged files and counts
- * the rest.
+ * What an export left out, and what it flagged: strings in the customer's own
+ * files, uploads or chats that looked like a password or key (carried as they
+ * are), and the instance's databases whose such values were masked. The counts
+ * are the whole set; the rows come from `backup.export.notes` a page at a
+ * time, once the operator opens the list, every one of them, grouped by the
+ * store they belong to, each with its reason.
  */
 export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId: string; skippedCount: number; warningCount: number }) {
   const api = useBackupApi();
@@ -75,7 +95,7 @@ export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId
           : null}
         {skippedCount > 0 && warningCount > 0 ? " " : null}
         {warningCount > 0
-          ? `${warningCount.toLocaleString()} ${oneWarning ? "file looked like it contains" : "files looked like they contain"} a password or key; ${oneWarning ? "it was included as it is." : "they were included as they are."}`
+          ? `${warningCount.toLocaleString()} ${oneWarning ? "file looked like it contains" : "files looked like they contain"} a password or key; the list says what was done with ${oneWarning ? "it" : "each"}.`
           : null}
       </p>
       <CollapsibleTrigger className="group mt-1 inline-flex min-h-8 items-center gap-1 text-xs text-primary hover:underline">
@@ -101,7 +121,7 @@ export function ExportNotes({ exportId, skippedCount, warningCount }: { exportId
             onLoadMore={list.loadMore}
             label="What this backup left out or flagged"
             className="mt-1 max-h-64"
-            renderRow={(note, index) => <NoteRow note={note} first={index === 0} />}
+            renderRow={(note, index) => <NoteRow note={note} previous={list.items[index - 1]} first={index === 0} />}
           />
         ) : null}
         {unlisted > 0 ? (

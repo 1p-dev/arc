@@ -14,7 +14,7 @@ import type { FlowTriggerRuntimeState } from "../flowdown/store/trigger-registry
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
 import { loadWorkspace } from "./pack-entities.js";
-import { isSecretPath, walkFilesAsync } from "./pack-files.js";
+import { isSecretPath, leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
 import { redactSecrets } from "./redact.js";
@@ -179,7 +179,7 @@ export const flowPacker: EntityPacker = {
       if (/^\.bindings\.patch-[a-f0-9-]+\.json$/i.test(f.relPath.split("/").pop() ?? "")) {
         continue;
       }
-      if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+      if (leftOutAsSecret(ctx, f.relPath, `${base}/source/${f.relPath}`)) {
         continue;
       }
       await ctx.writer.appendFile(f.absPath, `${base}/source/${f.relPath}`);

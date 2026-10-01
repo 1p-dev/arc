@@ -447,7 +447,9 @@ describe("the instance packer without secrets", () => {
     // Webhook names can be credentials: both tables stay behind without the tick.
     expect(rows).not.toContain("orchestration.db:webhook_endpoints");
     expect(rows).not.toContain("orchestration.db:webhook_registrations");
-    expect(bundle.databases.map((database) => database.path).toSorted()).toEqual(["phone-lines.db", "team-chat.db"]);
+    // The phone lines are a secret store (a line's control headers can carry the provider's key): left out, and named.
+    expect(bundle.databases.map((database) => database.path).toSorted()).toEqual(["team-chat.db"]);
+    expect(bundle.omitted.secretStores).toContain("path:state:phone-lines.db");
     const teamChat = bundle.databases.find((database) => database.path === "team-chat.db")!;
     expect(entries.get(teamChat.archivePath)?.subarray(0, 15).toString("latin1")).toBe("SQLite format 3");
   });
@@ -476,9 +478,9 @@ describe("the instance packer without secrets", () => {
     // The team chat post and the tag held a key's shape: masked, carried, and listed.
     expect(listed).toContain(snapshotPath("team-chat.db"));
     expect(listed).toContain(rowDumpArchivePath("orchestration.db", "agent_tags", false));
-    // The phone line's secret column is redacted by name, which is not a masking.
-    expect(listed).not.toContain(snapshotPath("phone-lines.db"));
-    expect(warnings.every((warning) => warning.kind === "tokenShape")).toBe(true);
+    // A masked store is listed as masked, not as carried as it is.
+    expect(warnings.every((warning) => warning.kind === "masked")).toBe(true);
+    expect(snapshotPath("phone-lines.db")).toBeUndefined();
   });
 
   it("carries the config when an environment variable is named like a key, and a reference to it", async () => {
@@ -685,22 +687,30 @@ describe("the token scan", () => {
     await writer.append("workspaces/ws-1/files/notes.md", leak);
     await writer.append("chats/c-1/uploads/key.txt", leak);
     await writer.append("workspaces/ws-1/files/clean.md", "nothing to see\n");
+    // Grouped by the store each belongs to.
     expect(writer.warnings).toEqual([
-      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/notes.md" },
-      { kind: "tokenShape", archivePath: "chats/c-1/uploads/key.txt" },
+      { kind: "tokenShape", archivePath: "chats/c-1/uploads/key.txt", group: "chats/c-1" },
+      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/notes.md", group: "workspaces/ws-1" },
     ]);
     expect(writer.warningCount).toBe(2);
     await expect(writer.append("instance/files/state/telegram/notes.txt", leak)).rejects.toThrow(TokenShapeError);
     await writer.close().catch(() => undefined);
   });
 
-  it("lists at most a hundred warnings and counts them all", async () => {
+  it("lists the first hundred warnings, keeps them all, and lists a masked store as masked", async () => {
     const writer = new ObservedZipPartWriter({ outDir: root, exportId: "many", scanForTokenShapes: true });
     for (let index = 0; index < 150; index += 1) {
       await writer.append(`workspaces/ws-1/files/key-${index}.txt`, canary(`n${index}`));
     }
+    writer.noteMaskedStore("instance/rows/easy.db/engram_runs.jsonl");
+    writer.noteMaskedStore("instance/databases/state/usage.db");
     expect(writer.warnings).toHaveLength(EXPORT_WARNINGS_LISTED);
-    expect(writer.warningCount).toBe(150);
+    expect(writer.warningCount).toBe(152);
+    expect(writer.allWarnings).toHaveLength(152);
+    expect(writer.allWarnings.filter((warning) => warning.kind === "masked")).toEqual([
+      { kind: "masked", archivePath: "instance/databases/state/usage.db", group: "path:state:usage.db" },
+      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+    ]);
     await writer.close();
   });
 
@@ -793,6 +803,65 @@ describe("the token scan", () => {
     }
   });
 
+  it("knows every credential store the runtime and its channels write, wherever a copy of one lands", () => {
+    // Each found in the code that writes it (2026-10-01), here as a copy at the
+    // top of a workspace and deep inside one.
+    for (const store of [
+      "auth-profiles.json",
+      "auth.json",
+      "oauth.json",
+      "gateway-cli-token",
+      "cloud-ollama-api-key",
+      "telegram-pairing.json",
+      "voice-credentials.json",
+      "tool-secrets.json",
+      "keyring.json",
+      "device-auth.json",
+      "node.json",
+      "search-indexer-history-read.token",
+      ".credentials.json",
+      "oauth_creds.json",
+      "application_default_credentials.json",
+      "creds.json",
+      "creds.json.bak",
+      "github-copilot.token.json",
+      "credentials-work.json",
+      "recovery-key.json",
+      "crypto-idb-snapshot.json",
+      "gateway-key.pem",
+    ]) {
+      expect(isSecretPath(store), store).toBe(true);
+      expect(isSecretPath(`agents/voice/${store}`), store).toBe(true);
+    }
+    for (const store of [
+      "identity/device.json",
+      "a2a/identity.json",
+      "devices/paired.json",
+      "devices/auth-sessions.json",
+      "devices/companion-keys.json",
+      "nodes/pending.json",
+      "clawhub/config.json",
+      "credentials/whatsapp/default/session-1.json",
+      "service-credentials/search-indexer.token",
+      "vault-keys/keyring.json",
+      "runtime-principals/sandbox/id",
+    ]) {
+      expect(isSecretPath(store), store).toBe(true);
+      expect(isSecretPath(`copy/${store}`), store).toBe(true);
+    }
+    // Generic names stay ordinary outside their store's own folder, and an allow-list is policy.
+    for (const file of [
+      "app/device.json",
+      "app/identity.json",
+      "web/paired.json",
+      "app/config.json",
+      "notes/auth.md",
+      "credentials/telegram-allowFrom.json",
+    ]) {
+      expect(isSecretPath(file), file).toBe(false);
+    }
+  });
+
   it("fails on a private key in a system store, and neither fails nor warns on a certificate or public key", async () => {
     const certificate =
       "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUQ2VydGlmaWNhdGUxMjM0NTY3\n-----END CERTIFICATE-----\n"; // secret-scan-ok: a fake certificate
@@ -821,7 +890,9 @@ describe("the token scan", () => {
     }
     await writer.append(`${modules}/@scope/pkg/package.json`, '{"name": "@scope/pkg"}');
     expect(writer.warningCount).toBe(1);
-    expect(writer.warnings).toEqual([{ kind: "tokenShape", archivePath: `${modules}/@scope/pkg/` }]);
+    expect(writer.warnings).toEqual([
+      { kind: "tokenShape", archivePath: `${modules}/@scope/pkg/`, group: "workspaces/ws-1" },
+    ]);
     // Enough other packages to fill the list...
     for (let n = 0; n < EXPORT_WARNINGS_LISTED + 20; n++) {
       await writer.append(`${modules}/pkg-${n}/package.json`, `{"name": "pkg-${n}"}`);

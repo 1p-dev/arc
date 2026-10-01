@@ -6,6 +6,7 @@ import { formatDecimalBytes } from "@/lib/bytes";
 import {
   MAX_BACKUP_PASSPHRASE_LENGTH,
   MIN_BACKUP_PASSPHRASE_LENGTH,
+  type ExportEstimateProgress,
   type FreshCheckStore,
   type HeldItem,
   type MoveRefusal,
@@ -224,4 +225,15 @@ export function describeMoveRefusal(refusal: MoveRefusal, detail: MoveRefusalDet
 
 export function wordsFor(table: Record<string, string>, code: string): string | null {
   return Object.prototype.hasOwnProperty.call(table, code) ? table[code] : null;
+}
+
+/** "Measuring… 120 of 3,400 items, 18,200 files so far." */
+export function measuringWords(progress: ExportEstimateProgress): string {
+  const number = new Intl.NumberFormat("en-GB");
+  const items =
+    progress.entitiesTotal > 0
+      ? `${number.format(progress.entitiesDone)} of ${number.format(progress.entitiesTotal)} items`
+      : "listing what to back up";
+  const files = progress.files > 0 ? `, ${number.format(progress.files)} files so far` : "";
+  return `Measuring… ${items}${files}.`;
 }

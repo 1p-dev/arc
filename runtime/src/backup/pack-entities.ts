@@ -10,7 +10,7 @@ import { composeAgentsIntoConfig } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { depId } from "./manifest.js";
-import { isSecretPath, walkFilesAsync } from "./pack-files.js";
+import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
 import type { EntityPacker, ListedEntity } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
 import { redactSecrets } from "./redact.js";
@@ -258,7 +258,7 @@ export const workspacePacker: EntityPacker = {
       const base = `workspaces/${id}/files`;
       try {
         for await (const f of walkFilesAsync(ws.localPath)) {
-          if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+          if (leftOutAsSecret(ctx, f.relPath, `${base}/${f.relPath}`)) {
             continue;
           }
           await ctx.writer.appendFile(f.absPath, `${base}/${f.relPath}`);
@@ -370,7 +370,7 @@ export const agentPacker: EntityPacker = {
           if (f.relPath === "skills" || f.relPath.startsWith("skills/")) {
             continue;
           }
-          if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+          if (leftOutAsSecret(ctx, f.relPath, `${base}/workspace/${f.relPath}`)) {
             continue;
           }
           await ctx.writer.appendFile(f.absPath, `${base}/workspace/${f.relPath}`);
@@ -385,7 +385,7 @@ export const agentPacker: EntityPacker = {
     if (agent.workspace && ctx.includeAgentSkills) {
       try {
         for await (const f of walkFilesAsync(join(agent.workspace, "skills"))) {
-          if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+          if (leftOutAsSecret(ctx, f.relPath, `${base}/skills/${f.relPath}`)) {
             continue;
           }
           await ctx.writer.appendFile(f.absPath, `${base}/skills/${f.relPath}`);

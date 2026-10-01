@@ -114,6 +114,7 @@ export class ZipPartWriter {
   // Uncompressed bytes appended across every part, part headers excluded: what a restore writes back.
   private totalAppendedBytes = 0;
   private readonly folders = new FolderFileCounts();
+  private readonly leftOutFiles: Array<{ archivePath: string; reason: string }> = [];
   private archive: Archiver | null = null;
   private out: WriteStream | null = null;
   private currentPath: string = "";
@@ -177,6 +178,16 @@ export class ZipPartWriter {
   /** Entries written so far across every part, each part's header included: what the entry bound counts. */
   get entryCount(): number {
     return this.entriesWritten;
+  }
+
+  /** Files a backup without secrets left out for their names, with why: the export lists them with what it skipped. */
+  get leftOut(): ReadonlyArray<{ archivePath: string; reason: string }> {
+    return this.leftOutFiles;
+  }
+
+  /** Notes a file left out of the backup (`leftOutAsSecret`). */
+  noteLeftOut(archivePath: string, reason: string): void {
+    this.leftOutFiles.push({ archivePath, reason });
   }
 
   /** Files counted per folder so far, for naming the busiest folders. */

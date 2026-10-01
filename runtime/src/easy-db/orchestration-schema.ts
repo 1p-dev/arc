@@ -961,6 +961,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // Server-side select all (the full backup round): the ids left out of a
   // selection key that stays "all", so a stored selection never lists every id.
   migrateAddColumn(db, "backup_exports", "excludeJson", "TEXT");
+  // Everything a finished export recorded about itself: every item it left
+  // out and every warning, grouped by store (backup/prepared-set.ts pages it
+  // through `backup.export.notes`). The audit row keeps the first hundred.
+  migrateAddColumn(db, "backup_exports", "notesJson", "TEXT");
   // A restore's own state beside the import row: phase, progress, the preview
   // summary, the plan digest, the hold and the Finish setting up checklist
   // (backup/restore-state.ts). JSON, because every field is a shared contract

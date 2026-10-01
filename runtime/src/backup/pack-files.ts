@@ -8,6 +8,7 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { openFolder, walkFolder } from "./verified-walk.js";
+import type { ZipPartWriter } from "./zip-stream.js";
 
 // ---------------------------------------------------------------------------
 // Utility: recursively walk a directory, yielding files relative to root
@@ -67,9 +68,14 @@ export async function* walkFilesAsync(root: string): AsyncGenerator<{ absPath: s
 /**
  * Credential files known by name. Many are INI, TOML or YAML, which only the
  * token scan reads (it redacts nothing but JSON by key), and some are binary
- * key stores, which the scan skips; so they are kept out by name instead.
+ * key stores, which the scan skips; so they are kept out by name instead,
+ * wherever they appear: a copy of the runtime's own credential store in a
+ * workspace is still a credential store. Besides the common tools' files,
+ * every credential or token store the runtime and its bundled channels write
+ * is named here (found in their code, 2026-10-01): a new one joins this list.
  */
 const SECRET_FILE_NAMES = new Set([
+  // Common tools' credentials.
   "id_rsa",
   "id_dsa",
   "id_ecdsa",
@@ -86,25 +92,94 @@ const SECRET_FILE_NAMES = new Set([
   ".dockercfg",
   "rclone.conf",
   "kubeconfig",
+  // The runtime's own stores (agents/auth-profiles, config/paths, gateway, voice, vault, node host).
+  "auth-profiles.json",
+  "auth.json",
+  "oauth.json",
+  "gateway-cli-token",
+  "cloud-ollama-api-key",
+  "voice-credentials.json",
+  "keyring.json",
+  "device-auth.json",
+  "node.json",
+  // CLIs the runtime signs in (`~/.minimax`), and the channels it bundles (WhatsApp, Matrix, Copilot).
+  "oauth_creds.json",
+  "creds.json",
+  "creds.json.bak",
   "recovery-key.json",
+  "crypto-idb-snapshot.json",
+  "github-copilot.token.json",
 ]);
-/** Key stores and private keys by extension; the binary ones are not scanned. */
-const SECRET_FILE_EXTENSIONS = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk"];
-/** Credential files whose name is only secret in their tool's own folder. */
-const SECRET_FILE_PATHS = [".docker/config.json", ".kube/config", "gh/hosts.yml"];
+/** Key stores, private keys and tokens by extension; the binary ones are not scanned. */
+const SECRET_FILE_EXTENSIONS = [".pem", ".key", ".p12", ".pfx", ".jks", ".keystore", ".kdbx", ".ppk", ".token"];
+/** Credential files whose name is only secret in their own folder. */
+const SECRET_FILE_PATHS = [
+  ".docker/config.json",
+  ".kube/config",
+  "gh/hosts.yml",
+  "clawhub/config.json",
+  // The gateway's device keypair and the A2A identity's private key.
+  "identity/device.json",
+  "a2a/identity.json",
+  // Device and node pairings, sign-in sessions and their tokens.
+  "devices/pending.json",
+  "devices/paired.json",
+  "devices/revoked.json",
+  "devices/bootstrap.json",
+  "devices/auth-sessions.json",
+  "devices/companion-keys.json",
+  "devices/device-codes.json",
+  "nodes/pending.json",
+  "nodes/paired.json",
+  "nodes/revoked.json",
+];
+/** Folders whose whole content is credentials, wherever they appear. */
+const SECRET_FOLDER_NAMES = new Set([
+  "credentials",
+  ".credentials",
+  "service-credentials",
+  "vault-keys",
+  "runtime-principals",
+]);
+
+/** A channel's allow-list sits in the credentials folder but is access policy, not a secret (census). */
+function isAllowList(base: string): boolean {
+  return base.endsWith("-allowfrom.json");
+}
 
 export function isSecretPath(relPath: string): boolean {
   const lower = relPath.toLowerCase();
-  const base = lower.split("/").pop() ?? lower;
+  const segments = lower.split("/");
+  const base = segments.at(-1) ?? lower;
   return (
     lower.endsWith(".env") ||
     base.startsWith(".env") || // .env.local, .env.production, ...
     lower.includes("/credentials") ||
     lower.includes("/.credentials") ||
     lower.endsWith("credentials.json") ||
+    (base.startsWith("credentials-") && base.endsWith(".json")) || // Matrix and Zalo accounts
+    base.endsWith("-pairing.json") || // a channel's pairing requests
     lower.endsWith("secrets.json") ||
     SECRET_FILE_NAMES.has(base) ||
     SECRET_FILE_EXTENSIONS.some((extension) => base.endsWith(extension)) ||
-    SECRET_FILE_PATHS.some((path) => lower === path || lower.endsWith(`/${path}`))
+    SECRET_FILE_PATHS.some((path) => lower === path || lower.endsWith(`/${path}`)) ||
+    (segments.slice(0, -1).some((segment) => SECRET_FOLDER_NAMES.has(segment)) && !isAllowList(base))
   );
+}
+
+/**
+ * True when a backup without secrets leaves a file out for its name
+ * (`isSecretPath`), noting it on the writer so the export lists it as left
+ * out, with why. False when it is carried.
+ */
+export function leftOutAsSecret(
+  ctx: { writer: ZipPartWriter; includeSecrets: boolean },
+  relPath: string,
+  archivePath: string,
+): boolean {
+  if (ctx.includeSecrets || !isSecretPath(relPath)) {
+    return false;
+  }
+  ctx.writer.noteLeftOut(archivePath, "Its name is a credential store's: it travels only in a backup with secrets.");
+  return true;
 }

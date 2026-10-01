@@ -1,7 +1,7 @@
 // CRUD for backup_exports, backup_export_parts, and backup_imports tables.
 
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import type { ExportStartRequest, ImportStatusV7, PreparedPartState } from "./full-contracts.js";
+import type { ExportStartRequest, ExportWarning, ImportStatusV7, PreparedPartState } from "./full-contracts.js";
 import type { ExportFlags, ExportScope, Selection } from "./manifest.js";
 
 // ---------------------------------------------------------------------------
@@ -187,6 +187,38 @@ export function markExportReady(id: string, partCount: number, totalBytes: numbe
        SET status = 'ready', partCount = ?, totalBytes = ?, ttlExpiresAt = ?
        WHERE id = ?`,
   ).run(...sqlParams(partCount, totalBytes, ttlExpiresAt, id));
+}
+
+/** What a finished export recorded about itself, whole: what `backup.export.notes` pages. */
+export interface ExportNotesRecord {
+  skipped: Array<{ type: string; id: string; reason: string }>;
+  warnings: ExportWarning[];
+}
+
+/** Keeps everything an export recorded about itself with its row. */
+export function setExportNotes(id: string, notes: ExportNotesRecord): void {
+  getDb()
+    .prepare(`UPDATE backup_exports SET notesJson = ? WHERE id = ?`)
+    .run(...sqlParams(JSON.stringify(notes), id));
+}
+
+/** Everything an export recorded about itself, or null for one that kept none (made before they were kept). */
+export function getExportNotes(id: string): ExportNotesRecord | null {
+  const row = getDb()
+    .prepare(`SELECT notesJson FROM backup_exports WHERE id = ?`)
+    .get(...sqlParams(id)) as { notesJson: string | null } | undefined;
+  if (!row?.notesJson) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(row.notesJson) as Partial<ExportNotesRecord>;
+    return {
+      skipped: Array.isArray(parsed.skipped) ? parsed.skipped : [],
+      warnings: Array.isArray(parsed.warnings) ? parsed.warnings : [],
+    };
+  } catch {
+    return null;
+  }
 }
 
 export function markExportFailed(id: string, error: string): void {

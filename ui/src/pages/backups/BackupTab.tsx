@@ -8,7 +8,9 @@ import {
   describeBackupError,
   formatPreparedSetManifestFileName,
   useBackupApi,
-  type ExportEstimateResponse,
+  measuringWords,
+  type ExportEstimateProgress,
+  type ExportEstimateReady,
   type ExportListItem,
   type ExportStatusResponse,
 } from "@/gateway/backupApi";
@@ -28,6 +30,9 @@ function formatWhen(iso: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 }
 
+/** How often the tab asks how far the measuring has got. */
+const ESTIMATE_POLL_MS = 2_000;
+
 /**
  * The Backup tab: one backup of the whole instance, with two ways out, in this
  * order: Move to another Easy (lane 6's panel) and Download backup.
@@ -38,7 +43,8 @@ export default function BackupTab() {
   const [includeSecrets, setIncludeSecrets] = useState(false);
   const [protect, setProtect] = useState(false);
   const [passphrase, setPassphrase] = useState<PassphraseDraft>(EMPTY_PASSPHRASE);
-  const [estimate, setEstimate] = useState<ExportEstimateResponse | null>(null);
+  const [estimate, setEstimate] = useState<ExportEstimateReady | null>(null);
+  const [measuring, setMeasuring] = useState<ExportEstimateProgress | null>(null);
   const [estimateError, setEstimateError] = useState<string | null>(null);
   const [latest, setLatest] = useState<ExportListItem | null | undefined>(undefined);
   const [exportId, setExportId] = useState<string | null>(null);
@@ -47,16 +53,36 @@ export default function BackupTab() {
   const usePassphrase = includeSecrets || protect;
   const problem = usePassphrase ? passphraseProblem(passphrase) : null;
 
+  // Measuring a large instance takes longer than one request may wait, so the
+  // runtime answers at once and the tab asks again until the size is ready.
   useEffect(() => {
     let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setEstimate(null);
+    setMeasuring(null);
     setEstimateError(null);
-    api
-      .estimateExport({ scope: { kind: "instance" }, selection: FULL_BACKUP_SELECTION, flags: fullBackupFlags(includeSecrets) })
-      .then(
-        (answer) => { if (alive) setEstimate(answer); },
-        (err: unknown) => { if (alive) setEstimateError(describeBackupError(err)); },
-      );
-    return () => { alive = false; };
+    const ask = () => {
+      api
+        .estimateExport({ scope: { kind: "instance" }, selection: FULL_BACKUP_SELECTION, flags: fullBackupFlags(includeSecrets) })
+        .then(
+          (answer) => {
+            if (!alive) return;
+            if (answer.state === "ready") {
+              setMeasuring(null);
+              setEstimate(answer);
+            } else {
+              setMeasuring(answer.progress);
+              timer = setTimeout(ask, ESTIMATE_POLL_MS);
+            }
+          },
+          (err: unknown) => { if (alive) setEstimateError(describeBackupError(err)); },
+        );
+    };
+    ask();
+    return () => {
+      alive = false;
+      if (timer) clearTimeout(timer);
+    };
   }, [api, includeSecrets]);
 
   // The last full backup: its line under the heading, and its links when it
@@ -126,7 +152,9 @@ export default function BackupTab() {
               ? `Download size: about ${formatDecimalBytes(estimate.archiveBytes)} in ${estimate.partCount} ${estimate.partCount === 1 ? "part" : "parts"}.`
               : estimateError
                 ? estimateError
-                : "Working out the size…"}
+                : measuring
+                  ? measuringWords(measuring)
+                  : "Working out the size…"}
             {latest ? ` Last backup: ${formatWhen(latest.createdAt)}.` : latest === null ? " No backup yet." : ""}
           </p>
           {estimate && !estimate.fits ? (

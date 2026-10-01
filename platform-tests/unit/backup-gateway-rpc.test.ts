@@ -615,8 +615,9 @@ describe("backup.export.notes", () => {
       Array.from({ length: 150 }, (_, n) => ({ kind: "skipped", type: "chat", id: `chat-${n}`, reason: `chat ${n} has no messages` })),
     );
     expect(notes.slice(150)).toEqual([
-      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/a.txt" },
-      { kind: "tokenShape", archivePath: "chats/c-1/uploads/b.txt" },
+      // Recorded before warnings were grouped by store: they carry no group.
+      { kind: "tokenShape", archivePath: "workspaces/ws-1/files/a.txt", group: "" },
+      { kind: "tokenShape", archivePath: "chats/c-1/uploads/b.txt", group: "" },
     ]);
   });
 

@@ -69,8 +69,8 @@ import {
   redactSensitiveText,
   TOKEN_SHAPE_PATTERNS,
 } from "../logging/redact.js";
-import { isCustomerContentArchivePath } from "./census.js";
-import { EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, type ExportWarning } from "./full-contracts.js";
+import { isCustomerContentArchivePath, resolveCensusPathOwner } from "./census.js";
+import { EXPORT_WARNINGS_LISTED, INSTANCE_ARCHIVE_PATHS, censusKey, type ExportWarning } from "./full-contracts.js";
 import { ZipPartWriter, type AppendOptions, type ZipPartWriterOptions } from "./zip-stream.js";
 
 /** Bytes read from a file per scan step. */
@@ -94,6 +94,40 @@ export function isSystemStoreEntry(archivePath: string, customerContent?: Append
     archivePath.startsWith(INSTANCE_PREFIX) &&
     !(customerContent === "verified" && isCustomerContentArchivePath(archivePath))
   );
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function warningAt(kind: ExportWarning["kind"], archivePath: string): ExportWarning {
+  return { kind, archivePath, group: warningGroupOf(archivePath) };
+}
+
+const INSTANCE_ROOT_NAMES: ReadonlySet<string> = new Set(["state", "home", "cfg"]);
+
+/**
+ * The store a warned entry belongs to, for grouping the list: an `instance`
+ * entry's census store (`path:state:canvas`, `table:easy.db:engram_runs`),
+ * else the archive's first two folders (`agents/main`, `workspaces/<id>`).
+ */
+export function warningGroupOf(archivePath: string): string {
+  const segments = archivePath.split("/");
+  if (segments[0] !== "instance") {
+    return segments.length > 2 ? `${segments[0]}/${segments[1]}` : (segments[0] ?? "");
+  }
+  const at = segments[1] === "secrets" ? 2 : 1;
+  const kind = segments[at];
+  if (kind === "rows" && segments.length > at + 2) {
+    return `table:${segments[at + 1]}:${segments[at + 2].replace(/\.jsonl$/, "")}`;
+  }
+  const root = segments[at + 1];
+  const path = segments.slice(at + 2).join("/");
+  if ((kind === "files" || kind === "databases") && root && INSTANCE_ROOT_NAMES.has(root) && path) {
+    const entry = resolveCensusPathOwner([{ root: root as "state" | "home" | "cfg", path }]);
+    return entry ? censusKey(entry.store) : `path:${root}:${segments[at + 2]}`;
+  }
+  return "instance";
 }
 
 /**
@@ -339,39 +373,47 @@ export class ObservedZipPartWriter extends ZipPartWriter {
   }
 
   /**
-   * The customer's own entries that hold a credential's shape, at most
-   * `EXPORT_WARNINGS_LISTED`: every finding outside a vendored package first,
-   * then each package once, so packages never crowd another finding out.
+   * Every warning, grouped by the store it belongs to (`warningGroupOf`),
+   * then by path: what `backup.export.notes` pages through. A vendored package
+   * is one warning, named by its folder; anything else under `node_modules`
+   * is one per file.
    */
-  get warnings(): ExportWarning[] {
-    const files = [...this.#files];
-    const packages: string[] = [];
+  get allWarnings(): ExportWarning[] {
+    const warnings: ExportWarning[] = [...this.#found];
     for (const [folder, hits] of this.#candidates) {
       if (this.#packages.has(folder)) {
-        packages.push(folder);
+        warnings.push(warningAt("tokenShape", folder));
       } else {
-        files.push(...hits.files);
+        warnings.push(...hits.map((archivePath) => warningAt("tokenShape", archivePath)));
       }
     }
-    return [...files, ...packages]
-      .slice(0, EXPORT_WARNINGS_LISTED)
-      .map((archivePath) => ({ kind: "tokenShape" as const, archivePath }));
+    return warnings.toSorted((a, b) => compareText(a.group, b.group) || compareText(a.archivePath, b.archivePath));
   }
 
-  /** How many such entries there were in all, a vendored package counted once. */
+  /**
+   * The first `EXPORT_WARNINGS_LISTED` warnings, for the status and the audit:
+   * every finding outside a vendored package first, then each package, so
+   * packages never crowd another finding out.
+   */
+  get warnings(): ExportWarning[] {
+    const all = this.allWarnings;
+    const isPackage = (warning: ExportWarning): boolean => warning.archivePath.endsWith("/");
+    return [...all.filter((warning) => !isPackage(warning)), ...all.filter(isPackage)].slice(0, EXPORT_WARNINGS_LISTED);
+  }
+
+  /** How many warnings there were in all, a vendored package counted once. */
   get warningCount(): number {
-    let count = this.#fileCount;
+    let count = this.#found.length;
     for (const [folder, hits] of this.#candidates) {
-      count += this.#packages.has(folder) ? 1 : hits.count;
+      count += this.#packages.has(folder) ? 1 : hits.length;
     }
     return count;
   }
 
-  /** Findings outside any folder that could be a package, listed up to the cap, and how many. */
-  readonly #files: string[] = [];
-  #fileCount = 0;
+  /** Findings outside any folder that could be a package, and every masked store. */
+  readonly #found: ExportWarning[] = [];
   /** Findings in folders that may be vendored packages, by folder, until the archive says which are. */
-  readonly #candidates = new Map<string, { count: number; files: string[] }>();
+  readonly #candidates = new Map<string, string[]>();
   /** Folders the archive holds a `package.json` for: real packages. */
   readonly #packages = new Set<string>();
 
@@ -386,17 +428,11 @@ export class ObservedZipPartWriter extends ZipPartWriter {
   #warn(archivePath: string): void {
     const folder = vendoredPackageOf(archivePath);
     if (!folder) {
-      this.#fileCount += 1;
-      if (this.#files.length < EXPORT_WARNINGS_LISTED) {
-        this.#files.push(archivePath);
-      }
+      this.#found.push(warningAt("tokenShape", archivePath));
       return;
     }
-    const hits = this.#candidates.get(folder) ?? { count: 0, files: [] };
-    hits.count += 1;
-    if (hits.files.length < EXPORT_WARNINGS_LISTED) {
-      hits.files.push(archivePath);
-    }
+    const hits = this.#candidates.get(folder) ?? [];
+    hits.push(archivePath);
     this.#candidates.set(folder, hits);
   }
 
@@ -409,12 +445,11 @@ export class ObservedZipPartWriter extends ZipPartWriter {
 
   /**
    * A row dump or database snapshot whose credential-shaped values were
-   * masked before it was written: carried, and listed with the warnings
-   * (ruled 2026-09-30), within the same cap and count, so the masking is
-   * never silent.
+   * masked before it was written (ruled 2026-09-30): it carries no such value,
+   * and is listed as masked (`kind: "masked"`), so the masking is never silent.
    */
   noteMaskedStore(archivePath: string): void {
-    this.#warn(archivePath);
+    this.#found.push(warningAt("masked", archivePath));
   }
 
   override async append(name: string, data: Buffer | string, options: AppendOptions = {}): Promise<void> {

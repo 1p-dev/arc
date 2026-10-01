@@ -9,7 +9,7 @@
 // promises a move this runtime cannot make.
 
 import type { Dispatch, ReactNode } from "react";
-import type { ExportEstimateResponse } from "@/gateway/backupApi";
+import type { ExportEstimateReady } from "@/gateway/backupApi";
 import MovePanel from "./move/MovePanel";
 import PullPanel from "./move/PullPanel";
 import type { RestoreAction, RestoreState } from "./restore/restore-state";
@@ -29,7 +29,7 @@ export interface MoveMountProps {
   passphrase: string | null;
   passphraseProblem: string | null;
   /** The backup's estimate, when known: size, part count, and whether it fits. */
-  estimate: ExportEstimateResponse | null;
+  estimate: ExportEstimateReady | null;
   askReauth: AskReauth;
 }
 

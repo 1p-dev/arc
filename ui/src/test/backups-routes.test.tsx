@@ -91,6 +91,7 @@ beforeEach(() => {
   state.mobile = false;
   state.gateway = fakeGateway({
     "backup.export.estimate": () => ({
+      state: "ready",
       counts: { chat: 5 },
       bytes: 100,
       archiveBytes: 4.2e9,

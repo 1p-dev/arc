@@ -48,6 +48,7 @@ import {
   getExport,
   markExportFailed,
   markExportReady,
+  setExportNotes,
   type ExportRecord,
 } from "./registry.js";
 import {
@@ -429,6 +430,10 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   }
 
   notePackProgress(exportId, resolved.length, resolved.length);
+  // Files left out for their names (a credential store's, `leftOutAsSecret`) are listed with the rest.
+  for (const file of writer.leftOut) {
+    skipped.push({ type: "file", id: file.archivePath, reason: file.reason });
+  }
 
   const exportedGraph = filterGraphToExportedEntities(selectedProjectGraph, entities, selectedProjectIds);
   const exportedProjects = await appendProjectAvatars(writer, exportedGraph);
@@ -483,6 +488,8 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     expiresAt: ttlExpiresAt,
   });
 
+  // Everything it recorded, whole, with the export: `backup.export.notes` pages it, grouped by store.
+  setExportNotes(exportId, { skipped, warnings: writer.allWarnings });
   markExportReady(exportId, writtenParts.length, totalBytes, ttlExpiresAt);
   writeAudit(options.actor, "export.ready", exportId, {
     partCount: writtenParts.length,
@@ -490,8 +497,9 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     entityCount: entities.length,
     skippedCount: skipped.length,
     ...(skipped.length > 0 ? { skipped } : {}),
-    // Credential-shaped strings in the customer's own content, carried anyway
-    // (token-scan.ts); `backup.export.status` reads them back from here.
+    // Credential-shaped strings in the customer's own content, carried anyway,
+    // and masked instance databases (token-scan.ts): the first hundred, which
+    // `backup.export.status` reads back from here; the row keeps them all.
     ...(writer.warningCount > 0 ? { warnings: writer.warnings, warningCount: writer.warningCount } : {}),
   });
 

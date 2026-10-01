@@ -354,7 +354,7 @@ describe("backup_status: reading the backup records", () => {
       passphrase: PASSPHRASE, // secret-scan-ok: a test canary, not a credential
       serveToken: SERVE_TOKEN, // secret-scan-ok: a test canary, not a credential
       partCount: 1,
-      warnings: [{ kind: "tokenShape", archivePath: "workspaces/w1/files/notes.txt" }],
+      warnings: [{ kind: "tokenShape", archivePath: "workspaces/w1/files/notes.txt", group: "workspaces/w1" }],
       warningCount: 1,
     });
     writeAudit("operator", "import.failed", "imp1", { error: `code ${MOVE_CODE}` });

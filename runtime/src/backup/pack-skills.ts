@@ -17,7 +17,7 @@ import {
   type ProjectSkillRef,
 } from "../projects/skills-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import { isSecretPath, walkFilesAsync } from "./pack-files.js";
+import { leftOutAsSecret, walkFilesAsync } from "./pack-files.js";
 import { EmptyEntityError } from "./pack-types.js";
 import type { EntityPacker, ListedEntity } from "./pack-types.js";
 import { countFromAll, listPageFromAll } from "./paging.js";
@@ -67,10 +67,10 @@ export const projectSkillPacker: EntityPacker = {
     let primaryBytes = 0;
     let anyFile = false;
     for await (const file of walkFilesAsync(directory)) {
-      if (!ctx.includeSecrets && isSecretPath(file.relPath)) {
+      const entryName = `${basePath}/${file.relPath}`;
+      if (leftOutAsSecret(ctx, file.relPath, entryName)) {
         continue;
       }
-      const entryName = `${basePath}/${file.relPath}`;
       await ctx.writer.appendFile(file.absPath, entryName);
       anyFile = true;
       if (file.relPath === "SKILL.md") {
@@ -306,10 +306,10 @@ export const skillPacker: EntityPacker = {
     for await (const f of walkFilesAsync(dir)) {
       // Same redaction gate every other file-tree packer applies: never ship a
       // secret-named file (.env, *.pem, credentials, ...) without includeSecrets.
-      if (!ctx.includeSecrets && isSecretPath(f.relPath)) {
+      const entryName = `${basePath}/${f.relPath}`;
+      if (leftOutAsSecret(ctx, f.relPath, entryName)) {
         continue;
       }
-      const entryName = `${basePath}/${f.relPath}`;
       await ctx.writer.appendFile(f.absPath, entryName);
       const rank = SKILL_PRIMARY_FILES.indexOf(f.relPath);
       const ranked = rank < 0 ? SKILL_PRIMARY_FILES.length : rank;

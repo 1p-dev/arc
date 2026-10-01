@@ -695,8 +695,39 @@ export interface ExportEstimateRequest {
   flags: ExportFlags;
 }
 
-/** `backup.export.estimate` response: what the Backup tab says before the button is pressed. */
-export interface ExportEstimateResponse {
+/**
+ * `backup.export.estimate` response, answered at once: the size once it is
+ * measured, or how far the measuring has got. Measuring a large instance takes
+ * longer than a request may wait, so the page asks again with the same request
+ * until it is `ready`; the measuring runs while the page's connection is open,
+ * one at a time, shared by everyone asking for the same backup.
+ */
+export type ExportEstimateResponse = ExportEstimateReady | ExportEstimateMeasuring;
+
+/** Still measuring: ask again with the same request to follow it. */
+export interface ExportEstimateMeasuring {
+  /** Discriminator. */
+  state: "measuring";
+  /** How far it has got. */
+  progress: ExportEstimateProgress;
+}
+
+/** How far a measuring has got. */
+export interface ExportEstimateProgress {
+  /** Items sized so far. */
+  entitiesDone: number;
+  /** Items the backup holds; 0 while they are still being listed. */
+  entitiesTotal: number;
+  /** Files counted so far. */
+  files: number;
+  /** Uncompressed bytes counted so far. */
+  bytes: number;
+}
+
+/** The size of the backup, measured: what the Backup tab says before the button is pressed. */
+export interface ExportEstimateReady {
+  /** Discriminator. */
+  state: "ready";
   /** Entities per type. */
   counts: Partial<Record<EntityTypeV7, number>>;
   /** Uncompressed bytes to pack. */
@@ -748,10 +779,12 @@ export interface ExportStatusResponse {
 
 /** A credential-shaped string the export found in the customer's own content (a workspace file, an upload, a transcript after redaction, a hosted site, an installed plugin or hook) and carried anyway; the system stores under `instance/` fail the export instead. */
 export interface ExportWarning {
-  /** What was found; one kind today. */
-  kind: "tokenShape";
-  /** Path of the entry inside the archive, never a path on the source machine. */
+  /** `tokenShape`: carried as it is, holding text shaped like a credential; `masked`: a database snapshot or row dump of the instance whose values of that shape were masked before it was written. */
+  kind: "tokenShape" | "masked";
+  /** Path of the entry inside the archive, never a path on the source machine; a vendored package's folder ends in `/`. */
   archivePath: string;
+  /** The store it belongs to, for grouping: an instance store's census key (`path:state:canvas`), else the archive's first two folders (`agents/main`). */
+  group: string;
 }
 
 /** Warnings an export lists at most; `warningCount` says how many there were. */

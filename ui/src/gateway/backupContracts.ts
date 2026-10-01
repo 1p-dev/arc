@@ -395,7 +395,23 @@ export interface ExportEstimateRequest {
   flags: ExportFlags;
 }
 
-export interface ExportEstimateResponse {
+/** Answered at once: the size once measured, or how far the measuring has got (ask again to follow it). */
+export type ExportEstimateResponse = ExportEstimateReady | ExportEstimateMeasuring;
+
+export interface ExportEstimateMeasuring {
+  state: "measuring";
+  progress: ExportEstimateProgress;
+}
+
+export interface ExportEstimateProgress {
+  entitiesDone: number;
+  entitiesTotal: number;
+  files: number;
+  bytes: number;
+}
+
+export interface ExportEstimateReady {
+  state: "ready";
   counts: Partial<Record<EntityTypeV7, number>>;
   bytes: number;
   archiveBytes: number;
@@ -424,8 +440,12 @@ export interface ExportStatusResponse {
 }
 
 export interface ExportWarning {
-  kind: "tokenShape";
+  /** `tokenShape`: carried as it is; `masked`: an instance database whose values of that shape were masked. */
+  kind: "tokenShape" | "masked";
+  /** A vendored package's folder ends in `/`. */
   archivePath: string;
+  /** The store it belongs to, for grouping the list. */
+  group: string;
 }
 
 export const EXPORT_WARNINGS_LISTED = 100;

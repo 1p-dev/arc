@@ -37,8 +37,9 @@ import type { FolderFileCounts } from "./entry-limit.js";
 import { appendProjectAvatars, buildMasterManifest, packContextFor, resolveExportEntities } from "./export.js";
 import type {
   EntityTypeV7,
+  ExportEstimateProgress,
+  ExportEstimateReady,
   ExportEstimateRequest,
-  ExportEstimateResponse,
   ManifestSummaryV7,
   PreparedSetMode,
 } from "./full-contracts.js";
@@ -150,14 +151,21 @@ export async function measureSelection(
   request: Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection },
   partBytes: number = DEFAULT_PART_BYTES,
   signal?: AbortSignal,
+  progress?: SizingProgress,
 ): Promise<SelectionMeasure> {
   const options = { selection: request.selection, scope: request.scope, flags: request.flags };
   const plan = await resolveExportEntities(options);
+  if (progress) {
+    progress.entitiesTotal = plan.resolved.length;
+  }
   const writer = new SizingPartWriter({
     partBytesThreshold: partBytes,
     folderPathOf: instanceFolderPath(),
     ...(signal ? { signal } : {}),
   });
+  if (progress) {
+    progress.writer = writer;
+  }
   const ctx = packContextFor(writer, request.flags, plan.selectedProjectIds);
   const entities: ManifestEntity[] = [];
   const skipped: Array<{ type: string; id: string; reason: string }> = [];
@@ -173,6 +181,9 @@ export async function measureSelection(
     } catch (err) {
       signal?.throwIfAborted();
       skipped.push({ type: item.type, id: item.id, reason: err instanceof Error ? err.message : String(err) });
+    }
+    if (progress) {
+      progress.entitiesDone += 1;
     }
     await yieldTick();
   }
@@ -215,15 +226,32 @@ export interface MeasuredBackup {
 /** How long a finished sizing answers the same backup again. */
 export const ESTIMATE_CACHE_MS = 60_000;
 
+/** How far a sizing has got: what `backup.export.estimate` reports while it runs. */
+export interface SizingProgress {
+  entitiesDone: number;
+  /** 0 until the backup's items are listed. */
+  entitiesTotal: number;
+  /** The writer being sized into, once there is one: its files and bytes so far. */
+  writer: SizingPartWriter | null;
+}
+
 interface Flight {
   promise: Promise<MeasuredBackup>;
   controller: AbortController;
+  progress: SizingProgress;
+  /** Callers awaiting the answer (a start, a test). */
   waiters: number;
+  /** Connections that asked and are still open (the Backup tab, polling): the run goes on for them. */
+  sockets: Map<object, () => void>;
+  /** Asked by something with no connection to watch, which never goes away: the run goes on to the end. */
+  pinned: boolean;
   settled: boolean;
 }
 
 const flights = new Map<string, Flight>();
 const finished = new Map<string, { at: number; value: MeasuredBackup }>();
+/** Sizings that failed, kept as briefly as answers are, so a page asking again does not start one again and again. */
+const failed = new Map<string, { at: number; error: unknown }>();
 let runsStarted = 0;
 
 /** Sizings started since the process began (tests: two callers, one run). */
@@ -234,6 +262,7 @@ export function estimateRunsStarted(): number {
 /** Tests: forget every finished sizing. */
 export function clearEstimateCacheForTests(): void {
   finished.clear();
+  failed.clear();
 }
 
 type SizingRequest = Pick<ExportEstimateRequest, "scope" | "flags"> & { selection: Selection };
@@ -336,13 +365,120 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | undefined): 
   });
 }
 
+/** Stops a run nobody is waiting for or watching any more. */
+function releaseIfUnwanted(flight: Flight): void {
+  if (!flight.settled && flight.waiters === 0 && flight.sockets.size === 0 && !flight.pinned) {
+    flight.controller.abort(new Error("backup: the estimate was cancelled: nobody is waiting for it"));
+  }
+}
+
+function forgetExpired(now: number): void {
+  for (const map of [finished, failed]) {
+    for (const [key, entry] of map) {
+      if (now - entry.at >= ESTIMATE_CACHE_MS) {
+        map.delete(key);
+      }
+    }
+  }
+}
+
+/** The run for `key`: the one under way, or a new one that waits for the instance's one sizing slot. */
+function flightFor(key: string, request: SizingRequest, partBytes: number): Flight {
+  const running = flights.get(key);
+  // A run being stopped (everyone left) is not joined: this caller starts afresh.
+  if (running && !running.controller.signal.aborted) {
+    return running;
+  }
+  const controller = new AbortController();
+  const progress: SizingProgress = { entitiesDone: 0, entitiesTotal: 0, writer: null };
+  runsStarted += 1;
+  const promise = (async (): Promise<MeasuredBackup> => {
+    const release = await takeSizingSlot(controller.signal);
+    try {
+      const counts = await countSelection(request.scope, request.selection);
+      const measure = await measureSelection(request, partBytes, controller.signal, progress);
+      return { counts, measure };
+    } finally {
+      release();
+    }
+  })();
+  const flight: Flight = {
+    promise,
+    controller,
+    progress,
+    waiters: 0,
+    sockets: new Map(),
+    pinned: false,
+    settled: false,
+  };
+  flights.set(key, flight);
+  promise.then(
+    (value) => {
+      finished.set(key, { at: Date.now(), value });
+      failed.delete(key);
+    },
+    (error: unknown) => {
+      if (!controller.signal.aborted) {
+        failed.set(key, { at: Date.now(), error });
+      }
+    },
+  );
+  void promise
+    .finally(() => {
+      flight.settled = true;
+      for (const dispose of flight.sockets.values()) {
+        dispose();
+      }
+      flight.sockets.clear();
+      if (flights.get(key) === flight) {
+        flights.delete(key);
+      }
+    })
+    .catch(() => undefined);
+  return flight;
+}
+
+/** The connection a caller asked over, as the gateway hands it to a handler: its socket, which says when it closes. */
+type WatchedSocket = {
+  readyState?: number;
+  once: (event: "close", listener: () => void) => unknown;
+  off?: (event: "close", listener: () => void) => unknown;
+};
+
+function socketOf(client: unknown): WatchedSocket | null {
+  const socket = (client as { socket?: unknown } | null | undefined)?.socket as Partial<WatchedSocket> | undefined;
+  return socket && typeof socket.once === "function" ? (socket as WatchedSocket) : null;
+}
+
+/** Keeps a run going while `client`'s connection is open, or to its end when there is no connection to watch. */
+function watch(flight: Flight, client: unknown): void {
+  const socket = socketOf(client);
+  if (!socket) {
+    flight.pinned = true;
+    return;
+  }
+  if (flight.sockets.has(socket)) {
+    return;
+  }
+  if (typeof socket.readyState === "number" && socket.readyState >= 2) {
+    releaseIfUnwanted(flight);
+    return;
+  }
+  const onClose = (): void => {
+    flight.sockets.delete(socket);
+    releaseIfUnwanted(flight);
+  };
+  socket.once("close", onClose);
+  flight.sockets.set(socket, () => socket.off?.("close", onClose));
+}
+
 /**
- * Sizes a backup once for every caller asking for the same one: a finished
- * sizing younger than `ESTIMATE_CACHE_MS` answers at once (unless `fresh`,
- * which only a run already under way may answer), a running one is joined,
- * and otherwise one starts, once no other sizing holds the instance's one
- * slot. A caller whose `signal` aborts (its connection closed, its backup
- * deleted) stops waiting; once no caller waits, the run stops at its next
+ * Sizes a backup once for every caller asking for the same one, and waits for
+ * the answer: a finished sizing younger than `ESTIMATE_CACHE_MS` answers at
+ * once (unless `fresh`, which only a run already under way may answer), a
+ * running one is joined, and otherwise one starts, once no other sizing holds
+ * the instance's one slot. A caller whose `signal` aborts (its backup deleted)
+ * stops waiting; a run nobody waits for or watches any more stops at its next
  * entry and nothing is kept.
  */
 export async function measureBackup(
@@ -352,59 +488,58 @@ export async function measureBackup(
 ): Promise<MeasuredBackup> {
   const request = normaliseSizingRequest(asked);
   const key = sizingKey(request, partBytes);
-  const now = Date.now();
-  for (const [cachedKey, entry] of finished) {
-    if (now - entry.at >= ESTIMATE_CACHE_MS) {
-      finished.delete(cachedKey);
-    }
-  }
+  forgetExpired(Date.now());
   const cached = options.fresh ? undefined : finished.get(key);
   if (cached) {
     return cached.value;
   }
-  let flight = flights.get(key);
-  // A run being stopped (everyone left) is not joined: this caller starts afresh.
-  if (!flight || flight.controller.signal.aborted) {
-    const controller = new AbortController();
-    runsStarted += 1;
-    const promise = (async (): Promise<MeasuredBackup> => {
-      const release = await takeSizingSlot(controller.signal);
-      try {
-        const counts = await countSelection(request.scope, request.selection);
-        const measure = await measureSelection(request, partBytes, controller.signal);
-        return { counts, measure };
-      } finally {
-        release();
-      }
-    })();
-    const started: Flight = { promise, controller, waiters: 0, settled: false };
-    flight = started;
-    flights.set(key, started);
-    promise.then(
-      (value) => {
-        finished.set(key, { at: Date.now(), value });
-      },
-      () => undefined,
-    );
-    void promise
-      .finally(() => {
-        started.settled = true;
-        if (flights.get(key) === started) {
-          flights.delete(key);
-        }
-      })
-      .catch(() => undefined);
-  }
-  const joined = flight;
-  joined.waiters += 1;
+  const flight = flightFor(key, request, partBytes);
+  flight.waiters += 1;
   try {
-    return await untilAborted(joined.promise, options.signal);
+    return await untilAborted(flight.promise, options.signal);
   } finally {
-    joined.waiters -= 1;
-    if (joined.waiters === 0 && !joined.settled) {
-      joined.controller.abort(new Error("backup: the estimate was cancelled: nobody is waiting for it"));
-    }
+    flight.waiters -= 1;
+    releaseIfUnwanted(flight);
   }
+}
+
+/** What a look at a sizing found: its answer, or how far it has got. */
+export type SizingLook =
+  | { state: "ready"; value: MeasuredBackup }
+  | { state: "measuring"; progress: ExportEstimateProgress };
+
+/**
+ * Looks at a backup's sizing without waiting for it: the answer when there is
+ * one, else how far the run has got, starting it if none is running. The run
+ * goes on while `client`'s connection stays open (a page polling for it), and
+ * stops once it closes and nothing else wants it. A failed run's error is
+ * thrown, here and to the next look for a minute.
+ */
+export function lookAtBackupSizing(asked: SizingRequest, partBytes: number, client: unknown): SizingLook {
+  const request = normaliseSizingRequest(asked);
+  validateExportScope(request.scope, request.selection);
+  const key = sizingKey(request, partBytes);
+  forgetExpired(Date.now());
+  const cached = finished.get(key);
+  if (cached) {
+    return { state: "ready", value: cached.value };
+  }
+  const failure = failed.get(key);
+  if (failure && !flights.has(key)) {
+    throw failure.error;
+  }
+  const flight = flightFor(key, request, partBytes);
+  watch(flight, client);
+  const writer = flight.progress.writer;
+  return {
+    state: "measuring",
+    progress: {
+      entitiesDone: flight.progress.entitiesDone,
+      entitiesTotal: flight.progress.entitiesTotal,
+      files: writer?.entryCount ?? 0,
+      bytes: writer?.appendedBytes ?? 0,
+    },
+  };
 }
 
 /**
@@ -416,17 +551,29 @@ export async function estimateExport(
   request: ExportEstimateRequest,
   deps: { plan: PreparedSetPlanner; partBytes: number; signal?: AbortSignal; fresh?: boolean },
 ): Promise<{
-  response: ExportEstimateResponse;
+  response: ExportEstimateReady;
   summary: ManifestSummaryV7;
   entries: { total: number; files: FolderFileCounts };
 }> {
   const selection = exportSelectionFor(request.scope, request.selection);
-  const { counts, measure: measured } = await measureBackup(
-    { scope: request.scope, flags: request.flags, selection },
-    deps.partBytes,
-    { ...(deps.signal ? { signal: deps.signal } : {}), ...(deps.fresh ? { fresh: true } : {}) },
-  );
-  const plan = await deps.plan(measured.archiveBytes, { largestPartBytes: measured.largestPartBytes });
+  const measured = await measureBackup({ scope: request.scope, flags: request.flags, selection }, deps.partBytes, {
+    ...(deps.signal ? { signal: deps.signal } : {}),
+    ...(deps.fresh ? { fresh: true } : {}),
+  });
+  return await planEstimate(request, measured, deps.plan);
+}
+
+/** An estimate's answer from a finished sizing: the plan against free space, made fresh each time. */
+export async function planEstimate(
+  request: ExportEstimateRequest,
+  { counts, measure: measured }: MeasuredBackup,
+  planner: PreparedSetPlanner,
+): Promise<{
+  response: ExportEstimateReady;
+  summary: ManifestSummaryV7;
+  entries: { total: number; files: FolderFileCounts };
+}> {
+  const plan = await planner(measured.archiveBytes, { largestPartBytes: measured.largestPartBytes });
   const summary = await buildManifestSummary({
     counts,
     restoredBytes: measured.bytes,
@@ -435,6 +582,7 @@ export async function estimateExport(
   });
   return {
     response: {
+      state: "ready",
       counts,
       bytes: measured.bytes,
       archiveBytes: measured.archiveBytes,

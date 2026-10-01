@@ -25,6 +25,7 @@ vi.mock("@/gateway/hooks", () => ({
 }));
 vi.mock("sonner", () => ({ toast: state.toast }));
 
+import { measuringWords } from "@/gateway/backupWords";
 import BackupTab, { PreparedDownload } from "@/pages/backups/BackupTab";
 import { FULL_BACKUP_SELECTION } from "@/pages/backups/full-backup";
 
@@ -72,13 +73,14 @@ function notesPage(params: Record<string, unknown>): Page<ExportNote> {
   return { items, nextCursor: next < notes.length ? String(next) : null, total: notes.length };
 }
 
-function install(options: { fits?: boolean; latest?: boolean; start?: () => unknown } = {}) {
+function install(options: { fits?: boolean; latest?: boolean; start?: () => unknown; estimate?: () => unknown } = {}) {
   starts = [];
   current = status();
   notes = [];
   notesError = null;
   state.gateway = fakeGateway({
-    "backup.export.estimate": () => ({
+    "backup.export.estimate": () => options.estimate?.() ?? ({
+      state: "ready",
       counts: { chat: 5 },
       bytes: 5 * GB,
       archiveBytes: 4.2 * GB,
@@ -157,6 +159,24 @@ describe("the Backup tab", () => {
       selection: FULL_BACKUP_SELECTION,
       flags: { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false, includeAgentSkills: true, skipOnError: true },
     });
+  });
+
+  it("shows how far the measuring has got, then the size, asking again rather than waiting on one request", async () => {
+    let asked = 0;
+    install({
+      estimate: () => {
+        asked += 1;
+        return asked === 1
+          ? { state: "measuring", progress: { entitiesDone: 3, entitiesTotal: 9, files: 1200, bytes: 5e8 } }
+          : undefined;
+      },
+    });
+    renderTab();
+    expect(await screen.findByText(/Measuring… 3 of 9 items, 1,200 files so far\./)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText(/Download size: about 4\.20 GB in 9 parts\./)).toBeInTheDocument(), { timeout: 5000 });
+    expect(asked).toBe(2);
+    expect(screen.queryByText(/timed out/)).not.toBeInTheDocument();
+    expect(measuringWords({ entitiesDone: 0, entitiesTotal: 0, files: 0, bytes: 0 })).toBe("Measuring… listing what to back up.");
   });
 
   it("selects every type and the instance itself, never the legacy snapshot", () => {
@@ -371,11 +391,11 @@ describe("what a backup left out or flagged", () => {
   }));
 
   it("counts every item left out and lists them a page at a time, each with its reason", async () => {
-    notes = [...SKIPPED, { kind: "tokenShape", archivePath: "workspaces/w1/files/notes.txt" }];
+    notes = [...SKIPPED, { kind: "tokenShape", archivePath: "workspaces/w1/files/notes.txt", group: "workspaces/w1" }];
     current = status({ skipped: SKIPPED.slice(0, 100).map(({ type, id, reason }) => ({ type, id, reason })), skippedCount: 187, warningCount: 1 });
     renderPrepared();
     expect(await screen.findByText(/187 items were left out of this backup\./)).toBeInTheDocument();
-    expect(screen.getByText(/1 file looked like it contains a password or key; it was included as it is\./)).toBeInTheDocument();
+    expect(screen.getByText(/1 file looked like it contains a password or key; the list says what was done with it\./)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     // Nothing is read until the operator asks.
     expect(notesCalls()).toHaveLength(0);
@@ -403,10 +423,10 @@ describe("what a backup left out or flagged", () => {
   });
 
   it("shows a flagged file's path and why it was flagged", async () => {
-    notes = [{ kind: "tokenShape", archivePath: "workspaces/w1/files/keys.txt" }];
-    current = status({ warnings: [{ kind: "tokenShape", archivePath: "workspaces/w1/files/keys.txt" }], warningCount: 1 });
+    notes = [{ kind: "tokenShape", archivePath: "workspaces/w1/files/keys.txt", group: "workspaces/w1" }];
+    current = status({ warnings: [{ kind: "tokenShape", archivePath: "workspaces/w1/files/keys.txt", group: "workspaces/w1" }], warningCount: 1 });
     renderPrepared();
-    expect(await screen.findByText(/1 file looked like it contains a password or key; it was included as it is\./)).toBeInTheDocument();
+    expect(await screen.findByText(/1 file looked like it contains a password or key; the list says what was done with it\./)).toBeInTheDocument();
     expect(screen.queryByText(/left out of this backup/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show the file" }));
     const list = await screen.findByRole("list", { name: "What this backup left out or flagged" });
@@ -416,14 +436,39 @@ describe("what a backup left out or flagged", () => {
   });
 
   it("says how many flagged files are counted but not listed", async () => {
-    const flagged = Array.from({ length: 100 }, (_, i) => ({ kind: "tokenShape" as const, archivePath: `workspaces/w1/files/notes-${i}.txt` }));
+    const flagged = Array.from({ length: 100 }, (_, i) => ({ kind: "tokenShape" as const, archivePath: `workspaces/w1/files/notes-${i}.txt`, group: "workspaces/w1" }));
     notes = flagged;
     current = status({ warnings: flagged, warningCount: 103 });
     renderPrepared();
-    expect(await screen.findByText(/103 files looked like they contain a password or key; they were included as they are\./)).toBeInTheDocument();
+    expect(await screen.findByText(/103 files looked like they contain a password or key; the list says what was done with each\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show the files" }));
     await screen.findByRole("list", { name: "What this backup left out or flagged" });
     expect(screen.getByText("and 3 more files, counted but not listed")).toBeInTheDocument();
+  });
+
+  it("lists every warning grouped by its store, says which were masked, and names a file left out for its name", async () => {
+    notes = [
+      { kind: "skipped", type: "file", id: "agents/main/workspace/agents/voice/auth-profiles.json", reason: "Its name is a credential store's: it travels only in a backup with secrets." },
+      { kind: "tokenShape", archivePath: "agents/main/workspace/notes.md", group: "agents/main" },
+      { kind: "tokenShape", archivePath: "instance/files/state/canvas/site/app.js", group: "path:state:canvas" },
+      { kind: "tokenShape", archivePath: "instance/files/state/canvas/site/vendor.js", group: "path:state:canvas" },
+      { kind: "masked", archivePath: "instance/rows/easy.db/engram_runs.jsonl", group: "table:easy.db:engram_runs" },
+    ];
+    current = status({ skippedCount: 1, warningCount: 4 });
+    renderPrepared();
+    fireEvent.click(await screen.findByRole("button", { name: "Show what and why" }));
+    const list = await screen.findByRole("list", { name: "What this backup left out or flagged" });
+    const rows = within(list).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Left out");
+    expect(rows[0]).toHaveTextContent("File");
+    expect(rows[0]).toHaveTextContent("agents/main/workspace/agents/voice/auth-profiles.json");
+    expect(rows[1]).toHaveTextContent("agents/main");
+    // A group's name heads its first row only.
+    expect(rows[2]).toHaveTextContent("path:state:canvas");
+    expect(rows[3]).not.toHaveTextContent("path:state:canvas");
+    expect(rows[3]).toHaveTextContent("instance/files/state/canvas/site/vendor.js");
+    expect(rows[4]).toHaveTextContent("table:easy.db:engram_runs");
+    expect(rows[4]).toHaveTextContent("Values that looked like a password or key were masked.");
   });
 
   it("shows a list that cannot be read as an alert", async () => {

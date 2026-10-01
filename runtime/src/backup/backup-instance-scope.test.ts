@@ -16,17 +16,24 @@ import { captureEnv } from "../test-utils/env.js";
 import { listAudit } from "./audit.js";
 import { resolveSelection } from "./deps.js";
 import { setArchiveEntryLimitForTests } from "./entry-limit.js";
-import { clearEstimateCacheForTests, estimateExport, estimateRunsStarted, measureBackup } from "./estimate.js";
+import {
+  clearEstimateCacheForTests,
+  estimateExport,
+  estimateRunsStarted,
+  lookAtBackupSizing,
+  measureBackup,
+} from "./estimate.js";
 import { startExport } from "./export.js";
 import { setStartReplyBoundForTests, startFullBackup } from "./full-backup.js";
 import { BACKUP_SCHEMA_VERSION_V7, INSTANCE_ENTITY_ID, type MasterManifestV7 } from "./full-contracts.js";
-import { connectionClosedSignal, registerBackupGatewayMethods } from "./gateway.js";
+import { registerBackupGatewayMethods } from "./gateway.js";
 import { StagedArchive } from "./import-archive.js";
 import { isMasterManifestV7, SELECTION_KEY_BY_TYPE, SUPPORTED_BACKUP_SCHEMA_VERSIONS } from "./manifest.js";
+import { workspacePacker } from "./pack-entities.js";
 import { OMITTED_VAULT_LIST_ALLOWANCE_BYTES, instancePacker } from "./pack-instance.js";
 import { clearBackupSkillRootOverridesForTests, configureSkillRoots } from "./pack.js";
 import { BackupPassphrase, passphrasePartEncryption } from "./part-encryption.js";
-import { DEFAULT_PART_BYTES, exportsRootDir, preparedSetDir } from "./prepared-set.js";
+import { DEFAULT_PART_BYTES, exportNotesPage, exportsRootDir, preparedSetDir } from "./prepared-set.js";
 import { getExport, listExports, type ExportRecord } from "./registry.js";
 import { configureScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
@@ -282,7 +289,11 @@ describe("the instance scope", () => {
     const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
     expect(ready?.details?.warningCount).toBe(1);
     expect(ready?.details?.warnings).toEqual([
-      { kind: "tokenShape", archivePath: expect.stringContaining(`workspaces/${workspaceId}/`) },
+      {
+        kind: "tokenShape",
+        archivePath: expect.stringContaining(`workspaces/${workspaceId}/`),
+        group: `workspaces/${workspaceId}`,
+      },
     ]);
   });
 
@@ -851,16 +862,84 @@ describe("sizing a full backup before it starts", () => {
     }
   });
 
-  it("aborts when the connection that asked closes, and never without one", () => {
+  it("answers an estimate at once while it measures, with how far it has got, and the size once measured", async () => {
+    seedUnlinkedWorkspace();
+    const gate = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      await gate.promise;
+      return await original(id, ctx);
+    });
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void> | void>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
     const socket = Object.assign(new EventEmitter(), { readyState: 1 });
-    const open = connectionClosedSignal({ socket });
-    expect(open.signal.aborted).toBe(false);
-    socket.emit("close");
-    expect(open.signal.aborted).toBe(true);
-    expect(
-      connectionClosedSignal({ socket: Object.assign(new EventEmitter(), { readyState: 3 }) }).signal.aborted,
-    ).toBe(true);
-    expect(connectionClosedSignal(null).signal.aborted).toBe(false);
+    const ask = async () =>
+      await new Promise<{ ok: boolean; payload?: unknown }>((resolve) => {
+        void handlers.get("backup.export.estimate")!({
+          params: {
+            scope: { kind: "instance" },
+            flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+          },
+          client: { socket },
+          respond: (ok: boolean, payload?: unknown) => resolve({ ok, payload }),
+        });
+      });
+    try {
+      const started = performance.now();
+      const first = await ask();
+      expect(performance.now() - started).toBeLessThan(2_000);
+      expect(first).toMatchObject({ ok: true, payload: { state: "measuring" } });
+      // The packing is held: the run is listing and sizing, and says so.
+      await vi.waitFor(async () => {
+        const look = await ask();
+        expect(look.payload).toMatchObject({ state: "measuring", progress: { entitiesTotal: expect.any(Number) } });
+        expect((look.payload as { progress: { entitiesTotal: number } }).progress.entitiesTotal).toBeGreaterThan(0);
+      });
+      gate.resolve();
+      await vi.waitFor(async () =>
+        expect((await ask()).payload).toMatchObject({ state: "ready", counts: { workspace: 1 } }),
+      );
+    } finally {
+      gate.resolve();
+      packs.mockRestore();
+    }
+  });
+
+  it("keeps measuring while the page that asked is open, and stops once it closes", async () => {
+    const gate = released();
+    const original = instancePacker.pack.bind(instancePacker);
+    const packs = vi.spyOn(instancePacker, "pack").mockImplementation(async (id, ctx) => {
+      await gate.promise;
+      return await original(id, ctx);
+    });
+    const request = {
+      scope: { kind: "instance" as const },
+      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+      selection: instanceScopeSelection(),
+    };
+    try {
+      const runs = estimateRunsStarted();
+      const socket = Object.assign(new EventEmitter(), { readyState: 1 });
+      expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, { socket }).state).toBe("measuring");
+      // Asked again over the same connection: the same run, one listener on the socket.
+      expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, { socket }).state).toBe("measuring");
+      expect(socket.listenerCount("close")).toBe(1);
+      await vi.waitFor(() => expect(packs).toHaveBeenCalledTimes(1));
+      // The page goes away: the run stops, and keeps nothing.
+      socket.emit("close");
+      gate.resolve();
+      await vi.waitFor(() => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("measuring"));
+      expect(estimateRunsStarted() - runs).toBe(2);
+      // Asked with no connection to watch (in process), the run goes on to the end.
+      await vi.waitFor(() => expect(lookAtBackupSizing(request, DEFAULT_PART_BYTES, null).state).toBe("ready"));
+      expect(estimateRunsStarted() - runs).toBe(2);
+    } finally {
+      gate.resolve();
+      packs.mockRestore();
+    }
   });
 
   it("never opens the vault to size a backup, with or without secrets", async () => {
@@ -928,14 +1007,21 @@ describe("sizing a full backup before it starts", () => {
       ).ok,
     ).toBe(true);
 
-    const estimate = await call("backup.export.estimate", {
-      scope: { kind: "instance" },
-      flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+    // Answered at once; asked again until the measuring is done.
+    const ask = () =>
+      call("backup.export.estimate", {
+        scope: { kind: "instance" },
+        flags: { includeDependencies: true, includeWorkspaceFiles: false, includeSecrets: false },
+      });
+    let estimate = await ask();
+    await vi.waitFor(async () => {
+      estimate = await ask();
+      expect((estimate.payload as { state?: string }).state).toBe("ready");
     });
     expect(estimate.ok).toBe(true);
-    expect(estimate.payload).toMatchObject({ counts: { instance: 1, workspace: 1 } });
+    expect(estimate.payload).toMatchObject({ state: "ready", counts: { instance: 1, workspace: 1 } });
     expect(Object.keys(estimate.payload as object).toSorted()).toEqual(
-      ["archiveBytes", "bytes", "counts", "fits", "freeBytes", "mode", "partCount"].toSorted(),
+      ["archiveBytes", "bytes", "counts", "fits", "freeBytes", "mode", "partCount", "state"].toSorted(),
     );
     expect((await call("backup.export.estimate", {})).error?.code).toBe("scope_required");
 
@@ -1085,6 +1171,127 @@ describe("a project scope, an exclusion and the full backup", () => {
       packs.mockRestore();
       setStartReplyBoundForTests(null);
     }
+  });
+
+  it("replies to a start within its bound even while thousands of items are resolved", async () => {
+    // Each item's dependencies are read synchronously: back to back they
+    // would hold the event loop, and with it the reply, for seconds.
+    const now = new Date().toISOString();
+    const insert = getOrchestrationDb().prepare(
+      `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+    );
+    for (let n = 0; n < 300; n++) {
+      insert.run(`ws-${n}`, `ws-${n}`, `ws-${n}`, null, path.join(root, "absent", `ws-${n}`), now, now);
+    }
+    const deps = vi.spyOn(workspacePacker, "deps").mockImplementation(() => {
+      const until = performance.now() + 8;
+      while (performance.now() < until) {
+        // Busy: a store read that takes a while.
+      }
+      return [];
+    });
+    setStartReplyBoundForTests(50);
+    try {
+      const started = performance.now();
+      const reply = await startFullBackup({ actor: "tester", includeSecrets: false });
+      const took = performance.now() - started;
+      // 300 items at 8 ms is 2.4 s of synchronous work per pass; the reply comes long before.
+      expect(took).toBeLessThan(1_000);
+      expect(reply.mode).toBeNull();
+      await vi.waitFor(() => expect(getExport(reply.exportId)?.status).not.toBe("building"), { timeout: 60_000 });
+    } finally {
+      deps.mockRestore();
+      setStartReplyBoundForTests(null);
+    }
+  });
+
+  it("leaves a copy of a credential store out of a workspace, and lists it as left out", async () => {
+    const workspaceId = seedUnlinkedWorkspace();
+    const voice = path.join(root, "unlinked-workspace", "agents", "voice");
+    fs.mkdirSync(voice, { recursive: true });
+    fs.writeFileSync(
+      path.join(voice, "auth-profiles.json"),
+      JSON.stringify({ profiles: { openai: { type: "api_key", key: "sk-voiceCopyA1b2C3d4E5f6G7h8" } } }), // secret-scan-ok: a test canary, not a credential
+    );
+    fs.writeFileSync(path.join(voice, "ROLE.md"), "# Voice\n");
+    const { record, parts } = await runInstanceExport({ includeWorkspaceFiles: true });
+    expect(record.status).toBe("ready");
+    const dir = path.join(root, "extracted");
+    for (const part of parts) {
+      await extractAllToDir(part, dir);
+    }
+    const files = path.join(dir, "workspaces", workspaceId, "files", "agents", "voice");
+    // The check sees the folder it copied...
+    expect(fs.existsSync(path.join(files, "ROLE.md"))).toBe(true);
+    // ...and the credential store is not in it.
+    expect(fs.existsSync(path.join(files, "auth-profiles.json"))).toBe(false);
+    const notes = exportNotesPage({ exportId: record.id, limit: 500 });
+    expect(notes?.items).toContainEqual({
+      kind: "skipped",
+      type: "file",
+      id: `workspaces/${workspaceId}/files/agents/voice/auth-profiles.json`,
+      reason: "Its name is a credential store's: it travels only in a backup with secrets.",
+    });
+    expect(listAudit(1, 0, { action: "export.ready", targetId: record.id })[0]?.details?.warningCount ?? 0).toBe(0);
+  });
+
+  it("leaves the phone lines out of a backup without secrets, and names them as left out", async () => {
+    const lines = new DatabaseSync(path.join(state, "phone-lines.db"));
+    lines.exec("CREATE TABLE phone_lines (line_id TEXT PRIMARY KEY, control_json TEXT, webhook_secret TEXT)");
+    lines.prepare("INSERT INTO phone_lines VALUES (?, ?, ?)").run("l1", '{"url":"https://x"}', null);
+    lines.close();
+    // The check sees a database snapshot it carries.
+    const usage = new DatabaseSync(path.join(state, "usage.db"));
+    usage.exec("CREATE TABLE t (x TEXT)");
+    usage.close();
+    const { record, parts } = await runInstanceExport();
+    expect(record.status).toBe("ready");
+    const dir = path.join(root, "extracted");
+    for (const part of parts) {
+      await extractAllToDir(part, dir);
+    }
+    expect(fs.existsSync(path.join(dir, "instance", "databases", "state", "usage.db"))).toBe(true);
+    expect(fs.existsSync(path.join(dir, "instance", "databases", "state", "phone-lines.db"))).toBe(false);
+    const bundle = JSON.parse(fs.readFileSync(path.join(dir, "instance", "instance.json"), "utf8")) as {
+      omitted: { secretStores: string[] };
+    };
+    expect(bundle.omitted.secretStores).toContain("path:state:phone-lines.db");
+  });
+
+  it("keeps every warning with the export and pages through them all, grouped by store", async () => {
+    const workspaceId = seedUnlinkedWorkspace();
+    const workspace = path.join(root, "unlinked-workspace");
+    for (let n = 0; n < 120; n++) {
+      fs.writeFileSync(path.join(workspace, `notes-${n}.md`), `key: sk-workspaceA1b2C3d4E5f${n}\n`); // secret-scan-ok: a test canary, not a credential
+    }
+    fs.mkdirSync(path.join(state, "canvas", "site"), { recursive: true });
+    for (let n = 0; n < 5; n++) {
+      fs.writeFileSync(path.join(state, "canvas", "site", `app-${n}.js`), `var k="sk-canvasA1b2C3d4E5f6G${n}";\n`); // secret-scan-ok: a test canary, not a credential
+    }
+    const { record } = await runInstanceExport({ includeWorkspaceFiles: true });
+    const ready = listAudit(1, 0, { action: "export.ready", targetId: record.id })[0];
+    expect(ready?.details?.warningCount).toBe(125);
+    // The audit row and the status list the first hundred...
+    expect(((ready?.details?.warnings ?? []) as unknown[]).length).toBe(100);
+    // ...and the notes reach every one, a page at a time.
+    const all: Array<{ kind: string; archivePath?: string; group?: string }> = [];
+    let cursor: string | undefined;
+    do {
+      const page = exportNotesPage({ exportId: record.id, limit: 40, ...(cursor ? { cursor } : {}) })!;
+      all.push(...page.items);
+      cursor = page.nextCursor ?? undefined;
+    } while (cursor);
+    const warnings = all.filter((note) => note.kind === "tokenShape");
+    expect(warnings).toHaveLength(125);
+    const canvas = warnings.filter((note) => note.group === "path:state:canvas");
+    expect(canvas.map((note) => note.archivePath)).toEqual(
+      [0, 1, 2, 3, 4].map((n) => `instance/files/state/canvas/site/app-${n}.js`),
+    );
+    expect(warnings.filter((note) => note.group === `workspaces/${workspaceId}`)).toHaveLength(120);
+    // Grouped: each store's warnings together.
+    const groups = warnings.map((note) => note.group ?? "");
+    expect(groups).toEqual(groups.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
   });
 
   it("stops a backup deleted while it is sized: it never starts, leaves nothing, and frees the slot", async () => {
