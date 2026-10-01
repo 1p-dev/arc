@@ -24,6 +24,8 @@ import { dumpTableRows } from "./instance-databases.js";
 import { isSecretPath } from "./pack-files.js";
 import { packInstance } from "./pack-instance.js";
 import { SECRET_SENTINEL } from "./redact.js";
+import { bundleCensusProblems } from "./restore-census.js";
+import { mergeStagedConfigKeys } from "./restore-config-merge.js";
 import {
   assertFileHasNoTokenShape,
   hasTokenShape,
@@ -389,6 +391,7 @@ describe("the instance packer without secrets", () => {
         censusKey({ kind: "table", database: "orchestration.db", table: "webhook_registrations" }),
         censusKey({ kind: "path", root: "state", path: "site-mounts.json" }),
         censusKey({ kind: "configKey", key: "secrets" }),
+        censusKey({ kind: "configKey", key: "env" }),
       ]),
     );
     expect(bundle.files.every((file) => !file.secret)).toBe(true);
@@ -435,7 +438,8 @@ describe("the instance packer without secrets", () => {
     expect(config.channels.telegram).toEqual({ enabled: true, botToken: SECRET_SENTINEL });
     expect(config.models.providers.stored.apiKey).toEqual({ source: "vault", provider: "easy", id: "item-2" });
     expect(config.logging).toEqual({ level: "info" });
-    expect(bundle.configKeys).toEqual(["agents", "channels", "env", "logging", "models"]);
+    // Every value in `env` is a secret, so it travels only with secrets, like state/.env.
+    expect(bundle.configKeys).toEqual(["agents", "channels", "logging", "models"]);
 
     const rows = bundle.rows.map((row) => `${row.database}:${row.table}`);
     expect(rows).toEqual(expect.arrayContaining(["easy.db:ui_preferences", "orchestration.db:agent_tags"]));
@@ -478,10 +482,13 @@ describe("the instance packer without secrets", () => {
 
   it("carries the config when an environment variable is named like a key, and a reference to it", async () => {
     // A live instance named its second Fold key FOLD_TOKEN_G1: the NAME matched
-    // the Fold key's shape and failed every backup without secrets.
+    // the Fold key's shape and failed every backup without secrets. The
+    // top-level `env` now stays behind without secrets, but a skill's own
+    // environment travels with its names, and a reference names the variable.
     const configPath = path.join(state, "easy.json");
     const config = JSON.parse(fs.readFileSync(configPath, "utf8")) as Record<string, Record<string, unknown>>;
     (config.env.vars as Record<string, string>).FOLD_TOKEN_G1 = canary("foldvar");
+    config.skills = { entries: { fold: { enabled: true, env: { FOLD_TOKEN_G1: canary("skillvar") } } } };
     (config.models.providers as Record<string, unknown>).fold = {
       baseUrl: "https://fold.example.test",
       apiKey: "${FOLD_TOKEN_G1}",
@@ -491,12 +498,41 @@ describe("the instance packer without secrets", () => {
 
     const { entries } = await pack(false);
     const carried = JSON.parse(entries.get(INSTANCE_ARCHIVE_PATHS.config)!.toString("utf8")) as {
-      env: { vars: Record<string, string> };
+      env?: unknown;
+      skills: { entries: { fold: { env: Record<string, string> } } };
       models: { providers: { fold: { apiKey: unknown } } };
     };
-    expect(carried.env.vars.FOLD_TOKEN_G1).toBe(SECRET_SENTINEL);
+    expect(carried.env).toBeUndefined();
+    expect(carried.skills.entries.fold.env.FOLD_TOKEN_G1).toBe(SECRET_SENTINEL);
     expect(carried.models.providers.fold.apiKey).toBe("${FOLD_TOKEN_G1}");
     expect(entriesHolding(entries, canary("foldvar"))).toEqual([]);
+    expect(entriesHolding(entries, canary("skillvar"))).toEqual([]);
+  });
+
+  it("leaves the target's env exactly as it was when a backup without secrets is restored", async () => {
+    // What a full restore does with the config: the bundle must pass the
+    // census, the applier stages config.json's keys the bundle lists, and the
+    // boot merge writes those keys over the target's live config.
+    const { bundle, entries } = await pack(false);
+    const restoreRoots = { state, home, cfg: "state" as const };
+    expect(bundleCensusProblems(bundle, restoreRoots)).toEqual([]);
+    const staged = JSON.parse(entries.get(INSTANCE_ARCHIVE_PATHS.config)!.toString("utf8")) as Record<string, unknown>;
+    const target: Record<string, unknown> = {
+      env: {
+        shellEnv: { enabled: true, timeoutMs: 1500 },
+        vars: { EXTRA: "the target's own value", TARGET_ONLY: "kept" },
+        OPENCLAW_RESTART_AT: "1",
+      },
+      logging: { level: "debug" },
+    };
+    const before = structuredClone(target.env);
+
+    mergeStagedConfigKeys(target, staged, bundle.configKeys);
+
+    // The control: the merge ran, and took the source's logging.
+    expect(target.logging).toEqual({ level: "info" });
+    expect(target.env).toEqual(before);
+    expect(JSON.stringify(target)).not.toContain(SECRET_SENTINEL);
   });
 
   it("redacts a credential-shaped config value under a key that does not say so", async () => {
@@ -581,6 +617,7 @@ describe("the instance packer with secrets", () => {
     const dotEnv = bundle.files.find((file) => file.path === ".env");
     expect(dotEnv).toMatchObject({ secret: true, archivePath: "instance/secrets/files/state/.env" });
     expect(bundle.configKeys).toContain("secrets");
+    expect(bundle.configKeys).toContain("env");
     expect(bundle.files.find((file) => file.path === "site-mounts.json")).toMatchObject({
       secret: true,
       archivePath: "instance/secrets/files/state/site-mounts.json",

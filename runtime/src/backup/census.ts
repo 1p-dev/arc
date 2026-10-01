@@ -653,7 +653,12 @@ export const CENSUS: readonly CensusEntry[] = [
   configKey("tools", "instance", "Tool settings; instance-bound paths stay on the target."),
   configKey("browser", "instance", "Browser settings; instance-bound paths stay on the target."),
   configKey("hooks", "instance", "Hook settings; secret values redacted unless ticked."),
-  configKey("env", "instance", "Environment values; redacted unless ticked."),
+  configKey(
+    "env",
+    "instance",
+    "Environment variables the instance loads, every value a secret: carried only with secrets, like state/.env. Without, the target keeps its own, never overwritten with redacted values.",
+    { secret: true },
+  ),
   configKey(
     "secrets",
     "instance",
