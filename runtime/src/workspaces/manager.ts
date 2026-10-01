@@ -363,6 +363,45 @@ export async function workspaceAutoPinMain(mainAgentId: string): Promise<void> {
 // Workspace CRUD
 // ---------------------------------------------------------------------------
 
+/** How many numbered folders a new workspace tries before giving up. */
+const MAX_FRESH_FOLDER_ATTEMPTS = 1_000;
+
+/**
+ * A folder of its own for a new workspace: `<base>/<slug>`, or the first of
+ * `<slug>-2`, `<slug>-3`, ... that nothing holds.
+ *
+ * Deleting a workspace keeps its files (`workspace_delete` says so, and the
+ * project setup rollback relies on it), so the folder a deleted workspace used
+ * stays on disk. A new workspace with the same name used to take
+ * `<base>/<slug>` with `mkdir -p` and silently start out holding the old
+ * workspace's files (v0.3.280 shakedown); two live workspaces with one name
+ * shared one folder the same way, and so did a workspace named "Default" with
+ * the default workspace. A folder that exists on disk, or that a registered
+ * workspace names, is never taken. The `mkdir` is not recursive, so of two
+ * creates racing for one name only one wins each folder.
+ */
+async function claimFreshWorkspaceFolder(base: string, slug: string): Promise<{ localPath: string; slug: string }> {
+  await fs.mkdir(base, { recursive: true });
+  const db = getDb();
+  for (let attempt = 1; attempt <= MAX_FRESH_FOLDER_ATTEMPTS; attempt++) {
+    const candidateSlug = attempt === 1 ? slug : `${slug}-${attempt}`;
+    const candidate = nodePath.join(base, candidateSlug);
+    if (db.prepare("SELECT 1 FROM workspaces WHERE localPath = ? LIMIT 1").get(candidate)) {
+      continue;
+    }
+    try {
+      await fs.mkdir(candidate);
+      return { localPath: candidate, slug: candidateSlug };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw new Error(`workspace_folder_unavailable: no free folder for "${slug}" under ${base}`);
+}
+
 export async function workspaceCreate(params: {
   name: string;
   description?: string;
@@ -381,9 +420,12 @@ export async function workspaceCreate(params: {
   const projectIds = params.projectIds?.map((projectId) => resolveProjectIdByIdOrName(projectId));
 
   const db = getDb();
-  const base = resolveWorkspaceBase();
-  const slug = toSlug(name);
-  const localPath = params.localPath?.trim() ? nodePath.resolve(params.localPath) : nodePath.join(base, slug);
+  // An explicit path is a folder the caller chose to register, existing files
+  // and all (`ensureNamedWorkspaceForLocalPath`). Without one, the workspace is
+  // new and gets a folder nothing else holds.
+  const { localPath, slug } = params.localPath?.trim()
+    ? { localPath: nodePath.resolve(params.localPath), slug: toSlug(name) }
+    : await claimFreshWorkspaceFolder(resolveWorkspaceBase(), toSlug(name));
 
   // Create the workspace root directory
   await fs.mkdir(localPath, { recursive: true });
