@@ -71,6 +71,12 @@ const ConnectionsInput = Type.Object(
           "Ask the user to choose. Recommend readwrite for normal day-to-day use; readonly limits Easy to viewing and searching. Pass the user's explicit choice unchanged.",
       }),
     ),
+    gmailSettings: Type.Optional(
+      Type.Boolean({
+        description:
+          "Google Workspace only, opt-in, off by default. Lets Easy create and change Gmail filters and the vacation reply, which the ordinary Gmail read/write access cannot do. Needs gmail in services and access readwrite. Pass true only when the operator explicitly turned it on; filters can archive, delete or relabel incoming mail. For an existing connection, start again with its same connectionRef: Google keeps the access already granted.",
+      }),
+    ),
     credentialRef: Type.Optional(VaultRefSchema),
     connectionRef: Type.Optional(ConnectionRefSchema),
     connectionId: Type.Optional(
@@ -204,6 +210,7 @@ export function createConnectionsTool(
         ...suppliedOptions,
         ...(params.services === undefined ? {} : { services: params.services }),
         ...(params.access === undefined ? {} : { access: params.access }),
+        ...(params.gmailSettings === undefined ? {} : { gmailSettings: params.gmailSettings }),
       };
       const semanticRef = connectionRef(params.connectionRef);
       const adapter = requestedAdapter || semanticRef?.adapter || "";

@@ -1,6 +1,6 @@
 ---
 name: gws-gmail
-version: 1.0.0
+version: 1.1.0
 description: "Gmail: Send, read, and manage email."
 metadata:
   easy:
@@ -47,6 +47,14 @@ gws gmail <resource> <method> [flags]
 Segment with `messages.list` queries before you fetch anything individually. Gmail's query syntax is the cheapest classifier available: a query that already proves what you were going to check per message (sender, subject, label, age, `is:unread`) leaves nothing to inspect, so a handful of `list` calls replaces dozens of per-message `get` calls. Write the segments so they are disjoint and no message needs reconciling across two of them.
 
 Then act on a segment in one call rather than per message. `users.messages.batchModify` takes up to 1000 ids in its body -- `{"ids": [...], "addLabelIds": [...], "removeLabelIds": [...]}`, with `userId` as the path parameter -- and marking read is `"removeLabelIds": ["UNREAD"]`. **It answers with an empty body on success**, so its response says nothing about what changed: run the segment's `messages.list` again afterwards and report from that, never from the silence.
+
+## Filters and the vacation reply
+
+Reading them (`users.settings.filters.list` and `get`, `users.settings.getVacation`) works on any Gmail connection. Creating or deleting a filter and changing the vacation reply need the connection's opt-in **Gmail settings** option, which adds the one Google permission that Gmail read/write lacks. Gmail has no filter update: change a filter by creating the new one, then deleting the old.
+
+Before a filter or vacation change, check `connections` `action:"status"` with the connection reference: its `gmail-settings` row reads `readwrite` when the option is on. When it reads `none`, or Easy refuses the command because Gmail settings is not turned on, do not run or retry it. Ask the operator whether to turn the option on, telling them that filters can archive, delete or relabel incoming mail, and follow "Adding services or access later" in `google-workspace` when they agree. `connections` belongs to the owner's main agent; any other agent reports the needed option to the operator instead.
+
+Forwarding, auto-forwarding, delegates and send-as aliases need a Google permission Easy does not request. An error for one of those is final: tell the operator Easy cannot change it, and do not reconnect.
 
 ## Attachments
 

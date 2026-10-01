@@ -542,6 +542,219 @@ describe("runtime-owned Google Workspace connection journey", () => {
     ).resolves.toMatchObject({ status: "not_connected" });
   });
 
+  describe("opt-in Gmail settings", () => {
+    const GMAIL_SETTINGS_BASIC = "https://www.googleapis.com/auth/gmail.settings.basic";
+
+    function googleFetch(state: { scopes: string[]; refreshToken: string }) {
+      return vi.fn(async (input: string | URL | Request) => {
+        const url = String(input);
+        if (url === "https://oauth2.googleapis.com/token") {
+          return new Response(
+            JSON.stringify({
+              access_token: "gmail-settings-access-token", // secret-scan-ok
+              refresh_token: state.refreshToken, // secret-scan-ok: generated test token
+              expires_in: 3600,
+              token_type: "Bearer",
+              scope: state.scopes.join(" "),
+            }),
+            { status: 200 },
+          );
+        }
+        if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+          return new Response(
+            JSON.stringify({ email: "mailbox-owner@example.test", email_verified: true }), // pii-ok: reserved test domain
+            { status: 200 },
+          );
+        }
+        throw new Error(`unexpected URL: ${url}`);
+      });
+    }
+
+    function capability(rows: unknown, id: string) {
+      return (rows as Array<{ capability: string; access: string }>).find((row) => row.capability === id)
+        ?.access;
+    }
+
+    it("requests gmail.settings.basic only when the operator turns it on", async () => {
+      const { item, service } = await createCapturedClient();
+      const state = "gmail-settings-new-state-1234567890";
+      const started = (await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        options: { services: ["gmail"], access: "readwrite", gmailSettings: true },
+        caller: caller(),
+      })) as { authorizationUrl: string; scopes: string[]; gmailSettings: boolean };
+
+      expect(started.gmailSettings).toBe(true);
+      expect(started.scopes).toContain(GMAIL_SETTINGS_BASIC);
+      expect(started.scopes).toContain("https://www.googleapis.com/auth/gmail.modify");
+      expect(started.scopes.some((scope) => scope.includes("settings.sharing"))).toBe(false);
+      const requested = new URL(started.authorizationUrl).searchParams.get("scope")?.split(" ") ?? [];
+      expect(requested).toEqual(started.scopes);
+
+      const intentRow = getEasyDb()
+        .prepare("SELECT options_json FROM connection_oauth_intents WHERE id = ?")
+        .get(state) as { options_json: string };
+      expect(JSON.parse(intentRow.options_json)).toEqual({
+        services: ["gmail"],
+        access: "readwrite",
+        gmailSettings: true,
+      });
+
+      const refused = adapter({ service }).start({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        options: { services: ["calendar"], access: "readwrite", gmailSettings: true },
+        caller: caller(),
+      });
+      await expect(refused).rejects.toThrow("Gmail settings needs Gmail selected with read and write access");
+    });
+
+    it("stores exactly the old options for a connection that does not opt in", async () => {
+      const { item, service } = await createCapturedClient();
+      const state = "gmail-settings-off-state-1234567890";
+      const started = (await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
+        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        options: { services: ["gmail"], access: "readwrite" },
+        caller: caller(),
+      })) as { scopes: string[] };
+
+      expect(started.scopes).not.toContain(GMAIL_SETTINGS_BASIC);
+      const intentRow = getEasyDb()
+        .prepare("SELECT options_json FROM connection_oauth_intents WHERE id = ?")
+        .get(state) as { options_json: string };
+      expect(JSON.parse(intentRow.options_json)).toEqual({ services: ["gmail"], access: "readwrite" });
+    });
+
+    it("reports granted and missing capabilities, then adds Gmail settings to an existing connection through re-consent", async () => {
+      const { item, service } = await createCapturedClient();
+      const ref = { source: "vault" as const, provider: "easy" as const, id: item.id };
+
+      // An existing connection made before the option: Calendar and Gmail read/write.
+      const firstState = "gmail-settings-existing-state-1234567890";
+      const first = (await adapter({ service, stateToken: () => firstState, now: () => baseNow }).start({
+        credentialRef: ref,
+        options: { services: ["calendar", "gmail"], access: "readwrite" },
+        caller: caller(),
+      })) as { scopes: string[] };
+      const google = { scopes: first.scopes, refreshToken: "existing-refresh-token" }; // secret-scan-ok
+      const fetch = googleFetch(google);
+      const deliver = vi.fn(async () => ({ deliveryId: "delivery-settings", status: "queued" as const }));
+      const live = adapter({ service, fetch: fetch as typeof globalThis.fetch, deliver, now: () => baseNow + 1_000 });
+      const firstCallback = await live.oauthCallback({ state: firstState, code: "existing-code" }); // secret-scan-ok
+      expect(firstCallback.statusCode).toBe(200);
+
+      const before = (await live.status({ credentialRef: ref, caller: caller() })) as Record<string, unknown>;
+      expect(before).toMatchObject({ status: "connected" });
+      expect(capability(before.capabilities, "calendar")).toBe("readwrite");
+      expect(capability(before.capabilities, "gmail")).toBe("readwrite");
+      expect(capability(before.capabilities, "drive")).toBe("none");
+      expect(capability(before.capabilities, "gmail-settings")).toBe("none");
+      expect(JSON.stringify(before)).not.toContain("existing-refresh-token");
+
+      // The filter command is refused before Google is asked, with the remedy.
+      const connectionItem = await service.getManagedItem(operatorContext(), item.id);
+      await expect(
+        live.authorizeUse?.({
+          item: {
+            id: connectionItem.id,
+            projectId: connectionItem.projectId,
+            status: connectionItem.status,
+            kind: connectionItem.metadata.kind,
+            tags: connectionItem.metadata.tags,
+            provenance: connectionItem.metadata.provenance,
+          },
+          capability: "gmail-settings",
+          access: "readwrite",
+          caller: caller(),
+        }),
+      ).rejects.toThrow('"gmailSettings":true');
+
+      // Turning it on starts Google's incremental consent with the same connected item.
+      const expandState = "gmail-settings-expand-state-1234567890";
+      const expansion = (await adapter({ service, stateToken: () => expandState, now: () => baseNow + 2_000 }).start({
+        credentialRef: ref,
+        options: { services: ["gmail"], access: "readwrite", gmailSettings: true },
+        caller: caller(),
+      })) as { authorizationUrl: string; scopes: string[] };
+      const url = new URL(expansion.authorizationUrl);
+      expect(url.searchParams.get("include_granted_scopes")).toBe("true");
+      expect(url.searchParams.get("prompt")).toBe("consent");
+      expect(url.searchParams.get("scope")?.split(" ")).toContain(GMAIL_SETTINGS_BASIC);
+
+      // An operator who unticks the new permission on Google's screen changes nothing.
+      google.scopes = first.scopes;
+      google.refreshToken = "declined-refresh-token"; // secret-scan-ok
+      const expanding = adapter({
+        service,
+        fetch: fetch as typeof globalThis.fetch,
+        deliver,
+        now: () => baseNow + 3_000,
+      });
+      await expanding.oauthCallback({ state: expandState, code: "declined-code" }); // secret-scan-ok
+      await expect(expanding.status({ connectionId: expandState, caller: caller() })).resolves.toMatchObject({
+        status: "failed",
+        errorCode: "missing_scopes",
+        gmailSettings: true,
+      });
+      const unchanged = (await live.status({ credentialRef: ref, caller: caller() })) as Record<string, unknown>;
+      expect(capability(unchanged.capabilities, "gmail-settings")).toBe("none");
+      expect(capability(unchanged.capabilities, "calendar")).toBe("readwrite");
+
+      // Accepting it: Google returns the earlier grant plus the new scope.
+      const retryState = "gmail-settings-retry-state-1234567890";
+      const retry = (await adapter({ service, stateToken: () => retryState, now: () => baseNow + 4_000 }).start({
+        credentialRef: ref,
+        options: { services: ["gmail"], access: "readwrite", gmailSettings: true },
+        caller: caller(),
+      })) as { scopes: string[] };
+      google.scopes = [...new Set([...first.scopes, ...retry.scopes])];
+      google.refreshToken = "settings-refresh-token"; // secret-scan-ok
+      const accepting = adapter({
+        service,
+        fetch: fetch as typeof globalThis.fetch,
+        deliver,
+        now: () => baseNow + 5_000,
+      });
+      await accepting.oauthCallback({ state: retryState, code: "accepted-code" }); // secret-scan-ok
+
+      const after = (await live.status({ credentialRef: ref, caller: caller() })) as Record<string, unknown>;
+      expect(capability(after.capabilities, "gmail-settings")).toBe("readwrite");
+      expect(capability(after.capabilities, "calendar")).toBe("readwrite");
+      expect((await service.getManagedItem(operatorContext(), item.id)).id).toBe(item.id);
+      expect(deliver).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          idempotencyKey: `google-workspace:${retryState}:connected`,
+          input: expect.objectContaining({
+            data: expect.objectContaining({ status: "connected", services: ["gmail"], gmailSettings: true }),
+          }),
+        }),
+      );
+      const stored = await service.resolveForIntegration(runtimeContext(), item.id);
+      try {
+        const bundle = parseGoogleWorkspaceOAuthBundle(stored);
+        expect(bundle.scopes).toContain(GMAIL_SETTINGS_BASIC);
+        expect(bundle.scopes).toContain("https://www.googleapis.com/auth/calendar");
+        expect(bundle.scopes.some((scope) => scope.includes("settings.sharing"))).toBe(false);
+      } finally {
+        stored.fill(0);
+      }
+      await expect(
+        live.authorizeUse?.({
+          item: {
+            id: connectionItem.id,
+            projectId: connectionItem.projectId,
+            status: "active",
+            kind: "oauth-bundle",
+            tags: connectionItem.metadata.tags,
+            provenance: connectionItem.metadata.provenance,
+          },
+          capability: "gmail-settings",
+          access: "readwrite",
+          caller: caller(),
+        }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   it("drops an unusable response, cleans the temporary grant and delivers a safe failure", async () => {
     const { item, service } = await createCapturedClient();
     const state = "missing-refresh-token-state-1234567890";

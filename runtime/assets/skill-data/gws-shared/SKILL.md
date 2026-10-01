@@ -1,6 +1,6 @@
 ---
 name: gws-shared
-version: 1.2.11
+version: 1.2.12
 description: "gws CLI: on-demand installation, Easy-brokered Google Workspace OAuth, monthly maintenance, global flags and output formatting."
 metadata:
   easy:
@@ -72,6 +72,8 @@ The durable Vault assignment is the only credential approval. Easy still enforce
 If the command output contains `easy-vault: the connection policy blocked N request(s)`, the tool reached a host or path outside the connection policy and the platform refused it. That diagnostic lists exactly what was blocked. Do not retry in a loop or reconnect OAuth for it; report the blocked destination once. A destination that `gws` legitimately needs but the policy lacks is a platform gap to report, not something to work around.
 
 If Google returns `SERVICE_DISABLED`, `accessNotConfigured`, or says an API is disabled in the Cloud project, the OAuth connection and Vault binding may already be healthy. Follow the selected-service enablement and verification flow in `google-workspace`; do not reconnect OAuth or replace the Vault item for this error.
+
+Easy checks each command against what the connection was granted before the command starts. When it refuses one because that access was not granted, or Google answers that the request has insufficient authentication scopes, the same command fails the same way on every retry. Stop, and ask the operator for the missing access as `google-workspace` describes under "Adding services or access later". Creating or changing Gmail filters or the vacation reply needs the connection's opt-in Gmail settings option (`gws-gmail` has the detail). `connections` belongs to the owner's main agent; any other agent reports what is missing to the operator.
 
 If an older tenant already uses `/data/state/gws`, `GOOGLE_WORKSPACE_CLI_CREDENTIALS_FILE`, `GOOGLE_APPLICATION_CREDENTIALS` or a file keyring, leave that source working and load `heal-vault-migration` before changing its consumers.
 

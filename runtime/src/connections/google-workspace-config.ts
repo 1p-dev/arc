@@ -53,12 +53,37 @@ const SERVICE_CATALOGUE = {
   },
 } as const;
 
+/**
+ * The opt-in Gmail settings option (operator ruling, 2026-10-01). Gmail's
+ * read/write scope above is `gmail.modify`, and Google refuses every write
+ * under `users.settings` to it: creating or deleting a filter and changing the
+ * vacation reply need `gmail.settings.basic`, so reconnecting with the same
+ * choices can never fix a refused filter. The option adds that one scope, and
+ * only to a connection that already has Gmail with read/write access. It never
+ * adds `gmail.settings.sharing` (forwarding, delegates, send-as aliases).
+ */
+export const GMAIL_SETTINGS = {
+  option: "gmailSettings",
+  capability: "gmail-settings",
+  service: "gmail",
+  access: "readwrite",
+  label: "Gmail settings: filters and vacation reply",
+  description:
+    "Filters can archive, delete or relabel incoming mail. Off unless you turn it on; needs Gmail with read and write access.",
+  scope: "https://www.googleapis.com/auth/gmail.settings.basic",
+} as const;
+
 export type GoogleWorkspaceService = keyof typeof SERVICE_CATALOGUE;
 export type GoogleWorkspaceAccess = "readonly" | "readwrite";
 export type GoogleWorkspaceOptions = {
   services: GoogleWorkspaceService[];
   access: GoogleWorkspaceAccess;
+  gmailSettings: boolean;
 };
+
+/** What a connection can be used for: each service, plus the opt-in Gmail settings. */
+export type GoogleWorkspaceCapability = GoogleWorkspaceService | typeof GMAIL_SETTINGS.capability;
+export type GoogleWorkspaceGrantedAccess = GoogleWorkspaceAccess | "none";
 
 export type GoogleWorkspaceRequirements = GoogleWorkspaceOptions & {
   callbackUrl: string;
@@ -66,14 +91,44 @@ export type GoogleWorkspaceRequirements = GoogleWorkspaceOptions & {
   scopes: string[];
 };
 
-export function getGoogleWorkspaceServiceScopes(service: GoogleWorkspaceService): {
-  readonly: string;
-  readwrite: string;
-} {
-  return {
-    readonly: SERVICE_CATALOGUE[service].readonly,
-    readwrite: SERVICE_CATALOGUE[service].readwrite,
-  };
+export function isGoogleWorkspaceCapability(value: string): value is GoogleWorkspaceCapability {
+  return value === GMAIL_SETTINGS.capability || Object.hasOwn(SERVICE_CATALOGUE, value);
+}
+
+/**
+ * The access a set of granted OAuth scopes gives one capability. Status
+ * reporting and the use check both read this, so what a connection reports
+ * is exactly what it will be allowed to do.
+ */
+export function grantedGoogleWorkspaceAccess(
+  scopes: readonly string[],
+  capability: GoogleWorkspaceCapability,
+): GoogleWorkspaceGrantedAccess {
+  if (capability === GMAIL_SETTINGS.capability) {
+    return grantedGoogleWorkspaceAccess(scopes, GMAIL_SETTINGS.service) === GMAIL_SETTINGS.access &&
+      scopes.includes(GMAIL_SETTINGS.scope)
+      ? GMAIL_SETTINGS.access
+      : "none";
+  }
+  const service = SERVICE_CATALOGUE[capability];
+  if (scopes.includes(service.readwrite)) {
+    return "readwrite";
+  }
+  return scopes.includes(service.readonly) ? "readonly" : "none";
+}
+
+/** Every capability in a stable order, with the access the granted scopes cover. */
+export function describeGoogleWorkspaceGrant(
+  scopes: readonly string[],
+): Array<{ capability: GoogleWorkspaceCapability; access: GoogleWorkspaceGrantedAccess }> {
+  const capabilities: GoogleWorkspaceCapability[] = [
+    ...(Object.keys(SERVICE_CATALOGUE) as GoogleWorkspaceService[]).toSorted(),
+    GMAIL_SETTINGS.capability,
+  ];
+  return capabilities.map((capability) => ({
+    capability,
+    access: grantedGoogleWorkspaceAccess(scopes, capability),
+  }));
 }
 
 export type GoogleOAuthWebClient = {
@@ -150,17 +205,57 @@ export function normalizeGoogleWorkspaceOptions(input: Record<string, unknown>):
     throw new Error("select between one and seven supported Google Workspace services");
   }
   const services = rawServices.map((entry) => (typeof entry === "string" ? entry.trim().toLowerCase() : ""));
-  if (services.some((service) => !(service in SERVICE_CATALOGUE))) {
+  if (services.some((service) => !Object.hasOwn(SERVICE_CATALOGUE, service))) {
     throw new Error(`services must use: ${Object.keys(SERVICE_CATALOGUE).toSorted().join(", ")}`);
   }
   const access = input.access === undefined ? "readwrite" : input.access;
   if (access !== "readonly" && access !== "readwrite") {
     throw new Error("access must be readonly or readwrite");
   }
+  // A form's unanswered optional confirm arrives as null; off is the default.
+  const gmailSettings = input.gmailSettings ?? false;
+  if (typeof gmailSettings !== "boolean") {
+    throw new Error("gmailSettings must be true or false");
+  }
+  if (gmailSettings && (!services.includes(GMAIL_SETTINGS.service) || access !== GMAIL_SETTINGS.access)) {
+    throw new Error(
+      "Gmail settings needs Gmail selected with read and write access. Select Gmail and read/write, or leave Gmail settings off.",
+    );
+  }
   return {
     services: [...new Set(services as GoogleWorkspaceService[])].toSorted(),
     access,
+    gmailSettings,
   };
+}
+
+/**
+ * The options an OAuth intent row keeps. Gmail settings is written only when it
+ * is on, so a connection that does not opt in stores exactly what it did before.
+ */
+export function googleWorkspaceIntentOptions(options: GoogleWorkspaceOptions): Record<string, unknown> {
+  return {
+    services: options.services,
+    access: options.access,
+    ...(options.gmailSettings ? { [GMAIL_SETTINGS.option]: true } : {}),
+  };
+}
+
+/** The one derivation of the OAuth scopes a set of choices requests. */
+export function googleWorkspaceScopes(options: GoogleWorkspaceOptions): string[] {
+  return uniqueStrings([
+    ...IDENTITY_SCOPES,
+    ...options.services.map((service) => SERVICE_CATALOGUE[service][options.access]),
+    ...(options.gmailSettings ? [GMAIL_SETTINGS.scope] : []),
+  ]).toSorted((left, right) => {
+    if (left === "openid") {
+      return -1;
+    }
+    if (right === "openid") {
+      return 1;
+    }
+    return left.localeCompare(right);
+  });
 }
 
 export function parseGoogleWorkspaceIntentOptions(input: Record<string, unknown>): GoogleWorkspaceOptions {
@@ -187,18 +282,7 @@ export function getGoogleWorkspaceConnectionRequirements(
     ...options,
     callbackUrl,
     apis: options.services.map((service) => SERVICE_CATALOGUE[service].api).toSorted(),
-    scopes: uniqueStrings([
-      ...IDENTITY_SCOPES,
-      ...options.services.map((service) => SERVICE_CATALOGUE[service][options.access]),
-    ]).toSorted((left, right) => {
-      if (left === "openid") {
-        return -1;
-      }
-      if (right === "openid") {
-        return 1;
-      }
-      return left.localeCompare(right);
-    }),
+    scopes: googleWorkspaceScopes(options),
   };
 }
 

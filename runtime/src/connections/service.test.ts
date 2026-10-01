@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { isThrownPlatformRefusal } from "../agents/tools/tool-refusal.js";
 import { VaultAccessDeniedError } from "../vault/service.js";
 import { GoogleWorkspaceAccessTokenProjector, serializeGoogleWorkspaceOAuthBundle } from "./google-workspace-oauth.js";
 import { createConnectionService } from "./service.js";
@@ -242,6 +243,96 @@ describe("generic connection service", () => {
       }),
     ).rejects.toThrow(/Gmail read-only access was not granted/u);
     expect(requestUse).not.toHaveBeenCalled();
+  });
+
+  describe("Gmail settings", () => {
+    const GMAIL_MODIFY = "https://www.googleapis.com/auth/gmail.modify";
+    const GMAIL_SETTINGS_BASIC = "https://www.googleapis.com/auth/gmail.settings.basic";
+
+    function serviceWithScopes(scopes: string[]) {
+      const requestUse = vi.fn(async () => ({
+        status: "already-granted" as const,
+        binding: { id: "binding-settings" },
+      }));
+      const service = createConnectionService({
+        callbackUrl: "https://tenant.example.test/connections/google-workspace/callback",
+        deliver: vi.fn(),
+        store: {} as any,
+        service: {
+          checkItemAccess: vi.fn(async () => ({ allowed: true, item: connectedGoogleItem() })),
+          resolveForIntegration: vi.fn(async () =>
+            serializeGoogleWorkspaceOAuthBundle({
+              clientId: "client-id",
+              clientSecret: "client-secret", // secret-scan-ok: fixture
+              refreshToken: "refresh-token", // secret-scan-ok: fixture
+              scopes,
+            }),
+          ),
+          requestUse,
+        } as any,
+      });
+      const prepare = () =>
+        service.runtime.prepareUse({
+          connectionRef: {
+            source: "connection",
+            provider: "easy",
+            adapter: "google-workspace",
+            id: "google-account-1",
+          },
+          capability: "gmail-settings",
+          access: "readwrite",
+          transport: "proxy",
+          caller: { agentId: "main", sessionKey: "agent:main:chat-1", projectId: "project-1" },
+        });
+      return { prepare, requestUse };
+    }
+
+    it("refuses a filter change on Gmail read/write alone with the remedy, not Google's 403", async () => {
+      const { prepare, requestUse } = serviceWithScopes([GMAIL_MODIFY]);
+
+      const refusal = await prepare().then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+
+      expect(isThrownPlatformRefusal(refusal)).toBe(true);
+      const message = (refusal as Error).message;
+      expect(message).toContain("Gmail settings: filters and vacation reply is not turned on");
+      expect(message).toContain("Do not retry this command");
+      expect(message).toContain('action "start"');
+      expect(message).toContain('"gmailSettings":true');
+      expect(message).toContain("archive, delete or relabel incoming mail");
+      expect(requestUse).not.toHaveBeenCalled();
+    });
+
+    it("binds Gmail's own host and paths once the settings scope is granted", async () => {
+      const { prepare, requestUse } = serviceWithScopes([GMAIL_MODIFY, GMAIL_SETTINGS_BASIC]);
+
+      await expect(prepare()).resolves.toMatchObject({
+        bindingId: "binding-settings",
+        purpose: "use Gmail settings: filters and vacation reply read/write through a connected runtime",
+      });
+      expect(requestUse).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({
+          policy: expect.objectContaining({
+            host: "gmail.googleapis.com",
+            pathPrefixes: ["/gmail/v1/", "/upload/gmail/v1/"],
+            methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"],
+          }),
+        }),
+      );
+    });
+
+    it("refuses the settings capability on a read-only Gmail grant even with the settings scope", async () => {
+      const { prepare, requestUse } = serviceWithScopes([
+        "https://www.googleapis.com/auth/gmail.readonly",
+        GMAIL_SETTINGS_BASIC,
+      ]);
+
+      await expect(prepare()).rejects.toThrow("is not turned on for this Google Workspace connection");
+      expect(requestUse).not.toHaveBeenCalled();
+    });
   });
 
   it("backfills project use for an existing connection in the same project", async () => {

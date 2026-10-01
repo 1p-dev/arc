@@ -34,6 +34,7 @@ describe("Google Workspace exec runtime", () => {
       access: "readwrite",
     });
     expect(parseGoogleWorkspaceApiCommand("gws unknown resources list")).toBeUndefined();
+    expect(parseGoogleWorkspaceApiCommand("gws constructor resources list")).toBeUndefined();
     expect(parseGoogleWorkspaceApiCommand("gws drive files list | env")).toBeUndefined();
     // The exec parse reads these shapes now; a direct command still has none of them.
     for (const command of [
@@ -45,6 +46,43 @@ describe("Google Workspace exec runtime", () => {
     ]) {
       expect(parseGoogleWorkspaceApiCommand(command), command).toBeUndefined();
     }
+  });
+
+  it("gives a Gmail settings write its own capability and leaves settings reads on Gmail", () => {
+    // Writes under users.settings need the opt-in scope, so they are checked as Gmail settings.
+    for (const command of [
+      `gws gmail users settings filters create --params '{"userId":"me"}' --json '{}'`,
+      `gws gmail users settings filters delete --params '{"userId":"me","id":"f1"}'`,
+      `gws gmail users settings updateVacation --params '{"userId":"me"}' --json '{}'`,
+      `gws Gmail Users Settings filters create --json '{}'`,
+    ]) {
+      expect(parseGoogleWorkspaceApiCommand(command), command).toEqual({
+        capability: "gmail-settings",
+        access: "readwrite",
+      });
+    }
+    // Reads stay ordinary Gmail reads, which the existing Gmail scopes allow.
+    for (const command of [
+      `gws gmail users settings filters list --params '{"userId":"me"}'`,
+      `gws gmail users settings filters get --params '{"userId":"me","id":"f1"}'`,
+      `gws gmail users settings getVacation --params '{"userId":"me"}'`,
+      `gws gmail users settings getImap --params '{"userId":"me"}'`,
+    ]) {
+      expect(parseGoogleWorkspaceApiCommand(command), command).toEqual({ capability: "gmail", access: "readonly" });
+    }
+    // Other Gmail writes are unchanged, and so is a "settings" word elsewhere.
+    expect(parseGoogleWorkspaceApiCommand("gws gmail users messages modify --json '{}'")).toEqual({
+      capability: "gmail",
+      access: "readwrite",
+    });
+    expect(parseGoogleWorkspaceApiCommand('gws gmail users labels create --json \'{"name":"settings"}\'')).toEqual({
+      capability: "gmail",
+      access: "readwrite",
+    });
+    expect(parseGoogleWorkspaceApiCommand("gws calendar settings watch --json '{}'")).toEqual({
+      capability: "calendar",
+      access: "readwrite",
+    });
   });
 
   it("derives stable opaque per-connection state inside the isolated home", () => {
