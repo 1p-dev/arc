@@ -4,9 +4,13 @@
 // or by a move (lane 6's `publish`), and both hand the finished file to
 // `stageReceivedPart`. A part is identified by what it says about itself, not
 // by its file name: its stored `part.json` names the export and the part
-// number, so a renamed download still counts. An encrypted part cannot be read
-// until unlock, so it is identified by its name (parsed tolerantly), and its
-// header is checked when the archive is opened after unlock.
+// number, so a renamed download still counts. An encrypted part that arrives
+// after its import is unlocked is read the same way, through the passphrase
+// the import holds. One that arrives before cannot be read yet, so it is
+// identified by its name (parsed tolerantly), read when the import is unlocked
+// (`refreshStagedImport`), and its header is checked when the archive is
+// opened for the preview. Either way round, the last part's manifest gives the
+// part count, and the import becomes staged once every part is in.
 //
 // The first part fixes the import's export id and whether it is encrypted (a
 // pull knows both from the listing, before any part); a part from any other
@@ -466,21 +470,60 @@ type Identified =
 const SEALED_MANIFEST_NAME_RE =
   /^export-([0-9a-z]{1,64})\.master-manifest(?:\s*\(\d+\)|-\d+)?\.json(?:\s*\(\d+\)|-\d+)?\.age$/i;
 
+/**
+ * What an encrypted part says about itself, read through the passphrase its
+ * import holds: its `part.json` and, for the last part, the master manifest.
+ * Null while the import is locked, and for a part the held passphrase does not
+ * open or whose zip cannot be read: the preview, which opens every part, is
+ * what refuses those.
+ */
+async function readEncryptedPartIdentity(
+  path: string,
+  importId: string,
+): Promise<Awaited<ReturnType<typeof readPartIdentity>> | null> {
+  let zip: Awaited<ReturnType<typeof openStagedPartZip>>;
+  try {
+    zip = await openStagedPartZip(path, importId);
+  } catch {
+    return null;
+  }
+  try {
+    return await readPartIdentity(zip, await indexZipEntries(zip));
+  } catch {
+    return null;
+  } finally {
+    zip.close();
+  }
+}
+
 /** What a received file is, from its own contents first and its name only when it cannot say. */
 async function identify(path: string, nameHint: string, importId: string): Promise<Identified> {
   const byName = parsePartFileName(nameHint);
   if (await isAgeFile(path)) {
-    if (byName?.encrypted) {
-      return {
-        kind: "part",
-        exportId: byName.exportId,
-        partNumber: byName.partNumber,
-        encrypted: true,
-        manifest: null,
-      };
+    const sealedManifest = SEALED_MANIFEST_NAME_RE.exec(nameHint.trim());
+    if (sealedManifest) {
+      return { kind: "sealedManifest", exportId: sealedManifest[1] };
     }
-    const sealed = SEALED_MANIFEST_NAME_RE.exec(nameHint.trim());
-    return sealed ? { kind: "sealedManifest", exportId: sealed[1] } : { kind: "unknown" };
+    // Unlocked, the part is read like a plain one: by its own header, with
+    // the manifest when it is the last part, so the part count is learned
+    // whether the passphrase came before the part or after it
+    // (`refreshStagedImport`). Locked, its name is all there is.
+    const sealed = await readEncryptedPartIdentity(path, importId);
+    if (sealed) {
+      // Every encrypted part carries `part.json` (`StagedArchive.open`).
+      return sealed.header
+        ? {
+            kind: "part",
+            exportId: sealed.header.exportId,
+            partNumber: sealed.header.partNumber,
+            encrypted: true,
+            manifest: sealed.manifest,
+          }
+        : { kind: "unknown" };
+    }
+    return byName?.encrypted
+      ? { kind: "part", exportId: byName.exportId, partNumber: byName.partNumber, encrypted: true, manifest: null }
+      : { kind: "unknown" };
   }
   let zip: Awaited<ReturnType<typeof openStagedPartZip>> | null = null;
   try {
@@ -667,7 +710,9 @@ export async function stageReceivedPart(
     index.encrypted = foundEncrypted;
 
     if (found.kind === "sealedManifest") {
-      // Kept beside the parts; it cannot be read before unlock, so it checks nothing yet.
+      // Kept beside the parts and never read: the part count comes from the
+      // last part's own manifest, which the same passphrase opens, so an
+      // encrypted restore reaches staged with or without this file.
       const filename = formatPreparedSetManifestFileName(found.exportId, true);
       moveInto(receivedPath, join(stagingDir, filename));
       const complete = await settle(importId, rec, index, stagingDir);
@@ -770,9 +815,13 @@ export async function onPartUploaded(importId: string, partPath: string, partFil
 }
 
 /**
- * Re-read what is staged after an unlock: encrypted parts can now be opened,
- * so the last part's manifest gives the part count. Parts whose header names
- * another backup or another number are refused at preview (`StagedArchive.open`).
+ * Re-read what is staged after an unlock: the encrypted parts that arrived
+ * while the import was locked can now be opened, so the last part's manifest
+ * gives the part count. A part that arrives after the unlock is read as it
+ * arrives (`identify`); between the two, the order of the passphrase and the
+ * parts does not matter. A part the passphrase does not open is passed over
+ * here, and parts whose header names another backup or another number are
+ * refused at preview (`StagedArchive.open`).
  */
 export async function refreshStagedImport(importId: string): Promise<void> {
   await withImportLock(importId, async () => {
@@ -784,16 +833,11 @@ export async function refreshStagedImport(importId: string): Promise<void> {
     const index = readIndex(stagingDir);
     if (index.partCount == null) {
       for (const { path } of listStagedPartPaths(importId).toReversed()) {
-        const zip = await openStagedPartZip(path, importId);
-        try {
-          const { manifest } = await readPartIdentity(zip, await indexZipEntries(zip));
-          if (manifest) {
-            await writeStagedManifestFile(stagingDir, JSON.stringify(manifest));
-            index.partCount = manifest.partCount;
-            break;
-          }
-        } finally {
-          zip.close();
+        const manifest = (await readEncryptedPartIdentity(path, importId))?.manifest;
+        if (manifest && isPartNumber(manifest.partCount)) {
+          await writeStagedManifestFile(stagingDir, JSON.stringify(manifest));
+          index.partCount = manifest.partCount;
+          break;
         }
       }
     }

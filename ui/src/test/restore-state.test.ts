@@ -4,7 +4,7 @@
  * is derived, so the tab and the pull panel can never disagree about it.
  */
 import { describe, expect, it } from "vitest";
-import type { ImportStatusResponse, PreviewBlocker } from "@/gateway/backupApi";
+import type { FreshCheckStore, ImportStatusResponse, PreviewBlocker } from "@/gateway/backupApi";
 import {
   announcement,
   describeFreshFindings,
@@ -368,8 +368,79 @@ describe("restore-state: after the parts arrive", () => {
           { area: { kind: "entity", entityType: "agent" }, count: 3, examples: [] },
         ],
       }),
-    ).toBe("This one already has 12 chats and 3 agents.");
-    expect(describeFreshFindings({ fresh: true, checkedAt: "" })).toBeNull();
+    ).toEqual([{ group: "work", heading: "Your work", words: "12 chats and 3 agents" }]);
+    expect(describeFreshFindings({ fresh: true, checkedAt: "" })).toEqual([]);
+  });
+
+  it("names every kind of store the fresh check reads by what it is, grouped, never as one repeated phrase", () => {
+    // The live refusal that read "1 connected account or setting" again and again, one for 808 team chat rows.
+    const stores: FreshCheckStore[] = [
+      "channels",
+      "providerAccounts",
+      "apiKeys",
+      "vaultItems",
+      "hostedSites",
+      "dynamicTools",
+      "installedHooks",
+      "installedPlugins",
+      "a2aPairings",
+      "webhookEndpoints",
+      "phoneLines",
+      "teamChat",
+      "modelRouting",
+      "providerConnections",
+    ];
+    const findings = stores.map((store, index) => ({
+      area: { kind: "store" as const, censusKey: `test:${store}`, store },
+      count: store === "teamChat" ? 808 : index + 1,
+      examples: [],
+    }));
+    const lines = describeFreshFindings({
+      fresh: false,
+      checkedAt: "",
+      findings: [{ area: { kind: "entity", entityType: "projects" }, count: 2, examples: [] }, ...findings],
+    });
+    expect(lines.map((line) => line.heading)).toEqual([
+      "Your work",
+      "Accounts and keys",
+      "Things added to Easy",
+      "Settings and history",
+    ]);
+    const text = lines.map((line) => line.words).join(" | ");
+    expect(text).toContain("2 projects");
+    expect(text).toContain("808 team chat threads");
+    expect(text).toContain("1 messaging channel account");
+    expect(text).toContain("4 items in the vault");
+    expect(text).toContain("8 installed plugins");
+    // Every store has its own words: as many distinct counted phrases as findings.
+    const phrases = text.split(/ \| |, | and /);
+    expect(phrases).toHaveLength(findings.length + 1);
+    expect(new Set(phrases.map((phrase) => phrase.replace(/^[\d,]+ /, ""))).size).toBe(phrases.length);
+    expect(text).not.toMatch(/connected accounts? or settings?/);
+  });
+
+  it("still words a finding from a store it does not know", () => {
+    const lines = describeFreshFindings({
+      fresh: false,
+      checkedAt: "",
+      findings: [{ area: { kind: "store", censusKey: "path:state:new.db", store: "somethingNew" as unknown as FreshCheckStore }, count: 2, examples: [] }],
+    });
+    expect(lines).toEqual([
+      { group: "history", heading: "Settings and history", words: "2 other settings a full restore would replace" },
+    ]);
+  });
+
+  it("says a check that stopped, with its reason, rather than checking for ever", () => {
+    const stopped = run([
+      { type: "import/opened", importId: "imp1" },
+      { type: "server/status", status: status({ status: "staged", phase: "checking", error: "master manifest not found in staged parts" }) },
+    ]);
+    expect(stopped.phase).toBe("checkFailed");
+    expect(announcement(stopped)).toBe("The backup couldn't be checked.");
+    // The control: staged with no error is still being checked.
+    expect(run([{ type: "import/opened", importId: "imp1" }, { type: "server/status", status: status({ status: "staged", phase: "checking" }) }]).phase).toBe(
+      "checking",
+    );
   });
 });
 

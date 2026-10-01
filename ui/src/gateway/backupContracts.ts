@@ -263,7 +263,25 @@ export interface PreparedPartStatus {
 // Fresh check, hold, checklist
 // ---------------------------------------------------------------------------
 
-export type FreshCheckArea = { kind: "entity"; entityType: EntityTypeV7 } | { kind: "store"; censusKey: string };
+export type FreshCheckStore =
+  | "channels"
+  | "providerAccounts"
+  | "apiKeys"
+  | "vaultItems"
+  | "hostedSites"
+  | "dynamicTools"
+  | "installedHooks"
+  | "installedPlugins"
+  | "a2aPairings"
+  | "webhookEndpoints"
+  | "phoneLines"
+  | "teamChat"
+  | "modelRouting"
+  | "providerConnections";
+
+export type FreshCheckArea =
+  | { kind: "entity"; entityType: EntityTypeV7 }
+  | { kind: "store"; censusKey: string; store: FreshCheckStore };
 
 export interface FreshCheckFinding {
   area: FreshCheckArea;
@@ -534,6 +552,15 @@ export interface PreviewBlocker {
   detail: Record<string, unknown> | null;
 }
 
+export type PreviewItemProblemCode = "missing_file" | "checksum_mismatch" | "too_large" | "unsafe_path";
+
+export interface PreviewItemProblem {
+  type: EntityTypeV7;
+  id: string;
+  name: string;
+  problem: PreviewItemProblemCode;
+}
+
 export interface ImportPreviewSummary {
   summary: ManifestSummaryV7;
   fullRestore: boolean;
@@ -546,6 +573,8 @@ export interface ImportPreviewSummary {
   brings: RestoreAccessStore[];
   leftBehind: string[];
   leftBehindCount: number;
+  itemProblems?: PreviewItemProblem[];
+  itemProblemCount?: number;
 }
 
 export type RestoreAccessStoreKind =
@@ -634,6 +663,7 @@ export interface ImportPlanResponse {
     foldSourceConnections: number;
   };
   warnings: ImportWarning[];
+  createdProjects: string[];
 }
 
 export interface ImportApplyRequest {

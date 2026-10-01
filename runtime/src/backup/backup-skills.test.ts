@@ -50,6 +50,8 @@ const COVERAGE: ReadonlyArray<{ type: string; skill: SkillName }> = [
   { type: "PassphraseRefusalCode", skill: "ui-backups" },
   { type: "UnlockRefusalCode", skill: "backup-restore" },
   { type: "RestoreAccessStoreKind", skill: "backup-restore" },
+  { type: "PreviewItemProblemCode", skill: "backup-restore" },
+  { type: "FreshCheckStore", skill: "backup-restore" },
 ];
 
 /** Where a backup's start refuses (`backup.export.start`, and `backup.move.issue`, which prepares one). */

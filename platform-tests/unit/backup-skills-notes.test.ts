@@ -163,6 +163,46 @@ describe("shared-skill + system-note backup", () => {
   });
 });
 
+describe("a custom-skills folder with no SKILL.md", () => {
+  // Live on the test instance, 2026-10-01: a real instance's custom-skills
+  // holds folders with only the operator's NOTES.md for a bundled skill (the
+  // two-home notes model; a restored system note lands there too). The packer
+  // recorded each as `skills/<name>/SKILL.md`, a file the archive did not
+  // hold, and every preview of the instance's backup failed on it.
+  it("is recorded by a file it really holds, previews, and restores as its files", async () => {
+    nodeFs.mkdirSync(nodePath.join(customDir, "bundled-notes", "refs"), { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(customDir, "bundled-notes", "NOTES.md"), "only the operator's notes\n");
+    nodeFs.writeFileSync(nodePath.join(customDir, "bundled-notes", "refs", "a.txt"), "a reference\n");
+    const rec = await runExport({ skills: "all" });
+
+    const recorded = readMasterManifest(rec.id).entities.find((e) => e.type === "skill" && e.id === "bundled-notes");
+    expect(recorded).toMatchObject({ path: "skills/bundled-notes/NOTES.md", bytes: "only the operator's notes\n".length });
+    expect(recorded?.sha256).toMatch(/^[0-9a-f]{64}$/);
+    // A folder with a SKILL.md is still recorded by it.
+    expect(readMasterManifest(rec.id).entities.find((e) => e.id === "my-skill")?.path).toBe("skills/my-skill/SKILL.md");
+
+    const imp = createImportRecord("tester");
+    const staging = importStagingDir(imp.id);
+    const exportDir = nodePath.join(dataDir(), "backups", "exports", rec.id);
+    for (const f of nodeFs.readdirSync(exportDir).filter((f) => f.startsWith("export-") && f.endsWith(".zip"))) {
+      nodeFs.copyFileSync(nodePath.join(exportDir, f), nodePath.join(staging, f));
+      await onPartUploaded(imp.id, nodePath.join(staging, f), f);
+    }
+    const diff = await previewImport(imp.id);
+    expect(diff.itemProblems).toEqual([]);
+    expect(diff.entities.map((e) => e.id).toSorted()).toEqual(["bundled-notes", "my-skill"]);
+
+    await applyImport(imp.id, { perEntity: {}, missingDeps: "abort" });
+    expect(nodeFs.readFileSync(nodePath.join(customApplyDir, "bundled-notes", "NOTES.md"), "utf-8")).toBe(
+      "only the operator's notes\n",
+    );
+    expect(nodeFs.readFileSync(nodePath.join(customApplyDir, "bundled-notes", "refs", "a.txt"), "utf-8")).toBe(
+      "a reference\n",
+    );
+    expect(nodeFs.existsSync(nodePath.join(customApplyDir, "bundled-notes", "SKILL.md"))).toBe(false);
+  });
+});
+
 describe("an empty skill directory does not abort the export", () => {
   // verify-65, live on mai: one empty directory under custom-skills
   // (`acp-router`) made `backup.export.start` with selection {skills:"all"}

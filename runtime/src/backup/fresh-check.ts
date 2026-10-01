@@ -41,7 +41,7 @@ import { resolveConfigDir } from "../utils.js";
 import { isPlatformManagedVaultItem } from "../vault/managed-items.js";
 import type { VaultItemMetadata } from "../vault/types.js";
 import { bootDefaultKey, type WorkspaceFacts } from "./census.js";
-import { censusKey, type FreshCheckFinding, type FreshCheckResult } from "./full-contracts.js";
+import { censusKey, type FreshCheckFinding, type FreshCheckResult, type FreshCheckStore } from "./full-contracts.js";
 import type { EntityType } from "./manifest.js";
 import type { ListedEntity } from "./pack-types.js";
 import { listConfiguredChannelAccounts } from "./restore-hold.js";
@@ -62,7 +62,7 @@ export const FRESH_CHECK_ENTITY_TYPES: readonly EntityType[] = [
   "systemNote",
 ];
 
-/** Census keys of the stores the check reads, for the findings' areas. */
+/** Census keys of the stores the check reads, for the findings' areas, by the name each finding carries. */
 export const FRESH_CHECK_STORE_KEYS = {
   channels: censusKey({ kind: "configKey", key: "channels" }),
   providerAccounts: censusKey({ kind: "path", root: "home", path: "agents/default/agent/auth-profiles.json" }),
@@ -78,7 +78,12 @@ export const FRESH_CHECK_STORE_KEYS = {
   teamChat: censusKey({ kind: "path", root: "state", path: "team-chat.db" }),
   modelRouting: censusKey({ kind: "path", root: "state", path: "routing.db" }),
   providerConnections: censusKey({ kind: "path", root: "state", path: "providers.db" }),
-} as const;
+} as const satisfies Record<FreshCheckStore, string>;
+
+/** The area of a finding in one of those stores. */
+function storeArea(store: FreshCheckStore): FreshCheckFinding["area"] {
+  return { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS[store], store };
+}
 
 /** The stores the check reads besides the candidate lists, each answering the names it holds. */
 const LISTED_STORES = [
@@ -92,7 +97,7 @@ const LISTED_STORES = [
   "teamChat",
   "modelRouting",
   "providerConnections",
-] as const satisfies ReadonlyArray<keyof typeof FRESH_CHECK_STORE_KEYS>;
+] as const satisfies ReadonlyArray<FreshCheckStore>;
 
 /** What a finding names for a store the check could not read. */
 export const UNREADABLE_STORE_EXAMPLE = "could not be read";
@@ -188,7 +193,7 @@ export async function checkFresh(
   if (channelAccounts.length > 0) {
     findings.push(
       finding(
-        { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.channels },
+        storeArea("channels"),
         channelAccounts.map((account) => `${account.channel} (${account.accountId})`),
       ),
     );
@@ -196,7 +201,7 @@ export async function checkFresh(
 
   const providerAccounts = await read.providerAccountIds();
   if (providerAccounts.length > 0) {
-    findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.providerAccounts }, providerAccounts));
+    findings.push(finding(storeArea("providerAccounts"), providerAccounts));
   }
 
   const apiKeys = read
@@ -204,7 +209,7 @@ export async function checkFresh(
     .filter((key) => key.revokedAt === null && !RUNTIME_SERVICE_KEY_NAMES.has(key.name))
     .map((key) => key.name);
   if (apiKeys.length > 0) {
-    findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.apiKeys }, apiKeys));
+    findings.push(finding(storeArea("apiKeys"), apiKeys));
   }
 
   let vaultItems: string[];
@@ -218,7 +223,7 @@ export async function checkFresh(
     vaultItems = [UNREADABLE_STORE_EXAMPLE];
   }
   if (vaultItems.length > 0) {
-    findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems }, vaultItems));
+    findings.push(finding(storeArea("vaultItems"), vaultItems));
   }
 
   for (const store of LISTED_STORES) {
@@ -230,7 +235,7 @@ export async function checkFresh(
       names = [UNREADABLE_STORE_EXAMPLE];
     }
     if (names.length > 0) {
-      findings.push(finding({ kind: "store", censusKey: FRESH_CHECK_STORE_KEYS[store] }, names));
+      findings.push(finding(storeArea(store), names));
     }
   }
 

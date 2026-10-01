@@ -10,6 +10,7 @@
 // said), so two sources of truth can never disagree about where we are.
 
 import type {
+  FreshCheckFinding,
   FreshCheckResult,
   HeldItem,
   ImportPhase,
@@ -22,7 +23,14 @@ import type {
   PullState,
   PullStatusResponse,
 } from "@/gateway/backupApi";
-import { PREVIEW_BLOCKER_WORDS, UNRESTORABLE_BACKUP_WORDS, describeMoveRefusal } from "@/gateway/backupWords";
+import {
+  FRESH_FINDING_GROUP_WORDS,
+  FRESH_STORE_WORDS,
+  PREVIEW_BLOCKER_WORDS,
+  UNRESTORABLE_BACKUP_WORDS,
+  describeMoveRefusal,
+  type FreshFindingGroup,
+} from "@/gateway/backupWords";
 
 export type RestorePhase =
   // Restore from files
@@ -53,6 +61,8 @@ export type RestorePhase =
   // The backup asks for writes a restore never makes: not restorable whole.
   | "unrestorable"
   | "checking"
+  // The check (the preview) stopped: its reason, and Check again.
+  | "checkFailed"
   | "preview"
   | "merge"
   | "restoring"
@@ -335,6 +345,9 @@ function serverPhase(state: RestoreState, server: ImportStatusResponse): Restore
   if (server.status === "cancelled") return "idle";
   if (server.phase === "done" || server.status === "applied") return "done";
   if (server.status === "awaiting_restart" || server.phase === "restarting") return "restarting";
+  // A preview that stopped hands the import back as staged with its reason,
+  // and nothing asks again by itself: say why, and offer Check again.
+  if (server.status === "staged" && server.error && !server.preview) return "checkFailed";
   if (RESTORING_PHASES.has(server.phase) || server.status === "applying") {
     return state.connectionLost ? "restarting" : "restoring";
   }
@@ -752,6 +765,8 @@ export function announcement(state: RestoreState): string {
       return UNRESTORABLE_BACKUP_WORDS;
     case "checking":
       return "Checking the backup.";
+    case "checkFailed":
+      return "The backup couldn't be checked.";
     case "preview":
       return "Ready to restore.";
     case "merge":
@@ -784,6 +799,11 @@ const ENTITY_WORDS: Record<string, [singular: string, plural: string]> = {
   instance: ["instance setting", "instance settings"],
 };
 
+/** "shared skill", "chat": one item of a type, as the page names it. */
+export function entityNoun(type: string): string {
+  return (ENTITY_WORDS[type] ?? [type, type])[0];
+}
+
 /** "12 chats", "1 agent": a count with its noun. */
 export function countedEntities(type: string, count: number): string {
   const [singular, plural] = ENTITY_WORDS[type] ?? [type, type];
@@ -809,13 +829,40 @@ export function holdAwaitingGoLive(state: RestoreState): boolean {
   return server.status === "applied" || server.status === "needs_attention";
 }
 
-/** Plain words for what made an instance "in use", from the fresh check. */
-export function describeFreshFindings(fresh: FreshCheckResult | null): string | null {
-  if (!fresh || !("findings" in fresh)) return null;
-  const words = fresh.findings.map((finding) =>
-    finding.area.kind === "entity"
-      ? countedEntities(finding.area.entityType, finding.count)
-      : `${finding.count.toLocaleString()} ${finding.count === 1 ? "connected account or setting" : "connected accounts or settings"}`,
-  );
-  return words.length > 0 ? `This one already has ${joinWords(words)}.` : null;
+/** One group of what made an instance "in use": its heading and what was found, counted. */
+export interface FreshFindingLine {
+  group: FreshFindingGroup;
+  heading: string;
+  words: string;
+}
+
+/** What one finding says, counted, and its group: each kind of item or store by its own name. */
+function describeFinding(finding: FreshCheckFinding): { group: FreshFindingGroup; words: string } {
+  if (finding.area.kind === "entity") {
+    return { group: "work", words: countedEntities(finding.area.entityType, finding.count) };
+  }
+  const known = Object.prototype.hasOwnProperty.call(FRESH_STORE_WORDS, finding.area.store)
+    ? FRESH_STORE_WORDS[finding.area.store]
+    : null;
+  // A finding kept on an import previewed before the stores were named.
+  const words = known ?? {
+    one: "other setting a full restore would replace",
+    many: "other settings a full restore would replace",
+    group: "history" as const,
+  };
+  return { group: words.group, words: `${finding.count.toLocaleString()} ${finding.count === 1 ? words.one : words.many}` };
+}
+
+/** What made an instance "in use", from the fresh check: each kind named plainly, grouped, groups in a fixed order. */
+export function describeFreshFindings(fresh: FreshCheckResult | null): FreshFindingLine[] {
+  if (!fresh || !("findings" in fresh)) return [];
+  const byGroup = new Map<FreshFindingGroup, string[]>();
+  for (const finding of fresh.findings) {
+    const { group, words } = describeFinding(finding);
+    byGroup.set(group, [...(byGroup.get(group) ?? []), words]);
+  }
+  return (Object.keys(FRESH_FINDING_GROUP_WORDS) as FreshFindingGroup[]).flatMap((group) => {
+    const words = byGroup.get(group);
+    return words ? [{ group, heading: FRESH_FINDING_GROUP_WORDS[group], words: joinWords(words) }] : [];
+  });
 }

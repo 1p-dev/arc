@@ -100,6 +100,8 @@ const NEWEST_SUPPORTED_SCHEMA = Math.max(...SUPPORTED_BACKUP_SCHEMA_VERSIONS);
 
 /** The most left-behind stores a preview names; the rest are counted (`leftBehindCount`). */
 export const MAX_LEFT_BEHIND_LISTED = 200;
+/** The most items a preview names as ones it cannot restore; the rest are counted (`itemProblemCount`). */
+export const MAX_ITEM_PROBLEMS_LISTED = 200;
 /** The longest left-behind name a preview keeps, in characters. */
 const MAX_LEFT_BEHIND_NAME = 512;
 
@@ -300,7 +302,16 @@ export async function buildPreviewSummary(
   let leftBehind: string[] = [];
   let leftBehindCount = 0;
   let encrypted: boolean;
-  if (fullRestore) {
+  // The `instance` part itself cannot be read: the backup cannot be restored
+  // whole, and Import chosen items, which leaves that part out, still can.
+  const instanceProblem = diff.itemProblems.find((item) => (item.type as string) === INSTANCE_ENTITY_TYPE);
+  if (instanceProblem) {
+    encrypted = await stagedPartsEncrypted(importId);
+    blockers.push({
+      code: "integrity",
+      detail: { instanceOnly: true, problems: [`the instance settings cannot be read (${instanceProblem.problem})`] },
+    });
+  } else if (fullRestore) {
     const checked = await freshInstanceBlockers(importId, options);
     fresh = checked.fresh;
     encrypted = checked.encrypted;
@@ -334,6 +345,13 @@ export async function buildPreviewSummary(
     brings,
     leftBehind,
     leftBehindCount,
+    // Kept on the import and sent on every poll, like the left-behind list: the first names, and the count.
+    itemProblems: diff.itemProblems.slice(0, MAX_ITEM_PROBLEMS_LISTED).map((item) => ({
+      ...item,
+      id: item.id.slice(0, MAX_LEFT_BEHIND_NAME),
+      name: item.name.slice(0, MAX_LEFT_BEHIND_NAME),
+    })),
+    itemProblemCount: diff.itemProblems.length,
   };
 }
 
@@ -453,6 +471,9 @@ export function planImportV7(importId: string, resolutionV7: ImportResolutionV7)
       foldSourceConnections: plan?.foldSourceConnections.length ?? 0,
     },
     warnings: plan?.warnings ?? [],
+    createdProjects: (plan?.projects ?? [])
+      .filter((project) => project.create)
+      .map((project) => project.sourceProjectId),
   };
 }
 

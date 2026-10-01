@@ -30,6 +30,7 @@ import {
   type ImportWarning,
 } from "@/gateway/backupApi";
 import { useAgentList } from "@/monitors/hooks";
+import { ItemProblems } from "./restore/PreviewLists";
 import { countedEntities } from "./restore/restore-state";
 import {
   isPicked,
@@ -88,6 +89,28 @@ function describePlanWarning(warning: ImportWarning): string {
     return `The import will skip the knowledge-source connection for ${source}: ${matches}.`;
   }
   return `${warning.code}: ${warning.entityKey ?? warning.sourceProjectId ?? "archive"}`;
+}
+
+/**
+ * What a project row says will happen to it. Before the plan is reviewed, the
+ * proposal; after, what the plan does, which is what the import does: a
+ * project nothing chosen belongs to is not created, whatever was proposed.
+ */
+function projectMappingWords(
+  mapping: ImportPreviewSummary["projectMappings"][number],
+  selectedTarget: string | undefined,
+  projects: ReadonlyArray<{ id: string }>,
+  plan: ImportPlanResponse | null,
+): string {
+  const creating = selectedTarget !== undefined && !projects.some((project) => project.id === selectedTarget);
+  if (creating) {
+    return plan && !plan.createdProjects.includes(mapping.sourceProjectId)
+      ? "Won't be created: nothing you chose belongs to it"
+      : "Will be created";
+  }
+  if (mapping.status === "automatic") return "Matched";
+  if (mapping.status === "create") return "Goes into the project you chose";
+  return mapping.status === "suggested" ? "Suggested match" : "Several possible matches";
 }
 
 /** Splits a dependency key (`agent:abc`) into its type and id. */
@@ -278,6 +301,8 @@ export default function ImportsPanel({
           {preview.fullRestore ? " · this instance's own settings stay as they are" : ""}
         </p>
       </div>
+
+      <ItemProblems preview={preview} />
 
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1.5">
@@ -484,9 +509,7 @@ export default function ImportsPanel({
                   <div key={mapping.sourceProjectId} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-2">
                     <div>
                       <div className="text-sm font-medium">{source?.name ?? mapping.sourceProjectId}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {mapping.status === "automatic" ? "Matched" : mapping.status === "create" ? "Will be created" : mapping.status === "suggested" ? "Suggested match" : "Several possible matches"}
-                      </div>
+                      <div className="text-xs text-muted-foreground">{projectMappingWords(mapping, selectedTarget, projects, plan)}</div>
                     </div>
                     <div className="space-y-2">
                       <ProjectPicker
@@ -524,6 +547,14 @@ export default function ImportsPanel({
               {plan.counts.memberships} project link{plan.counts.memberships === 1 ? "" : "s"} · {plan.counts.foldSourceConnections} knowledge-source connection
               {plan.counts.foldSourceConnections === 1 ? "" : "s"}
             </div>
+            {plan.createdProjects.length > 0 ? (
+              <div className="text-xs text-muted-foreground">
+                New {plan.createdProjects.length === 1 ? "project" : "projects"}:{" "}
+                {plan.createdProjects
+                  .map((sourceId) => projectCreateNames[sourceId]?.trim() || preview.projects.find((project) => project.sourceId === sourceId)?.name || sourceId)
+                  .join(", ")}
+              </div>
+            ) : null}
             {plan.warnings.map((warning, index) => (
               <div key={`${warning.code}-${index}`} className={warning.blocking ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
                 {describePlanWarning(warning)}

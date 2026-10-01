@@ -59,6 +59,7 @@ const { resetStorageAdmissionForTests } = await import("../infra/storage-admissi
 const { formatPartFileName, PART_HEADER_ENTRY } = await import("./full-contracts.js");
 const {
   EXTRACTED_DIRNAME,
+  MAX_BACKUP_PARTS,
   MAX_ARCHIVE_ENTRIES,
   MAX_IN_MEMORY_ENTRY_BYTES,
   MAX_MANIFEST_BYTES,
@@ -73,6 +74,9 @@ const { registerBackupGatewayMethods } = await import("./gateway.js");
 const { applyImport, previewImport } = await import("./import-run.js");
 const staging = await import("./import-staging.js");
 const { readMasterManifest } = staging;
+const unlock = await import("./import-unlock.js");
+const { BackupPassphrase, createAgeEncryptStream, passphrasePartEncryption, readAgeHeaderBase64 } =
+  await import("./part-encryption.js");
 const { FolderFileCounts, tooManyFilesMessage } = await import("./entry-limit.js");
 const prepared = await import("./prepared-set.js");
 const registry = await import("./registry.js");
@@ -669,6 +673,73 @@ describe("restoring reads the parts in place", () => {
   });
 });
 
+describe("an item the backup cannot restore", () => {
+  /** One part: skills whose manifest rows say what a hostile or broken backup can say about their files. */
+  async function stageBrokenItems(exportId: string): Promise<string> {
+    const outDir = path.join(tmp, exportId);
+    fs.mkdirSync(outDir, { recursive: true });
+    const writer = new ZipPartWriter({ outDir, exportId, compressionLevel: 0 });
+    await writer.append("skills/good/SKILL.md", "# good\n");
+    // A custom-skills folder holding only an operator's NOTES.md, recorded as SKILL.md by the old packer.
+    await writer.append("skills/notes/NOTES.md", "operator notes\n");
+    await writer.append("skills/altered/SKILL.md", "# altered after the backup\n");
+    const rows: ManifestEntity[] = [
+      skillEntity("good", 1, "# good\n"),
+      skillEntity("notes", 1, "operator notes\n"),
+      skillEntity("altered", 1, "# altered\n"),
+      { ...skillEntity("escape", 1, "x"), path: "../../outside/SKILL.md" },
+      { ...skillEntity("absolute", 1, "x"), path: "/etc/passwd" },
+      { ...skillEntity("own-name", 1, "x"), path: ".staging.json" },
+      { ...skillEntity("no-path", 1, "x"), path: 42 as unknown as string },
+      // Needs one of them: to it, the item is missing.
+      { ...skillEntity("needs-notes", 1, "# good\n"), path: "skills/good/SKILL.md", deps: ["skill:notes"] },
+    ];
+    await writer.append("manifest.json", JSON.stringify(masterManifest(exportId, 1, rows)));
+    const [part] = await writer.close();
+    const rec = staging.createImportRecord("operator");
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, part.path, "p"), "p.zip")).toMatchObject({
+      ok: true,
+      complete: true,
+    });
+    return rec.id;
+  }
+
+  it("is named with why and left out, and the preview and the restore of everything else go ahead", async () => {
+    const importId = await stageBrokenItems("brokenexp");
+    const diff = await previewImport(importId);
+    expect(diff.entities.map((entity) => [entity.id, entity.action])).toEqual([
+      ["good", "new"],
+      ["needs-notes", "missing_dep"],
+    ]);
+    expect(diff.entities[1]).toMatchObject({ missing: ["skill:notes"] });
+    expect(diff.itemProblems).toEqual([
+      { type: "skill", id: "notes", name: "notes", problem: "missing_file" },
+      { type: "skill", id: "altered", name: "altered", problem: "checksum_mismatch" },
+      { type: "skill", id: "escape", name: "escape", problem: "unsafe_path" },
+      { type: "skill", id: "absolute", name: "absolute", problem: "unsafe_path" },
+      { type: "skill", id: "own-name", name: "own-name", problem: "missing_file" },
+      { type: "skill", id: "no-path", name: "no-path", problem: "missing_file" },
+    ]);
+
+    await applyImport(importId, { perEntity: {}, missingDeps: "skip" });
+    expect(skillApply.seen.map((seen) => seen.id)).toEqual(["good"]);
+    expect(registry.getImport(importId)?.status).toBe("applied");
+  });
+
+  it("stops the apply when an item the preview was going to restore changed after it", async () => {
+    const importId = await stageBrokenItems("changedexp");
+    await previewImport(importId);
+    fs.writeFileSync(
+      path.join(staging.importStagingDir(importId), EXTRACTED_DIRNAME, "skills", "good", "SKILL.md"),
+      "# swapped\n",
+    );
+    await expect(applyImport(importId, { perEntity: {}, missingDeps: "skip" })).rejects.toThrow(
+      /skill:good: checksum_mismatch.*preview it again/,
+    );
+    expect(skillApply.seen).toEqual([]);
+  });
+});
+
 describe("a pull's parts while they download", () => {
   it("are written inside the import's staging, in a folder made private, which is never made again once discarded", () => {
     const rec = staging.createImportRecord("operator");
@@ -1032,6 +1103,178 @@ describe("part.json", () => {
 });
 
 // ---------------------------------------------------------------------------
+// An encrypted import: the passphrase and the parts, in any order
+// ---------------------------------------------------------------------------
+
+const PASSPHRASE = "transport canary passphrase 41"; // secret-scan-ok: test passphrase
+
+/** `writeTwoPartArchive`, every part an `age` file under `PASSPHRASE`. */
+async function writeEncryptedTwoPartArchive(exportId: string, outDir: string): Promise<string[]> {
+  fs.mkdirSync(outDir, { recursive: true });
+  const writer = new ZipPartWriter({
+    outDir,
+    exportId,
+    partBytesThreshold: 1024,
+    compressionLevel: 0,
+    encryption: passphrasePartEncryption(BackupPassphrase.from(PASSPHRASE), { logN: 10 }),
+  });
+  await writer.append("skills/a/SKILL.md", "# a\n");
+  await writer.append("skills/a/big.bin", Buffer.alloc(1024, 7));
+  await writer.append("skills/b/SKILL.md", "# b\n");
+  await writer.append(
+    "manifest.json",
+    JSON.stringify(masterManifest(exportId, 2, [skillEntity("a", 1, "# a\n"), skillEntity("b", 2, "# b\n")])),
+  );
+  const parts = await writer.close();
+  expect(parts.map((part) => path.basename(part.path))).toEqual([
+    formatPartFileName(exportId, 1, true),
+    formatPartFileName(exportId, 2, true),
+  ]);
+  return parts.map((part) => part.path);
+}
+
+/** One `age` file under `PASSPHRASE` holding a zip of these entries. */
+async function sealedZipOf(target: string, entries: Record<string, string>): Promise<string> {
+  const archive = archiver("zip", { store: true });
+  const done = pipeline(
+    archive,
+    await createAgeEncryptStream(BackupPassphrase.from(PASSPHRASE), { logN: 10 }),
+    fs.createWriteStream(target),
+  );
+  for (const [name, body] of Object.entries(entries)) {
+    archive.append(Buffer.from(body), { name });
+  }
+  await archive.finalize();
+  await done;
+  return target;
+}
+
+describe("an encrypted import", () => {
+  let importIds: string[] = [];
+  afterEach(() => {
+    for (const id of importIds) {
+      unlock.forgetImportUnlock(id);
+    }
+    importIds = [];
+  });
+
+  async function encryptedImport(exportId: string): Promise<{ id: string; part1: string; part2: string }> {
+    const [part1, part2] = await writeEncryptedTwoPartArchive(exportId, path.join(tmp, exportId));
+    const { id } = staging.createImportRecord("operator");
+    importIds.push(id);
+    return { id, part1, part2 };
+  }
+
+  const stage = (id: string, from: string, name: string) =>
+    staging.stageReceivedPart(id, received(id, from, "u"), name);
+  const unlockWith = (id: string, extra: { ageHeaderBase64?: string } = {}) =>
+    unlock.unlockImport({ importId: id, passphrase: PASSPHRASE, actor: "operator", ...extra });
+  const statusOf = (id: string) => registry.getImport(id)?.status;
+
+  it("is staged when the passphrase comes after every part", async () => {
+    const { id, part1, part2 } = await encryptedImport("encafter");
+    await stage(id, part2, path.basename(part2));
+    expect(await stage(id, part1, path.basename(part1))).toMatchObject({ ok: true, complete: false });
+    // Locked, nothing says how many parts there are.
+    expect(registry.getImport(id)).toMatchObject({ status: "uploading", partsReceived: 2 });
+    expect(registry.getImport(id)?.partCount ?? null).toBeNull();
+
+    await expect(unlockWith(id)).resolves.toEqual({ ok: true });
+    expect(registry.getImport(id)).toMatchObject({ status: "staged", partCount: 2 });
+  });
+
+  it("is staged when the passphrase comes before any part, as the Restore tab sends it", async () => {
+    const { id, part1, part2 } = await encryptedImport("encbefore");
+    // Nothing staged yet: the browser's copy of the last part's header stands in.
+    const ageHeaderBase64 = await readAgeHeaderBase64(part2);
+    await expect(unlockWith(id, { ageHeaderBase64 })).resolves.toEqual({ ok: true });
+    expect(statusOf(id)).toBe("uploading");
+
+    // The last part goes first: read through the held passphrase, its manifest gives the count.
+    expect(await stage(id, part2, path.basename(part2))).toMatchObject({ ok: true, partNumber: 2, complete: false });
+    expect(registry.getImport(id)).toMatchObject({ status: "uploading", partCount: 2, partsReceived: 1 });
+    expect(staging.listImportParts(id).map((part) => [part.partNumber, part.state])).toEqual([
+      [1, "waiting"],
+      [2, "received"],
+    ]);
+    expect(await stage(id, part1, path.basename(part1))).toMatchObject({ ok: true, partNumber: 1, complete: true });
+    expect(registry.getImport(id)).toMatchObject({ status: "staged", partCount: 2, partsReceived: 2 });
+  });
+
+  it("is staged when the passphrase comes between the parts, the last part arriving after it", async () => {
+    const { id, part1, part2 } = await encryptedImport("encbetween");
+    await stage(id, part1, path.basename(part1));
+    // Unlocked with only part 1 in: part 1 has no manifest, so the count is still unknown.
+    await expect(unlockWith(id)).resolves.toEqual({ ok: true });
+    expect(registry.getImport(id)).toMatchObject({ status: "uploading" });
+    expect(registry.getImport(id)?.partCount ?? null).toBeNull();
+
+    expect(await stage(id, part2, path.basename(part2))).toMatchObject({ ok: true, complete: true });
+    expect(registry.getImport(id)).toMatchObject({ status: "staged", partCount: 2 });
+  });
+
+  it("is staged after a reload mid-upload: the page unlocks again and sends every part again", async () => {
+    const { id, part1, part2 } = await encryptedImport("encreload");
+    await expect(unlockWith(id, { ageHeaderBase64: await readAgeHeaderBase64(part2) })).resolves.toEqual({ ok: true });
+    await stage(id, part2, path.basename(part2));
+    // The reloaded page has none of its uploads: it asks for the passphrase again and starts the queue over.
+    await expect(unlockWith(id, { ageHeaderBase64: await readAgeHeaderBase64(part2) })).resolves.toEqual({ ok: true });
+    expect(registry.getImport(id)).toMatchObject({ status: "uploading", partCount: 2, partsReceived: 1 });
+    expect(await stage(id, part2, path.basename(part2))).toMatchObject({ ok: true, partNumber: 2, complete: false });
+    expect(await stage(id, part1, path.basename(part1))).toMatchObject({ ok: true, partNumber: 1, complete: true });
+    expect(registry.getImport(id)).toMatchObject({ status: "staged", partCount: 2, partsReceived: 2 });
+  });
+
+  it("names an unlocked part by its own header, not its file name, and refuses one without a header or from another backup", async () => {
+    const { id, part1, part2 } = await encryptedImport("encnames");
+    await unlockWith(id, { ageHeaderBase64: await readAgeHeaderBase64(part2) });
+    // Part 1 renamed onto part 2's name is still part 1, and so is part 1 under a name that is no part's.
+    expect(await stage(id, part1, formatPartFileName("encnames", 2, true))).toMatchObject({
+      ok: true,
+      partNumber: 1,
+      filename: formatPartFileName("encnames", 1, true),
+    });
+    expect(await stage(id, part1, "download.bin")).toMatchObject({ ok: true, partNumber: 1 });
+    // An encrypted zip with no part.json is not a part, whatever it is called.
+    const headerless = await sealedZipOf(path.join(tmp, "headerless.zip.age"), { "skills/x/SKILL.md": "# x\n" });
+    expect(await stage(id, headerless, formatPartFileName("encnames", 2, true))).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+    // A part whose header names another backup is refused as one, under this backup's name.
+    const foreignHeader = {
+      v: 1,
+      exportId: "otherexp",
+      partNumber: 2,
+      createdAt: new Date().toISOString(),
+      encrypted: true,
+    };
+    const foreign = await sealedZipOf(path.join(tmp, "foreign.zip.age"), {
+      [PART_HEADER_ENTRY]: JSON.stringify(foreignHeader),
+    });
+    expect(await stage(id, foreign, formatPartFileName("encnames", 2, true))).toMatchObject({
+      ok: false,
+      code: "foreign_part",
+      detail: { expectedExportId: "encnames", foundExportId: "otherexp" },
+    });
+    // A last part whose manifest claims more parts than a backup has.
+    const greedy = await sealedZipOf(path.join(tmp, "greedy.zip.age"), {
+      [PART_HEADER_ENTRY]: JSON.stringify({ ...foreignHeader, exportId: "encnames" }),
+      "manifest.json": JSON.stringify(masterManifest("encnames", MAX_BACKUP_PARTS + 1, [])),
+    });
+    expect(await stage(id, greedy, formatPartFileName("encnames", 2, true))).toMatchObject({
+      ok: false,
+      code: "not_a_backup_part",
+    });
+    expect(staging.listImportParts(id).map((part) => part.partNumber)).toEqual([1]);
+    expect(registry.getImport(id)?.partCount ?? null).toBeNull();
+    // The real last part is still taken, and its manifest counted.
+    expect(await stage(id, part2, "download (2).bin")).toMatchObject({ ok: true, partNumber: 2, complete: true });
+    expect(registry.getImport(id)).toMatchObject({ status: "staged", partCount: 2 });
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Bounds on what a restore reads
 // ---------------------------------------------------------------------------
 
@@ -1195,7 +1438,10 @@ describe("what a restore reads is bounded", () => {
     fs.writeFileSync(file, "");
     fs.truncateSync(file, MAX_IN_MEMORY_ENTRY_BYTES + 1);
     const master = masterManifest("bigexp", 1, [skillEntity("a", 1, "# a\n")]);
-    expect(() => validateStagedExport(master as never, dir, 1)).toThrow(/too large to read/);
+    // Named as an item the restore leaves out (read and hashed, it would be a checksum mismatch).
+    expect(validateStagedExport(master as never, dir, 1)).toEqual([
+      { entity: expect.objectContaining({ type: "skill", id: "a" }), problem: "too_large" },
+    ]);
   });
 });
 

@@ -55,6 +55,8 @@ export interface RestoreFlow {
   reset: () => Promise<void>;
   /** The operator confirmed a pull's summary: `backup.pull.confirm`, then the parts move. */
   confirmPull: () => Promise<void>;
+  /** Run the check (the preview) again after it stopped. */
+  checkAgain: () => Promise<void>;
   /** Restore everything (a full restore on a fresh instance), after the password check. */
   restoreEverything: (password: string) => Promise<boolean>;
   goLive: () => Promise<void>;
@@ -193,7 +195,12 @@ export function useRestoreFlow({
 
   // Poll the import. Fast while something moves, slow once it waits on the operator.
   const importId = state.importId;
-  const settled = state.phase === "done" || state.phase === "preview" || state.phase === "merge" || state.phase === "instanceInUse";
+  const settled =
+    state.phase === "done" ||
+    state.phase === "preview" ||
+    state.phase === "merge" ||
+    state.phase === "instanceInUse" ||
+    state.phase === "checkFailed";
   // An opened import (`?import=`) is polled from idle too, until it says where it is.
   const stopped = state.phase === "failed" || state.server?.status === "cancelled";
   useEffect(() => {
@@ -239,6 +246,20 @@ export function useRestoreFlow({
     previewRequested.current = importId;
     api.previewImport(importId).catch((err: unknown) => dispatch({ type: "failed", message: describeBackupError(err) }));
   }, [api, importId, staged]);
+
+  const checkAgain = useCallback(async () => {
+    const current = stateRef.current;
+    if (!current.importId) return;
+    previewRequested.current = current.importId;
+    try {
+      await api.previewImport(current.importId);
+      // The import is previewing now; say so without waiting for the next poll.
+      const status = await api.importStatus(current.importId).catch(() => null);
+      if (status) dispatch({ type: "server/status", status });
+    } catch (err) {
+      dispatch({ type: "failed", message: describeBackupError(err) });
+    }
+  }, [api]);
 
   const restoreEverything = useCallback(
     async (password: string) => {
@@ -325,5 +346,5 @@ export function useRestoreFlow({
     return () => window.removeEventListener("beforeunload", warn);
   }, [state.importId, uploading]);
 
-  return { state, dispatch, addFiles, unlock, pause, resume, reset, confirmPull, restoreEverything, goLive };
+  return { state, dispatch, addFiles, unlock, pause, resume, reset, confirmPull, checkAgain, restoreEverything, goLive };
 }

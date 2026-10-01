@@ -274,6 +274,9 @@ export function listSkillsWithNotes(): ListedEntity[] {
   return out.toSorted((a, b) => a.id.localeCompare(b.id));
 }
 
+/** A shared skill's primary file, by preference; any other file the folder holds comes after these. */
+const SKILL_PRIMARY_FILES: readonly string[] = ["SKILL.md", "_meta.json", "NOTES.md"];
+
 export const skillPacker: EntityPacker = {
   type: "skill",
   list(selection) {
@@ -293,10 +296,13 @@ export const skillPacker: EntityPacker = {
       throw new Error(`skill not found: ${id}`);
     }
     const basePath = `skills/${id}`;
-    let primaryPath = `${basePath}/SKILL.md`;
-    let primarySha = "";
-    let primaryBytes = 0;
-    let anyFile = false;
+    // The entity's primary file is one the folder really holds: its SKILL.md,
+    // else its _meta.json, else its NOTES.md, else the first file written. A
+    // custom-skills folder may hold only an operator's NOTES.md for a bundled
+    // skill (the two-home notes model), and it travels as files all the same:
+    // naming a SKILL.md it does not have made every restore of the backup fail
+    // its preview ("missing entity file in archive").
+    let primary: { rank: number; entryName: string; absPath: string } | null = null;
     for await (const f of walkFilesAsync(dir)) {
       // Same redaction gate every other file-tree packer applies: never ship a
       // secret-named file (.env, *.pem, credentials, ...) without includeSecrets.
@@ -305,31 +311,27 @@ export const skillPacker: EntityPacker = {
       }
       const entryName = `${basePath}/${f.relPath}`;
       await ctx.writer.appendFile(f.absPath, entryName);
-      anyFile = true;
-      if (f.relPath === "SKILL.md" || f.relPath === "_meta.json") {
-        if (primarySha === "" || f.relPath === "SKILL.md") {
-          primaryPath = entryName;
-          const size = ctx.writer.fileSize(f.absPath);
-          primaryBytes = size;
-          const { readFile } = await import("node:fs/promises");
-          primarySha = sha256Buffer(await readFile(f.absPath));
-        }
+      const rank = SKILL_PRIMARY_FILES.indexOf(f.relPath);
+      const ranked = rank < 0 ? SKILL_PRIMARY_FILES.length : rank;
+      if (!primary || ranked < primary.rank) {
+        primary = { rank: ranked, entryName, absPath: f.absPath };
       }
     }
-    if (!anyFile) {
+    if (!primary) {
       // Not a failure: an empty skill directory is an empty artefact. It used
       // to throw a plain Error, which aborted the WHOLE export -- one stray
       // empty directory under custom-skills and an instance could not be backed
       // up at all (verify-65 on mai: `acp-router`).
       throw new EmptyEntityError("skill", id, `skill directory is empty: ${id}`);
     }
+    const primaryContent = await readFile(primary.absPath);
     return {
       type: "skill",
       id,
       name: id,
-      path: primaryPath,
-      sha256: primarySha,
-      bytes: primaryBytes,
+      path: primary.entryName,
+      sha256: sha256Buffer(primaryContent),
+      bytes: primaryContent.length,
       deps: [],
       partNumber: ctx.writer.openPartNumber,
     };

@@ -219,6 +219,86 @@ describe("Project default Workspace backup", () => {
     expect(getProjectLink(project.id, "workspace", "target-workspace")?.access).toBe("manage");
   });
 
+  it("creates a project whose items are all here already and kept, with its default Workspace, adding none of the rest", async () => {
+    // Live on the test instance, 2026-10-01: with the members already here and
+    // "add to project" left unticked, the review said the project "Will be
+    // created", the import finished, and no project existed.
+    const project = createProject({ name: "Launch" });
+    insertStandaloneWorkspace("launch-home", "Launch Home");
+    insertStandaloneWorkspace("launch-notes", "Launch Notes");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "launch-home", access: "manage" });
+    setProjectDefaultWorkspace(project.id, "launch-home");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "launch-notes", access: "use" });
+    const exported = await runScopedExport(
+      { kind: "project", projectId: project.id },
+      { workspaces: ["launch-home", "launch-notes"] },
+    );
+    const importId = await stageExport(exported);
+    // The project goes; its Workspaces stay here, re-homed into Default Project.
+    deleteProject(project.id);
+    expect(getProject(project.id)).toBeNull();
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "launch-notes")).not.toBeNull();
+
+    await previewImport(importId);
+    // The merge review's defaults: keep what is here, add nothing to the project.
+    const resolution = { perEntity: {}, missingDeps: "abort" as const };
+    const plan = planImport(importId, resolution);
+    expect(plan?.entities.map((entity) => [entity.sourceKey, entity.operation]).toSorted()).toEqual([
+      ["workspace:launch-home", "keep"],
+      ["workspace:launch-notes", "keep"],
+    ]);
+
+    await applyImport(importId, { ...resolution, expectedPlan: plan! });
+
+    expect(getProject(project.id)).toMatchObject({ name: "Launch", defaultWorkspaceId: "launch-home" });
+    // What the review is told: the plan creates it.
+    expect(plan?.projects).toEqual([{ sourceProjectId: project.id, targetProjectId: project.id, create: true }]);
+    expect(getProjectLink(project.id, "workspace", "launch-home")?.access).toBe("manage");
+    // Kept and not added: only its home is part of the project itself.
+    expect(getProjectLink(project.id, "workspace", "launch-notes")).toBeNull();
+    expect(getProjectLink(DEFAULT_PROJECT_ID, "workspace", "launch-notes")).not.toBeNull();
+  });
+
+  it("creates a project with no home Workspace whose items are all here already and kept", async () => {
+    const project = createProject({ name: "Homeless" });
+    insertStandaloneWorkspace("homeless-notes", "Homeless Notes");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "homeless-notes", access: "use" });
+    const exported = await runScopedExport({ kind: "project", projectId: project.id }, { workspaces: ["homeless-notes"] });
+    expect(readExportManifest(exported).projects[0]?.defaultWorkspaceSourceId ?? null).toBeNull();
+    const importId = await stageExport(exported);
+    deleteProject(project.id);
+    expect(getProject(project.id)).toBeNull();
+
+    await previewImport(importId);
+    const resolution = { perEntity: {}, missingDeps: "abort" as const };
+    const plan = planImport(importId, resolution);
+    expect(plan?.memberships).toEqual([]);
+    await applyImport(importId, { ...resolution, expectedPlan: plan! });
+
+    expect(getProject(project.id)).toMatchObject({ name: "Homeless" });
+    expect(getProjectLink(project.id, "workspace", "homeless-notes")).toBeNull();
+    expect(plan?.projects).toEqual([{ sourceProjectId: project.id, targetProjectId: project.id, create: true }]);
+  });
+
+  it("creates no project when nothing chosen belongs to it", async () => {
+    const project = createProject({ name: "Untouched" });
+    insertStandaloneWorkspace("untouched-home", "Untouched Home");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "untouched-home", access: "manage" });
+    setProjectDefaultWorkspace(project.id, "untouched-home");
+    const exported = await runScopedExport({ kind: "project", projectId: project.id }, { workspaces: ["untouched-home"] });
+    const importId = await stageExport(exported);
+    expect(getProject(project.id)).not.toBeNull();
+    deleteProject(project.id);
+    expect(getProject(project.id)).toBeNull();
+
+    await previewImport(importId);
+    const resolution = { perEntity: {}, missingDeps: "abort" as const, selectedEntityKeys: [] };
+    const plan = planImport(importId, resolution);
+    expect(plan?.projects).toEqual([]);
+    await applyImport(importId, { ...resolution, expectedPlan: plan! });
+    expect(getProject(project.id)).toBeNull();
+  });
+
   it("keeps the target installation's existing Home Workspace for Default Project", async () => {
     insertStandaloneWorkspace("source-home", "Source Home");
     setProjectLink({

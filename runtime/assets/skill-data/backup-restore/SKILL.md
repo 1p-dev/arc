@@ -3,7 +3,7 @@ name: backup-restore
 parent: backup-router
 description: "Restoring a backup from files or a pull, and after it: every Restore tab state and preview blocker with its fix, the one restart, arriving paused and Go live, the Finish setting up checklist and reindexing. Load when a restore is refused, stuck or failed, or channels stay silent after one."
 tier: deferred
-tags: [restore, restoring, drop-zone, choose-files, parts, manifest, passphrase, wrong-passphrase, missing-part, damaged, not-fresh, instance-in-use, wont-fit, too-new, too-old, restart, restarting, paused, go-live, silent-bot, checklist, finish-setting-up, reconnect, reindex, needs-attention, failed, not-encrypted, plugins, hooks, hosted-apps, api-keys, left-behind]
+tags: [restore, restoring, drop-zone, choose-files, parts, manifest, passphrase, wrong-passphrase, missing-part, damaged, check-again, cannot-restore, not-fresh, instance-in-use, wont-fit, too-new, too-old, restart, restarting, paused, go-live, silent-bot, checklist, finish-setting-up, reconnect, reindex, needs-attention, failed, not-encrypted, plugins, hooks, hosted-apps, api-keys, left-behind]
 metadata:
   easy:
     emoji: "\U0001F6DF"
@@ -16,7 +16,7 @@ Restore tab (`/admin/backups/restore`). The parts arrive by the drop zone or by 
 
 ## Dropping the files
 
-One drop zone, and a **Choose files** button that does everything a drop does (the way on a phone or by keyboard). Drop every part at once or a few at a time, in any order: `export-<id>-part-001.zip` onwards, `.zip.age` when encrypted. Drop the manifest file too (`export-<id>.master-manifest.json`, `.json.age` when encrypted, the last link on the old instance's download list), and every part is checked against it. An unencrypted part is recognised even when renamed; an encrypted part is recognised only by its file name until the passphrase unlocks it, so keep encrypted parts named as downloaded.
+One drop zone, and a **Choose files** button that does everything a drop does (the way on a phone or by keyboard). Drop every part at once or a few at a time, in any order: `export-<id>-part-001.zip` onwards, `.zip.age` when encrypted. Drop the manifest file too (`export-<id>.master-manifest.json`, `.json.age` when encrypted, the last link on the old instance's download list), and every part is checked against it. An unencrypted part is recognised even when renamed. An encrypted part is recognised by its file name until the passphrase is in and by its own contents after, so keep encrypted parts named as downloaded when they go in first. The passphrase can come before the parts, after them or between them: the restore reaches "every part is in" either way.
 
 The last part uploads first, so the instance knows what is coming before gigabytes move. Each part shows its progress and can be paused, cancelled, or resumed by dropping the same file again. Keep the page open while uploading. Once every part is in, checking and restoring run on the instance: the page can be closed, and the import's link brings it back where it was.
 
@@ -31,7 +31,8 @@ The last part uploads first, so the instance knows what is coming before gigabyt
 | Won't fit | Not enough free space, with the numbers | Free space, or ask the provider for more storage |
 | Too new | The backup is from a newer Easy | Update this instance first |
 | Too old | The backup is too old for this Easy to bring up to date | Update the old instance and back it up again, or **Import chosen items** |
-| Instance in use | Not fresh, naming what was found | A new instance, or **Import chosen items** on the same files |
+| Instance in use | Not fresh, naming what it already has by kind under Your work, Accounts and keys, Things added to Easy, and Settings and history | A new instance, or **Import chosen items** on the same files |
+| The backup couldn't be checked | Reading the backup stopped, with the reason (the import is back at `staged`, with its `error`) | **Check again**: every part is still there. If it stops the same way, start over with a fresh copy of the backup |
 
 Then it moves through uploading, checking, the preview ("Ready to restore"), **Restore** with the password, restoring, restarting and done, or "The restore stopped". **Import chosen items** (`/admin/backups/restore/chosen`, also in the "..." menu, and offered on the page when the instance is in use or the backup is too old) takes the same files to the merge review instead.
 
@@ -49,8 +50,27 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `wrong_passphrase` | The passphrase does not open it | Check capitals, spaces and keyboard layout, then try again. Nobody can recover a lost passphrase: if it is lost, make a new backup on the old instance, if it still exists |
 | `too_new` | The backup is from a newer Easy than this instance | Update this instance (a hosted one: the provider does it), then restore again |
 | `too_old` | The instance part is too old for this Easy to bring up to date | Update the old instance, back it up again and restore that; or **Import chosen items**, which brings the items without the instance part |
-| `not_fresh` | "A full restore needs a new, empty instance", then what this one already has ("12 chats and 3 agents") | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
+| `not_fresh` | "A full restore needs a new, empty instance", then what this one already has, each kind by name ("12 chats and 3 agents", "808 team chat threads") | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
 | `wont_fit` | Not enough free space (needed against free, in the detail) | Free space, or ask the provider for more storage; a restore needs roughly the restored data plus a couple of parts |
+
+The `backup_status` tool gives what the fresh check found in the `not_fresh` blocker's `detail.findings[]`: an item type in `area.entityType`, or a store in `area.store`, each with a `count` and a few `examples`:
+
+| `area.store` | What the operator has here |
+|---|---|
+| `channels` | Messaging channel accounts |
+| `providerAccounts` | AI provider accounts (sign-ins and keys for model providers) |
+| `providerConnections` | Providers they set up themselves |
+| `apiKeys` | API keys they issued |
+| `vaultItems` | Items in the vault |
+| `a2aPairings` | Paired Easy instances |
+| `webhookEndpoints` | Webhooks |
+| `phoneLines` | Phone lines |
+| `hostedSites` | Hosted sites |
+| `dynamicTools` | Tools their agents built |
+| `installedHooks` | Installed hooks |
+| `installedPlugins` | Installed plugins |
+| `teamChat` | Team chat threads |
+| `modelRouting` | Model routing settings |
 
 `reauth_unavailable` when restoring means the connection has no signed-in administrator: sign in to the web UI as an administrator to do this. The other password refusals are in the `backup-router` skill.
 
@@ -72,6 +92,7 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `a2aPairings` | Connections to agents on other instances | Paused until Go live when this instance has the old one's address; otherwise they stay behind, to pair again |
 | `secretProviders` | Secret providers that run a program on this instance to fetch a secret (only with secrets) | Not run until Go live, which restarts Easy so the settings that use them come on |
 
+- **Can't be restored**: items the backup lists whose own file it cannot use; the restore leaves them out and brings everything else, and anything that needs one shows as missing something it needs. The page names each (at most 200, then a count) with its problem: `missing_file` (the file is not in the backup), `checksum_mismatch` (the file was changed after the backup was made), `too_large` (larger than a restore reads) or `unsafe_path` (it names a place outside the backup). In the `backup_status` tool, the import's `import.preview` audit row counts them as `unrestorable`. One or two such items are usually a fault in the backup; many, or a changed file, mean the backup is not as it was made, so restore only a backup the operator made. To bring a missing item, make a new backup on the old instance.
 - **Left behind at the old instance**: stores the old instance had that Easy does not yet know how to move safely (`preview.leftBehind`, as `root:path` or `config:key`, at most 200 by name; `preview.leftBehindCount` counts them all). They were not in the backup. If one matters, the operator copies it by hand, or asks for help to find what it is.
 
 ## The passphrase when restoring
@@ -96,7 +117,7 @@ The `backup_status` tool reports each import's `status`:
 | Status | Means |
 |---|---|
 | `uploading` | Parts are arriving |
-| `staged` | Every part is in |
+| `staged` | Every part is in. With an `error` and no preview, the check stopped: the page says why and offers **Check again** |
 | `previewing` | Reading the backup, in the background |
 | `previewed` | The preview is ready for the operator to review |
 | `applying` | Restoring the items |

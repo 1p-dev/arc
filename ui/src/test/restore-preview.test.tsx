@@ -162,6 +162,82 @@ describe("the preview of a full restore", () => {
   });
 });
 
+describe("a backup with items that can't be restored", () => {
+  it("names them on the preview and still offers the restore of everything else", async () => {
+    renderAt(() =>
+      status({
+        preview: preview({
+          itemProblems: [{ type: "skill", id: "notes-only", name: "notes-only", problem: "missing_file" }],
+          itemProblemCount: 1,
+        }),
+      }),
+    );
+    const list = await screen.findByRole("list", { name: "Can't be restored" });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "notes-only (shared skill): its file isn't in the backup",
+    ]);
+    expect(screen.getByText("1 item in this backup can't be restored")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Restore everything" })).toBeInTheDocument();
+  });
+});
+
+describe("a check that stopped", () => {
+  it("says why and checks again, rather than showing Checking for ever", async () => {
+    let current = status({
+      status: "staged",
+      phase: "checking",
+      preview: null,
+      error: "master manifest not found in staged parts",
+    });
+    const previews = vi.fn(() => ({ started: true }));
+    state.gateway = fakeGateway({
+      "backup.import.status": () => current,
+      "backup.import.preview": previews,
+    });
+    render(
+      <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
+        <RestoreTab intent="restore" />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("The backup couldn't be checked")).toBeInTheDocument();
+    expect(screen.getByText("master manifest not found in staged parts")).toBeInTheDocument();
+    expect(screen.queryByText("Checking the backup…")).not.toBeInTheDocument();
+    // Opening the import asked for one check; Check again asks for another.
+    await waitFor(() => expect(previews).toHaveBeenCalledTimes(1));
+    current = status({ status: "previewing", phase: "previewing", preview: null });
+    fireEvent.click(screen.getByRole("button", { name: "Check again" }));
+    await waitFor(() => expect(previews).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Checking the backup…")).toBeInTheDocument();
+  });
+});
+
+describe("an instance in use", () => {
+  it("names what it already has, by kind and grouped", async () => {
+    renderAt(() =>
+      status({
+        preview: preview({
+          fresh: {
+            fresh: false,
+            checkedAt: "2026-10-01T10:00:00.000Z",
+            findings: [
+              { area: { kind: "entity", entityType: "chat" }, count: 12, examples: [] },
+              { area: { kind: "store", censusKey: "config:channels", store: "channels" }, count: 2, examples: [] },
+              { area: { kind: "store", censusKey: "path:state:team-chat.db", store: "teamChat" }, count: 808, examples: [] },
+            ],
+          },
+          blockers: [{ code: "not_fresh", detail: { instanceOnly: true } }],
+        }),
+      }),
+    );
+    const list = await screen.findByRole("list", { name: "What this instance already has" });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Your work: 12 chats",
+      "Accounts and keys: 2 messaging channel accounts",
+      "Settings and history: 808 team chat threads",
+    ]);
+  });
+});
+
 describe("the Done screen of a full restore", () => {
   const hold = {
     importId: "imp1",

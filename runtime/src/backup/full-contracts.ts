@@ -465,8 +465,27 @@ export interface CensusBootDefault {
 // Fresh check, pending restore, hold
 // ---------------------------------------------------------------------------
 
+/** A store the fresh check reads besides the candidate lists, named so the page and the skills can say what it is: the operator's own channel accounts, keys, tools and settings that a full restore would replace. */
+export type FreshCheckStore =
+  | "channels"
+  | "providerAccounts"
+  | "apiKeys"
+  | "vaultItems"
+  | "hostedSites"
+  | "dynamicTools"
+  | "installedHooks"
+  | "installedPlugins"
+  | "a2aPairings"
+  | "webhookEndpoints"
+  | "phoneLines"
+  | "teamChat"
+  | "modelRouting"
+  | "providerConnections";
+
 /** Where a fresh-check finding was made: entities of one type beyond the boot defaults, or a store the `instance` part would replace. */
-export type FreshCheckArea = { kind: "entity"; entityType: EntityTypeV7 } | { kind: "store"; censusKey: string };
+export type FreshCheckArea =
+  | { kind: "entity"; entityType: EntityTypeV7 }
+  | { kind: "store"; censusKey: string; store: FreshCheckStore };
 
 /** One thing that makes an instance not fresh: an entity type beyond the boot defaults, or a store the `instance` part would replace that already holds the operator's data. */
 export interface FreshCheckFinding {
@@ -918,6 +937,21 @@ export interface PreviewBlocker {
   detail: Record<string, unknown> | null;
 }
 
+/** Why one item the backup lists cannot be restored: its file is not in the backup, is not the file the backup recorded, is larger than a restore reads, or names a place outside the backup. */
+export type PreviewItemProblemCode = "missing_file" | "checksum_mismatch" | "too_large" | "unsafe_path";
+
+/** One item the backup lists that the restore leaves out, and why: the rest of the backup still restores. */
+export interface PreviewItemProblem {
+  /** Entity type. */
+  type: EntityTypeV7;
+  /** Source id. */
+  id: string;
+  /** Display name. */
+  name: string;
+  /** Why it cannot be restored. */
+  problem: PreviewItemProblemCode;
+}
+
 /** Preview summary kept on the import and returned by `backup.import.status`; item lists come from `backup.import.items`. */
 export interface ImportPreviewSummary {
   /** Archive summary; derived from the entities for schemas before 7. */
@@ -942,6 +976,10 @@ export interface ImportPreviewSummary {
   leftBehind: string[];
   /** How many stores the source left behind in all; more than `leftBehind.length` when the list was cut short. */
   leftBehindCount: number;
+  /** Items the backup lists that cannot be restored, which the restore leaves out; absent from a preview made before it was recorded. */
+  itemProblems?: PreviewItemProblem[];
+  /** How many items cannot be restored in all; more than `itemProblems.length` when the list was cut short. */
+  itemProblemCount?: number;
 }
 
 /** A kind of store a full restore brings that runs code or grants access. */
@@ -1079,6 +1117,8 @@ export interface ImportPlanResponse {
   };
   /** Planner warnings, as the merge review lists them today; a blocking one disables Apply. */
   warnings: ImportWarning[];
+  /** Source ids of the projects the apply creates here: every project an item the plan brings or keeps belongs to, when none with its target id exists yet. */
+  createdProjects: string[];
 }
 
 /** `backup.import.apply` request, changed: the plan digest, the password check, and background apply. */

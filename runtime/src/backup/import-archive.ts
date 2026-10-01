@@ -72,7 +72,7 @@ export const EXTRACTED_DIRNAME = "extracted";
  * prepared-set manifest (by name, however a browser renamed them). An entry
  * whose first segment is one of these is never extracted, wherever it would go.
  */
-function isStagingOwnName(segment: string): boolean {
+export function isStagingOwnName(segment: string): boolean {
   return (
     segment.startsWith(".staging.json") ||
     segment === ".incoming" ||

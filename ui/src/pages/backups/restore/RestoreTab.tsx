@@ -27,6 +27,7 @@ import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
 import { usePasswordCheck } from "../PasswordCheck";
 import { DropZone } from "./DropZone";
+import { FreshFindings, ItemProblems } from "./PreviewLists";
 import {
   announcement,
   countedEntities,
@@ -404,9 +405,12 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
 
       {phase === "instanceInUse" ? (
         <Notice tone="warn" title="A full restore needs a new, empty instance">
-          <p className="text-sm text-muted-foreground">
-            {describeFreshFindings(server?.preview?.fresh ?? null) ?? "This one is already in use."} You can still import chosen items from the backup into it.
-          </p>
+          {describeFreshFindings(server?.preview?.fresh ?? null).length > 0 ? (
+            <FreshFindings fresh={server?.preview?.fresh ?? null} />
+          ) : (
+            <p className="text-sm text-muted-foreground">This one is already in use.</p>
+          )}
+          <p className="text-sm text-muted-foreground">You can still import chosen items from the backup into it.</p>
           <div className="flex flex-wrap gap-2">
             <Button type="button" size="sm" onClick={() => dispatch({ type: "merge/open" })}>Import chosen items</Button>
             <StartOver onClick={() => void flow.reset()} />
@@ -433,6 +437,19 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
         </div>
       ) : null}
 
+      {phase === "checkFailed" ? (
+        <Notice tone="error" title="The backup couldn't be checked">
+          <p className="break-words text-sm text-muted-foreground">{server?.error}</p>
+          <p className="text-sm text-muted-foreground">
+            Every part is still here, so you can check it again. If it stops for the same reason, start over with a new copy of the backup.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" size="sm" onClick={() => void flow.checkAgain()}>Check again</Button>
+            <StartOver onClick={() => void flow.reset()} />
+          </div>
+        </Notice>
+      ) : null}
+
       {phase === "preview" && summary ? (
         <section aria-labelledby="restore-preview-heading" className="space-y-4 rounded-lg border border-border bg-card px-4 py-4">
           <div>
@@ -449,6 +466,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
             </Notice>
           ) : null}
           <SummaryCounts summary={summary} />
+          {server?.preview ? <ItemProblems preview={server.preview} /> : null}
           {server?.preview ? <BringsAndLeftBehind preview={server.preview} /> : null}
           <p className="text-xs text-muted-foreground">
             Easy restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.

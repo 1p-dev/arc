@@ -115,13 +115,31 @@ function isEngramTarget(type: string, targetId: string): boolean {
   return row?.agentId === ENGRAM_AGENT_ID;
 }
 
+/**
+ * The archive as far as a plan and an apply may reach: the entities the
+ * preview's diff holds. An entity the preview found it cannot restore (its
+ * file missing, altered, too large or outside the backup:
+ * `validateStagedExport`) is left out of the diff, so nothing plans or
+ * applies it; to its dependants it is missing, as an item the backup never
+ * held would be.
+ */
+export function restorableManifest<T extends { entities: ManifestEntity[] }>(
+  master: T,
+  diff: readonly EntityDiff[],
+): T {
+  const keys = new Set(diff.map((item) => `${item.type}:${item.id}`));
+  return { ...master, entities: master.entities.filter((entity) => keys.has(`${entity.type}:${entity.id}`)) };
+}
+
 export function buildPlanForApply(
-  master: MasterManifestV2,
+  archived: MasterManifestV2,
   diff: EntityDiff[],
   resolution: ImportResolution,
   bootDefaultTargets: Record<string, string> = {},
 ): ImportPlan {
-  const proposals = proposeProjectMappings(master.projects, listProjects(), DEFAULT_PROJECT_ID);
+  const master = restorableManifest(archived, diff);
+  const liveProjects = listProjects();
+  const proposals = proposeProjectMappings(master.projects, liveProjects, DEFAULT_PROJECT_ID);
   const projectIdMap: Record<string, string> = {};
   for (const proposal of proposals) {
     if ((proposal.status === "automatic" || proposal.status === "create") && proposal.targetProjectId) {
@@ -269,5 +287,6 @@ export function buildPlanForApply(
     existingEntityIdByKey,
     liveDependencyIdByKey,
     targetFoldSources: discoverTargetFoldSources(),
+    liveProjectIds: new Set(liveProjects.map((project) => project.id)),
   });
 }

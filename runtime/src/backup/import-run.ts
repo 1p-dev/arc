@@ -31,12 +31,12 @@ import { commitPreparedInstanceRestore, type PreparedInstanceRestore } from "./a
 import { getApplier, hasApplier } from "./apply.js";
 import { writeAudit } from "./audit.js";
 import { INSTANCE_ENTITY_TYPE } from "./full-contracts.js";
-import { MAX_MANIFEST_BYTES, StagedArchive, safeStagingPath } from "./import-archive.js";
+import { MAX_MANIFEST_BYTES, StagedArchive, isStagingOwnName, safeStagingPath } from "./import-archive.js";
 import {
   provisionLegacyImportedProjectDefaults,
   validateV6ProjectDefaultWorkspacePlan,
 } from "./import-legacy-shapes.js";
-import { bootDefaultWorkspaceTargets, buildPlanForApply } from "./import-plan.js";
+import { bootDefaultWorkspaceTargets, buildPlanForApply, restorableManifest } from "./import-plan.js";
 import {
   countStagedParts,
   importExtractDir,
@@ -108,10 +108,14 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     );
   }
 
-  // 2b. Completeness + integrity: every declared part present, every entity's
-  //     primary file present and matching its recorded checksum. Fail closed.
-  validateStagedExport(master, extractDir, partsPresent);
+  // 2b. Completeness + integrity: every declared part present (fail closed),
+  //     and every entity's primary file present and matching its recorded
+  //     checksum. An entity whose file is not is one item that cannot be
+  //     restored: it is left out of the diff, so no plan or apply ever reaches
+  //     it, and named, so the operator sees what the restore leaves behind.
+  const problems = validateStagedExport(master, extractDir, partsPresent);
   validateProjectAvatarAssets(master, extractDir);
+  const unrestorable = new Set(problems.map(({ entity }) => `${entity.type}:${entity.id}`));
 
   // 3. Validate schema / platform.
   const schemaVersionOk = isSupportedBackupSchemaVersion(master.schemaVersion);
@@ -128,9 +132,14 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
 
   // 4. Build diff. A boot-default Workspace is the target's own (the plan maps it).
   const bootDefaultTargets = bootDefaultWorkspaceTargets(master, extractDir);
-  const presentIds = new Set(master.entities.map((e) => `${e.type}:${e.id}`));
+  // An item that cannot be restored is not in the archive as far as its
+  // dependants are concerned: they need it from this instance or a mapping.
+  const presentIds = new Set(master.entities.map((e) => `${e.type}:${e.id}`).filter((key) => !unrestorable.has(key)));
   const diff: EntityDiff[] = [];
   for (const entity of master.entities) {
+    if (unrestorable.has(`${entity.type}:${entity.id}`)) {
+      continue;
+    }
     const provenance = isMasterManifestV2(master)
       ? {
           addedBy: entity.addedBy,
@@ -190,6 +199,7 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
   });
   writeAudit(rec.createdBy, "import.preview", importId, {
     entities: diff.length,
+    ...(problems.length > 0 ? { unrestorable: problems.length } : {}),
   });
 
   const requiresTargetProject =
@@ -197,6 +207,12 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     master.entities.some((entity) => ["agent", "workspace", "job", "flow"].includes(entity.type));
 
   return {
+    itemProblems: problems.map(({ entity, problem }) => ({
+      type: entity.type,
+      id: textFromUnknown(entity.id),
+      name: textFromUnknown(entity.name ?? entity.id),
+      problem,
+    })),
     platformVersionOk,
     schemaVersionOk,
     exportId: master.exportId,
@@ -239,7 +255,12 @@ async function readStagedForPreview(
  */
 async function extractPrimaryFiles(archive: StagedArchive, master: MasterManifest, extractDir: string): Promise<void> {
   for (const entity of master.entities) {
-    if (hasApplier(entity.type) && typeof entity.path === "string" && archive.has(entity.path)) {
+    if (
+      hasApplier(entity.type) &&
+      typeof entity.path === "string" &&
+      archive.has(entity.path) &&
+      extractableEntityPath(entity.path, extractDir)
+    ) {
       await archive.extractTo(entity.path, extractDir);
     }
   }
@@ -251,6 +272,21 @@ async function extractPrimaryFiles(archive: StagedArchive, master: MasterManifes
       }
     }
   }
+}
+
+/**
+ * True when an entity's primary file may be extracted: it stays inside the
+ * extraction folder and is not named like the staging folder's own files.
+ * One that is not is left where it is, and the validation names that entity as
+ * one that cannot be restored, rather than the whole preview failing on it.
+ */
+function extractableEntityPath(path: string, extractDir: string): boolean {
+  try {
+    safeStagingPath(extractDir, path);
+  } catch {
+    return false;
+  }
+  return !isStagingOwnName(path.split("/")[0] ?? "");
 }
 
 /**
@@ -440,12 +476,22 @@ export async function applyImport(
   }
 
   // Re-validate integrity right before mutating (preview may have been a while
-  // ago, and apply is the destructive step).
-  validateStagedExport(master, extractDir, countStagedParts(stagingDir));
+  // ago, and apply is the destructive step). The items the preview already
+  // left out stay out (`restorableManifest`); one it was going to restore whose
+  // file has changed since stops the apply.
+  const diff: EntityDiff[] = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
+  const previewed = new Set(diff.map((item) => `${item.type}:${item.id}`));
+  const changed = validateStagedExport(master, extractDir, countStagedParts(stagingDir)).find(({ entity }) =>
+    previewed.has(`${entity.type}:${entity.id}`),
+  );
+  if (changed) {
+    throw new Error(
+      `the backup changed after its preview (${changed.entity.type}:${changed.entity.id}: ${changed.problem}); preview it again`,
+    );
+  }
   validateProjectAvatarAssets(master, extractDir);
 
   // Honour the missing-dependency policy using the diff computed at preview.
-  const diff: EntityDiff[] = rec.diffJson ? (JSON.parse(rec.diffJson) as EntityDiff[]) : [];
   const unresolvedMissingDepKeys = new Set(
     diff
       .filter(
@@ -489,6 +535,13 @@ export async function applyImport(
           }
           for (const connection of plan.foldSourceConnections) {
             usedSourceProjectIds.add(connection.sourceProjectId);
+          }
+          // A project the plan creates is created, even when every item of it
+          // that came is one kept as it is here and left unlinked.
+          for (const project of plan.projects) {
+            if (project.create) {
+              usedSourceProjectIds.add(project.sourceProjectId);
+            }
           }
           return v2Master.projects
             .filter((source) => usedSourceProjectIds.has(source.sourceId))
@@ -576,7 +629,7 @@ export async function applyImport(
           const entity = entityByKey.get(planned.sourceKey);
           return entity ? [entity] : [];
         })
-      : master.entities;
+      : restorableManifest(master, diff).entities;
     // The `instance` part goes last: it stages files for the boot step, and
     // its vault items follow the entities, as the plan orders a full restore.
     const isInstance = (entity: (typeof inPlanOrder)[number]) => (entity.type as string) === INSTANCE_ENTITY_TYPE;

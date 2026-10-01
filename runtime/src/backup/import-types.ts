@@ -3,6 +3,7 @@
 // What a preview reports and what an apply is told to do.
 
 import type { CollisionResolution } from "./apply.js";
+import type { PreviewItemProblem } from "./full-contracts.js";
 import type { EntityType, ManifestProject } from "./manifest.js";
 import type { ImportPlan, ProjectMappingProposal } from "./planner.js";
 
@@ -17,6 +18,8 @@ export interface EntityDiff {
 }
 
 export interface ImportDiff {
+  /** Entities the archive lists that cannot be restored, every one: they are not in `entities`, and no plan or apply touches them. */
+  itemProblems: PreviewItemProblem[];
   platformVersionOk: boolean;
   schemaVersionOk: boolean;
   exportId: string;

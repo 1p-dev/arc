@@ -233,6 +233,7 @@ describe("the merge review's items", () => {
         planDigest: "d1",
         counts: { create: 2699, overwrite: 0, keep: 300, skip: 0, memberships: 0, foldSourceConnections: 0 },
         warnings: [],
+        createdProjects: [],
       }),
     });
     render(

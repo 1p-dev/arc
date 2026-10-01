@@ -22,6 +22,7 @@ import {
 } from "@/gateway/backupWords";
 import { formatBytes } from "@/lib/bytes";
 import type { PullMountProps } from "../move-mount";
+import { FreshFindings } from "../restore/PreviewLists";
 import { looksLikeMoveCode, pullProgress } from "./move-view";
 
 const STATUS_POLL_MS = 2000;
@@ -41,9 +42,12 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
   const [working, setWorking] = useState(false);
   const pull = state.source === "pull" ? state.pull : null;
   const importId = state.importId;
+  // A pull opened by its link (`?import=`) or after a reload: the import says
+  // it is a pull, and only the pull's own status says where it is.
+  const reopened = state.source === "pull" && !pull && importId !== null;
 
   // The pull's own progress, while the old instance can still change it.
-  const open = Boolean(pull && importId && OPEN_PULL_STATES.has(pull.state));
+  const open = Boolean(importId && (reopened || (pull && OPEN_PULL_STATES.has(pull.state))));
   useEffect(() => {
     if (!open || !importId) return;
     let alive = true;
@@ -112,6 +116,16 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
       setWorking(false);
     }
   }, []);
+
+  // Reopened: nothing to show until the pull's status is in.
+  if (reopened) {
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+        Finding where the pull is…
+      </p>
+    );
+  }
 
   // Nothing pulled yet: the paste field.
   if (!pull) {
@@ -193,27 +207,34 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
     );
   }
 
-  // Claimed, and nothing moves until the operator confirms.
-  if (state.phase === "pullSummary" && pull.summary) {
-    const summary = pull.summary;
+  // Claimed, and nothing moves until the operator confirms. A reopened pull
+  // knows its summary and host from the import's status, not from the claim.
+  const summary = pull.summary ?? state.server?.preview?.summary ?? null;
+  if (state.phase === "pullSummary" && summary) {
     const blockers = state.server?.preview?.blockers ?? [];
+    const sourceHost = pull.sourceHost ?? state.server?.sourceHost ?? null;
     return (
       <div className="space-y-3">
         {/* The code's own origin, where the parts come from; the summary's label is only what the old instance calls itself. */}
         <p className="text-sm">
-          {pull.sourceHost ? `From ${pull.sourceHost} · ` : ""}Easy{" "}
+          {sourceHost ? `From ${sourceHost} · ` : ""}Easy{" "}
           {summary.sourceRuntimeVersion} · {formatBytes(summary.restoredBytes)}
-          {pull.encrypted ? " · encrypted" : ""}
+          {pull.encrypted || summary.encrypted ? " · encrypted" : ""}
           {summary.hasInstanceEntity ? " · the whole instance" : ""}
         </p>
         {blockers.length > 0 ? (
-          <ul className="space-y-1" aria-label="What stops this restore">
-            {blockers.map((blocker) => (
-              <li key={blocker.code} className="text-sm text-destructive">
-                {PREVIEW_BLOCKER_WORDS[blocker.code] ?? blocker.code}
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-2">
+            <ul className="space-y-1" aria-label="What stops this restore">
+              {blockers.map((blocker) => (
+                <li key={blocker.code} className="text-sm text-destructive">
+                  {PREVIEW_BLOCKER_WORDS[blocker.code] ?? blocker.code}
+                </li>
+              ))}
+            </ul>
+            {blockers.some((blocker) => blocker.code === "not_fresh") ? (
+              <FreshFindings fresh={state.server?.preview?.fresh ?? null} />
+            ) : null}
+          </div>
         ) : (
           <p className="text-xs text-muted-foreground">
             Nothing moves until you start. The old instance sends each part once; after that it may

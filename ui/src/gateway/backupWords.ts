@@ -6,11 +6,13 @@ import { formatBytes } from "@/lib/bytes";
 import {
   MAX_BACKUP_PASSPHRASE_LENGTH,
   MIN_BACKUP_PASSPHRASE_LENGTH,
+  type FreshCheckStore,
   type HeldItem,
   type MoveRefusal,
   type MoveRefusalDetail,
   type PassphraseRefusalCode,
   type PreviewBlockerCode,
+  type PreviewItemProblemCode,
   type ReauthRefusalCode,
   type RestoreAccessStore,
   type RestoreAccessStoreKind,
@@ -69,6 +71,43 @@ export const PREVIEW_BLOCKER_WORDS: Record<PreviewBlockerCode, string> = {
   too_old: "This backup is too old for this version of Easy.",
   not_fresh: "A full restore needs a new, empty instance.",
   wont_fit: "This backup won't fit on this instance.",
+};
+
+/** Why an item of the backup is left out of the restore, in plain words. Exhaustive over the contract's codes. */
+export const PREVIEW_ITEM_PROBLEM_WORDS: Record<PreviewItemProblemCode, string> = {
+  missing_file: "its file isn't in the backup",
+  checksum_mismatch: "its file was changed after the backup was made",
+  too_large: "its file is larger than a restore can read",
+  unsafe_path: "it points outside the backup",
+};
+
+/** How the fresh check's findings are grouped for the operator. */
+export type FreshFindingGroup = "work" | "accounts" | "added" | "history";
+
+/** Each group's heading, in the order the page lists them. */
+export const FRESH_FINDING_GROUP_WORDS: Record<FreshFindingGroup, string> = {
+  work: "Your work",
+  accounts: "Accounts and keys",
+  added: "Things added to Easy",
+  history: "Settings and history",
+};
+
+/** What the fresh check found in each store it reads, in the operator's words, and the group it is listed under. Exhaustive over the contract's stores. */
+export const FRESH_STORE_WORDS: Record<FreshCheckStore, { one: string; many: string; group: FreshFindingGroup }> = {
+  channels: { one: "messaging channel account", many: "messaging channel accounts", group: "accounts" },
+  providerAccounts: { one: "AI provider account", many: "AI provider accounts", group: "accounts" },
+  providerConnections: { one: "provider you set up", many: "providers you set up", group: "accounts" },
+  apiKeys: { one: "API key", many: "API keys", group: "accounts" },
+  vaultItems: { one: "item in the vault", many: "items in the vault", group: "accounts" },
+  a2aPairings: { one: "paired Easy instance", many: "paired Easy instances", group: "accounts" },
+  webhookEndpoints: { one: "webhook", many: "webhooks", group: "added" },
+  phoneLines: { one: "phone line", many: "phone lines", group: "added" },
+  hostedSites: { one: "hosted site", many: "hosted sites", group: "added" },
+  dynamicTools: { one: "tool an agent built", many: "tools agents built", group: "added" },
+  installedHooks: { one: "installed hook", many: "installed hooks", group: "added" },
+  installedPlugins: { one: "installed plugin", many: "installed plugins", group: "added" },
+  teamChat: { one: "team chat thread", many: "team chat threads", group: "history" },
+  modelRouting: { one: "model routing setting", many: "model routing settings", group: "history" },
 };
 
 /** Said on the preview of a backup whose parts are not encrypted: nothing proves who made it. */

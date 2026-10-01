@@ -814,6 +814,6 @@ describe("backup export -> import round trip (workspace + flow)", () => {
     nodeFs.rmSync(nodePath.join(importExtractDir(imp.id), "workspaces", "ws_1", "metadata.json"), { force: true });
     await expect(
       applyImport(imp.id, { perEntity: {}, missingDeps: "abort" }),
-    ).rejects.toThrow(/missing entity|checksum/i);
+    ).rejects.toThrow(/changed after its preview \(workspace:ws_1: missing_file\)/);
   });
 });

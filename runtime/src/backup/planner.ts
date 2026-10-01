@@ -63,6 +63,14 @@ export type PlannedFoldSourceConnection = ManifestFoldSourceConnection & {
   targetSourceId: string;
 };
 
+/** A source project the plan restores: mapped onto an existing project here, or created. */
+export type PlannedProject = {
+  sourceProjectId: string;
+  targetProjectId: string;
+  /** True when no project with the target id exists here yet: the apply creates it. */
+  create: boolean;
+};
+
 export type PlannedProjectDefaultWorkspace = {
   sourceProjectId: string;
   targetProjectId: string;
@@ -93,6 +101,8 @@ export type ImportPlan = {
   projectIdMap: Record<string, string>;
   entityIdMap: Record<string, string>;
   entities: PlannedEntity[];
+  /** Every source project an item the plan brings or keeps belongs to: what the apply maps or creates, and nothing else. */
+  projects: PlannedProject[];
   memberships: PlannedMembership[];
   projectDefaultWorkspaces: PlannedProjectDefaultWorkspace[];
   globalLinks: PlannedGlobalLink[];
@@ -194,6 +204,8 @@ export function buildImportPlan(input: {
   existingEntityIdByKey?: Record<string, string>;
   liveDependencyIdByKey?: Record<string, string>;
   targetFoldSources?: TargetFoldSource[];
+  /** Ids of the projects that exist here; a mapped target not among them is created. Absent: every target exists. */
+  liveProjectIds?: ReadonlySet<string>;
 }): ImportPlan {
   validateManifestProjectIds(input.manifest);
   for (const [sourceProjectId, targetProjectId] of Object.entries(input.projectIdMap)) {
@@ -370,6 +382,49 @@ export function buildImportPlan(input: {
     }
   }
 
+  // The projects the plan restores: each one an item it brings or keeps
+  // belongs to. Keeping an item that is already here does not link it to the
+  // project (that is "add to project"), but the project itself still comes:
+  // a project the review promises is a project the apply creates.
+  const restoredProjectIds = new Set<string>();
+  for (const membership of input.manifest.memberships) {
+    const planned = plannedByKey.get(membershipEntityKey(membership));
+    if (planned && planned.operation !== "skip") {
+      restoredProjectIds.add(membership.sourceProjectId);
+    }
+  }
+  for (const entity of entities) {
+    if (entity.type === "projectSkill" && entity.operation !== "skip") {
+      restoredProjectIds.add(parseProjectSkillEntityId(entity.sourceId).projectId);
+    }
+  }
+  const createsProject = (sourceProjectId: string): boolean => {
+    const targetProjectId = input.projectIdMap[sourceProjectId];
+    return (
+      restoredProjectIds.has(sourceProjectId) &&
+      targetProjectId !== undefined &&
+      input.liveProjectIds !== undefined &&
+      !input.liveProjectIds.has(targetProjectId)
+    );
+  };
+  /**
+   * A created project's own default Workspace, already here under its own id,
+   * is part of the project rather than an optional link: it is linked whatever
+   * "add to project" says. One the operator mapped onto another Workspace
+   * here is linked only when they ask, since that grants the new project
+   * manage access to a Workspace of theirs.
+   */
+  const defaultWorkspaceOfCreatedProject = (membership: ManifestMembership, planned: PlannedEntity): boolean =>
+    membership.entityType === "workspace" &&
+    membership.access === "manage" &&
+    planned.targetId === membership.sourceEntityId &&
+    createsProject(membership.sourceProjectId) &&
+    input.manifest.projects.some(
+      (project) =>
+        project.sourceId === membership.sourceProjectId &&
+        project.defaultWorkspaceSourceId === membership.sourceEntityId,
+    );
+
   const memberships: PlannedMembership[] = [];
   for (const membership of input.manifest.memberships) {
     const key = membershipEntityKey(membership);
@@ -388,7 +443,9 @@ export function buildImportPlan(input: {
       continue;
     }
     const resolution = input.resolutions?.[key];
-    const linkToProjects = resolution?.linkToProjects ?? planned.operation === "create";
+    const linkToProjects =
+      (resolution?.linkToProjects ?? planned.operation === "create") ||
+      defaultWorkspaceOfCreatedProject(membership, planned);
     if (!linkToProjects) {
       continue;
     }
@@ -514,10 +571,28 @@ export function buildImportPlan(input: {
     }
   }
 
+  for (const connection of plannedFoldSourceByTarget.values()) {
+    restoredProjectIds.add(connection.sourceProjectId);
+  }
+  const projects: PlannedProject[] = input.manifest.projects.flatMap((project) => {
+    const targetProjectId = input.projectIdMap[project.sourceId];
+    if (!restoredProjectIds.has(project.sourceId) || !targetProjectId) {
+      return [];
+    }
+    return [
+      {
+        sourceProjectId: project.sourceId,
+        targetProjectId,
+        create: input.liveProjectIds !== undefined && !input.liveProjectIds.has(targetProjectId),
+      },
+    ];
+  });
+
   return {
     projectIdMap: { ...input.projectIdMap },
     entityIdMap,
     entities,
+    projects,
     memberships,
     projectDefaultWorkspaces,
     globalLinks: [...plannedGlobalByTarget.values()],

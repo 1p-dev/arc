@@ -412,6 +412,72 @@ describe("Pull from another Easy", () => {
     expect(screen.getByLabelText("Move code")).toBeTruthy();
   });
 
+  it("shows a reopened pull that awaits confirmation its summary and Start pulling, never the pulling screen", async () => {
+    state.gateway = fakeGateway({ "backup.pull.status": () => pullStatus() });
+    const confirm = vi.fn(async () => undefined);
+    const fresh = {
+      fresh: false as const,
+      checkedAt: "2026-10-01T10:00:00.000Z",
+      findings: [{ area: { kind: "store" as const, censusKey: "path:state:team-chat.db", store: "teamChat" as const }, count: 808, examples: [] }],
+    };
+    // The page opened by the import's link: the import says it is a pull, and
+    // its status carries the listing's summary and host; the panel has not
+    // reported anything yet.
+    const Reopened = ({ blockers }: { blockers: NonNullable<ImportStatusResponse["preview"]>["blockers"] }) => {
+      const [restore, dispatch] = useReducer(restoreReducer, undefined, () =>
+        [
+          { type: "import/opened", importId: "imp1" },
+          {
+            type: "server/status",
+            status: {
+              ...importStatus({
+                summary: SUMMARY,
+                fullRestore: true,
+                fresh: blockers.length > 0 ? fresh : null,
+                blockers,
+                counts: { new: 0, collision: 0, missingDep: 0 },
+                projectMappings: [],
+                requiresTargetProject: false,
+                projects: [],
+                brings: [],
+                leftBehind: [],
+                leftBehindCount: 0,
+              }),
+              sourceHost: "old.example.test",
+            },
+          },
+        ].reduce((current, action) => restoreReducer(current, action as RestoreAction), initialRestoreState("restore")),
+      );
+      return (
+        <PullPanel
+          state={restore}
+          dispatch={dispatch}
+          unlock={async () => undefined}
+          confirm={confirm}
+          cancel={async () => undefined}
+          askReauth={async () => "pw"}
+        />
+      );
+    };
+    const { unmount } = render(<Reopened blockers={[]} />);
+    // Never the paste field, and never "pulling" with nothing to press.
+    expect(screen.queryByLabelText("Move code")).toBeNull();
+    expect(
+      await screen.findByText(/From old\.example\.test · Easy 0\.3\.300 · 4\.00 GB · the whole instance/),
+    ).toBeTruthy();
+    expect(screen.queryByText(/carries on by itself/)).toBeNull();
+    expect(state.gateway.request).toHaveBeenCalledWith("backup.pull.status", { importId: "imp1" });
+    fireEvent.click(screen.getByRole("button", { name: /Start pulling/ }));
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    unmount();
+
+    // Held by the fresh check: what this instance already has, by name.
+    render(<Reopened blockers={[{ code: "not_fresh", detail: null }]} />);
+    const found = await screen.findByRole("list", { name: "What this instance already has" });
+    expect(found.textContent).toContain("808 team chat threads");
+    expect((screen.getByRole("button", { name: /Start pulling/ }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("shows the parts arriving once confirmed", async () => {
     let pull = pullStatus();
     state.gateway = fakeGateway({

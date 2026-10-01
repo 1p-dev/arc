@@ -171,12 +171,12 @@ describe("checkFresh", () => {
     world.providerAccounts = ["anthropic:default"];
     expect(findings(await check(world))).toEqual([
       {
-        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.channels },
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.channels, store: "channels" },
         count: 3,
         examples: ["telegram (default)", "discord (a)", "discord (b)"],
       },
       {
-        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.providerAccounts },
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.providerAccounts, store: "providerAccounts" },
         count: 1,
         examples: ["anthropic:default"],
       },
@@ -187,7 +187,11 @@ describe("checkFresh", () => {
     const world = newTenant();
     world.apiKeys.push({ name: "Zapier", revokedAt: null }, { name: "old", revokedAt: 1 });
     expect(findings(await check(world))).toEqual([
-      { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.apiKeys }, count: 1, examples: ["Zapier"] },
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.apiKeys, store: "apiKeys" },
+        count: 1,
+        examples: ["Zapier"],
+      },
     ]);
   });
 
@@ -198,7 +202,11 @@ describe("checkFresh", () => {
       metadata: { kind: "api-key", title: "Stripe key", tags: [], aliases: [] },
     });
     expect(findings(await check(world))).toEqual([
-      { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems }, count: 1, examples: ["Stripe key"] },
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
+        count: 1,
+        examples: ["Stripe key"],
+      },
     ]);
   });
 
@@ -209,10 +217,26 @@ describe("checkFresh", () => {
     world.listed.modelRouting = ["rule cheap-first"];
     world.listed.providerConnections = ["local-ollama"];
     expect(findings(await check(world))).toEqual([
-      { area: { kind: "store", censusKey: "path:state:phone-lines.db" }, count: 1, examples: ["Front desk"] },
-      { area: { kind: "store", censusKey: "path:state:team-chat.db" }, count: 1, examples: ["thread-1"] },
-      { area: { kind: "store", censusKey: "path:state:routing.db" }, count: 1, examples: ["rule cheap-first"] },
-      { area: { kind: "store", censusKey: "path:state:providers.db" }, count: 1, examples: ["local-ollama"] },
+      {
+        area: { kind: "store", censusKey: "path:state:phone-lines.db", store: "phoneLines" },
+        count: 1,
+        examples: ["Front desk"],
+      },
+      {
+        area: { kind: "store", censusKey: "path:state:team-chat.db", store: "teamChat" },
+        count: 1,
+        examples: ["thread-1"],
+      },
+      {
+        area: { kind: "store", censusKey: "path:state:routing.db", store: "modelRouting" },
+        count: 1,
+        examples: ["rule cheap-first"],
+      },
+      {
+        area: { kind: "store", censusKey: "path:state:providers.db", store: "providerConnections" },
+        count: 1,
+        examples: ["local-ollama"],
+      },
     ]);
   });
 
@@ -223,7 +247,7 @@ describe("checkFresh", () => {
     };
     expect(findings(await checkFresh({ ...sources(world), vaultItems: unreadable }, at))).toEqual([
       {
-        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems },
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.vaultItems, store: "vaultItems" },
         count: 1,
         examples: [UNREADABLE_STORE_EXAMPLE],
       },
@@ -233,7 +257,7 @@ describe("checkFresh", () => {
     };
     expect(findings(await checkFresh({ ...sources(world), providerConnections: corrupt }, at))).toEqual([
       {
-        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.providerConnections },
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.providerConnections, store: "providerConnections" },
         count: 1,
         examples: [UNREADABLE_STORE_EXAMPLE],
       },
@@ -332,9 +356,13 @@ describe("the databases a restore replaces whole", () => {
       lines.close();
       writeFileSync(join(state, "team-chat.db"), "not a database, just bytes long enough to be read as a header....");
       expect(findings(await checkFresh(rest, at))).toEqual([
-        { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.phoneLines }, count: 1, examples: ["Front desk"] },
         {
-          area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.teamChat },
+          area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.phoneLines, store: "phoneLines" },
+          count: 1,
+          examples: ["Front desk"],
+        },
+        {
+          area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.teamChat, store: "teamChat" },
           count: 1,
           examples: [UNREADABLE_STORE_EXAMPLE],
         },
@@ -496,7 +524,11 @@ describe("the stores a full restore replaces that run code or grant access", () 
     const world = newTenant();
     world.listed[store] = ["Customer thing"];
     expect(findings(await check(world))).toEqual([
-      { area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS[store] }, count: 1, examples: ["Customer thing"] },
+      {
+        area: { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS[store], store },
+        count: 1,
+        examples: ["Customer thing"],
+      },
     ]);
   });
 
