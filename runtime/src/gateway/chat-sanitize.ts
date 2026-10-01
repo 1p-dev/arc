@@ -63,8 +63,20 @@ function stripEnvelopeFromContentWithRole(
   return { content: next, changed };
 }
 
-/** A MIME type as the runtime wrote it: one token, a slash, one token. */
-const MIME_TYPE_RE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;
+/**
+ * A MIME type as the runtime wrote it. The note carries the channel's content
+ * type verbatim (`formatMediaAttachedLine`), which is the media store's
+ * detected type: a type and subtype, and sometimes parameters, as a Telegram
+ * voice note's `audio/ogg; codecs=opus` (file-type's own spelling). So: one
+ * type token, a slash, one subtype token, then any number of `;` parameters,
+ * each `name=value` with a token or a quoted token as the value. No spaces
+ * except the one after a `;`, so a parameter cannot carry a sentence.
+ */
+const MIME_NAME = "[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*";
+const MIME_PARAM_WORD = "[A-Za-z0-9!#$%&'*+.^_`|~-]+";
+const MIME_TYPE_RE = new RegExp(
+  `^${MIME_NAME}\\/${MIME_NAME}(?:; ?${MIME_PARAM_WORD}=(?:${MIME_PARAM_WORD}|"${MIME_PARAM_WORD}"))*$`,
+);
 
 /**
  * Is this note line exactly what the runtime wrote for a file a channel saved:
