@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -337,6 +337,71 @@ describe("the databases a restore replaces whole", () => {
       expect(operatorProviderConnections(db).toSorted()).toEqual(["local-ollama", "openrouter"]);
     } finally {
       done();
+    }
+  });
+
+  it("finds the very tree a new Kubernetes tenant boots fresh, every file it creates included", async () => {
+    // Built from census-fresh-tree.json, which the boot matrix holds to a real
+    // boot: every top-level entry of the state dir, as a file or a folder,
+    // including the seven the v0.3.278 tag battery found (a2a, catalog, the
+    // boot CPU record, the media-note cut-over, a marker, and in the home the
+    // exec approvals and the skill sync's record). The databases are empty
+    // files, as SQLite reads a new one.
+    const tree = JSON.parse(readFileSync(join(import.meta.dirname, "census-fresh-tree.json"), "utf8")) as {
+      state: string[];
+      home: string[];
+    };
+    const state = mkdtempSync(join(tmpdir(), "fresh-tree-"));
+    const isFile = (name: string) =>
+      /\.(json|db|done)$|\.json\.(bak|good)/.test(name) ||
+      name === ".setup-done" ||
+      name.startsWith(".easy-volume-ownership");
+    for (const name of tree.state.map((entry) => entry.replaceAll("*", "1"))) {
+      if (name.endsWith("-shm") || name.endsWith("-wal")) {
+        continue;
+      }
+      if (isFile(name)) {
+        writeFileSync(join(state, name), name.endsWith(".db") ? "" : "{}\n");
+      } else {
+        mkdirSync(join(state, name), { recursive: true });
+      }
+    }
+    mkdirSync(join(state, "a2a"), { recursive: true });
+    writeFileSync(join(state, "a2a", "identity.json"), "{}\n");
+    mkdirSync(join(state, "catalog", "models"), { recursive: true });
+    writeFileSync(join(state, "catalog", "models", "index.json"), "{}\n");
+    expect(tree.state).toEqual(
+      expect.arrayContaining(["a2a", "catalog", "boot-cpu-record.json", "inbound-media-note-cutover.json"]),
+    );
+    expect(tree.home).toEqual(expect.arrayContaining(["exec-approvals.json", "skills-installed.json"]));
+    const saved = process.env.EASY_STATE_DIR;
+    process.env.EASY_STATE_DIR = state;
+    try {
+      // Every store the check reads from files, read from this tree; the rest are the new tenant's.
+      const {
+        hostedSites: _h,
+        dynamicTools: _d,
+        installedHooks: _i,
+        installedPlugins: _p,
+        phoneLines: _l,
+        teamChat: _t,
+        modelRouting: _m,
+        providerConnections: _c,
+        ...rest
+      } = sources(newTenant());
+      expect(await checkFresh(rest, at)).toEqual({ fresh: true, checkedAt: "2026-09-30T12:00:00.000Z" });
+      // The check can see this tree: a hosted site in it is found.
+      writeFileSync(join(state, "site-mounts.json"), JSON.stringify({ site1: { name: "Shop" } }));
+      expect(findings(await checkFresh(rest, at)).map((found) => found.area)).toEqual([
+        { kind: "store", censusKey: FRESH_CHECK_STORE_KEYS.hostedSites, store: "hostedSites" },
+      ]);
+    } finally {
+      if (saved === undefined) {
+        delete process.env.EASY_STATE_DIR;
+      } else {
+        process.env.EASY_STATE_DIR = saved;
+      }
+      rmSync(state, { recursive: true, force: true });
     }
   });
 

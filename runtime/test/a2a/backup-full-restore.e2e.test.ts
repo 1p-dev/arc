@@ -343,12 +343,17 @@ describe("a full backup restored into a fresh instance by download and drop", ()
     logged(async () => {
       const answer = await betaClient.request<ImportGoLiveResponse>("backup.import.golive", { importId });
       expect(answer.enabled).toContainEqual({ kind: "scheduledTask", id: taskId });
+      // Everything held was switched on: nothing the operator must switch on by hand.
+      expect(answer.failed).toEqual([]);
       // Alpha has no plugins or hooks of its own, so nothing needs a restart to load.
       expect(answer.restarting).toBe(false);
       const task = (await cronJobs(betaClient)).find((job) => job.id === taskId);
       expect(task?.enabled).toBe(true);
       const again = await betaClient.request<ImportGoLiveResponse>("backup.import.golive", { importId });
-      expect(again).toEqual({ enabled: [], restarting: false });
+      // Asked again, the hold is already released: nothing more is enabled, nothing failed, no restart.
+      expect(again.enabled).toEqual([]);
+      expect(again.failed).toEqual([]);
+      expect(again.restarting).toBe(false);
       const status = await importStatus(betaClient, importId);
       expect(status.hold?.releasedAt).not.toBeNull();
       expect(status.checklist.find((item) => item.kind === "goLive")?.done).toBe(true);

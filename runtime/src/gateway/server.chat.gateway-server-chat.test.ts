@@ -368,6 +368,11 @@ describe("gateway server chat", () => {
       });
       expect(sessionRes.ok).toBe(true);
       expect(sessionRes.payload?.runId).toBe("idem-session-key-1");
+      // Each run's tail resolves its paths from LIVE config: settled before the
+      // config points at a fixture this test removes (see settleSessionRun).
+      for (const runId of ["idem-webchat-1", "idem-timeout-1", "idem-session-key-1"]) {
+        await settleSessionRun(runId);
+      }
 
       const sendPolicyDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gw-"));
       tempDirs.push(sendPolicyDir);
@@ -490,6 +495,11 @@ describe("gateway server chat", () => {
       const imgOnlyRes = await onceMessage(ws, (o) => o.type === "res" && o.id === reqIdOnly, CHAT_RESPONSE_TIMEOUT_MS);
       expect(imgOnlyRes.ok).toBe(true);
       expect(imgOnlyRes.payload?.runId).toBeDefined();
+      // The image runs' tails (the transcript media rewrite) would otherwise
+      // land in the history fixture below, which the test then removes: the
+      // ENOTEMPTY of the v0.3.279 battery.
+      await settleSessionRun(String(imgRes.payload?.runId));
+      await settleSessionRun(String(imgOnlyRes.payload?.runId));
 
       const historyDir = await fs.mkdtemp(path.join(os.tmpdir(), "openclaw-gw-"));
       tempDirs.push(historyDir);
