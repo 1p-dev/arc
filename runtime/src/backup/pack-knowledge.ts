@@ -4,6 +4,7 @@
 // content comes from a service rather than from the orchestration store
 // alone.
 
+import { realpathSync } from "node:fs";
 import { relativeWithin } from "../canon/paths.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import { listContactLists } from "../flowdown/runtime/contacts.js";
@@ -81,13 +82,42 @@ export function memoryWorkspace(row: { slug?: string; workspace_path: string; sy
   // threw "memory space root is outside its workspace" and failed. The packed
   // remainder must come from the same call as the containment answer.
   const matched = relativeWithin(workspace.localPath, row.system_root);
-  const rel = matched === null ? "" : matched.split("\\").join("/");
-  // path-comparison-allow: `rel` is the remainder `relativeWithin` already
-  // measured against the spelling that matched; these are shape checks on it.
-  if (!rel || rel === "." || rel === ".." || rel.startsWith("../") || rel.includes("/../")) {
+  // The canon's containment: null is outside the Workspace, "" is the
+  // Workspace folder itself. A Space whose folder IS its Workspace (the core
+  // agents' own Memory, `coordinator-mem` and `general-mem`) is inside it, and
+  // travels with a root of "": reading "" as outside left those Spaces out of
+  // every backup.
+  if (matched === null) {
     throw new Error(`memory space root is outside its workspace: ${row.system_root}`);
   }
+  const rel = matched.split("\\").join("/");
+  // path-comparison-allow: `rel` is the remainder `relativeWithin` already
+  // measured against the spelling that matched; these are shape checks on it.
+  if (rel === "." || rel === ".." || rel.startsWith("../") || rel.includes("/../") || rel.startsWith("/")) {
+    throw new Error(`memory space root is outside its workspace: ${row.system_root}`);
+  }
+  assertRootPhysicallyWithin(workspace.localPath, row.system_root);
   return { id: workspace.id, rootRelativeToWorkspace: rel };
+}
+
+/**
+ * The Space's folder must be inside its Workspace on disk, not only by name:
+ * the walk follows a linked root, so a root that is a link inside the
+ * Workspace pointing elsewhere would carry files from anywhere into the
+ * backup. A root that does not exist has nothing to read.
+ */
+function assertRootPhysicallyWithin(workspaceRoot: string, systemRoot: string): void {
+  let realWorkspace: string;
+  let realRoot: string;
+  try {
+    realWorkspace = realpathSync(workspaceRoot);
+    realRoot = realpathSync(systemRoot);
+  } catch {
+    return;
+  }
+  if (relativeWithin(realWorkspace, realRoot, { realpath: false }) === null) {
+    throw new Error(`memory space root leaves its workspace through a link: ${systemRoot}`);
+  }
 }
 
 export const memorySystemPacker: EntityPacker = {

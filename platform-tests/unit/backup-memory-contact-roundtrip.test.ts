@@ -45,6 +45,7 @@ import {
   type PortableScheduledTask,
 } from "../../runtime/src/backup/scheduled-task-adapter.js";
 import { memorySystemApplier, scheduledTaskApplier } from "../../runtime/src/backup/apply.js";
+import { memorySpaceTargetRoot } from "../../runtime/src/backup/apply-knowledge.js";
 import { flowArchiveSegment } from "../../runtime/src/backup/pack.js";
 import {
   configureProjectAvatarStorage,
@@ -171,14 +172,16 @@ afterEach(() => {
   nodeFs.rmSync(directory, { recursive: true, force: true });
 });
 
-function runExport(): Promise<ExportRecord> {
+function runExport(
+  selection: Parameters<typeof startExport>[0]["selection"] = {
+    memorySystems: ["research"],
+    contactLists: ["list-research"],
+    scheduledTasks: ["task-research"],
+  },
+): Promise<ExportRecord> {
   return new Promise((resolve, reject) => {
     startExport({
-      selection: {
-        memorySystems: ["research"],
-        contactLists: ["list-research"],
-        scheduledTasks: ["task-research"],
-      },
+      selection,
       scope: { kind: "project", projectId: DEFAULT_PROJECT_ID },
       flags: {
         includeDependencies: true,
@@ -562,6 +565,142 @@ describe("Memory Space and contact-list backup", () => {
     expect(access.owners).toEqual(["target-agent"]);
     expect(access.agents).toHaveProperty("target-agent");
     expect(access.agents).not.toHaveProperty("source-agent");
+  });
+
+  it("round-trips a Space whose folder is its Workspace, as the core agents' own Memory is", async () => {
+    // `coordinator-mem` and `general-mem`: the Space's root IS its Workspace
+    // folder, so its root relative to the Workspace is "". The packer read ""
+    // as outside the Workspace and left both out of every backup.
+    const coreRoot = nodePath.join(directory, "core-mem");
+    nodeFs.mkdirSync(nodePath.join(coreRoot, "memory", "concepts"), { recursive: true });
+    nodeFs.mkdirSync(nodePath.join(coreRoot, ".cache"), { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(coreRoot, "README.md"), "# Core\n\n## Summary\nThe agent's own memory.\n");
+    nodeFs.writeFileSync(nodePath.join(coreRoot, "READ.md"), "Read.\n");
+    nodeFs.writeFileSync(nodePath.join(coreRoot, "WRITE.md"), "Write.\n");
+    nodeFs.writeFileSync(nodePath.join(coreRoot, "memory", "concepts", "core.md"), "remembered\n");
+    nodeFs.mkdirSync(nodePath.join(coreRoot, "system"), { recursive: true });
+    nodeFs.writeFileSync(
+      nodePath.join(coreRoot, "system", "access.json"),
+      JSON.stringify({ audience: "internal", owners: ["main"], agents: { "*": { r: false, w: false, s: false }, main: { r: true, w: true, s: true } } }),
+    );
+    nodeFs.writeFileSync(nodePath.join(coreRoot, ".cache", "index.bin"), "transient\n");
+    writeSettings(coreRoot, {
+      sleep: { threshold_files: 3, threshold_minutes: 30, enabled: true },
+      memory_write_skill: null,
+      zones: null,
+      space_kind: "shared",
+      owner_agent_id: null,
+    });
+    const now = new Date().toISOString();
+    getDb().prepare(
+      `INSERT INTO workspaces (id, slug, name, description, localPath, isDefault, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+    ).run(...sqlParams("workspace-core-mem", "core-mem", "Core memory", null, coreRoot, now, now));
+    linkEntity("workspace", "workspace-core-mem", DEFAULT_PROJECT_ID);
+    registerMemorySystem({
+      slug: "core-mem",
+      workspace_path: coreRoot,
+      system_root: coreRoot,
+      fold_project: null,
+      fold_project_id: null,
+      fold_endpoint_url: null,
+      fold_token_var: null,
+    });
+    setProjectLink({ projectId: DEFAULT_PROJECT_ID, entityType: "memory", entityId: "core-mem", access: "manage" });
+
+    const record = await runExport({ memorySystems: ["core-mem"] });
+    const { importId } = await stageExport(record);
+
+    // A fresh target: the Space is gone and its Workspace lives somewhere else.
+    getDb().prepare("DELETE FROM memory_systems WHERE slug = ?").run("core-mem");
+    deleteLinksForEntity("memory", "core-mem");
+    nodeFs.rmSync(coreRoot, { recursive: true, force: true });
+    const targetRoot = nodePath.join(directory, "target-core-mem");
+    nodeFs.mkdirSync(targetRoot, { recursive: true });
+    getDb().prepare("UPDATE workspaces SET localPath = ? WHERE id = ?")
+      .run(...sqlParams(targetRoot, "workspace-core-mem"));
+
+    const diff = await previewImport(importId);
+    expect(diff.entities.map((entity) => `${entity.type}:${entity.id}`)).toEqual(
+      expect.arrayContaining(["memorySystem:core-mem", "workspace:workspace-core-mem"]),
+    );
+    const packed = JSON.parse(nodeFs.readFileSync(
+      nodePath.join(importExtractDir(importId), "memorySystems", flowArchiveSegment("core-mem"), "metadata.json"),
+      "utf-8",
+    )) as { rootRelativeToWorkspace: string };
+    expect(packed.rootRelativeToWorkspace).toBe("");
+
+    await applyImport(importId, { perEntity: {}, missingDeps: "abort" });
+    expect(nodeFs.readFileSync(nodePath.join(targetRoot, "memory", "concepts", "core.md"), "utf-8")).toBe("remembered\n");
+    expect(nodeFs.readFileSync(nodePath.join(targetRoot, "README.md"), "utf-8")).toContain("The agent's own memory.");
+    expect(nodeFs.existsSync(nodePath.join(targetRoot, ".cache", "index.bin"))).toBe(false);
+    expect(getMemorySystem("core-mem")).toMatchObject({
+      workspace_path: targetRoot,
+      system_root: targetRoot,
+      threshold_files: 3,
+      threshold_minutes: 30,
+    });
+  });
+
+  it("leaves out a Space whose root is a link inside its Workspace pointing elsewhere", async () => {
+    const outside = nodePath.join(directory, "outside-secret-tree");
+    nodeFs.mkdirSync(outside, { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(outside, "README.md"), "# Not the workspace's\n\n## Summary\nElsewhere.\n");
+    nodeFs.writeFileSync(nodePath.join(outside, "READ.md"), "Read.\n");
+    nodeFs.writeFileSync(nodePath.join(outside, "WRITE.md"), "Write.\n");
+    nodeFs.mkdirSync(nodePath.join(outside, "system"), { recursive: true });
+    nodeFs.writeFileSync(nodePath.join(outside, "system", "access.json"), JSON.stringify({ audience: "internal", owners: ["main"], agents: { "*": { r: false, w: false, s: false }, main: { r: true, w: true, s: true } } }));
+    nodeFs.writeFileSync(nodePath.join(outside, "elsewhere.md"), "outside the workspace\n");
+    const linkedRoot = nodePath.join(workspaceRoot, "memories", "linked");
+    nodeFs.symlinkSync(outside, linkedRoot, "dir");
+    registerMemorySystem({
+      slug: "linked",
+      workspace_path: workspaceRoot,
+      system_root: linkedRoot,
+      fold_project: null,
+      fold_project_id: null,
+      fold_endpoint_url: null,
+      fold_token_var: null,
+    });
+    setProjectLink({ projectId: DEFAULT_PROJECT_ID, entityType: "memory", entityId: "linked", access: "manage" });
+
+    // The control: the same export carries an ordinary Space beside it.
+    await expect(runExport({ memorySystems: ["research", "linked"] })).rejects.toThrow(
+      "memory space root leaves its workspace through a link",
+    );
+    const record = await runExport({ memorySystems: ["research"] });
+    const { importId } = await stageExport(record);
+    const diff = await previewImport(importId);
+    expect(diff.entities.map((entity) => `${entity.type}:${entity.id}`)).toContain("memorySystem:research");
+  });
+
+  it("restores a Space's folder only inside its Workspace, never through a link or out of it", () => {
+    const outside = nodePath.join(directory, "outside");
+    nodeFs.mkdirSync(outside, { recursive: true });
+    nodeFs.symlinkSync(outside, nodePath.join(workspaceRoot, "linked-dir"), "dir");
+    nodeFs.symlinkSync(outside, nodePath.join(workspaceRoot, "memories", "linked-leaf"), "dir");
+
+    // What a restore may write: the Workspace folder itself, or a folder inside it.
+    expect(memorySpaceTargetRoot(workspaceRoot, "")).toBe(nodePath.resolve(workspaceRoot));
+    expect(memorySpaceTargetRoot(workspaceRoot, "memories/research")).toBe(memoryRoot);
+    expect(memorySpaceTargetRoot(workspaceRoot, "memories/not-yet/here")).toBe(
+      nodePath.join(workspaceRoot, "memories", "not-yet", "here"),
+    );
+    for (const hostile of [
+      "..",
+      "../outside",
+      "memories/../../outside",
+      ".",
+      "./memories",
+      "/etc",
+      nodePath.join(directory, "outside"),
+      "memories\\..\\..\\outside",
+      "linked-dir/memory",
+      "memories/linked-leaf",
+    ]) {
+      expect(() => memorySpaceTargetRoot(workspaceRoot, hostile), hostile).toThrow();
+    }
+    expect(() => memorySpaceTargetRoot(workspaceRoot, undefined)).toThrow("memory space root is missing");
   });
 
   it("rejects a project avatar asset changed after preview", async () => {

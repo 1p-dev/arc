@@ -17,7 +17,9 @@ import { textFromUnknown } from "../shared/unknown-text.js";
 import { upsertRow } from "./apply-entities.js";
 import { assertUnder, mappedId, mergeDirWithUndo, readJsonFromStaging } from "./apply-fs.js";
 import type { EntityApplier } from "./apply-types.js";
+import { isSafeRelativePath } from "./full-contracts.js";
 import { flowArchiveSegment } from "./pack.js";
+import { assertNoSymlinkBelow } from "./restore-roots.js";
 import { getScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
 
 // ---------------------------------------------------------------------------
@@ -34,6 +36,32 @@ export type MemorySystemBundle = {
   ownerAgentId?: string | null;
   foldBinding?: { existed?: boolean; projectName?: string | null; disconnected?: true };
 };
+
+/**
+ * Where a restored Memory Space's folder goes: its root relative to its
+ * Workspace, which is "" for a Space whose folder IS its Workspace (the core
+ * agents' own Memory). Only a relative path that stays inside the Workspace
+ * is accepted: no absolute path, no `..`, and no link inside the Workspace on
+ * the way, because the merge renames and writes through whatever the path
+ * names. The Workspace folder itself may be a link (a mounted volume), as for
+ * the Workspace's own files.
+ */
+export function memorySpaceTargetRoot(workspaceRoot: string, rootRelativeToWorkspace: unknown): string {
+  if (typeof rootRelativeToWorkspace !== "string") {
+    throw new Error("memory space root is missing");
+  }
+  if (rootRelativeToWorkspace === "") {
+    return resolve(workspaceRoot);
+  }
+  if (!isSafeRelativePath(rootRelativeToWorkspace)) {
+    throw new Error(`memory space root escapes its workspace: ${rootRelativeToWorkspace}`);
+  }
+  const targetRoot = assertUnder(workspaceRoot, rootRelativeToWorkspace);
+  // The last segment too: the merge renames the folder aside and copies it
+  // back, and copying a link's folder would read wherever it points.
+  assertNoSymlinkBelow(workspaceRoot, join(targetRoot, "_"));
+  return targetRoot;
+}
 
 export const memorySystemApplier: EntityApplier = {
   type: "memorySystem",
@@ -60,10 +88,7 @@ export const memorySystemApplier: EntityApplier = {
     if (!workspace) {
       throw new Error(`memory space target workspace not found: ${targetWorkspaceId}`);
     }
-    const targetRoot = assertUnder(workspace.localPath, bundle.rootRelativeToWorkspace);
-    if (targetRoot === resolve(workspace.localPath)) {
-      throw new Error("memory space root cannot replace the workspace root");
-    }
+    const targetRoot = memorySpaceTargetRoot(workspace.localPath, bundle.rootRelativeToWorkspace);
     const stagedFiles = join(ctx.stagingDir, "memorySystems", segment, "files");
     mergeDirWithUndo(ctx, targetRoot, stagedFiles);
     const settings = readSettings(targetRoot);
