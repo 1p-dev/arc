@@ -6,6 +6,7 @@ import {
   type RawChatMessage,
   type UiSystemTimelineEntry,
 } from "@/lib/message-converter";
+import { extractAudioParts, extractImageParts } from "@/components/assistant-ui/thread/message-helpers";
 import { hydrateMediaPathBlocks } from "@/lib/chat-attachment-row";
 import type { CompactionEpisode } from "@/lib/compaction-episode";
 import { withHiddenKickoff } from "@/lib/hiddenKickoff";
@@ -2668,6 +2669,30 @@ describe("message-converter channel photos in the sender's bubble", () => {
         size: 2_048,
       },
     ]);
+  });
+
+  it("plays an older voice note as audio, never as a picture", async () => {
+    // What the runtime hands over for a Telegram voice note stored with the old
+    // note in front: one audio block naming its media-store file.
+    const voicePath = "/state/media/inbound/file_140---6f1c2d3e-0000-4000-8000-000000000003.ogg";
+    const content = [{ type: "audio", mediaPath: voicePath, fileName: "file_140.ogg", mimeType: "audio/ogg; codecs=opus" }];
+
+    const signed = await hydrateMediaPathBlocks(content, async () => "https://easy.test/signed/voice");
+    const out = convertToThreadMessages([{ role: "user", content: signed!, messageId: "tg-4", transcriptSeqs: [10] }]);
+
+    expect(out[0].content).toEqual([
+      expect.objectContaining({
+        type: "audio",
+        url: "https://easy.test/signed/voice",
+        filename: "file_140.ogg",
+        mimeType: "audio/ogg; codecs=opus",
+      }),
+    ]);
+    expect(JSON.stringify(out)).not.toContain('"type":"image"');
+    // What the sender's bubble takes from those parts: a player, no picture.
+    const parts = out[0].content as Array<{ type?: string; url?: string }>;
+    expect(extractAudioParts(parts)).toEqual(["https://easy.test/signed/voice"]);
+    expect(extractImageParts(parts as Parameters<typeof extractImageParts>[0])).toEqual([]);
   });
 
   it("draws an older message's photo from its signed media-store link, under the caption", async () => {
