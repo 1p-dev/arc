@@ -211,6 +211,13 @@ export type TeamMember = {
   agentId: string;
   role: string;
   capabilities?: string[];
+  /**
+   * Set on the members `job_create` was given: the agents the job was created
+   * to use. A task assigned to anyone else needs a recorded reason
+   * (`jobs/model/task-assignment.ts`, #641). Members a claim registers later
+   * never carry it, so a job's first assignment cannot make itself the rule.
+   */
+  named?: boolean;
 };
 
 /**
@@ -725,6 +732,26 @@ export type Task = {
    * or escalate. See job-coordinator/SKILL.md → Recovery ladder.
    */
   recoveryAttempts?: number;
+  /**
+   * Why the current assignee got this task, when the claim had to say so:
+   * the job named other agents, or the generic worker took work a specialist
+   * on the roster declares as its domain. Written by the claim, shown on the
+   * operator's task view, and read back only while the task has an assignee.
+   */
+  assignment?: TaskAssignmentNote;
+};
+
+/**
+ * The record a claim leaves when the assignee is not the obvious one (#641).
+ * Every field is optional and only the ones that applied are written.
+ */
+export type TaskAssignmentNote = {
+  /** The claiming agent's own reason, as it passed it in `assignmentReason`. */
+  reason?: string;
+  /** Agents the job named for its work, none of which got this task. */
+  namedAgents?: string[];
+  /** Specialists on the job's roster whose declared domain is this task's type, passed over for the generic worker. */
+  matchingSpecialists?: string[];
 };
 
 // --- Activity log ---

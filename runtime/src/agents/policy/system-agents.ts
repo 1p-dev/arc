@@ -1,6 +1,8 @@
 export const SYSTEM_AGENT_TAG = "System";
 export const PASSTHROUGH_AGENT_ID = "passthrough";
 export const ENGRAM_AGENT_ID = "engram";
+/** The generic worker: what a coordinator assigns when no specialist fits. */
+export const GENERIC_WORKER_AGENT_ID = "general";
 
 /** Built-in agents whose reserved System tag is repaired on every boot. */
 export const REQUIRED_SYSTEM_AGENT_IDS = [

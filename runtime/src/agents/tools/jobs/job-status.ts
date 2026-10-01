@@ -353,6 +353,8 @@ export function createJobStatusTool() {
             }
           : {}),
         ...(task.recoveryAttempts ? { recoveryAttempts: task.recoveryAttempts } : {}),
+        // Why the assignee got the task, when the claim had to say (#641).
+        ...(task.assignment ? { assignment: task.assignment } : {}),
       }));
 
       const runBoard = orderedRuns.map((run) => ({

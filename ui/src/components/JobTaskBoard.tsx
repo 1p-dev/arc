@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, FileText, Lock, MoreVertical, Play, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronDown, FileText, Flag, Lock, MoreVertical, Play, RotateCcw, Trash2 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -369,6 +369,11 @@ export default function JobTaskBoard({
                                   </button>
                                 );
                               })()}
+                              {task.assignedTo && (task.assignment?.namedAgents?.length || task.assignment?.matchingSpecialists?.length) ? (
+                                <span title="Assignment flagged: open the task to see why" aria-label="Assignment flagged">
+                                  <Flag className="w-3.5 h-3.5 text-warning" aria-hidden="true" />
+                                </span>
+                              ) : null}
                               {task.status !== "claimed" && statusBadge(task.status)}
                               {task.status === "planning" && task.plan && onReviewPlan && (
                                 <button

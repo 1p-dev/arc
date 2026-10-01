@@ -1,6 +1,7 @@
 import * as fs from "fs/promises";
 import { resolveJobPlanLocation } from "../../../jobs/model/plan-progress.js";
 import { validateJobAgentMembership } from "../../../jobs/model/project-scope.js";
+import { checkTaskAssignment, readJobSpecialists } from "../../../jobs/model/task-assignment.js";
 import { governorCheck } from "../../../jobs/orchestrator/resource-governor.js";
 import { appendActivity, buildActivity } from "../../../jobs/store/activities.js";
 import { getJob, upsertJobTeamMember } from "../../../jobs/store/jobs.js";
@@ -93,6 +94,12 @@ export type ClaimTaskResult =
  * `callerSessionKey` is the session that invoked it. `explicitAgentId` is
  * the optional `agentId` parameter on the tool call -- when present and
  * different from `callerAgentId`, this is a delegated claim.
+ *
+ * `assignmentReason` and `taskType` feed the assignment check
+ * (`jobs/model/task-assignment.ts`, #641): a claim that passes over the agents
+ * the job names is refused without a reason, and one that gives the generic
+ * worker a specialist's kind of work is recorded. Either note is stored on the
+ * task with the claim.
  */
 export async function claimTaskInternal(input: {
   jobId: string;
@@ -100,8 +107,12 @@ export async function claimTaskInternal(input: {
   callerAgentId?: string;
   callerSessionKey?: string;
   explicitAgentId?: string;
+  /** Why this agent gets the task, when it is not one the job names. */
+  assignmentReason?: unknown;
+  /** The task type a `task_spawn_worker` call declared. */
+  taskType?: string;
 }): Promise<ClaimTaskResult> {
-  const { jobId, taskId, callerAgentId, callerSessionKey, explicitAgentId } = input;
+  const { jobId, taskId, callerAgentId, callerSessionKey, explicitAgentId, assignmentReason, taskType } = input;
 
   // Load governor (#138 Phase 3): under high memory pressure no NEW claims
   // are accepted (existing claims and their workers are untouched). Checked
@@ -193,6 +204,31 @@ export async function claimTaskInternal(input: {
     }
   }
 
+  // Every claim passes this, delegated or not: a worker that claims for itself
+  // is as much an assignment as a coordinator naming it, and a check only the
+  // coordinator's path met would be a check a self-claim walks round.
+  const assignment = checkTaskAssignment({
+    job,
+    task,
+    agentId: resolvedAgentId,
+    taskType,
+    reason: assignmentReason,
+    roster: readJobSpecialists(membership.agentIds, job.team.coordinator.agentId),
+  });
+  if (!assignment.ok) {
+    log.warn(
+      {
+        evt: "task-assignment-refused",
+        job: jobId,
+        task: taskId,
+        agent: resolvedAgentId,
+        namedAgents: assignment.namedAgents.join(","),
+      },
+      task.title,
+    );
+    return { ok: false, error: assignment.error, message: assignment.message };
+  }
+
   // `main` is the operator chat agent. Worker tasks claimed by `main`
   // typically result in the agent loading tools and chatting instead
   // of producing the deliverable (observed job 2bcf587a). Warn loudly
@@ -225,6 +261,7 @@ export async function claimTaskInternal(input: {
     assignedTo: resolvedAgentId,
     sessionKey: claimSessionKey,
     claimedAt: new Date().toISOString(),
+    assignment: assignment.note,
   });
   if (!won) {
     const fresh = await getTask(taskId, jobId);
@@ -267,6 +304,15 @@ export async function claimTaskInternal(input: {
       session: callerSessionKey,
       assignedTo: resolvedAgentId,
       delegated: String(delegated),
+      // What the assignment note says, without the reason's own text: the
+      // reason is on the task row, and a log line carries no written content.
+      ...(assignment.note
+        ? {
+            namedAgents: assignment.note.namedAgents?.join(",") ?? "",
+            matchingSpecialists: assignment.note.matchingSpecialists?.join(",") ?? "",
+            reasonGiven: String(Boolean(assignment.note.reason)),
+          }
+        : {}),
     },
     task.title,
   );
@@ -321,6 +367,7 @@ export async function rollbackClaim(input: {
     assignedTo: undefined,
     claimedAt: undefined,
     sessionKey: undefined,
+    assignment: undefined,
   });
   await appendActivity(
     jobId,
@@ -344,13 +391,19 @@ export function createTaskClaimTool(agentId?: string, ctxSessionKey?: string) {
       "Claim a pending task. Blocks if dependency tasks are not done. Returns the updated task or a blocked status.",
     parameters: TaskClaimInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { taskId, jobId, agentId: explicitAgentId } = params as { taskId: string; jobId: string; agentId?: string };
+      const {
+        taskId,
+        jobId,
+        agentId: explicitAgentId,
+        assignmentReason,
+      } = params as { taskId: string; jobId: string; agentId?: string; assignmentReason?: unknown };
       const result = await claimTaskInternal({
         jobId,
         taskId,
         callerAgentId: agentId,
         callerSessionKey: ctxSessionKey,
         explicitAgentId,
+        assignmentReason,
       });
       if (!result.ok) {
         if (result.blocked) {

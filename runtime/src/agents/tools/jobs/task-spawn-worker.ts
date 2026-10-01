@@ -221,6 +221,11 @@ export const TaskSpawnWorkerInput = {
       description:
         "Optional, and OMITTED for nearly every task. Name a model only when the operator asked for a particular one, or when a skill, job brief, AGENTS.md or team page you are following names one for this work. Absent either, leave it off: taskType already routes the worker to a model strong at that domain, under the operator's own routing rules, and a model is not to be picked because the task feels hard or a dearer one might do better. When one of those two cases does apply: this pins the worker's session to the named model (provider/model-id, a bare id, or an alias) above taskType, exactly as an operator pinning it from the dashboard would. Strict -- a model this instance's catalogue does not carry is refused by name and no worker is spawned; an unavailable one falls back down the usual chain. models(action=list) shows what this instance carries.",
     },
+    assignmentReason: {
+      type: "string",
+      description:
+        "Why this agent gets the task. Required when the job names agents for its work (as members, or by id in the brief or the task) and `agentId` is not one of them: the spawn is refused without it, before any claim. Also give it when you send `general` coding or research work while a specialist for that domain is on the roster; that assignment is flagged to the operator either way. Stored on the task and shown to the operator. One sentence.",
+    },
     effort: {
       type: "string",
       enum: ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
@@ -250,7 +255,7 @@ export function createTaskSpawnWorkerTool(
       "only when no reusable worker session exists. Flowdown jobs re-check their stored operator pre-flight permit before claim or spawn; a changed FLOW.md or REVIEW.md must return to the build chat instead of using job_request_input.",
     parameters: TaskSpawnWorkerInput,
     async execute(_id: string, params: Record<string, unknown>) {
-      const { jobId, taskId, agentId, brief, label, taskType, model, effort } = params as {
+      const { jobId, taskId, agentId, brief, label, taskType, model, effort, assignmentReason } = params as {
         jobId: string;
         taskId: string;
         agentId: string;
@@ -259,6 +264,7 @@ export function createTaskSpawnWorkerTool(
         taskType?: string;
         model?: string;
         effort?: string;
+        assignmentReason?: unknown;
       };
       // taskType is the required, coordinator-facing classification; the
       // capability route it implies is derived here (fail-open).
@@ -563,6 +569,8 @@ export function createTaskSpawnWorkerTool(
         callerAgentId,
         callerSessionKey,
         explicitAgentId: agentId,
+        assignmentReason,
+        taskType,
       });
       if (!claim.ok) {
         if (claim.blocked) {

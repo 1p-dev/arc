@@ -100,7 +100,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
       sessionKey      TEXT,
       workspaceIndexes TEXT NOT NULL DEFAULT '[]',
       artifacts       TEXT NOT NULL DEFAULT '[]',
-      recoveryAttempts INTEGER NOT NULL DEFAULT 0
+      recoveryAttempts INTEGER NOT NULL DEFAULT 0,
+      assignment      TEXT
     );
 
     CREATE INDEX IF NOT EXISTS idx_tasks_jobId ON tasks(jobId);
@@ -1117,6 +1118,8 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // Backfills lazily: a row gets its provider on its next llm_input turn.
   migrateAddColumn(db, "session_index", "modelProvider", "TEXT");
   migrateAddColumn(db, "tasks", "recoveryAttempts", "INTEGER NOT NULL DEFAULT 0");
+  // Why a task's assignee got it, as JSON, when the claim had to say (#641).
+  migrateAddColumn(db, "tasks", "assignment", "TEXT");
 
   migrateAddColumn(db, "session_index", "handoffFromSessionKey", "TEXT");
   migrateAddColumn(db, "session_index", "handoffFromAgentId", "TEXT");

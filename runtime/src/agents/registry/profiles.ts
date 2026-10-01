@@ -227,6 +227,9 @@ export function buildAgentSelectionBlock(allowedAgentIds: ReadonlySet<string>, u
   lines.push("2. Read each agent's strengths and pick the best match for the task.");
   lines.push("3. When multiple agents could fit, prefer the specialist over `general`.");
   lines.push("4. If no listed agent fits, report the gap instead of guessing another agent id.");
+  lines.push(
+    "5. When the job names agents for its work (its members, or their ids in the brief or a task), give the work to them. Assigning a task elsewhere needs `assignmentReason`, which the task records and the operator sees.",
+  );
 
   return lines.join("\n");
 }
