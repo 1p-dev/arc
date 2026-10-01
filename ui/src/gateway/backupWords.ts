@@ -15,6 +15,7 @@ import {
   type PreviewBlockerCode,
   type PreviewItemProblemCode,
   type ReauthRefusalCode,
+  type ReplacedBuiltIns,
   type RestoreAccessStore,
   type RestoreAccessStoreKind,
   type UnlockRefusalCode,
@@ -109,6 +110,21 @@ export const FRESH_STORE_WORDS: Record<FreshCheckStore, { one: string; many: str
   installedPlugins: { one: "installed plugin", many: "installed plugins", group: "added" },
   teamChat: { one: "team chat thread", many: "team chat threads", group: "history" },
   modelRouting: { one: "model routing setting", many: "model routing settings", group: "history" },
+};
+
+/** Said above the built-in items a full restore replaces, before the operator confirms. */
+export const REPLACED_BUILT_INS_WORDS =
+  "A full restore puts the backup's versions of these in place of the ones this instance started with:";
+
+/** Said below them: Engram is never written (ruled 2026-10-01). */
+export const ENGRAM_KEPT_WORDS = "Engram stays as it is here.";
+
+/** Each group of replaced built-in items: its heading, and the items it replaces in words. Exhaustive over the contract's groups, in the order the review lists them. */
+export const REPLACED_BUILT_IN_WORDS: Record<keyof ReplacedBuiltIns, { heading: string; words: (names: string, count: number) => string }> = {
+  agents: { heading: "Agents", words: (names, count) => `${names}, with ${count === 1 ? "its" : "their"} settings and files` },
+  memorySpaces: { heading: "Memory", words: (names) => names },
+  contactLists: { heading: "Contacts", words: (names, count) => `everyone in the ${names} ${count === 1 ? "list" : "lists"}` },
+  workspaces: { heading: "Workspaces", words: (names, count) => `${names}, with ${count === 1 ? "its" : "their"} files` },
 };
 
 /** Said on the preview of a backup whose parts are not encrypted: nothing proves who made it. */

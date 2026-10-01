@@ -301,6 +301,9 @@ async function startSide(
     readAgeHeaderBase64: deps.readAgeHeaderBase64 ?? (async () => null),
     isImportUnlocked: deps.isImportUnlocked ?? (async () => false),
     freshCheck: deps.freshCheck ?? (async () => ({ fresh: true, checkedAt: new Date().toISOString() })),
+    replacedBuiltIns:
+      deps.replacedBuiltIns ??
+      (async () => ({ agents: ["Main"], memorySpaces: ["main-mem"], contactLists: ["Main"], workspaces: [] })),
     audit: (_actor, action, _target, details) => audit.push({ action, details }),
   };
   let side: Side | undefined;
@@ -718,6 +721,13 @@ describe("pulling", () => {
 
     const preview = await next.move.puller.preview(importId);
     expect(preview).toMatchObject({ summary: { sourceRuntimeVersion: "999.0.0" }, fullRestore: true });
+    // The built-in items here a full restore would replace, said on the confirm screen before a byte moves.
+    expect(preview?.replacesBuiltIns).toEqual({
+      agents: ["Main"],
+      memorySpaces: ["main-mem"],
+      contactLists: ["Main"],
+      workspaces: [],
+    });
     expect(preview?.blockers.map((blocker) => blocker.code)).toEqual(["too_new", "wont_fit", "not_fresh"]);
     expect(preview?.blockers[1]?.detail).toEqual({ neededBytes: expect.any(Number), freeBytes: 10 });
     expect(preview?.blockers[2]?.detail).toEqual({ findings });

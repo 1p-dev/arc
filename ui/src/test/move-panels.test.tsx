@@ -15,7 +15,7 @@ import type {
   MoveStatusResponse,
   PullStatusResponse,
 } from "@/gateway/backupApi";
-import { MOVE_REFUSAL_WORDS, PREVIEW_BLOCKER_WORDS } from "@/gateway/backupWords";
+import { ENGRAM_KEPT_WORDS, MOVE_REFUSAL_WORDS, PREVIEW_BLOCKER_WORDS } from "@/gateway/backupWords";
 import MovePanel from "@/pages/backups/move/MovePanel";
 import PullPanel from "@/pages/backups/move/PullPanel";
 import { looksLikeMoveCode, moveHeadline, pullProgress } from "@/pages/backups/move/move-view";
@@ -379,6 +379,38 @@ describe("Pull from another Easy", () => {
     expect(
       (screen.getByRole("button", { name: /Start pulling/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  it("says which built-in items a full restore replaces before Start pulling, with Engram kept", async () => {
+    state.gateway = fakeGateway({
+      "backup.pull.start": () => ({ importId: "imp1", summary: SUMMARY, encrypted: false, sourceHost: "old.example.test" }),
+      "backup.pull.status": () => pullStatus(),
+    });
+    const server = importStatus({
+      summary: SUMMARY,
+      fullRestore: true,
+      fresh: { fresh: true, checkedAt: "2026-10-01T10:00:00.000Z" },
+      blockers: [],
+      counts: { new: 0, collision: 0, missingDep: 0 },
+      projectMappings: [],
+      requiresTargetProject: false,
+      projects: [],
+      brings: [],
+      leftBehind: [],
+      leftBehindCount: 0,
+      replacesBuiltIns: { agents: ["Main"], memorySpaces: ["main-mem"], contactLists: ["Main"], workspaces: [] },
+    });
+    render(<PullHarness confirm={async () => undefined} cancel={async () => undefined} server={server} />);
+    fireEvent.change(screen.getByLabelText("Move code"), { target: { value: CODE } });
+    fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
+    const list = await screen.findByRole("list", { name: "This restore replaces" });
+    expect(Array.from(list.querySelectorAll("li")).map((item) => item.textContent)).toEqual([
+      "Agents: Main, with its settings and files",
+      "Memory: main-mem",
+      "Contacts: everyone in the Main list",
+    ]);
+    expect(screen.getByText(ENGRAM_KEPT_WORDS)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Start pulling/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("says every refusal of the code in plain words, and starts over", async () => {

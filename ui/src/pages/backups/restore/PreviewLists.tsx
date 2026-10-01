@@ -1,10 +1,19 @@
-// Two lists the Restore tab and the merge review share: what made this
-// instance "in use" (the fresh check's findings, each kind by its own name,
-// grouped), and the items a backup lists that the restore leaves out.
+// Lists the Restore tab, the pull's confirm screen and the merge review share:
+// what made this instance "in use" (the fresh check's findings, each kind by
+// its own name, grouped), the built-in items a full restore replaces, and the
+// items a backup lists that the restore leaves out.
 
 import { AlertTriangle } from "lucide-react";
-import { PREVIEW_ITEM_PROBLEM_WORDS, wordsFor, type FreshCheckResult, type ImportPreviewSummary } from "@/gateway/backupApi";
-import { describeFreshFindings, entityNoun } from "./restore-state";
+import {
+  ENGRAM_KEPT_WORDS,
+  PREVIEW_ITEM_PROBLEM_WORDS,
+  REPLACED_BUILT_INS_WORDS,
+  wordsFor,
+  type FreshCheckResult,
+  type ImportPreviewSummary,
+  type ReplacedBuiltIns,
+} from "@/gateway/backupApi";
+import { describeFreshFindings, describeReplacedBuiltIns, entityNoun } from "./restore-state";
 
 /** "This one already has", then one line per group: "Your work: 12 chats and 3 agents". Nothing when the check found nothing. */
 export function FreshFindings({ fresh }: { fresh: FreshCheckResult | null }) {
@@ -20,6 +29,33 @@ export function FreshFindings({ fresh }: { fresh: FreshCheckResult | null }) {
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+/**
+ * This instance's built-in items a full restore replaces with the backup's
+ * versions, by group, said before the operator confirms. Nothing for a merge,
+ * or when it replaces none.
+ */
+export function BuiltInsReplaced({ replaces }: { replaces: ReplacedBuiltIns | null | undefined }) {
+  const lines = describeReplacedBuiltIns(replaces);
+  if (lines.length === 0) return null;
+  return (
+    <div className="space-y-2 rounded-lg border border-l-4 border-border border-l-amber-400 bg-card px-4 py-3">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        <AlertTriangle className="h-4 w-4 text-[hsl(var(--status-warn))]" aria-hidden="true" />
+        This restore replaces built-in items
+      </p>
+      <p className="text-xs text-muted-foreground">{REPLACED_BUILT_INS_WORDS}</p>
+      <ul className="space-y-1 text-sm" aria-label="This restore replaces">
+        {lines.map((line) => (
+          <li key={line.group} className="break-words">
+            <span className="font-medium">{line.heading}:</span> {line.words}
+          </li>
+        ))}
+      </ul>
+      <p className="text-xs text-muted-foreground">{ENGRAM_KEPT_WORDS}</p>
     </div>
   );
 }

@@ -28,6 +28,7 @@ import type {
   ManifestSummaryV7,
   ReauthProof,
   ReauthRefusalCode,
+  ReplacedBuiltIns,
 } from "../full-contracts.js";
 import { pullPartialsDir } from "../import-staging-dir.js";
 import {
@@ -101,6 +102,8 @@ export type BackupMoveDeps = {
   isImportUnlocked(importId: string): Promise<boolean>;
   /** Lane 2's fresh check of this instance, or null when it cannot say yet. */
   freshCheck(): Promise<FreshCheckResult | null>;
+  /** This instance's built-in items a full restore replaces with the backup's (`restore-builtins.ts`), for the confirm screen. */
+  replacedBuiltIns(): Promise<ReplacedBuiltIns>;
   audit(actor: string, action: AuditActionV7, targetId: string, details?: Record<string, unknown>): void;
 };
 
@@ -203,6 +206,10 @@ function productionDeps(): BackupMoveDeps {
     async freshCheck() {
       const { checkFresh } = await import("../fresh-check.js");
       return await checkFresh();
+    },
+    async replacedBuiltIns() {
+      const { replacedBuiltIns } = await import("../restore-builtins.js");
+      return replacedBuiltIns();
     },
     audit(actor, action, targetId, details) {
       writeAudit(actor, action, targetId, details);

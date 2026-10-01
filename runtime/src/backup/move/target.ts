@@ -528,9 +528,10 @@ export class MovePuller {
       return null;
     }
     const { fresh, blockers } = await this.preflight(pull);
+    const fullRestore = pull.listing.summary.hasInstanceEntity;
     return {
       summary: pull.listing.summary,
-      fullRestore: pull.listing.summary.hasInstanceEntity,
+      fullRestore,
       fresh,
       blockers,
       // Counted by the real preview, once the parts are here.
@@ -542,6 +543,10 @@ export class MovePuller {
       brings: [],
       leftBehind: [],
       leftBehindCount: 0,
+      // Before the parts are here, every built-in item this instance has: a
+      // backup of a whole instance carries its own. The real preview narrows
+      // it to what the restore's plan writes over.
+      replacesBuiltIns: fullRestore ? await this.ctx.deps().replacedBuiltIns() : null,
     };
   }
 

@@ -27,11 +27,12 @@ import ImportsPanel from "../ImportsPanel";
 import { MOVE_PANELS_WIRED, PullMount } from "../move-mount";
 import { usePasswordCheck } from "../PasswordCheck";
 import { DropZone } from "./DropZone";
-import { FreshFindings, ItemProblems } from "./PreviewLists";
+import { BuiltInsReplaced, FreshFindings, ItemProblems } from "./PreviewLists";
 import {
   announcement,
   countedEntities,
   describeFreshFindings,
+  describeReplacedBuiltIns,
   holdAwaitingGoLive,
   passphraseAskedAgain,
   totalDroppedBytes,
@@ -293,9 +294,12 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
     state.source === "pull" ? (server?.sourceHost ?? state.pull?.sourceHost ?? null) : (summary?.sourceInstanceLabel ?? null);
 
   const restoreEverything = async () => {
+    const replacesBuiltIns = describeReplacedBuiltIns(server?.preview?.replacesBuiltIns).length > 0;
     const password = await askReauth({
       title: "Restore everything",
-      description: "Easy restores the backup into this instance and restarts once. Enter your password to go ahead.",
+      description: replacesBuiltIns
+        ? "Easy restores the backup into this instance, puts the backup's versions in place of the built-in items listed, and restarts once. Enter your password to go ahead."
+        : "Easy restores the backup into this instance and restarts once. Enter your password to go ahead.",
       confirmLabel: "Restore",
     });
     if (!password) return;
@@ -473,6 +477,7 @@ export default function RestoreTab({ intent }: { intent: RestoreIntent }) {
           <SummaryCounts summary={summary} />
           {server?.preview ? <ItemProblems preview={server.preview} /> : null}
           {server?.preview ? <BringsAndLeftBehind preview={server.preview} /> : null}
+          <BuiltInsReplaced replaces={server?.preview?.replacesBuiltIns} />
           <p className="text-xs text-muted-foreground">
             Easy restarts once. Channels, scheduled tasks, flow triggers, webhooks, phone lines, hooks, plugins and hosted apps arrive switched off until you press Go live.
           </p>

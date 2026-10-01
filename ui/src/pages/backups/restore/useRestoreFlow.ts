@@ -272,8 +272,11 @@ export function useRestoreFlow({
     async (password: string) => {
       const current = stateRef.current;
       if (!current.importId) return false;
+      // The backup's version of everything wins. On a fresh instance the only
+      // clashes are its built-in items, which a full restore replaces in any
+      // case (Engram's excepted), as the review listed before this press.
       const resolution: ImportResolutionV7 = {
-        defaultCollision: "skip",
+        defaultCollision: "overwrite",
         missingDeps: "skip",
         selection: { mode: "all", except: [] },
       };

@@ -12,7 +12,9 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImportPreviewSummary, ImportStatusResponse } from "@/gateway/backupApi";
 import {
+  ENGRAM_KEPT_WORDS,
   GO_LIVE_RESTART_WORDS,
+  REPLACED_BUILT_INS_WORDS,
   UNENCRYPTED_BACKUP_WORDS,
   UNRESTORABLE_BACKUP_WORDS,
   describeHeldItem,
@@ -159,6 +161,57 @@ describe("the preview of a full restore", () => {
     expect(screen.getAllByText(UNRESTORABLE_BACKUP_WORDS, { exact: false })).toHaveLength(2);
     expect(screen.queryByRole("button", { name: "Restore everything" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Import chosen items" })).toBeInTheDocument();
+  });
+});
+
+describe("the built-in items a full restore replaces", () => {
+  const replacesBuiltIns = {
+    agents: ["Main", "General"],
+    memorySpaces: ["main-mem", "general-mem", "coordinator-mem"],
+    contactLists: ["Main"],
+    workspaces: ["Default"],
+  };
+
+  it("are listed by group before Restore everything, with Engram kept, and the password ask says so", async () => {
+    const plans: unknown[] = [];
+    state.gateway = fakeGateway({
+      "backup.import.status": () => status({ preview: preview({ replacesBuiltIns }) }),
+      "backup.import.plan": (params) => {
+        plans.push(params);
+        return { planDigest: "d1", counts: {}, warnings: [], createdProjects: [] };
+      },
+      "backup.import.apply": () => ({ started: true }),
+    });
+    render(
+      <MemoryRouter initialEntries={["/admin/backups/restore?import=imp1"]}>
+        <RestoreTab intent="restore" />
+      </MemoryRouter>,
+    );
+    const list = await screen.findByRole("list", { name: "This restore replaces" });
+    expect(within(list).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Agents: Main and General, with their settings and files",
+      "Memory: main-mem, general-mem and coordinator-mem",
+      "Contacts: everyone in the Main list",
+      "Workspaces: Default, with its files",
+    ]);
+    expect(screen.getByText(REPLACED_BUILT_INS_WORDS)).toBeInTheDocument();
+    expect(screen.getByText(ENGRAM_KEPT_WORDS)).toBeInTheDocument();
+
+    // The confirm stays an explicit action: the password ask names the replacement, and nothing is sent until it is answered.
+    fireEvent.click(screen.getByRole("button", { name: "Restore everything" }));
+    expect(await screen.findByText(/puts the backup's versions in place of the built-in items listed/)).toBeInTheDocument();
+    expect(plans).toEqual([]);
+    fireEvent.change(screen.getByLabelText("Your password"), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(plans).toHaveLength(1));
+    expect(plans[0]).toMatchObject({ resolution: { defaultCollision: "overwrite", selection: { mode: "all", except: [] } } });
+  });
+
+  it("says nothing of built-in items when the restore replaces none, or for a preview made before it was recorded", async () => {
+    renderAt(() => status({ preview: preview({ replacesBuiltIns: { agents: [], memorySpaces: [], contactLists: [], workspaces: [] } }) }));
+    expect(await screen.findByRole("heading", { name: "Ready to restore" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "This restore replaces" })).not.toBeInTheDocument();
+    expect(screen.queryByText(ENGRAM_KEPT_WORDS)).not.toBeInTheDocument();
   });
 });
 

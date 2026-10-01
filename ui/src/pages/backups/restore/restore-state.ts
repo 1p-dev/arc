@@ -22,11 +22,13 @@ import type {
   PreviewBlocker,
   PullState,
   PullStatusResponse,
+  ReplacedBuiltIns,
 } from "@/gateway/backupApi";
 import {
   FRESH_FINDING_GROUP_WORDS,
   FRESH_STORE_WORDS,
   PREVIEW_BLOCKER_WORDS,
+  REPLACED_BUILT_IN_WORDS,
   UNRESTORABLE_BACKUP_WORDS,
   describeMoveRefusal,
   type FreshFindingGroup,
@@ -846,6 +848,28 @@ export function holdAwaitingGoLive(state: RestoreState): boolean {
     return false;
   }
   return server.status === "applied" || server.status === "needs_attention";
+}
+
+/** One group of the built-in items a full restore replaces: its heading and the items, by name. */
+export interface ReplacedBuiltInLine {
+  group: keyof ReplacedBuiltIns;
+  heading: string;
+  words: string;
+}
+
+/**
+ * The built-in items a full restore replaces, one line per group in the
+ * review's order: "Agents: Main and General, with their settings and files".
+ * Nothing when it replaces none, or for a merge.
+ */
+export function describeReplacedBuiltIns(replaces: ReplacedBuiltIns | null | undefined): ReplacedBuiltInLine[] {
+  if (!replaces) return [];
+  return (Object.keys(REPLACED_BUILT_IN_WORDS) as Array<keyof ReplacedBuiltIns>).flatMap((group) => {
+    const names = replaces[group] ?? [];
+    if (names.length === 0) return [];
+    const { heading, words } = REPLACED_BUILT_IN_WORDS[group];
+    return [{ group, heading, words: words(joinWords(names), names.length) }];
+  });
 }
 
 /** One group of what made an instance "in use": its heading and what was found, counted. */

@@ -51,9 +51,12 @@ const OPERATOR = "restore-operator";
 const PASSWORD = "restore-e2e-passphrase-long-enough"; // secret-scan-ok: test fixture
 const REAUTH = { password: PASSWORD };
 
+// What the Restore tab's Restore everything sends: the backup's version wins.
+// On a fresh instance the only clashes are its built-in items, which a full
+// restore replaces in any case (Engram's excepted).
 const EVERYTHING: ImportResolutionV7 = {
   missingDeps: "abort",
-  defaultCollision: "skip",
+  defaultCollision: "overwrite",
   selection: { mode: "all", except: [] },
 };
 
@@ -276,6 +279,12 @@ describe("a full backup restored into a fresh instance by download and drop", ()
       // match leaves out of the report.
       expect(status.preview?.fresh, JSON.stringify(status.preview?.fresh)).toMatchObject({ fresh: true });
       expect(status.preview?.blockers, JSON.stringify(status.preview?.blockers)).toEqual([]);
+      // Before the operator confirms, the review names the built-in items the
+      // restore replaces: at least the Main contact list, which every instance
+      // is seeded with. Engram's are never among them.
+      const replaces = status.preview?.replacesBuiltIns;
+      expect(replaces?.contactLists, JSON.stringify(replaces)).toEqual(["Main"]);
+      expect(replaces?.agents ?? [], JSON.stringify(replaces)).not.toContain("Engram");
     }),
   );
 
@@ -358,7 +367,12 @@ describe("a full backup restored into a fresh instance by download and drop", ()
         betaClient.request("backup.import.plan", { importId: second, resolution: EVERYTHING }),
       ).rejects.toThrow(/not_fresh/);
 
-      const chosen: ImportResolutionV7 = { ...EVERYTHING, selection: { mode: "all", except: ["instance:instance"] } };
+      // Import chosen items keeps what is here on a clash, as the merge review sends it.
+      const chosen: ImportResolutionV7 = {
+        ...EVERYTHING,
+        defaultCollision: "skip",
+        selection: { mode: "all", except: ["instance:instance"] },
+      };
       const plan = await betaClient.request<ImportPlanResponse>("backup.import.plan", {
         importId: second,
         resolution: chosen,
