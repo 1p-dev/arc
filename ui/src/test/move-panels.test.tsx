@@ -303,6 +303,23 @@ function importStatus(preview: ImportStatusResponse["preview"]): ImportStatusRes
   };
 }
 
+/** The checks' answer when nothing stops the restore. */
+function checksPassed(): NonNullable<ImportStatusResponse["preview"]> {
+  return {
+    summary: SUMMARY,
+    fullRestore: true,
+    fresh: { fresh: true, checkedAt: "2026-10-01T10:00:00.000Z" },
+    blockers: [],
+    counts: { new: 0, collision: 0, missingDep: 0 },
+    projectMappings: [],
+    requiresTargetProject: false,
+    projects: [],
+    brings: [],
+    leftBehind: [],
+    leftBehindCount: 0,
+  };
+}
+
 describe("Pull from another Easy", () => {
   it("refuses what is not a move code before asking anything", async () => {
     state.gateway = fakeGateway({});
@@ -328,7 +345,7 @@ describe("Pull from another Easy", () => {
       },
       "backup.pull.status": () => pull,
     });
-    render(<PullHarness confirm={confirm} cancel={async () => undefined} />);
+    render(<PullHarness confirm={confirm} cancel={async () => undefined} server={importStatus(checksPassed())} />);
     fireEvent.change(screen.getByLabelText("Move code"), { target: { value: CODE } });
     fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
 
@@ -379,6 +396,38 @@ describe("Pull from another Easy", () => {
     expect(
       (screen.getByRole("button", { name: /Start pulling/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
+  });
+
+  it("keeps Start pulling off until the checks have answered, whatever the summary says", async () => {
+    state.gateway = fakeGateway({
+      "backup.pull.start": () => ({ importId: "imp1", summary: SUMMARY, encrypted: false, sourceHost: "old.example.test" }),
+      "backup.pull.status": () => pullStatus(),
+    });
+    // No import status yet (or none that could be read): only the claim's summary.
+    render(<PullHarness confirm={async () => undefined} cancel={async () => undefined} />);
+    fireEvent.change(screen.getByLabelText("Move code"), { target: { value: CODE } });
+    fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
+    expect(await screen.findByText(/Checking that this instance can take this backup/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Start pulling/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText(/Nothing moves until you start/)).toBeNull();
+  });
+
+  it("keeps Start pulling off when a check could not run, and says so", async () => {
+    state.gateway = fakeGateway({
+      "backup.pull.start": () => ({ importId: "imp1", summary: SUMMARY, encrypted: false, sourceHost: "old.example.test" }),
+      "backup.pull.status": () => pullStatus(),
+    });
+    const server = importStatus({
+      ...checksPassed(),
+      fresh: null,
+      blockers: [{ code: "check_failed", detail: { check: "fresh", message: "scheduled-task backup adapter is unavailable" } }],
+    });
+    render(<PullHarness confirm={async () => undefined} cancel={async () => undefined} server={server} />);
+    fireEvent.change(screen.getByLabelText("Move code"), { target: { value: CODE } });
+    fireEvent.click(screen.getByRole("button", { name: /Pull/ }));
+    const list = await screen.findByRole("list", { name: "What stops this restore" });
+    expect(list.textContent).toContain(PREVIEW_BLOCKER_WORDS.check_failed);
+    expect((screen.getByRole("button", { name: /Start pulling/ }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("says which built-in items a full restore replaces before Start pulling, with Engram kept", async () => {
@@ -520,9 +569,10 @@ describe("Pull from another Easy", () => {
       const [restore, dispatch] = useReducer(restoreReducer, undefined, () =>
         initialRestoreState("restore"),
       );
+      // The checks have answered and nothing stops the restore.
       return (
         <PullPanel
-          state={restore}
+          state={{ ...restore, server: importStatus(checksPassed()) }}
           dispatch={dispatch}
           unlock={async () => undefined}
           confirm={async () => {

@@ -275,6 +275,9 @@ function importCancelled(importId: string): boolean {
 }
 
 /** A log-grade sentence for a check that stops a pull; the UI words each code. */
+/** The checks a pull runs before any part moves that can fail to run (`check_failed`). */
+type PreviewCheck = "space" | "fresh" | "passphrase";
+
 function blockerMessage(code: PreviewBlocker["code"]): string {
   switch (code) {
     case "too_new":
@@ -285,6 +288,8 @@ function blockerMessage(code: PreviewBlocker["code"]): string {
       return "A full restore needs a new, empty instance.";
     case "passphrase_required":
       return "Enter the backup's passphrase first.";
+    case "check_failed":
+      return "Easy could not check that this instance can take this backup. Try again in a moment.";
     default:
       return "This backup cannot be restored here.";
   }
@@ -504,19 +509,38 @@ export class MovePuller {
         detail: { sourceRuntimeVersion: summary.sourceRuntimeVersion, runtimeVersion: VERSION },
       });
     }
+    // A check that cannot run stops the pull as surely as one that fails: it
+    // is a blocker of its own, saying which check and why, so the confirm
+    // screen offers nothing to start and `confirm` refuses (fails closed).
+    const checked = async <T>(check: PreviewCheck, run: () => Promise<T>): Promise<T | null> => {
+      try {
+        return await run();
+      } catch (error) {
+        blockers.push({
+          code: "check_failed",
+          detail: { check, message: error instanceof Error ? error.message : String(error) },
+        });
+        return null;
+      }
+    };
     // The parts land beside the data they restore, so the peak is both.
     const partBytes = listing.offers.reduce((sum, entry) => sum + (entry.offer.totalBytes ?? 0), 0);
     const neededBytes = summary.restoredBytes + partBytes;
-    const fits = await deps.staging.checkImportFits(neededBytes);
-    if (!fits.ok) {
-      blockers.push({ code: "wont_fit", detail: { neededBytes, freeBytes: await deps.staging.stagingFreeBytes() } });
-    }
-    const fresh = summary.hasInstanceEntity ? await deps.freshCheck() : null;
+    await checked("space", async () => {
+      const fits = await deps.staging.checkImportFits(neededBytes);
+      if (!fits.ok) {
+        blockers.push({ code: "wont_fit", detail: { neededBytes, freeBytes: await deps.staging.stagingFreeBytes() } });
+      }
+    });
+    const fresh = summary.hasInstanceEntity ? await checked("fresh", async () => await deps.freshCheck()) : null;
     if (fresh && !fresh.fresh) {
       blockers.push({ code: "not_fresh", detail: { findings: fresh.findings } });
     }
-    if (listing.encrypted && !(await deps.isImportUnlocked(pull.importId))) {
-      blockers.push({ code: "passphrase_required", detail: null });
+    if (listing.encrypted) {
+      const unlocked = await checked("passphrase", async () => await deps.isImportUnlocked(pull.importId));
+      if (unlocked === false) {
+        blockers.push({ code: "passphrase_required", detail: null });
+      }
     }
     return { fresh, blockers };
   }

@@ -17,8 +17,8 @@ export interface ScheduledTaskAdapter {
 /**
  * The host's scheduled-task adapter is ONE box per process.
  *
- * An RPC handler installs it from its call context, and the packer and applier
- * read it. The plugin registers those handlers through
+ * The gateway installs it when it builds its cron service
+ * (`installBackupAdapters`), and the packer, applier and fresh check read it. The plugin registers those handlers through
  * `easy/plugin-sdk/easy-backup`, so handler and reader can land in different
  * module graphs: split, the reader would find no adapter and a scheduled-task
  * export would refuse with "unavailable" while the boot log said the host had
@@ -38,6 +38,19 @@ function adapterState(): ScheduledTaskAdapterSlot {
 
 export function configureScheduledTaskAdapter(next: ScheduledTaskAdapter | null): void {
   adapterState().adapter = next;
+}
+
+/**
+ * Installs every adapter the backup domain reads from its host, once, where
+ * the host builds them: the gateway's cron service (`buildGatewayCronService`,
+ * at boot and again when a config reload rebuilds it). Every backup, import
+ * and move path, a handler or work in the background, then finds them,
+ * whatever ran first. They used to be installed by the export and paging
+ * handlers from their call's context, so after a restart an import's status
+ * and a pull's fresh check failed until some export call had run.
+ */
+export function installBackupAdapters(host: { scheduledTasks: ScheduledTaskAdapter }): void {
+  configureScheduledTaskAdapter(host.scheduledTasks);
 }
 
 export function getScheduledTaskAdapter(): ScheduledTaskAdapter {

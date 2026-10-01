@@ -211,7 +211,10 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
   // knows its summary and host from the import's status, not from the claim.
   const summary = pull.summary ?? state.server?.preview?.summary ?? null;
   if (state.phase === "pullSummary" && summary) {
-    const blockers = state.server?.preview?.blockers ?? [];
+    // Fails closed: until the runtime's checks have answered (version, space,
+    // fresh, passphrase), there is nothing to start, whatever the summary says.
+    const preview = state.server?.preview ?? null;
+    const blockers = preview?.blockers ?? [];
     const sourceHost = pull.sourceHost ?? state.server?.sourceHost ?? null;
     return (
       <div className="space-y-3">
@@ -222,7 +225,12 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
           {pull.encrypted || summary.encrypted ? " · encrypted" : ""}
           {summary.hasInstanceEntity ? " · the whole instance" : ""}
         </p>
-        {blockers.length > 0 ? (
+        {!preview ? (
+          <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+            Checking that this instance can take this backup… Nothing can start until the checks have answered.
+          </p>
+        ) : blockers.length > 0 ? (
           <div className="space-y-2">
             <ul className="space-y-1" aria-label="What stops this restore">
               {blockers.map((blocker) => (
@@ -248,7 +256,7 @@ export default function PullPanel({ state, dispatch, confirm, cancel, askReauth 
           <Button
             type="button"
             onClick={() => void run(confirm)}
-            disabled={working || blockers.length > 0}
+            disabled={working || !preview || blockers.length > 0}
           >
             {working ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />

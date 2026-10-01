@@ -73,6 +73,7 @@ export const PREVIEW_BLOCKER_WORDS: Record<PreviewBlockerCode, string> = {
   too_old: "This backup is too old for this version of Easy.",
   not_fresh: "A full restore needs a new, empty instance.",
   wont_fit: "This backup won't fit on this instance.",
+  check_failed: "Easy could not check that this instance can take this backup. Try again in a moment.",
 };
 
 /** Why an item of the backup is left out of the restore, in plain words. Exhaustive over the contract's codes. */

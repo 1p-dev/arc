@@ -1028,7 +1028,8 @@ export type PreviewBlockerCode =
   | "too_new"
   | "too_old"
   | "not_fresh"
-  | "wont_fit";
+  | "wont_fit"
+  | "check_failed";
 
 /** One preview blocker. */
 export interface PreviewBlocker {

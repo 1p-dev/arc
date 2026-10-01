@@ -1,5 +1,6 @@
 import { isRegisteredAgentId, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { SessionInputTargetNotFoundError } from "../agents/session-input/types.js";
+import { installBackupAdapters, type ScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
 import type { CliDeps } from "../cli/deps.js";
 import { createOutboundSendDeps } from "../cli/outbound-send-deps.js";
 import { loadConfig } from "../config/config.js";
@@ -624,6 +625,10 @@ export function buildGatewayCronService(params: {
       }
     },
   });
+  // The backup domain reads scheduled tasks through this service (exports,
+  // restores, the fresh check of a pull): installed here, the one place every
+  // path shares, so none depends on another call having run first.
+  installBackupAdapters({ scheduledTasks: cron as unknown as ScheduledTaskAdapter });
 
   return { cron, storePath, cronEnabled };
 }

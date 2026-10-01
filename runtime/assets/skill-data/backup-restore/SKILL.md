@@ -52,6 +52,7 @@ The preview lists what blocks it; the `backup_status` tool gives each as `blocke
 | `too_old` | The instance part is too old for this Easy to bring up to date | Update the old instance, back it up again and restore that; or **Import chosen items**, which brings the items without the instance part |
 | `not_fresh` | "A full restore needs a new, empty instance", then what this one already has, each kind by name ("12 chats and 3 agents", "808 team chat threads") | A new instance, or **Import chosen items** to merge into this one; what counts as fresh is in the `backup-router` skill |
 | `wont_fit` | Not enough free space (needed against free, in the detail) | Free space, or ask the provider for more storage; a restore needs roughly the restored data plus a couple of parts |
+| `check_failed` | "Easy could not check that this instance can take this backup": the space, fresh or passphrase check could not run (`detail.check`, with `detail.message`), so nothing may start | Try again in a moment; if it persists, restart Easy and try again. Easy never starts a pull past a check that did not run |
 
 The `backup_status` tool gives what the fresh check found in the `not_fresh` blocker's `detail.findings[]`: an item type in `area.entityType`, or a store in `area.store`, each with a `count` and a few `examples`:
 

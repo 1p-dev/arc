@@ -46,6 +46,7 @@ Restore tab (`/admin/backups/restore`), **Pull from another Easy**, shown first:
 - `wont_fit`: not enough free space for the restored data and the parts; free space, or ask the provider for more storage.
 - `not_fresh`: a full restore needs a new, empty instance; a new instance, or **Import chosen items**.
 - `passphrase_required`: the backup is encrypted and the passphrase has not been entered yet.
+- `check_failed`: a check could not run at all (`detail.check` says which: `space`, `fresh` or `passphrase`, and `detail.message` why), so Easy cannot say the restore is safe; try again in a moment, and if it persists, restart Easy and pull again. Until the checks have answered, the screen says it is checking and **Start pulling** stays off; Easy refuses to start a pull whose checks failed or did not run.
 
 Once started, the parts arrive and the page can be closed. **Cancel** ends the pull; a pull that stopped cannot be picked up again, so paste a new code.
 
@@ -54,7 +55,7 @@ The pull's state, which the `backup_status` tool reports as `pullState` on an im
 | State | Means |
 |---|---|
 | `claiming` | Checking the code with the old instance and claiming it |
-| `awaitingConfirmation` | Claimed, with the summary and the checks shown; nothing moves until the operator presses **Start pulling**, which stays off while a check above (`too_new`, `wont_fit`, `not_fresh`, `passphrase_required`) fails |
+| `awaitingConfirmation` | Claimed, with the summary and the checks shown; nothing moves until the operator presses **Start pulling**, which stays off until the checks have answered and while a check above (`too_new`, `wont_fit`, `not_fresh`, `passphrase_required`, `check_failed`) fails |
 | `waitingForParts` | The old instance is still preparing, and offers each part when it is ready |
 | `pulling` | Parts arriving |
 | `pulled` | Every part is here, and the restore takes over (the `backup-restore` skill) |

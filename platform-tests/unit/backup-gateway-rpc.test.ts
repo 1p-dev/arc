@@ -77,9 +77,10 @@ const { patchRestoreState } = await import("../../runtime/src/backup/restore-sta
 const { configureSkillRoots, configureSystemSkillRoots } = await import(
   "../../runtime/src/backup/pack.js"
 );
-const { configureScheduledTaskAdapter, getScheduledTaskAdapter } = await import(
+const { configureScheduledTaskAdapter, getScheduledTaskAdapter, installBackupAdapters } = await import(
   "../../runtime/src/backup/scheduled-task-adapter.js"
 );
+const { checkFresh } = await import("../../runtime/src/backup/fresh-check.js");
 const { setEasyDbPathForTests, closeEasyDb } = await import(
   "../../runtime/src/easy-db/database.js"
 );
@@ -92,7 +93,7 @@ const { TokenShapeError } = await import("../../runtime/src/backup/token-scan.js
 
 type GatewayApiArg = Parameters<typeof registerBackupGatewayMethods>[0];
 type Handler = Parameters<GatewayApiArg["registerGatewayMethod"]>[1];
-type CronAdapter = NonNullable<NonNullable<Parameters<Handler>[0]["context"]>["cron"]>;
+type CronAdapter = import("../../runtime/src/backup/scheduled-task-adapter.js").ScheduledTaskAdapter;
 
 interface Answer {
   ok: boolean;
@@ -153,7 +154,7 @@ function register(): void {
 async function call(
   method: string,
   params?: Record<string, unknown>,
-  extra?: { actor?: string; cron?: CronAdapter; deviceId?: string; scopes?: string[] },
+  extra?: { actor?: string; deviceId?: string; scopes?: string[] },
 ): Promise<Answer> {
   const handler = handlers.get(method);
   if (!handler) throw new Error(`no handler registered for ${method}`);
@@ -173,7 +174,6 @@ async function call(
             },
           }
         : undefined,
-    context: extra?.cron ? { cron: extra.cron } : undefined,
   });
   if (!answer) throw new Error(`${method} never responded`);
   return answer;
@@ -1106,11 +1106,8 @@ describe("backup.export.counts", () => {
     seedJob("job-out", "Not linked");
     linkEntity("job", "job-in", DEFAULT_PROJECT_ID);
     linkEntity("job", "job-in-2", DEFAULT_PROJECT_ID);
-    const answer = await call(
-      "backup.export.counts",
-      { scope: { kind: "project", projectId: DEFAULT_PROJECT_ID } },
-      { cron },
-    );
+    installBackupAdapters({ scheduledTasks: cron });
+    const answer = await call("backup.export.counts", { scope: { kind: "project", projectId: DEFAULT_PROJECT_ID } });
     expect(answer.error ?? null).toBeNull();
     const counts = (answer.payload as { counts: Record<string, number> }).counts;
     expect(Object.keys(counts).toSorted()).toEqual(
@@ -1130,7 +1127,8 @@ describe("backup.export.counts", () => {
     seedJob("job-in", "In the project");
     seedJob("job-out", "Not linked");
     linkEntity("job", "job-in", DEFAULT_PROJECT_ID);
-    const answer = await call("backup.export.counts", { scope: { kind: "instance" } }, { cron });
+    installBackupAdapters({ scheduledTasks: cron });
+    const answer = await call("backup.export.counts", { scope: { kind: "instance" } });
     expect(answer.error ?? null).toBeNull();
     const counts = (answer.payload as { counts: Record<string, number> }).counts;
     expect(Object.keys(counts).toSorted()).toEqual(
@@ -1509,12 +1507,12 @@ describe("backup.audit.list", () => {
   });
 });
 
-describe("the scheduled-task adapter the RPC layer installs from its call context", () => {
-  // The adapter is host-supplied per call: the backup layer cannot list or
-  // restore scheduled tasks without it, and a call that arrives before any
-  // handler has installed one must say so by name rather than answer an empty
-  // list (an empty list reads to an operator as "this instance has no tasks").
-  it("refuses by name while no handler has installed one", () => {
+describe("the scheduled-task adapter the gateway installs once", () => {
+  // The backup layer cannot list or restore scheduled tasks without it, and a
+  // call that arrives before one is installed must say so by name rather than
+  // answer an empty list (an empty list reads to an operator as "this instance
+  // has no tasks").
+  it("refuses by name while nothing has installed one", () => {
     expect(() => getScheduledTaskAdapter()).toThrow(
       "scheduled-task backup adapter is unavailable",
     );
@@ -1527,23 +1525,22 @@ describe("the scheduled-task adapter the RPC layer installs from its call contex
     remove: async () => ({ removed: true }),
   };
 
-  it("is installed by a handler that carries a cron context, before its own work runs", async () => {
-    // preview refuses (there is no such import), but configureBackupRuntime has
-    // already run: the install is unconditional on the handler's outcome.
-    const answer = await call("backup.import.preview", { importId: "nope" }, { cron: fakeCron });
-    expect(answer.ok).toBe(false);
-    expect(getScheduledTaskAdapter()).toBe(fakeCron);
+  it("serves the fresh check of a fresh gateway with no export call before it", async () => {
+    // The gateway installs it as it builds its cron service (server-cron.test.ts
+    // pins that); no backup call has run on this gateway yet.
+    installBackupAdapters({ scheduledTasks: fakeCron });
+    const fresh = await checkFresh();
+    expect(fresh.fresh).toBe(false);
+    expect(fresh.fresh ? [] : fresh.findings).toContainEqual(
+      expect.objectContaining({ area: { kind: "entity", entityType: "scheduledTask" }, count: 1 }),
+    );
   });
 
-  it("is left alone by a handler called with no cron context", async () => {
+  it("is never installed, or needed, from a handler's call context", async () => {
+    installBackupAdapters({ scheduledTasks: fakeCron });
+    // Handlers that once installed it from their context replace nothing now.
     await call("backup.import.preview", { importId: "nope" });
-    expect(() => getScheduledTaskAdapter()).toThrow(
-      "scheduled-task backup adapter is unavailable",
-    );
-
-    // Control: the same call WITH a context does install one, so the assertion
-    // above is about the missing context and not about the call doing nothing.
-    await call("backup.import.preview", { importId: "nope" }, { cron: fakeCron });
+    await call("backup.export.counts", { scope: { kind: "global" } });
     expect(getScheduledTaskAdapter()).toBe(fakeCron);
   });
 });

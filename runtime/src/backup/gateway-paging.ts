@@ -38,7 +38,6 @@ import {
 import { exportNotesPage, preparedSetEncrypted } from "./prepared-set.js";
 import { readerAuditDetails, readerText } from "./reader-view.js";
 import { getImport, listExportsBefore, type ExportRecord } from "./registry.js";
-import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import {
   captureExportProjectGraph,
   eligibleIdsByEntityType,
@@ -51,13 +50,6 @@ import {
 const EXPORT_SCAN_BATCH = 200;
 
 const SCOPE_REQUIRED = { code: "scope_required", message: "export scope is required" };
-
-/** The host's scheduled-task adapter arrives with each call, as in gateway.ts: listing scheduled tasks needs it. */
-function installScheduledTaskAdapter(context?: { cron?: ScheduledTaskAdapter }): void {
-  if (context?.cron) {
-    configureScheduledTaskAdapter(context.cron);
-  }
-}
 
 function failure(code: string, err: unknown): { code: string; message: string } {
   if (err instanceof InvalidCursorError) {
@@ -205,8 +197,7 @@ export function holdsAdmin(client: { connect?: { scopes?: unknown } | null } | n
 
 export function registerBackupPagingMethods(api: GatewayApi): void {
   // The selectable items of one type for the export pickers, a page at a time.
-  api.registerGatewayMethod("backup.export.candidates", async ({ params, respond, context }) => {
-    installScheduledTaskAdapter(context);
+  api.registerGatewayMethod("backup.export.candidates", async ({ params, respond }) => {
     const type = textFromUnknown(params?.type ?? "");
     const scope = params?.scope as ExportScope | undefined;
     if (!scope) {
@@ -240,8 +231,7 @@ export function registerBackupPagingMethods(api: GatewayApi): void {
   });
 
   // Every count a scope's pickers show, in one call.
-  api.registerGatewayMethod("backup.export.counts", async ({ params, respond, context }) => {
-    installScheduledTaskAdapter(context);
+  api.registerGatewayMethod("backup.export.counts", async ({ params, respond }) => {
     const scope = params?.scope as ExportScopeV7 | undefined;
     if (!scope) {
       respond(false, undefined, SCOPE_REQUIRED);

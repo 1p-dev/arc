@@ -51,6 +51,7 @@ vi.mock("../cron/isolated-agent.js", () => ({
   runCronIsolatedAgentTurn: runCronIsolatedAgentTurnMock,
 }));
 
+import { configureScheduledTaskAdapter, getScheduledTaskAdapter } from "../backup/scheduled-task-adapter.js";
 import { buildGatewayCronService } from "./server-cron.js";
 
 function createCronConfig(name: string): EasyConfig {
@@ -72,6 +73,40 @@ describe("buildGatewayCronService", () => {
     loadConfigMock.mockClear();
     fetchWithSsrFGuardMock.mockClear();
     runCronIsolatedAgentTurnMock.mockClear();
+  });
+
+  it("installs itself as the backup's scheduled-task adapter when built, and again when rebuilt", async () => {
+    // A fresh gateway: nothing installed, no backup call made yet.
+    configureScheduledTaskAdapter(null);
+    expect(() => getScheduledTaskAdapter()).toThrow("scheduled-task backup adapter is unavailable");
+    const cfg = createCronConfig("server-cron-backup");
+    loadConfigMock.mockReturnValue(cfg);
+    const first = buildGatewayCronService({ cfg, deps: {} as CliDeps, broadcast: () => {} });
+    try {
+      expect(getScheduledTaskAdapter()).toBe(first.cron);
+      const job = await first.cron.add({
+        name: "nightly",
+        enabled: true,
+        schedule: { kind: "every", everyMs: 60_000 },
+        sessionTarget: "main",
+        wakeMode: "next-sentry",
+        payload: { kind: "systemEvent", text: "hello" },
+      });
+      // What an export, a restore and a pull's fresh check read.
+      expect((await getScheduledTaskAdapter().list({ includeDisabled: true })).map((task) => task.id)).toEqual([
+        job.id,
+      ]);
+    } finally {
+      first.cron.stop();
+    }
+    // A config reload rebuilds the service: the backup reads the new one.
+    const second = buildGatewayCronService({ cfg, deps: {} as CliDeps, broadcast: () => {} });
+    try {
+      expect(getScheduledTaskAdapter()).toBe(second.cron);
+    } finally {
+      second.cron.stop();
+      configureScheduledTaskAdapter(null);
+    }
   });
 
   it("routes main-target jobs to the scoped session for enqueue + wake", async () => {

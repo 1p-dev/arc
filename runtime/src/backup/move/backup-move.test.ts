@@ -743,6 +743,44 @@ describe("pulling", () => {
     expect(prepared.confirmed).toEqual([]);
   });
 
+  it("shows a check that cannot run as a blocker, and refuses to start the pull", async () => {
+    const clock = { now: Date.now() };
+    const prepared = await fakePreparedSet([Buffer.from("one")]);
+    const target = await fakeStaging({ bytes: 10_000_000 });
+    const old = await startSide("old", { preparedSet: prepared.preparedSet }, clock);
+    const next = await startSide(
+      "new",
+      {
+        staging: {
+          ...target.staging,
+          checkImportFits: async () => {
+            throw new Error("statfs failed");
+          },
+        },
+        freshCheck: async () => {
+          throw new Error("scheduled-task backup adapter is unavailable");
+        },
+      },
+      clock,
+    );
+    const { code } = await old.move.source.issue({ exportId: EXPORT_ID, reauth }, null);
+    const { importId } = await next.move.puller.start({ code, reauth }, null);
+
+    // The import's status still answers, with the checks that could not run as its blockers.
+    const preview = await next.move.puller.preview(importId);
+    expect(preview?.blockers).toEqual([
+      { code: "check_failed", detail: { check: "space", message: "statfs failed" } },
+      { code: "check_failed", detail: { check: "fresh", message: "scheduled-task backup adapter is unavailable" } },
+    ]);
+    expect(preview?.fresh).toBeNull();
+    // Start pulling is refused: nothing moves, the pull still waits.
+    const refused = await next.move.puller.confirm(importId).catch((error: unknown) => error);
+    expect(refused).toBeInstanceOf(MovePullError);
+    expect(refused).toMatchObject({ code: "check_failed" });
+    expect(next.move.puller.status(importId)?.state).toBe("awaitingConfirmation");
+    expect(prepared.confirmed).toEqual([]);
+  });
+
   it("ends the pull when its import is cancelled", async () => {
     const clock = { now: Date.now() };
     const prepared = await fakePreparedSet([Buffer.from("one"), Buffer.from("two")], { rolling: true });

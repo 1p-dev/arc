@@ -33,7 +33,6 @@ import { DEFAULT_PART_BYTES, discardPreparedSet, preparedSetStatus } from "./pre
 import { REAUTH_REFUSAL_MESSAGES, signedInUserId, verifyReauthProof, type ReauthClient } from "./reauth.js";
 import { deleteExport, getExport, getImport } from "./registry.js";
 import { buildImportStatusResponse } from "./restore-state.js";
-import { configureScheduledTaskAdapter, type ScheduledTaskAdapter } from "./scheduled-task-adapter.js";
 import type { SelectionExclusions } from "./scope.js";
 
 export interface GatewayApi {
@@ -46,7 +45,6 @@ export interface GatewayApi {
       /** The requesting gateway connection: what core handlers actually receive (`connection` is never set there). */
       client?: (ReauthClient & { connect?: { scopes?: unknown } | null }) | null;
       context?: {
-        cron?: ScheduledTaskAdapter;
         /** Starts one channel's accounts, as the boot does; Go live starts what the restore's hold kept down. */
         startChannel?: (channel: string) => Promise<void>;
       };
@@ -60,12 +58,6 @@ export interface BackupGatewayOptions {
 
 // Export and import load on a handler's first call: see `gateway.runtime.ts`.
 const loadBackupRuntime = createLazyRuntimeModule(() => import("./gateway.runtime.js"));
-
-function configureBackupRuntime(context?: { cron?: ScheduledTaskAdapter }): void {
-  if (context?.cron) {
-    configureScheduledTaskAdapter(context.cron);
-  }
-}
 
 /**
  * Who asked, for the audit log: the user signed in on the requesting browser
@@ -91,8 +83,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // Export
   // -------------------------------------------------------------------------
 
-  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, client, context }) => {
-    configureBackupRuntime(context);
+  api.registerGatewayMethod("backup.export.start", async ({ params, respond, connection, client }) => {
     let actor = actorOf(client, connection);
     const scope = params?.scope as ExportScope | undefined;
     if (!scope) {
@@ -140,8 +131,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // is shared and cached, and stops once every connection that asked has
   // closed. One with secrets measures the secret stores, so it asks for the
   // scope an export with secrets needs.
-  api.registerGatewayMethod("backup.export.estimate", async ({ params, respond, context, client, connection }) => {
-    configureBackupRuntime(context);
+  api.registerGatewayMethod("backup.export.estimate", async ({ params, respond, client, connection }) => {
     const scope = params?.scope as ExportEstimateRequest["scope"] | undefined;
     if (!scope) {
       respond(false, undefined, { code: "scope_required", message: "export scope is required" });
@@ -242,8 +232,7 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   // A re-run takes the same path and the same checks as a new backup: the
   // passphrase is never kept, so a re-run of an encrypted one asks for it again.
-  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, client, context }) => {
-    configureBackupRuntime(context);
+  api.registerGatewayMethod("backup.export.rerun", async ({ params, respond, connection, client }) => {
     const id = textFromUnknown(params?.exportId ?? "");
     const rec = getExport(id);
     if (!rec) {
@@ -340,9 +329,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
   // Preview and apply run in the background and return at once: a full
   // backup's take minutes, and the browser gives up on a request after 30
   // seconds. Progress and the result land in backup.import.status.
-  api.registerGatewayMethod("backup.import.preview", async ({ params, respond, context }) => {
+  api.registerGatewayMethod("backup.import.preview", async ({ params, respond }) => {
     const { startPreview } = await loadBackupRuntime();
-    configureBackupRuntime(context);
     const request = (params ?? {}) as Partial<ImportPreviewRequest>;
     try {
       startPreview(textFromUnknown(request.importId ?? ""));
@@ -355,9 +343,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
   });
 
-  api.registerGatewayMethod("backup.import.plan", async ({ params, respond, context }) => {
+  api.registerGatewayMethod("backup.import.plan", async ({ params, respond }) => {
     const { planImportV7 } = await loadBackupRuntime();
-    configureBackupRuntime(context);
     const request = (params ?? {}) as Partial<ImportPlanRequest>;
     try {
       if (!request.resolution) {
@@ -375,9 +362,8 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
     }
   });
 
-  api.registerGatewayMethod("backup.import.apply", async ({ params, respond, context, client }) => {
+  api.registerGatewayMethod("backup.import.apply", async ({ params, respond, client }) => {
     const { startApply, RestoreRequestError } = await loadBackupRuntime();
-    configureBackupRuntime(context);
     const request = (params ?? {}) as Partial<ImportApplyRequest>;
     const id = textFromUnknown(request.importId ?? "");
     try {
@@ -416,7 +402,6 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
 
   // Go live: enable exactly what a full restore held.
   api.registerGatewayMethod("backup.import.golive", async ({ params, respond, connection, context, client }) => {
-    configureBackupRuntime(context);
     const request = (params ?? {}) as Partial<ImportGoLiveRequest>;
     try {
       const { goLive } = await import("./restore-golive.js");
