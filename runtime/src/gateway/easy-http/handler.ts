@@ -23,7 +23,6 @@ import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.
 import { saveAgentImportedVaultCredential, saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
 import { getVoiceBotPublicUrl, setAgentVoiceConfig } from "../../voice/config.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials } from "../../voice/credentials.js";
-import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import {
   endVoiceSession,
   getVoiceSession,
@@ -32,6 +31,7 @@ import {
   startVoiceSession,
 } from "../../voice/sessions.js";
 import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
+import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { WORKSPACE_FILE_CACHE_CONTROL, buildWorkspaceFileEtag } from "../../workspaces/file-cache.js";
 import { writeWorkspaceFileFromLocalPath } from "../../workspaces/files.js";
 import { workspaceGet } from "../../workspaces/manager.js";
