@@ -128,8 +128,9 @@ function describeMSTeamsMessageTool({
     // answered question or approval settles its buttons.
     actions: enabled ? (["poll", "edit"] satisfies ChannelMessageActionName[]) : [],
     // Buttons go out as an Adaptive Card (`sendPayload`, `buttons.ts`), and a
-    // press comes back as an inbound of the button's value.
-    capabilities: enabled ? ["cards", "buttons"] : [],
+    // press comes back as an inbound of the button's value. `interactive`
+    // offers the message tool's shared buttons payload.
+    capabilities: enabled ? ["cards", "interactive", "buttons"] : [],
     schema: enabled
       ? {
           properties: {
@@ -156,7 +157,7 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount, ProbeMSTeamsRe
     },
     agentPrompt: {
       messageToolHints: () => [
-        "- Adaptive Cards supported. Use `action=send` with `card={type,version,body}` to send rich cards.",
+        "- Buttons: send `interactive` with a `buttons` block; Teams shows them on an Adaptive Card and a press reaches this chat as a message whose text is the button's value. Full Adaptive Cards: `action=send` with `card={type,version,body,actions}`; a press on its `Action.Submit` arrives as a message holding the action's `data` as JSON.",
         "- MSTeams targeting: omit `target` to reply to the current conversation (auto-inferred). Explicit targets: `user:ID` or `user:Display Name` (requires Graph API) for DMs, `conversation:19:...@thread.tacv2` for groups/channels. Prefer IDs over display names for speed.",
       ],
     },

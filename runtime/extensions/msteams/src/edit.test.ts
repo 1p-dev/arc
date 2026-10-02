@@ -70,7 +70,7 @@ describe("msteams edit", () => {
   it("offers edit and buttons once Teams is set up, so questions and approvals get buttons and settle", () => {
     const discovery = msteamsPlugin.actions?.describeMessageTool?.({ cfg: CONFIGURED } as never);
     expect(discovery?.actions).toContain("edit");
-    expect(discovery?.capabilities).toContain("buttons");
+    expect(discovery?.capabilities).toEqual(expect.arrayContaining(["buttons", "interactive"]));
     const unconfigured = msteamsPlugin.actions?.describeMessageTool?.({ cfg: {} as EasyConfig } as never);
     expect(unconfigured?.capabilities ?? []).not.toContain("buttons");
   });
