@@ -15,7 +15,13 @@ import { createClackPrompter } from "../wizard/clack-prompter.js";
 import { WizardCancelledError } from "../wizard/prompts.js";
 import { applyAgentBindings, buildChannelBindings, describeBinding, parseBindingSpecs } from "./agents.bindings.js";
 import { createQuietRuntime, requireValidConfig } from "./agents.command-shared.js";
-import { applyAgentConfig, findAgentEntryIndex, listAgentEntries } from "./agents.config.js";
+import {
+  applyAgentConfig,
+  findAgentEntryIndex,
+  listAgentEntries,
+  listRegisteredAgentEntries,
+  withRegisteredAgents,
+} from "./agents.config.js";
 import { promptAuthChoiceGrouped } from "./auth-choice-prompt.js";
 import { applyAuthChoice, warnIfModelConfigLooksOff } from "./auth-choice.js";
 import { setupChannels } from "./onboard-channels.js";
@@ -82,7 +88,7 @@ export async function agentsAddCommand(
     if (agentId !== nameInput) {
       runtime.log(`Normalized agent id to "${agentId}".`);
     }
-    if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) {
+    if (findAgentEntryIndex(listRegisteredAgentEntries(cfg), agentId) >= 0) {
       runtime.error(`Agent "${agentId}" already exists.`);
       runtime.exit(1);
       return;
@@ -192,7 +198,10 @@ export async function agentsAddCommand(
       await prompter.note(`Normalized id to "${agentId}".`, "Agent id");
     }
 
-    const existingAgent = listAgentEntries(cfg).find((agent) => normalizeAgentId(agent.id) === agentId);
+    // Agents are looked up as the runtime sees them; the write below still
+    // starts from the config this command read.
+    const registered = withRegisteredAgents(cfg);
+    const existingAgent = listAgentEntries(registered).find((agent) => normalizeAgentId(agent.id) === agentId);
     if (existingAgent) {
       const shouldUpdate = await prompter.confirm({
         message: `Agent "${agentId}" already exists. Update it?`,
@@ -204,14 +213,14 @@ export async function agentsAddCommand(
       }
     }
 
-    const workspaceDefault = resolveAgentWorkspaceDir(cfg, agentId);
+    const workspaceDefault = resolveAgentWorkspaceDir(registered, agentId);
     const workspaceInput = await prompter.text({
       message: "Workspace directory",
       initialValue: workspaceDefault,
       validate: (value) => (value?.trim() ? undefined : "Required"),
     });
     const workspaceDir = resolveUserPath((workspaceInput ?? "").trim() || workspaceDefault);
-    const agentDir = resolveAgentDir(cfg, agentId);
+    const agentDir = resolveAgentDir(registered, agentId);
 
     let nextConfig = applyAgentConfig(cfg, {
       agentId,
@@ -220,9 +229,9 @@ export async function agentsAddCommand(
       agentDir,
     });
 
-    const defaultAgentId = resolveDefaultAgentId(cfg);
+    const defaultAgentId = resolveDefaultAgentId(registered);
     if (defaultAgentId !== agentId) {
-      const sourceAuthPath = resolveAuthStorePath(resolveAgentDir(cfg, defaultAgentId));
+      const sourceAuthPath = resolveAuthStorePath(resolveAgentDir(registered, defaultAgentId));
       const destAuthPath = resolveAuthStorePath(agentDir);
       // Copying a file onto itself is what this guards. The two agent
       // directories are derived through different routes, so an alias spelling

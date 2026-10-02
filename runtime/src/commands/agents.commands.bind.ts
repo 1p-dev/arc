@@ -9,7 +9,7 @@ import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
 import { applyAgentBindings, describeBinding, parseBindingSpecs, removeAgentBindings } from "./agents.bindings.js";
 import { requireValidConfig } from "./agents.command-shared.js";
-import { buildAgentSummaries } from "./agents.config.js";
+import { buildAgentSummaries, withRegisteredAgents } from "./agents.config.js";
 
 type AgentsBindingsListOptions = {
   agent?: string;
@@ -41,7 +41,7 @@ function resolveAgentId(
     return normalizeAgentId(agentInput);
   }
   if (params?.fallbackToDefault) {
-    return resolveDefaultAgentId(cfg);
+    return resolveDefaultAgentId(withRegisteredAgents(cfg));
   }
   return null;
 }

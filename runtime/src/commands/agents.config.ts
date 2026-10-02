@@ -4,6 +4,7 @@ import {
   resolveAgentWorkspaceDir,
   resolveDefaultAgentId,
 } from "../agents/agent-scope.js";
+import { composeAgentsListFromFiles } from "../config/agent-files.js";
 import { listRouteBindings, partitionBindingsForDeletedAgent } from "../config/bindings.js";
 import type { EasyConfig } from "../config/config.js";
 import { normalizeAgentId } from "../routing/session-key.js";
@@ -27,6 +28,24 @@ export type AgentSummary = {
 type AgentEntry = NonNullable<NonNullable<EasyConfig["agents"]>["list"]>[number];
 
 export { listAgentEntries };
+
+/**
+ * The config with its agents as the runtime sees them: `agents.list` composed
+ * with the per-agent registration files (`<state>/agents/<id>/agent.json`) by
+ * the same `composeAgentsListFromFiles` the runtime's config view is built
+ * with. In the default files-only mode the config file carries no
+ * `agents.list`, so a lookup on the file alone finds only the default agent
+ * and answers "not found" for every agent the runtime lists. Look agents up
+ * through this; write the config the command read, never this view.
+ */
+export function withRegisteredAgents(cfg: EasyConfig): EasyConfig {
+  return composeAgentsListFromFiles(cfg);
+}
+
+/** Every registered agent's entry, from the config and the registration files. */
+export function listRegisteredAgentEntries(cfg: EasyConfig): AgentEntry[] {
+  return listAgentEntries(withRegisteredAgents(cfg));
+}
 
 export function findAgentEntryIndex(list: AgentEntry[], agentId: string): number {
   const id = normalizeAgentId(agentId);
@@ -58,7 +77,8 @@ function resolveAgentModel(cfg: EasyConfig, agentId: string) {
   return raw?.primary?.trim() || undefined;
 }
 
-export function buildAgentSummaries(cfg: EasyConfig): AgentSummary[] {
+export function buildAgentSummaries(fileConfig: EasyConfig): AgentSummary[] {
+  const cfg = withRegisteredAgents(fileConfig);
   const defaultAgentId = normalizeAgentId(resolveDefaultAgentId(cfg));
   const configuredAgents = listAgentEntries(cfg);
   const orderedIds =
