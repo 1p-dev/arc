@@ -23,6 +23,17 @@ vi.mock("../plugins/runtime/index.js", () => ({
   }),
 }));
 
+// The lead-chat decider has its own table (exec-approval-lead.test.ts); here
+// it answers what each test says, and nothing (the run's own refusal) unless
+// a test says otherwise.
+const leadChatMocks = vi.hoisted(() => ({
+  resolveExecApprovalLeadChat: vi.fn((_turn: unknown): string | undefined => undefined),
+}));
+
+vi.mock("./exec-approval-lead.js", () => ({
+  resolveExecApprovalLeadChat: leadChatMocks.resolveExecApprovalLeadChat,
+}));
+
 vi.mock("./tools/nodes-utils.js", () => ({
   listNodes: vi.fn(async () => [{ nodeId: "node-1", commands: ["system.run"], platform: "darwin" }]),
   resolveNodeIdFromList: vi.fn((nodes: Array<{ nodeId: string }>) => nodes[0]?.nodeId),
@@ -482,6 +493,88 @@ describe("exec approvals", () => {
     // The whole point: no approval record is ever registered.
     expect(calls).not.toContain("exec.approval.request");
     expect(calls).not.toContain("exec.approval.waitDecision");
+  });
+
+  /**
+   * A teammate the operator's chat started (Mai talking to General) runs its
+   * turns as a spawned child, so its run is unattended and was refused with
+   * "nobody to ask" while the operator sat in Mai's chat. The card now goes
+   * into that chat: the teammate's command waits on it as a chat turn's
+   * would, an Always is kept for the teammate's agent, and the outcome comes
+   * back to the teammate's own chat.
+   */
+  it.skipIf(process.platform === "win32")(
+    "asks the operator's chat that started a teammate, and keeps Always for the teammate's agent",
+    async () => {
+      const teammate = "agent:general:subagent:a2a-0f1e2d3c";
+      const lead = "agent:mai:main";
+      leadChatMocks.resolveExecApprovalLeadChat.mockImplementation(() => lead);
+      const requests: Array<Record<string, unknown>> = [];
+      vi.mocked(callGatewayTool).mockImplementation(async (method, _opts, params) => {
+        if (method === "exec.approval.request") {
+          requests.push(params as Record<string, unknown>);
+          return acceptedApprovalResponse(params);
+        }
+        if (method === "exec.approval.waitDecision") {
+          return { decision: "allow-always" };
+        }
+        return { ok: true };
+      });
+      const operatorDeviceTurn = { sessionKey: teammate, agentId: "general", spawnedBy: lead };
+      const tool = createExecTool({
+        host: "gateway",
+        ask: "on-miss",
+        security: "allowlist",
+        approvalRunningNoticeMs: 0,
+        agentId: "general",
+        sessionKey: teammate,
+        // The teammate's own turn source is not where the question is.
+        messageProvider: "telegram",
+        currentChannelId: "telegram:123",
+        operatorDeviceTurn,
+      });
+
+      const result = await tool.execute("call-teammate", { command: "ls -d / && echo done", workdir: process.cwd() });
+
+      expect(result.details.status).toBe("approval-pending");
+      expect(leadChatMocks.resolveExecApprovalLeadChat).toHaveBeenCalledWith(operatorDeviceTurn);
+      expect(requests).toHaveLength(1);
+      expect(requests[0]).toEqual(
+        expect.objectContaining({ askSessionKey: lead, sessionKey: teammate, agentId: "general", host: "gateway" }),
+      );
+      expect(requests[0]?.turnSourceChannel).toBeUndefined();
+      expect(requests[0]?.turnSourceTo).toBeUndefined();
+      // The approved run reports to the teammate, whose command it was.
+      await expect.poll(() => sessionInputMocks.deliver.mock.calls.length, { timeout: 5_000, interval: 20 }).toBe(1);
+      expect(sessionInputMocks.deliver.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionKey: teammate,
+          input: expect.objectContaining({ data: expect.objectContaining({ event: "completed" }) }),
+        }),
+      );
+      // Always belongs to the teammate's agent, not the lead's.
+      const approvalsPath = path.join(process.env.HOME ?? "", ".openclaw", "exec-approvals.json");
+      const file = JSON.parse(await fs.readFile(approvalsPath, "utf8")) as {
+        agents?: Record<string, { allowlist?: Array<{ pattern: string }> }>;
+      };
+      const kept = (file.agents?.general?.allowlist ?? []).map((entry) => path.basename(entry.pattern)).toSorted();
+      expect(kept).toEqual(["echo", "ls"]);
+      expect(file.agents?.mai).toBeUndefined();
+    },
+  );
+
+  it("asks no lead chat for a run that can answer, or a command no gate asks about", async () => {
+    const calls: string[] = [];
+    mockGatewayOkCalls(calls);
+    leadChatMocks.resolveExecApprovalLeadChat.mockImplementation(() => "agent:mai:main");
+    const turn = { sessionKey: "agent:general:subagent:a2a-1", agentId: "general", spawnedBy: "agent:mai:main" };
+
+    const unasked = createExecTool({ host: "gateway", security: "full", ask: "off", operatorDeviceTurn: turn });
+    const result = await unasked.execute("call-no-gate", { command: "echo ok" });
+
+    expect(result.details.status).toBe("completed");
+    expect(leadChatMocks.resolveExecApprovalLeadChat).not.toHaveBeenCalled();
+    expect(calls).not.toContain("exec.approval.request");
   });
 
   it("starts a typed system follow-up after approved gateway exec completes", async () => {

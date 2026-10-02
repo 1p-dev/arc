@@ -95,6 +95,7 @@ import {
   resolveWorkdir,
   truncateMiddle,
 } from "./bash-tools.shared.js";
+import { resolveExecApprovalLeadChat } from "./exec-approval-lead.js";
 import { assertSandboxPath } from "./sandbox-paths.js";
 import { resolveSessionProjectWorkspace } from "./session-project-workspace.js";
 import { getShellConfig } from "./shell-utils.js";
@@ -940,8 +941,10 @@ export function createExecTool(
           ...(outputFile ? { outputFile } : {}),
           trustedSafeBinDirs,
           // Only a live chat turn can answer a card. Everything else is
-          // refused by name instead of held on the approval channel.
+          // refused by name instead of held on the approval channel, except a
+          // teammate the operator's own chat started, which asks there.
           attended: defaults?.attended === true,
+          askLeadChat: () => resolveExecApprovalLeadChat(defaults?.operatorDeviceTurn),
           waitForApproval: isolatedConnectionRequested && !vaultImportRequested,
           prepareApprovedExecution: vaultImportRequested ? async () => await prepareVaultImportRuntime() : undefined,
           vaultReferenceUse: vaultCommandRefs.length > 0,

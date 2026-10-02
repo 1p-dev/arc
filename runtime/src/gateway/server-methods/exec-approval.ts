@@ -53,7 +53,16 @@ const EXEC_APPROVAL_UNKNOWN_MESSAGE = "unknown or expired approval id";
  * follow-up, and a third telling is the approval chatter the operator asked to
  * be rid of. A paired computer keeps its own rules, so its entries stay.
  */
-function approvalEntriesAreCardOnly(request: { host?: string | null; agentId?: string | null }): boolean {
+function approvalEntriesAreCardOnly(request: {
+  host?: string | null;
+  agentId?: string | null;
+  askSessionKey?: string | null;
+}): boolean {
+  // Raised in the operator's chat for a teammate: that chat's agent did not
+  // ask, so nothing about it is that agent's to read.
+  if (request.askSessionKey) {
+    return true;
+  }
   if (request.host === "node") {
     return false;
   }
@@ -206,6 +215,7 @@ export function createExecApprovalHandlers(
         turnSourceAccountId?: string;
         turnSourceThreadId?: string | number;
         turnSourceOwner?: boolean;
+        askSessionKey?: string;
         timeoutMs?: number;
         twoPhase?: boolean;
       };
@@ -244,6 +254,10 @@ export function createExecApprovalHandlers(
         respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "commandArgv is required for host=node"));
         return;
       }
+      // The chat the card goes into when it is not the run's own: the
+      // operator's chat that started a teammate. The run's own key stays
+      // `sessionKey`, which the binding, the forwarders and the audit read.
+      const askSessionKey = typeof p.askSessionKey === "string" ? p.askSessionKey.trim() : "";
       const envBinding = buildSystemRunApprovalEnvBinding(p.env);
       const systemRunBinding =
         host === "node"
@@ -294,6 +308,7 @@ export function createExecApprovalHandlers(
         turnSourceAccountId: typeof p.turnSourceAccountId === "string" ? p.turnSourceAccountId.trim() || null : null,
         turnSourceThreadId: p.turnSourceThreadId ?? null,
         ...(p.turnSourceOwner === true ? { turnSourceOwner: true } : {}),
+        ...(askSessionKey ? { askSessionKey } : {}),
       };
       const request = {
         ...baseRequest,
@@ -326,11 +341,12 @@ export function createExecApprovalHandlers(
         },
         { dropIfSlow: true },
       );
-      if (effectiveSessionKey) {
+      const cardSessionKey = askSessionKey || effectiveSessionKey;
+      if (cardSessionKey) {
         const command = request.commandPreview || request.command;
         const cardOnly = approvalEntriesAreCardOnly(request);
         queueSystemEntry(context, {
-          sessionKey: effectiveSessionKey,
+          sessionKey: cardSessionKey,
           type: "exec-approval",
           text: `Command approval requested: ${command}`,
           severity: "warn",
@@ -517,7 +533,9 @@ export function createExecApprovalHandlers(
         { dropIfSlow: true },
       );
       const requestSnapshot = snapshot?.request;
-      const sessionKey = requestSnapshot?.sessionKey?.trim();
+      // Into the chat the card was raised in, which is the run's own unless
+      // the operator's chat was asked for a teammate.
+      const sessionKey = (requestSnapshot?.askSessionKey || requestSnapshot?.sessionKey)?.trim();
       if (requestSnapshot && sessionKey) {
         const command = requestSnapshot.commandPreview || requestSnapshot.command;
         const approved = decision === "allow-once" || decision === "allow-always";
