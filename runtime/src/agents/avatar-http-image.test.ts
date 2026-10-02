@@ -16,13 +16,15 @@ const compressMaster = vi.hoisted(() =>
 
 vi.mock("../branding/transcode.js", () => ({ compressMaster }));
 
-const { clearAgentAvatarImageCacheForTests, loadAgentAvatarHttpImage } = await import("./avatar-http-image.js");
+const { clearAgentAvatarImageCacheForTests, loadAgentAvatarHttpImage, sniffRasterImageType } =
+  await import("./avatar-http-image.js");
 
 let dir = "";
 
 beforeEach(async () => {
   clearAgentAvatarImageCacheForTests();
-  compressMaster.mockClear();
+  compressMaster.mockReset();
+  compressMaster.mockRejectedValue(new Error("cannot decode"));
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "avatar-http-image-"));
 });
 
@@ -56,6 +58,17 @@ describe("loadAgentAvatarHttpImage", () => {
     expect(compressMaster).toHaveBeenCalledTimes(1);
   });
 
+  it("serves a picture it cannot decode as its own bytes, typed by its magic bytes", async () => {
+    const file = path.join(dir, "avatar.webp");
+    const bmp = Buffer.concat([Buffer.from("BM", "latin1"), Buffer.alloc(60, 0x80)]);
+    await fs.writeFile(file, bmp);
+
+    const image = await loadAgentAvatarHttpImage(file);
+
+    expect(image.contentType).toBe("image/bmp");
+    expect(Buffer.compare(image.data, bmp)).toBe(0);
+  });
+
   it.skipIf(process.platform === "win32")("refuses a named pipe at once", async () => {
     const fifo = path.join(dir, "avatar.webp");
     execFileSync("mkfifo", [fifo]);
@@ -70,5 +83,19 @@ describe("loadAgentAvatarHttpImage", () => {
 
     expect(answer).toBe("refused");
     expect(compressMaster).not.toHaveBeenCalled();
+  });
+});
+
+describe("sniffRasterImageType", () => {
+  it("names binary picture formats and never text", () => {
+    const ftyp = (brand: string) =>
+      Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from(`ftyp${brand}`), Buffer.alloc(12)]);
+    expect(sniffRasterImageType(ftyp("heic"))).toBe("image/heic");
+    expect(sniffRasterImageType(ftyp("avif"))).toBe("image/avif");
+    expect(sniffRasterImageType(ftyp("mp42"))).toBeUndefined();
+    expect(sniffRasterImageType(Buffer.from([0xff, 0x0a, 0, 0]))).toBe("image/jxl");
+    expect(sniffRasterImageType(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeUndefined();
+    expect(sniffRasterImageType(Buffer.from("password=hunter2"))).toBeUndefined();
+    expect(sniffRasterImageType(Buffer.alloc(32))).toBeUndefined();
   });
 });
