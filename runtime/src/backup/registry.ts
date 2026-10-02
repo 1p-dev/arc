@@ -513,6 +513,27 @@ export function getImport(id: string): ImportRecord | null {
   return row ? { ...row, restoreJson: row.restoreJson ?? null } : null;
 }
 
+/**
+ * Applied imports whose staging has not been deleted yet, oldest first: what
+ * the applied-staging sweep has to do. One indexed query, so a sweep with
+ * nothing to do reads no folder.
+ */
+export function listAppliedImportsWithStaging(): string[] {
+  const rows = getDb()
+    .prepare(
+      `SELECT id FROM backup_imports WHERE status = 'applied' AND stagingClearedAt IS NULL ORDER BY createdAt ASC`,
+    )
+    .all() as Array<{ id: string }>;
+  return rows.map((row) => row.id);
+}
+
+/** Records that an applied import's staging is gone (`listAppliedImportsWithStaging` no longer lists it). */
+export function markImportStagingCleared(id: string, at: number = Date.now()): void {
+  getDb()
+    .prepare(`UPDATE backup_imports SET stagingClearedAt = ? WHERE id = ?`)
+    .run(...sqlParams(at, id));
+}
+
 /** Imports in any of `statuses`, oldest first: what the boot reconcile settles after a restart. */
 export function listImportsByStatus(statuses: readonly ImportStatusV7[]): ImportRecord[] {
   if (statuses.length === 0) {

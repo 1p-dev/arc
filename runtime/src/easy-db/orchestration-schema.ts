@@ -984,6 +984,10 @@ export function ensureOrchestrationSchema(db: DatabaseSync): void {
   // (backup/restore-state.ts). JSON, because every field is a shared contract
   // shape the UI reads whole, and it survives the restore's restart.
   migrateAddColumn(db, "backup_imports", "restoreJson", "TEXT");
+  // When an applied import's staging was deleted (backup/applied-staging-sweep.ts):
+  // the sweep asks the database which applied imports still have one, so a pass
+  // with nothing to delete touches no folder.
+  migrateAddColumn(db, "backup_imports", "stagingClearedAt", "INTEGER");
   // Every finished set's plain-language note, and the whole set as one tar
   // (backup/prepared-set.ts): their link ids, re-served after a restart.
   migrateAddColumn(db, "backup_prepared_sets", "infoFilename", "TEXT");

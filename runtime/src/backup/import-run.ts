@@ -839,8 +839,9 @@ export async function applyImport(
     skipped,
     fullRestore: instanceRestore !== null,
   });
-  // Applied: its staging is read no more. A full restore keeps it until its
-  // restart has put everything in place (`reconcileRestoreAfterBoot`).
-  discardStagingOfApplied(importId);
+  // Applied: its staging is read no more. A full restore keeps it through its
+  // restart; the applied-staging sweep deletes it once the restart has put
+  // everything in place, never in the boot path (`applied-staging-sweep.ts`).
+  await discardStagingOfApplied(importId);
   return { applied, skipped, ...(instanceRestore ? { instanceRestore } : {}) };
 }

@@ -38,6 +38,23 @@ export function isGatewayReadinessPublished(): boolean {
   return state?.status === "ready";
 }
 
+/**
+ * When the gateway published readiness (`isGatewayReadinessPublished`), in
+ * epoch ms: the warm-up state's `finishedAt`. Null while it is not ready. For
+ * background work that must wait until the gateway has been serving for a
+ * while, not merely until the boot steps closed.
+ */
+export function gatewayReadySinceMs(): number | null {
+  const state = (globalThis as Record<string, unknown>).__gatewayWarmupState as
+    | { status?: unknown; finishedAt?: unknown }
+    | undefined;
+  if (state?.status !== "ready" || typeof state.finishedAt !== "string") {
+    return null;
+  }
+  const at = Date.parse(state.finishedAt);
+  return Number.isFinite(at) ? at : null;
+}
+
 function sleepUnref(ms: number): Promise<void> {
   return new Promise((resolve) => {
     const t = setTimeout(resolve, ms);

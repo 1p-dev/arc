@@ -41,7 +41,7 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { writeFile, rename as renameAsync } from "node:fs/promises";
+import { writeFile, rename as renameAsync, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
 import { sampleDiskMounts } from "../infra/resource-disk.js";
@@ -68,7 +68,13 @@ import {
 import { IMPORT_ID_RE, importStagingPath as stagingPath } from "./import-staging-dir.js";
 import { isMasterManifest, type ManifestPart, type MasterManifest } from "./manifest.js";
 import { sha256File } from "./prepared-set.js";
-import { createImport, getImport, updateImportStatus, type ImportRecord } from "./registry.js";
+import {
+  createImport,
+  getImport,
+  markImportStagingCleared,
+  updateImportStatus,
+  type ImportRecord,
+} from "./registry.js";
 
 export { IMPORT_ID_RE, pullPartialsDir } from "./import-staging-dir.js";
 
@@ -133,32 +139,36 @@ export function discardImportStaging(importId: string): void {
 }
 
 /**
- * Deletes the staging of an import that is applied, and keeps its record:
- * nothing reads it again (its parts were consumed as they were read, and a
- * full restore's own files wait under `.restore/`, not here), and its
- * extracted entries can run to gigabytes. A failed or needs_attention import
- * keeps its staging, for the look the operator may take. False when the
- * import is not applied.
+ * Deletes the staging of an import that is applied, keeps its record, and
+ * marks it cleared (`markImportStagingCleared`): nothing reads the staging
+ * again (its parts were consumed as they were read, and a full restore's own
+ * files wait under `.restore/`, not here). Deleted without blocking the event
+ * loop: an older import's extracted entries can run to gigabytes. A failed or
+ * needs_attention import keeps its staging, for the look the operator may
+ * take. False when the import is not applied.
  */
-export function discardAppliedImportStaging(importId: string): boolean {
+export async function discardAppliedImportStaging(importId: string): Promise<boolean> {
   if (getImport(importId)?.status !== "applied") {
     return false;
   }
-  discardImportStaging(importId);
+  releaseImportUploadSpace(importId);
+  await rm(stagingPath(importId), { recursive: true, force: true });
+  markImportStagingCleared(importId);
   return true;
 }
 
 /**
  * `discardAppliedImportStaging` where the restore is already in place: a
- * delete that fails is a line in the log, and the backup cleaner tries again.
+ * delete that fails is a line in the log, and the applied-staging sweep tries
+ * again, since the import is not marked cleared.
  */
-export function discardStagingOfApplied(importId: string): void {
+export async function discardStagingOfApplied(importId: string): Promise<void> {
   try {
-    discardAppliedImportStaging(importId);
+    await discardAppliedImportStaging(importId);
   } catch (error) {
     getTaggedLogger("backup-import").warn(
       { evt: "applied-staging-discard-failed", importId, error: String(error) },
-      "could not delete an applied import's staging; the backup cleaner tries again",
+      "could not delete an applied import's staging; the applied-staging sweep tries again",
     );
   }
 }

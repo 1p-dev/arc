@@ -7,21 +7,16 @@
 //
 // It also ends exports that can no longer finish: one still `building` with no
 // run in this process was cut off by a restart (its writer is gone, so its set
-// can never complete), and the cleaner's first pass runs at boot. And it
-// deletes the staging an applied import still has (applied before its staging
-// was deleted on apply, or whose delete failed), keeping the import's record.
+// can never complete), and the cleaner's first pass runs at boot.
 
-import { existsSync } from "node:fs";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
-import { IMPORT_ID_RE, importStagingPath } from "./import-staging-dir.js";
 import { discardPreparedSet, hasLivePreparedSetRun } from "./prepared-set.js";
 import {
   deleteNotesOfEndedExports,
   listBuildingExports,
   listExpiredExports,
   listExportParts,
-  listImportsByStatus,
   markExportExpired,
   markExportFailed,
 } from "./registry.js";
@@ -97,16 +92,6 @@ async function runOnce(): Promise<void> {
   // Notes of exports that ended before they were deleted with them (and any
   // left behind): cleared on the first pass, nothing after.
   deleteNotesOfEndedExports();
-  const stagedApplied = listImportsByStatus(["applied"]).filter(
-    (rec) => IMPORT_ID_RE.test(rec.id) && existsSync(importStagingPath(rec.id)),
-  );
-  if (stagedApplied.length > 0) {
-    // The staging module carries the zip reader, which this boot-time module does not load until it is needed.
-    const { discardStagingOfApplied } = await import("./import-staging.js");
-    for (const rec of stagedApplied) {
-      discardStagingOfApplied(rec.id);
-    }
-  }
 }
 
 /** Tests: one sweep, awaited. */

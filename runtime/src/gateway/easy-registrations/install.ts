@@ -73,6 +73,7 @@ import {
   createSessionsRestoreFromTrashTool,
 } from "../../agents/tools/sessions/session-recovery.js";
 import { createSubagentRunsTool } from "../../agents/tools/subagent-runs.js";
+import { startAppliedStagingSweep } from "../../backup/applied-staging-sweep.js";
 // Backup / Restore — selective export/import. Static imports so the runtime
 // methods register SYNCHRONOUSLY inside register() (see the registration block
 // below). Registering them via a deferred bootRun lost the race against the
@@ -754,6 +755,8 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
   void bootRun("backup:ttl", async () => {
     try {
       startBackupTtlCleaner();
+      // Only a timer: its first pass is at least 20 minutes after the gateway is ready.
+      startAppliedStagingSweep();
     } catch (err) {
       api.logger?.error?.(
         `[backup] TTL cleaner start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,

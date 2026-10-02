@@ -21,6 +21,7 @@ import {
 } from "../easy-db/orchestration-store.js";
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
 import { VERSION } from "../version.js";
+import { runAppliedStagingSweep } from "./applied-staging-sweep.js";
 import { listAudit } from "./audit.js";
 import { RESTORE_OUTCOME_PATH, applyPendingRestore } from "./boot-restore.js";
 import type { FreshCheckSources } from "./fresh-check.js";
@@ -43,7 +44,7 @@ import {
 import { importStagingPath } from "./import-staging-dir.js";
 import { createImportRecord, importStagingDir, onPartUploaded } from "./import-staging.js";
 import { flowArchiveSegment } from "./pack.js";
-import { getImport, updateImportStatus } from "./registry.js";
+import { getImport, listAppliedImportsWithStaging, updateImportStatus } from "./registry.js";
 import { mergeStagedConfigKeys } from "./restore-config-merge.js";
 import { goLive } from "./restore-golive.js";
 import { heldCodeStagingDir } from "./restore-hold.js";
@@ -51,7 +52,6 @@ import { reconcileRestoreAfterBoot, settleInterruptedImports } from "./restore-r
 import { RESTORE_HOLD_MARKER_PATH } from "./restore-roots.js";
 import { buildImportStatusResponse, patchRestoreState } from "./restore-state.js";
 import { configureScheduledTaskAdapter, type PortableScheduledTask } from "./scheduled-task-adapter.js";
-import { runBackupTtlCleanerOnceForTests } from "./ttl-cleaner.js";
 import { ZipPartWriter } from "./zip-stream.js";
 
 // The imports whose passphrase was forgotten, through to the real registry.
@@ -426,8 +426,8 @@ describe("background apply of a full restore", () => {
     const after = await buildImportStatusResponse(getImport(id)!);
     expect(after.status).toBe("applied");
     expect(after.phase).toBe("done");
-    // Applied: its staging is gone, its record stays.
-    expect(existsSync(importStagingPath(id))).toBe(false);
+    // Applied by the restart, inside the boot: the staging is left for the applied-staging sweep, never deleted in the boot path.
+    expect(existsSync(importStagingPath(id))).toBe(true);
     expect(after.checklist.find((item) => item.kind === "reindexing")?.done).toBe(true);
 
     // Held until Go live: nothing starts while the marker is there.
@@ -451,6 +451,13 @@ describe("background apply of a full restore", () => {
     expect(live.enabled).toEqual(expect.arrayContaining(status.hold?.items ?? []));
     expect(enableChannelAccounts).toHaveBeenCalledWith([{ channel: "telegram", accountId: "default" }]);
     expect(jobs.get("task-1")?.enabled).toBe(true);
+
+    // Long after the boot, nothing the boot started has deleted the staging; the sweep does, and marks it.
+    expect(existsSync(importStagingPath(id))).toBe(true);
+    expect(listAppliedImportsWithStaging()).toEqual([id]);
+    expect(await runAppliedStagingSweep()).toBe(1);
+    expect(existsSync(importStagingPath(id))).toBe(false);
+    expect(listAppliedImportsWithStaging()).toEqual([]);
   });
 
   it("merges the rest of a full backup into an instance in use when Import chosen items leaves the instance part out", async () => {
@@ -468,8 +475,9 @@ describe("background apply of a full restore", () => {
     expect((await buildImportStatusResponse(getImport(id)!)).hold).toBeNull();
     expect(existsSync(join(stateDir(), PENDING_RESTORE_JOURNAL_PATH))).toBe(false);
     expect(existsSync(join(stateDir(), restoreStagingDir(id)))).toBe(false);
-    // Applied: its staging (the extracted entries, the parts' index) is deleted, and its record stays.
+    // Applied: its staging (the extracted entries, the parts' index) is deleted, marked cleared, and its record stays.
     expect(existsSync(importStagingPath(id))).toBe(false);
+    expect(listAppliedImportsWithStaging()).not.toContain(id);
     expect(getImport(id)?.appliedAt).toEqual(expect.any(Number));
     expect(listAudit(10, 0, { action: "import.apply", targetId: id })).toHaveLength(1);
     expect((await buildImportStatusResponse(getImport(id)!)).phase).toBe("done");
@@ -978,7 +986,7 @@ describe("the hold marker is always released", () => {
 });
 
 describe("the staging of applied imports", () => {
-  it("is deleted by the backup cleaner when an earlier applied import left it, and only then", async () => {
+  it("is deleted by the applied-staging sweep when an earlier applied import left it, and only then", async () => {
     const staged = (status: "applied" | "failed" | "needs_attention" | "previewed") => {
       const id = createImportRecord("operator").id;
       writeFileSync(join(importStagingDir(id), "left-behind.bin"), "parts and extracted entries");
@@ -987,14 +995,16 @@ describe("the staging of applied imports", () => {
     };
     const applied = staged("applied");
     const kept = (["failed", "needs_attention", "previewed"] as const).map((status) => staged(status));
-    await runBackupTtlCleanerOnceForTests();
+    expect(listAppliedImportsWithStaging()).toEqual([applied]);
+    expect(await runAppliedStagingSweep()).toBe(1);
     expect(existsSync(importStagingPath(applied))).toBe(false);
     expect(getImport(applied)?.status).toBe("applied");
     for (const id of kept) {
       expect(existsSync(join(importStagingPath(id), "left-behind.bin")), getImport(id)?.status).toBe(true);
     }
-    // A second sweep finds nothing to do, and the record still says what happened.
-    await runBackupTtlCleanerOnceForTests();
+    // Marked cleared: the next pass has nothing to do, and the record still says what happened.
+    expect(listAppliedImportsWithStaging()).toEqual([]);
+    expect(await runAppliedStagingSweep()).toBe(0);
     expect(getImport(applied)?.status).toBe("applied");
   });
 });
