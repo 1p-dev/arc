@@ -5,7 +5,7 @@ import {
   isAvatarNotModified,
   resolveAvatarCacheHeaders,
 } from "../../agents/avatar-cache.js";
-import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
+import { AVATAR_OPEN_FLAGS, loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import type { AgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import { handleGeneratedAvatarRequest } from "../../agents/generated-avatar.js";
 import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
@@ -24,6 +24,7 @@ const getConfigHome = (): string => resolveEasyConfigHome();
 // eslint-disable-next-line -- verbatim-move alias for the seam name
 const resolveWorkspaceDir = easyWorkspaceDir;
 import * as fs from "fs/promises";
+import type { FileHandle } from "fs/promises";
 import * as nodePath from "path";
 import { admitA2aHostedContext } from "../../a2a/conversation/admission.js";
 import { installA2aReplyPokeCallback } from "../../a2a/conversation/reply-poke.js";
@@ -48,7 +49,7 @@ import { MCP_HTTP_PATH, mcpHttpHandler } from "../../mcp-server/http-route.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { isValidAgentId } from "../../routing/session-key.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
-import { jobsHttpHandler } from "./handler.js";
+import { authorizesOperatorWrite, jobsHttpHandler } from "./handler.js";
 
 /**
  * Register every HTTP route the plugin owns:
@@ -306,6 +307,56 @@ export function installEasyHttpRoutes(): void {
   });
 }
 
+type ContainedAvatar = { kind: "open"; handle: FileHandle } | { kind: "escape" } | { kind: "missing" };
+
+/**
+ * Open an avatar file only when it lies inside the workspace, and hand back
+ * the open handle, so the file read is the file checked. The handle is opened
+ * first and its file compared with the one the real path names: a path
+ * swapped for a link elsewhere between the two is refused, and one swapped
+ * after the check is still read as the checked file.
+ */
+async function openContainedAvatar(workspaceRoot: string, candidate: string): Promise<ContainedAvatar> {
+  let handle: FileHandle;
+  try {
+    // Non-blocking: a named pipe opens at once and is refused as not a file.
+    handle = await fs.open(candidate, AVATAR_OPEN_FLAGS);
+  } catch {
+    return { kind: "missing" };
+  }
+  try {
+    const [realWorkspace, realFile] = await Promise.all([fs.realpath(workspaceRoot), fs.realpath(candidate)]);
+    if (realFile !== realWorkspace && !realFile.startsWith(realWorkspace + nodePath.sep)) {
+      await handle.close();
+      return { kind: "escape" };
+    }
+    const [opened, checked] = await Promise.all([handle.stat(), fs.stat(realFile)]);
+    if (opened.dev !== checked.dev || opened.ino !== checked.ino) {
+      await handle.close();
+      return { kind: "escape" };
+    }
+    if (!opened.isFile()) {
+      await handle.close();
+      return { kind: "missing" };
+    }
+    return { kind: "open", handle };
+  } catch {
+    await handle.close();
+    return { kind: "missing" };
+  }
+}
+
+/** The re-encoded image read through an open handle, or null when it does not decode. Closes the handle. */
+async function loadOpenedAvatar(handle: FileHandle): Promise<AgentAvatarHttpImage | null> {
+  try {
+    return await loadAgentAvatarHttpImage(handle);
+  } catch {
+    return null;
+  } finally {
+    await handle.close();
+  }
+}
+
 /**
  * The `/__avatars__/<agentId>` handler, and its `/__avatar-pool__/<slug>` sibling
  * below. Both are factories over their two closure captures rather than
@@ -316,6 +367,16 @@ export function installEasyHttpRoutes(): void {
  */
 export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: { warn: (message: string) => void } }) {
   return async (req: any, res: any) => {
+    // The prefix is read without sign-in, for <img> tags and for services
+    // such as Slack that fetch an agent's face. Anything that is not a read
+    // (a project avatar upload) needs the operator's sign-in. A CORS preflight
+    // carries no credentials and changes nothing.
+    const method = String(req.method ?? "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && method !== "OPTIONS" && !authorizesOperatorWrite(req)) {
+      res.writeHead(401, { "Content-Type": "text/plain", "WWW-Authenticate": "Bearer" });
+      res.end("unauthorized");
+      return;
+    }
     try {
       if (await handleProjectAvatarHttpRequest(deps, req, res)) {
         return;
@@ -341,13 +402,19 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
         res.end("not found");
         return;
       }
-      const agentId = decodeURIComponent(match[1] ?? "");
+      let agentId: string;
+      try {
+        agentId = decodeURIComponent(match[1] ?? "");
+      } catch {
+        // Malformed percent-encoding is a bad request, not a server error.
+        agentId = "";
+      }
       // The id becomes a folder under the state dir below, and this route is
-      // public. Anything that is not an agent id (an encoded `../`, a
-      // separator) never reaches a path: `%2E%2E%2Fworkspace-x` would read an
-      // agent.json an agent can write in its own workspace, naming any folder
-      // and file to serve.
-      if (!agentId || !isValidAgentId(agentId)) {
+      // public. Anything that is not exactly an agent id (an encoded `../`, a
+      // separator, surrounding space) never reaches a path:
+      // `%2E%2E%2Fworkspace-x` would read an agent.json an agent can write in
+      // its own workspace, naming any folder and file to serve.
+      if (!agentId || agentId !== agentId.trim() || !isValidAgentId(agentId)) {
         res.writeHead(400, { "Content-Type": "text/plain" });
         res.end("bad agent id");
         return;
@@ -478,48 +545,31 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       }
       // Guard against path traversal: the resolved avatar path must be
       // inside the workspace directory.
-      let avatarPath = nodePath.resolve(workspaceDir, avatarFilename);
+      const avatarPath = nodePath.resolve(workspaceDir, avatarFilename);
       const workspaceRoot = nodePath.resolve(workspaceDir);
       if (!avatarPath.startsWith(workspaceRoot + nodePath.sep) && avatarPath !== workspaceRoot) {
         res.writeHead(400, { "Content-Type": "text/plain" });
         res.end("invalid avatar path");
         return;
       }
-      // The check above normalises ".." but does not follow symlinks, and an
-      // agent can write a link inside its own workspace. Without this, a link
-      // whose path is contained but whose target is not would be read and
-      // served -- any file the runtime can read. Compare real paths; a missing
-      // file is left to the loader below, which falls back to avatar.webp.
-      try {
-        const realWorkspace = await fs.realpath(workspaceRoot);
-        const realAvatar = await fs.realpath(avatarPath);
-        if (realAvatar !== realWorkspace && !realAvatar.startsWith(realWorkspace + nodePath.sep)) {
-          res.writeHead(400, { "Content-Type": "text/plain" });
-          res.end("invalid avatar path");
-          return;
-        }
-      } catch {
-        // Unresolvable (usually not yet written): fall through to the loader.
+      const configured = await openContainedAvatar(workspaceRoot, avatarPath);
+      if (configured.kind === "escape") {
+        res.writeHead(400, { "Content-Type": "text/plain" });
+        res.end("invalid avatar path");
+        return;
       }
-      let image: AgentAvatarHttpImage;
-      try {
-        image = await loadAgentAvatarHttpImage(avatarPath);
-      } catch {
-        const fallbackPath = nodePath.resolve(workspaceDir, "avatar.webp");
-        if (fallbackPath !== avatarPath) {
-          try {
-            image = await loadAgentAvatarHttpImage(fallbackPath);
-            avatarPath = fallbackPath;
-          } catch {
-            res.writeHead(404, { "Content-Type": "text/plain" });
-            res.end("avatar not found");
-            return;
-          }
-        } else {
-          res.writeHead(404, { "Content-Type": "text/plain" });
-          res.end("avatar not found");
-          return;
-        }
+      // The configured file when it decodes as an image, else the workspace's
+      // avatar.webp; only ever the re-encoded image, never a file's own bytes.
+      let image = configured.kind === "open" ? await loadOpenedAvatar(configured.handle) : null;
+      const fallbackPath = nodePath.resolve(workspaceDir, "avatar.webp");
+      if (!image && fallbackPath !== avatarPath) {
+        const fallback = await openContainedAvatar(workspaceRoot, fallbackPath);
+        image = fallback.kind === "open" ? await loadOpenedAvatar(fallback.handle) : null;
+      }
+      if (!image) {
+        res.writeHead(404, { "Content-Type": "text/plain" });
+        res.end("avatar not found");
+        return;
       }
       // The URL that reaches here is fingerprinted by the avatar's mtime
       // (session-utils' buildAgentAvatarUrl), so a request whose `v` still

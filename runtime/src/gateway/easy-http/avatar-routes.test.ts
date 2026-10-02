@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -26,7 +27,13 @@ import { createAgentAvatarHttpHandler, createAvatarPoolHttpHandler } from "./rou
  * test.
  */
 
-const NOT_AN_IMAGE = "avatar-bytes-not-a-real-image";
+/** A real (tiny) WebP: the route serves only what decodes, re-encoded as PNG. */
+async function sampleWebp(colour = { r: 200, g: 10, b: 10 }): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  return await sharp({ create: { width: 8, height: 8, channels: 3, background: colour } })
+    .webp()
+    .toBuffer();
+}
 
 let stateDir = "";
 let workspaceDir = "";
@@ -103,10 +110,7 @@ beforeEach(async () => {
   workspaceDir = path.join(stateDir, "workspaces", "main");
   await fs.mkdir(workspaceDir, { recursive: true });
   avatarPath = path.join(workspaceDir, "avatar.webp");
-  // Deliberately not a real image: the transcoder rejects it and the loader
-  // falls back to serving the source bytes, which is the documented legacy path
-  // and makes the served body byte-exact without doubling the transcoder.
-  await fs.writeFile(avatarPath, NOT_AN_IMAGE, "utf8");
+  await fs.writeFile(avatarPath, await sampleWebp());
   await fs.mkdir(path.join(stateDir, "agents", "main"), { recursive: true });
   await fs.writeFile(
     path.join(stateDir, "agents", "main", "agent.json"),
@@ -133,7 +137,7 @@ describe("/__avatars__ cache policy (#659)", () => {
 
     expect(recorded.status).toBe(200);
     expect(recorded.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
-    expect(bodyLength(recorded)).toBe(Buffer.byteLength(NOT_AN_IMAGE));
+    expect(bodyLength(recorded)).toBeGreaterThan(0);
   });
 
   it("PIN: a request with no fingerprint keeps a short max-age but gains validators", async () => {
@@ -157,7 +161,7 @@ describe("/__avatars__ cache policy (#659)", () => {
     const first = await serve("/__avatars__/main");
     const etag = first.headers["etag"];
     // Control: the 200 really did carry a body, so the 304 below saves one.
-    expect(bodyLength(first)).toBe(Buffer.byteLength(NOT_AN_IMAGE));
+    expect(bodyLength(first)).toBeGreaterThan(0);
 
     const revalidated = await serve("/__avatars__/main", { "if-none-match": etag });
 
@@ -181,7 +185,7 @@ describe("/__avatars__ cache policy (#659)", () => {
     const recorded = await serve("/__avatars__/main", { "if-none-match": '"deadbeef-1"' });
 
     expect(recorded.status).toBe(200);
-    expect(bodyLength(recorded)).toBe(Buffer.byteLength(NOT_AN_IMAGE));
+    expect(bodyLength(recorded)).toBeGreaterThan(0);
   });
 
   it("PIN: rewriting the avatar retires the old fingerprint's immutable answer", async () => {
@@ -265,7 +269,8 @@ describe("/__avatars__ against hostile requests", () => {
       const recorded = await serve(`${url.pathname}${url.search}`);
 
       expect(recorded.status).toBe(200);
-      expect(String(recorded.body)).toBe(NOT_AN_IMAGE);
+      expect(recorded.headers["content-type"]).toBe("image/png");
+      expect(bodyLength(recorded)).toBeGreaterThan(0);
       expect(recorded.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
     } finally {
       if (previous === undefined) {
@@ -276,8 +281,91 @@ describe("/__avatars__ against hostile requests", () => {
     }
   });
 
+  it("never sends a file's own bytes: a hard-linked or copied non-image is no avatar", async () => {
+    const outside = path.join(stateDir, "private.txt");
+    await fs.writeFile(outside, PRIVATE_BYTES, "utf8");
+    await fs.rm(avatarPath);
+    await fs.link(outside, avatarPath);
+
+    const linked = await serve("/__avatars__/main");
+    expect(linked.status).toBe(404);
+    expect(String(linked.body ?? "")).not.toContain(PRIVATE_BYTES);
+
+    await fs.rm(avatarPath);
+    await fs.writeFile(avatarPath, PRIVATE_BYTES, "utf8");
+    clearAgentAvatarImageCacheForTests();
+    const copied = await serve("/__avatars__/main");
+    expect(copied.status).toBe(404);
+    expect(String(copied.body ?? "")).not.toContain(PRIVATE_BYTES);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a named pipe at the avatar path at once", async () => {
+    await fs.rm(avatarPath);
+    execFileSync("mkfifo", [avatarPath]);
+
+    const answer = await Promise.race([
+      serve("/__avatars__/main"),
+      new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 2000)),
+    ]);
+
+    expect(answer).not.toBe("hung");
+    expect((answer as Recorded).status).toBe(404);
+  });
+
+  it("refuses an avatar that is a link to a file outside the workspace", async () => {
+    const outside = path.join(stateDir, "elsewhere.webp");
+    await fs.writeFile(outside, await sampleWebp());
+    await fs.rm(avatarPath);
+    await fs.symlink(outside, avatarPath);
+
+    expect((await serve("/__avatars__/main")).status).toBe(400);
+  });
+
+  it("answers malformed encoding and an id with surrounding space as a bad request", async () => {
+    expect((await serve("/__avatars__/%E0%A4%A")).status).toBe(400);
+    expect((await serve("/__avatars__/%20main")).status).toBe(400);
+    expect((await serve("/__avatars__/main%20")).status).toBe(400);
+  });
+
   it("answers nothing below an agent's avatar", async () => {
     expect((await serve("/__avatars__/main/agent.json")).status).toBe(404);
+  });
+});
+
+/**
+ * What `avatar_set` leaves in a workspace (a pool image, a downloaded picture,
+ * an SVG) still shows: every avatar is served re-encoded as PNG.
+ */
+describe("/__avatars__ re-encodes every avatar it serves", () => {
+  it("serves a pool avatar as a PNG", async () => {
+    const pool = (await fs.readdir(resolveAvatarPoolDir())).find((name) => name.endsWith(".webp"));
+    expect(pool).toBeTruthy();
+    await fs.copyFile(path.join(resolveAvatarPoolDir(), pool ?? ""), avatarPath);
+
+    const recorded = await serve("/__avatars__/main");
+
+    expect(recorded.status).toBe(200);
+    expect(recorded.headers["content-type"]).toBe("image/png");
+    expect((recorded.body as Buffer).subarray(1, 4).toString("ascii")).toBe("PNG");
+  });
+
+  it("serves an SVG avatar as a PNG, never as SVG", async () => {
+    await fs.writeFile(
+      path.join(workspaceDir, "face.svg"),
+      '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#4f46e5"/></svg>',
+      "utf8",
+    );
+    await fs.writeFile(
+      path.join(stateDir, "agents", "main", "agent.json"),
+      JSON.stringify({ agent: { id: "main", workspace: workspaceDir, identity: { avatar: "face.svg" } } }),
+      "utf8",
+    );
+
+    const recorded = await serve("/__avatars__/main");
+
+    expect(recorded.status).toBe(200);
+    expect(recorded.headers["content-type"]).toBe("image/png");
+    expect(String(recorded.body)).not.toContain("<svg");
   });
 });
 

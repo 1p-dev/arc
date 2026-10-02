@@ -283,6 +283,16 @@ function checkBearerAuth(req: HeaderCarrier, opts: { deviceScope?: OperatorScope
 }
 
 /**
+ * A write from outside the `/__jobs__` routes, on a route that is otherwise
+ * read without sign-in (an avatar upload under `/__avatars__`): the same
+ * header rule as the uploads here, the shared runtime token or a paired
+ * device holding the write scope.
+ */
+export function authorizesOperatorWrite(req: HeaderCarrier): boolean {
+  return checkBearerAuth(req, { deviceScope: WRITE_SCOPE });
+}
+
+/**
  * Auth for the two file reads (`workspace-file`, `media-file`). Accepts:
  *   1. Authorization: Bearer <token>: the shared runtime token, or any
  *      non-revoked paired device's operator token (browsers hold only theirs).
