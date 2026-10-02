@@ -18,16 +18,25 @@
 
 import fs from "node:fs/promises";
 import { resolveEasyConfigPath } from "../canon/paths.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { composeAgentsListFromFiles } from "./agent-files.js";
-import { ConfigRuntimeRefreshError, readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
+import {
+  collectChangedPaths,
+  ConfigRuntimeRefreshError,
+  readConfigFileSnapshotForWrite,
+  writeConfigFile,
+} from "./io.js";
 import type { EasyConfig } from "./types.js";
 import {
   type ConfigWriteLease,
   ConfigWriteConflictError,
   DEFAULT_LOCK_TIMEOUT_MS,
   hashConfigSourceRaw,
+  isConfigWriteConflictError,
   withConfigWriteLease,
 } from "./write-transaction.js";
+
+const log = createSubsystemLogger("config/mutate");
 
 export type ConfigLockRelease = (() => Promise<void>) & { readonly lease: ConfigWriteLease };
 
@@ -134,20 +143,136 @@ export function composeAgentsIntoConfig<T extends Record<string, any> | null>(co
  * wall on ai.host.example.com from 0.3.258 to 0.3.266 and wrote nothing). A false, or
  * any failure of the unlocked read, takes the locked path as before, and the
  * mutator decides on the fresh locked read.
+ *
+ * A LOST COMPARE-AND-SWAP IS RETRIED HERE, by applying the mutator again. The
+ * lock keeps every cooperating writer out between the read and the write, so
+ * what can still move the file is a writer that does not take it (a hand edit,
+ * an older tool, a migration writing an agent file directly). The transaction
+ * then refuses and has written nothing, and the mutation is re-run on a fresh
+ * read: the mutator sees the other writer's change and decides again, which is
+ * never a replay of the bytes that lost. Bounded (`CONFIG_MUTATION_ATTEMPTS`),
+ * the first re-run at once and the rest after a short jittered pause; the last
+ * refusal is thrown. So a mutator must be safe to run more than once, as every
+ * one already had to be: it runs against whatever the file holds when the lock
+ * is taken, and a later call is indistinguishable from a re-run.
+ *
+ * ONLY WHEN THE TWO CHANGES ARE INDEPENDENT. If the other writer changed a key
+ * this mutation changed too (the same path, or one inside the other), that is
+ * a genuine conflict and it is refused without running the mutator again: a
+ * re-run would put this write's value over theirs, which is the loss the
+ * compare-and-swap exists to report.
  */
 export async function mutateConfigFile<T>(
   mutator: (config: Record<string, any>) => T | typeof SKIP_WRITE | Promise<T | typeof SKIP_WRITE>,
-  opts: {
-    lockTimeoutMs?: number;
-    label?: string;
-    agentFileDeleteIds?: readonly string[];
-    agentFileReviveIds?: readonly string[];
-    nothingToWrite?: (config: Record<string, any>) => boolean;
-  } = {},
+  opts: MutateConfigFileOptions = {},
 ): Promise<T | typeof SKIP_WRITE> {
   if (opts.nothingToWrite && (await nothingToWriteUnlocked(opts.nothingToWrite))) {
     return SKIP_WRITE;
   }
+  let lostAttempt: MutationAttempt | null = null;
+  for (let lost = 0; ; ) {
+    const attempt: MutationAttempt = {};
+    try {
+      return await mutateConfigFileOnce(mutator, opts, lostAttempt, attempt);
+    } catch (error) {
+      if (!isLostCompareAndSwap(error) || SAME_KEY_REFUSALS.has(error as object)) {
+        throw error;
+      }
+      lostAttempt = attempt;
+      lost += 1;
+      if (lost >= CONFIG_MUTATION_ATTEMPTS) {
+        throw error;
+      }
+      const pauseMs = conflictPauseMs(lost);
+      log.warn(
+        `${opts.label ?? "config-write"} lost the config compare-and-swap (${error instanceof Error ? error.message : String(error)}); ` +
+          `nothing was written, re-reading and applying the change again (attempt ${lost + 1} of ${CONFIG_MUTATION_ATTEMPTS}` +
+          `${pauseMs > 0 ? `, after ${pauseMs} ms` : ""})`,
+      );
+      if (pauseMs > 0) {
+        await new Promise<void>((resolve) => setTimeout(resolve, pauseMs));
+      }
+    }
+  }
+}
+
+type MutateConfigFileOptions = {
+  lockTimeoutMs?: number;
+  label?: string;
+  /**
+   * Read when the write is made, after the mutator has run, so a mutator that
+   * decides an id on the fresh config can fill the array in place
+   * (`dev-fake`, the A2A import registration). A re-run must reset it.
+   */
+  agentFileDeleteIds?: readonly string[];
+  agentFileReviveIds?: readonly string[];
+  nothingToWrite?: (config: Record<string, any>) => boolean;
+};
+
+/**
+ * How many times a mutation is applied before a lost compare-and-swap is
+ * reported. Four: under the lock a loss needs a writer from outside it, and
+ * one that wins three fresh reads in a row is contention the caller should
+ * hear about rather than wait out.
+ */
+export const CONFIG_MUTATION_ATTEMPTS = 4;
+
+/** Nothing before the first re-read; after that a short pause, jittered so two losers do not collide again. */
+function conflictPauseMs(lost: number): number {
+  if (lost <= 1) {
+    return 0;
+  }
+  return 25 * lost + Math.floor(Math.random() * 50 * lost);
+}
+
+/**
+ * A refusal that changed nothing. `persisted` is the transaction's own mark of
+ * a write that did land (a refresh or lock finalisation failed after it); that
+ * one must never be applied again.
+ */
+function isLostCompareAndSwap(error: unknown): boolean {
+  return isConfigWriteConflictError(error) && (error as { persisted?: unknown }).persisted !== true;
+}
+
+/** What one attempt read and what its mutator made of it, kept for the next attempt to compare against. */
+type MutationAttempt = { read?: Record<string, unknown>; wrote?: Record<string, unknown> };
+
+/** Refusals that are the answer, not a race to run again. */
+const SAME_KEY_REFUSALS = new WeakSet<object>();
+
+/** True when `path` is `ancestor` or lies inside it. */
+function isAtOrInside(path: string, ancestor: string): boolean {
+  return path === ancestor || ancestor === "" || path.startsWith(`${ancestor}.`) || path.startsWith(`${ancestor}[`);
+}
+
+/**
+ * A path the lost attempt changed that the config has since changed under it,
+ * or null when the two sets of changes touch different keys.
+ */
+function changedUnderLostAttempt(lost: MutationAttempt, fresh: Record<string, unknown>): string | null {
+  if (!lost.read || !lost.wrote) {
+    return null;
+  }
+  const ours = new Set<string>();
+  collectChangedPaths(lost.read, lost.wrote, "", ours);
+  const theirs = new Set<string>();
+  collectChangedPaths(lost.read, fresh, "", theirs);
+  for (const mine of ours) {
+    for (const other of theirs) {
+      if (isAtOrInside(mine, other) || isAtOrInside(other, mine)) {
+        return mine;
+      }
+    }
+  }
+  return null;
+}
+
+async function mutateConfigFileOnce<T>(
+  mutator: (config: Record<string, any>) => T | typeof SKIP_WRITE | Promise<T | typeof SKIP_WRITE>,
+  opts: MutateConfigFileOptions,
+  lostAttempt: MutationAttempt | null,
+  attempt: MutationAttempt,
+): Promise<T | typeof SKIP_WRITE> {
   // The transaction's one number. A second default of five seconds here
   // outlived 8e6f5ee96's fix to `acquireConfigLock`, so every boot writer that
   // named no wait of its own still gave up at five (#879: dev-fake).
@@ -160,10 +285,24 @@ export async function mutateConfigFile<T>(
     // the mutator must see the file-backed agents or its existence checks and
     // list edits operate on an empty list.
     const config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>);
+    if (lostAttempt) {
+      const clash = changedUnderLostAttempt(lostAttempt, config);
+      if (clash !== null) {
+        const refusal = new ConfigWriteConflictError(
+          `another writer changed ${clash || "the config"} while this write was changing it; nothing was written.`,
+        );
+        SAME_KEY_REFUSALS.add(refusal);
+        throw refusal;
+      }
+    }
+    // Kept only to compare with if this attempt loses. A copy, because the
+    // mutator changes `config` in place.
+    attempt.read = structuredClone(config);
     const result = await mutator(config);
     if (result === SKIP_WRITE) {
       return SKIP_WRITE;
     }
+    attempt.wrote = config;
     // The write baseline only when there is a write. It is the full validated
     // snapshot (includes, env references, plugin schemas), and it used to be
     // read before the mutator on every call, so every writer that found

@@ -34,8 +34,8 @@ import { invalidateImportedAgentCache } from "../../agents/policy/imported-agent
 import { forgetDeletedAgentRows } from "../../agents/registry/delete.js";
 import { isA2aGrantUsable } from "../../canon/a2a-grant-state.js";
 import { pruneAgentConfig } from "../../commands/agents.config.js";
-import { loadConfig } from "../../config/config.js";
-import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
+import { mutateConfigFile } from "../../config/mutate.js";
+import type { EasyConfig } from "../../config/types.js";
 import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -87,8 +87,6 @@ export async function removeImportedAgent(input: {
 
   await deleteA2aImportedAgent(input.localAgentId);
 
-  const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
-  const pruned = pruneAgentConfig(loadConfig(), input.localAgentId);
   // `agentFileDeleteIds` IS THE REMOVAL. Per-agent files are the storage model
   // -- `agentFilesMode` defaults to "only" -- so pruning the root config and
   // leaving `<state>/agents/<id>/agent.json` removes nothing: composition reads
@@ -97,9 +95,20 @@ export async function removeImportedAgent(input: {
   // the same agent, climbing once per cycle. `agents.delete` has always passed
   // it; this module said it mirrored `agents.delete` and did not.
   //
-  // `baseline.writeOptions` stays: it is the concurrency check, and the two are
-  // different jobs.
-  await writeConfigFile(pruned.config, { ...baseline.writeOptions, agentFileDeleteIds: [input.localAgentId] });
+  // A MUTATION OF THE FRESH CONFIG, under the config lock. It used to read a
+  // write baseline and write a prune of `loadConfig()` against it, so a writer
+  // that committed in between refused this write AFTER the grant was revoked
+  // and the mapping dropped: the person was told "unavailable", the entry stayed
+  // on the roster with nothing behind it, and trying again answered
+  // `not_imported`. `pruneAgentConfig` returns every key of the config it was
+  // given, so assigning its result over the fresh read is exactly the prune.
+  await mutateConfigFile(
+    (fresh) => {
+      Object.assign(fresh, pruneAgentConfig(fresh as EasyConfig, input.localAgentId).config);
+      return true;
+    },
+    { label: WRITER_LABEL, agentFileDeleteIds: [input.localAgentId] },
+  );
   invalidateImportedAgentCache();
   // The rows the agent leaves in the catalogues go with it, as they do for
   // `agents.delete`: its project memberships, tags and applied updates (and a
