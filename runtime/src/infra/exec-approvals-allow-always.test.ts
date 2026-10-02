@@ -1039,6 +1039,8 @@ describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then eas
       "easy-docs pdf inspect file.pdf --json",
       "easy-docs pdf fill form.pdf values.json completed.pdf",
       "easy-docs pptx validate deck.pptx --render --json && easy-docs pptx montage deck.pptx overview.png",
+      // The deck script runs as `node deck.mjs` would, which Most things already runs.
+      "easy-docs pptx build deck.mjs deck.pptx && easy-docs pptx validate deck.pptx --render --json",
       "markitdown report.pdf > report.md",
       "ocrmypdf --skip-text input.pdf output-ocr.pdf && pdftotext -layout output-ocr.pdf -",
       "img2pdf page-1.png page-2.png -o scan.pdf",
@@ -1051,12 +1053,12 @@ describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then eas
     }
   });
 
-  it("asks about the forms that run code they name, even under Most things", () => {
+  it("asks about the forms that run code they name, or name no deck script, even under Most things", () => {
     const { dir } = bin(["easy-docs", "ocrmypdf", "pandoc"]);
 
     for (const command of [
-      "easy-docs pptx build deck.mjs deck.pptx",
-      "easy-docs --json pptx build deck.mjs deck.pptx",
+      "easy-docs pptx build",
+      "easy-docs --json pptx build -x deck.pptx",
       "ocrmypdf --plugin ./plugin.py input.pdf output.pdf",
       "ocrmypdf @options.txt input.pdf output.pdf",
       "pandoc report.md --pdf-engine=./weasyprint -o report.pdf",

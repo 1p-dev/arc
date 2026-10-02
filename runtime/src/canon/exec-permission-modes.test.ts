@@ -145,6 +145,10 @@ describe("the everyday list (section 3, decision 7)", () => {
     ["easy-docs pptx validate deck.pptx --render"],
     ["easy-docs pptx replace-text deck.pptx changes.json out.pptx"],
     ["easy-docs doctor --json"],
+    // It runs the deck script it names, as `node deck.mjs` does (2026-10-02).
+    ["easy-docs pptx build deck.mjs deck.pptx"],
+    ["easy-docs --json pptx build ./decks/q3.mjs out/q3.pptx"],
+    ["easy-docs pptx --json build deck.mjs deck.pptx"],
     ["ocrmypdf --skip-text input.pdf output-ocr.pdf"],
     ["ocrmypdf -l eng --tesseract-config cfg input.pdf output.pdf"],
     ["pandoc report.md --standalone --pdf-engine=weasyprint --css report.css -o report.pdf"],
@@ -203,10 +207,10 @@ describe("the everyday list (section 3, decision 7)", () => {
     ["pandoc -sfreader.lua notes.txt"],
     ["pandoc --fr=reader.lua notes.txt"],
     ["pandoc --print-default-template=writer.lua"],
-    // Easy's document tool runs the deck script `pptx build` names, wherever its flags sit.
-    ["easy-docs pptx build deck.mjs deck.pptx"],
-    ["easy-docs --json pptx build deck.mjs deck.pptx"],
-    ["easy-docs pptx --json build deck.mjs deck.pptx"],
+    // `pptx build` is everyday only when it names the deck script, wherever its flags sit.
+    ["easy-docs pptx build"],
+    ["easy-docs --json pptx build"],
+    ["easy-docs pptx build -x deck.pptx"],
     // ocrmypdf imports the Python file `--plugin` names; argparse takes a prefix, and `@file` holds more arguments.
     ["ocrmypdf --plugin ./plugin.py input.pdf output.pdf"],
     ["ocrmypdf --plugin=plugin.py input.pdf output.pdf"],

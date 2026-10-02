@@ -194,9 +194,10 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "libreoffice",
   // Easy's own document tools and the rest of the PDF pipeline the bundled
   // `pdf` skills use (the operator's ruling, 2026-10-02): build, validate,
-  // render and inspect pages, OCR, fonts. `easy-docs` and `ocrmypdf` count only
-  // in the form `isEverydayInvocation` accepts: `easy-docs pptx build` imports
-  // the script it names, and `ocrmypdf --plugin` the Python file it names.
+  // render and inspect pages, OCR, fonts. `easy-docs pptx build` runs the deck
+  // script it names, as `node deck.mjs` does, so it counts only when it names
+  // one; `ocrmypdf` counts only without `--plugin`, which imports a Python file
+  // (`isEverydayInvocation`).
   "easy-docs",
   "markitdown",
   "ocrmypdf",
@@ -314,9 +315,11 @@ function isEverydayPandoc(args: readonly string[]): boolean {
  * - `mutool run`, which runs a JavaScript file.
  * - `soffice` and `libreoffice` unless both `--headless` and `--convert-to`
  *   are given, and never with a macro URL.
- * - `easy-docs pptx build`, which imports the deck script it names. Its
- *   `--json` and `--render` flags are read wherever they sit, so they are
- *   stepped over to find the command.
+ * - `easy-docs pptx build` without a deck script to build from. It imports
+ *   and runs the script it names, as `node deck.mjs` does, which Most things
+ *   runs (the coordinator's ruling, 2026-10-02), so naming a file keeps it
+ *   everyday. Its `--json` and `--render` flags are read wherever they sit,
+ *   so they are stepped over to find the command and the file.
  * - `ocrmypdf` with `--plugin` (or a prefix of it, which argparse accepts),
  *   which imports the Python file it names, or an `@file` argument, which
  *   reads more arguments, `--plugin` among them, from that file.
@@ -342,7 +345,11 @@ export function isEverydayInvocation(argv: readonly string[]): boolean {
       return isEverydayPandoc(args);
     case "easy-docs": {
       const words = args.filter((token) => token !== "--json" && token !== "--render");
-      return !(words[0] === "pptx" && words[1] === "build");
+      if (words[0] === "pptx" && words[1] === "build") {
+        const script = words[2] ?? "";
+        return script !== "" && !script.startsWith("-");
+      }
+      return true;
     }
     case "ocrmypdf":
       return !args.some((token) => {
