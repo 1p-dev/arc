@@ -6,7 +6,8 @@ type DraftStreamParams = Parameters<typeof createSlackDraftStream>[0];
 type DraftSendFn = NonNullable<DraftStreamParams["send"]>;
 type DraftRemoveFn = NonNullable<DraftStreamParams["remove"]>;
 
-// One Slack reply is one message. The preview of a reply is posted at its
+// One Slack reply is one message. (Who the preview is posted as is pinned in
+// `draft-stream.test.ts`.) The preview of a reply is posted at its
 // first partial and becomes the reply when the final text is edited into it;
 // every other path that posts the reply must leave no preview beside it. On
 // mai (2026-10-02) a short reply ended while its preview's first post was
@@ -100,25 +101,5 @@ describe("a Slack reply delivered over its preview", () => {
     expect(h.send).not.toHaveBeenCalled();
     expect(h.remove).not.toHaveBeenCalled();
     expect(h.deliverNormally).toHaveBeenCalledTimes(1);
-  });
-});
-
-describe("the Slack reply preview", () => {
-  it("is posted under the agent's name, which an edit cannot change later", async () => {
-    const send = vi.fn<DraftSendFn>(async () => ({ channelId: "C1", messageId: "111.222" }));
-    const draft = createSlackDraftStream({
-      target: "user:U1",
-      token: "xoxb-test",
-      throttleMs: 250,
-      identity: { username: "Mai", iconEmoji: ":robot_face:" },
-      send,
-    });
-    draft.update("Hi");
-    await draft.flush();
-    expect(send).toHaveBeenCalledWith(
-      "user:U1",
-      "Hi",
-      expect.objectContaining({ identity: { username: "Mai", iconEmoji: ":robot_face:" } }),
-    );
   });
 });

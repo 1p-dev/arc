@@ -7,6 +7,7 @@ const originalSlackActionRuntime = { ...slackActionRuntime };
 const deleteSlackMessage = vi.fn(async (..._args: unknown[]) => ({}));
 const downloadSlackFile = vi.fn(async (..._args: unknown[]) => null);
 const editSlackMessage = vi.fn(async (..._args: unknown[]) => ({}));
+const openSlackDirectMessage = vi.fn(async (..._args: unknown[]) => "D0OPERDM1");
 const getSlackMemberInfo = vi.fn(async (..._args: unknown[]) => ({}));
 const listSlackEmojis = vi.fn(async (..._args: unknown[]) => ({}));
 const listSlackPins = vi.fn(async (..._args: unknown[]) => ({}));
@@ -94,6 +95,7 @@ describe("handleSlackAction", () => {
       listSlackEmojis,
       listSlackPins,
       listSlackReactions,
+      openSlackDirectMessage,
       parseSlackBlocksInput,
       pinSlackMessage,
       reactSlackMessage,
@@ -341,6 +343,26 @@ describe("handleSlackAction", () => {
     expect(editSlackMessage).toHaveBeenCalledWith("C123", "123.456", "", {
       blocks: expectedBlocks,
     });
+  });
+
+  // mai, 2026-10-02: an operator question sent to the operator's bare Slack
+  // user id was answered, and settling its Slack message failed with "Slack
+  // channel id is required": the delivery names the DM by its person.
+  it.each(["U0123OPERAT", "user:U0123OPERAT"])("edits a message in the DM named by its person (%s)", async (to) => {
+    await handleSlackAction(
+      { action: "editMessage", channelId: to, messageId: "1790000000.000100", content: "Settled" },
+      slackConfig(),
+    );
+
+    expect(openSlackDirectMessage).toHaveBeenCalledWith("U0123OPERAT", {});
+    expect(editSlackMessage).toHaveBeenCalledWith("D0OPERDM1", "1790000000.000100", "Settled", { blocks: undefined });
+  });
+
+  it("acts on a channel id as given, opening no DM", async () => {
+    await handleSlackAction({ action: "deleteMessage", channelId: "C123", messageId: "123.456" }, slackConfig());
+
+    expect(openSlackDirectMessage).not.toHaveBeenCalled();
+    expect(deleteSlackMessage).toHaveBeenCalledWith("C123", "123.456");
   });
 
   it("requires content or blocks for editMessage", async () => {

@@ -80,6 +80,24 @@ describe("editSlackMessage blocks", () => {
     );
   });
 
+  // #904: a settled operator question's message kept its buttons, because
+  // Slack keeps a message's blocks through an update that names none.
+  it("replaces a message's blocks when the edit carries text alone", async () => {
+    const client = createSlackEditTestClient();
+
+    await editSlackMessage("D0OPERDM1", "171234.567", "Test for #904: please press B.\n\n✅ B", {
+      token: "xoxb-test",
+      client,
+    });
+
+    expect(client.chat.update).toHaveBeenCalledWith({
+      channel: "D0OPERDM1",
+      ts: "171234.567",
+      text: "Test for #904: please press B.\n\n✅ B",
+      blocks: [],
+    });
+  });
+
   it("rejects empty blocks arrays", async () => {
     const client = createSlackEditTestClient();
 

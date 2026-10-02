@@ -6,6 +6,7 @@ import { clearAgentAvatarImageCacheForTests } from "../../agents/avatar-http-ima
 import { GENERATED_AVATAR_VERSION } from "../../agents/generated-avatar.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import type { EasyConfig } from "../../config/config.js";
+import { resolveAgentOutboundIdentity } from "../../infra/outbound/identity.js";
 import { listAgentsForGateway } from "../session-utils.js";
 import { createAgentAvatarHttpHandler, createAvatarPoolHttpHandler } from "./routes.js";
 
@@ -203,6 +204,80 @@ describe("/__avatars__ cache policy (#659)", () => {
 
     expect(recorded.status).toBe(404);
     expect(recorded.headers["cache-control"]).toBeUndefined();
+  });
+});
+
+/**
+ * The route is public: Slack fetches an agent's face from it as `icon_url`
+ * (#904), and anyone can ask it for anything. Only an agent's own avatar
+ * image ever comes back.
+ */
+describe("/__avatars__ against hostile requests", () => {
+  const PRIVATE_BYTES = "not-for-anyone-outside";
+
+  it("refuses an id that is not an agent id, so an encoded ../ reaches no folder", async () => {
+    // An agent can write in its own workspace; a planted agent.json there
+    // named the whole state dir as its workspace and a secret as its avatar.
+    await fs.mkdir(path.join(stateDir, "workspace-evil"), { recursive: true });
+    await fs.writeFile(
+      path.join(stateDir, "workspace-evil", "agent.json"),
+      JSON.stringify({ agent: { id: "evil", workspace: stateDir, identity: { avatar: "secret.json" } } }),
+      "utf8",
+    );
+    await fs.writeFile(path.join(stateDir, "secret.json"), PRIVATE_BYTES, "utf8");
+
+    for (const id of [
+      "%2E%2E%2Fworkspace-evil",
+      "..%2Fworkspace-evil",
+      "%2e%2e%5Cworkspace-evil",
+      "main%2F..%2F..%2Fsecret.json",
+    ]) {
+      const recorded = await serve(`/__avatars__/${id}`);
+      expect(recorded.status, id).toBe(400);
+      expect(String(recorded.body ?? ""), id).not.toContain(PRIVATE_BYTES);
+    }
+  });
+
+  it("never sends a file that is not an image, even one an agent names as its avatar", async () => {
+    await fs.writeFile(path.join(workspaceDir, "notes.txt"), PRIVATE_BYTES, "utf8");
+    await fs.writeFile(
+      path.join(stateDir, "agents", "main", "agent.json"),
+      JSON.stringify({ agent: { id: "main", workspace: workspaceDir, identity: { avatar: "notes.txt" } } }),
+      "utf8",
+    );
+
+    const recorded = await serve("/__avatars__/main");
+
+    expect(String(recorded.body ?? "")).not.toContain(PRIVATE_BYTES);
+  });
+
+  it("serves the URL Slack is given as icon_url, without sign-in, as that agent's avatar", async () => {
+    const previous = process.env.EASY_PUBLIC_URL;
+    process.env.EASY_PUBLIC_URL = "https://mai.example";
+    try {
+      const cfg = {
+        agents: { list: [{ id: "main", default: true, workspace: workspaceDir, identity: { avatar: "avatar.webp" } }] },
+      } as EasyConfig;
+      const iconUrl = resolveAgentOutboundIdentity(cfg, "main")?.avatarUrl;
+      expect(iconUrl).toMatch(/^https:\/\/mai\.example\/__avatars__\/main\?v=/);
+
+      const url = new URL(iconUrl ?? "");
+      const recorded = await serve(`${url.pathname}${url.search}`);
+
+      expect(recorded.status).toBe(200);
+      expect(String(recorded.body)).toBe(NOT_AN_IMAGE);
+      expect(recorded.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EASY_PUBLIC_URL;
+      } else {
+        process.env.EASY_PUBLIC_URL = previous;
+      }
+    }
+  });
+
+  it("answers nothing below an agent's avatar", async () => {
+    expect((await serve("/__avatars__/main/agent.json")).status).toBe(404);
   });
 });
 

@@ -77,7 +77,13 @@ export async function loadAgentAvatarHttpImage(filePath: string): Promise<AgentA
     } catch {
       // A malformed or unsupported legacy image should keep rendering exactly
       // as it did before this optimisation rather than turning into a 500.
-      return { data: source, contentType: contentTypeForAvatarPath(filePath), ...stamp };
+      // Only an image file, though: the avatar route is public, and a file
+      // that is not one is never sent as its raw bytes.
+      const contentType = contentTypeForAvatarPath(filePath);
+      if (!contentType.startsWith("image/")) {
+        throw new Error("not an image file");
+      }
+      return { data: source, contentType, ...stamp };
     }
   })();
 

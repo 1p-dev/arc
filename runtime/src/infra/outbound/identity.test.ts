@@ -1,7 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const resolveAgentIdentityMock = vi.hoisted(() => vi.fn());
 const resolveAgentAvatarMock = vi.hoisted(() => vi.fn());
+const resolveAgentAvatarFileMock = vi.hoisted(() => vi.fn((): string | null => null));
 
 vi.mock("../../agents/identity.js", () => ({
   resolveAgentIdentity: (...args: unknown[]) => resolveAgentIdentityMock(...args),
@@ -9,6 +13,7 @@ vi.mock("../../agents/identity.js", () => ({
 
 vi.mock("../../agents/identity-avatar.js", () => ({
   resolveAgentAvatar: (...args: unknown[]) => resolveAgentAvatarMock(...args),
+  resolveAgentAvatarFile: (...args: unknown[]) => resolveAgentAvatarFileMock(...(args as [])),
 }));
 
 type IdentityModule = typeof import("./identity.js");
@@ -93,5 +98,48 @@ describe("resolveAgentOutboundIdentity", () => {
       name: "Agent Smith",
       emoji: "🕶️",
     });
+  });
+});
+
+// #904: Slack showed Mai's name but not her face. Slack fetches `icon_url`
+// itself, so a local avatar is offered through the instance's public avatar
+// route on its public address, never a path behind sign-in.
+describe("an agent's own avatar as a public URL", () => {
+  let avatarFile = "";
+
+  beforeEach(() => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "outbound-identity-"));
+    avatarFile = path.join(dir, "avatar.webp");
+    fs.writeFileSync(avatarFile, "face");
+    resolveAgentIdentityMock.mockReturnValue({ name: "Mai" });
+    resolveAgentAvatarMock.mockReturnValue({ kind: "local", filePath: avatarFile });
+    resolveAgentAvatarFileMock.mockReturnValue(avatarFile);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(path.dirname(avatarFile), { recursive: true, force: true });
+  });
+
+  it("offers it on the public address, fingerprinted so a new face is a new URL", () => {
+    vi.stubEnv("EASY_PUBLIC_URL", "https://mai.example/");
+    const version = Math.floor(fs.statSync(avatarFile).mtimeMs).toString(36);
+
+    expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({
+      name: "Mai",
+      avatarUrl: `https://mai.example/__avatars__/main?v=${version}`,
+    });
+  });
+
+  it("offers none without an https public address, or without an avatar file", () => {
+    vi.stubEnv("EASY_PUBLIC_URL", "");
+    expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
+
+    vi.stubEnv("EASY_PUBLIC_URL", "http://mai.example");
+    expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
+
+    vi.stubEnv("EASY_PUBLIC_URL", "https://mai.example");
+    resolveAgentAvatarFileMock.mockReturnValue(null);
+    expect(resolveAgentOutboundIdentity({} as never, "main")).toEqual({ name: "Mai" });
   });
 });

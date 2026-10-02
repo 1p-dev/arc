@@ -22,11 +22,7 @@ export function createSlackDraftStream(params: {
   maxChars?: number;
   throttleMs?: number;
   resolveThreadTs?: () => string | undefined;
-  /**
-   * The agent's name and avatar, as its reply is posted with. The preview IS
-   * the reply once the final text is edited into it, and an edit cannot change
-   * who a message is from, so a preview posted as the app stayed the app's.
-   */
+  /** The agent the preview is posted as (Slack keeps a message's poster through every edit). */
   identity?: SlackSendIdentity;
   onMessageSent?: () => void;
   log?: (message: string) => void;
