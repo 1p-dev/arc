@@ -21,6 +21,7 @@
 import type { PluginRuntime } from "easy/plugin-sdk/core";
 import { buildAgentMainSessionKey, unverifiedPeerId } from "easy/plugin-sdk/routing";
 import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
+import { normaliseAddress } from "./accounts.js";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
 import type { NormalisedInboundEmail } from "./types.js";
 
@@ -129,19 +130,15 @@ export function resetSenderTrustNoticesForTests(): void {
  * Is this address one of the gateway's configured owners
  * (`commands.ownerAllowFrom`, bare or `email:`-prefixed)? The account
  * allowlist is the other way an email address becomes the owner, and the
- * pipeline already answered that one.
+ * pipeline already answered that one. Compared without a `+tag` on either
+ * side, as routing keys a correspondent: `owner+x@` claims to be `owner@`.
  */
 function isConfiguredOwner(address: string, cfg: unknown): boolean {
   const entries = (cfg as { commands?: { ownerAllowFrom?: unknown } } | null)?.commands?.ownerAllowFrom;
   if (!address || !Array.isArray(entries)) return false;
-  const wanted = address.trim().toLowerCase();
+  const wanted = normaliseAddress(address);
   return entries.some(
-    (entry) =>
-      typeof entry === "string" &&
-      entry
-        .trim()
-        .toLowerCase()
-        .replace(/^email:/, "") === wanted,
+    (entry) => typeof entry === "string" && normaliseAddress(entry.trim().replace(/^email:/i, "")) === wanted,
   );
 }
 
@@ -253,7 +250,7 @@ export async function dispatchAcceptedEmail(params: {
     // The conversation a reply belongs to: the unverified one, so an email
     // answer threads and is recorded there, never in the owner's thread
     // (`buildToolContext` in channel.ts reads it).
-    ...(downgraded ? { NativeChannelId: unverifiedPeerId(fromAddress) } : {}),
+    ...(downgraded ? { NativeChannelId: unverifiedPeerId(outcome.peer.id) } : {}),
   });
 
   // Fire dispatch. The framework runs the message_received hook (which the

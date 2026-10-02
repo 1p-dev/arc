@@ -272,6 +272,28 @@ describe("sender trust", () => {
     expect(stranger.context.SessionKey).toBe("agent:main:email:someone@example.net");
   });
 
+  it("keeps a forged owner+tag apart from the owner's session, as routing keys it", async () => {
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+    // The owner is known only by commands.ownerAllowFrom; the forgery adds a +tag.
+    const outcome = await run(mail([GMAIL_FAIL], "owner+x@example.com"), account({ allowFrom: [] }));
+    expect(outcome.peer.id).toBe(OWNER);
+    const { context } = await deliver(outcome, { commands: { ownerAllowFrom: [`email:${OWNER}`] } });
+    expect(context.SessionKey).toBe(`agent:main:email:unverified:${OWNER}`);
+    expect(context.NativeChannelId).toBe(`unverified:${OWNER}`);
+    expect(context.SenderIdentityUnverified).toBe(true);
+    expect(String(context.Body)).toContain("Sender trust: unverified");
+    // The same through a domain allowlist entry and a +tagged owner entry.
+    const viaDomain = await run(mail([GMAIL_FAIL], "owner+y@example.com"), account({ allowFrom: ["@example.com"] }));
+    expect(viaDomain.senderTrust).toMatchObject({ kind: "unverified", allowlisted: true });
+    expect(
+      (
+        await deliver(await run(mail([GMAIL_FAIL], "owner+z@example.com"), account({ allowFrom: [] })), {
+          commands: { ownerAllowFrom: ["Owner+Work@Example.com"] },
+        })
+      ).context.SessionKey,
+    ).toBe(`agent:main:email:unverified:${OWNER}`);
+  });
+
   it("tells the operator once a day per account, naming only the domain", async () => {
     log = vi.spyOn(console, "log").mockImplementation(() => {});
     await deliver(await run(mail([GMAIL_FAIL])));

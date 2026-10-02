@@ -28,6 +28,7 @@
 // wrote, so trust applies there only when the account names the authserv-id
 // to expect; without one it is `unavailable` and nothing changes.
 
+import { normaliseAddress } from "../accounts.js";
 import type { EmailFilterConfig, NormalisedInboundEmail } from "../types.js";
 import type { DmarcRequirement } from "./header-auth.js";
 import { matchesSenderPattern } from "./sender-canonical.js";
@@ -84,7 +85,18 @@ export function assessSenderTrust(
   if (msg.raw.source === "webhook" && !expectedAuthServId) {
     return { kind: "unavailable" };
   }
-  const allowlisted = Boolean(msg.from.address) && matchesSenderPattern(msg.from.address, filters.allowFrom ?? []);
+  // Without a `+tag` too, as routing keys a correspondent: a forged
+  // `owner+x@` claims to be `owner@` and must be kept apart as `owner@` would.
+  const allowFrom = filters.allowFrom ?? [];
+  const allowlisted =
+    Boolean(msg.from.address) &&
+    (matchesSenderPattern(msg.from.address, allowFrom) ||
+      matchesSenderPattern(
+        normaliseAddress(msg.from.address),
+        allowFrom.map((entry) =>
+          entry.includes("*") || entry.trim().startsWith("@") ? entry : normaliseAddress(entry),
+        ),
+      ));
   const unverified = (reason: string): SenderTrust => ({ kind: "unverified", reason, requirement, allowlisted });
 
   if ((msg.fromAddressCount ?? 1) > 1) {
