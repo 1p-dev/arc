@@ -28,6 +28,21 @@ vi.mock("../agents/tools/host-site.js", () => ({
 // A stand-in `skill` applier that records what the staging directory holds
 // when it runs: the apply must have extracted this entity's files, and only
 // its own.
+// Runs once, just before a part's checksum is taken: between the import being read and its count.
+const beforeHash = vi.hoisted(() => ({ once: null as null | (() => void) }));
+vi.mock("./prepared-set.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./prepared-set.js")>();
+  return {
+    ...actual,
+    sha256File: async (file: string) => {
+      const hook = beforeHash.once;
+      beforeHash.once = null;
+      hook?.();
+      return await actual.sha256File(file);
+    },
+  };
+});
+
 const skillApply = vi.hoisted(() => ({
   seen: [] as Array<{ id: string; check: Record<string, boolean>; archive: boolean }>,
   probe: null as null | ((entity: ManifestEntity, ctx: ApplyContext) => Record<string, boolean>),
@@ -231,6 +246,23 @@ function received(importId: string, from: string, uploadName: string): string {
 // ---------------------------------------------------------------------------
 // Parts
 // ---------------------------------------------------------------------------
+
+describe("a part counted in while its import is closed", () => {
+  it("leaves the import closed: a pull refused meanwhile is never reopened as uploading", async () => {
+    const [part1, part2] = await writeTwoPartArchive("closedwhile", path.join(tmp, "src-closed"));
+    const rec = staging.createImportRecord("operator");
+    // The pull refuses the move while part 1 is being read: the import is failed meanwhile (move/target.ts `end`).
+    beforeHash.once = () => registry.updateImportStatus(rec.id, "failed", { error: "pull refused: part_too_large" });
+    await staging.stageReceivedPart(rec.id, received(rec.id, part1, "a"), "a.zip");
+    expect(registry.getImport(rec.id)?.status).toBe("failed");
+    // And the next part finds it closed.
+    expect(await staging.stageReceivedPart(rec.id, received(rec.id, part2, "b"), "b.zip")).toMatchObject({
+      ok: false,
+      code: "import_closed",
+    });
+    expect(registry.getImport(rec.id)?.status).toBe("failed");
+  });
+});
 
 describe("every part starts with part.json", () => {
   it("is the first entry, stored uncompressed, naming the export and the part", async () => {

@@ -835,14 +835,21 @@ export async function stageReceivedPart(
   });
 }
 
-/** Write the index and bring the import record in line with it; true once every part is in. */
+/**
+ * Write the index and bring the import record in line with it; true once every
+ * part is in. The status is read again here, after the awaits: `rec` was read
+ * before the part was, and meanwhile the import may have been closed (a pull
+ * refused, which fails it, `move/target.ts`). Writing `rec`'s status back
+ * reopened such an import as `uploading`, for parts that would never come.
+ */
 async function settle(importId: string, rec: ImportRecord, index: StagingIndex, stagingDir: string): Promise<boolean> {
   await writeIndex(stagingDir, index);
+  const current = getImport(importId) ?? rec;
   const partsReceived = countStagedParts(stagingDir);
-  const partCount = index.partCount ?? rec.partCount;
+  const partCount = index.partCount ?? current.partCount;
   const complete = partCount != null && partsReceived >= partCount;
-  const promote = rec.status === "uploading" && complete;
-  updateImportStatus(importId, promote ? "staged" : rec.status, {
+  const promote = current.status === "uploading" && complete;
+  updateImportStatus(importId, promote ? "staged" : current.status, {
     partsReceived,
     partCount: partCount ?? undefined,
     exportId: index.exportId ?? undefined,
