@@ -4,6 +4,7 @@
  */
 
 import crypto from "node:crypto";
+import { stripProgressNoteLines } from "easy/plugin-sdk/text-runtime";
 import type { SessionEntry } from "../api.js";
 import type { VoiceCallConfig } from "./config.js";
 import type { CoreAgentDeps, CoreConfig } from "./core-bridge.js";
@@ -147,7 +148,8 @@ function extractSpokenTextFromPayloads(payloads: VoiceResponsePayload[]): string
       continue;
     }
 
-    const rawText = payload.text?.trim() ?? "";
+    // A `[*]` progress note is for the web chat's progress line, never the caller's ear.
+    const rawText = stripProgressNoteLines(payload.text ?? "").trim();
     if (!rawText) {
       continue;
     }

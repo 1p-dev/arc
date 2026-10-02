@@ -151,7 +151,7 @@ describe("todo.get", () => {
       items: state.items,
       // The channel-safe checklist the text surfaces render.
       markdown:
-        "[x] Draft the brief\n[*] Send it\n[!] Chase the reply\n    Reason: no answer yet",
+        "[x] Draft the brief\n[>] Send it\n[!] Chase the reply\n    Reason: no answer yet",
     });
   });
 });

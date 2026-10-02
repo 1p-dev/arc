@@ -100,6 +100,13 @@ describe("generateVoiceResponse", () => {
     );
   });
 
+  it("never speaks a progress note to the caller", async () => {
+    const { runtime } = createAgentRuntime([{ text: "[*] Checking your calendar\nYou are free at three." }]);
+    const { result } = await runGenerateVoiceResponse([], { runtime });
+
+    expect(result.text).toBe("You are free at three.");
+  });
+
   it("suppresses reasoning payloads and reads structured spoken output", async () => {
     const { runtime, runEmbeddedPiAgent } = createAgentRuntime([
       { text: "Reasoning: hidden", isReasoning: true },
