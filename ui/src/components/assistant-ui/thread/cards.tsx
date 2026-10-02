@@ -1990,6 +1990,42 @@ function A2aTransferFolderLink({ link }: { link: { workspaceId: string; folder: 
   );
 }
 
+/**
+ * The queued system events the runtime told the agent about at the start of a
+ * turn (`system-events`: a reaction, a pin, a setting changed): one small grey
+ * line each, drawn from the entry's `data.events`, never from its text, and
+ * never inside the person's bubble. A model switch or an effort change is not
+ * among them; the runtime leaves those to their own dividers.
+ */
+function SystemEventLines({ data }: { data?: Record<string, unknown> }) {
+  const raw: unknown = data?.events;
+  const events = (Array.isArray(raw) ? (raw as unknown[]) : []).filter(
+    (event): event is { at?: unknown; text: string } =>
+      !!event &&
+      typeof event === "object" &&
+      typeof (event as { text?: unknown }).text === "string" &&
+      (event as { text: string }).text.trim().length > 0,
+  );
+  if (events.length === 0) return null;
+  return (
+    <div className="my-1 space-y-0.5" data-testid="system-event-lines">
+      {events.map((event, index) => {
+        const at = typeof event.at === "number" && Number.isFinite(event.at) ? new Date(event.at) : undefined;
+        return (
+          <div
+            key={index}
+            className="flex items-start gap-1.5 text-[11px] leading-snug text-muted-foreground"
+            title={at?.toLocaleString()}
+          >
+            <Activity className="mt-px h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{event.text}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SystemNoticeCard(
   { system, text, episode }: { system: SystemNoticeMeta; text: string; episode?: CompactionEpisode },
 ) {
@@ -2001,6 +2037,9 @@ export function SystemNoticeCard(
   }
   if (isSurfacePresenceNotice(system)) {
     return null;
+  }
+  if (system.type === "system-events") {
+    return <SystemEventLines data={system.data} />;
   }
   if (system.type === "inline-user-turn-rejected") {
     return <InlineUserTurnRejectedCard data={system.data} />;

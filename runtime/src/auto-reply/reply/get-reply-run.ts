@@ -43,7 +43,7 @@ import { buildInboundMetaSystemPrompt, buildInboundUserContextPrefix } from "./i
 import type { createModelSelectionState } from "./model-selection.js";
 import { resolveOriginMessageProvider } from "./origin-routing.js";
 import { resolveQueueSettings } from "./queue/settings.js";
-import { buildSystemEventsEntry, drainFormattedSystemEvents } from "./session-system-events.js";
+import { drainSystemEventsEntry } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 import type { TypingController } from "./typing.js";
@@ -326,15 +326,13 @@ export async function runPreparedReply(
   // sender's words. The queue/steer path uses effectiveBaseBody (unstripped,
   // no session hints); the immediate-run path uses prefixedBodyBase
   // (post-hints, post-think-hint-strip) so the run sees the cleaned-up body.
-  const systemEventsEntry = buildSystemEventsEntry(
-    await drainFormattedSystemEvents({
-      cfg,
-      sessionKey,
-      isMainSession,
-      isNewSession,
-      runAuthority: ctx.TrustedRunAuthority,
-    }),
-  );
+  const systemEventsEntry = await drainSystemEventsEntry({
+    cfg,
+    sessionKey,
+    isMainSession,
+    isNewSession,
+    runAuthority: ctx.TrustedRunAuthority,
+  });
   prefixedBodyBase = appendUntrustedContext(prefixedBodyBase, sessionCtx.UntrustedContext);
   const threadStarterBody = ctx.ThreadStarterBody?.trim();
   const threadHistoryBody = ctx.ThreadHistoryBody?.trim();

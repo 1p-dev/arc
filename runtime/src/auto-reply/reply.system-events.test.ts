@@ -69,8 +69,31 @@ describe("a queued system event, as the transcript stores the next message", () 
     const entry = seen.inboundSystemEntries?.find((candidate) => candidate.type === "system-events");
     expect(entry?.text).toMatch(/^System: \[[^\]]+\] Reaction added: :thumbsup: on message 42$/m);
     expect(entry?.idempotencyKey).toBe("system-events");
+    // The web chat shows it as a line of its own, from the entry's data.
+    expect(entry?.data).toEqual({
+      events: [{ at: expect.any(Number), text: "Reaction added: :thumbsup: on message 42" }],
+    });
     // Drained once: the next turn does not see it again.
     expect(peekSystemEvents(SESSION_KEY)).toEqual([]);
+  });
+
+  it("tells the model about a model switch, and leaves showing it to the switch divider", async () => {
+    const seen = await captureRun("carry on", () => {
+      enqueueSystemEvent("Model switched to anthropic/claude-opus-4-1.", {
+        sessionKey: SESSION_KEY,
+        contextKey: "model:anthropic/claude-opus-4-1",
+      });
+      enqueueSystemEvent("Thinking level set to high.", { sessionKey: SESSION_KEY, contextKey: "mode:thinking" });
+      enqueueSystemEvent("Fast mode enabled.", { sessionKey: SESSION_KEY, contextKey: "mode:fast" });
+    });
+
+    const entry = seen.inboundSystemEntries?.find((candidate) => candidate.type === "system-events");
+    expect(entry?.text).toContain("Model switched to anthropic/claude-opus-4-1.");
+    expect(entry?.text).toContain("Thinking level set to high.");
+    // The divider is drawn from the transcript's model_change record; no second line for it.
+    const shown = (entry?.data as { events?: Array<{ text: string }> } | undefined)?.events ?? [];
+    expect(shown.map((event) => event.text)).toEqual(["Fast mode enabled."]);
+    expect(seen.prompt).not.toContain("Model switched");
   });
 
   it("writes no entry when nothing was queued", async () => {

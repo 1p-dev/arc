@@ -96,9 +96,8 @@ vi.mock("./session-updates.runtime.js", () => ({
   })),
 }));
 
-vi.mock("./session-system-events.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./session-system-events.js")>()),
-  drainFormattedSystemEvents: vi.fn().mockResolvedValue(undefined),
+vi.mock("./session-system-events.js", () => ({
+  drainSystemEventsEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("./typing-mode.js", () => ({

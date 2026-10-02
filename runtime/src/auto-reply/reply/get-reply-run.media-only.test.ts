@@ -78,9 +78,8 @@ vi.mock("./session-updates.runtime.js", () => ({
   })),
 }));
 
-vi.mock("./session-system-events.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("./session-system-events.js")>()),
-  drainFormattedSystemEvents: vi.fn().mockResolvedValue(undefined),
+vi.mock("./session-system-events.js", () => ({
+  drainSystemEventsEntry: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock("./typing-mode.js", () => ({
@@ -88,7 +87,7 @@ vi.mock("./typing-mode.js", () => ({
 }));
 
 import { runReplyAgent } from "./agent-runner.runtime.js";
-import { drainFormattedSystemEvents } from "./session-system-events.js";
+import { drainSystemEventsEntry } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
 
 function baseParams(
@@ -335,7 +334,12 @@ describe("runPreparedReply media-only handling", () => {
   });
 
   it("routes queued system events into a typed entry before the turn, never the sender's message or the system prompt", async () => {
-    vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce("System: [t] Model switched.");
+    vi.mocked(drainSystemEventsEntry).mockResolvedValueOnce({
+      type: "system-events",
+      text: "System: [t] Model switched.",
+      data: { events: [] },
+      idempotencyKey: "system-events",
+    });
 
     await runPreparedReply(
       baseParams({
@@ -348,7 +352,12 @@ describe("runPreparedReply media-only handling", () => {
     expect(call).toBeTruthy();
     // The model still reads the event, from the entry written just before the turn ...
     expect(call?.followupRun.inboundSystemEntries).toEqual([
-      { type: "system-events", text: "System: [t] Model switched.", idempotencyKey: "system-events" },
+      {
+        type: "system-events",
+        text: "System: [t] Model switched.",
+        data: { events: [] },
+        idempotencyKey: "system-events",
+      },
     ]);
     // ... and the message the transcript stores as the sender's is only what they sent.
     expect(call?.commandBody).not.toContain("System:");
@@ -357,7 +366,12 @@ describe("runPreparedReply media-only handling", () => {
   });
 
   it("preserves the first-token think hint when system events are queued", async () => {
-    vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce("System: [t] Node connected.");
+    vi.mocked(drainSystemEventsEntry).mockResolvedValueOnce({
+      type: "system-events",
+      text: "System: [t] Node connected.",
+      data: { events: [] },
+      idempotencyKey: "system-events",
+    });
 
     await runPreparedReply(
       baseParams({
@@ -377,7 +391,12 @@ describe("runPreparedReply media-only handling", () => {
   });
 
   it("carries system events to deferred turns as the entry, not inside followupRun.prompt", async () => {
-    vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce("System: [t] Node connected.");
+    vi.mocked(drainSystemEventsEntry).mockResolvedValueOnce({
+      type: "system-events",
+      text: "System: [t] Node connected.",
+      data: { events: [] },
+      idempotencyKey: "system-events",
+    });
 
     await runPreparedReply(baseParams());
 
@@ -390,7 +409,7 @@ describe("runPreparedReply media-only handling", () => {
   it("does not strip think-hint token from deferred queue body", async () => {
     // In steer mode the inferred thinkLevel is never consumed, so the first token
     // must not be stripped from the queue/steer body (followupRun.prompt).
-    vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce(undefined);
+    vi.mocked(drainSystemEventsEntry).mockResolvedValueOnce(undefined);
 
     await runPreparedReply(
       baseParams({
