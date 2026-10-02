@@ -72,7 +72,9 @@ export function signVoiceStart(
   start: { gatewayId: string; agentId: string; sessionKey: string; expires: number },
 ): string {
   return createHmac("sha256", credential)
-    .update([VOICE_START_PROOF_LABEL, start.gatewayId, start.agentId, start.sessionKey, String(start.expires)].join("\n"))
+    .update(
+      [VOICE_START_PROOF_LABEL, start.gatewayId, start.agentId, start.sessionKey, String(start.expires)].join("\n"),
+    )
     .digest("hex");
 }
 

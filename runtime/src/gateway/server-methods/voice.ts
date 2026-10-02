@@ -334,7 +334,13 @@ function mintVoiceTokens(
       ? { voiceToken: createHmac("sha256", secret).update(`${session.sessionKey}:${voiceExpires}`).digest("hex") }
       : {}),
     ...(tunnel
-      ? { voiceTokenV2: tunnel.signStart({ agentId: session.agentId, sessionKey: session.sessionKey, expires: voiceExpires }) }
+      ? {
+          voiceTokenV2: tunnel.signStart({
+            agentId: session.agentId,
+            sessionKey: session.sessionKey,
+            expires: voiceExpires,
+          }),
+        }
       : {}),
   };
 }
