@@ -551,6 +551,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       },
       tokenProvider,
       sharePointSiteId,
+      sessionKey: route.sessionKey,
     });
 
     log.info("dispatching to agent", { sessionKey: route.sessionKey });

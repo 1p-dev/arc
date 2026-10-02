@@ -1,14 +1,16 @@
 /**
- * OneDrive/SharePoint upload utilities for MS Teams file sending.
+ * SharePoint upload utilities for MS Teams file sending.
  *
- * For group chats and channels, files are uploaded to SharePoint and shared via a link.
- * This module provides utilities for:
- * - Uploading files to OneDrive (personal scope - now deprecated for bot use)
- * - Uploading files to SharePoint (group/channel scope)
- * - Creating sharing links (organization-wide or per-user)
- * - Getting chat members for per-user sharing
+ * In group chats and channels a file reaches Teams as a SharePoint item shared
+ * with the conversation and shown as a native file card. This module uploads
+ * the item, scopes the sharing link, and reads the properties the card needs.
+ *
+ * A bot's Graph token is app-only, so the signed-in user's OneDrive
+ * (`/me/drive`) is never available to it: a group or channel file needs the
+ * configured SharePoint site (`channels.msteams.sharePointSiteId`).
  */
 
+import { createHash } from "node:crypto";
 import type { MSTeamsAccessTokenProvider } from "./attachments/types.js";
 
 const GRAPH_ROOT = "https://graph.microsoft.com/v1.0";
@@ -65,112 +67,41 @@ async function uploadDriveItem(params: {
   return parseUploadedDriveItem((await res.json()) as { id?: string; webUrl?: string; name?: string }, params.label);
 }
 
-/**
- * Upload a file to the user's OneDrive root folder.
- * For larger files, this uses the simple upload endpoint (up to 4MB).
- */
-export async function uploadToOneDrive(params: {
-  buffer: Buffer;
-  filename: string;
-  contentType?: string;
-  tokenProvider: MSTeamsAccessTokenProvider;
-  fetchFn?: typeof fetch;
-}): Promise<OneDriveUploadResult> {
-  // Use "OpenClawShared" folder to organize bot-uploaded files
-  const uploadPath = `/OpenClawShared/${encodeURIComponent(params.filename)}`;
-  return await uploadDriveItem({
-    ...params,
-    url: `${GRAPH_ROOT}/me/drive/root:${uploadPath}:/content`,
-    label: "OneDrive",
-  });
-}
-
 export interface OneDriveSharingLink {
   webUrl: string;
 }
 
 /**
- * Create a sharing link for a OneDrive file.
- * The link allows organization members to view the file.
+ * A file that was not delivered to Teams, with the reason in words the agent
+ * can act on or pass on. Thrown before anything is shared.
  */
-export async function createSharingLink(params: {
-  itemId: string;
-  tokenProvider: MSTeamsAccessTokenProvider;
-  /** Sharing scope: "organization" (default) or "anonymous" */
-  scope?: "organization" | "anonymous";
-  fetchFn?: typeof fetch;
-}): Promise<OneDriveSharingLink> {
-  const fetchFn = params.fetchFn ?? fetch;
-  const token = await params.tokenProvider.getAccessToken(GRAPH_SCOPE);
-
-  const res = await fetchFn(`${GRAPH_ROOT}/me/drive/items/${params.itemId}/createLink`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({
-      type: "view",
-      scope: params.scope ?? "organization",
-    }),
-  });
-
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`Create sharing link failed: ${res.status} ${res.statusText} - ${body}`);
+export class MSTeamsFileNotSentError extends Error {
+  readonly fileName: string;
+  constructor(fileName: string, reason: string) {
+    super(`The file "${fileName}" was not sent to Teams: ${reason}`);
+    this.name = "MSTeamsFileNotSentError";
+    this.fileName = fileName;
   }
-
-  const data = (await res.json()) as {
-    link?: { webUrl?: string };
-  };
-
-  if (!data.link?.webUrl) {
-    throw new Error("Create sharing link response missing webUrl");
-  }
-
-  return {
-    webUrl: data.link.webUrl,
-  };
 }
 
 /**
- * Upload a file to OneDrive and create a sharing link.
- * Convenience function for the common case.
+ * The folder one conversation's uploads go to: a digest of the conversation
+ * id, so two chats never share a folder and the id's own characters never
+ * reach the drive path.
  */
-export async function uploadAndShareOneDrive(params: {
-  buffer: Buffer;
-  filename: string;
-  contentType?: string;
-  tokenProvider: MSTeamsAccessTokenProvider;
-  scope?: "organization" | "anonymous";
-  fetchFn?: typeof fetch;
-}): Promise<{
-  itemId: string;
-  webUrl: string;
-  shareUrl: string;
-  name: string;
-}> {
-  const uploaded = await uploadToOneDrive({
-    buffer: params.buffer,
-    filename: params.filename,
-    contentType: params.contentType,
-    tokenProvider: params.tokenProvider,
-    fetchFn: params.fetchFn,
-  });
+export function resolveMSTeamsUploadFolder(conversationId: string): string {
+  return createHash("sha256").update(conversationId).digest("hex").slice(0, 24);
+}
 
-  const shareLink = await createSharingLink({
-    itemId: uploaded.id,
-    tokenProvider: params.tokenProvider,
-    scope: params.scope,
-    fetchFn: params.fetchFn,
-  });
-
-  return {
-    itemId: uploaded.id,
-    webUrl: uploaded.webUrl,
-    shareUrl: shareLink.webUrl,
-    name: uploaded.name,
-  };
+/**
+ * The file's own name as a single drive path segment: no folders, none of the
+ * characters SharePoint refuses, no leading or trailing dots or spaces.
+ */
+export function sanitizeMSTeamsUploadFilename(filename: string): string {
+  const base = filename.split(/[\\/]/).pop() ?? "";
+  // oxlint-disable-next-line no-control-regex -- control characters are exactly what is stripped
+  const cleaned = base.replace(/[\u0000-\u001f"*:<>?|#%]/g, "_").replace(/^[\s.]+|[\s.]+$/g, "");
+  return cleaned || "file";
 }
 
 // ============================================================================
@@ -189,13 +120,20 @@ export async function uploadToSharePoint(params: {
   contentType?: string;
   tokenProvider: MSTeamsAccessTokenProvider;
   siteId: string;
+  /** The Teams conversation the file is for; its uploads get their own folder. */
+  conversationId: string;
   fetchFn?: typeof fetch;
 }): Promise<OneDriveUploadResult> {
-  // Use "OpenClawShared" folder to organize bot-uploaded files
-  const uploadPath = `/OpenClawShared/${encodeURIComponent(params.filename)}`;
+  // One folder per conversation, and `rename` on a clash: an upload never
+  // replaces an earlier file, so a link already posted keeps serving the file
+  // it was posted with (a fixed path let a same-named file from another chat
+  // replace it).
+  const folder = resolveMSTeamsUploadFolder(params.conversationId);
+  const name = encodeURIComponent(sanitizeMSTeamsUploadFilename(params.filename));
+  const uploadPath = `/OpenClawShared/${folder}/${name}`;
   return await uploadDriveItem({
     ...params,
-    url: `${GRAPH_ROOT}/sites/${params.siteId}/drive/root:${uploadPath}:/content`,
+    url: `${GRAPH_ROOT}/sites/${params.siteId}/drive/root:${uploadPath}:/content?@microsoft.graph.conflictBehavior=rename`,
     label: "SharePoint",
   });
 }
@@ -435,12 +373,14 @@ export async function createSharePointSharingLink(params: {
 /**
  * Upload a file to SharePoint and create a sharing link.
  *
- * For group chats, this creates a per-user sharing link scoped to chat members.
- * For channels, this creates an organization-wide sharing link.
+ * In a group chat the link is limited to the chat's members. When the members
+ * cannot be read the file is not uploaded at all: it is never shared with the
+ * whole organisation in their place. A channel's link is organisation-wide.
  *
  * @param params.siteId - SharePoint site ID
- * @param params.chatId - Optional chat ID for per-user sharing (group chats)
- * @param params.usePerUserSharing - Whether to use per-user sharing (requires beta API + Chat.Read.All)
+ * @param params.conversationId - The Teams conversation the file is for
+ * @param params.chatId - Graph chat ID for per-user sharing (group chats)
+ * @param params.usePerUserSharing - Limit the link to the chat's members (requires beta API + member read permission)
  */
 export async function uploadAndShareSharePoint(params: {
   buffer: Buffer;
@@ -448,6 +388,7 @@ export async function uploadAndShareSharePoint(params: {
   contentType?: string;
   tokenProvider: MSTeamsAccessTokenProvider;
   siteId: string;
+  conversationId: string;
   chatId?: string;
   usePerUserSharing?: boolean;
   fetchFn?: typeof fetch;
@@ -457,39 +398,47 @@ export async function uploadAndShareSharePoint(params: {
   shareUrl: string;
   name: string;
 }> {
-  // 1. Upload file to SharePoint
+  // 1. Who the link is for, before anything is uploaded.
+  let scope: "organization" | "users" = "organization";
+  let recipientObjectIds: string[] | undefined;
+  if (params.usePerUserSharing) {
+    const notScoped = (detail: string) =>
+      new MSTeamsFileNotSentError(
+        params.filename,
+        `a file in a group chat is shared with the chat's members only, and Teams did not give the member list (${detail}). The Teams app needs the ChatMember.Read.All application permission. The file was not shared more widely instead.`,
+      );
+    if (!params.chatId) {
+      throw notScoped("no chat id for this conversation");
+    }
+    let members: ChatMember[];
+    try {
+      members = await getChatMembers({
+        chatId: params.chatId,
+        tokenProvider: params.tokenProvider,
+        fetchFn: params.fetchFn,
+      });
+    } catch (err) {
+      throw notScoped(err instanceof Error ? err.message : String(err));
+    }
+    if (members.length === 0) {
+      throw notScoped("the list was empty");
+    }
+    scope = "users";
+    recipientObjectIds = members.map((m) => m.aadObjectId);
+  }
+
+  // 2. Upload the file to SharePoint.
   const uploaded = await uploadToSharePoint({
     buffer: params.buffer,
     filename: params.filename,
     contentType: params.contentType,
     tokenProvider: params.tokenProvider,
     siteId: params.siteId,
+    conversationId: params.conversationId,
     fetchFn: params.fetchFn,
   });
 
-  // 2. Determine sharing scope
-  let scope: "organization" | "users" = "organization";
-  let recipientObjectIds: string[] | undefined;
-
-  if (params.usePerUserSharing && params.chatId) {
-    try {
-      const members = await getChatMembers({
-        chatId: params.chatId,
-        tokenProvider: params.tokenProvider,
-        fetchFn: params.fetchFn,
-      });
-
-      if (members.length > 0) {
-        scope = "users";
-        recipientObjectIds = members.map((m) => m.aadObjectId);
-      }
-    } catch {
-      // Fall back to organization scope if we can't get chat members
-      // (e.g., missing Chat.Read.All permission)
-    }
-  }
-
-  // 3. Create sharing link
+  // 3. Create the sharing link.
   const shareLink = await createSharePointSharingLink({
     siteId: params.siteId,
     itemId: uploaded.id,
@@ -505,4 +454,46 @@ export async function uploadAndShareSharePoint(params: {
     shareUrl: shareLink.webUrl,
     name: uploaded.name,
   };
+}
+
+/**
+ * A file for a group chat or channel, uploaded and shared, as the properties
+ * of the native file card that shows it. The one path both the reply
+ * dispatcher and the message tool take.
+ */
+export async function uploadMSTeamsConversationFile(params: {
+  buffer: Buffer;
+  filename: string;
+  contentType?: string;
+  tokenProvider?: MSTeamsAccessTokenProvider;
+  siteId?: string;
+  conversationId: string;
+  /** Lower-cased Teams conversation type: "groupchat" or "channel". */
+  conversationType: string;
+  chatId?: string;
+  fetchFn?: typeof fetch;
+}): Promise<DriveItemProperties> {
+  if (!params.siteId || !params.tokenProvider) {
+    throw new MSTeamsFileNotSentError(
+      params.filename,
+      "files for a Teams group chat or channel go through SharePoint, and no SharePoint site is set. Set channels.msteams.sharePointSiteId to the site's ID.",
+    );
+  }
+  const uploaded = await uploadAndShareSharePoint({
+    buffer: params.buffer,
+    filename: params.filename,
+    contentType: params.contentType,
+    tokenProvider: params.tokenProvider,
+    siteId: params.siteId,
+    conversationId: params.conversationId,
+    chatId: params.chatId,
+    usePerUserSharing: params.conversationType === "groupchat",
+    fetchFn: params.fetchFn,
+  });
+  return await getDriveItemProperties({
+    siteId: params.siteId,
+    itemId: uploaded.itemId,
+    tokenProvider: params.tokenProvider,
+    fetchFn: params.fetchFn,
+  });
 }

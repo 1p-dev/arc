@@ -9,8 +9,7 @@ const mockState = vi.hoisted(() => ({
   prepareFileConsentActivity: vi.fn(),
   extractFilename: vi.fn(async () => "fallback.bin"),
   sendMSTeamsMessages: vi.fn(),
-  uploadAndShareSharePoint: vi.fn(),
-  getDriveItemProperties: vi.fn(),
+  uploadMSTeamsConversationFile: vi.fn(),
   buildTeamsFileInfoCard: vi.fn(),
 }));
 
@@ -48,10 +47,9 @@ vi.mock("./runtime.js", () => ({
   }),
 }));
 
-vi.mock("./graph-upload.js", () => ({
-  uploadAndShareSharePoint: mockState.uploadAndShareSharePoint,
-  getDriveItemProperties: mockState.getDriveItemProperties,
-  uploadAndShareOneDrive: vi.fn(),
+vi.mock("./graph-upload.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./graph-upload.js")>()),
+  uploadMSTeamsConversationFile: mockState.uploadMSTeamsConversationFile,
 }));
 
 vi.mock("./graph-chat.js", () => ({
@@ -66,8 +64,7 @@ describe("sendMessageMSTeams", () => {
     mockState.prepareFileConsentActivity.mockReset();
     mockState.extractFilename.mockReset();
     mockState.sendMSTeamsMessages.mockReset();
-    mockState.uploadAndShareSharePoint.mockReset();
-    mockState.getDriveItemProperties.mockReset();
+    mockState.uploadMSTeamsConversationFile.mockReset();
     mockState.buildTeamsFileInfoCard.mockReset();
 
     mockState.extractFilename.mockResolvedValue("fallback.bin");
@@ -152,13 +149,7 @@ describe("sendMessageMSTeams", () => {
       kind: "file",
     });
     mockState.requiresFileConsent.mockReturnValue(false);
-    mockState.uploadAndShareSharePoint.mockResolvedValue({
-      itemId: "item-1",
-      webUrl: "https://sp.example.com/doc.pdf",
-      shareUrl: "https://sp.example.com/share/doc.pdf",
-      name: "doc.pdf",
-    });
-    mockState.getDriveItemProperties.mockResolvedValue({
+    mockState.uploadMSTeamsConversationFile.mockResolvedValue({
       eTag: '"{GUID-123},1"',
       webDavUrl: "https://sp.example.com/dav/doc.pdf",
       name: "doc.pdf",
@@ -178,7 +169,7 @@ describe("sendMessageMSTeams", () => {
     });
 
     // The Graph-native chatId must be passed to SharePoint upload, not the Bot Framework ID
-    expect(mockState.uploadAndShareSharePoint).toHaveBeenCalledWith(
+    expect(mockState.uploadMSTeamsConversationFile).toHaveBeenCalledWith(
       expect.objectContaining({
         chatId: graphChatId,
         siteId: "site-123",
@@ -215,13 +206,7 @@ describe("sendMessageMSTeams", () => {
       kind: "file",
     });
     mockState.requiresFileConsent.mockReturnValue(false);
-    mockState.uploadAndShareSharePoint.mockResolvedValue({
-      itemId: "item-2",
-      webUrl: "https://sp.example.com/report.pdf",
-      shareUrl: "https://sp.example.com/share/report.pdf",
-      name: "report.pdf",
-    });
-    mockState.getDriveItemProperties.mockResolvedValue({
+    mockState.uploadMSTeamsConversationFile.mockResolvedValue({
       eTag: '"{GUID-456},1"',
       webDavUrl: "https://sp.example.com/dav/report.pdf",
       name: "report.pdf",
@@ -241,11 +226,45 @@ describe("sendMessageMSTeams", () => {
     });
 
     // Falls back to conversationId when graphChatId is null
-    expect(mockState.uploadAndShareSharePoint).toHaveBeenCalledWith(
+    expect(mockState.uploadMSTeamsConversationFile).toHaveBeenCalledWith(
       expect.objectContaining({
         chatId: botFrameworkConversationId,
         siteId: "site-456",
       }),
     );
+  });
+
+  it("does not send a group chat file without a SharePoint site, and the error says why", async () => {
+    const actual = await vi.importActual<typeof import("./graph-upload.js")>("./graph-upload.js");
+    mockState.uploadMSTeamsConversationFile.mockImplementation(actual.uploadMSTeamsConversationFile);
+    const continueConversation = vi.fn();
+    mockState.resolveMSTeamsSendContext.mockResolvedValue({
+      adapter: { continueConversation },
+      appId: "app-id",
+      conversationId: "19:group@thread.v2",
+      ref: {},
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      conversationType: "groupChat",
+      tokenProvider: { getAccessToken: vi.fn(async () => "token") },
+      mediaMaxBytes: 8 * 1024 * 1024,
+      sharePointSiteId: undefined,
+    });
+    mockState.loadOutboundMediaFromUrl.mockResolvedValueOnce({
+      buffer: Buffer.alloc(10, "pdf"),
+      contentType: "application/pdf",
+      fileName: "minutes.pdf",
+      kind: "file",
+    });
+
+    const sending = sendMessageMSTeams({
+      cfg: {} as EasyConfig,
+      to: "conversation:19:group@thread.v2",
+      text: "minutes attached",
+      mediaUrl: "https://example.com/minutes.pdf",
+    });
+
+    await expect(sending).rejects.toBeInstanceOf(actual.MSTeamsFileNotSentError);
+    await expect(sending).rejects.toThrow(/minutes\.pdf.*not sent.*sharePointSiteId/s);
+    expect(continueConversation).not.toHaveBeenCalled();
   });
 });

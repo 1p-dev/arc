@@ -4,7 +4,7 @@ import { createMSTeamsConversationStoreFs } from "./conversation-store-fs.js";
 import { classifyMSTeamsSendError, formatMSTeamsSendErrorHint, formatUnknownError } from "./errors.js";
 import { prepareFileConsentActivity, requiresFileConsent } from "./file-consent-helpers.js";
 import { buildTeamsFileInfoCard } from "./graph-chat.js";
-import { getDriveItemProperties, uploadAndShareOneDrive, uploadAndShareSharePoint } from "./graph-upload.js";
+import { MSTeamsFileNotSentError, uploadMSTeamsConversationFile } from "./graph-upload.js";
 import { extractFilename, extractMessageId } from "./media-helpers.js";
 import { buildConversationReference, sendMSTeamsMessages } from "./messenger.js";
 import { buildMSTeamsPollCard } from "./polls.js";
@@ -81,7 +81,8 @@ export type SendMSTeamsCardResult = {
  *
  * File handling by conversation type:
  * - Personal (1:1) chats: small images (<4MB) use base64, large files and non-images use FileConsentCard
- * - Group chats / channels: files are uploaded to OneDrive and shared via link
+ * - Group chats / channels: files are uploaded to the configured SharePoint site and sent as a
+ *   native file card; without a site they are not sent and the error says why
  */
 export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Promise<SendMSTeamsMessageResult> {
   const { cfg, to, text, mediaUrl, mediaLocalRoots } = params;
@@ -171,87 +172,28 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
       return sendTextWithMedia(ctx, messageText, finalMediaUrl);
     }
 
-    // Group chat or channel: upload to SharePoint (if siteId configured) or OneDrive
+    // Group chat or channel: upload to SharePoint and send a native file card.
+    // Without a SharePoint site the file is not sent, and the error says why.
     try {
-      if (sharePointSiteId) {
-        // Use SharePoint upload + Graph API for native file card
-        log.debug?.("uploading to SharePoint for native file card", {
-          conversationType,
-          siteId: sharePointSiteId,
-        });
-
-        const uploaded = await uploadAndShareSharePoint({
-          buffer: media.buffer,
-          filename: fileName,
-          contentType: media.contentType,
-          tokenProvider,
-          siteId: sharePointSiteId,
-          // Use the Graph-native chat ID (19:xxx format) — the Bot Framework conversationId
-          // for personal DMs uses a different format that Graph API rejects.
-          chatId: ctx.graphChatId ?? conversationId,
-          usePerUserSharing: conversationType === "groupChat",
-        });
-
-        log.debug?.("SharePoint upload complete", {
-          itemId: uploaded.itemId,
-          shareUrl: uploaded.shareUrl,
-        });
-
-        // Get driveItem properties needed for native file card
-        const driveItem = await getDriveItemProperties({
-          siteId: sharePointSiteId,
-          itemId: uploaded.itemId,
-          tokenProvider,
-        });
-
-        log.debug?.("driveItem properties retrieved", {
-          eTag: driveItem.eTag,
-        });
-
-        // Build native Teams file card attachment and send via Bot Framework
-        const fileCardAttachment = buildTeamsFileInfoCard(driveItem);
-        const activity = {
-          type: "message",
-          text: messageText || undefined,
-          attachments: [fileCardAttachment],
-        };
-        const messageId = await sendProactiveActivityRaw({
-          adapter,
-          appId,
-          ref,
-          activity,
-        });
-
-        log.info("sent native file card", {
-          conversationId,
-          messageId,
-        });
-
-        return { messageId, conversationId };
-      }
-
-      // Fallback: no SharePoint site configured, use OneDrive with markdown link
-      log.debug?.("uploading to OneDrive (no SharePoint site configured)", {
-        conversationType,
-      });
-
-      const uploaded = await uploadAndShareOneDrive({
+      const driveItem = await uploadMSTeamsConversationFile({
         buffer: media.buffer,
         filename: fileName,
         contentType: media.contentType,
         tokenProvider,
+        siteId: sharePointSiteId,
+        conversationId,
+        conversationType: conversationType.toLowerCase(),
+        // Use the Graph-native chat ID (19:xxx format) — the Bot Framework conversationId
+        // for personal DMs uses a different format that Graph API rejects.
+        chatId: ctx.graphChatId ?? conversationId,
       });
 
-      log.debug?.("OneDrive upload complete", {
-        itemId: uploaded.itemId,
-        shareUrl: uploaded.shareUrl,
-      });
+      log.debug?.("SharePoint upload complete", { eTag: driveItem.eTag });
 
-      // Send message with file link (Bot Framework doesn't support "reference" attachment type for sending)
-      const fileLink = `📎 [${uploaded.name}](${uploaded.shareUrl})`;
       const activity = {
         type: "message",
-        text: messageText ? `${messageText}\n\n${fileLink}` : fileLink,
+        text: messageText || undefined,
+        attachments: [buildTeamsFileInfoCard(driveItem)],
       };
       const messageId = await sendProactiveActivityRaw({
         adapter,
@@ -260,14 +202,16 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
         activity,
       });
 
-      log.info("sent message with OneDrive file link", {
+      log.info("sent native file card", {
         conversationId,
         messageId,
-        shareUrl: uploaded.shareUrl,
       });
 
       return { messageId, conversationId };
     } catch (err) {
+      if (err instanceof MSTeamsFileNotSentError) {
+        throw err;
+      }
       const classification = classifyMSTeamsSendError(err);
       const hint = formatMSTeamsSendErrorHint(classification);
       const status = classification.statusCode ? ` (HTTP ${classification.statusCode})` : "";

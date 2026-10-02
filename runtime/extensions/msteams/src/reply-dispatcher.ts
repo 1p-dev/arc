@@ -9,6 +9,7 @@ import {
 import type { MSTeamsAccessTokenProvider } from "./attachments/types.js";
 import type { StoredConversationReference } from "./conversation-store.js";
 import { classifyMSTeamsSendError, formatMSTeamsSendErrorHint, formatUnknownError } from "./errors.js";
+import { MSTeamsFileNotSentError } from "./graph-upload.js";
 import {
   buildConversationReference,
   type MSTeamsAdapter,
@@ -38,6 +39,8 @@ export function createMSTeamsReplyDispatcher(params: {
   tokenProvider?: MSTeamsAccessTokenProvider;
   /** SharePoint site ID for file uploads in group chats/channels */
   sharePointSiteId?: string;
+  /** The chat the reply belongs to: told when part of the reply was not delivered. */
+  sessionKey?: string;
 }) {
   const core = getMSTeamsRuntime();
 
@@ -136,21 +139,29 @@ export function createMSTeamsReplyDispatcher(params: {
       // Batch send failed (e.g. bad attachment on one message); retry each
       // message individually so trailing blocks are not silently lost.
       ids = [];
-      let failed = 0;
+      const undelivered: string[] = [];
       for (const msg of toSend) {
         try {
           const msgIds = await sendMessages([msg]);
           ids.push(...msgIds);
-        } catch {
-          failed += 1;
+        } catch (err) {
+          undelivered.push(describeUndeliveredBlock(msg, err));
           params.log.debug?.("individual message send failed, continuing with remaining blocks");
         }
       }
-      if (failed > 0) {
-        params.log.warn?.(`failed to deliver ${failed} of ${total} message blocks`, {
-          failed,
+      if (undelivered.length > 0) {
+        params.log.warn?.(`failed to deliver ${undelivered.length} of ${total} message blocks`, {
+          failed: undelivered.length,
           total,
         });
+        // The turn has ended, so the agent learns it on its next turn, as a
+        // system event, and can tell the person or try another way.
+        if (params.sessionKey) {
+          core.system.enqueueSystemEvent(undelivered.join("\n"), {
+            sessionKey: params.sessionKey,
+            contextKey: `msteams:undelivered:${params.conversationRef.conversation?.id ?? "unknown"}:${Date.now()}`,
+          });
+        }
       }
     }
     if (ids.length > 0) {
@@ -218,4 +229,17 @@ export function createMSTeamsReplyDispatcher(params: {
     replyOptions: { ...replyOptions, onModelSelected },
     markDispatchIdle,
   };
+}
+
+/** One line naming a block of the reply Teams did not receive, and why. */
+function describeUndeliveredBlock(message: MSTeamsRenderedMessage, err: unknown): string {
+  if (err instanceof MSTeamsFileNotSentError) {
+    return `Teams did not receive part of your last reply. ${err.message}`;
+  }
+  const reason = formatUnknownError(err);
+  if (message.mediaUrl) {
+    const name = message.mediaUrl.split(/[\\/]/).pop() || message.mediaUrl;
+    return `Teams did not receive part of your last reply: the file "${name}" was not sent (${reason}).`;
+  }
+  return `Teams did not receive part of your last reply: a block of text was not sent (${reason}).`;
 }

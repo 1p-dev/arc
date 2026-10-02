@@ -5,17 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPluginRuntimeMock } from "../../../test/helpers/extensions/plugin-runtime-mock.js";
 import { SILENT_REPLY_TOKEN, type PluginRuntime } from "../runtime-api.js";
 import type { StoredConversationReference } from "./conversation-store.js";
-const graphUploadMockState = vi.hoisted(() => ({
-  uploadAndShareOneDrive: vi.fn(),
-}));
-
-vi.mock("./graph-upload.js", async () => {
-  const actual = await vi.importActual<typeof import("./graph-upload.js")>("./graph-upload.js");
-  return {
-    ...actual,
-    uploadAndShareOneDrive: graphUploadMockState.uploadAndShareOneDrive,
-  };
-});
+import { MSTeamsFileNotSentError } from "./graph-upload.js";
 
 import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-easy-dir.js";
 import {
@@ -87,14 +77,6 @@ function requireConversationId(ref: { conversation?: { id?: string } }) {
   return ref.conversation.id;
 }
 
-function requireSentMessage(sent: Array<{ text?: string; entities?: unknown[] }>) {
-  const firstSent = sent[0];
-  if (!firstSent?.text) {
-    throw new Error("expected Teams message send to include rendered text");
-  }
-  return firstSent;
-}
-
 const createFallbackAdapter = (proactiveSent: string[]): MSTeamsAdapter => ({
   continueConversation: async (_appId, _reference, logic) => {
     await logic({
@@ -109,13 +91,6 @@ const createFallbackAdapter = (proactiveSent: string[]): MSTeamsAdapter => ({
 describe("msteams messenger", () => {
   beforeEach(() => {
     setMSTeamsRuntime(runtimeStub);
-    graphUploadMockState.uploadAndShareOneDrive.mockReset();
-    graphUploadMockState.uploadAndShareOneDrive.mockResolvedValue({
-      itemId: "item123",
-      webUrl: "https://onedrive.example.com/item123",
-      shareUrl: "https://onedrive.example.com/share/item123",
-      name: "upload.txt",
-    });
   });
 
   describe("renderReplyPayloadsToMessages", () => {
@@ -242,25 +217,24 @@ describe("msteams messenger", () => {
       expect(requireConversationId(ref)).toBe("19:abc@thread.tacv2");
     });
 
-    it("preserves parsed mentions when appending OneDrive fallback file links", async () => {
-      const tmpDir = await mkdtemp(path.join(resolvePreferredEasyTmpDir(), "msteams-mention-"));
+    it("does not send a channel file without a SharePoint site, and says why instead of trying the bot's OneDrive", async () => {
+      const tmpDir = await mkdtemp(path.join(resolvePreferredEasyTmpDir(), "msteams-nosite-"));
       const localFile = path.join(tmpDir, "note.txt");
       await writeFile(localFile, "hello");
+      const fetchSpy = vi.spyOn(globalThis, "fetch");
 
       try {
-        const sent: Array<{ text?: string; entities?: unknown[] }> = [];
+        const sent: unknown[] = [];
         const ctx = {
           sendActivity: async (activity: unknown) => {
-            sent.push(activity as { text?: string; entities?: unknown[] });
+            sent.push(activity);
             return { id: "id:one" };
           },
         };
 
-        const adapter = createNoopAdapter();
-
-        const ids = await sendMSTeamsMessages({
+        const sending = sendMSTeamsMessages({
           replyStyle: "thread",
-          adapter,
+          adapter: createNoopAdapter(),
           appId: "app123",
           conversationRef: {
             ...baseRef,
@@ -270,29 +244,20 @@ describe("msteams messenger", () => {
             },
           },
           context: ctx,
-          messages: [{ text: "Hello @[John](29:08q2j2o3jc09au90eucae)", mediaUrl: localFile }],
+          messages: [{ text: "Here it is", mediaUrl: localFile }],
           tokenProvider: {
             getAccessToken: async () => "token",
           },
         });
 
-        expect(ids).toEqual(["id:one"]);
-        expect(graphUploadMockState.uploadAndShareOneDrive).toHaveBeenCalledOnce();
-        expect(sent).toHaveLength(1);
-        const firstSent = requireSentMessage(sent);
-        expect(firstSent.text).toContain("Hello <at>John</at>");
-        expect(firstSent.text).toContain("📎 [upload.txt](https://onedrive.example.com/share/item123)");
-        expect(firstSent.entities).toEqual([
-          {
-            type: "mention",
-            text: "<at>John</at>",
-            mentioned: {
-              id: "29:08q2j2o3jc09au90eucae",
-              name: "John",
-            },
-          },
-        ]);
+        await expect(sending).rejects.toBeInstanceOf(MSTeamsFileNotSentError);
+        await expect(sending).rejects.toThrow(/note\.txt.*sharePointSiteId/s);
+        expect(sent).toEqual([]);
+        expect(fetchSpy.mock.calls.map(([url]) => (url instanceof Request ? url.url : url.toString())).filter((url) => url.includes("/me/drive"))).toEqual(
+          [],
+        );
       } finally {
+        fetchSpy.mockRestore();
         await rm(tmpDir, { recursive: true, force: true });
       }
     });
