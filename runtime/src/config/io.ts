@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isDeepStrictEqual } from "node:util";
+import { inspect, isDeepStrictEqual } from "node:util";
 import JSON5 from "json5";
 import { ensureOwnerDisplaySecret } from "../agents/owner-display.js";
 import { applyProvidersOverlay } from "../agents/providers/overlay.js";
@@ -16,6 +16,7 @@ import {
   shouldDeferShellEnvFallback,
   shouldEnableShellEnvFallback,
 } from "../infra/shell-env.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { sanitizeTerminalText } from "../terminal/safe-text.js";
 import { VERSION } from "../version.js";
@@ -1027,6 +1028,17 @@ export type ConfigIoDeps = {
   logger?: Pick<typeof console, "error" | "warn">;
 };
 
+/**
+ * One line for every warning a validation returned, so the notice is a single
+ * tagged log line rather than a header with untagged continuation lines.
+ */
+function formatConfigWarningsLine(warnings: ReadonlyArray<{ path?: string; message: string }>): string {
+  const items = warnings.map(
+    (warning) => `${sanitizeTerminalText(warning.path || "<root>")}: ${sanitizeTerminalText(warning.message)}`,
+  );
+  return `Config warnings (${items.length}): ${items.join("; ")}`;
+}
+
 function warnOnConfigMiskeys(raw: unknown, logger: Pick<typeof console, "warn">): void {
   if (!raw || typeof raw !== "object") {
     return;
@@ -1069,6 +1081,56 @@ function resolveConfigPathForDeps(deps: Required<ConfigIoDeps>): string {
   return resolveConfigPath(deps.env, resolveStateDir(deps.env, deps.homedir));
 }
 
+// `config/io`, not `config`: the console drops a message prefix that repeats
+// its tag, and `Config overwrite:` is the string people grep the journal for.
+const configIoLog = createSubsystemLogger("config/io");
+
+function configLogLine(args: unknown[]): string {
+  return args
+    .map((arg) => {
+      if (typeof arg === "string") {
+        return arg;
+      }
+      if (arg instanceof Error) {
+        return `${arg.name}: ${arg.message}`;
+      }
+      return inspect(arg, { breakLength: Infinity, depth: 4 });
+    })
+    .join(" ")
+    .replace(/\s*\r?\n\s*/g, " | ");
+}
+
+/**
+ * The config module's own logger, in the console shape its readers and writers
+ * take (`ConfigIoDeps.logger`, the agent-file composer and migration). Their
+ * notices (`Config overwrite:`, `Config warnings:`, `agent-files:`, recovery and
+ * anomaly lines) go out tagged `[config/io]`, one line each, like every other
+ * subsystem's, instead of as raw console lines: an untagged line in the gateway
+ * log is what a log-privacy check counts as unaccounted for.
+ */
+export const configLogger: Pick<typeof console, "info" | "warn" | "error"> = {
+  info: (...args: unknown[]) => emitConfigLog("info", args),
+  warn: (...args: unknown[]) => emitConfigLog("warn", args),
+  error: (...args: unknown[]) => emitConfigLog("error", args),
+};
+
+let configLogEmitting = false;
+
+function emitConfigLog(level: "info" | "warn" | "error", args: unknown[]): void {
+  // Logging is synchronous, so the only line that can arrive while one is being
+  // written comes from the logger resolving its console settings: with no
+  // `logging` section it loads this same config, which repeats the notice.
+  if (configLogEmitting) {
+    return;
+  }
+  configLogEmitting = true;
+  try {
+    configIoLog[level](configLogLine(args));
+  } finally {
+    configLogEmitting = false;
+  }
+}
+
 function normalizeDeps(overrides: ConfigIoDeps = {}): Required<ConfigIoDeps> {
   return {
     fs: overrides.fs ?? fs,
@@ -1076,7 +1138,7 @@ function normalizeDeps(overrides: ConfigIoDeps = {}): Required<ConfigIoDeps> {
     env: overrides.env ?? process.env,
     homedir: overrides.homedir ?? (() => resolveRequiredHomeDir(overrides.env ?? process.env, os.homedir)),
     configPath: overrides.configPath ?? "",
-    logger: overrides.logger ?? console,
+    logger: overrides.logger ?? configLogger,
   };
 }
 
@@ -1351,10 +1413,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
         throw error;
       }
       if (validated.warnings.length > 0) {
-        const details = validated.warnings
-          .map((iss) => `- ${sanitizeTerminalText(iss.path || "<root>")}: ${sanitizeTerminalText(iss.message)}`)
-          .join("\n");
-        deps.logger.warn(`Config warnings:\\n${details}`);
+        deps.logger.warn(formatConfigWarningsLine(validated.warnings));
       }
       warnIfConfigFromFuture(validated.config, deps.logger);
       // Merge per-agent files (<state>/agents/<id>/agent.json) into
@@ -2052,10 +2111,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             assertStructuralMigrationIntroducedNoIssue(candidateValidated.issues, preexistingIssues, "config root");
           }
           if (candidateValidated.warnings.length > 0) {
-            const details = candidateValidated.warnings
-              .map((warning) => `- ${warning.path}: ${warning.message}`)
-              .join("\n");
-            deps.logger.warn(`Config warnings:\n${details}`);
+            deps.logger.warn(formatConfigWarningsLine(candidateValidated.warnings));
           }
           // The coerced fallbacks mirror what the snapshot reader itself returns
           // for an invalid config, so a migration allowed through above works on
@@ -2423,8 +2479,7 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             throw new Error(formatConfigValidationFailure(pathLabel, issueMessage));
           }
           if (validated.warnings.length > 0) {
-            const details = validated.warnings.map((warning) => `- ${warning.path}: ${warning.message}`).join("\n");
-            deps.logger.warn(`Config warnings:\n${details}`);
+            deps.logger.warn(formatConfigWarningsLine(validated.warnings));
           }
 
           // Resolve-and-refuse (#715): a sandbox that cannot run must fail HERE,
@@ -3127,7 +3182,7 @@ export function setRuntimeConfigSnapshot(
   // io.loadConfig() would. Both appliers are no-ops when the operator set the
   // values, and the SOURCE snapshot below stays untouched.
   runtimeConfigSnapshot = applyCompactionDefaults(
-    applyContextPruningDefaults(composeAgentsListFromFiles(config, { logger: console })),
+    applyContextPruningDefaults(composeAgentsListFromFiles(config, { logger: configLogger })),
   );
   runtimeConfigSourceSnapshot = sourceConfig ?? null;
   const canonicalPath = canonicalizeConfigPathSync(resolveConfigPath());

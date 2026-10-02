@@ -11,12 +11,17 @@ describe("talk config validation fail-closed behavior", () => {
   async function expectInvalidTalkConfig(config: unknown, messagePattern: RegExp) {
     await withTempHomeConfig(config, async () => {
       const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+      // The error goes out through the config/io subsystem logger, whose
+      // console output is silent under vitest unless asked for.
+      vi.stubEnv("EASY_TEST_CONSOLE", "1");
 
       let thrown: unknown;
       try {
         loadConfig();
       } catch (error) {
         thrown = error;
+      } finally {
+        vi.unstubAllEnvs();
       }
 
       expect(thrown).toBeInstanceOf(Error);

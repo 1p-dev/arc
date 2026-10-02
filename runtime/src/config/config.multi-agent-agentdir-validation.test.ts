@@ -35,7 +35,14 @@ describe("multi-agent agentDir validation", () => {
       },
       async () => {
         const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-        expect(() => loadConfig()).toThrow(/duplicate agentDir/i);
+        // The error goes out through the config/io subsystem logger, whose
+        // console output is silent under vitest unless asked for.
+        vi.stubEnv("EASY_TEST_CONSOLE", "1");
+        try {
+          expect(() => loadConfig()).toThrow(/duplicate agentDir/i);
+        } finally {
+          vi.unstubAllEnvs();
+        }
         expect(spy.mock.calls.flat().join(" ")).toMatch(/Duplicate agentDir/i);
         spy.mockRestore();
       },
