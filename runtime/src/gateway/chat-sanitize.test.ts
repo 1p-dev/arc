@@ -369,3 +369,87 @@ describe("a message stored with a document's text or a channel placeholder among
     expect(stripEnvelopeFromMessage(fromPeer)).toBe(fromPeer);
   });
 });
+
+describe("a message stored with queued system events in front", () => {
+  const CUTOVER = Date.UTC(2026, 9, 2, 12, 0);
+  const BEFORE = CUTOVER - 60_000;
+  const AFTER = CUTOVER + 60_000;
+  let stateDir: string;
+
+  beforeEach(() => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "stored-events-"));
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    recordInboundMediaNoteCutover(CUTOVER, "system-events");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  // Exactly as the runtime wrote it: one `System:` line per event line, a blank line, the person's words.
+  const EVENTS = [
+    "System: [2026-10-01 09:00:00 GMT+2] Teams DM from Alice: what is on my calendar",
+    "System: [2026-10-01 09:00:01 GMT+2] Model switched to anthropic/claude-opus-4-1.",
+  ].join("\n");
+
+  test("shows the person's words, and none of the events", () => {
+    const result = stripEnvelopeFromMessage({
+      role: "user",
+      timestamp: BEFORE,
+      content: [{ type: "text", text: `${EVENTS}\n\nwhat is on my calendar` }],
+    }) as { content: Array<Record<string, unknown>> };
+
+    expect(result.content).toEqual([{ type: "text", text: "what is on my calendar" }]);
+  });
+
+  test("reads a row stored as a string, and a multi-line event's continuation lines", () => {
+    const result = stripEnvelopeFromMessage({
+      role: "user",
+      timestamp: BEFORE,
+      content: "System: [t] Cron: report\nSystem: line two of it\n\nthanks",
+    }) as { content: string };
+
+    expect(result.content).toBe("thanks");
+  });
+
+  test("then reads back a media note behind the events, as for any older photo", () => {
+    recordInboundMediaNoteCutover(CUTOVER, "note");
+    const photo = path.join(easyStatePath("media", "inbound"), "file_9---6f1c2d3e-0000-4000-8000-000000000009.jpg");
+    const note = buildInboundMediaNote({ MediaPath: photo, MediaType: "image/jpeg", MediaUrl: photo }) as string;
+    const result = stripEnvelopeFromMessage({
+      role: "user",
+      timestamp: BEFORE,
+      content: [{ type: "text", text: `${EVENTS}\n\n${[note, INBOUND_MEDIA_REPLY_HINT, "see this"].join("\n")}` }],
+    }) as { content: Array<Record<string, unknown>> };
+
+    expect(result.content.map((block) => block.text ?? block.mediaPath)).toEqual(["see this", photo]);
+  });
+
+  test("shows as stored: a row after the cut-over, a typed entry, someone else's shape, or no recorded cut-over", () => {
+    const text = `${EVENTS}\n\nhello`;
+    const asStored = (message: Record<string, unknown>) =>
+      JSON.stringify(stripEnvelopeFromMessage(message)).includes("Model switched");
+
+    expect(asStored({ role: "user", timestamp: AFTER, content: text })).toBe(true);
+    expect(asStored({ role: "user", timestamp: BEFORE, content: text, provenance: { kind: "internal_system" } })).toBe(
+      true,
+    );
+    // A sender's own "System:" was stored as "System (untrusted):".
+    expect(
+      asStored({
+        role: "user",
+        timestamp: BEFORE,
+        content: "System (untrusted): [t] Model switched.\n\nhello",
+      }),
+    ).toBe(true);
+    // Not the runtime's block: no blank line, or nothing after it.
+    expect(asStored({ role: "user", timestamp: BEFORE, content: "System: [t] Model switched.\nhello" })).toBe(true);
+    expect(asStored({ role: "user", timestamp: BEFORE, content: "System: [t] Model switched.\n\n" })).toBe(true);
+    // An assistant's row is never read back.
+    expect(asStored({ role: "assistant", timestamp: BEFORE, content: text })).toBe(true);
+
+    vi.stubEnv("EASY_STATE_DIR", fs.mkdtempSync(path.join(os.tmpdir(), "stored-events-none-")));
+    expect(asStored({ role: "user", timestamp: BEFORE, content: text })).toBe(true);
+  });
+});

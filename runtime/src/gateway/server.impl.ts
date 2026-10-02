@@ -506,10 +506,11 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
 
   // Once per instance, before any channel can deliver a message: from here on
   // no row carries the inbound media note, nor a document's text or a channel
-  // placeholder among the sender's words, so only older rows are read back
-  // (`sessions/inbound-media-note-cutover.ts`).
+  // placeholder among the sender's words, nor the queued system events, so
+  // only older rows are read back (`sessions/inbound-media-note-cutover.ts`).
   recordInboundMediaNoteCutover();
   recordInboundMediaNoteCutover(Date.now(), "context");
+  recordInboundMediaNoteCutover(Date.now(), "system-events");
 
   // Inbound direct routing gains legacy DM continuity only inside the runtime:
   // the probe reads the session store, which unit tests and CLI paths must not.

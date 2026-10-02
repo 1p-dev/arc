@@ -278,14 +278,78 @@ function projectStoredManifestRow(entry: Record<string, unknown>): Record<string
   return { ...entry, content: next };
 }
 
+/**
+ * The queued system events an older runtime wrote at the head of a person's
+ * message: one or more lines, each starting `System: ` exactly as the runtime
+ * spelled it (an inbound `System:` is rewritten to `System (untrusted):`
+ * before it is stored), then a blank line, then what the person sent.
+ */
+const STORED_SYSTEM_EVENTS_PREFIX_RE = /^(?:System: [^\n]*\n)*System: [^\n]*\n\n(?=\S)/;
+
+/**
+ * Show a message an older runtime stored with the queued system events in
+ * front of it as what the person sent.
+ *
+ * Until 2026-10-02 the turn's drained system events (a reaction, a setting
+ * changed, and on Teams, Slack and Mattermost a copy of the message itself)
+ * were prefixed to the message as `System: [time] ...` lines, so the web chat
+ * drew the whole row as a system card with the person's words gone. New turns
+ * carry them as a typed `system-events` entry before the message. Rows on disk
+ * are read here, on the way out, and never rewritten; the model replays them
+ * as stored. Like the media note's read-back, only a person's row (no
+ * provenance) stored before this instance's `system-events` cut-over is read,
+ * and only when its head is exactly the runtime's block; anything else shows
+ * as stored. A model switch in such a row needs nothing from it: the switch
+ * divider is drawn from the transcript's own `model_change` record.
+ */
+function projectStoredSystemEventsPrefix(entry: Record<string, unknown>): Record<string, unknown> | null {
+  if (entry.provenance !== undefined || typeof entry.timestamp !== "number") {
+    return null;
+  }
+  const content = entry.content;
+  const blocks: unknown[] =
+    typeof content === "string" ? [{ type: "text", text: content }] : Array.isArray(content) ? content : [];
+  const textIndex = blocks.findIndex(
+    (block) =>
+      !!block &&
+      typeof block === "object" &&
+      (block as { type?: unknown }).type === "text" &&
+      typeof (block as { text?: unknown }).text === "string",
+  );
+  if (textIndex === -1) {
+    return null;
+  }
+  const textBlock = blocks[textIndex] as Record<string, unknown> & { text: string };
+  const prefix = STORED_SYSTEM_EVENTS_PREFIX_RE.exec(textBlock.text);
+  if (!prefix) {
+    return null;
+  }
+  const cutover = readInboundMediaNoteCutover("system-events");
+  if (cutover === undefined || entry.timestamp >= cutover) {
+    return null;
+  }
+  const words = textBlock.text.slice(prefix[0].length);
+  if (typeof content === "string") {
+    return { ...entry, content: words };
+  }
+  return {
+    ...entry,
+    content: blocks.map((block, index) => (index === textIndex ? { ...textBlock, text: words } : block)),
+  };
+}
+
 export function stripEnvelopeFromMessage(message: unknown): unknown {
   if (!message || typeof message !== "object") {
     return message;
   }
+  const unprefixed =
+    (message as { role?: unknown }).role === "user"
+      ? projectStoredSystemEventsPrefix(message as Record<string, unknown>)
+      : null;
+  const source = (unprefixed ?? message) as Record<string, unknown>;
   const projected =
     (message as { role?: unknown }).role === "user"
-      ? (projectStoredInboundMediaNote(message as Record<string, unknown>) ??
-        projectStoredManifestRow(message as Record<string, unknown>))
+      ? (projectStoredInboundMediaNote(source) ?? projectStoredManifestRow(source) ?? unprefixed)
       : null;
   const entry = projected ?? (message as Record<string, unknown>);
   const role = typeof entry.role === "string" ? entry.role.toLowerCase() : "";

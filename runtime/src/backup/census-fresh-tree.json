@@ -48,6 +48,7 @@
     "sessions.db-shm",
     "sessions.db-wal",
     "skill-catalog",
+    "system-events-prefix-cutover.json",
     "tools",
     "usage.db",
     "usage.db-shm",
