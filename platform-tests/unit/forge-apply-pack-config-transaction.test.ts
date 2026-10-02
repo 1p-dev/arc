@@ -63,6 +63,10 @@ vi.mock("../../runtime/src/agents/tags/store.js", async (importOriginal) => ({
 
 import { applyPackToAgent } from "../../runtime/src/agents/forge/apply-pack.js";
 
+/** A real 1x1 PNG, so the pack's picture decodes. */
+const ONE_PIXEL_PNG =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
 type Deferred = { promise: Promise<void>; resolve: () => void };
 
 function deferred(): Deferred {
@@ -124,15 +128,18 @@ afterEach(async () => {
 });
 
 describe("forge apply-pack config transaction", () => {
-  it("preserves a concurrent config mutation while changing a PNG avatar", async () => {
+  // A pack's picture is saved re-encoded as avatar.webp, the identity target
+  // agent_create already set, so applying it changes no config at all; a
+  // concurrent config write is untouched by it.
+  it("saves a pack's PNG avatar as avatar.webp without touching the config", async () => {
     const actualMutateConfigFile = interleave.actualMutateConfigFile;
     if (!actualMutateConfigFile) throw new Error("real config mutator was not captured");
     const writerEntered = deferred();
     const releaseWriter = deferred();
-    const packMutationQueued = deferred();
-    const rawConfigWritten = deferred();
-    interleave.onPackMutation = packMutationQueued.resolve;
-    interleave.onRawConfigWrite = rawConfigWritten.resolve;
+    let packMutations = 0;
+    interleave.onPackMutation = () => {
+      packMutations += 1;
+    };
 
     const concurrentWrite = actualMutateConfigFile(
       async (config) => {
@@ -158,14 +165,11 @@ describe("forge apply-pack config transaction", () => {
         id: "work",
         name: "Work",
         description: "Transaction fixture",
-        avatarDataUrl: `data:image/png;base64,${Buffer.from("png-fixture").toString("base64")}`,
+        avatarDataUrl: `data:image/png;base64,${ONE_PIXEL_PNG}`,
       },
       logger: { info: vi.fn(), warn: vi.fn() },
     });
 
-    // Current raw code writes despite the held transaction; migrated code
-    // queues its own central mutation. Either signal is deterministic.
-    await Promise.race([rawConfigWritten.promise, packMutationQueued.promise]);
     releaseWriter.resolve();
     await Promise.all([concurrentWrite, apply]);
 
@@ -174,10 +178,11 @@ describe("forge apply-pack config transaction", () => {
       env?: { vars?: Record<string, string> };
     };
     expect(persisted.env?.vars?.EXTERNAL_WINNER).toBe("preserved");
-    expect(persisted.agents?.list?.find((agent) => agent.id === "work")?.identity?.avatar).toBe(
-      "avatar.png",
-    );
-    expect(fsSync.existsSync(path.join(workspace, "avatar.png"))).toBe(true);
+    expect(persisted.agents?.list?.find((agent) => agent.id === "work")?.identity?.avatar).toBe("avatar.webp");
+    expect(packMutations).toBe(0);
+    const saved = await fs.readFile(path.join(workspace, "avatar.webp"));
+    expect(saved.toString("latin1", 8, 12)).toBe("WEBP");
+    expect(fsSync.existsSync(path.join(workspace, "avatar.png"))).toBe(false);
   });
 });
 

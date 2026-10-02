@@ -1,7 +1,7 @@
 import * as fs from "fs/promises";
 import * as nodePath from "path";
-import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
+import { normaliseAvatarImage } from "../avatar-upload.js";
 import type { AgentSpec } from "./agent-spec.js";
 
 /** Minimal logger surface (matches `api.logger`). */
@@ -354,36 +354,22 @@ export async function applyPackToAgent(params: ApplyPackToAgentParams): Promise<
     }
   }
 
-  // 6) Overwrite the agent's avatar with the pack's bytes. agent_create
+  // 6) Overwrite the agent's avatar with the pack's picture. agent_create
   //    has already copied a domain-fallback webp to <workspace>/avatar.webp
-  //    and set identity.avatar = "avatar.webp" in openclaw.json. If we
-  //    write to avatar.png here (old code) the operator sees the generic
-  //    fallback because identity still points at avatar.webp. Instead,
-  //    decode the pack's data URL and OVERWRITE whichever of avatar.webp
-  //    / avatar.png the mime says, so the identity target is correct.
+  //    and set identity.avatar = "avatar.webp" in openclaw.json, so the
+  //    pack's picture is saved there, re-encoded, and identity stays put.
   if (draft.avatarDataUrl) {
     try {
       const match = /^data:([^;]+);base64,(.+)$/.exec(draft.avatarDataUrl);
       if (match) {
-        const mime = match[1].toLowerCase();
-        const bytes = Buffer.from(match[2], "base64");
-        const filename = mime.includes("png") ? "avatar.png" : "avatar.webp";
-        await fs.writeFile(nodePath.join(workspaceDir, filename), bytes);
-        // If the pack ships a PNG (rare -- most are webp), update the
-        // identity to point at the PNG, otherwise keep avatar.webp
-        // which agent_create already set.
-        if (filename === "avatar.png") {
-          await mutateConfigFile(
-            (fresh) => {
-              const entry = (fresh.agents?.list ?? []).find((agent: any) => agent.id === newAgentId);
-              if (!entry?.identity || entry.identity.avatar === "avatar.png") {
-                return SKIP_WRITE;
-              }
-              entry.identity.avatar = "avatar.png";
-              return true;
-            },
-            { label: "forge-pack-avatar" },
-          );
+        // Whatever the pack ships is saved re-encoded as avatar.webp, the
+        // target agent_create already set; a picture that does not decode
+        // leaves that fallback in place.
+        const image = await normaliseAvatarImage(Buffer.from(match[2], "base64"));
+        if (image.ok) {
+          await fs.writeFile(nodePath.join(workspaceDir, "avatar.webp"), image.webp);
+        } else {
+          logger.warn(`[forge.commit] the pack's avatar for ${newAgentId} is not a usable picture; kept the default`);
         }
       }
     } catch (err) {

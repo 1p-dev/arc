@@ -12,6 +12,7 @@ import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import { resolveEasyConfigPath, resolveEasyWorkspacesDir } from "../../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
+import { normaliseAvatarImage } from "../avatar-upload.js";
 
 const AVATAR_FILENAME = "avatar.webp";
 
@@ -30,7 +31,7 @@ const AvatarSetInput = {
     source: {
       type: "string",
       description:
-        'Image source: "pool:<slug>" for a spare-pool avatar (get slugs from avatar_browse), an http/https URL to download, or a base64 data URL (data:image/...;base64,...). Saved as avatar.webp in the agent\'s workspace.',
+        'Image source: "pool:<slug>" for a spare-pool avatar (get slugs from avatar_browse), an http/https URL to download, or a base64 data URL (data:image/...;base64,...). The picture must be PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG; it is re-encoded and saved as avatar.webp in the agent\'s workspace, and any other format is refused.',
     },
   },
 } as const;
@@ -69,7 +70,9 @@ async function downloadImage(url: string): Promise<Buffer> {
 }
 
 function decodeDataUrl(dataUrl: string): Buffer | null {
-  const match = /^data:image\/\w+;base64,(.+)$/.exec(dataUrl);
+  // Any image media type (`svg+xml` included); what the bytes are is decided
+  // when they are decoded, not from this claim.
+  const match = /^data:image\/[\w.+-]+;base64,(.+)$/.exec(dataUrl);
   if (!match) {
     return null;
   }
@@ -96,7 +99,7 @@ export function createAvatarSetTool(callerAgentId?: string) {
     name: "avatar_set",
     label: "Set Agent Avatar",
     description:
-      'Set an avatar -- your OWN by default (omit agentId) -- from the spare pool (source: "pool:<slug>" -- browse with avatar_browse), a URL, or a base64 data URL. Only the main agent may set another agent\'s avatar.',
+      'Set an avatar -- your OWN by default (omit agentId) -- from the spare pool (source: "pool:<slug>" -- browse with avatar_browse), a URL, or a base64 data URL of a PNG, JPEG, WebP, GIF, AVIF, TIFF or SVG picture (BMP, ICO and HEIC are refused). Only the main agent may set another agent\'s avatar.',
     parameters: AvatarSetInput,
     async execute(_id: string, params: Record<string, unknown>) {
       const { agentId: targetParam, source } = params as { agentId?: string; source: string };
@@ -224,12 +227,19 @@ export function createAvatarSetTool(callerAgentId?: string) {
         };
       }
 
+      // Saved as a clean WebP the avatar route can always serve; a picture
+      // the decoder cannot read is refused, naming the formats that work.
+      const image = await normaliseAvatarImage(buffer);
+      if (!image.ok) {
+        return { content: [{ type: "text", text: JSON.stringify({ error: image.error, message: image.message }) }] };
+      }
+
       const workspace = resolveWorkspace(agent, agentId);
       const avatarPath = path.join(workspace, AVATAR_FILENAME);
 
       try {
         await fs.mkdir(workspace, { recursive: true });
-        await fs.writeFile(avatarPath, buffer);
+        await fs.writeFile(avatarPath, image.webp);
       } catch (err: any) {
         return { content: [{ type: "text", text: JSON.stringify({ error: "write_failed", message: err.message }) }] };
       }

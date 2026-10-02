@@ -97,17 +97,27 @@ describe("agent avatar HTTP images", () => {
     ]);
   });
 
-  it("falls back to the original bytes when a legacy image cannot be transformed", async () => {
-    const avatarPath = path.join(tempDir, "avatar.gif");
-    await fs.writeFile(avatarPath, "legacy-avatar");
+  it("falls back to the original bytes when a legacy picture cannot be transformed", async () => {
+    // A picture saved before avatars were re-encoded at save time: its own
+    // bytes, typed by its magic bytes rather than its name.
+    const avatarPath = path.join(tempDir, "avatar.webp");
+    await fs.writeFile(avatarPath, "GIF89a-legacy-avatar");
     transcodeControl.fail = true;
 
     const stat = await fs.stat(avatarPath);
     await expect(loadAgentAvatarHttpImage(avatarPath)).resolves.toEqual({
-      data: Buffer.from("legacy-avatar"),
+      data: Buffer.from("GIF89a-legacy-avatar"),
       contentType: "image/gif",
       modifiedMs: stat.mtimeMs,
       sourceSize: stat.size,
     });
+  });
+
+  it("serves nothing for a file that is not a picture, whatever its name", async () => {
+    const avatarPath = path.join(tempDir, "avatar.gif");
+    await fs.writeFile(avatarPath, "legacy-avatar");
+    transcodeControl.fail = true;
+
+    await expect(loadAgentAvatarHttpImage(avatarPath)).rejects.toThrow();
   });
 });

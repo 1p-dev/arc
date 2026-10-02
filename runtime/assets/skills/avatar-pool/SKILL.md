@@ -49,7 +49,11 @@ bytes flood the context (see `agent-avatar-inline-bloat`).
 
 `avatar_set({ source: "pool:<slug>" })` copies that pool image into the agent's
 workspace as its avatar. (`source` also accepts an `http(s)` URL or a `data:`
-URL if the operator supplies their own image.)
+URL if the operator supplies their own image.) The picture must be PNG, JPEG,
+WebP, GIF, AVIF, TIFF or SVG; it is saved re-encoded as WebP. Anything else
+(BMP, ICO, HEIC, a file that is not a picture) is refused with
+`unsupported_avatar_format`: ask the operator for the picture in one of those
+formats, or pick from the pool.
 
 - **Changing YOUR OWN avatar** (any agent may): omit `agentId` -- the tool
   targets you. Browse, show the operator the shortlist, apply the pick.

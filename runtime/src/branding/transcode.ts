@@ -21,6 +21,8 @@ interface SharpInstance {
   resize(width: number, height: number, opts?: Record<string, unknown>): SharpInstance;
   composite(layers: Array<Record<string, unknown>>): SharpInstance;
   png(opts?: Record<string, unknown>): SharpInstance;
+  webp(opts?: Record<string, unknown>): SharpInstance;
+  rotate(): SharpInstance;
   toBuffer(): Promise<Buffer>;
 }
 type SharpInput = Buffer | { create: Record<string, unknown> };
@@ -60,6 +62,21 @@ export async function sharpAvailable(): Promise<boolean> {
  * logos crisp. Alpha is preserved (`png` keeps the alpha channel; the adaptive
  * palette carries a tRNS table for transparency).
  */
+/**
+ * An agent avatar as it is saved: decoded, turned upright, and re-encoded as
+ * WebP at most `maxEdge` on its longer side, the shape the UI's crop produces.
+ * Throws when the input does not decode, which is how a caller knows the
+ * format cannot be used.
+ */
+export async function encodeAvatarWebp(input: Buffer, maxEdge: number): Promise<Buffer> {
+  const sharp = await loadSharp();
+  return sharp(input, { failOn: "none", animated: false })
+    .rotate()
+    .resize(maxEdge, maxEdge, { fit: "inside", withoutEnlargement: true })
+    .webp({ quality: 90 })
+    .toBuffer();
+}
+
 export async function compressMaster(input: Buffer, maxEdge: number): Promise<Buffer> {
   const sharp = await loadSharp();
   return sharp(input, { failOn: "none", animated: false })
