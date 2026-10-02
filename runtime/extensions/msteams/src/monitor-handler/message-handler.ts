@@ -27,6 +27,7 @@ import {
   type MSTeamsAttachmentLike,
   summarizeMSTeamsHtmlAttachments,
 } from "../attachments.js";
+import { resolveMSTeamsCardPressText } from "../card-press.js";
 import type { StoredConversationReference } from "../conversation-store.js";
 import { formatUnknownError } from "../errors.js";
 import {
@@ -82,6 +83,8 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
     attachments: MSTeamsAttachmentLike[];
     wasMentioned: boolean;
     implicitMention: boolean;
+    /** Set when this is a press on a card button: the card message's id. */
+    pressedMessageId?: string;
   };
 
   const handleTeamsMessageNow = async (params: MSTeamsDebounceEntry) => {
@@ -517,6 +520,8 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       Provider: "msteams" as const,
       Surface: "msteams" as const,
       MessageSid: activity.id,
+      // A card press: the body is the button's value, never words the sender wrote.
+      ...(params.pressedMessageId ? { PressedMessageId: params.pressedMessageId } : {}),
       // Set only for a reply inside a channel thread: the thread's root.
       ...(isChannel && conversationMessageId ? { ReplyToId: conversationMessageId } : {}),
       Timestamp: timestamp?.getTime() ?? Date.now(),
@@ -622,7 +627,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       return `msteams:${appId}:${conversationId}:${senderId}`;
     },
     shouldDebounce: (entry) => {
-      if (!entry.text.trim()) {
+      if (!entry.text.trim() || entry.pressedMessageId) {
         return false;
       }
       if (entry.attachments.length > 0) {
@@ -668,12 +673,24 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
 
   return async function handleTeamsMessage(context: MSTeamsTurnContext) {
     const activity = context.activity;
-    const rawText = activity.text?.trim() ?? "";
-    const text = stripMSTeamsMentionTags(rawText);
+    const typedText = activity.text?.trim() ?? "";
+    // A press on an Adaptive Card button arrives with no text and the
+    // button's data as `value`. It goes on as an inbound whose text is the
+    // button's value, like a press on any other channel: an operator
+    // question's or an approval's value is answered by the operator channel
+    // (only from the operator's own conversation), anything else reaches the
+    // agent. A poll vote stays with the poll handler.
+    const pressText =
+      !typedText && activity.value !== undefined && !extractMSTeamsPollVote(activity)
+        ? resolveMSTeamsCardPressText(activity.value)
+        : undefined;
+    const rawText = pressText ?? typedText;
+    const text = pressText ?? stripMSTeamsMentionTags(rawText);
     const attachments = Array.isArray(activity.attachments)
       ? (activity.attachments as unknown as MSTeamsAttachmentLike[])
       : [];
-    const wasMentioned = wasMSTeamsBotMentioned(activity);
+    // A press is on the bot's own card, so it is addressed to the bot.
+    const wasMentioned = Boolean(pressText) || wasMSTeamsBotMentioned(activity);
     const conversationId = normalizeMSTeamsConversationId(activity.conversation?.id ?? "");
     const replyToId = activity.replyToId ?? undefined;
     const implicitMention = Boolean(conversationId && replyToId && wasMSTeamsMessageSent(conversationId, replyToId));
@@ -685,6 +702,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       attachments,
       wasMentioned,
       implicitMention,
+      ...(pressText ? { pressedMessageId: activity.replyToId ?? activity.id ?? "unknown" } : {}),
     });
   };
 }

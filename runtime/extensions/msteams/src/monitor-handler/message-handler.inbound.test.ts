@@ -247,4 +247,56 @@ describe("an allowed Teams message on its way to the agent", () => {
       expect(replyDispatcher.calls[0]?.threadRootId).toBeUndefined();
     });
   });
+
+  describe("a press on an Adaptive Card button", () => {
+    const press = (value: unknown, extra: Record<string, unknown> = {}) =>
+      dmActivity("", { value, replyToId: "card-msg-1", ...extra }) as unknown as Parameters<
+        ReturnType<typeof createMSTeamsMessageHandler>
+      >[0];
+
+    it("goes on as an inbound whose text is the button's value, marked as a press", async () => {
+      const { deps } = createDeps(OPEN_DMS);
+      const handler = createMSTeamsMessageHandler(deps);
+
+      await handler(press({ easyButton: "opr:req-1:0" }));
+
+      expect(dispatched.calls).toHaveLength(1);
+      const ctx = dispatched.calls[0]?.ctxPayload ?? {};
+      expect(ctx.RawBody).toBe("opr:req-1:0");
+      expect(ctx.CommandBody).toBe("opr:req-1:0");
+      expect(ctx.PressedMessageId).toBe("card-msg-1");
+    });
+
+    it("reaches the agent in a channel that requires a mention, the card being the bot's own", async () => {
+      const { deps } = createDeps({
+        channels: { msteams: { groupPolicy: "open", requireMention: true } },
+      } as EasyConfig);
+      const handler = createMSTeamsMessageHandler(deps);
+
+      await handler(
+        press(
+          { choice: "b" },
+          {
+            conversation: { id: "19:room@thread.tacv2", conversationType: "channel" },
+            channelData: { team: { id: "team-1" }, channel: { id: "19:room@thread.tacv2" } },
+          },
+        ),
+      );
+
+      expect(dispatched.calls).toHaveLength(1);
+      expect(dispatched.calls[0]?.ctxPayload.RawBody).toBe('{"choice":"b"}');
+    });
+
+    it("leaves a typed message and a poll vote as they were", async () => {
+      const { deps } = createDeps(OPEN_DMS);
+      const handler = createMSTeamsMessageHandler(deps);
+
+      await handler(dmActivity("hello", { value: { easyButton: "opr:req-1:0" } }) as never);
+      expect(dispatched.calls[0]?.ctxPayload.RawBody).toBe("hello");
+      expect(dispatched.calls[0]?.ctxPayload.PressedMessageId).toBeUndefined();
+
+      await handler(press({ easyPollId: "poll-1", choices: "0" }));
+      expect(dispatched.calls).toHaveLength(1);
+    });
+  });
 });
