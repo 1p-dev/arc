@@ -102,6 +102,13 @@ export type ExecApprovalRequestPayload = {
    * press one is checked again, on its own, when it is pressed.
    */
   turnSourceOwner?: boolean | null;
+  /**
+   * The chat the card is raised in when it is not `sessionKey`'s: the
+   * operator's chat that started a teammate whose own run has nobody to ask
+   * (`agents/exec-approval-lead.ts`). `sessionKey` stays the run's, for the
+   * binding, the follow-up and the audit.
+   */
+  askSessionKey?: string | null;
 };
 
 export type ExecApprovalRequest = {

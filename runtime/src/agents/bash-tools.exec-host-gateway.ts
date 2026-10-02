@@ -103,6 +103,12 @@ export type ProcessGatewayAllowlistParams = {
    * card that expires unanswered (`ExecToolDefaults.attended`).
    */
   attended?: boolean;
+  /**
+   * For a run nobody can answer: the operator's chat to raise the card in
+   * instead, when this run is a teammate that chat started
+   * (`exec-approval-lead.ts`). Asked only when a gate would ask.
+   */
+  askLeadChat?: () => string | undefined;
   waitForApproval?: boolean;
   /** Prepare isolated execution after an asynchronous approval, before process spawn. */
   prepareApprovedExecution?: () => Promise<{
@@ -902,9 +908,13 @@ export async function processGatewayAllowlist(
     );
   }
 
-  // Nobody to ask, so no card: the run is told which gate stopped it and what
-  // makes the command runnable, in the tool result it can act on.
-  if (requiresAsk && params.attended !== true) {
+  // Nobody to ask in this run. A teammate the operator's own chat started asks
+  // there: the card is raised in that chat, and this run waits on it as a chat
+  // turn's would. Anything else gets no card: the run is told which gate
+  // stopped it and what makes the command runnable, in the tool result it can
+  // act on.
+  const leadChat = requiresAsk && params.attended !== true ? params.askLeadChat?.() : undefined;
+  if (requiresAsk && params.attended !== true && !leadChat) {
     throw new PlatformRefusalError(
       buildUnattendedApprovalRefusal({
         host: "gateway",
@@ -981,13 +991,20 @@ export async function processGatewayAllowlist(
     // Every program the line runs that nothing lets through yet, not only the
     // first part's: `cd dir && weasyprint ...` asks about weasyprint, not `cd`.
     const programs = programsAskedAbout(complete ?? allowlistEval);
+    // A card raised in the operator's chat for a teammate is that chat's card:
+    // the teammate's own turn source is not where the question is, so it
+    // neither decides the surface nor routes the card to a channel.
+    const turnSource: Pick<
+      ProcessGatewayAllowlistParams,
+      "turnSourceChannel" | "turnSourceTo" | "turnSourceAccountId" | "turnSourceThreadId" | "turnSourceOwner"
+    > = leadChat ? {} : params;
     const requestArgs = buildDefaultExecApprovalRequestArgs({
       warnings: params.warnings,
       approvalRunningNoticeMs: params.approvalRunningNoticeMs,
       createApprovalSlug,
-      turnSourceChannel: params.turnSourceChannel,
-      turnSourceAccountId: params.turnSourceAccountId,
-      turnSourceOwner: params.turnSourceOwner,
+      turnSourceChannel: turnSource.turnSourceChannel,
+      turnSourceAccountId: turnSource.turnSourceAccountId,
+      turnSourceOwner: turnSource.turnSourceOwner,
     });
     const registerGatewayApproval = async (approvalId: string) =>
       await registerExecApprovalRequestForHostOrThrow({
@@ -1004,7 +1021,8 @@ export async function processGatewayAllowlist(
         }),
         resolvedPath: resolveApprovalAuditCandidatePath(allowlistEval.segments[0]?.resolution ?? null, params.workdir),
         alwaysAllowPersists: allowAlwaysPlan.shortfall === undefined,
-        ...buildExecApprovalTurnSourceContext(params),
+        ...buildExecApprovalTurnSourceContext(turnSource),
+        ...(leadChat ? { askSessionKey: leadChat } : {}),
         // What the card asks ("Can Nova use Python and rsync?"), and under a
         // mode the 30-minute window (planning/exec-approvals/agent-permission-modes.md).
         programs,

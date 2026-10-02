@@ -28,6 +28,12 @@ export type RequestExecApprovalDecisionParams = {
   turnSourceThreadId?: string | number;
   /** The turn was the operator's own (`senderIsOwner`): the question may go into that chat. */
   turnSourceOwner?: boolean;
+  /**
+   * The chat the card is raised in when it is not the run's own: the
+   * operator's chat that started a teammate whose run has nobody to ask
+   * (`exec-approval-lead.ts`). `sessionKey` stays the run's.
+   */
+  askSessionKey?: string;
 } & ExecApprovalCardFacts;
 
 /**
@@ -71,6 +77,7 @@ function buildExecApprovalRequestToolParams(params: RequestExecApprovalDecisionP
     turnSourceAccountId: params.turnSourceAccountId,
     turnSourceThreadId: params.turnSourceThreadId,
     ...(params.turnSourceOwner === true ? { turnSourceOwner: true } : {}),
+    ...(params.askSessionKey ? { askSessionKey: params.askSessionKey } : {}),
     ...(params.programs && params.programs.length > 0 ? { programs: params.programs } : {}),
     ...(params.recursiveForceDelete ? { recursiveForceDelete: true } : {}),
     ...(params.permissionMode ? { permissionMode: params.permissionMode } : {}),
@@ -207,6 +214,7 @@ type HostExecApprovalParams = {
   turnSourceAccountId?: string;
   turnSourceThreadId?: string | number;
   turnSourceOwner?: boolean;
+  askSessionKey?: string;
 } & ExecApprovalCardFacts;
 
 type ExecApprovalRequesterContext = {
@@ -263,6 +271,7 @@ function buildHostApprovalDecisionParams(params: HostExecApprovalParams): Reques
     resolvedPath: params.resolvedPath,
     alwaysAllowPersists: params.alwaysAllowPersists,
     ...buildExecApprovalTurnSourceContext(params),
+    ...(params.askSessionKey ? { askSessionKey: params.askSessionKey } : {}),
     timeoutMs: params.timeoutMs,
     programs: params.programs,
     recursiveForceDelete: params.recursiveForceDelete,

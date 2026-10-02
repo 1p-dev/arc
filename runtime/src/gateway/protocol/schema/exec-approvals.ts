@@ -143,6 +143,9 @@ export const ExecApprovalRequestParamsSchema = Type.Object(
     turnSourceAccountId: Type.Optional(Type.Union([Type.String(), Type.Null()])),
     turnSourceThreadId: Type.Optional(Type.Union([Type.String(), Type.Number(), Type.Null()])),
     turnSourceOwner: Type.Optional(Type.Boolean()),
+    // The chat the card is raised in when it is not the run's own: the
+    // operator's chat that started a teammate (agents/exec-approval-lead.ts).
+    askSessionKey: Type.Optional(NonEmptyString),
     // What the approval card asks (planning/exec-approvals/agent-permission-modes.md):
     // the programs not allowed yet, whether it is a recursive forced delete, and
     // the agent's permission mode, which the card's link draws.

@@ -254,6 +254,21 @@ export function getTeamChatThread(threadId: string): TeamChatThread | undefined 
   return readThread(store, threadId.trim());
 }
 
+/**
+ * Whether a team chat delivers to this session, which is what makes a helper
+ * chat somebody's teammate. A store that will not open answers no.
+ */
+export function isTeamChatTarget(sessionKey: string): boolean {
+  const store = open();
+  const key = sessionKey.trim();
+  if (!store || !key) {
+    return false;
+  }
+  return (
+    stmt(store, "SELECT 1 AS hit FROM team_chat_threads WHERE target_session_key = ? LIMIT 1").get(key) !== undefined
+  );
+}
+
 export function findPairTeamChatThread(params: {
   requesterSessionKey: string;
   targetAgentId: string;
