@@ -262,18 +262,14 @@ async function handlePicture(
     return;
   }
   // WHAT THE TRANSCODE HANDS BACK IS NOT ALWAYS AN IMAGE THIS ROUTE MAY SERVE.
-  // `loadAgentAvatarHttpImage` transcodes to PNG and, when `compressMaster`
-  // throws on a malformed or unsupported source, falls back to the RAW bytes
-  // with a content type taken from the file extension -- and `.svg` is an
-  // accepted local avatar extension, so that fallback can hand this route
-  // `image/svg+xml`. Serving it would put a scriptable document on this
-  // instance's own origin, to a stranger holding a link. The importing side
-  // already refuses SVG however a peer labels it; the publishing side is the
-  // one exposed to strangers and had no such check.
+  // `loadAgentAvatarHttpImage` transcodes to PNG and, for a picture the decoder
+  // cannot read, hands back its own bytes under the type its magic bytes name
+  // (BMP, ICO, HEIC and the like; never SVG). A peer's importer keeps only
+  // PNG, JPEG and WebP, sniffed, so this route serves only those: anything else
+  // is no picture here, as it would be no picture at the peer.
   //
-  // Anything outside the three raster types is therefore no picture at all, and
-  // `buildCardBody` says `picture: false` for the same publication, so the card
-  // and the endpoint agree rather than advertising something this refuses.
+  // `buildCardBody` says `picture: false` for a publication whose picture file
+  // is not one of the three by its name.
   if (!A2A_SHARED_AVATAR_TYPES.some((type) => type.contentType === image.contentType)) {
     await holdUntilFloor(startedAt);
     res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });

@@ -519,6 +519,7 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
                 res.writeHead(200, {
                   "Content-Type": asset.contentType,
                   "Content-Length": asset.data.length,
+                  "X-Content-Type-Options": "nosniff",
                   ...cacheHeaders,
                 });
                 res.end(asset.data);
@@ -596,6 +597,9 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
       res.writeHead(200, {
         "Content-Type": image.contentType,
         "Content-Length": image.data.length,
+        // The type is the one this route decided (PNG, or a picture's own by
+        // its magic bytes); a browser must not second-guess it.
+        "X-Content-Type-Options": "nosniff",
         ...cacheHeaders,
       });
       res.end(image.data);

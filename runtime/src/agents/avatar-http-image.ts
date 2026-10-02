@@ -23,6 +23,70 @@ export type AgentAvatarHttpImage = {
 
 const resizedAvatarCache = new Map<string, Promise<AgentAvatarHttpImage>>();
 
+const ISO_MEDIA_IMAGE_BRANDS: Readonly<Record<string, string>> = {
+  avif: "image/avif",
+  avis: "image/avif",
+  heic: "image/heic",
+  heix: "image/heic",
+  hevc: "image/heic",
+  hevx: "image/heic",
+  heim: "image/heic",
+  heis: "image/heic",
+  mif1: "image/heif",
+  msf1: "image/heif",
+};
+
+/**
+ * The raster image type a file's magic bytes name, or undefined. Never SVG,
+ * which is text and can carry script: only binary picture formats.
+ */
+export function sniffRasterImageType(bytes: Buffer): string | undefined {
+  const ascii = (start: number, end: number) => bytes.toString("latin1", start, end);
+  if (bytes.length >= 8 && bytes.readUInt32BE(0) === 0x89504e47 && bytes.readUInt32BE(4) === 0x0d0a1a0a) {
+    return "image/png";
+  }
+  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (bytes.length >= 6 && (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a")) {
+    return "image/gif";
+  }
+  if (bytes.length >= 12 && ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") {
+    return "image/webp";
+  }
+  if (bytes.length >= 4 && (ascii(0, 4) === "II*\0" || ascii(0, 4) === "MM\0*")) {
+    return "image/tiff";
+  }
+  if (bytes.length >= 14 && ascii(0, 2) === "BM") {
+    return "image/bmp";
+  }
+  if (
+    bytes.length >= 22 &&
+    bytes.readUInt16LE(0) === 0 &&
+    (bytes.readUInt16LE(2) === 1 || bytes.readUInt16LE(2) === 2)
+  ) {
+    // An icon (1) or cursor (2) directory: one to 255 entries, the first with
+    // its reserved byte zero and its image inside the file.
+    const count = bytes.readUInt16LE(4);
+    const offset = bytes.readUInt32LE(18);
+    const plausible = count >= 1 && count <= 255 && bytes[9] === 0 && offset >= 6 + 16 * count && offset < bytes.length;
+    return plausible ? "image/x-icon" : undefined;
+  }
+  if (bytes.length >= 12 && ascii(4, 8) === "ftyp") {
+    return ISO_MEDIA_IMAGE_BRANDS[ascii(8, 12)];
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0x0a) {
+    return "image/jxl";
+  }
+  if (bytes.length >= 12 && bytes.readUInt32BE(0) === 0x0c && ascii(4, 8) === "JXL ") {
+    return "image/jxl";
+  }
+  if (bytes.length >= 12 && bytes.readUInt32BE(0) === 0x0c && ascii(4, 8) === "jP  ") {
+    return "image/jp2";
+  }
+  return undefined;
+}
+
 function rememberAvatar(cacheKey: string, imagePromise: Promise<AgentAvatarHttpImage>): Promise<AgentAvatarHttpImage> {
   resizedAvatarCache.set(cacheKey, imagePromise);
   while (resizedAvatarCache.size > AGENT_AVATAR_CACHE_LIMIT) {
@@ -41,9 +105,10 @@ function rememberAvatar(cacheKey: string, imagePromise: Promise<AgentAvatarHttpI
  * without a migration or re-upload. A source change (its file, mtime or size)
  * creates a fresh cache entry; concurrent requests share the same transform.
  *
- * Only the derivative is ever returned. A source the decoder cannot read is no
- * avatar and throws: the avatar routes answer without sign-in, so a file's own
- * bytes are never sent, whatever its name says it is.
+ * The derivative, or, for a picture the decoder cannot read, the file's own
+ * bytes under the image type its magic bytes name. Anything else throws: the
+ * avatar routes answer without sign-in, so a file that is not a picture is
+ * never sent, whatever its name says it is.
  *
  * Given a path, the file is opened here; given an open handle (the route's,
  * after its containment check), it is stat'd and read through that handle,
@@ -70,6 +135,14 @@ export async function loadAgentAvatarHttpImage(source: string | FileHandle): Pro
       try {
         return { data: await compressMaster(bytes, AGENT_AVATAR_MAX_EDGE), contentType: "image/png", ...stamp };
       } catch (error) {
+        // An image the decoder cannot read (BMP, ICO, HEIC, JPEG XL or JPEG
+        // 2000 in this build) is still a picture a browser may show, and
+        // avatar_set saves whatever image it is given: its own bytes, under
+        // the type its magic bytes name. Anything else is no avatar.
+        const sniffed = sniffRasterImageType(bytes);
+        if (sniffed) {
+          return { data: bytes, contentType: sniffed, ...stamp };
+        }
         decodeFailed = true;
         throw error;
       }

@@ -27,7 +27,45 @@ import { createAgentAvatarHttpHandler, createAvatarPoolHttpHandler } from "./rou
  * test.
  */
 
-/** A real (tiny) WebP: the route serves only what decodes, re-encoded as PNG. */
+/** A 2x2 24-bit BMP, a format this build's decoder cannot read but a browser shows. */
+function sampleBmp(): Buffer {
+  const row = 8;
+  const size = 54 + row * 2;
+  const b = Buffer.alloc(size, 0x80);
+  b.write("BM", 0, "latin1");
+  b.writeUInt32LE(size, 2);
+  b.writeUInt32LE(0, 6);
+  b.writeUInt32LE(54, 10);
+  b.writeUInt32LE(40, 14);
+  b.writeInt32LE(2, 18);
+  b.writeInt32LE(2, 22);
+  b.writeUInt16LE(1, 26);
+  b.writeUInt16LE(24, 28);
+  b.writeUInt32LE(0, 30);
+  b.writeUInt32LE(row * 2, 34);
+  return b;
+}
+
+/** An ICO holding one PNG image, as favicon-style avatars are. */
+async function sampleIco(): Promise<Buffer> {
+  const sharp = (await import("sharp")).default;
+  const png = await sharp({ create: { width: 8, height: 8, channels: 4, background: "#16a34a" } })
+    .png()
+    .toBuffer();
+  const header = Buffer.alloc(22);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(1, 4);
+  header[6] = 8;
+  header[7] = 8;
+  header.writeUInt16LE(1, 10);
+  header.writeUInt16LE(32, 12);
+  header.writeUInt32LE(png.length, 14);
+  header.writeUInt32LE(22, 18);
+  return Buffer.concat([header, png]);
+}
+
+/** A real (tiny) WebP: the route serves what decodes re-encoded as PNG. */
 async function sampleWebp(colour = { r: 200, g: 10, b: 10 }): Promise<Buffer> {
   const sharp = (await import("sharp")).default;
   return await sharp({ create: { width: 8, height: 8, channels: 3, background: colour } })
@@ -347,6 +385,38 @@ describe("/__avatars__ re-encodes every avatar it serves", () => {
     expect(recorded.status).toBe(200);
     expect(recorded.headers["content-type"]).toBe("image/png");
     expect((recorded.body as Buffer).subarray(1, 4).toString("ascii")).toBe("PNG");
+  });
+
+  // avatar_set saves the bytes of whatever image it is given under
+  // avatar.webp. A format this build cannot decode keeps showing: its own
+  // bytes, under the type its magic bytes name.
+  it("serves a BMP or ICO avatar as itself, typed by its bytes", async () => {
+    for (const [bytes, type] of [
+      [sampleBmp(), "image/bmp"],
+      [await sampleIco(), "image/x-icon"],
+    ] as const) {
+      await fs.writeFile(avatarPath, bytes);
+      clearAgentAvatarImageCacheForTests();
+
+      const recorded = await serve("/__avatars__/main");
+
+      expect(recorded.status, type).toBe(200);
+      expect(recorded.headers["content-type"], type).toBe(type);
+      expect(recorded.headers["x-content-type-options"], type).toBe("nosniff");
+      expect(Buffer.compare(recorded.body as Buffer, bytes), type).toBe(0);
+    }
+  });
+
+  it("still answers 404 for a text file named like a picture", async () => {
+    await fs.rm(avatarPath);
+    await fs.writeFile(path.join(workspaceDir, "avatar.png"), "just some text", "utf8");
+    await fs.writeFile(
+      path.join(stateDir, "agents", "main", "agent.json"),
+      JSON.stringify({ agent: { id: "main", workspace: workspaceDir, identity: { avatar: "avatar.png" } } }),
+      "utf8",
+    );
+
+    expect((await serve("/__avatars__/main")).status).toBe(404);
   });
 
   it("serves an SVG avatar as a PNG, never as SVG", async () => {
