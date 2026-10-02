@@ -1,6 +1,11 @@
-import { resolveAgentAvatar } from "../../agents/identity-avatar.js";
+import fs from "node:fs";
+import { AVATAR_VERSION_PARAM, buildAvatarVersion } from "../../agents/avatar-cache.js";
+import { resolveAgentAvatar, resolveAgentAvatarFile } from "../../agents/identity-avatar.js";
 import { resolveAgentIdentity } from "../../agents/identity.js";
 import type { EasyConfig } from "../../config/config.js";
+
+/** Where the instance serves an agent's avatar image without sign-in (`gateway/easy-http/routes.ts`). */
+const PUBLIC_AVATAR_ROUTE = "/__avatars__";
 
 export type OutboundIdentity = {
   name?: string;
@@ -29,7 +34,36 @@ export function resolveAgentOutboundIdentity(cfg: EasyConfig, agentId: string): 
   return normalizeOutboundIdentity({
     name: agentIdentity?.name,
     emoji: agentIdentity?.emoji,
-    avatarUrl: avatar.kind === "remote" ? avatar.url : undefined,
+    avatarUrl: avatar.kind === "remote" ? avatar.url : resolvePublicAvatarUrl(cfg, agentId),
     theme: agentIdentity?.theme,
   });
+}
+
+/**
+ * The agent's own avatar as a URL another service fetches itself, such as
+ * Slack's `icon_url`: the instance's public avatar route on `EASY_PUBLIC_URL`,
+ * which serves that agent's avatar image and nothing else without sign-in,
+ * fingerprinted by the file's modification time so a changed avatar is a new
+ * URL. Undefined without an https public address or an avatar file; the
+ * service then shows its own default (the app's icon on Slack).
+ */
+function resolvePublicAvatarUrl(cfg: EasyConfig, agentId: string): string | undefined {
+  const base = process.env.EASY_PUBLIC_URL?.trim();
+  if (!base) {
+    return undefined;
+  }
+  try {
+    if (new URL(base).protocol !== "https:") {
+      return undefined;
+    }
+    const file = resolveAgentAvatarFile(cfg, agentId);
+    const stat = file ? fs.statSync(file) : undefined;
+    if (!stat?.isFile()) {
+      return undefined;
+    }
+    const version = buildAvatarVersion(stat.mtimeMs);
+    return `${base.replace(/\/+$/, "")}${PUBLIC_AVATAR_ROUTE}/${encodeURIComponent(agentId)}?${AVATAR_VERSION_PARAM}=${version}`;
+  } catch {
+    return undefined;
+  }
 }

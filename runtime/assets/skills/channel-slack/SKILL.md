@@ -42,7 +42,7 @@ Send a file or image with `oc_message` and its media field; Slack stores it as a
 
 ## Your name on Slack
 
-Your messages show under your name and avatar only when the Slack app has the `chat:write.customize` permission; without it every message shows as the app. The Slack account on Messaging then carries a notice, and `slack-connect` has the fix.
+Your messages show under your name only when the Slack app has the `chat:write.customize` permission; without it every message shows as the app. Your avatar shows too when the instance has a public https address (`EASY_PUBLIC_URL`), from which Slack fetches it; otherwise Slack shows the app's icon beside your name. The Slack account on Messaging then carries a notice, and `slack-connect` has the fix.
 
 ## Style
 

@@ -46,6 +46,7 @@ import { resolveEasyStateDir } from "../../canon/paths.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
 import { MCP_HTTP_PATH, mcpHttpHandler } from "../../mcp-server/http-route.js";
 import { registerCoreHttpRoute } from "../../plugins/core-registrations.js";
+import { isValidAgentId } from "../../routing/session-key.js";
 import { loadSessionEntry } from "../session-utils.lookup.js";
 import { jobsHttpHandler } from "./handler.js";
 
@@ -341,7 +342,12 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
         return;
       }
       const agentId = decodeURIComponent(match[1] ?? "");
-      if (!agentId) {
+      // The id becomes a folder under the state dir below, and this route is
+      // public. Anything that is not an agent id (an encoded `../`, a
+      // separator) never reaches a path: `%2E%2E%2Fworkspace-x` would read an
+      // agent.json an agent can write in its own workspace, naming any folder
+      // and file to serve.
+      if (!agentId || !isValidAgentId(agentId)) {
         res.writeHead(400, { "Content-Type": "text/plain" });
         res.end("bad agent id");
         return;

@@ -69,6 +69,25 @@ async function getClient(opts: SlackActionClientOpts = {}) {
   return opts.client ?? createSlackWebClient(token);
 }
 
+/**
+ * The channel id of the app's direct message with a user. Slack's message
+ * APIs (edit, delete, history, reactions, pins) take a conversation id, never
+ * a user id; a send opens the DM the same way (send.ts). Always the bot's own
+ * DM: a user token would open that user's conversation instead.
+ */
+export async function openSlackDirectMessage(userId: string, opts: SlackActionClientOpts = {}): Promise<string> {
+  const client = await getClient({
+    ...(opts.accountId ? { accountId: opts.accountId } : {}),
+    ...(opts.client ? { client: opts.client } : {}),
+  });
+  const response = await client.conversations.open({ users: userId });
+  const channelId = response.channel?.id;
+  if (!channelId) {
+    throw new Error("Failed to open the Slack direct message");
+  }
+  return channelId;
+}
+
 async function resolveBotUserId(client: WebClient) {
   const auth = await client.auth.test();
   if (!auth?.user_id) {
@@ -188,7 +207,11 @@ export async function editSlackMessage(
     channel: channelId,
     ts: messageId,
     text: trimmedContent || (blocks ? buildSlackBlocksFallbackText(blocks) : " "),
-    ...(blocks ? { blocks } : {}),
+    // An edit with text alone replaces the whole message. Slack keeps a
+    // message's blocks through an update that names none, and shows those
+    // rather than the text, so settling an operator question (its buttons
+    // gone, its answer shown) changed only the hidden fallback text (#904).
+    blocks: blocks ?? [],
   });
 }
 

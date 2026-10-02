@@ -8,6 +8,7 @@ import {
   listSlackEmojis,
   listSlackPins,
   listSlackReactions,
+  openSlackDirectMessage,
   pinSlackMessage,
   reactSlackMessage,
   readSlackMessages,
@@ -37,6 +38,7 @@ const pinActions = new Set(["pinMessage", "unpinMessage", "listPins"]);
 
 export const slackActionRuntime = {
   deleteSlackMessage,
+  openSlackDirectMessage,
   downloadSlackFile,
   editSlackMessage,
   getSlackMemberInfo,
@@ -120,14 +122,20 @@ export async function handleSlackAction(
   cfg: EasyConfig,
   context?: SlackActionContext,
 ): Promise<AgentToolResult<unknown>> {
-  const resolveChannelId = () =>
-    resolveSlackChannelId(
-      readStringParam(params, "channelId", {
-        required: true,
-      }),
-    );
   const action = readStringParam(params, "action", { required: true });
   const accountId = readStringParam(params, "accountId");
+  // A DM named by its person (a bare `U…` id or `user:<id>`, as an operator
+  // alert's delivery records it) is acted on in that DM: Slack's message APIs
+  // take the DM's own channel id. Settling an operator question's Slack
+  // message failed on exactly this (mai, 2026-10-02).
+  const resolveChannelId = async (): Promise<string> => {
+    const raw = readStringParam(params, "channelId", { required: true });
+    const target = parseSlackTarget(raw, { defaultKind: "channel" });
+    if (target?.kind === "user") {
+      return await slackActionRuntime.openSlackDirectMessage(target.id, accountId ? { accountId } : {});
+    }
+    return resolveSlackChannelId(raw);
+  };
   const account = resolveSlackAccount({ cfg, accountId });
   const actionConfig = account.actions ?? cfg.channels?.slack?.actions;
   const isActionEnabled = createActionGate(actionConfig);
@@ -165,7 +173,7 @@ export async function handleSlackAction(
     if (!isActionEnabled("reactions")) {
       throw new Error("Slack reactions are disabled.");
     }
-    const channelId = resolveChannelId();
+    const channelId = await resolveChannelId();
     const messageId = readStringParam(params, "messageId", { required: true });
     if (action === "react") {
       const { emoji, remove, isEmpty } = readReactionParams(params, {
@@ -242,7 +250,7 @@ export async function handleSlackAction(
         return jsonResult({ ok: true, result });
       }
       case "editMessage": {
-        const channelId = resolveChannelId();
+        const channelId = await resolveChannelId();
         const messageId = readStringParam(params, "messageId", {
           required: true,
         });
@@ -266,7 +274,7 @@ export async function handleSlackAction(
         return jsonResult({ ok: true });
       }
       case "deleteMessage": {
-        const channelId = resolveChannelId();
+        const channelId = await resolveChannelId();
         const messageId = readStringParam(params, "messageId", {
           required: true,
         });
@@ -278,7 +286,7 @@ export async function handleSlackAction(
         return jsonResult({ ok: true });
       }
       case "readMessages": {
-        const channelId = resolveChannelId();
+        const channelId = await resolveChannelId();
         const limitRaw = params.limit;
         const limit = typeof limitRaw === "number" && Number.isFinite(limitRaw) ? limitRaw : undefined;
         const before = readStringParam(params, "before");
@@ -330,7 +338,7 @@ export async function handleSlackAction(
     if (!isActionEnabled("pins")) {
       throw new Error("Slack pins are disabled.");
     }
-    const channelId = resolveChannelId();
+    const channelId = await resolveChannelId();
     if (action === "pinMessage") {
       const messageId = readStringParam(params, "messageId", {
         required: true,
