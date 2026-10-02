@@ -90,19 +90,18 @@ async function createSpace(slug: string, sleepEnabled: boolean): Promise<void> {
 async function discover(): Promise<void> {
   const { createMemorySpaceProvider } = await import("../../runtime/src/knowledge/memory-space-provider.js");
   const { syncEngramMemoryInventory } = await import("../../runtime/src/engram/store.js");
-  const spaces = createMemorySpaceProvider()
-    .listSpaces()
-    .map((space) => ({
-      slug: space.slug,
-      memoryId: space.id,
-      title: space.title,
-      sleepEnabled: space.legacySleep!.enabled,
-      thresholdFiles: space.legacySleep!.thresholdFiles,
-      thresholdMinutes: space.legacySleep!.thresholdMinutes,
-      createdAt: space.createdAt,
-      faultAt: space.legacySleep!.faultAt,
-      faultReason: space.legacySleep!.faultReason,
-    }));
+  const listed = await createMemorySpaceProvider().listSpaces();
+  const spaces = listed.map((space) => ({
+    slug: space.slug,
+    memoryId: space.id,
+    title: space.title,
+    sleepEnabled: space.legacySleep!.enabled,
+    thresholdFiles: space.legacySleep!.thresholdFiles,
+    thresholdMinutes: space.legacySleep!.thresholdMinutes,
+    createdAt: space.createdAt,
+    faultAt: space.legacySleep!.faultAt,
+    faultReason: space.legacySleep!.faultReason,
+  }));
   syncEngramMemoryInventory(spaces);
 }
 

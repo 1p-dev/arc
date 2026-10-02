@@ -201,14 +201,16 @@ function relativeToRoot(root: string, absolute: string): string | null {
 
 /**
  * The paths to try for what was asked, in order, relative to the source's
- * root: Fold's own form first, then the same path without a leading folder
- * named like the root (`memory/inbox/x.md` against a Space's `<space>/memory`).
+ * root: Fold's own form first, then the same path read from the folder that
+ * holds the root, when it lands inside the root (`memory/inbox/x.md` written
+ * from a Space's own folder, against its indexed `<space>/memory`).
  */
 function rootRelativeCandidates(filePath: string, localRoot: string | undefined): string[] {
-  const folder = localRoot ? path.basename(localRoot) : "";
-  return folder && filePath.startsWith(`${folder}/`) && filePath.length > folder.length + 1
-    ? [filePath, filePath.slice(folder.length + 1)]
-    : [filePath];
+  if (!localRoot) {
+    return [filePath];
+  }
+  const fromParent = relativeToRoot(localRoot, path.join(path.dirname(localRoot), filePath));
+  return fromParent && fromParent !== filePath ? [filePath, fromParent] : [filePath];
 }
 
 /** What a source's paths are relative to, for an answer that has to say so. */

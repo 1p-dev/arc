@@ -415,7 +415,11 @@ export async function loadRunOverflowCompactionHarness(): Promise<{
     }),
   }));
 
-  vi.doMock("../failover-error.js", () => ({
+  // Partial, like lanes.js below: a closed factory died at import with "No
+  // export is defined on the mock" when the reporter began reading
+  // `providerRefusalCode` (the v0.3.282 shakedown's organisation refusal).
+  vi.doMock("../failover-error.js", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("../failover-error.js")>()),
     FailoverError: class extends Error {},
     // run.ts raises the no-provider refusal through model-fallback-failure,
     // which reads this; none of these suites runs without a model.
