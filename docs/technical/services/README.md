@@ -84,7 +84,7 @@ It stores nothing beyond the files it is asked to write, and refuses to overwrit
 |---|---|
 | Ports | None |
 | Native tools | LibreOffice Impress and Draw, poppler, qpdf, ocrmypdf, tesseract, pandoc, weasyprint, imagemagick and a font set, all installed by the `document-runtime` stage |
-| Environment | `EASY_DOCS_PYTHON` and `EASY_SOFFICE_PATH` override the interpreter and the LibreOffice binary |
+| Environment | `EASY_DOCS_PYTHON` overrides the interpreter. An agent's command cannot set it: the exec gate refuses it as an override and asks about an assignment to it, as it does for `PATH`, because it chooses the program `easy-docs` runs. `EASY_SOFFICE_PATH` belongs to the web preview, not to `easy-docs` |
 | Volumes | None; Python runs from an isolated venv at `/opt/easy-docs/.venv` so packages installed later cannot shadow it |
 
 `easy-docs doctor --json` probes every dependency and exits non-zero when one is missing. The image build runs it, so a broken toolchain fails the build rather than the first deck.

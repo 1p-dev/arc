@@ -84,9 +84,9 @@ describe("the modes", () => {
 });
 
 describe("the everyday list (section 3, decision 7)", () => {
-  it("is the 69 programs the operator confirmed, the 21 document and system tools and the 2 shell tests added on 2026-09-28, and sleep added on 2026-10-01", () => {
-    expect(EVERYDAY_PROGRAMS).toHaveLength(93);
-    expect(new Set(EVERYDAY_PROGRAMS).size).toBe(93);
+  it("is the 69 programs the operator confirmed, the 21 document and system tools and the 2 shell tests added on 2026-09-28, sleep added on 2026-10-01 and the 7 PDF pipeline tools added on 2026-10-02", () => {
+    expect(EVERYDAY_PROGRAMS).toHaveLength(100);
+    expect(new Set(EVERYDAY_PROGRAMS).size).toBe(100);
     expect(isEverydayProgram("[")).toBe(true);
     expect(isEverydayProgram("/usr/bin/test")).toBe(true);
     expect(isEverydayProgram("/usr/bin/sleep")).toBe(true);
@@ -113,6 +113,13 @@ describe("the everyday list (section 3, decision 7)", () => {
       "rsvg-convert",
       "soffice",
       "libreoffice",
+      "easy-docs",
+      "markitdown",
+      "ocrmypdf",
+      "img2pdf",
+      "montage",
+      "fc-match",
+      "fc-list",
       "nproc",
       "lscpu",
     ]) {
@@ -131,6 +138,25 @@ describe("the everyday list (section 3, decision 7)", () => {
     ["soffice --headless --convert-to pdf report.docx"],
     ["libreoffice --headless --convert-to=pdf --outdir out report.docx"],
     ["nproc"],
+    // The PDF skills' own commands (2026-10-02).
+    ["easy-docs pdf validate report.pdf --json"],
+    ["easy-docs pdf render report.pdf /tmp/easy/managed/job/"],
+    ["easy-docs --json pdf inspect report.pdf"],
+    ["easy-docs pptx validate deck.pptx --render"],
+    ["easy-docs pptx replace-text deck.pptx changes.json out.pptx"],
+    ["easy-docs doctor --json"],
+    // It runs the deck script it names, as `node deck.mjs` does (2026-10-02).
+    ["easy-docs pptx build deck.mjs deck.pptx"],
+    ["easy-docs --json pptx build ./decks/q3.mjs out/q3.pptx"],
+    ["easy-docs pptx --json build deck.mjs deck.pptx"],
+    ["ocrmypdf --skip-text input.pdf output-ocr.pdf"],
+    ["ocrmypdf -l eng --tesseract-config cfg input.pdf output.pdf"],
+    ["pandoc report.md --standalone --pdf-engine=weasyprint --css report.css -o report.pdf"],
+    ["pandoc report.md --pdf-engine wkhtmltopdf -o report.pdf"],
+    ["pandoc report.md --pdf-engine=weasyprint --pdf-engine-opt=--presentational-hints -o report.pdf"],
+    ["pandoc -s -N --toc -Mlang=de -Vmainfont=DejaVu report.md -o report.html"],
+    ["pandoc -sfmarkdown -thtml report.md"],
+    ["pandoc --data-dir=assets --default-image-extension=png report.md"],
   ])("keeps an everyday tool everyday when its arguments run no code: %s", (command) => {
     expect(isEverydayInvocation(command.split(" "))).toBe(true);
   });
@@ -164,6 +190,32 @@ describe("the everyday list (section 3, decision 7)", () => {
     ["soffice --headless macro:///Standard.Module1.Main"],
     ["soffice --headless --convert-to pdf vnd.sun.star.script:x"],
     ["gs -sDEVICE=png16m report.ps"],
+    // A PDF engine is a program: only the everyday engines, by bare name.
+    ["pandoc --pdf-engine=./weasyprint notes.md -o notes.pdf"],
+    ["pandoc --pdf-engine=/tmp/bin/weasyprint notes.md -o notes.pdf"],
+    ["pandoc --pdf-engine notes.md"],
+    // Pandoc takes any prefix of a long option and clusters short ones
+    // (checked on pandoc 3.1, mai, 2026-10-02).
+    ["pandoc --filt=./filter notes.md"],
+    ["pandoc --lua-fil=wordcount.lua notes.md"],
+    ["pandoc --lua wordcount.lua notes.md"],
+    ["pandoc --pdf-e=./engine notes.md"],
+    ["pandoc --defaults=defaults.yaml"],
+    ["pandoc -sF ./filter notes.md"],
+    ["pandoc -NsL wordcount.lua notes.md"],
+    ["pandoc -sd defaults.yaml"],
+    ["pandoc -sfreader.lua notes.txt"],
+    ["pandoc --fr=reader.lua notes.txt"],
+    ["pandoc --print-default-template=writer.lua"],
+    // `pptx build` is everyday only when it names the deck script, wherever its flags sit.
+    ["easy-docs pptx build"],
+    ["easy-docs --json pptx build"],
+    ["easy-docs pptx build -x deck.pptx"],
+    // ocrmypdf imports the Python file `--plugin` names; argparse takes a prefix, and `@file` holds more arguments.
+    ["ocrmypdf --plugin ./plugin.py input.pdf output.pdf"],
+    ["ocrmypdf --plugin=plugin.py input.pdf output.pdf"],
+    ["ocrmypdf --plug plugin.py input.pdf output.pdf"],
+    ["ocrmypdf @options.txt input.pdf output.pdf"],
   ])("asks about an everyday tool whose arguments name code to run: %s", (command) => {
     expect(isEverydayInvocation(command.split(" "))).toBe(false);
   });
