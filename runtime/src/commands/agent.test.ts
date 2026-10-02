@@ -70,6 +70,7 @@ import {
   resetAgentRunContextForTest,
 } from "../infra/agent-events.js";
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
+import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import { resolveProjectSkillLibraryRoot } from "../projects/skills-store.js";
@@ -417,6 +418,36 @@ describe("agentCommand", () => {
       expect(vi.mocked(updateSessionStoreAfterAgentRun)).toHaveBeenCalledWith(
         expect.objectContaining({ incrementMemoryReminderReply: true }),
       );
+    });
+  });
+
+  it("writes the session's queued system events before a web chat turn, once", async () => {
+    await withTempHome(async (home) => {
+      const store = path.join(home, "sessions.json");
+      const sessionKey = "agent:main:aa:queued-events";
+      writeSessionStoreSeed(store, { [sessionKey]: { sessionId: "queued-events-session", updatedAt: Date.now() } });
+      mockConfig(home, store);
+      resetSystemEventsForTest();
+      // What `/fast on` and a model switch leave for the next turn.
+      enqueueSystemEvent("Fast mode turned on.", { sessionKey, contextKey: "mode:fast" });
+      enqueueSystemEvent("Model switched to anthropic/claude-test-opus-d.", { sessionKey, contextKey: "model:x" });
+
+      await agentCommand({ message: "carry on", sessionKey }, runtime);
+
+      const entries = getLastEmbeddedCall()?.inboundSystemEntries;
+      expect(entries).toHaveLength(1);
+      expect(entries?.[0]).toMatchObject({ type: "system-events", idempotencyKey: "system-events" });
+      expect(entries?.[0]?.text).toMatch(
+        /^System: \[[^\]]+\] Fast mode turned on\.\nSystem: \[[^\]]+\] Model switched/,
+      );
+      // The web chat draws the setting change as a line; the model switch has its own divider.
+      const shown = entries?.[0]?.data as { events?: Array<{ text: string }> } | undefined;
+      expect(shown?.events?.map((event) => event.text)).toEqual(["Fast mode turned on."]);
+      expect(peekSystemEvents(sessionKey)).toEqual([]);
+
+      // Drained once: the next turn carries none.
+      await agentCommand({ message: "and again", sessionKey }, runtime);
+      expect(getLastEmbeddedCall()?.inboundSystemEntries).toBeUndefined();
     });
   });
 

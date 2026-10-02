@@ -115,6 +115,7 @@ import {
   shouldTrackMemoryReminderReplies,
 } from "../auto-reply/reply/agent-runner-memory.js";
 import { normalizeReplyPayload } from "../auto-reply/reply/normalize-reply.js";
+import { drainSystemEventsEntry } from "../auto-reply/reply/session-system-events.js";
 import {
   formatThinkingLevels,
   normalizeThinkLevel,
@@ -167,7 +168,7 @@ import {
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { getRemoteSkillEligibility } from "../infra/skills-remote.js";
 import { resolveSessionProjectSkillsContext } from "../projects/skill-context.js";
-import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
+import { isValidAgentId, normalizeAgentId, normalizeMainKey } from "../routing/session-key.js";
 import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { applyClientMessageIdToUserMessage } from "../sessions/client-message-id.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
@@ -177,6 +178,7 @@ import { assertSessionFitsCandidateModel } from "../sessions/model-fit-check.js"
 import { applyModelOverrideToSessionEntry } from "../sessions/model-overrides.js";
 import { reconcileSessionModelPin } from "../sessions/reconcile-model-pin.js";
 import { resolveSendPolicy } from "../sessions/send-policy.js";
+import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
@@ -451,6 +453,12 @@ function runAgentAttempt(params: {
   body: string;
   /** Stable hidden context computed once for the whole request and all fallback attempts. */
   requestSystemContext: string;
+  /**
+   * Typed model-only entries written just before the turn (the session's
+   * queued system events), drained once for the whole request: every attempt
+   * writes them under the run's idempotency key, so a fallback adds no copy.
+   */
+  inboundSystemEntries?: InboundSystemEntry[];
   /** Timestamp used to build requestSystemContext. */
   requestTimestampMs: number;
   /** Opening replies are stamped even when they start in the statement's minute. */
@@ -506,7 +514,14 @@ function runAgentAttempt(params: {
         ? buildTeamChatModelText(effectivePrompt, params.opts.teamChat.record)
         : effectivePrompt;
     const requestPrompt = buildAgentTurnPromptWithTimeContext({
-      requestSystemContext: params.requestSystemContext,
+      // A CLI backend takes one prompt and writes no typed entries, so the
+      // turn's entries join the request context there (as on the auto-reply path).
+      requestSystemContext: [
+        params.requestSystemContext,
+        ...(params.inboundSystemEntries ?? []).map((entry) => entry.text),
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
       prompt: cliPrompt,
       requestTimestampMs: params.requestTimestampMs,
       replyTimestampMs: Date.now(),
@@ -712,6 +727,7 @@ function runAgentAttempt(params: {
     skillsSnapshot: params.skillsSnapshot,
     prompt: effectivePrompt,
     inboundSystemContext: params.requestSystemContext,
+    ...(params.inboundSystemEntries ? { inboundSystemEntries: params.inboundSystemEntries } : {}),
     inputSystemEntry: params.opts.inputSystemEntry,
     inputSystemEntries: params.opts.inputSystemEntries,
     suppressAssistantDisplay: params.opts.suppressAssistantDisplay,
@@ -2048,6 +2064,28 @@ async function agentCommandInternalAdmitted(
       });
     }
 
+    // The session's queued system events (a setting changed by `/fast on`, a
+    // model switch, a reaction), drained once, here, inside the session lane
+    // and just before the run: the same typed `system-events` entry, from the
+    // same drain, that a channel message or a `chat.send` turn gets in
+    // `auto-reply/reply/get-reply-run.ts`. Drained, they are gone from the
+    // queue, so whichever path runs first carries them and the other finds
+    // none. Turns typed in the web chat come through here, and until now
+    // they never drained the queue: the model did not hear of the change and
+    // the chat drew no line for it.
+    const systemEventsEntry = sessionKey
+      ? await drainSystemEventsEntry({
+          cfg,
+          sessionKey,
+          isMainSession:
+            sessionEntry?.chatType !== "group" &&
+            sessionEntry?.chatType !== "channel" &&
+            sessionKey === normalizeMainKey(cfg.session?.mainKey),
+          isNewSession,
+        })
+      : undefined;
+    const turnSystemEntries: InboundSystemEntry[] | undefined = systemEventsEntry ? [systemEventsEntry] : undefined;
+
     const fallbackPromotionExpectedSelection = captureSessionSelectionSnapshot(sessionEntry);
     let postRunExpectedSelection = fallbackPromotionExpectedSelection;
     const startedAt = Date.now();
@@ -2096,6 +2134,7 @@ async function agentCommandInternalAdmitted(
         initialProjectedInputTokens: resolveModelFallbackInitialInputTokens(sessionEntryForRun ?? sessionEntry),
         pendingInputTokens: estimateModelFallbackPendingInputTokens(
           requestSystemContext,
+          ...(turnSystemEntries?.map((entry) => entry.text) ?? []),
           ...(opts.inputSystemEntries?.map((entry) => entry.text) ??
             (opts.inputSystemEntry ? [opts.inputSystemEntry.text] : [body])),
         ),
@@ -2197,6 +2236,7 @@ async function agentCommandInternalAdmitted(
             workspaceDir,
             body,
             requestSystemContext,
+            ...(turnSystemEntries ? { inboundSystemEntries: turnSystemEntries } : {}),
             requestTimestampMs,
             isOpeningTurn: isNewSession,
             isFallbackRetry,
