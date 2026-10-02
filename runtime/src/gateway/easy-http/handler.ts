@@ -23,6 +23,7 @@ import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.
 import { saveAgentImportedVaultCredential, saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
 import { getVoiceBotPublicUrl, hasVoiceBotUrl, setAgentVoiceConfig } from "../../voice/config.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials } from "../../voice/credentials.js";
+import { deriveGatewayId } from "../../voice/gateway-identity.js";
 import {
   endVoiceSession,
   getVoiceSession,
@@ -174,15 +175,18 @@ function getGatewayToken(): string | undefined {
   );
 }
 
-function getVoiceGatewayId(): string | undefined {
-  // Mirror getGatewayToken() — env wins, but fall back to the same
-  // openclaw.json config the voice tunnel now reads.
+/**
+ * The id the voice tunnel connects with, for the legacy voice-session route's
+ * answer. Mirrors getGatewayToken(): env wins, then the same openclaw.json
+ * config the tunnel reads. Derived by the one owner (`voice/gateway-identity.ts`),
+ * so it is the id the voice-bot routes this runtime's calls by.
+ */
+export function getVoiceGatewayId(): string | undefined {
   const token = getGatewayToken();
   if (!token || !hasVoiceBotUrl()) {
     return undefined;
   }
-  const { createHash } = require("crypto");
-  return createHash("sha256").update(token).digest("hex").slice(0, 16);
+  return deriveGatewayId(token);
 }
 
 function timingSafeCompare(a: string, b: string): boolean {

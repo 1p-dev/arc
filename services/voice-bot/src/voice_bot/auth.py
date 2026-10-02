@@ -6,12 +6,13 @@ what:
 
 - The tunnel (`/tunnel`). A runtime names itself with a gateway id that is a
   hash of a secret it sends alongside, so the pair can be checked without
-  knowing anything about the tenant. Every released runtime sends `token`, its
-  runtime token, with `gatewayId = sha256(token)[:16]`. A runtime may instead
-  send `credential`, the HMAC of its token below, with
-  `gatewayId = sha256(credential)[:32]`, so the runtime token never has to
-  leave the tenant. The two id lengths never overlap, so neither form can
-  claim an id of the other.
+  knowing anything about the tenant. The runtime sends `credential`, the HMAC
+  of its token below, with `gatewayId = sha256(credential)[:32]`, so its token
+  never leaves the tenant. Earlier runtimes (every release to 0.3.283) send
+  `token`, the runtime token itself, with `gatewayId = sha256(token)[:16]`; the
+  voice-bot derives the same credential from it. The two id lengths never overlap, so neither
+  form can claim an id of the other, and a call started under one id of a
+  runtime follows it to the other (tunnel/registry.py).
 - `/start`. A runtime that announces `start-proof-v1` on its tunnel signs each
   start with its tunnel credential, over the gateway id, the agent, the chat
   and an expiry, so only that gateway can start calls on itself. Runtimes that
