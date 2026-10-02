@@ -170,6 +170,15 @@ export async function ensureCdpRelayEndpointForNode(params: {
     await stopCdpRelayEndpointForNode(params.nodeId, "another chat began working in this browser");
     existing = undefined;
   }
+  if (existing && !existing.endpoint.closed && params.tabId !== undefined && existing.endpoint.tabId !== params.tabId) {
+    // The caller named one of the person's tabs and this attachment is to
+    // another, or to one the node picked. Joining it would run the request
+    // against the wrong page, or answer "tab not found" for a tab that is
+    // open, so the attachment moves, as the extension's own does when a
+    // request names a tab.
+    await stopCdpRelayEndpointForNode(params.nodeId, "this chat named another of the person's tabs");
+    existing = undefined;
+  }
   if (existing && !existing.endpoint.closed) {
     if (owner) {
       existing.owners.add(owner);
@@ -179,6 +188,10 @@ export async function ensureCdpRelayEndpointForNode(params: {
   const starting = startingByNodeId.get(params.nodeId);
   if (starting) {
     const endpoint = await starting;
+    if (params.tabId !== undefined && endpoint.tabId !== params.tabId) {
+      // Started for another tab while this caller waited: settle it as above.
+      return await ensureCdpRelayEndpointForNode(params);
+    }
     if (owner) {
       attachmentsByNodeId.get(params.nodeId)?.owners.add(owner);
     }

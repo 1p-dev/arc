@@ -82,6 +82,16 @@ export type CdpRelayEndpoint = {
   readonly cdpUrl: string;
   readonly wsUrl: string;
   readonly targetId: string;
+  /**
+   * The person's tab this attachment was asked for, in the browser's own tab
+   * ids (the `targetId` the extension's tab list hands out, written as a
+   * number). Undefined when the node picked the tab.
+   *
+   * Two namespaces meet here: the extension names a tab by its tab id, and the
+   * protocol by `targetId` above. A request that names the person's tab is
+   * only this attachment's when the two agree, which is what this records.
+   */
+  readonly tabId?: number;
   readonly sessionId: string;
   readonly browser: CdpRelayAttachResult["browser"];
   /**
@@ -509,6 +519,7 @@ export async function startCdpRelayEndpoint(opts: StartCdpRelayEndpointOptions):
     cdpUrl,
     wsUrl,
     targetId: attach.targetId,
+    ...(opts.tabId === undefined ? {} : { tabId: opts.tabId }),
     sessionId: attach.sessionId,
     browser: attach.browser,
     playwrightConnectOptions: { noDefaults: true },
