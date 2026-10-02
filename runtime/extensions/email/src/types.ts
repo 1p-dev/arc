@@ -109,7 +109,13 @@ export type NormalisedInboundEmail = {
      * it recorded at its own hop; null when there is none or the chain is
      * ambiguous.
      */
-    arcVouch?: { sealer: string; dmarc: "pass" | "fail" | "quarantine" | "reject" | "none" } | null;
+    arcVouch?: { sealer: string; dmarc: string } | null;
+    /**
+     * The DMARC result as the receiving server recorded it, unrecognised ones
+     * (`permerror`, `temperror`) included; `authResults.dmarc` maps those to
+     * "none" for the filters and flows that read it.
+     */
+    dmarcResult?: string;
   };
   /** How many addresses the From header(s) named; more than one cannot be verified. */
   fromAddressCount?: number;

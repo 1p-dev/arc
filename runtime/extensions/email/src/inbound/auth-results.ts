@@ -41,21 +41,38 @@ export type ParsedAuthResultsHeader = {
 const ENTRY_START = /^([a-z][a-z0-9_-]*)(?:\s*\/\s*\d+)?\s*=\s*([a-z][a-z0-9_-]*)/i;
 
 /**
+ * Where a quoted string or a comment may legitimately begin: after
+ * whitespace, `=`, `;` or another `(`, never in the middle of a token. One that
+ * begins mid-token (`x"y@...`, `x(y@...`) is a sender's character written raw
+ * by the server, placed to swallow the results that follow, so the header is
+ * not read with confidence.
+ */
+function opensCleanly(previous: string | undefined): boolean {
+  return previous === undefined || /[\s=;(]/.test(previous);
+}
+
+/**
  * One pass over the header: quoted strings and comments are dropped (a quote
  * inside a comment still quotes, so a `)` inside a quoted address does not end
- * the comment), a backslash escapes the next character, and only a top-level
- * `;` ends an entry.
+ * the comment), a backslash escapes the next character inside a quoted string
+ * or comment only, and only a top-level `;` ends an entry. A `)` with no
+ * comment open, a quote or comment opened mid-token, or one left open at the
+ * end, marks the header malformed.
  */
 export function parseAuthResultsHeader(header: string): ParsedAuthResultsHeader {
   const segments: string[] = [];
   let current = "";
   let depth = 0;
   let inQuote = false;
+  let malformed = false;
   for (let index = 0; index < header.length; index += 1) {
     const ch = header[index];
-    if (ch === "\\") {
-      index += 1;
-      continue;
+    const previous = index > 0 ? header[index - 1] : undefined;
+    if (inQuote || depth > 0) {
+      if (ch === "\\") {
+        index += 1;
+        continue;
+      }
     }
     if (inQuote) {
       if (ch === '"') {
@@ -64,12 +81,18 @@ export function parseAuthResultsHeader(header: string): ParsedAuthResultsHeader 
       continue;
     }
     if (ch === '"') {
+      if (!opensCleanly(previous)) {
+        malformed = true;
+      }
       inQuote = true;
       current += " ";
       continue;
     }
     if (depth > 0) {
       if (ch === "(") {
+        if (!opensCleanly(previous)) {
+          malformed = true;
+        }
         depth += 1;
       } else if (ch === ")") {
         depth -= 1;
@@ -77,8 +100,15 @@ export function parseAuthResultsHeader(header: string): ParsedAuthResultsHeader 
       continue;
     }
     if (ch === "(") {
+      if (!opensCleanly(previous)) {
+        malformed = true;
+      }
       depth = 1;
       current += " ";
+      continue;
+    }
+    if (ch === ")") {
+      malformed = true;
       continue;
     }
     if (ch === ";") {
@@ -101,7 +131,7 @@ export function parseAuthResultsHeader(header: string): ParsedAuthResultsHeader 
       entries.push({ method: match[1].toLowerCase(), result: match[2].toLowerCase() });
     }
   }
-  return { authServId: authServId || null, entries, malformed: inQuote || depth > 0 };
+  return { authServId: authServId || null, entries, malformed: malformed || inQuote || depth > 0 };
 }
 
 // Worst first: within one block, a repeated method takes the first of these
@@ -132,6 +162,24 @@ export function mergeAuthResults(headers: readonly ParsedAuthResultsHeader[]): M
     dmarc: pick(DMARC_ORDER, seen.dmarc),
     arc: pick(ARC_ORDER, seen.arc),
   };
+}
+
+/**
+ * Do two authserv-ids name the same receiving server? The same id, one under
+ * the other (`mx1.mail.example.org` and `mail.example.org`), or two beside each
+ * other under one parent (`dmarc.icloud.com` and `spf.icloud.com`). Two absent
+ * ids (Microsoft 365 writes none) match each other only.
+ */
+export function sameAuthServ(a: string | null, b: string | null): boolean {
+  if (!a || !b) {
+    return !a && !b;
+  }
+  return (
+    a === b ||
+    a.endsWith(`.${b}`) ||
+    b.endsWith(`.${a}`) ||
+    (authServFamily(a) !== null && authServFamily(a) === authServFamily(b))
+  );
 }
 
 /** The server an authserv-id belongs to: its parent, when it has one with two labels or more. */
@@ -167,32 +215,62 @@ function instanceOf(value: string): number | null {
 }
 
 /**
- * What the newest sealer before the receiving server vouched for: who sealed
+ * What the sealer just before the receiving server vouched for: who sealed
  * (`d=` of its ARC-Seal) and the DMARC result it recorded at its own hop.
- * Null when there is no such sealer or the chain is ambiguous (two sets
- * claiming one instance).
+ *
+ * Only when the receiving server sealed the message itself (the newest ARC
+ * set's results are its own, as Gmail's are on every message it receives):
+ * then the set just below is the hop before it, and the server's `arc=pass`
+ * says that set's signatures checked out. With no seal of the receiver's on
+ * top, nothing says which set the server checked, so nothing is vouched.
+ * Null as well when any instance involved is claimed twice.
  */
-function arcVouch(headers: ParsedMail["headers"], receiverFamily: string | null): AuthHeader["arcVouch"] {
-  const seals = headerValues(headers, "arc-seal").map((value) => ({ i: instanceOf(value), tags: tagList(value) }));
-  const results = headerValues(headers, "arc-authentication-results").map((value) => {
-    const i = instanceOf(value);
-    return { i, parsed: parseAuthResultsHeader(value.replace(/^\s*i\s*=\s*\d+\s*;/i, "")) };
-  });
-  const own = receiverFamily
-    ? results.filter((row) => row.i !== null && authServFamily(row.parsed.authServId) === receiverFamily)
-    : [];
-  const instances = seals.map((seal) => seal.i).filter((i): i is number => i !== null);
-  const judged = own.length > 0 ? Math.min(...own.map((row) => row.i!)) - 1 : Math.max(0, ...instances);
-  if (judged < 1) {
+function arcVouch(headers: ParsedMail["headers"], receiverId: string | null): AuthHeader["arcVouch"] {
+  if (!receiverId) {
     return null;
   }
+  const seals = headerValues(headers, "arc-seal").map((value) => ({ i: instanceOf(value), tags: tagList(value) }));
+  const results = headerValues(headers, "arc-authentication-results").map((value) => ({
+    i: instanceOf(value),
+    parsed: parseAuthResultsHeader(value.replace(/^\s*i\s*=\s*\d+\s*;/i, "")),
+  }));
+  const instances = results.map((row) => row.i).filter((i): i is number => i !== null);
+  if (instances.length === 0) {
+    return null;
+  }
+  const newest = Math.max(...instances);
+  const own = results.filter((row) => row.i === newest);
+  if (own.length !== 1 || !sameAuthServ(own[0].parsed.authServId, receiverId)) {
+    return null;
+  }
+  const judged = newest - 1;
   const seal = seals.filter((row) => row.i === judged);
   const recorded = results.filter((row) => row.i === judged);
   const sealer = seal[0]?.tags.get("d")?.toLowerCase();
-  if (seal.length !== 1 || recorded.length !== 1 || !sealer || recorded[0].parsed.malformed) {
+  if (judged < 1 || seal.length !== 1 || recorded.length !== 1 || !sealer || recorded[0].parsed.malformed) {
     return null;
   }
-  return { sealer, dmarc: mergeAuthResults([recorded[0].parsed]).dmarc };
+  return { sealer, dmarc: dmarcVerdict(recorded[0].parsed.entries) };
+}
+
+const RECOGNISED_DMARC = new Set<string>(DMARC_ORDER);
+
+/**
+ * The DMARC result as recorded, unrecognised ones included (`permerror`,
+ * `temperror`, anything else): the worst named, so `pass` only when nothing
+ * else was said, and `none` when nothing was.
+ */
+function dmarcVerdict(entries: ParsedAuthResultsHeader["entries"]): string {
+  const results = entries.filter((entry) => entry.method === "dmarc").map((entry) => entry.result);
+  const known = DMARC_ORDER.find((status) => status !== "pass" && status !== "none" && results.includes(status));
+  if (known) {
+    return known;
+  }
+  const unknown = results.find((result) => !RECOGNISED_DMARC.has(result));
+  if (unknown) {
+    return unknown;
+  }
+  return results.includes("pass") ? "pass" : "none";
 }
 
 /** The message's own authentication, as its receiving server recorded it. */
@@ -205,26 +283,45 @@ export function readAuthentication(headers: ParsedMail["headers"]): {
   if (!top) {
     return {
       authResults: { spf: "none", dkim: "none", dmarc: "none" },
-      authHeader: { present: false, authServId: null, arc: "none", malformed: false, arcVouch: null },
+      authHeader: {
+        present: false,
+        authServId: null,
+        arc: "none",
+        malformed: false,
+        arcVouch: null,
+        dmarcResult: "none",
+      },
     };
   }
-  const family = authServFamily(top.authServId);
   const block: ParsedAuthResultsHeader[] = [];
   for (const header of all) {
-    if (authServFamily(header.authServId) !== family) {
+    if (!sameAuthServ(top.authServId, header.authServId)) {
       break;
     }
     block.push(header);
   }
-  const merged = mergeAuthResults(block);
+  // SPF, DKIM and DMARC from the whole block, a repeated method taking its
+  // worst (DKIM its best): a sender's header under the receiving server's id
+  // can add a result the server did not write, never turn its fail into a
+  // pass. ARC from the top header only: a lower `arc=pass` is never read.
+  const dmarcEntries = block.flatMap((header) => header.entries.filter((entry) => entry.method === "dmarc"));
+  const spfDkim = mergeAuthResults(
+    block.map((header) => ({
+      ...header,
+      entries: header.entries.filter((entry) => entry.method === "spf" || entry.method === "dkim"),
+    })),
+  );
+  const dmarc = mergeAuthResults([{ authServId: null, entries: dmarcEntries, malformed: false }]).dmarc;
+  const arc = mergeAuthResults([{ ...top, entries: top.entries.filter((entry) => entry.method === "arc") }]).arc;
   return {
-    authResults: { spf: merged.spf, dkim: merged.dkim, dmarc: merged.dmarc },
+    authResults: { spf: spfDkim.spf, dkim: spfDkim.dkim, dmarc },
     authHeader: {
       present: true,
       authServId: top.authServId,
-      arc: merged.arc,
+      arc,
       malformed: block.some((header) => header.malformed),
-      arcVouch: arcVouch(headers, family),
+      arcVouch: arcVouch(headers, top.authServId),
+      dmarcResult: dmarcVerdict(dmarcEntries),
     },
   };
 }

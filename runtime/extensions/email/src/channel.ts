@@ -464,7 +464,10 @@ export const emailChannelPlugin = {
     // passed straight back: the plugin branch returns exactly what it is
     // given, so dropping it would silently disable reply threading.
     buildToolContext: ({ context, hasRepliedRef }) => ({
-      currentChannelId: context.From?.trim() || undefined,
+      // A downgraded mail's conversation is `unverified:<address>` (dispatch.ts
+      // sets it as NativeChannelId), so a reply goes there and not into the
+      // claimed address's own thread.
+      currentChannelId: context.NativeChannelId?.trim() || context.From?.trim() || undefined,
       hasRepliedRef,
     }),
   },

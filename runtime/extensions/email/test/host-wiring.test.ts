@@ -230,6 +230,11 @@ describe("EmailChannelRuntime — end-to-end", () => {
         peer: { kind: "direct", id: "alice@example.com" },
         dmScope: "per-account-channel-peer",
       });
+      // An unverified conversation keeps its own key, the address normalised behind the prefix.
+      rt.sessionKeyForOutbound("support", "unverified:Alice+case@Example.com");
+      expect(buildAgentSessionKey).toHaveBeenLastCalledWith(
+        expect.objectContaining({ peer: { kind: "direct", id: "unverified:alice@example.com" } }),
+      );
       await rt.stop();
     });
   });

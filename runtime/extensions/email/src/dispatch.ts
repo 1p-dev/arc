@@ -19,7 +19,7 @@
 // by side; flows can filter by accountId, from, subject, etc.
 
 import type { PluginRuntime } from "easy/plugin-sdk/core";
-import { buildAgentMainSessionKey } from "easy/plugin-sdk/routing";
+import { buildAgentMainSessionKey, unverifiedPeerId } from "easy/plugin-sdk/routing";
 import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
 import type { NormalisedInboundEmail } from "./types.js";
@@ -184,7 +184,7 @@ export async function dispatchAcceptedEmail(params: {
     cfg,
     channel: "email",
     accountId,
-    peer: { kind: "direct", id: downgraded ? `unverified:${outcome.peer.id}` : outcome.peer.id },
+    peer: { kind: "direct", id: downgraded ? unverifiedPeerId(outcome.peer.id) : outcome.peer.id },
   });
   if ((route as typeof route & { dropped?: boolean }).dropped) {
     throw new Error(`email route rejected for account=${accountId}: matched binding agent is unavailable`);
@@ -250,6 +250,10 @@ export async function dispatchAcceptedEmail(params: {
     WasMentioned: true,
     CommandAuthorized: true,
     ...(senderUnverified ? { SenderIdentityUnverified: true } : {}),
+    // The conversation a reply belongs to: the unverified one, so an email
+    // answer threads and is recorded there, never in the owner's thread
+    // (`buildToolContext` in channel.ts reads it).
+    ...(downgraded ? { NativeChannelId: unverifiedPeerId(fromAddress) } : {}),
   });
 
   // Fire dispatch. The framework runs the message_received hook (which the

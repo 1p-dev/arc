@@ -25,6 +25,7 @@ import { createHash } from "node:crypto";
 import { readFile, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import { writeJsonFileAtomically } from "easy/plugin-sdk/json-store";
+import { claimedPeerId, unverifiedPeerId } from "easy/plugin-sdk/routing";
 import {
   normalizePluginHttpPath,
   registerPluginHttpRoute,
@@ -298,7 +299,10 @@ export class EmailChannelRuntime {
   sessionKeyForOutbound(accountId: string, toAddress: string): string {
     const rt = this.accounts.get(accountId);
     if (!rt) throw new Error(`email account not started: ${accountId}`);
-    const addr = normaliseAddress(toAddress, {
+    // An `unverified:<address>` conversation keeps its own session, and so its
+    // own reply thread, apart from the address's verified one.
+    const claimed = claimedPeerId(toAddress);
+    const addr = normaliseAddress(claimed ?? toAddress, {
       preserveSubaddress: rt.account.preserveSubaddress ?? false,
     });
     const agentId = this.opts.agentIdFor(accountId, { kind: "dm", id: rt.account.address });
@@ -306,7 +310,7 @@ export class EmailChannelRuntime {
       agentId,
       channel: "email",
       accountId,
-      peer: { kind: "direct", id: addr },
+      peer: { kind: "direct", id: claimed ? unverifiedPeerId(addr) : addr },
       dmScope: "per-account-channel-peer",
     });
   }

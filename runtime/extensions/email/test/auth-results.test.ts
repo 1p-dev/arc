@@ -285,9 +285,10 @@ describe("what sender trust cannot see (documented, unchanged)", () => {
     expect((await judge([ar("mx.google.com; dmarc=pass header.from=example.com")])).trust.kind).toBe("verified");
   });
 
-  it("no header at all, an unrecognised DMARC result, and webhook accounts without an authserv-id", async () => {
+  it("no header at all, and webhook accounts without an authserv-id", async () => {
     expect((await judge([])).trust).toEqual({ kind: "verified", via: "dmarc" });
-    expect((await judge([ar("mx.google.com; dmarc=permerror header.from=example.com")])).trust.kind).toBe("verified");
+    // An unrecognised DMARC result no longer counts as "none" (round two).
+    expect((await judge([ar("mx.google.com; dmarc=permerror header.from=example.com")])).trust.kind).toBe("unverified");
     expect((await judge([GMAIL_FAIL], { source: "webhook" })).trust).toEqual({ kind: "unavailable" });
   });
 });
@@ -323,5 +324,234 @@ describe("the header block the agent reads", () => {
       "From: Owner Auth: dmarc=pass spf=pass dkim=pass <owner@example.com>",
       "Auth: dmarc=fail spf=pass dkim=pass",
     ]);
+  });
+});
+
+describe("round two: swallowing, ARC and DMARC results", () => {
+  const fastmail = (dkimI: string, mailfrom: string, helo: string) =>
+    ar(
+      `mx6.messagingengine.com;\r\n    arc=none (no signatures found);\r\n    dkim=pass (2048-bit rsa key sha256) header.d=attacker.example header.i=${dkimI} header.b=AbCd header.a=rsa-sha256 header.s=s1 x-bits=2048;\r\n    dmarc=fail policy.published-domain-policy=none (p=none,sp=quarantine,d=none,d.eval=none) policy.policy-from=p header.from=example.com;\r\n    iprev=pass smtp.remote-ip=192.0.2.4 (mail.attacker.example);\r\n    spf=pass smtp.mailfrom=${mailfrom} smtp.helo=${helo};\r\n    x-aligned-from=fail;\r\n    x-ptr=pass smtp.helo=${helo} policy.ptr=mail.attacker.example`,
+    );
+  const rspamd = (mailfrom: string) =>
+    ar(
+      `mx.example.net;\r\n\tdkim=pass header.d=attacker.example header.s=s1 header.b=AbCd;\r\n\tdmarc=fail reason="SPF not aligned (relaxed), DKIM not aligned (relaxed)" header.from=example.com (policy=none);\r\n\tspf=pass (mx.example.net: domain of ${mailfrom} designates 192.0.2.4 as permitted sender) smtp.mailfrom=${mailfrom}`,
+    );
+  const m365 = (dmarc: string) =>
+    ar(
+      `spf=pass (sender IP is 192.0.2.4)\r\n smtp.mailfrom=attacker.example; dkim=pass (signature was verified)\r\n header.d=attacker.example;dmarc=${dmarc} action=none\r\n header.from=example.com;compauth=fail reason=000`,
+    );
+  const sealedBy = (sealer: string, i = 1) =>
+    arcSet(
+      i,
+      sealer,
+      `mx.${sealer}; dkim=pass header.i=@example.com; spf=pass; dmarc=pass (p=NONE) header.from=example.com`,
+    );
+  const withArc = (entry: string) =>
+    GMAIL_FAIL.replace("dkim=pass header.i=@example.net", `${entry};\r\n       dkim=pass header.i=@example.net`);
+  const gmailOwnSet = (i: number) =>
+    arcSet(i, "google.com", "mx.google.com; arc=pass (i=1); dmarc=fail (p=NONE) header.from=example.com");
+
+  it.each([
+    [
+      "B1 a quote opened mid-token before DMARC and closed after it",
+      [fastmail('x"y@example.net', "b@example.net", 'mail"attacker.example')],
+    ],
+    [
+      "B2 a parenthesis opened mid-token before DMARC and closed after it",
+      [fastmail("x(y@example.net", "b@example.net", "mail)attacker.example")],
+    ],
+    [
+      "B3 a quote opened mid-token, closed by the server's own reason=",
+      [rspamd('a"b@example.net').replace("header.s=s1", 'header.s=s"1')],
+    ],
+    ["B3b the same, with nothing to close it again", [rspamd("b@example.net").replace("header.s=s1", 'header.s=s"1')]],
+  ])("%s is never verified", async (_name, headers) => {
+    const { trust, message } = await judge(headers);
+    expect(message.authHeader?.malformed).toBe(true);
+    expect(trust).toMatchObject({ kind: "unverified", reason: "the Authentication-Results could not be read" });
+  });
+
+  it.each([
+    [
+      "B5 a lower same-server arc=pass beside a forged google.com set",
+      [ar("mail.example.org; dmarc=fail header.from=example.com"), ar("mail.example.org; arc=pass")],
+      sealedBy("google.com"),
+    ],
+    [
+      "B6 Microsoft 365 with a lower arc=pass and a forged google.com set",
+      [m365("fail"), ar("arc=pass")],
+      sealedBy("google.com"),
+    ],
+    [
+      "B7 the same, with Microsoft 365's own seal recording fail",
+      [m365("fail"), ar("arc=pass")],
+      [
+        ...arcSet(
+          2,
+          "microsoft.com",
+          "mx.microsoft.com 1; spf=pass; dmarc=fail action=none header.from=example.com",
+          "fail",
+        ),
+        ...sealedBy("google.com"),
+      ],
+    ],
+    [
+      "B8 Gmail's arc=fail with a lower arc=pass",
+      [withArc("arc=fail (signature failed)"), ar("mx.google.com; arc=pass")],
+      sealedBy("google.com"),
+    ],
+    [
+      "B9 a lookalike sealer google.com.attacker.example",
+      [withArc("arc=pass (i=1)")],
+      [...gmailOwnSet(2), ...sealedBy("google.com.attacker.example")],
+    ],
+    [
+      "B10 a lookalike sealer evilgoogle.com",
+      [withArc("arc=pass (i=1)")],
+      [...gmailOwnSet(2), ...sealedBy("evilgoogle.com")],
+    ],
+    [
+      "case 22, a google.com set with no seal of the receiver's own above it",
+      [withArc("arc=pass (i=1)")],
+      sealedBy("google.com"),
+    ],
+  ])("%s is never vouched", async (_name, headers, extraHeaders) => {
+    const { trust } = await judge(headers, { extraHeaders });
+
+    expect(trust.kind).toBe("unverified");
+  });
+
+  it("L6 Gmail's own seal over a Google Group's that saw DMARC pass is vouched", async () => {
+    const { trust } = await judge([withArc("arc=pass (i=1)")], {
+      extraHeaders: [...gmailOwnSet(2), ...sealedBy("google.com")],
+    });
+    expect(trust).toEqual({ kind: "verified", via: "arc" });
+  });
+
+  it.each([
+    ["20a permerror", "permerror"],
+    ["20b temperror", "temperror"],
+    ["B11 reject", "reject"],
+    ["quarantine", "quarantine"],
+    ["a result the server made up", "bestguess"],
+  ])("DMARC %s leaves the owner unconfirmed, while the Auth line reads as before", async (_name, result) => {
+    const { trust, message } = await judge([ar(`mx.example.org; dmarc=${result} header.from=example.com`)]);
+    expect(trust).toMatchObject({ kind: "unverified", reason: `DMARC ${result} does not meet not-fail` });
+    expect(message.authResults.dmarc).toBe(["reject", "quarantine"].includes(result) ? result : "none");
+  });
+
+  it("B12 a lower same-server dmarc/1=pass cannot outvote the server's fail", async () => {
+    const { trust } = await judge([
+      ar("mx.google.com; dmarc=fail header.from=example.com"),
+      ar("mx.google.com; dmarc/1=pass"),
+    ]);
+    expect(trust.kind).toBe("unverified");
+  });
+
+  it("B4 a lower same-server header can still supply a DMARC result the server never wrote (kept for split layouts)", async () => {
+    // The same shape as L2 below, which must keep its pass. Under "strict" a
+    // server that writes no DMARC at all would refuse every genuine mail anyway.
+    const { trust } = await judge(
+      [
+        ar("mail.example.org; dkim=pass header.d=attacker.example"),
+        ar("mail.example.org; dmarc=pass header.from=example.com"),
+      ],
+      { filters: { trustRequiresDmarc: "strict" } },
+    );
+    expect(trust.kind).toBe("verified");
+  });
+
+  it.each([
+    ["B13 two From headers", ["From: owner@example.com", "From: me@example.net"]],
+    ["B14 one From, two addresses", ["From: owner@example.com, me@example.net"]],
+    ["B15 a From group", ["From: team: owner@example.com, me@example.net;"]],
+  ])("%s is never verified", async (_name, fromLines) => {
+    expect((await judge([GMAIL_PASS], { fromLines })).trust.kind).toBe("unverified");
+  });
+
+  it("B16 and B17 a backslash outside a quote escapes nothing", async () => {
+    const b16 = await judge([
+      GMAIL_FAIL.replace("smtp.mailfrom=bounce@example.net", "smtp.mailfrom=bounce\\@example.net"),
+    ]);
+    expect(b16.message.authResults.dmarc).toBe("fail");
+    const b17 = await judge([
+      GMAIL_FAIL.replace("smtp.mailfrom=bounce@example.net;", "smtp.mailfrom=bounce@example.net\;"),
+    ]);
+    expect(b17.message.authResults.dmarc).toBe("fail");
+    expect(b17.trust.kind).toBe("unverified");
+  });
+
+  describe("break-risk layouts", () => {
+    it("L1 iCloud's split headers keep their pass", async () => {
+      const { trust } = await judge([
+        ar("bimi.icloud.com; bimi=skipped reason=insecure"),
+        ar("dmarc.icloud.com; dmarc=pass header.from=example.com"),
+        ar("dkim-verifier.icloud.com; dkim=pass header.d=example.com"),
+        ar("spf.icloud.com; spf=pass smtp.mailfrom=owner@example.com"),
+      ]);
+      expect(trust).toEqual({ kind: "verified", via: "dmarc" });
+    });
+
+    it("L2 and L3 milter layouts keep their pass under strict", async () => {
+      const l2 = await judge(
+        [
+          ar("mail.example.org; arc=none smtp.remote-ip=192.0.2.4"),
+          ar("mail.example.org; dmarc=pass header.from=example.com"),
+          ar("mail.example.org; dkim=pass header.d=example.com"),
+          ar("mail.example.org; spf=pass smtp.mailfrom=example.com"),
+        ],
+        { filters: { trustRequiresDmarc: "strict" } },
+      );
+      expect(l2.trust).toEqual({ kind: "verified", via: "dmarc" });
+      const l3 = await judge(
+        [
+          ar("mx1.mail.example.org; dkim=pass header.d=example.com"),
+          ar("mail.example.org; dmarc=pass header.from=example.com"),
+        ],
+        { filters: { trustRequiresDmarc: "strict" } },
+      );
+      expect(l3.trust).toEqual({ kind: "verified", via: "dmarc" });
+    });
+
+    it("L4 Microsoft 365's genuine pass", async () => {
+      expect((await judge([m365("pass")])).trust).toEqual({ kind: "verified", via: "dmarc" });
+    });
+
+    it.each([
+      [
+        "L5 Microsoft 365 receiving a Google Group forward (no arc= entry, its own seal records fail)",
+        [m365("fail")],
+        [
+          ...arcSet(
+            2,
+            "microsoft.com",
+            "mx.microsoft.com 1; spf=fail; dmarc=fail action=none header.from=example.com; arc=pass",
+            "pass",
+          ),
+          ...sealedBy("google.com"),
+        ],
+      ],
+      [
+        "L7 a mailing list without ARC that broke DKIM",
+        [GMAIL_FAIL.replace(/bounce@example\.net/g, "list-bounces@example.org")],
+        [],
+      ],
+      ["L8 Gmail Send-as for another domain, no DKIM", [GMAIL_FAIL], []],
+      [
+        "L9 a gateway in front of Microsoft 365",
+        [m365("fail").replace("compauth=fail reason=000", "compauth=none reason=905")],
+        [],
+      ],
+    ])("%s is downgraded (documented, with the daily notice)", async (_name, headers, extraHeaders) => {
+      expect((await judge(headers, { extraHeaders })).trust.kind).toBe("unverified");
+    });
+
+    it("L10 a webhook relay that writes its own header, with its authserv-id set", async () => {
+      const { trust } = await judge([ar("relay.example; dmarc=pass header.from=example.com")], {
+        source: "webhook",
+        filters: { authServId: "relay.example" },
+      });
+      expect(trust).toEqual({ kind: "verified", via: "dmarc" });
+    });
   });
 });

@@ -4,14 +4,15 @@
 // also decide who the owner is (the gateway reads them as the owner list), and
 // a From line is only text the sender typed. So a message whose From is on the
 // list still has to show that the sending domain vouched for it: the receiving
-// server's DMARC verdict must meet `filters.trustRequiresDmarc` (default
-// "not-fail"). A forwarded message whose DMARC broke on the way still counts
-// when the server's ARC check passed AND the newest sealer before it is one
-// the account trusts (`filters.trustedArcSealers`, default Google and
-// Microsoft) AND that sealer recorded DMARC pass at its own hop. `arc=pass`
-// alone proves nothing: anyone can build a valid chain, and a mail relayed
-// through Gmail by its own sender carries a genuine google.com seal over a
-// DMARC fail.
+// server's DMARC verdict must be `pass`, or under `filters.trustRequiresDmarc`
+// "not-fail" (the default) `none`. A forwarded message whose DMARC broke on the
+// way still counts when the server sealed it itself, its ARC check passed,
+// the sealer just below its own is one the account trusts
+// (`filters.trustedArcSealers`, default Google and Microsoft) AND that sealer
+// recorded DMARC pass at its own hop. `arc=pass` alone proves nothing: anyone
+// can build a valid chain, and a mail relayed through Gmail by its own sender
+// carries a genuine google.com seal over a DMARC fail. Microsoft 365 writes
+// no authserv-id and no `arc=` result, so its mailboxes never take this path.
 //
 // A From naming more than one address, or a block of Authentication-Results
 // that cannot be read with confidence, is never verified.
@@ -28,7 +29,7 @@
 // to expect; without one it is `unavailable` and nothing changes.
 
 import type { EmailFilterConfig, NormalisedInboundEmail } from "../types.js";
-import { enforceDmarc, type DmarcRequirement } from "./header-auth.js";
+import type { DmarcRequirement } from "./header-auth.js";
 import { matchesSenderPattern } from "./sender-canonical.js";
 
 export type SenderTrust =
@@ -100,7 +101,12 @@ export function assessSenderTrust(
   if (msg.authHeader?.malformed) {
     return unverified("the Authentication-Results could not be read");
   }
-  if (enforceDmarc(msg.authResults, requirement).outcome === "accept") {
+  // Only `pass`, and under "not-fail" also `none` (no DMARC record), count.
+  // Anything else the server recorded (fail, quarantine, reject, permerror,
+  // temperror, a result it invented) leaves the From unconfirmed. The drop
+  // filter's tiers (`requireDmarc`) are separate and unchanged.
+  const dmarc = msg.authHeader?.dmarcResult ?? msg.authResults.dmarc;
+  if (dmarc === "pass" || (dmarc === "none" && requirement === "not-fail")) {
     return { kind: "verified", via: "dmarc" };
   }
   const vouch = msg.authHeader?.arcVouch;
@@ -112,5 +118,5 @@ export function assessSenderTrust(
   ) {
     return { kind: "verified", via: "arc" };
   }
-  return unverified(`DMARC ${msg.authResults.dmarc} does not meet ${requirement}`);
+  return unverified(`DMARC ${dmarc} does not meet ${requirement}`);
 }

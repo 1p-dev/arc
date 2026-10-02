@@ -15,10 +15,11 @@
 
 import type { ChannelOutboundAdapter } from "easy/plugin-sdk/channel-send-result";
 import { createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
+import { claimedPeerId } from "easy/plugin-sdk/routing";
 import { loadWebMedia } from "easy/plugin-sdk/web-media";
 import { getEmailChannelRuntime } from "./channel.js";
 
-type Recipient = { address: string; name?: string };
+type Recipient = { address: string; name?: string; conversation?: string };
 type Attachment = { filename: string; contentType: string; content: Buffer | string };
 
 // Most providers cap a message (body + attachments) around 25 MB. Reject larger
@@ -33,7 +34,12 @@ function parseRecipients(raw: string): Recipient[] {
     .filter(Boolean)
     .map((tok) => {
       const m = tok.match(/^(.*?)\s*<([^>]+)>$/);
-      return m ? { address: m[2]!.trim(), name: m[1]!.trim() || undefined } : { address: tok };
+      const recipient: Recipient = m ? { address: m[2]!.trim(), name: m[1]!.trim() || undefined } : { address: tok };
+      // `unverified:<address>` is the conversation with a sender who could not
+      // be verified (routing/unverified-peer.ts): mail goes to the address,
+      // and is threaded and recorded under the unverified conversation.
+      const claimed = claimedPeerId(recipient.address);
+      return claimed ? { ...recipient, address: claimed, conversation: recipient.address } : recipient;
     });
 }
 
@@ -85,12 +91,12 @@ async function sendViaRuntime(input: {
 }): Promise<{ messageId: string }> {
   const runtime = getEmailChannelRuntime();
   if (!runtime) throw new Error("email channel runtime not initialised");
-  const primary = input.to[0]!.address;
+  const primary = input.to[0].conversation ?? input.to[0].address;
   // Derive the session key + build the message on each attempt so the lazy
   // start-then-retry below re-derives against a freshly started account.
   const build = () => ({
     sessionKey: runtime.sessionKeyForOutbound(input.accountId, primary),
-    to: input.to,
+    to: input.to.map(({ address, name }) => ({ address, ...(name ? { name } : {}) })),
     cc: input.cc && input.cc.length ? input.cc : undefined,
     bcc: input.bcc && input.bcc.length ? input.bcc : undefined,
     subject: input.subject,

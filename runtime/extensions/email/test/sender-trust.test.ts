@@ -264,6 +264,8 @@ describe("sender trust", () => {
     log = vi.spyOn(console, "log").mockImplementation(() => {});
     const forged = await deliver(await run(mail([GMAIL_FAIL])));
     expect(forged.context.SessionKey).toBe(`agent:main:email:unverified:${OWNER}`);
+    // A reply from that chat goes to the unverified conversation, not the owner's thread.
+    expect(forged.context.NativeChannelId).toBe(`unverified:${OWNER}`);
     // The genuine owner, and a stranger whose mail fails, keep their own sessions.
     expect((await deliver(await run(mail([GMAIL_PASS])))).context.SessionKey).toBe(`agent:main:email:${OWNER}`);
     const stranger = await deliver(await run(mail([GMAIL_FAIL], "someone@example.net"), account({ allowFrom: [] })));

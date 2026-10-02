@@ -37,6 +37,16 @@ describe("email threading tool context", () => {
     expect(result?.currentChannelId).not.toBe("us@example.com");
   });
 
+  it("binds a downgraded mail's conversation to its own unverified conversation", () => {
+    const result = build({
+      Channel: "email",
+      From: "owner@example.com",
+      To: "us@example.com",
+      NativeChannelId: "unverified:owner@example.com",
+    });
+    expect(result?.currentChannelId).toBe("unverified:owner@example.com");
+  });
+
   it("keeps subaddressing so the reply reaches the address that wrote", () => {
     // Session keys may normalise `+tag` away; a reply target must not.
     const result = build({ From: "user+probe@example.com", To: "us@example.com" });
