@@ -1,7 +1,7 @@
 import { createDraftStreamLoop } from "easy/plugin-sdk/channel-lifecycle";
 import { deleteSlackMessage, editSlackMessage } from "./actions.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
-import { sendMessageSlack } from "./send.js";
+import { sendMessageSlack, type SlackSendIdentity } from "./send.js";
 
 const DEFAULT_THROTTLE_MS = 1000;
 
@@ -22,6 +22,8 @@ export function createSlackDraftStream(params: {
   maxChars?: number;
   throttleMs?: number;
   resolveThreadTs?: () => string | undefined;
+  /** The agent the preview is posted as (Slack keeps a message's poster through every edit). */
+  identity?: SlackSendIdentity;
   onMessageSent?: () => void;
   log?: (message: string) => void;
   warn?: (message: string) => void;
@@ -69,6 +71,7 @@ export function createSlackDraftStream(params: {
         token: params.token,
         accountId: params.accountId,
         threadTs: params.resolveThreadTs?.(),
+        ...(params.identity ? { identity: params.identity } : {}),
       });
       streamChannelId = sent.channelId || streamChannelId;
       streamMessageId = sent.messageId || streamMessageId;

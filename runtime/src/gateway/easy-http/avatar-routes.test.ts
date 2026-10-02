@@ -6,6 +6,7 @@ import { clearAgentAvatarImageCacheForTests } from "../../agents/avatar-http-ima
 import { GENERATED_AVATAR_VERSION } from "../../agents/generated-avatar.js";
 import { resolveAvatarPoolDir } from "../../canon/avatar-assets.js";
 import type { EasyConfig } from "../../config/config.js";
+import { resolveAgentOutboundIdentity } from "../../infra/outbound/identity.js";
 import { listAgentsForGateway } from "../session-utils.js";
 import { createAgentAvatarHttpHandler, createAvatarPoolHttpHandler } from "./routes.js";
 
@@ -248,6 +249,31 @@ describe("/__avatars__ against hostile requests", () => {
     const recorded = await serve("/__avatars__/main");
 
     expect(String(recorded.body ?? "")).not.toContain(PRIVATE_BYTES);
+  });
+
+  it("serves the URL Slack is given as icon_url, without sign-in, as that agent's avatar", async () => {
+    const previous = process.env.EASY_PUBLIC_URL;
+    process.env.EASY_PUBLIC_URL = "https://mai.example";
+    try {
+      const cfg = {
+        agents: { list: [{ id: "main", default: true, workspace: workspaceDir, identity: { avatar: "avatar.webp" } }] },
+      } as EasyConfig;
+      const iconUrl = resolveAgentOutboundIdentity(cfg, "main")?.avatarUrl;
+      expect(iconUrl).toMatch(/^https:\/\/mai\.example\/__avatars__\/main\?v=/);
+
+      const url = new URL(iconUrl ?? "");
+      const recorded = await serve(`${url.pathname}${url.search}`);
+
+      expect(recorded.status).toBe(200);
+      expect(String(recorded.body)).toBe(NOT_AN_IMAGE);
+      expect(recorded.headers["cache-control"]).toBe("public, max-age=31536000, immutable");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.EASY_PUBLIC_URL;
+      } else {
+        process.env.EASY_PUBLIC_URL = previous;
+      }
+    }
   });
 
   it("answers nothing below an agent's avatar", async () => {

@@ -354,6 +354,9 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
     target: prepared.replyTarget,
     token: ctx.botToken,
     accountId: account.accountId,
+    // The preview becomes the reply, and Slack keeps its poster through every
+    // edit: posted as the app, the reply showed as the app (#904).
+    ...(slackIdentity ? { identity: slackIdentity } : {}),
     maxChars: Math.min(ctx.textLimit, SLACK_TEXT_LIMIT),
     resolveThreadTs: () => {
       const ts = replyPlan.nextThreadTs();
