@@ -104,6 +104,17 @@ function projectAssociations(row: MemorySystemRow): Array<{ id: string; name: st
     .map(({ id, name }) => ({ id, name }));
 }
 
+/**
+ * What Easy seeds a Space's sleep settings from when it first sees the Space:
+ * the Space's own `system/settings.json`, which is what its create (or its
+ * restore) asked for. The registry's `memory_systems.sleep_enabled` is a mirror
+ * of that file and is not consulted: tenants that went through the emergency
+ * sleep disable of 2026-07-21 still carry a `memory_sleep_emergency_disable`
+ * trigger that pins every registry row to 0, so reading the mirror seeded each
+ * new Space with sleep off although it was created with sleep on (v0.3.280
+ * and v0.3.282 shakedowns on ai.host.example.com). A Space Easy already knows keeps
+ * its coordinator row; this seed never changes it.
+ */
 function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["legacySleep"]> {
   let settings;
   try {
@@ -120,7 +131,7 @@ function legacySleep(row: MemorySystemRow): NonNullable<MemorySpaceDescriptor["l
     };
   }
   return {
-    enabled: row.sleep_enabled && settings.sleep.enabled,
+    enabled: settings.sleep.enabled,
     thresholdFiles: settings.sleep.threshold_files,
     thresholdMinutes: settings.sleep.threshold_minutes,
     lastCompletedAt: row.last_sleep_at,

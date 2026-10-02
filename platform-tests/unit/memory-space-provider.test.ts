@@ -628,6 +628,23 @@ describe("Memory Space provider", () => {
     expect([contentA, contentB]).toContain(JSON.stringify(manifest));
   });
 
+  it("seeds sleep from the Space's own settings, not the registry mirror an emergency trigger pins off", async () => {
+    // ai.host.example.com still carries the 2026-07-21 memory_sleep_emergency_disable
+    // trigger, so every registry row reads sleep_enabled 0 while the Space's
+    // settings.json says what its create asked for.
+    mocks.row.sleep_enabled = false;
+    try {
+      expect(createMemorySpaceProvider().listSpaces()).toEqual([
+        expect.objectContaining({
+          slug: "travel-memory",
+          legacySleep: expect.objectContaining({ enabled: true, faultReason: null }),
+        }),
+      ]);
+    } finally {
+      mocks.row.sleep_enabled = true;
+    }
+  });
+
   it("fails closed per space when strict legacy settings cannot be read", async () => {
     mocks.settingsError = new Error("engram_sleep_settings_unsafe");
 
