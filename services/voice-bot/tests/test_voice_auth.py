@@ -235,6 +235,9 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         await close_tunnel(first, first_task)
 
         self.assertIs(self.registry.get(gateway_id), newer)
+        # The table itself, not only routing: a call could still reach the
+        # newer tunnel through its credential while the id's entry was gone.
+        self.assertEqual(self.registry.connected_ids(), [gateway_id])
         await close_tunnel(second, second_task)
         self.assertIsNone(self.registry.get(gateway_id))
 
