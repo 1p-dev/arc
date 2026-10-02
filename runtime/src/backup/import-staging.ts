@@ -46,6 +46,7 @@ import { join } from "node:path";
 import { orchestrationDataDir as dataDir } from "../easy-db/orchestration-store.js";
 import { sampleDiskMounts } from "../infra/resource-disk.js";
 import { reserveStorage, type StorageAdmissionResult } from "../infra/storage-admission.js";
+import { getTaggedLogger } from "../logging/tagged-log.js";
 import { resolveGlobalMap } from "../shared/global-singleton.js";
 import { writeAudit } from "./audit.js";
 import {
@@ -129,6 +130,37 @@ export function createImportRecord(actor: string, source?: { exportId: string; e
 export function discardImportStaging(importId: string): void {
   releaseImportUploadSpace(importId);
   rmSync(stagingPath(importId), { recursive: true, force: true });
+}
+
+/**
+ * Deletes the staging of an import that is applied, and keeps its record:
+ * nothing reads it again (its parts were consumed as they were read, and a
+ * full restore's own files wait under `.restore/`, not here), and its
+ * extracted entries can run to gigabytes. A failed or needs_attention import
+ * keeps its staging, for the look the operator may take. False when the
+ * import is not applied.
+ */
+export function discardAppliedImportStaging(importId: string): boolean {
+  if (getImport(importId)?.status !== "applied") {
+    return false;
+  }
+  discardImportStaging(importId);
+  return true;
+}
+
+/**
+ * `discardAppliedImportStaging` where the restore is already in place: a
+ * delete that fails is a line in the log, and the backup cleaner tries again.
+ */
+export function discardStagingOfApplied(importId: string): void {
+  try {
+    discardAppliedImportStaging(importId);
+  } catch (error) {
+    getTaggedLogger("backup-import").warn(
+      { evt: "applied-staging-discard-failed", importId, error: String(error) },
+      "could not delete an applied import's staging; the backup cleaner tries again",
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------

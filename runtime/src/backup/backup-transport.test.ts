@@ -937,8 +937,10 @@ describe("restoring reads the parts in place", () => {
     expect(staging.countStagedParts(stagingDir)).toBe(0);
     expect(at("skills/a")).toBe(false);
     expect(at("skills/b")).toBe(false);
-    expect(staging.listImportParts(rec.id).map((part) => part.state)).toEqual(["consumed", "consumed"]);
+    // Applied: the staging, the parts' index with it, is gone; the record stays.
     expect(registry.getImport(rec.id)?.status).toBe("applied");
+    expect(fs.existsSync(stagingDir)).toBe(false);
+    expect(staging.listImportParts(rec.id)).toEqual([]);
   });
 });
 

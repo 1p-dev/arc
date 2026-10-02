@@ -245,6 +245,17 @@ async function reconcileOutcome(
       stage: "boot",
       clearedMigrations: outcome.clearedMigrations,
     });
+    // Everything is in place: the import's staging is read no more. Loaded
+    // here, not at boot, since the staging module carries the zip reader; a
+    // failure is the cleaner's to retry, never the restore's.
+    try {
+      (await import("./import-staging.js")).discardStagingOfApplied(rec.id);
+    } catch (error) {
+      log.warn(
+        { evt: "applied-staging-discard-failed", importId: rec.id, error: String(error) },
+        "could not delete an applied import's staging",
+      );
+    }
   } else {
     const failed = outcome.failedSteps.map((step) => `${step.kind} #${step.index}: ${step.error}`).join("; ");
     updateImportStatus(rec.id, "needs_attention", {

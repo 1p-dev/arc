@@ -39,6 +39,7 @@ import {
 import { bootDefaultWorkspaceTargets, buildPlanForApply, restorableManifest } from "./import-plan.js";
 import {
   countStagedParts,
+  discardStagingOfApplied,
   importExtractDir,
   importStagingDir,
   listStagedPartPaths,
@@ -838,5 +839,8 @@ export async function applyImport(
     skipped,
     fullRestore: instanceRestore !== null,
   });
+  // Applied: its staging is read no more. A full restore keeps it until its
+  // restart has put everything in place (`reconcileRestoreAfterBoot`).
+  discardStagingOfApplied(importId);
   return { applied, skipped, ...(instanceRestore ? { instanceRestore } : {}) };
 }
