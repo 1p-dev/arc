@@ -83,6 +83,11 @@ export type AgentCommandOpts = {
   thinkingOnce?: string;
   verbose?: string;
   json?: boolean;
+  /**
+   * Print the reply to the runtime's log: the CLI's `agent` command, which asked to see it, is the only
+   * caller that sets this. A gateway's stdout is the tenant log, so ingress never prints (see delivery.ts).
+   */
+  printReply?: boolean;
   timeout?: string;
   deliver?: boolean;
   /** Override delivery target (separate from session routing). */
@@ -166,7 +171,7 @@ export type AgentCommandOpts = {
   allowGatewaySubagentBinding?: boolean;
 };
 
-export type AgentCommandIngressOpts = Omit<AgentCommandOpts, "senderIsOwner" | "allowModelOverride"> & {
+export type AgentCommandIngressOpts = Omit<AgentCommandOpts, "senderIsOwner" | "allowModelOverride" | "printReply"> & {
   /** Ingress callsites must always pass explicit owner-tool authorization state. */
   senderIsOwner: boolean;
   /** Ingress callsites must always pass explicit model-override authorization state. */

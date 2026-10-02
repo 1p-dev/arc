@@ -2513,6 +2513,8 @@ export async function agentCommandFromIngress(
       ...opts,
       senderIsOwner: opts.senderIsOwner,
       allowModelOverride: opts.allowModelOverride,
+      // Ingress runs inside the gateway, whose stdout is the tenant log: never print a reply there.
+      printReply: false,
     },
     runtime,
     deps,

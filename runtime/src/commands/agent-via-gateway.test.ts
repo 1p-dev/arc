@@ -135,6 +135,8 @@ describe("agentCliCommand", () => {
 
       expect(callGateway).not.toHaveBeenCalled();
       expect(agentCommand).toHaveBeenCalledTimes(1);
+      // The run handler prints a reply only for a caller that asks; the operator ran this to see it.
+      expect(vi.mocked(agentCommand).mock.calls[0]?.[0]).toMatchObject({ printReply: true });
       expect(runtime.log).toHaveBeenCalledWith("local");
     });
   });

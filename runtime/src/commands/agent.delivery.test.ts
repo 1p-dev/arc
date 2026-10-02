@@ -3,7 +3,7 @@ import type { ReplyPayload } from "../auto-reply/types.js";
 import type { CliDeps } from "../cli/deps.js";
 import type { EasyConfig } from "../config/config.js";
 import type { SessionEntry } from "../config/sessions.js";
-import type { RuntimeEnv } from "../runtime.js";
+import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 
 const mocks = vi.hoisted(() => ({
   deliverOutboundPayloads: vi.fn(async () => []),
@@ -259,29 +259,94 @@ describe("deliverAgentCommandResult", () => {
     );
   });
 
-  it("prefixes nested agent outputs with context", async () => {
-    const runtime = createRuntime();
-    await runDelivery({
-      runtime,
-      resultText: "ANNOUNCE_SKIP",
-      opts: {
-        message: "hello",
-        deliver: false,
-        lane: "nested",
-        sessionKey: "agent:main:main",
-        runId: "run-announce",
-        messageChannel: "webchat",
-      },
-      sessionEntry: undefined,
+  // Found on ai.host.example.com (v0.3.282 and v0.3.284): a teammate's replies sat in the tenant's gateway log as
+  // untagged lines. Every turn that is not a web chat send (team chat, subagents, jobs, A2A and hosted
+  // chats, voice, the HTTP APIs) runs with `defaultRuntime`, whose log is the gateway's own stdout, and
+  // this function echoed each reply there. Only the CLI, which asked to see the reply, may print it.
+  describe("chat text stays out of the process log", () => {
+    const reply = "zz-logpriv reply 41c9: the figures are ready";
+
+    async function captureProcessOutput(run: () => Promise<void>): Promise<string> {
+      vi.stubEnv("EASY_TEST_RUNTIME_LOG", "1");
+      const written: string[] = [];
+      const capture = ((chunk: unknown) => {
+        written.push(String(chunk));
+        return true;
+      }) as typeof process.stdout.write;
+      const spies = [
+        vi.spyOn(process.stdout, "write").mockImplementation(capture),
+        vi.spyOn(process.stderr, "write").mockImplementation(capture),
+        ...(["log", "info", "warn", "error", "debug"] as const).map((method) =>
+          vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+            written.push(args.map(String).join(" "));
+          }),
+        ),
+      ];
+      try {
+        await run();
+      } finally {
+        for (const spy of spies) {
+          spy.mockRestore();
+        }
+      }
+      return written.join("\n");
+    }
+
+    it.each([
+      ["a teammate turn", { deliver: false, sessionKey: "agent:main:subagent:helper-1" }],
+      ["a subagent turn", { deliver: false, lane: "subagent", sessionKey: "agent:main:subagent:worker-1" }],
+      [
+        "an agent-to-agent step",
+        { deliver: false, lane: "nested", sessionKey: "agent:main:main", runId: "run-zz", messageChannel: "webchat" },
+      ],
+      ["an ingress turn that set json", { deliver: false, json: true }],
+      ["a turn delivered to a channel", { deliver: true, channel: "whatsapp", to: "+15551234567" }],
+    ])("%s writes nothing of the reply", async (_label, opts) => {
+      // The real delivery hands each payload it sends to onPayload; the mock does the same.
+      mocks.deliverOutboundPayloads.mockImplementationOnce((async (params: {
+        payloads: unknown[];
+        onPayload?: (payload: unknown) => void;
+      }) => {
+        for (const payload of params.payloads) {
+          params.onPayload?.(payload);
+        }
+        return [];
+      }) as never);
+      let returned: Awaited<ReturnType<typeof deliverAgentCommandResult>> | undefined;
+      const output = await captureProcessOutput(async () => {
+        returned = await deliverAgentCommandResult({
+          cfg: {} as EasyConfig,
+          deps: {} as CliDeps,
+          runtime: defaultRuntime,
+          opts: { message: "zz-logpriv: summarise", ...opts } as never,
+          outboundSession: undefined,
+          sessionEntry: undefined,
+          result: { payloads: [{ text: reply }], meta: { durationMs: 1 } },
+          payloads: [{ text: reply }],
+        });
+      });
+
+      expect(output).not.toContain("zz-logpriv");
+      // The caller still gets the reply; only the log loses it.
+      expect(returned?.payloads[0]?.text).toBe(reply);
     });
 
-    expect(runtime.log).toHaveBeenCalledTimes(1);
-    const line = String((runtime.log as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]);
-    expect(line).toContain("[agent:nested]");
-    expect(line).toContain("session=agent:main:main");
-    expect(line).toContain("run=run-announce");
-    expect(line).toContain("channel=webchat");
-    expect(line).toContain("ANNOUNCE_SKIP");
+    it("prints the reply for the CLI, which asked to see it", async () => {
+      const output = await captureProcessOutput(async () => {
+        await deliverAgentCommandResult({
+          cfg: {} as EasyConfig,
+          deps: {} as CliDeps,
+          runtime: defaultRuntime,
+          opts: { message: "zz-logpriv: summarise", deliver: false, printReply: true } as never,
+          outboundSession: undefined,
+          sessionEntry: undefined,
+          result: { payloads: [{ text: reply }], meta: { durationMs: 1 } },
+          payloads: [{ text: reply }],
+        });
+      });
+
+      expect(output).toContain(reply);
+    });
   });
 
   it("preserves audioAsVoice in JSON output envelopes", async () => {
@@ -293,6 +358,7 @@ describe("deliverAgentCommandResult", () => {
         message: "hello",
         deliver: false,
         json: true,
+        printReply: true,
       },
     });
 

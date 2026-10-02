@@ -15,44 +15,9 @@ import {
 import type { OutboundSessionContext } from "../../infra/outbound/session-context.js";
 import type { RuntimeEnv } from "../../runtime.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
-import { AGENT_LANE_NESTED } from "../lanes.js";
 import type { AgentCommandOpts } from "./types.js";
 
 type RunResult = Awaited<ReturnType<(typeof import("../pi-embedded.js"))["runEmbeddedPiAgent"]>>;
-
-const NESTED_LOG_PREFIX = "[agent:nested]";
-
-function formatNestedLogPrefix(opts: AgentCommandOpts, sessionKey?: string): string {
-  const parts = [NESTED_LOG_PREFIX];
-  const session = sessionKey ?? opts.sessionKey ?? opts.sessionId;
-  if (session) {
-    parts.push(`session=${session}`);
-  }
-  if (opts.runId) {
-    parts.push(`run=${opts.runId}`);
-  }
-  const channel = opts.messageChannel ?? opts.channel;
-  if (channel) {
-    parts.push(`channel=${channel}`);
-  }
-  if (opts.to) {
-    parts.push(`to=${opts.to}`);
-  }
-  if (opts.accountId) {
-    parts.push(`account=${opts.accountId}`);
-  }
-  return parts.join(" ");
-}
-
-function logNestedOutput(runtime: RuntimeEnv, opts: AgentCommandOpts, output: string, sessionKey?: string) {
-  const prefix = formatNestedLogPrefix(opts, sessionKey);
-  for (const line of output.split(/\r?\n/)) {
-    if (!line) {
-      continue;
-    }
-    runtime.log(`${prefix} ${line}`);
-  }
-}
 
 export async function deliverAgentCommandResult(params: {
   cfg: EasyConfig;
@@ -164,8 +129,13 @@ export async function deliverAgentCommandResult(params: {
     }
   }
 
+  // The reply is printed only for a caller that asked to see it: the CLI's `agent` command. Every other
+  // caller runs inside the gateway, whose stdout is the tenant log, so a reply printed there is chat text
+  // in the log that admins and log tooling read (found on ai.host.example.com, v0.3.282 and v0.3.284). The
+  // caller gets the payloads back either way.
+  const printReply = opts.printReply === true;
   const normalizedPayloads = normalizeOutboundPayloadsForJson(payloads ?? []);
-  if (opts.json) {
+  if (printReply && opts.json) {
     runtime.log(
       JSON.stringify(
         buildOutboundResultEnvelope({
@@ -182,24 +152,21 @@ export async function deliverAgentCommandResult(params: {
   }
 
   if (!payloads || payloads.length === 0) {
-    runtime.log("No reply from agent.");
+    if (printReply) {
+      runtime.log("No reply from agent.");
+    }
     return { payloads: [], meta: result.meta };
   }
 
   const deliveryPayloads = normalizeOutboundPayloads(payloads);
   const logPayload = (payload: NormalizedOutboundPayload) => {
-    if (opts.json) {
+    if (!printReply || opts.json) {
       return;
     }
     const output = formatOutboundPayloadLog(payload);
-    if (!output) {
-      return;
+    if (output) {
+      runtime.log(output);
     }
-    if (opts.lane === AGENT_LANE_NESTED) {
-      logNestedOutput(runtime, opts, output, effectiveSessionKey);
-      return;
-    }
-    runtime.log(output);
   };
   if (!deliver) {
     for (const payload of deliveryPayloads) {

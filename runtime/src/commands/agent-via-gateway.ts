@@ -173,6 +173,8 @@ export async function agentCliCommand(opts: AgentCliOpts, runtime: RuntimeEnv, d
     ...opts,
     agentId: opts.agent,
     replyAccountId: opts.replyAccount,
+    // The operator ran the command to see the reply.
+    printReply: true,
   };
   if (opts.local === true) {
     return await agentCommand(localOpts, runtime, deps);

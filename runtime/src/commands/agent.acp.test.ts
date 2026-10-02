@@ -182,7 +182,8 @@ async function runAcpTurnWithAssistantEvents(chunks: string[]) {
   });
 
   try {
-    await agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test" }, runtime);
+    // The reply is read the way the CLI shows it.
+    await agentCommand({ message: "ping", sessionKey: "agent:codex:acp:test", printReply: true }, runtime);
   } finally {
     stop();
   }
@@ -200,6 +201,7 @@ async function runAcpTurnWithTextDeltas(params: { message?: string; chunks: stri
     {
       message: params.message ?? "ping",
       sessionKey: "agent:codex:acp:test",
+      printReply: true,
     },
     runtime,
   );

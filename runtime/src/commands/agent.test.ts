@@ -75,7 +75,7 @@ import { requireNodeSqlite } from "../memory/sqlite.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import { resolveProjectSkillLibraryRoot } from "../projects/skills-store.js";
 import { createProject, setSessionProjectId } from "../projects/store.js";
-import type { RuntimeEnv } from "../runtime.js";
+import { defaultRuntime, type RuntimeEnv } from "../runtime.js";
 import { onSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { createOutboundTestPlugin, createTestRegistry } from "../test-utils/channel-plugins.js";
 import { agentCommand, agentCommandFromIngress } from "./agent.js";
@@ -3902,7 +3902,7 @@ describe("agentCommand", () => {
       const store = path.join(home, "sessions.json");
       mockConfig(home, store);
 
-      await agentCommand({ message: "hi", to: "+1999", json: true }, runtime);
+      await agentCommand({ message: "hi", to: "+1999", json: true, printReply: true }, runtime);
 
       const logged = (runtime.log as unknown as MockInstance).mock.calls.at(-1)?.[0] as string;
       const parsed = JSON.parse(logged) as {
@@ -4096,16 +4096,67 @@ describe("agentCommand", () => {
     expect(callArgs?.agentAccountId).toBe("kev");
   });
 
-  it("logs output when delivery is disabled", async () => {
+  it("prints the reply for the CLI when delivery is disabled", async () => {
     await withTempHome(async (home) => {
       await runWithDefaultAgentConfig({
         home,
-        args: { message: "hi", agentId: "ops" },
+        args: { message: "hi", agentId: "ops", printReply: true },
         agentsList: [{ id: "ops" }],
       });
 
       expect(runtime.log).toHaveBeenCalledWith("ok");
     });
+  });
+
+  // Found on ai.host.example.com (v0.3.282 and v0.3.284): a teammate's replies sat in the tenant's gateway log as
+  // untagged lines. Every turn that is not a web chat send reaches this door with `defaultRuntime`, whose
+  // log is the gateway's stdout: through the runtime's `agent` RPC (gateway/server-methods/agent.ts) for
+  // team chat, subagents, jobs, A2A and hosted chats, and directly for the HTTP APIs, voice among them.
+  // This drives that exact pair, the real run handler and the real runtime, and reads everything the
+  // process wrote.
+  it("keeps a teammate turn's reply out of the gateway's process log", async () => {
+    const reply = "zz-logpriv teammate reply 7f3a: the figures are ready";
+    vi.stubEnv("EASY_TEST_RUNTIME_LOG", "1");
+    const written: string[] = [];
+    const capture = ((chunk: unknown) => {
+      written.push(String(chunk));
+      return true;
+    }) as typeof process.stdout.write;
+    const spies = [
+      vi.spyOn(process.stdout, "write").mockImplementation(capture),
+      vi.spyOn(process.stderr, "write").mockImplementation(capture),
+      ...(["log", "info", "warn", "error", "debug"] as const).map((method) =>
+        vi.spyOn(console, method).mockImplementation((...args: unknown[]) => {
+          written.push(args.map(String).join(" "));
+        }),
+      ),
+    ];
+    try {
+      await withTempHome(async (home) => {
+        mockConfig(home, path.join(home, "sessions.json"));
+        vi.mocked(runEmbeddedPiAgent).mockResolvedValue(createDefaultAgentResult({ payloads: [{ text: reply }] }));
+        const result = await agentCommandFromIngress(
+          {
+            message: "zz-logpriv: summarise the figures",
+            sessionKey: "agent:main:subagent:helper-1",
+            inputProvenance: { kind: "inter_session", sourceSessionKey: "agent:main:main", sourceTool: "teammate" },
+            deliver: false,
+            senderIsOwner: false,
+            allowModelOverride: false,
+            // Ingress never prints, whatever a caller passes.
+            ...({ printReply: true } as object),
+          },
+          defaultRuntime,
+        );
+        // The RPC still answers with the reply; only the process log loses it.
+        expect(result.payloads?.[0]?.text).toBe(reply);
+      });
+    } finally {
+      for (const spy of spies) {
+        spy.mockRestore();
+      }
+    }
+    expect(written.join("\n")).not.toContain("zz-logpriv");
   });
 
   // This is the live agent-run handler: the runtime `agent` RPC (UI / homepage

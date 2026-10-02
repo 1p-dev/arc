@@ -36,6 +36,9 @@ function channelExtensionDirs(): string[] {
   return [...new Set(dirs)];
 }
 
+// The agent-turn paths run every turn that is not a web chat send (team chat, subagents, jobs, A2A and
+// hosted chats, voice, the HTTP API): src/agents/command is where a teammate's replies reached the tenant
+// log on ai.host.example.com, as untagged stdout lines (its own sentinel test: src/commands/agent.delivery.test.ts).
 const CORE_MESSAGE_PATH = [
   "src/auto-reply",
   "src/channels",
@@ -43,6 +46,11 @@ const CORE_MESSAGE_PATH = [
   "src/media-understanding",
   "src/link-understanding",
   "src/line",
+  "src/agents/command",
+  "src/agents/team-chat",
+  "src/agents/session-input",
+  "src/a2a",
+  "src/voice",
 ].map((dir) => path.join(runtimeRoot, dir));
 
 function* sourceFiles(dir: string): Generator<string> {
