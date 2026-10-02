@@ -961,6 +961,135 @@ describe.skipIf(process.platform === "win32")("a compound line: cd, pipes and 2>
   });
 });
 
+// mai, 2026-10-02: a PDF build waited on a card asking `programs: ["easy-docs"]`
+// for this line under Most things. `weasyprint`, the `&&` chain and the render
+// directory outside the workspace were all fine; Easy's own document tool was
+// not on the everyday list. The line as the agent wrote it, paths anonymised.
+describe.skipIf(process.platform === "win32")("a PDF build: weasyprint, then easy-docs validate and render", () => {
+  const LINE =
+    "weasyprint documents/report/report.html documents/report/report.pdf && " +
+    "easy-docs pdf validate documents/report/report.pdf --json && " +
+    "easy-docs pdf render documents/report/report.pdf /tmp/easy/managed/report-20261002/";
+
+  function bin(names: string[]): { dir: string; paths: Record<string, string> } {
+    const dir = makeTempDir();
+    const paths: Record<string, string> = {};
+    for (const name of names) {
+      paths[name] = path.join(dir, name);
+      fs.writeFileSync(paths[name], "");
+      fs.chmodSync(paths[name], 0o755);
+    }
+    return { dir, paths };
+  }
+
+  function context(dir: string, overrides: Record<string, unknown> = {}) {
+    return {
+      allowlist: [],
+      safeBins: new Set<string>(),
+      cwd: dir,
+      env: makePathEnv(dir),
+      platform: process.platform,
+      ...overrides,
+    };
+  }
+
+  function askedAbout(command: string, dir: string, overrides: Record<string, unknown> = {}) {
+    const complete = evaluateCompleteShellAllowlist({ command, ...context(dir, overrides) });
+    return complete?.segments
+      .filter((_, index) => !complete.segmentSatisfiedBy[index])
+      .map((segment) => path.basename(segment.argv[0] ?? ""));
+  }
+
+  /** Most things: the everyday list, and a redirect that writes a file is the program's own work. */
+  const mostThings = { everydayPrograms: true, fileWrites: true };
+
+  it("runs the line without asking under Most things", () => {
+    const { dir } = bin(["weasyprint", "easy-docs"]);
+
+    expect(evaluateShellAllowlist({ command: LINE, ...context(dir, mostThings) })).toMatchObject({
+      analysisOk: true,
+      allowlistSatisfied: true,
+    });
+    expect(askedAbout(LINE, dir, mostThings)).toEqual([]);
+  });
+
+  it("still asks about both programs under Conservative, which has no everyday list", () => {
+    const { dir } = bin(["weasyprint", "easy-docs"]);
+
+    expect(askedAbout(LINE, dir)).toEqual(["weasyprint", "easy-docs", "easy-docs"]);
+  });
+
+  it("runs the rest of the PDF skills' commands without asking under Most things", () => {
+    const { dir } = bin([
+      "easy-docs",
+      "markitdown",
+      "ocrmypdf",
+      "img2pdf",
+      "montage",
+      "fc-match",
+      "fc-list",
+      "pandoc",
+      "pdftotext",
+      "qpdf",
+      "head",
+    ]);
+
+    for (const command of [
+      "easy-docs pdf montage output.pdf overview.png",
+      "easy-docs pdf inspect file.pdf --json",
+      "easy-docs pdf fill form.pdf values.json completed.pdf",
+      "easy-docs pptx validate deck.pptx --render --json && easy-docs pptx montage deck.pptx overview.png",
+      "markitdown report.pdf > report.md",
+      "ocrmypdf --skip-text input.pdf output-ocr.pdf && pdftotext -layout output-ocr.pdf -",
+      "img2pdf page-1.png page-2.png -o scan.pdf",
+      "montage page-*.png -tile 4x -geometry +4+4 overview.png",
+      'fc-match "Noto Sans" && fc-list : family | head',
+      "pandoc report.md --standalone --pdf-engine=weasyprint --css report.css -o report.pdf",
+      "qpdf --check output.pdf",
+    ]) {
+      expect(askedAbout(command, dir, mostThings), command).toEqual([]);
+    }
+  });
+
+  it("asks about the forms that run code they name, even under Most things", () => {
+    const { dir } = bin(["easy-docs", "ocrmypdf", "pandoc"]);
+
+    for (const command of [
+      "easy-docs pptx build deck.mjs deck.pptx",
+      "easy-docs --json pptx build deck.mjs deck.pptx",
+      "ocrmypdf --plugin ./plugin.py input.pdf output.pdf",
+      "ocrmypdf @options.txt input.pdf output.pdf",
+      "pandoc report.md --pdf-engine=./weasyprint -o report.pdf",
+      "pandoc report.md --filt=./filter -o report.html",
+      "pandoc report.md -sF ./filter -o report.html",
+    ]) {
+      expect(askedAbout(command, dir, mostThings), command).toEqual([path.basename(command.split(" ")[0] ?? "")]);
+    }
+  });
+
+  it("asks when the line chooses the Python easy-docs runs, as it does for PATH", () => {
+    const { dir } = bin(["easy-docs"]);
+
+    for (const command of [
+      "EASY_DOCS_PYTHON=./evil easy-docs pdf inspect report.pdf",
+      "export EASY_DOCS_PYTHON=./evil; easy-docs pdf inspect report.pdf",
+    ]) {
+      expect(evaluateShellAllowlist({ command, ...context(dir, mostThings) }).allowlistSatisfied, command).toBe(false);
+    }
+    // A harmless variable leaves easy-docs the program judged.
+    expect(
+      evaluateShellAllowlist({ command: "TZ=UTC easy-docs pdf inspect report.pdf", ...context(dir, mostThings) })
+        .allowlistSatisfied,
+    ).toBe(true);
+  });
+
+  it("does not count a workspace file named easy-docs as the everyday program", () => {
+    const { dir } = bin(["easy-docs"]);
+
+    expect(askedAbout("./easy-docs pdf render report.pdf pages/", dir, mostThings)).toEqual(["easy-docs"]);
+  });
+});
+
 // Operator, 2026-09-28: under Most things the card kept offering Once only,
 // and lines of everyday programs kept asking, because the parse could not
 // read a file redirect, a `$(...)`, a line continuation, a loop or a leading

@@ -192,6 +192,18 @@ export const EVERYDAY_PROGRAMS: readonly string[] = [
   "rsvg-convert",
   "soffice",
   "libreoffice",
+  // Easy's own document tools and the rest of the PDF pipeline the bundled
+  // `pdf` skills use (the operator's ruling, 2026-10-02): build, validate,
+  // render and inspect pages, OCR, fonts. `easy-docs` and `ocrmypdf` count only
+  // in the form `isEverydayInvocation` accepts: `easy-docs pptx build` imports
+  // the script it names, and `ocrmypdf --plugin` the Python file it names.
+  "easy-docs",
+  "markitdown",
+  "ocrmypdf",
+  "img2pdf",
+  "montage",
+  "fc-match",
+  "fc-list",
   // System information
   "ps",
   "uptime",
@@ -224,31 +236,96 @@ export function isEverydayProgram(program: string): boolean {
   return EVERYDAY_PROGRAM_SET.has(programNameOf(program));
 }
 
-/** `--name`, `--name=value` or, for a one-letter option, `-Xvalue`. */
-function namesOption(token: string, names: readonly string[]): boolean {
-  return names.some(
-    (name) =>
-      token === name ||
-      token.startsWith(`${name}=`) ||
-      (/^-[A-Za-z]$/u.test(name) && token.startsWith(name) && !token.startsWith("--")),
-  );
+/** Pandoc's long options that run code: a filter, a defaults file (which can name filters), a PDF engine. */
+const PANDOC_CODE_OPTIONS = ["--filter", "--lua-filter", "--defaults", "--pdf-engine"];
+/** Pandoc's long options whose value is a format, which may be a Lua reader or writer (`x.lua`). */
+const PANDOC_FORMAT_OPTIONS = ["--from", "--read", "--to", "--write", "--print-default-template"];
+/** Pandoc's short options that take no value, so a cluster (`-sF x`) reads on past them. */
+const PANDOC_FLAG_LETTERS = new Set(["s", "N", "p", "i", "C", "v", "h"]);
+/** The PDF engines that are everyday programs themselves, by bare name: `--pdf-engine=weasyprint`. */
+const PANDOC_EVERYDAY_PDF_ENGINES = new Set(["weasyprint", "wkhtmltopdf"]);
+
+/**
+ * Whether pandoc's arguments name no code to run. Pandoc reads options with
+ * Haskell's GetOpt, so a long option may be any prefix that names it
+ * (`--filt` is `--filter`, `--lua-fil` is `--lua-filter`) and short ones
+ * cluster (`-sF x` is `-s -F x`); both were checked on pandoc 3.1 (mai,
+ * 2026-10-02). A prefix that could name a code option asks even where pandoc
+ * would call it ambiguous: pandoc then refuses to run, so asking costs nothing.
+ */
+function isEverydayPandoc(args: readonly string[]): boolean {
+  const namesLuaFormat = (value: string | undefined) => /\.lua/iu.test(value ?? "");
+  for (const [index, word] of args.entries()) {
+    if (word === "--") {
+      break;
+    }
+    if (word.startsWith("--")) {
+      const equals = word.indexOf("=");
+      const name = equals < 0 ? word : word.slice(0, equals);
+      const value = equals < 0 ? args[index + 1] : word.slice(equals + 1);
+      if (name === "--pdf-engine") {
+        if (!PANDOC_EVERYDAY_PDF_ENGINES.has(value ?? "")) {
+          return false;
+        }
+        continue;
+      }
+      if (PANDOC_CODE_OPTIONS.some((option) => option.startsWith(name))) {
+        return false;
+      }
+      if (PANDOC_FORMAT_OPTIONS.some((option) => option.startsWith(name)) && namesLuaFormat(value)) {
+        return false;
+      }
+      continue;
+    }
+    if (!word.startsWith("-")) {
+      continue;
+    }
+    for (let at = 1; at < word.length; at += 1) {
+      const letter = word[at] ?? "";
+      if (letter === "F" || letter === "L" || letter === "d") {
+        return false;
+      }
+      if (PANDOC_FLAG_LETTERS.has(letter)) {
+        continue;
+      }
+      // Any other letter takes a value: the rest of the word, else the next word.
+      if ("frtwD".includes(letter) && namesLuaFormat(word.slice(at + 1) || args[index + 1])) {
+        return false;
+      }
+      break;
+    }
+  }
+  return true;
 }
 
 /**
  * Whether one everyday program's arguments keep it everyday. A few of the
  * document tools can run code their arguments name, so in that form they ask
- * like any program off the list (the operator's ruling, 2026-09-28):
+ * like any program off the list (the operator's rulings, 2026-09-28 and
+ * 2026-10-02):
  *
  * - `pandoc` with a filter (`--filter`, `--lua-filter`, `-F`, `-L`), a PDF
- *   engine (`--pdf-engine`, which runs that program), a defaults file (`-d`,
- *   which can name filters) or a Lua reader or writer (`-f x.lua`, `-t x.lua`).
+ *   engine other than `weasyprint` or `wkhtmltopdf` (`--pdf-engine` runs the
+ *   program it names), a defaults file (`-d`, which can name filters) or a Lua
+ *   reader or writer (`-f x.lua`, `-t x.lua`), however the option is
+ *   abbreviated or clustered (`isEverydayPandoc`).
  * - `exiftool` with `-if`, `-config`, `-api`, `-p`, `-userParam`, `-@` or an
  *   advanced-formatting `${...}` argument: each evaluates Perl.
  * - `mutool run`, which runs a JavaScript file.
  * - `soffice` and `libreoffice` unless both `--headless` and `--convert-to`
  *   are given, and never with a macro URL.
+ * - `easy-docs pptx build`, which imports the deck script it names. Its
+ *   `--json` and `--render` flags are read wherever they sit, so they are
+ *   stepped over to find the command.
+ * - `ocrmypdf` with `--plugin` (or a prefix of it, which argparse accepts),
+ *   which imports the Python file it names, or an `@file` argument, which
+ *   reads more arguments, `--plugin` among them, from that file.
  * - `find` with an action that runs a program (`-exec`, `-execdir`, `-ok`,
  *   `-okdir`): the program it runs is not judged, so the line asks.
+ *
+ * `easy-docs` takes its Python from `EASY_DOCS_PYTHON`; an assignment to it
+ * asks through the host environment policy (`host-env-security-policy.json`),
+ * like `PATH`, rather than here.
  *
  * `argv` is the program first; any other program's arguments are its own business.
  */
@@ -261,22 +338,17 @@ export function isEverydayInvocation(argv: readonly string[]): boolean {
   switch (program) {
     case "find":
       return !args.some((token) => token === "-exec" || token === "-execdir" || token === "-ok" || token === "-okdir");
-    case "pandoc": {
-      // A Lua reader or writer is named as the format: `-f x.lua`, `--to=x.lua`.
-      const formats = args.flatMap((token, index) => {
-        if (["-f", "-t", "-r", "-w", "--from", "--to", "--read", "--write"].includes(token)) {
-          return [args[index + 1] ?? ""];
-        }
-        const long = /^--(?:from|to|read|write)=(.*)$/u.exec(token);
-        const short = /^-[ftrw](.+)$/u.exec(token);
-        return long ? [long[1] ?? ""] : short ? [short[1] ?? ""] : [];
-      });
-      return (
-        !args.some((token) =>
-          namesOption(token, ["--filter", "--lua-filter", "-F", "-L", "--pdf-engine", "--defaults", "-d"]),
-        ) && !formats.some((format) => /\.lua$/iu.test(format))
-      );
+    case "pandoc":
+      return isEverydayPandoc(args);
+    case "easy-docs": {
+      const words = args.filter((token) => token !== "--json" && token !== "--render");
+      return !(words[0] === "pptx" && words[1] === "build");
     }
+    case "ocrmypdf":
+      return !args.some((token) => {
+        const name = token.split("=")[0] ?? token;
+        return token.startsWith("@") || (name.length >= 4 && "--plugin".startsWith(name));
+      });
     case "exiftool":
       return !args.some(
         (token) =>
