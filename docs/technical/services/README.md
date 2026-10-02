@@ -24,10 +24,10 @@ It stores nothing: sessions live in memory.
 | Needs | Value |
 |---|---|
 | Port | 7860, HTTP and WebSocket on the same listener |
-| Environment | `VOICE_BOT_HOST`, `VOICE_BOT_PORT`, `VOICE_AUTH_SECRET`, `VOICE_BOOT_MODE`, `VOICE_CHAT_TARGET`, `VOICE_DEFAULT_STT_PROVIDER`, `VOICE_DEFAULT_TTS_PROVIDER` |
+| Environment | `VOICE_BOT_HOST`, `VOICE_BOT_PORT`, `VOICE_AUTH_SECRET`, `VOICE_AUTH_MODE`, `VOICE_BOOT_MODE`, `VOICE_CHAT_TARGET`, `VOICE_DEFAULT_STT_PROVIDER`, `VOICE_DEFAULT_TTS_PROVIDER` |
 | Runtime side | `VOICE_BOT_URL`, `VOICE_BOT_PUBLIC_URL`, `VOICE_AUTH_SECRET` |
 | Volumes | None |
-| Health | `GET /health`; `GET /tunnel/status` lists connected runtimes |
+| Health | `GET /health`; `GET /tunnel/status` counts connected runtimes |
 
 State: shipped. Without `VOICE_BOT_URL` the runtime never opens the tunnel and voice is unavailable; nothing else changes. The mechanism is in [Voice](../subsystems/voice.md).
 

@@ -199,13 +199,13 @@ The indexer is also a client of the runtime's `/health`. With `SEARCH_INDEXER_GA
 
 ## Voice bot
 
-The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are unauthenticated.
+The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are unauthenticated, and none of them names a runtime.
 
 | Path | Method | What it checks | Status codes |
 |---|---|---|---|
 | `/health` | `GET` | That the process is up, and reports its version and a redacted configuration summary. It does not check the tunnel, the providers or the chat target | 200 |
 | `/` | `GET` | Nothing | 200, `{"ok": true, "message": "voice-bot is running"}` |
-| `/tunnel/status` | `GET` | The tunnel registry: which runtimes hold an open tunnel and what each is carrying | 200 |
+| `/tunnel/status` | `GET` | The tunnel registry: how many runtimes hold an open tunnel and what each is carrying, without their ids | 200 |
 
 `/health`:
 
@@ -219,7 +219,8 @@ The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are
       "port": "integer",
       "log_level": "string",
       "boot_mode": "string",
-      "has_auth_secret": "boolean"
+      "has_auth_secret": "boolean",
+      "auth_mode": "off, warn or enforce"
     },
     "chat": {
       "target": "string",
@@ -240,23 +241,25 @@ The voice bot listens on `VOICE_BOT_PORT`, 7860 by default. All three routes are
 
 Secrets are reported as `has_*` booleans and never echoed.
 
-`/tunnel/status`, keyed by the id of the connected runtime:
+`/tunnel/status`, one entry per connected runtime. A gateway id names a tenant and addresses its calls, so the list leaves it out; the voice bot's log names a runtime when its tunnel opens (`tunnel authenticated: gateway=<id> verified=<true|false>`).
 
 ```json
 {
-  "tunnels": {
-    "<gateway id>": {
+  "count": "integer",
+  "tunnels": [
+    {
       "connected": true,
+      "verified": "boolean: the runtime proved its gateway id",
       "connectedAt": "monotonic clock seconds",
       "lastPong": "monotonic clock seconds",
       "pendingRequests": "integer",
       "activeStreams": "integer"
     }
-  }
+  ]
 }
 ```
 
-An empty `tunnels` object means no runtime is connected. A runtime that has dropped is removed from the registry rather than reported as disconnected.
+An empty `tunnels` list means no runtime is connected. A runtime that has dropped is removed from the registry rather than reported as disconnected.
 
 ## Vault broker
 

@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from starlette.websockets import WebSocket
 
+from voice_bot.auth import log_safe
+
 logger = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = 30.0
@@ -21,9 +23,22 @@ class TunnelConnection:
     support for SSE (LLM completions) via per-request asyncio.Queue.
     """
 
-    def __init__(self, gateway_id: str, websocket: WebSocket) -> None:
+    def __init__(
+        self,
+        gateway_id: str,
+        websocket: WebSocket,
+        *,
+        verified: bool = False,
+        credential: str | None = None,
+        capabilities: frozenset[str] = frozenset(),
+    ) -> None:
         self.gateway_id = gateway_id
         self.websocket = websocket
+        # Whether the auth message proved this gateway id (voice_bot/auth.py),
+        # the per-gateway key that signs its starts, and what it announced.
+        self.verified = verified
+        self.credential = credential
+        self.capabilities = capabilities
         self.connected_at = time.monotonic()
         self.last_pong = time.monotonic()
         self._pending: dict[str, asyncio.Future[dict[str, Any]]] = {}
@@ -97,7 +112,7 @@ class TunnelConnection:
         try:
             msg = json.loads(raw)
         except json.JSONDecodeError:
-            logger.warning("tunnel %s: invalid JSON", self.gateway_id)
+            logger.warning("tunnel %s: invalid JSON", log_safe(self.gateway_id))
             return
 
         msg_type = msg.get("type")
@@ -138,7 +153,7 @@ class TunnelConnection:
                 }))
                 return
 
-        logger.debug("tunnel %s: unhandled message type=%s", self.gateway_id, msg_type)
+        logger.debug("tunnel %s: unhandled message type=%s", log_safe(self.gateway_id), log_safe(msg_type))
 
     # ------------------------------------------------------------------
     # Lifecycle
@@ -158,6 +173,7 @@ class TunnelConnection:
     def status_dict(self) -> dict[str, Any]:
         return {
             "connected": True,
+            "verified": self.verified,
             "connectedAt": self.connected_at,
             "lastPong": self.last_pong,
             "pendingRequests": len(self._pending),

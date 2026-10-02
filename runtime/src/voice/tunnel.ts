@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 import WebSocket from "ws";
 import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.js";
 /**
@@ -40,9 +40,40 @@ type TunnelRequest = {
 
 const MAX_RECONNECT_DELAY = 30_000;
 export const VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK = "preparation-ack-v1";
+/**
+ * What this runtime announces on its tunnel: it signs each call start itself
+ * (`signStart`), so the voice-bot starts calls for this gateway on that
+ * signature rather than the shared `VOICE_AUTH_SECRET` token. A voice-bot that
+ * predates the check ignores the field.
+ */
+export const VOICE_TUNNEL_CAPABILITY_START_PROOF = "start-proof-v1";
+
+// Shared with the voice-bot (services/voice-bot/src/voice_bot/auth.py); the
+// test vector in tunnel.test.ts and tests/test_voice_auth.py pins both sides.
+const VOICE_BOT_CREDENTIAL_LABEL = "easy-voice-bot-credential-v1";
+const VOICE_START_PROOF_LABEL = "easy-voice-start-v1";
 
 export function deriveGatewayId(token: string): string {
   return createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+/**
+ * The key this runtime and the voice-bot both derive from the runtime token
+ * the tunnel authenticates with. It signs this runtime's call starts; it
+ * cannot be turned back into the token.
+ */
+export function deriveVoiceBotCredential(token: string): string {
+  return createHmac("sha256", token).update(VOICE_BOT_CREDENTIAL_LABEL).digest("hex");
+}
+
+/** A call start signed with the credential, over the gateway, the agent, the chat and the expiry. */
+export function signVoiceStart(
+  credential: string,
+  start: { gatewayId: string; agentId: string; sessionKey: string; expires: number },
+): string {
+  return createHmac("sha256", credential)
+    .update([VOICE_START_PROOF_LABEL, start.gatewayId, start.agentId, start.sessionKey, String(start.expires)].join("\n"))
+    .digest("hex");
 }
 
 export class VoiceTunnelClient {
@@ -100,12 +131,12 @@ export class VoiceTunnelClient {
 
     this.ws.on("open", () => {
       this.logger.info("[voice-tunnel] connected, sending auth");
-      this.reconnectDelay = 1000;
       this.ws!.send(
         JSON.stringify({
           type: "auth",
           gatewayId: this.gatewayId,
           token: this.gatewayToken,
+          capabilities: [VOICE_TUNNEL_CAPABILITY_START_PROOF],
         }),
       );
     });
@@ -144,6 +175,11 @@ export class VoiceTunnelClient {
 
   getGatewayId(): string {
     return this.gatewayId;
+  }
+
+  /** This gateway's own token for one call start (`voiceTokenV2` on the voice-bot's `/start`). */
+  signStart(start: { agentId: string; sessionKey: string; expires: number }): string {
+    return signVoiceStart(deriveVoiceBotCredential(this.gatewayToken), { gatewayId: this.gatewayId, ...start });
   }
 
   supportsCapability(capability: string): boolean {
@@ -247,6 +283,9 @@ export class VoiceTunnelClient {
         }
       }
       this.authenticated = true;
+      // Back off from the first retry again only once the voice-bot accepted
+      // us: a socket that opens and is then refused keeps backing off.
+      this.reconnectDelay = 1000;
       this.logger.info(
         `[voice-tunnel] authenticated as ${msg.gatewayId} (voice-bot v${this.voiceBotVersion ?? "unknown"})`,
       );

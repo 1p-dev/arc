@@ -698,6 +698,7 @@ The voice service is Python and reads its whole configuration from the environme
 | --- | --- | --- |
 | `EASY_GATEWAY_TOKEN` | Runtime listener token, used as the chat API key when none is set. | unset |
 | `OPENCLAW_GATEWAY_TOKEN` | Legacy spelling of the same token. | unset |
+| `VOICE_AUTH_MODE` | What a failed caller check does: `off` skips the checks, `warn` logs a `voice-auth would refuse` line and refuses nothing, `enforce` refuses. See [Voice](../subsystems/voice.md). | `warn` |
 | `VOICE_AUTH_SECRET` | Shared secret for session authentication. Must match the runtime. | unset |
 | `VOICE_BOOT_MODE` | Boot mode. `live` starts the pipeline. | `live` |
 | `VOICE_BOT_HOST` | Bind address. | `0.0.0.0` |

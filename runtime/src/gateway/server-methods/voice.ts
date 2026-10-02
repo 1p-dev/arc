@@ -311,19 +311,32 @@ function trimmed(value: unknown): string {
 }
 
 /**
- * The call's voice token: an HMAC over the chat and an expiry five minutes
- * ahead, keyed by `VOICE_AUTH_SECRET`, which the voice-bot shares and checks on
- * `/start`. Undefined when no secret is set (a voice-bot without one checks
- * nothing).
+ * The call's voice tokens, both good for five minutes. `voiceTokenV2` is this
+ * gateway's own, signed by its tunnel over the gateway id, the agent and the
+ * chat: the voice-bot takes that one for a gateway that announced it on its
+ * tunnel. `voiceToken` is the older HMAC over the chat keyed by the shared
+ * `VOICE_AUTH_SECRET`; it is still sent, so a voice-bot that predates the
+ * signed token keeps accepting the call. Empty when there is neither a tunnel
+ * nor a secret.
  */
-function mintVoiceToken(sessionKey: string): { voiceToken: string; voiceExpires: number } | undefined {
+function mintVoiceTokens(
+  session: { agentId: string; sessionKey: string },
+  tunnel: { signStart: (start: { agentId: string; sessionKey: string; expires: number }) => string } | null | undefined,
+): { voiceExpires?: number; voiceToken?: string; voiceTokenV2?: string } {
   const secret = process.env.VOICE_AUTH_SECRET?.trim();
-  if (!secret || !sessionKey) {
-    return undefined;
+  if (!session.sessionKey || (!secret && !tunnel)) {
+    return {};
   }
   const voiceExpires = Math.floor(Date.now() / 1000) + 300;
-  const voiceToken = createHmac("sha256", secret).update(`${sessionKey}:${voiceExpires}`).digest("hex");
-  return { voiceToken, voiceExpires };
+  return {
+    voiceExpires,
+    ...(secret
+      ? { voiceToken: createHmac("sha256", secret).update(`${session.sessionKey}:${voiceExpires}`).digest("hex") }
+      : {}),
+    ...(tunnel
+      ? { voiceTokenV2: tunnel.signStart({ agentId: session.agentId, sessionKey: session.sessionKey, expires: voiceExpires }) }
+      : {}),
+  };
 }
 
 /** The call a `voice.bot.*` or `voice.session.*` request names. */
@@ -748,11 +761,12 @@ export const voiceHandlers: GatewayRequestHandlers = {
       });
     }
     try {
-      const gatewayId = getVoiceTunnelClient()?.getGatewayId();
+      const tunnel = getVoiceTunnelClient();
+      const gatewayId = tunnel?.getGatewayId();
       const started = await startVoiceBotCall({
         ...browserVoiceSession(session),
         ...(gatewayId ? { gatewayId } : {}),
-        ...mintVoiceToken(session.sessionKey),
+        ...mintVoiceTokens(session, tunnel),
         // The voice-bot greets a call that resumes a conversation with a short cue.
         ...(params?.resumed === true ? { resumed: true } : {}),
       });
@@ -811,7 +825,9 @@ export const voiceHandlers: GatewayRequestHandlers = {
       return respond(false, undefined, { code: "voice_session_missing_locator", message: "Provide callId." });
     }
     try {
-      const call = await getVoiceBotCall(callId);
+      // The voice-bot shows a call only to a caller naming one of its own ids;
+      // this runtime holds the call's instance id.
+      const call = await getVoiceBotCall(callId, getVoiceSession({ callId })?.instanceId);
       if (!call) {
         return respond(false, undefined, { code: "voice_session_not_found", message: "Voice session not found." });
       }

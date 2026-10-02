@@ -71,7 +71,19 @@ The voice service runs apart from the installation, which is not reachable from 
 | Browser to voice service | A WebSocket to `/ws/{session_id}` under `VOICE_BOT_PUBLIC_URL`, and nothing else | A browser-reachable URL behind one reverse-proxy prefix. The browser never makes an HTTP request to the voice service: on Kubernetes its public URL is another origin, and the UI's `connect-src 'self' ws: wss: blob:` refuses an https request there but allows the `wss:` socket (#903). |
 | Voice service to speech providers | Streaming speech to text and text to speech | Egress from wherever the service runs. |
 
-`VOICE_AUTH_SECRET` is shared between the two sides: the runtime mints an HMAC token over the session key and an expiry five minutes ahead, sends it with the call's `/start`, and the service verifies it. The token never reaches the browser. With `VOICE_BOT_URL` unset, `voice.config.get` reports `voiceEnabled: false` and the call button is hidden, with no fallback. Both URLs fall back to `voice.botUrl` and `voice.publicBotUrl` in `easy.json` for local development.
+With `VOICE_BOT_URL` unset, `voice.config.get` reports `voiceEnabled: false` and the call button is hidden, with no fallback. Both URLs fall back to `voice.botUrl` and `voice.publicBotUrl` in `easy.json` for local development.
+
+### Who may act for a runtime
+
+One voice service serves every installation on a cluster, so each request says which runtime it acts for and proves it. The checks are in `services/voice-bot/src/voice_bot/auth.py`.
+
+- **The tunnel.** The `gateway_id` is a hash of the secret sent with it: the runtime token, with `gatewayId = sha256(token)[:16]`, as every released runtime sends it. The service also accepts a derived `credential` in its place, with `gatewayId = sha256(credential)[:32]`, so a runtime can stop sending its token without a service change. A runtime that reconnects replaces its own tunnel; a tunnel whose secret does not match the id, or a different secret for an id already seen, does not replace it.
+- **`/start`.** A runtime that announces `start-proof-v1` on its tunnel signs each start (`voiceTokenV2`): an HMAC keyed by a credential both sides derive from the runtime token (`deriveVoiceBotCredential` in `runtime/src/voice/tunnel.ts`), over the gateway id, the agent, the session key and an expiry five minutes ahead. For such a runtime the service takes only that signature. The runtime also sends the older `voiceToken`, an HMAC over the session key and the expiry keyed by `VOICE_AUTH_SECRET`, which must then be the same on both sides; it is what a runtime that does not sign its starts relies on, and what an older service checks. Neither token reaches the browser.
+- **`/end` and `/calls/{call_id}`.** The caller names one of the call's own ids: the service's `sessionId` from `/start` (every web UI version sends it on `/end`) or the runtime's `instanceId` (`voice.bot.call` adds it as a query parameter). The session key and the call id alone do not end or show a call.
+
+`VOICE_AUTH_MODE` on the service decides what a failed check does: `off` skips the checks, `warn` (the default) logs one `voice-auth would refuse: check=<tunnel|start|end|calls> reason=<code> gateway=<id>` line and lets the request through, and `enforce` refuses. In `enforce` a `/start` is refused with neither token, and while the runtime it names has no verified tunnel connected, since the call cannot run without one and the tunnel is what says whether the runtime signs its starts. A wrong `voiceToken` is refused in every mode, as before. Roll `warn` first and read the lines before switching to `enforce`.
+
+What the service keeps is in memory and per process: the credential remembered for each gateway id, and which runtimes sign their starts. A restart forgets both until each runtime reconnects, which it does within half a minute, and a second replica would know only its own tunnels, which is why the service runs as one.
 
 ## Speak back
 

@@ -89,7 +89,14 @@ vi.mock("./sessions.js", () => sessions);
 vi.mock("./credentials.js", () => credentials);
 vi.mock("./config.js", () => config);
 
-const { deriveGatewayId, VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK, VoiceTunnelClient } = await import("./tunnel.js");
+const {
+  deriveGatewayId,
+  deriveVoiceBotCredential,
+  signVoiceStart,
+  VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK,
+  VOICE_TUNNEL_CAPABILITY_START_PROOF,
+  VoiceTunnelClient,
+} = await import("./tunnel.js");
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -146,6 +153,26 @@ describe("gateway identity", () => {
     const client = build();
     expect(client.getGatewayId()).toBe(deriveGatewayId("tok-abc"));
   });
+
+  // The same vector is in services/voice-bot/tests/test_voice_auth.py: the
+  // voice-bot derives the credential from the token this runtime sends and
+  // checks the signature, so the two sides must agree to the byte.
+  it("derives the credential and signs a start exactly as the voice-bot checks them", () => {
+    const credential = deriveVoiceBotCredential("tok-abc"); // secret-scan-ok: shared test vector
+    expect(deriveGatewayId("tok-abc")).toBe("0b9f31c5403adf5a");
+    expect(credential).toBe("df7c4f6449838fb593e23b35a2d18b304ee009acca4e63ef88080addfeb2e3f1");
+    expect(
+      signVoiceStart(credential, {
+        gatewayId: "0b9f31c5403adf5a",
+        agentId: "main",
+        sessionKey: "agent:main:main",
+        expires: 1700000000,
+      }),
+    ).toBe("d2363214a1a9aaa2fbb07baed0cedcaf654a45a8f51ce9be5728646bf0e3ba10");
+    expect(build().signStart({ agentId: "main", sessionKey: "agent:main:main", expires: 1700000000 })).toBe(
+      "d2363214a1a9aaa2fbb07baed0cedcaf654a45a8f51ce9be5728646bf0e3ba10",
+    );
+  });
 });
 
 describe("connecting", () => {
@@ -158,12 +185,21 @@ describe("connecting", () => {
     expect(sockets.at(-1)!.url).toBe("https://voice.example/tunnel");
   });
 
-  it("sends auth on open, with the gateway id and the token", () => {
+  it("sends auth on open, with the gateway id, the token and that it signs its own starts", () => {
     const client = build();
     client.connect();
     const socket = sockets.at(-1)!;
     socket.emit("open");
-    expect(socket.frames()).toEqual([{ type: "auth", gatewayId: client.getGatewayId(), token: "tok-abc" }]);
+    // gatewayId and token keep the shape every released voice-bot accepts;
+    // `capabilities` is new and ignored by a voice-bot that predates it.
+    expect(socket.frames()).toEqual([
+      {
+        type: "auth",
+        gatewayId: client.getGatewayId(),
+        token: "tok-abc",
+        capabilities: [VOICE_TUNNEL_CAPABILITY_START_PROOF],
+      },
+    ]);
   });
 
   it("is not connected, and claims no capability, before auth_ok", () => {
@@ -234,6 +270,25 @@ describe("connecting", () => {
     sockets.at(-1)!.emit("close", 1006, Buffer.from(""));
     vi.advanceTimersByTime(60_000);
     expect(sockets.length).toBe(before + 2);
+  });
+
+  it("keeps backing off when the voice-bot opens the socket and then refuses it", () => {
+    vi.useFakeTimers();
+    const client = build();
+    client.connect();
+    const first = sockets.length;
+    // Opened, auth sent, refused before auth_ok: twice in a row.
+    sockets.at(-1)!.emit("open");
+    sockets.at(-1)!.emit("close", 4001, Buffer.from("tunnel authentication failed"));
+    vi.advanceTimersByTime(1000);
+    expect(sockets.length).toBe(first + 1);
+    sockets.at(-1)!.emit("open");
+    sockets.at(-1)!.emit("close", 4001, Buffer.from("tunnel authentication failed"));
+    vi.advanceTimersByTime(1999);
+    expect(sockets.length).toBe(first + 1);
+    vi.advanceTimersByTime(1);
+    expect(sockets.length).toBe(first + 2);
+    client.disconnect();
   });
 
   it("answers a voice-bot ping with a pong", () => {
