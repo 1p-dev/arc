@@ -785,6 +785,8 @@ async function assertNodeRelaysCdp(nodeId: string, label: string): Promise<void>
 async function openBrowserRelay(params: {
   nodeTarget: BrowserNodeTarget;
   agentSessionKey?: string;
+  /** The person's tab the request names, as their extension's tab id; the node picks when absent. */
+  tabId?: number;
 }): Promise<BrowserRelaySession> {
   const { nodeId } = params.nodeTarget;
   const label = params.nodeTarget.label ?? nodeId;
@@ -797,6 +799,7 @@ async function openBrowserRelay(params: {
     label,
     invoke: createBrowserNodeInvoke(nodeId),
     ...(ownerSessionKey ? { ownerSessionKey } : {}),
+    ...(params.tabId === undefined ? {} : { tabId: params.tabId }),
   });
   return { profile: cdpRelayProfileName(nodeId), endpoint, label };
 }
@@ -838,6 +841,88 @@ async function callBrowserRelay(params: {
         ? Math.max(1, Math.floor(params.timeoutMs))
         : DEFAULT_BROWSER_PROXY_TIMEOUT_MS,
   });
+}
+
+/** The route request shape both paths to a person's browser take. */
+type BrowserRouteRequest = {
+  method: string;
+  path: string;
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  timeoutMs?: number;
+};
+
+/** The `targetId` a route request names, in its query or its body. */
+function routeRequestTargetId(request: BrowserRouteRequest): string | undefined {
+  const fromQuery = request.query?.targetId;
+  if (typeof fromQuery === "string" && fromQuery.trim()) {
+    return fromQuery.trim();
+  }
+  const body = request.body;
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const fromBody = (body as Record<string, unknown>).targetId;
+    if (typeof fromBody === "string" && fromBody.trim()) {
+      return fromBody.trim();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The person's tab a request names, as their extension's own tab id, or
+ * undefined when it names none or names something else.
+ *
+ * Two namespaces meet on the relay. The extension's tab list names a tab by
+ * its tab id written out (`"1234"`), and that is the `targetId` an agent holds;
+ * the relay's Playwright knows the same tab only by its protocol target id,
+ * thirty-two hex digits. Sent across as it stands, a live tab's id reads back
+ * "tab not found" (reported from mai on 2026-10-02 as a scoped snapshot
+ * rejecting a live tab id), so the relay attaches the tab by this id and the
+ * request is rewritten to the target id before it reaches a route.
+ */
+function riderTabIdNamedBy(request: BrowserRouteRequest): number | undefined {
+  return riderTabIdOf(routeRequestTargetId(request));
+}
+
+function riderTabIdOf(targetId: string | undefined): number | undefined {
+  return targetId && /^\d+$/.test(targetId) ? Number(targetId) : undefined;
+}
+
+/** The request with its `targetId` replaced wherever it carried one. */
+function withRouteTargetId(request: BrowserRouteRequest, targetId: string): BrowserRouteRequest {
+  const body = request.body;
+  const bodyNames =
+    body && typeof body === "object" && !Array.isArray(body) && "targetId" in (body as Record<string, unknown>);
+  return {
+    ...request,
+    ...(request.query && "targetId" in request.query ? { query: { ...request.query, targetId } } : {}),
+    ...(bodyNames ? { body: { ...(body as Record<string, unknown>), targetId } } : {}),
+  };
+}
+
+/** A route result naming the relay's target, renamed to the tab id the caller used. */
+function withResultTargetId(result: unknown, from: string, to: string): unknown {
+  if (!result || typeof result !== "object" || Array.isArray(result)) {
+    return result;
+  }
+  const record = result as Record<string, unknown>;
+  return record.targetId === from ? { ...record, targetId: to } : result;
+}
+
+/**
+ * A "tab not found" from a route on the relay, said as what was checked.
+ *
+ * The relay holds ONE of the person's tabs, so a route's "not an open tab in
+ * this profile" only means the id is not that tab. Left as it is, it reads as
+ * a closed tab and lists the relay's protocol id, which is no id the agent can
+ * use anywhere else.
+ */
+function describeRelayTabMismatch(session: BrowserRelaySession, named: string): Error {
+  const holding = session.endpoint.tabId === undefined ? "" : ` (tab ${session.endpoint.tabId})`;
+  return new Error(
+    `"${named}" is not the tab the DevTools relay to ${session.label} is attached to${holding}. ` +
+      "That says nothing about whether it is open: list their tabs (action tabs) and pass a targetId from that list.",
+  );
 }
 
 /**
@@ -1300,11 +1385,13 @@ export function createBrowserTool(opts?: {
         return jsonResult({ ok: true, nodeId: nodeTarget.nodeId, detached: true });
       }
 
+      const namedTabId = riderTabIdOf(typeof params.targetId === "string" ? params.targetId.trim() : undefined);
       let relay: BrowserRelaySession | null =
         nodeTarget && wantsRelay
           ? await openBrowserRelay({
               nodeTarget,
               ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
+              ...(namedTabId === undefined ? {} : { tabId: namedTabId }),
             })
           : null;
 
@@ -1320,23 +1407,46 @@ export function createBrowserTool(opts?: {
               (action === "profiles" || isProjectProfile(profile ?? DEFAULT_EASY_BROWSER_PROFILE_NAME)),
           });
 
-      const runOverRelay = async (
-        session: BrowserRelaySession,
-        request: {
-          method: string;
-          path: string;
-          query?: Record<string, string | number | boolean | undefined>;
-          body?: unknown;
-          timeoutMs?: number;
-        },
-      ) => {
+      const runOverRelay = async (session: BrowserRelaySession, request: BrowserRouteRequest) => {
+        // A request that names the person's tab by its extension id runs
+        // against it under its protocol id, and the answer names it by the
+        // extension id again (`riderTabIdNamedBy`); `relayFor` has already put
+        // the attachment on that tab.
+        const attachedTab = session.endpoint.tabId;
+        const routed =
+          attachedTab !== undefined && riderTabIdNamedBy(request) === attachedTab
+            ? withRouteTargetId(request, session.endpoint.targetId)
+            : request;
         try {
           // The profile goes last: the request carries the caller's own, which
           // is undefined on this path and would otherwise blank the attachment.
-          return await callBrowserRelay({ ...request, profile: session.profile });
+          const result = await callBrowserRelay({ ...routed, profile: session.profile });
+          return attachedTab === undefined
+            ? result
+            : withResultTargetId(result, session.endpoint.targetId, String(attachedTab));
         } catch (err) {
+          const named = routeRequestTargetId(request);
+          const message = err instanceof Error ? err.message : String(err);
+          if (named && !session.endpoint.closed && /^tab not found\b/i.test(message)) {
+            throw describeRelayTabMismatch(session, named);
+          }
           throw describeRelayFailure(session, err);
         }
+      };
+
+      // The attachment a request runs on: the one up already, unless the
+      // request names another of the person's tabs, which moves it there.
+      const relayFor = async (target: BrowserNodeTarget, request: BrowserRouteRequest) => {
+        const tabId = riderTabIdNamedBy(request);
+        if (relay && (tabId === undefined || relay.endpoint.tabId === tabId)) {
+          return relay;
+        }
+        relay = await openBrowserRelay({
+          nodeTarget: target,
+          ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
+          ...(tabId === undefined ? {} : { tabId }),
+        });
+        return relay;
       };
 
       // Which browser this call went to, told to whoever reads the result.
@@ -1357,7 +1467,7 @@ export function createBrowserTool(opts?: {
             profile?: string;
           }) => {
             if (relay) {
-              return await runOverRelay(relay, request);
+              return await runOverRelay(await relayFor(nodeTarget, request), request);
             }
             try {
               const proxy = await callBrowserProxy({
@@ -1387,11 +1497,7 @@ export function createBrowserTool(opts?: {
               if (relayRefusal || holdToProxy || readNodeErrorCode(err) !== RIDER_UNKNOWN_COMMAND) {
                 throw err;
               }
-              relay = await openBrowserRelay({
-                nodeTarget,
-                ...(opts?.agentSessionKey ? { agentSessionKey: opts.agentSessionKey } : {}),
-              });
-              return await runOverRelay(relay, request);
+              return await runOverRelay(await relayFor(nodeTarget, request), request);
             }
           }
         : null;

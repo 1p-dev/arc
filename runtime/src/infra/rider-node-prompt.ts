@@ -345,11 +345,39 @@ export function listRiderLineNodes(): RiderLineNode[] {
   return lines;
 }
 
+/** One connected computer's standing line, with the access clause it carries. */
+export type RiderAnnouncedLine = RiderLineNode & {
+  /** `Change things: page, act, tabs`: the line's access clause, from `describeRiderAccessFromCaps`. */
+  access: string;
+};
+
 /**
- * The standing line of one connected computer, or undefined when it is not
- * connected or reports no mode. An announcement records it, so the next turn's
- * comparison sees the change it already carries and writes nothing more.
+ * The standing line of one connected computer and its access clause, or
+ * undefined when it is not connected or reports no mode.
+ *
+ * An announcement records the line, so the next turn's comparison sees the
+ * change it already carries and writes nothing more. The model reads the
+ * announcement's text and never its data, so the text has to say the access
+ * the line says; the clause comes back with the line so the two are read from
+ * one registry entry at one moment.
  */
-export function riderLineForNodeId(nodeId: string): string | undefined {
-  return listRiderLineNodes().find((node) => node.nodeId === nodeId)?.line;
+export function riderAnnouncedLineForNodeId(nodeId: string): RiderAnnouncedLine | undefined {
+  const node = nodeSource?.listConnected().find((candidate) => candidate.nodeId === nodeId);
+  const mode = readRiderModeFromCaps(node?.caps);
+  const access = describeRiderAccessFromCaps(node?.caps);
+  if (!node || !mode || !access) {
+    return undefined;
+  }
+  const line = buildRiderNodeFragment(node);
+  if (!line) {
+    return undefined;
+  }
+  return {
+    nodeId: node.nodeId,
+    computer: riderComputerName(node),
+    mode,
+    surface: isRiderBrowserSurfaceNode(node) ? "browser" : "computer",
+    line,
+    access,
+  };
 }

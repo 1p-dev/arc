@@ -8,7 +8,11 @@ import {
   type RiderSurface,
   type RiderSurfaceTool,
 } from "../infra/rider-mode.js";
-import { riderComputerNameForNodeId, riderLineForNodeId } from "../infra/rider-node-prompt.js";
+import {
+  riderAnnouncedLineForNodeId,
+  riderComputerNameForNodeId,
+  type RiderAnnouncedLine,
+} from "../infra/rider-node-prompt.js";
 import { riderDisconnectedText, riderModeRollupKey } from "../infra/rider-session-lines.js";
 import { appendSystemEntry } from "./system-entry.js";
 
@@ -52,6 +56,26 @@ function recentSessionsToTell(params: { nodeId: string; withinMs?: number; now: 
   }).filter((sessionKey) => !riderLinesWithheld({ sessionKey }));
 }
 
+/**
+ * The standing line an announcement may record as said: the registry's line
+ * for this computer when the registry already holds the mode being announced,
+ * and nothing otherwise.
+ *
+ * Recording the line is what stops the chat's next turn restating it
+ * (`infra/rider-session-lines.ts`, #810), and the model reads an entry's text,
+ * never its data. So an entry records a line only when its text carries that
+ * line's access clause. The mode label alone (`switched to Change things`,
+ * `connected again, Change things`) left the ticks unsaid for good, and an
+ * agent left to fill them in from the preset tells the operator a tick is off
+ * that is on: on 2026-10-02 one on mai said its browser could not switch tabs
+ * with Open and close tabs ticked, while a focus call worked. With nothing
+ * recorded, the next turn writes the whole line instead.
+ */
+function lineToRecord(nodeId: string, mode: RiderMode): RiderAnnouncedLine | undefined {
+  const announced = riderAnnouncedLineForNodeId(nodeId);
+  return announced?.mode === mode ? announced : undefined;
+}
+
 /** `See the screen, Run commands and Files`: boxes named as the person sees them. */
 function tickNames(tools: readonly RiderSurfaceTool[], surface?: RiderSurface): string {
   const labels = tools.map((tool) => riderToolLabel(tool, surface));
@@ -77,8 +101,7 @@ function tickClause(tools: readonly RiderSurfaceTool[], ticked: boolean, surface
  * (#740). Only the boxes that moved are named, in the contract's order and by
  * the label on the connection page, because that is the box the person ticked
  * and the box a refusal would name. Empty when the mode word itself changed:
- * the label already carries that, and the standing line carries the full set on
- * the next turn.
+ * the access before it already says that, and the whole set with it.
  */
 function riderTickChangeClause(params: {
   mode: RiderMode;
@@ -110,13 +133,17 @@ function riderTickChangeClause(params: {
 }
 
 /**
- * `Easy Rider on <computer> switched to <Mode>`, or, when only the ticks moved,
- * `Easy Rider on <computer> is still in <Mode>; Run commands is now ticked`.
- * The shell note follows either when one is due.
+ * `Easy Rider on <computer> switched to <access>`, or, when only the ticks
+ * moved, `Easy Rider on <computer> is still in <access>; Run commands is now
+ * ticked`. The shell note follows either when one is due.
+ *
+ * `access` is the standing line's own clause, `Change things: screen, shell`,
+ * so the entry says everything the line it records says (`lineToRecord`).
+ * Without one it is the mode's label, and nothing is recorded with it.
  *
  * A browser reads `Easy Rider in <browser> ...`, the standing line's own
- * preposition, and names the panel's boxes (See the page, Act on the page)
- * rather than the connection page's.
+ * preposition, and names the panel's boxes (See the page, Act on the page,
+ * Open and close tabs) rather than the connection page's.
  */
 export function riderModeChangeText(params: {
   computer: string;
@@ -126,13 +153,14 @@ export function riderModeChangeText(params: {
   previousTools?: readonly RiderSurfaceTool[];
   closedShellSessions?: number;
   surface?: RiderSurface;
+  access?: string;
 }): string {
   const closed = typeof params.closedShellSessions === "number" ? params.closedShellSessions : 0;
   const ticks = riderTickChangeClause(params);
-  const label = riderModeLabel(params.mode);
+  const access = params.access ?? riderModeLabel(params.mode);
   const where = `${params.surface === "browser" ? "in" : "on"} ${params.computer}`;
   return (
-    (ticks ? `Easy Rider ${where} is still in ${label}; ${ticks}` : `Easy Rider ${where} switched to ${label}`) +
+    (ticks ? `Easy Rider ${where} is still in ${access}; ${ticks}` : `Easy Rider ${where} switched to ${access}`) +
     (closed > 0 ? "; shell sessions closed" : "")
   );
 }
@@ -185,7 +213,8 @@ export function announceRiderModeChange(params: {
   }
 
   const computer = params.computer?.trim() || riderComputerNameForNodeId(params.nodeId);
-  const line = riderLineForNodeId(params.nodeId);
+  const said = lineToRecord(params.nodeId, params.mode);
+  const line = said?.line;
   const text = riderModeChangeText({
     computer,
     mode: params.mode,
@@ -194,6 +223,7 @@ export function announceRiderModeChange(params: {
     ...(params.previousTools ? { previousTools: params.previousTools } : {}),
     ...(params.closedShellSessions !== undefined ? { closedShellSessions: params.closedShellSessions } : {}),
     ...(params.surface ? { surface: params.surface } : {}),
+    ...(said ? { access: said.access } : {}),
   });
   // One second of resolution is enough to swallow a doubly delivered event
   // while never suppressing a genuine switch back to an earlier mode. The ticks
@@ -234,7 +264,11 @@ export function announceRiderModeChange(params: {
 }
 
 /**
- * `Easy Rider on <computer> disconnected` / `... connected again, <Mode>`.
+ * `Easy Rider on <computer> disconnected` / `... connected again, <access>`.
+ *
+ * `access` is the standing line's clause, `Change things: page, act, tabs`, for
+ * the same reason a mode change carries it; a browser coming back reads `in`,
+ * as its line does. Without the clause it is the mode's label.
  *
  * The transcript's line is honest but late: it is brought up to date at the
  * chat's next turn, so a chat that is mid-turn, or whose next turn is minutes
@@ -243,10 +277,17 @@ export function announceRiderModeChange(params: {
  * longer there and learn it only from the refusal. Same remedy as a mode
  * change: tell the sessions that were driving the computer, once.
  */
-export function riderConnectionChangeText(params: { computer: string; mode?: RiderMode }): string {
-  return params.mode
-    ? `Easy Rider on ${params.computer} connected again, ${riderModeLabel(params.mode)}`
-    : riderDisconnectedText(params.computer);
+export function riderConnectionChangeText(params: {
+  computer: string;
+  mode?: RiderMode;
+  access?: string;
+  surface?: RiderSurface;
+}): string {
+  if (!params.mode) {
+    return riderDisconnectedText(params.computer);
+  }
+  const where = `${params.surface === "browser" ? "in" : "on"} ${params.computer}`;
+  return `Easy Rider ${where} connected again, ${params.access ?? riderModeLabel(params.mode)}`;
 }
 
 /**
@@ -287,10 +328,12 @@ export function announceRiderConnectionChange(params: {
   }
 
   const computer = params.computer?.trim() || riderComputerNameForNodeId(params.nodeId);
-  const line = params.connected ? riderLineForNodeId(params.nodeId) : undefined;
+  const said = params.connected ? lineToRecord(params.nodeId, params.mode) : undefined;
+  const line = said?.line;
   const text = riderConnectionChangeText({
     computer,
     ...(params.connected ? { mode: params.mode } : {}),
+    ...(said ? { access: said.access, surface: said.surface === "browser" ? "browser" : "desktop" } : {}),
   });
   const idempotencyKey = `rider-conn:${params.nodeId}:${params.connected ? "up" : "down"}:${Math.floor(now / 1000)}`;
 

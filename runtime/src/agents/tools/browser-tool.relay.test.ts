@@ -97,6 +97,10 @@ type FakeNode = {
   readonly proxyProfiles: Array<string | undefined>;
   /** Every route dispatched against the relay's profile, in order. */
   readonly relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }>;
+  /** The `tabId` each attach asked for, undefined where the node was left to pick. */
+  readonly attachTabIds: Array<number | undefined>;
+  /** The `targetId` each relay route named, from its query or its body. */
+  readonly relayTargets: Array<string | null>;
   /** Refuse the next attach with a code of the extension's own. */
   refuseAttach(code: string, message: string): void;
   /** Refuse every `browser.proxy` call with a code of the extension's own. */
@@ -115,6 +119,8 @@ function installFakeNode(
   const proxyRoutes: string[] = [];
   const proxyProfiles: Array<string | undefined> = [];
   const relayRoutes: Array<{ method: string; path: string; profile: string | null; body: unknown }> = [];
+  const attachTabIds: Array<number | undefined> = [];
+  const relayTargets: Array<string | null> = [];
   let attachRefusal: { code: string; message: string } | null = null;
   let proxyRefusal: { code: string; message: string } | null = null;
   let relayHook: (() => void | Promise<void>) | null = null;
@@ -128,6 +134,7 @@ function installFakeNode(
       const action = String(invoke.params.action);
       cdpActions.push(action);
       if (action === "attach") {
+        attachTabIds.push(invoke.params.tabId as number | undefined);
         if (attachRefusal) {
           throw nodeRefusal(attachRefusal.code, attachRefusal.message);
         }
@@ -153,14 +160,25 @@ function installFakeNode(
 
   const fetchBrowserJson = vi.fn(async (url: string, init?: { method?: string; body?: unknown }) => {
     const parsed = new URL(url, "http://localhost");
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : (init?.body ?? null);
     relayRoutes.push({
       method: init?.method ?? "GET",
       path: parsed.pathname,
       profile: parsed.searchParams.get("profile"),
-      body: typeof init?.body === "string" ? JSON.parse(init.body) : (init?.body ?? null),
+      body,
     });
+    const named =
+      parsed.searchParams.get("targetId") ?? (typeof body?.targetId === "string" ? (body.targetId as string) : null);
+    relayTargets.push(named);
     await relayHook?.();
     relayHook = null;
+    // The relay's profile holds the one tab it attached, by its protocol id,
+    // and a route asked for any other id answers as the real one does.
+    if (named && named !== ATTACH.targetId) {
+      throw new Error(
+        `tab not found: "${named}" is not an open tab in this profile. Open tabs: ${ATTACH.targetId} ${ATTACH.url}.`,
+      );
+    }
     return routeBody(parsed.pathname, "relay");
   });
 
@@ -185,6 +203,8 @@ function installFakeNode(
     proxyRoutes,
     proxyProfiles,
     relayRoutes,
+    attachTabIds,
+    relayTargets,
     refuseAttach: (code, message) => {
       attachRefusal = { code, message };
     },
@@ -697,5 +717,62 @@ describe("the proxy path, unchanged", () => {
 
     expect(node.proxyRoutes).toEqual(["POST /stop", "GET /"]);
     expect(node.cdpActions).toEqual([]);
+  });
+});
+
+// 2026-10-02, an agent's own note on mai: "A scoped oc_browser snapshot of an
+// Easy Rider tab can reject a live Rider tab ID; verify the target rather than
+// treating the tab as closed." A snapshot scoped by selector is one the
+// extension hands to the relay. The relay attached whichever tab the node
+// picked, and the route behind it was asked for the extension's tab id, which
+// the relay's Playwright only knows by its protocol id: "tab not found".
+describe("a tab named from the person's own tab list", () => {
+  const SCOPED =
+    "A snapshot of part of the page by CSS selector is served over the whole DevTools protocol, not by the extension itself.";
+
+  it("is the tab a scoped snapshot attaches and reads, under the id the agent used", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", SCOPED);
+
+    const result = await toolInTheirBrowser().execute?.("call-1", {
+      action: "snapshot",
+      targetId: "1234",
+      selector: "#main",
+    });
+
+    expect(node.attachTabIds, "the relay attaches the tab the agent named, not the one in front").toEqual([1234]);
+    expect(node.relayTargets, "and the route asks for it by the relay's own id for it").toEqual([ATTACH.targetId]);
+    expect(result?.details, "the answer names it the way the tab list does").toMatchObject({ targetId: "1234" });
+  });
+
+  it("moves the attachment when the next call names another tab", async () => {
+    const node = installFakeNode();
+    node.refuseProxy("RIDER_UNKNOWN_COMMAND", SCOPED);
+    const tool = toolInTheirBrowser();
+
+    await tool.execute?.("call-1", { action: "snapshot", targetId: "1234", selector: "#main" });
+    await tool.execute?.("call-2", { action: "snapshot", targetId: "1234", selector: "#side" });
+    await tool.execute?.("call-3", { action: "snapshot", targetId: "5678", selector: "#main" });
+
+    expect(node.attachTabIds, "the same tab is joined, another one is attached afresh").toEqual([1234, 5678]);
+    expect(node.cdpActions).toEqual(["attach", "detach", "attach"]);
+    expect(node.relayTargets).toEqual([ATTACH.targetId, ATTACH.targetId, ATTACH.targetId]);
+  });
+
+  it("says what it checked, not that the tab is closed, when an id is not the relay's tab", async () => {
+    const node = installFakeNode();
+
+    const call = toolInTheirBrowser().execute?.("call-1", {
+      action: "snapshot",
+      relay: true,
+      targetId: "9F2C0D7E1B3A4C5D",
+    });
+
+    await expect(call).rejects.toThrow(
+      /"9F2C0D7E1B3A4C5D" is not the tab the DevTools relay to Brave on Windows is attached to/,
+    );
+    await expect(call).rejects.toThrow(/list their tabs/);
+    await expect(call).rejects.not.toThrow(/tab not found/);
+    expect(node.relayTargets).toEqual(["9F2C0D7E1B3A4C5D"]);
   });
 });
