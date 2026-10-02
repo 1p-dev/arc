@@ -1195,13 +1195,9 @@ export async function monitorMattermostProvider(opts: MonitorMattermostOpts = {}
       directId: senderId,
     });
 
-    const preview = bodyText.replace(/\s+/g, " ").slice(0, 160);
-    const inboundLabel =
-      kind === "direct" ? `Mattermost DM from ${senderName}` : `Mattermost message in ${roomLabel} from ${senderName}`;
-    core.system.enqueueSystemEvent(`${inboundLabel}: ${preview}`, {
-      sessionKey,
-      contextKey: `mattermost:message:${channelId}:${post.id ?? "unknown"}`,
-    });
+    // No per-message system event: the sender already reaches the model in
+    // the inbound metadata, and a queued event was prefixed to the turn as the
+    // sender's words.
 
     const textWithId = `${bodyText}\n[mattermost message id: ${post.id ?? "unknown"} channel: ${channelId}]`;
     const envelopeOptions = core.channel.reply.resolveEnvelopeFormatOptions(cfg, {

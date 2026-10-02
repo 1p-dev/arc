@@ -5,6 +5,7 @@ import type { App } from "@slack/bolt";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { expectChannelInboundContextContract as expectInboundContextContract } from "../../../../../src/channels/plugins/contracts/suites.js";
 import type { EasyConfig } from "../../../../../src/config/config.js";
+import { peekSystemEvents } from "../../../../../src/infra/system-events.js";
 import { resolveAgentRoute } from "../../../../../src/routing/resolve-route.js";
 import { resolveThreadSessionKeys } from "../../../../../src/routing/session-key.js";
 import { captureVerboseLogs } from "../../../../../test/helpers/extensions/log-capture.js";
@@ -233,6 +234,15 @@ describe("slack prepareSlackMessage inbound contract", () => {
     } finally {
       capture.restore();
     }
+  });
+
+  it("queues no system event for the message: the turn carries it once, as the sender's", async () => {
+    const prepared = await prepareWithDefaultCtx(createSlackMessage({ text: "what is on my calendar", ts: "7.000" }));
+
+    // Control: the message was prepared for the agent, so the absence below means something.
+    expect(prepared?.ctxPayload.RawBody).toBe("what is on my calendar");
+    const sessionKey = prepared!.ctxPayload.SessionKey as string;
+    expect(peekSystemEvents(sessionKey)).toEqual([]);
   });
 
   it("includes forwarded shared attachment text in raw body", async () => {

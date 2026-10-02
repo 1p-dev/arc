@@ -16,6 +16,7 @@ import { clearCommandLane, getQueueSize } from "../../process/command-queue.js";
 import { normalizeMainKey } from "../../routing/session-key.js";
 import { appendAttachmentManifestToText } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
+import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { hasControlCommand } from "../command-detection.js";
@@ -42,7 +43,7 @@ import { buildInboundMetaSystemPrompt, buildInboundUserContextPrefix } from "./i
 import type { createModelSelectionState } from "./model-selection.js";
 import { resolveOriginMessageProvider } from "./origin-routing.js";
 import { resolveQueueSettings } from "./queue/settings.js";
-import { drainFormattedSystemEvents } from "./session-system-events.js";
+import { buildSystemEventsEntry, drainFormattedSystemEvents } from "./session-system-events.js";
 import { resolveTypingMode } from "./typing-mode.js";
 import { resolveRunTypingPolicy } from "./typing-policy.js";
 import type { TypingController } from "./typing.js";
@@ -304,9 +305,7 @@ export async function runPreparedReply(
   // the typed one is a live instruction and travels to whichever candidate
   // answers, the stored one belongs to the model the chat selected.
   let turnThinkLevel: ThinkLevel | undefined = directives.hasThinkDirective ? directives.thinkLevel : undefined;
-  // Extract first-token think hint from the user body BEFORE prepending system events.
-  // If done after, the System: prefix becomes parts[0] and silently shadows any
-  // low|medium|high shorthand the user typed.
+  // Extract first-token think hint from the user body.
   if (!resolvedThinkLevel && prefixedBodyBase) {
     const parts = prefixedBodyBase.split(/\s+/);
     const maybeLevel = normalizeThinkLevel(parts[0]);
@@ -316,20 +315,21 @@ export async function runPreparedReply(
       prefixedBodyBase = parts.slice(1).join(" ").trim();
     }
   }
-  // Drain system events once, then prepend to each path's body independently.
-  // The queue/steer path uses effectiveBaseBody (unstripped, no session hints) to match
-  // main's pre-PR behavior; the immediate-run path uses prefixedBodyBase (post-hints,
-  // post-think-hint-strip) so the run sees the cleaned-up body.
-  const eventsBlock = await drainFormattedSystemEvents({
-    cfg,
-    sessionKey,
-    isMainSession,
-    isNewSession,
-    runAuthority: ctx.TrustedRunAuthority,
-  });
-  const prependEvents = (body: string) => (eventsBlock ? `${eventsBlock}\n\n${body}` : body);
-  const bodyWithEvents = prependEvents(effectiveBaseBody);
-  prefixedBodyBase = prependEvents(prefixedBodyBase);
+  // Drain system events once. They are the runtime's, never the sender's, so
+  // they travel as a typed entry written just before the turn (below), not
+  // inside the message: prefixed to it, the transcript stored them as the
+  // sender's words. The queue/steer path uses effectiveBaseBody (unstripped,
+  // no session hints); the immediate-run path uses prefixedBodyBase
+  // (post-hints, post-think-hint-strip) so the run sees the cleaned-up body.
+  const systemEventsEntry = buildSystemEventsEntry(
+    await drainFormattedSystemEvents({
+      cfg,
+      sessionKey,
+      isMainSession,
+      isNewSession,
+      runAuthority: ctx.TrustedRunAuthority,
+    }),
+  );
   prefixedBodyBase = appendUntrustedContext(prefixedBodyBase, sessionCtx.UntrustedContext);
   const threadStarterBody = ctx.ThreadStarterBody?.trim();
   const threadHistoryBody = ctx.ThreadHistoryBody?.trim();
@@ -368,7 +368,10 @@ export async function runPreparedReply(
   // message (`media-note.ts`). The message keeps what was sent: the caption,
   // and the files as its manifest.
   const inboundMediaEntry = buildInboundMediaSystemEntry(ctx);
-  const inboundSystemEntries = inboundMediaEntry ? [inboundMediaEntry] : undefined;
+  const inboundEntryList = [systemEventsEntry, inboundMediaEntry].filter(
+    (entry): entry is InboundSystemEntry => Boolean(entry),
+  );
+  const inboundSystemEntries = inboundEntryList.length > 0 ? inboundEntryList : undefined;
   const prefixedCommandBody = appendAttachmentManifestToText(prefixedBody, inboundAttachments);
   // Each attempt below resolves its own level from these inputs and the chain
   // entry for the model it tries. The chat's stored level is the `session`
@@ -410,9 +413,9 @@ export async function runPreparedReply(
     sessionEntry,
     resolveSessionFilePathOptions({ agentId, storePath }),
   );
-  // Use bodyWithEvents (events prepended, but no session hints / untrusted context) so
-  // deferred turns receive system events while keeping the same scope as effectiveBaseBody did.
-  const queueBodyBase = [threadContextNote, bodyWithEvents].filter(Boolean).join("\n\n");
+  // No session hints or untrusted context on the deferred body; the drained
+  // system events ride `inboundSystemEntries`, which deferred turns carry too.
+  const queueBodyBase = [threadContextNote, effectiveBaseBody].filter(Boolean).join("\n\n");
   const queuedBody = appendAttachmentManifestToText(queueBodyBase, inboundAttachments);
   const resolvedQueue = resolveQueueSettings({
     cfg,

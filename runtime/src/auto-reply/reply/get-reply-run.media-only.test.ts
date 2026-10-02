@@ -78,7 +78,8 @@ vi.mock("./session-updates.runtime.js", () => ({
   })),
 }));
 
-vi.mock("./session-system-events.js", () => ({
+vi.mock("./session-system-events.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./session-system-events.js")>()),
   drainFormattedSystemEvents: vi.fn().mockResolvedValue(undefined),
 }));
 
@@ -333,21 +334,29 @@ describe("runPreparedReply media-only handling", () => {
     expect(call?.suppressTyping).toBe(true);
   });
 
-  it("routes queued system events into user prompt text, not system prompt context", async () => {
+  it("routes queued system events into a typed entry before the turn, never the sender's message or the system prompt", async () => {
     vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce("System: [t] Model switched.");
 
-    await runPreparedReply(baseParams());
+    await runPreparedReply(
+      baseParams({
+        ctx: { Body: "hello", RawBody: "hello" },
+        sessionCtx: { Body: "hello", BodyStripped: "hello" },
+      }),
+    );
 
     const call = vi.mocked(runReplyAgent).mock.calls[0]?.[0];
     expect(call).toBeTruthy();
-    expect(call?.commandBody).toContain("System: [t] Model switched.");
+    // The model still reads the event, from the entry written just before the turn ...
+    expect(call?.followupRun.inboundSystemEntries).toEqual([
+      { type: "system-events", text: "System: [t] Model switched.", idempotencyKey: "system-events" },
+    ]);
+    // ... and the message the transcript stores as the sender's is only what they sent.
+    expect(call?.commandBody).not.toContain("System:");
+    expect(call?.commandBody).toContain("hello");
     expect(call?.followupRun.run.extraSystemPrompt ?? "").not.toContain("Runtime System Events");
   });
 
-  it("preserves first-token think hint when system events are prepended", async () => {
-    // drainFormattedSystemEvents returns just the events block; the caller prepends it.
-    // The hint must be extracted from the user body BEFORE prepending, so "System:"
-    // does not shadow the low|medium|high shorthand.
+  it("preserves the first-token think hint when system events are queued", async () => {
     vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce("System: [t] Node connected.");
 
     await runPreparedReply(
@@ -360,25 +369,22 @@ describe("runPreparedReply media-only handling", () => {
 
     const call = vi.mocked(runReplyAgent).mock.calls[0]?.[0];
     expect(call).toBeTruthy();
-    // Think hint extracted before events arrived — level must be "low", not the model default.
     expect(call?.followupRun.run.thinkLevel).toBe("low");
-    // The stripped user text (no "low" token) must still appear after the event block.
     expect(call?.commandBody).toContain("tell me about cats");
     expect(call?.commandBody).not.toMatch(/^low\b/);
-    // System events are still present in the body.
-    expect(call?.commandBody).toContain("System: [t] Node connected.");
+    expect(call?.commandBody).not.toContain("Node connected");
+    expect(call?.followupRun.inboundSystemEntries?.[0]?.text).toBe("System: [t] Node connected.");
   });
 
-  it("carries system events into followupRun.prompt for deferred turns", async () => {
-    // drainFormattedSystemEvents returns the events block; the caller prepends it to
-    // effectiveBaseBody for the queue path so deferred turns see events.
+  it("carries system events to deferred turns as the entry, not inside followupRun.prompt", async () => {
     vi.mocked(drainFormattedSystemEvents).mockResolvedValueOnce("System: [t] Node connected.");
 
     await runPreparedReply(baseParams());
 
     const call = vi.mocked(runReplyAgent).mock.calls[0]?.[0];
     expect(call).toBeTruthy();
-    expect(call?.followupRun.prompt).toContain("System: [t] Node connected.");
+    expect(call?.followupRun.prompt).not.toContain("Node connected");
+    expect(call?.followupRun.inboundSystemEntries?.map((entry) => entry.type)).toEqual(["system-events"]);
   });
 
   it("does not strip think-hint token from deferred queue body", async () => {

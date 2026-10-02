@@ -378,15 +378,10 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       },
     });
 
-    const preview = rawBody.replace(/\s+/g, " ").slice(0, 160);
-    const inboundLabel = isDirectMessage
-      ? `Teams DM from ${senderName}`
-      : `Teams message in ${conversationType} from ${senderName}`;
-
-    core.system.enqueueSystemEvent(`${inboundLabel}: ${preview}`, {
-      sessionKey: route.sessionKey,
-      contextKey: `msteams:message:${conversationId}:${activity.id ?? "unknown"}`,
-    });
+    // No per-message system event: the sender already reaches the model in
+    // the inbound metadata, and a queued event was prefixed to the turn as the
+    // sender's words. Unmentioned channel messages reach the next mentioned
+    // turn through the pending history below.
 
     const channelId = conversationId;
     const { teamConfig, channelConfig } = channelGate;

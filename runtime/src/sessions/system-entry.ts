@@ -61,6 +61,15 @@ export const SYSTEM_ENTRY_TYPE_VALUES = [
   // PASSIVE and hidden: it starts no turn and the UI renders no card for it.
   // Written by `auto-reply/reply/get-reply-run.ts`, owned by `media-note.ts`.
   "inbound-media",
+  // The runtime's queued system events (`infra/system-events.ts`: a reaction,
+  // a pin, a settings change, a cron reminder's text), drained when the next
+  // turn starts and written immediately before it as `System: [time] ...`
+  // lines. They used to be prefixed to the turn's message, so the transcript
+  // stored them as the sender's words and the web chat drew the whole message
+  // as a truncated system card. PASSIVE and hidden like `inbound-media`.
+  // Written by `auto-reply/reply/get-reply-run.ts`, formatted by
+  // `auto-reply/reply/session-system-events.ts`.
+  "system-events",
   "transport", // econnreset / socket hang up / cloudflare html, etc.
   "run-incomplete", // run ended failed but no detailed error was captured (UI offers "continue")
   "model-fallback", // switched to a fallback model
@@ -239,8 +248,9 @@ export type InputSystemEntry = {
 
 /**
  * A typed entry that travels WITH an ordinary inbound turn rather than starting
- * one: model-only context about that message (`inbound-media`), written into
- * the transcript immediately before the turn's own input. The runner scopes the
+ * one: model-only context about that message (`inbound-media`) or the system
+ * events queued since the last turn (`system-events`), written into the
+ * transcript immediately before the turn's own input. The runner scopes the
  * idempotency key to its run, so a retried attempt writes it once.
  */
 export type InboundSystemEntry = Pick<InputSystemEntry, "type" | "text" | "data" | "idempotencyKey">;
@@ -428,6 +438,7 @@ export const SYSTEM_ENTRY_MEMORY_POLICY = {
   "a2a-pair-revoked": "keep",
   "a2a-chat-joined": "keep", // who from another installation joined
   "audio-transcript-ready": "keep", // where a recording's transcript was saved
+  "system-events": "keep", // what happened around the chat; reached memory before, as the sender's words
   "prepared-agent-task": "keep", // a worker's task
   "prepared-agent-result": "keep", // a worker's result
   // Model-only context, rewritten as it changes.

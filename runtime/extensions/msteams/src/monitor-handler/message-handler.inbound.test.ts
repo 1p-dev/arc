@@ -1,0 +1,145 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { EasyConfig, PluginRuntime, RuntimeEnv } from "../../runtime-api.js";
+import type { MSTeamsMessageHandlerDeps } from "../monitor-handler.js";
+import { setMSTeamsRuntime } from "../runtime.js";
+import { createMSTeamsMessageHandler } from "./message-handler.js";
+
+// What an allowed Teams message becomes on its way to the agent. The harness is
+// the authz test's (`createDeps` + `setMSTeamsRuntime`), taken one step further:
+// the reply dispatch is captured instead of run.
+
+const dispatched = vi.hoisted(() => ({ calls: [] as Array<{ ctxPayload: Record<string, unknown> }> }));
+
+vi.mock("../../runtime-api.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../runtime-api.js")>()),
+  resolveInboundSessionEnvelopeContext: () => ({
+    storePath: "/tmp/msteams-test-sessions.json",
+    envelopeOptions: {},
+    previousTimestamp: undefined,
+  }),
+  dispatchReplyFromConfigWithSettledDispatcher: vi.fn(async (params: { ctxPayload: Record<string, unknown> }) => {
+    dispatched.calls.push({ ctxPayload: params.ctxPayload });
+    return { queuedFinal: false, counts: { final: 0, block: 0, tool: 0 } };
+  }),
+}));
+
+vi.mock("../reply-dispatcher.js", () => ({
+  createMSTeamsReplyDispatcher: vi.fn(() => ({
+    dispatcher: {},
+    replyOptions: {},
+    markDispatchIdle: vi.fn(),
+  })),
+}));
+
+function createDeps(cfg: EasyConfig) {
+  const enqueueSystemEvent = vi.fn();
+  setMSTeamsRuntime({
+    logging: { shouldLogVerbose: () => false },
+    system: { enqueueSystemEvent },
+    channel: {
+      debounce: {
+        resolveInboundDebounceMs: () => 0,
+        createInboundDebouncer: <T>(params: {
+          onFlush: (entries: T[]) => Promise<void>;
+        }): { enqueue: (entry: T) => Promise<void> } => ({
+          enqueue: async (entry: T) => {
+            await params.onFlush([entry]);
+          },
+        }),
+      },
+      pairing: {
+        readAllowFromStore: vi.fn(async () => []),
+        upsertPairingRequest: vi.fn(async () => null),
+      },
+      text: { hasControlCommand: () => false },
+      routing: {
+        resolveAgentRoute: vi.fn(() => ({
+          agentId: "main",
+          accountId: "default",
+          sessionKey: "agent:main:msteams:direct:sender-aad",
+        })),
+      },
+      reply: {
+        formatAgentEnvelope: vi.fn((params: { body: string }) => params.body),
+        finalizeInboundContext: vi.fn((ctx: Record<string, unknown>) => ctx),
+      },
+      session: { recordInboundSession: vi.fn(async () => undefined) },
+    },
+  } as unknown as PluginRuntime);
+
+  const deps: MSTeamsMessageHandlerDeps = {
+    cfg,
+    runtime: { error: vi.fn() } as unknown as RuntimeEnv,
+    appId: "test-app",
+    adapter: {} as MSTeamsMessageHandlerDeps["adapter"],
+    tokenProvider: { getAccessToken: vi.fn(async () => "token") },
+    textLimit: 4000,
+    mediaMaxBytes: 1024 * 1024,
+    conversationStore: {
+      upsert: vi.fn(async () => undefined),
+    } as unknown as MSTeamsMessageHandlerDeps["conversationStore"],
+    pollStore: { recordVote: vi.fn(async () => null) } as unknown as MSTeamsMessageHandlerDeps["pollStore"],
+    log: { info: vi.fn(), debug: vi.fn(), error: vi.fn() } as unknown as MSTeamsMessageHandlerDeps["log"],
+  };
+  return { deps, enqueueSystemEvent };
+}
+
+function dmActivity(text: string, extra: Record<string, unknown> = {}) {
+  return {
+    activity: {
+      id: "msg-1",
+      type: "message",
+      text,
+      from: { id: "sender-id", aadObjectId: "sender-aad", name: "Alice" },
+      recipient: { id: "bot-id", name: "Bot" },
+      conversation: { id: "a:personal-chat", conversationType: "personal" },
+      channelData: {},
+      attachments: [],
+      ...extra,
+    },
+    sendActivity: vi.fn(async () => undefined),
+  };
+}
+
+const OPEN_DMS = { channels: { msteams: { dmPolicy: "open", allowFrom: ["*"] } } } as EasyConfig;
+
+describe("an allowed Teams message on its way to the agent", () => {
+  beforeEach(() => {
+    dispatched.calls.length = 0;
+  });
+
+  it("queues no system event of its own: the turn carries the message once, as the sender's", async () => {
+    const { deps, enqueueSystemEvent } = createDeps(OPEN_DMS);
+    const handler = createMSTeamsMessageHandler(deps);
+
+    await handler(dmActivity("what is on my calendar") as unknown as Parameters<typeof handler>[0]);
+
+    // Control: the message did reach the agent, so the absence below means something.
+    expect(dispatched.calls).toHaveLength(1);
+    expect(dispatched.calls[0]?.ctxPayload.RawBody).toBe("what is on my calendar");
+    expect(dispatched.calls[0]?.ctxPayload.SenderName).toBe("Alice");
+    expect(enqueueSystemEvent).not.toHaveBeenCalled();
+  });
+
+  it("queues none for an unmentioned channel message either; it waits in the pending history", async () => {
+    const { deps, enqueueSystemEvent } = createDeps({
+      channels: {
+        msteams: {
+          groupPolicy: "open",
+          requireMention: true,
+        },
+      },
+    } as EasyConfig);
+    const handler = createMSTeamsMessageHandler(deps);
+
+    await handler(
+      dmActivity("lunch at noon?", {
+        conversation: { id: "19:room@thread.tacv2", conversationType: "channel" },
+        channelData: { team: { id: "team-1" }, channel: { id: "19:room@thread.tacv2" } },
+      }) as unknown as Parameters<typeof handler>[0],
+    );
+
+    expect(dispatched.calls).toHaveLength(0);
+    expect(enqueueSystemEvent).not.toHaveBeenCalled();
+  });
+});

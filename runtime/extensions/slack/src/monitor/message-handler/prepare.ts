@@ -14,7 +14,6 @@ import { hasControlCommand } from "easy/plugin-sdk/command-auth";
 import { shouldHandleTextCommands } from "easy/plugin-sdk/command-auth";
 import { readSessionUpdatedAt, resolveStorePath } from "easy/plugin-sdk/config-runtime";
 import { recordInboundSession, resolveConversationLabel } from "easy/plugin-sdk/conversation-runtime";
-import { enqueueSystemEvent } from "easy/plugin-sdk/infra-runtime";
 import { buildPendingHistoryContextFromMap, recordPendingHistoryEntryIfEnabled } from "easy/plugin-sdk/reply-history";
 import { finalizeInboundContext } from "easy/plugin-sdk/reply-runtime";
 import type { FinalizedMsgContext } from "easy/plugin-sdk/reply-runtime";
@@ -523,19 +522,15 @@ export async function prepareSlackMessage(params: {
   const roomLabel = channelName ? `#${channelName}` : `#${message.channel}`;
   const senderName = await resolveSenderName();
   const preview = rawBody.replace(/\s+/g, " ").slice(0, 160);
-  const inboundLabel = isDirectMessage
-    ? `Slack DM from ${senderName}`
-    : `Slack message in ${roomLabel} from ${senderName}`;
   const slackFrom = isDirectMessage
     ? `slack:${message.user}`
     : isRoom
       ? `slack:channel:${message.channel}`
       : `slack:group:${message.channel}`;
 
-  enqueueSystemEvent(`${inboundLabel}: ${preview}`, {
-    sessionKey,
-    contextKey: `slack:message:${message.channel}:${message.ts ?? "unknown"}`,
-  });
+  // No per-message system event: the sender already reaches the model in the
+  // inbound metadata, and a queued event was prefixed to the turn as the
+  // sender's words.
 
   const envelopeFrom =
     resolveConversationLabel({

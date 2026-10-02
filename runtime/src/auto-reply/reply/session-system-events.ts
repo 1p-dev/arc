@@ -1,6 +1,7 @@
 import type { EasyConfig } from "../../config/config.js";
 import { buildChannelSummary } from "../../infra/channel-summary.js";
 import { drainSystemEventEntries, type SystemEventRunAuthority } from "../../infra/system-events.js";
+import type { InboundSystemEntry } from "../../sessions/system-entry.js";
 import { formatEnvelopeZonedTime, resolveEnvelopeFormatOptions } from "../envelope.js";
 
 /** Drain queued system events, format as `System:` lines, return the block (or undefined). */
@@ -76,4 +77,17 @@ export async function drainFormattedSystemEvents(params: {
   // Each sub-line of a multi-line event gets its own System: prefix so continuation
   // lines can't be mistaken for user content.
   return systemLines.flatMap((line) => line.split("\n").map((subline) => `System: ${subline}`)).join("\n");
+}
+
+/**
+ * The drained block as the typed entry written immediately before the turn.
+ * The events are the runtime's, never the sender's: prefixed to the message,
+ * the transcript stored them as the sender's words and the web chat drew the
+ * whole message as a system card showing only the first event.
+ */
+export function buildSystemEventsEntry(block: string | undefined): InboundSystemEntry | undefined {
+  if (!block) {
+    return undefined;
+  }
+  return { type: "system-events", text: block, idempotencyKey: "system-events" };
 }
