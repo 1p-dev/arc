@@ -15,7 +15,8 @@ Use the unified `oc_message` tool. Easy does not expose a separate `slack` tool.
 
 - Always pass `channel: "slack"`.
 - Follow the live tool schema and action hints. Available actions depend on `channels.slack.actions.*`, so do not assume every action is enabled.
-- Prefer stable Slack IDs. Send targets are `channel:<id>` or `user:<id>`; message actions use `channelId` and `messageId`.
+- Prefer stable Slack IDs. Send targets are `channel:<id>` or `user:<id>`; a bare `U…` user id is read as `user:<id>` and a bare `C…`, `G…` or `D…` id as a channel. Message actions use `channelId` and `messageId`.
+- Buttons go in `interactive`; the `message` text shows above them. They need Slack interactive replies on; `channel-slack` has the conditions.
 - A Slack `messageId` or `threadId` is its timestamp, such as `1712023032.1234`. Reuse the exact IDs supplied in message context.
 - Keep a reply in the current thread unless the user asks for a top-level post. Pass another thread's timestamp as `threadId` when targeting it explicitly.
 - Pass `accountId` when more than one Slack workspace is connected.

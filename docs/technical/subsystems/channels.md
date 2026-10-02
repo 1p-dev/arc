@@ -75,6 +75,12 @@ The operator channel reaches the operator. Everyone else lives in the contacts d
 
 It has three levels: named lists, always including `main`; contacts inside a list, each with a `kind` of `operator`, `team`, `customer` or `external`, at most one primary per kind, plus free form tags; and channel rows under each contact carrying an `address`, a `priority` and an `urgencies` allowlist. Addresses are unique per list, which makes reverse lookup deterministic: an inbound `channel.message` event is decorated with the sender's contact when the pair is known, and nothing auto-creates a contact for a stranger. Resolution filters rows by urgency, orders by priority and takes the first with a live session, so an always reachable low priority address beats a silent higher priority one.
 
+## Slack
+
+Buttons on Slack need `channels.slack.capabilities.interactiveReplies` (per account under `channels.slack.accounts.<accountId>.capabilities`) and the Slack app's Interactivity; the app also needs `chat:write.customize` to post under an agent's name. Easy's manifest (`runtime/extensions/slack/src/shared.ts`, copied into `slack-connect` and pinned there by a test) asks for both; an app made from an older manifest needs the manifest replaced and the app reinstalled. Without the scope Slack posts as the app, and the account's status carries a notice (`notices` on the account snapshot, shown beside the account on Messaging) until a message goes out under an agent's name again (`runtime/extensions/slack/src/send-identity.ts`).
+
+Everything the gateway delivers to Slack goes through the Slack plugin's outbound, and a payload with buttons or blocks through one renderer (`runtime/extensions/slack/src/payload-send.ts`), which also serves the message tool: the text leads the buttons, because Slack does not show a message's text once it has blocks. A bare `U…` user id is read as that person's direct message (`user:<id>`), so what Easy sends the operator at their alert address lands in the same chat as their own direct messages to the app; a `D…` DM channel id is still read as a channel. A thread is its own chat. The agent's Slack rules are in the `channel-slack` skill, force-loaded on every Slack turn.
+
 ## Related
 
 - [Plugin SDK and extensions](../runtime/plugins-and-extensions.md)

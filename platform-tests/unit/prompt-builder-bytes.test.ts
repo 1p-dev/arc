@@ -1341,6 +1341,25 @@ describe("channels and voice", () => {
     );
   });
 
+  // #904: no `channel-slack` skill existed, so the lookup below found nothing
+  // on a Slack turn and degraded silently: a Slack turn read no Slack rules.
+  it("slack: the bundled channel skill exists and is force-loaded on a Slack turn", async () => {
+    const bundled = fs.readFileSync(
+      nodePath.resolve(import.meta.dirname, "../../runtime/assets/skills/channel-slack/SKILL.md"),
+      "utf8",
+    );
+    expect(bundled).toMatch(/^---\nname: channel-slack\n/);
+    fullFixture();
+    state.skillFiles["channel-slack"] = "# Slack Guidance";
+    forgeActiveSessions.clear();
+    flowEditorSessions.clear();
+    const session = "agent:assistant:slack:default:direct:u0123operat";
+    const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-slack");
+    expect(result.appendFinalSystemContext).toContain(skillBlock("channel-slack", "# Slack Guidance"));
+  });
+
   it("a channel without an authored skill degrades silently", async () => {
     fullFixture();
     forgeActiveSessions.clear();

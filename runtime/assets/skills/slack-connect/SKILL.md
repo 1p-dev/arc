@@ -205,7 +205,22 @@ Do not write the placeholder. For a named account, place these fields under `cha
 
 Open the app-specific **App Manifest** link, replace the existing manifest with the current JSON above, then save it. Reinstall the app from the app-specific **OAuth & Permissions** link so Slack grants the new events and scopes. Capture the current `xoxb-` token again with the secure form if Slack presents a replacement.
 
+An app made from an older manifest has Interactivity off and lacks `chat:write.customize`; replacing the manifest and reinstalling fixes both (see the next section).
+
 Do this after Easy changes its generated manifest. Saving JSON alone does not grant new scopes to an existing installation.
+
+## Buttons and agent names
+
+Two things the operator sees in Slack depend on the app and on one Easy setting.
+
+**Buttons.** Operator questions with choices, command approvals (Once, Always, No) and agents' own buttons render as Slack buttons only when both are on:
+
+- In Easy, `channels.slack.capabilities.interactiveReplies: true`; for a named account, `channels.slack.accounts.<accountId>.capabilities.interactiveReplies`. Write it with `site_admin(action="update_config", section="channels", ...)`, preserving the complete `channels.slack` object. It hot-reloads the Slack channel. Off, buttons go out as plain text.
+- In the Slack app, **Interactivity & Shortcuts** turned on (the manifest's `settings.interactivity.is_enabled`). In Socket Mode no Request URL is needed: presses arrive over the socket. In HTTP mode the Request URL is the same as the Event Subscriptions URL. Off, the buttons show but a press never reaches Easy.
+
+A press on an operator question or an approval answers only that one, and only from the operator's own direct message with the app (the `user_id` in their alert settings).
+
+**Agent names.** Messages show under the agent's name and avatar only when the app has the `chat:write.customize` bot scope; without it every message shows as the app. Adding a scope needs a reinstall from the app-specific **OAuth & Permissions** link. Until it is fixed, the Slack account on [Messaging](/admin/channels) carries a notice saying so, which clears after the next message Slack posts under an agent's name.
 
 ## Access policy
 
@@ -249,6 +264,9 @@ Refresh Slack status, then ask the operator to send a normal inbound DM and veri
 | Channel name does not resolve | Use the stable `C...` channel ID and confirm the app can see that channel. |
 | Outbound DM works but inbound DM gets no reply | Check `dmPolicy`. Complete the pending pairing, or use `allowlist` with the sender's stable `U...` ID. Do not change `groupPolicy`. |
 | Slack stays disabled after a token change | Refresh status and report the exact account error. Do not restart the runtime as a routine repair. |
+| Buttons arrive as plain text | Set `channels.slack.capabilities.interactiveReplies` to `true` (per account under `accounts.<accountId>`). |
+| Buttons show, but pressing one does nothing or Slack shows a warning | Turn on **Interactivity & Shortcuts** in the app: replace the manifest with the current JSON from the app-specific **App Manifest** link. |
+| Every message shows as the app, never the agent | Add `chat:write.customize`: replace the manifest, then reinstall from the app-specific **OAuth & Permissions** link. |
 
 ## Advanced HTTP mode
 
