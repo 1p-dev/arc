@@ -9,7 +9,7 @@ import {
   markAuthProfileFailure,
   markProfileProbeFloor,
 } from "../auth-profiles.js";
-import { describeFailoverError } from "../failover-error.js";
+import { describeFailoverError, providerRefusalCode } from "../failover-error.js";
 import { classifyFailoverReason, type FailoverReason } from "../pi-embedded-helpers.js";
 import { isCooldownWorthyRateLimitClassification, resolveAuthProfileFailureReason } from "./failure-signal.js";
 import { noteGenuineProviderRateLimitAsync } from "./on-failure.js";
@@ -144,6 +144,7 @@ async function recordProviderAccountFailure(
   }
 
   if (verdict.profileFailureReason) {
+    const code = providerRefusalCode(error);
     await reporterDeps
       .markAuthProfileFailure({
         store: params.store,
@@ -152,6 +153,7 @@ async function recordProviderAccountFailure(
         cfg: params.cfg,
         agentDir: params.agentDir,
         runId: params.runId,
+        ...(code ? { code } : {}),
       })
       .catch(() => {
         // Failure bookkeeping is best-effort and must not mask the provider error.

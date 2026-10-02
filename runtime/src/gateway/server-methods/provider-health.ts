@@ -84,7 +84,12 @@ function resolveActiveState(params: {
   profileId: string;
   stats: ProfileUsageStats;
   now: number;
-}): Pick<ProviderAccountIssue, "reason" | "source" | "until" | "untilSource" | "stateReason" | "lastFailureAt"> | null {
+}):
+  | (Pick<ProviderAccountIssue, "reason" | "source" | "until" | "untilSource" | "stateReason" | "lastFailureAt"> & {
+      /** The provider's own code for the refusal behind a disable (`ProfileUsageStats.disabledCode`). */
+      code?: string;
+    })
+  | null {
   const { stats, now } = params;
   const credential = params.store.profiles[params.profileId]; // secret-scan-ok -- shape only
   const refreshFailure = stats.oauthRefreshFailure;
@@ -114,6 +119,7 @@ function resolveActiveState(params: {
       until: stats.disabledUntil,
       untilSource: "derived",
       stateReason: stats.disabledReason,
+      ...(stats.disabledCode ? { code: stats.disabledCode } : {}),
     };
   }
   if (isActive(stats.usageCooldownUntil, now)) {
@@ -204,6 +210,7 @@ export function buildProviderHealthSnapshot(
       reason: active.reason,
       credentialType: credential.type,
       activeAccountState: true,
+      ...(active.code ? { code: active.code } : {}),
     });
     const described = describeStoredProviderAccount(store, profileId, credential.provider);
     const refreshCode = active.source === "oauth_refresh" ? stats.oauthRefreshFailure?.code : undefined;

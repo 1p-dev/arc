@@ -97,6 +97,13 @@ export type ProfileUsageStats = {
   cooldownUntil?: number;
   disabledUntil?: number;
   disabledReason?: AuthProfileFailureReason;
+  /**
+   * The provider's own code for the refusal that disabled this account, when
+   * its error named one (Anthropic's `oauth_not_allowed_for_organization`): the
+   * health card words a cause it knows instead of "Reconnect". Cleared with
+   * `disabledReason`.
+   */
+  disabledCode?: string;
   errorCount?: number;
   failureCounts?: Partial<Record<AuthProfileFailureReason, number>>;
   lastFailureAt?: number;

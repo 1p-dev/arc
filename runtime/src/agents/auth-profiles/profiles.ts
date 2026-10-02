@@ -107,6 +107,7 @@ function clearTransientProfileFailureState(store: AuthProfileStore, profileId: s
     cooldownUntil: undefined,
     disabledUntil: undefined,
     disabledReason: undefined,
+    disabledCode: undefined,
     failureCounts: undefined,
     oauthRefreshFailure: undefined,
   };

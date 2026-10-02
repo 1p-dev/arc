@@ -16,6 +16,8 @@ type ProviderIssueContext = {
   detail?: string;
   /** Active account-state windows need attention even for otherwise generic failures. */
   activeAccountState?: boolean;
+  /** The provider's own code for the refusal (`providerRefusalCode`), when it named one. */
+  code?: string;
 };
 
 type ProviderIssueOverride = Partial<Pick<ProviderIssue, "title" | "message" | "action" | "actionLabel" | "attention">>;
@@ -41,6 +43,23 @@ export function providerDisplayName(provider: string): string {
 }
 
 const PROVIDER_ISSUE_PRESENTERS: Record<string, ProviderIssuePresenter> = {
+  // An organisation that does not allow subscription sign-in refuses every
+  // OAuth request with this code (403 permission_error). Reconnecting signs in
+  // to the same refusal, so the card says what will work (live on ai.host.example.com,
+  // v0.3.282 shakedown, where it said "Reconnect").
+  anthropic: (context) => {
+    if (context.code !== "oauth_not_allowed_for_organization") {
+      return null;
+    }
+    return {
+      title: "Claude sign-in blocked by the organisation",
+      message:
+        "This account's organisation does not allow signing in with a Claude subscription, so reconnecting will not help. Add a Claude API key under Settings → Providers, or connect an account whose organisation allows it.",
+      action: "replace_credential",
+      actionLabel: "Add a Claude API key",
+      attention: true,
+    };
+  },
   "openai-codex": (context) => {
     if (context.reason !== "auth" && context.reason !== "auth_permanent" && context.reason !== "session_expired") {
       return null;

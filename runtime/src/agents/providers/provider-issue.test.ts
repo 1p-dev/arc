@@ -44,6 +44,27 @@ describe("provider issue presentation", () => {
     expect(issue).toMatchObject({ reason: "overloaded", severity: "warning", attention: false });
   });
 
+  it("tells an organisation that refuses subscription sign-in from a credential to reconnect", () => {
+    const blocked = presentProviderIssue({
+      provider: "anthropic",
+      reason: "auth_permanent",
+      credentialType: "oauth",
+      activeAccountState: true,
+      code: "oauth_not_allowed_for_organization",
+    });
+    expect(blocked).toMatchObject({
+      reason: "auth_permanent",
+      title: "Claude sign-in blocked by the organisation",
+      action: "replace_credential",
+      actionLabel: "Add a Claude API key",
+      attention: true,
+    });
+    // Without the code it is an ordinary rejected sign-in, and reconnecting is the remedy.
+    expect(
+      presentProviderIssue({ provider: "anthropic", reason: "auth_permanent", credentialType: "oauth" }),
+    ).toMatchObject({ title: "Claude credentials rejected", action: "reconnect", actionLabel: "Reconnect Claude" });
+  });
+
   it("redacts secrets from diagnostic detail", () => {
     const issue = presentProviderIssue({
       provider: "openai",

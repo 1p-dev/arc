@@ -4,6 +4,7 @@ import {
   coerceToFailoverError,
   describeFailoverError,
   isTimeoutError,
+  providerRefusalCode,
   resolveFailoverReasonFromError,
   resolveFailoverStatus,
 } from "./failover-error.js";
@@ -472,6 +473,25 @@ describe("failover-error", () => {
       model: "claude-opus-4-6",
     });
     expect(err?.reason).toBe("auth_permanent");
+  });
+
+  it("reads the provider's refusal code from the raw body or the error object, never from prose", () => {
+    const raw =
+      '403 {"type":"error","error":{"type":"permission_error","message":"OAuth authentication is currently not allowed for this organization.","details":{"error_code":"oauth_not_allowed_for_organization"}}}';
+    expect(providerRefusalCode(new Error(raw))).toBe("oauth_not_allowed_for_organization");
+    expect(
+      providerRefusalCode({
+        status: 403,
+        error: {
+          type: "error",
+          error: { type: "permission_error", details: { error_code: "oauth_not_allowed_for_organization" } },
+        },
+      }),
+    ).toBe("oauth_not_allowed_for_organization");
+    expect(providerRefusalCode(new Error("OAuth authentication is currently not allowed for this organization."))).toBe(
+      undefined,
+    );
+    expect(providerRefusalCode(new Error('403 {"details":{"error_code":"Not A Code!"}}'))).toBe(undefined);
   });
 
   it("describes non-Error values consistently", () => {

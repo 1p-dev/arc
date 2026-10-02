@@ -348,6 +348,33 @@ export function describeFailoverError(err: unknown): {
   };
 }
 
+/** A provider's machine code: lowercase words joined by underscores, as Anthropic writes them. */
+const PROVIDER_REFUSAL_CODE = /^[a-z][a-z0-9_]{2,79}$/;
+
+function readDirectRefusalCode(err: unknown): string | undefined {
+  if (!err || typeof err !== "object") {
+    return undefined;
+  }
+  const code = (err as { details?: { error_code?: unknown } }).details?.error_code;
+  return typeof code === "string" && PROVIDER_REFUSAL_CODE.test(code) ? code : undefined;
+}
+
+/**
+ * The provider's own machine code for a refusal, when its error body names
+ * one: Anthropic's `{ error: { details: { error_code } } }`, read from the
+ * error object or from the raw body its message carries (the embedded runner
+ * passes "403 {...}" on as text). A code, never the provider's prose, so a
+ * caller decides on it in any language.
+ */
+export function providerRefusalCode(err: unknown): string | undefined {
+  const direct = findErrorProperty(err, readDirectRefusalCode);
+  if (direct) {
+    return direct;
+  }
+  const match = /"error_code"\s*:\s*"([^"]{1,80})"/.exec(getErrorMessage(err));
+  return match && PROVIDER_REFUSAL_CODE.test(match[1]) ? match[1] : undefined;
+}
+
 export function coerceToFailoverError(
   err: unknown,
   context?: {

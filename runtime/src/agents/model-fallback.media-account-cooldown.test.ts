@@ -146,6 +146,30 @@ describe("runWithImageModelFallback and the account store", () => {
     expect(second.mock.calls.map(([provider]) => provider)).toEqual(["google"]);
   });
 
+  it("keeps the organisation's refusal code with the disable, so the health card can say what it is", async () => {
+    // v0.3.282 shakedown: the card for this account said "Reconnect Claude".
+    // Reconnecting signs in to the same refusal; the code says why.
+    const disk = makeDisk();
+    mockedEnsureAuthProfileStore.mockReturnValue(disk);
+    await runWithImageModelFallback({ cfg: mediaCfg(), agentDir: "/agent", run: mediaRun() });
+    expect(disk.usageStats?.[ANTHROPIC_PROFILE]).toMatchObject({
+      disabledReason: "auth_permanent",
+      disabledCode: "oauth_not_allowed_for_organization",
+    });
+
+    const { buildProviderHealthSnapshot } = await import("../gateway/server-methods/provider-health.js");
+    const issue = buildProviderHealthSnapshot(disk, NOW).issues.find((entry) => entry.profileId === ANTHROPIC_PROFILE);
+    expect(issue).toMatchObject({
+      reason: "auth_permanent",
+      title: "Claude sign-in blocked by the organisation",
+      action: "replace_credential",
+      actionLabel: "Add a Claude API key",
+    });
+    expect(issue?.message).toContain("reconnecting will not help");
+    expect(issue?.message).toContain("Add a Claude API key under Settings → Providers");
+    expect(`${issue?.title} ${issue?.actionLabel}`).not.toMatch(/Reconnect/);
+  });
+
   it("still tries the last candidate, so a single-provider setup can recover", async () => {
     const disk = makeDisk({
       errorCount: 1,

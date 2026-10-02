@@ -593,6 +593,7 @@ export function clearExpiredCooldowns(store: AuthProfileStore, now?: number): bo
     if (disabledExpired) {
       stats.disabledUntil = undefined;
       stats.disabledReason = undefined;
+      stats.disabledCode = undefined;
       profileMutated = true;
     }
     if (usageCooldownExpired) {
@@ -768,6 +769,7 @@ function resetUsageStats(
     cooldownUntil: undefined,
     disabledUntil: undefined,
     disabledReason: undefined,
+    disabledCode: undefined,
     failureCounts: undefined,
     ...overrides,
   };
@@ -797,6 +799,8 @@ function computeNextProfileUsageStats(params: {
   now: number;
   reason: AuthProfileFailureReason;
   cfgResolved: ResolvedAuthCooldownConfig;
+  /** The provider's own code for the refusal, when it named one. */
+  code?: string;
 }): ProfileUsageStats {
   const windowMs = params.cfgResolved.failureWindowMs;
   const windowExpired =
@@ -841,6 +845,15 @@ function computeNextProfileUsageStats(params: {
       recomputedUntil: params.now + backoffMs,
     });
     updatedStats.disabledReason = params.reason;
+    // The code of this refusal; a repeat that names none keeps the one the
+    // same refusal named before, and a different refusal drops it.
+    const code =
+      params.code ?? (params.existing.disabledReason === params.reason ? params.existing.disabledCode : undefined);
+    if (code) {
+      updatedStats.disabledCode = code;
+    } else {
+      delete updatedStats.disabledCode;
+    }
   } else {
     const backoffMs = calculateAuthProfileCooldownMs(nextErrorCount);
     // Keep active cooldown windows immutable so retries within the window
@@ -867,8 +880,10 @@ export async function markAuthProfileFailure(params: {
   cfg?: EasyConfig;
   agentDir?: string;
   runId?: string;
+  /** The provider's own code for the refusal (`providerRefusalCode`), kept with a disable. */
+  code?: string;
 }): Promise<void> {
-  const { store, profileId, reason, agentDir, cfg, runId } = params;
+  const { store, profileId, reason, agentDir, cfg, runId, code } = params;
   const profile = store.profiles[profileId];
   if (!profile || isAuthCooldownBypassedForProvider(profile.provider)) {
     return;
@@ -897,6 +912,7 @@ export async function markAuthProfileFailure(params: {
         now,
         reason,
         cfgResolved,
+        ...(code ? { code } : {}),
       });
       nextStats = computed;
       updateUsageStatsEntry(freshStore, profileId, () => computed);
@@ -935,6 +951,7 @@ export async function markAuthProfileFailure(params: {
     now,
     reason,
     cfgResolved,
+    ...(code ? { code } : {}),
   });
   nextStats = computed;
   updateUsageStatsEntry(store, profileId, () => computed);
