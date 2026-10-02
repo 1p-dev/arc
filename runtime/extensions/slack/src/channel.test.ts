@@ -124,6 +124,28 @@ describe("slackPlugin actions", () => {
     expect(Type.Object(schema.properties).required).toBeUndefined();
   });
 
+  // mai, 2026-10-02: settling an answered operator question edits its Slack
+  // message at the operator's bare user id, and the action layer refused it
+  // as "Slack channel id is required" before the DM could be opened.
+  it("hands an edit addressed to a person on to the action handler as their DM", async () => {
+    handleSlackActionMock.mockResolvedValueOnce({ ok: true });
+    const handleAction = requireSlackHandleAction();
+
+    await handleAction({
+      action: "edit",
+      channel: "slack",
+      accountId: "default",
+      cfg: {},
+      params: { to: "U0123OPERAT", messageId: "1712345678.123456", message: "Settled" },
+    });
+
+    expect(handleSlackActionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "editMessage", channelId: "user:U0123OPERAT", messageId: "1712345678.123456" }),
+      {},
+      undefined,
+    );
+  });
+
   it("forwards read threadId to Slack action handler", async () => {
     handleSlackActionMock.mockResolvedValueOnce({ messages: [], hasMore: false });
     const handleAction = requireSlackHandleAction();

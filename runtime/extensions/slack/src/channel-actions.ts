@@ -7,7 +7,7 @@ import { isSlackInteractiveRepliesEnabled } from "./interactive-replies.js";
 import { handleSlackMessageAction } from "./message-action-dispatch.js";
 import { extractSlackToolSend, listSlackMessageActions } from "./message-actions.js";
 import { createSlackMessageToolBlocksSchema } from "./message-tool-schema.js";
-import { resolveSlackChannelId } from "./targets.js";
+import { resolveSlackConversationTarget } from "./targets.js";
 
 type SlackActionInvoke = (
   action: Record<string, unknown>,
@@ -50,7 +50,7 @@ export function createSlackActions(
       return await handleSlackMessageAction({
         providerId,
         ctx,
-        normalizeChannelId: resolveSlackChannelId,
+        normalizeChannelId: resolveSlackConversationTarget,
         includeReadThreadId: true,
         invoke: async (action, cfg, toolContext) =>
           await (options?.invoke
