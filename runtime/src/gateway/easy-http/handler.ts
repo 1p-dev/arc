@@ -1,8 +1,15 @@
 import { createOcVaultManageTool } from "../../agents/tools/oc-vault-manage-tool.js";
-import { easyStatePath, isWithin, resolveEasyConfigPath, resolveEasyStateDir } from "../../canon/paths.js";
+import {
+  easyStatePath,
+  isWithin,
+  relativeWithin,
+  resolveEasyConfigPath,
+  resolveEasyStateDir,
+} from "../../canon/paths.js";
 import { VAULT_IMPORT_CAPABILITY_HEADER, VAULT_IMPORT_RUNTIME_HEADER } from "../../canon/wire-headers.js";
 import { issueDeviceBootstrapToken } from "../../infra/device-bootstrap.js";
 import { resolveManagedEasyTmpDir } from "../../infra/managed-temp.js";
+import { INBOUND_MEDIA_RELATIVE_DIR } from "../../sessions/generated-media-destination.js";
 import { resolveDefaultAgentId } from "../../vault/access.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import { VAULT_CAPTURE_MAX_BYTES, vaultAgentImportStore, vaultCaptureStore } from "../../vault/capture.js";
@@ -47,6 +54,10 @@ const { join, resolve, sep, basename } = path;
 const PREFIX = "/__jobs__";
 const WORKSPACE_FILE_PATH = "/__jobs__/workspace-file";
 const MEDIA_FILE_PATH = "/__jobs__/media-file";
+/** Where the media store keeps what channels receive (`saveMediaBuffer`'s default subdir). */
+const MEDIA_STORE_INBOUND_DIR = ["inbound"] as const;
+/** Where a chat workspace keeps its copies of received media. */
+const WORKSPACE_INBOUND_MEDIA_DIR = INBOUND_MEDIA_RELATIVE_DIR.split("/");
 const WORKSPACE_UPLOAD_BASE_PATH = "/__jobs__/workspace-upload";
 const VOICE_SESSION_BASE_PATH = "/__jobs__/voice-session";
 const VOICE_CREDENTIAL_BASE_PATH = "/__jobs__/voice-credential";
@@ -387,6 +398,33 @@ export function workspaceFileMime(filePath: string): string {
   const ext = path.extname(filePath).toLowerCase();
   const mime = WORKSPACE_MIME[ext] ?? "application/octet-stream";
   return withUtf8Charset(mime);
+}
+
+/**
+ * Headers for an SVG that arrived from outside, through a channel.
+ *
+ * An SVG is a document that can carry script, and these routes serve on the
+ * instance's own origin, so a stranger's picture opened in a tab would run as
+ * the operator's page. A file under the media store's `inbound/`, or a chat
+ * workspace's `media/inbound/` copy of one, gets a policy that keeps the
+ * picture and drops everything else: no script, no fetch, nothing loaded from
+ * elsewhere, an opaque origin. Shown in an `<img>` it renders as before (a
+ * picture's own response policy does not apply there). Everything else on
+ * these routes, including SVG and HTML the agents write anywhere else in a
+ * workspace, is served exactly as before: those are the operator's own pages.
+ */
+const INBOUND_SVG_HEADERS: Readonly<Record<string, string>> = {
+  "Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:",
+  "X-Content-Type-Options": "nosniff",
+};
+
+function inboundSvgHeaders(mime: string, relativePath: string | null, inboundDir: readonly string[]) {
+  if (mime !== "image/svg+xml" || relativePath === null) {
+    return {};
+  }
+  const segments = relativePath.split(/[\\/]+/).filter(Boolean);
+  const inbound = inboundDir.every((segment, index) => segments[index] === segment);
+  return inbound && segments.length > inboundDir.length ? INBOUND_SVG_HEADERS : {};
 }
 
 function withUtf8Charset(mime: string): string {
@@ -1141,6 +1179,7 @@ async function handleWorkspaceFile(req: any, res: any, url: URL): Promise<void> 
   }
   const commonHeaders = {
     ...CORS_HEADERS,
+    ...inboundSvgHeaders(mime, relativeWithin(workspaceBase, abs), WORKSPACE_INBOUND_MEDIA_DIR),
     "Content-Type": mime,
     "Accept-Ranges": "bytes",
     "Cache-Control": WORKSPACE_FILE_CACHE_CONTROL,
@@ -1261,6 +1300,7 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
   const fileSize = fileStat.size;
   res.writeHead(200, {
     ...CORS_HEADERS,
+    ...inboundSvgHeaders(mime, relativeWithin(mediaRoot, abs), MEDIA_STORE_INBOUND_DIR),
     "Content-Type": mime,
     "Content-Length": fileSize,
     // Names browser-native saves; media URLs otherwise save as "media-file".
