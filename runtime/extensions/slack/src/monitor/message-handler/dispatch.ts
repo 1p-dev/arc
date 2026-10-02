@@ -11,7 +11,7 @@ import type { ReplyPayload } from "easy/plugin-sdk/reply-runtime";
 import { danger, logVerbose, shouldLogVerbose } from "easy/plugin-sdk/runtime-env";
 import { resolvePinnedMainDmOwnerFromAllowlist } from "easy/plugin-sdk/security-runtime";
 import { editSlackMessage, reactSlackMessage, removeSlackReaction } from "../../actions.js";
-import { createSlackDraftStream } from "../../draft-stream.js";
+import { createSlackDraftStream, type SlackDraftStream } from "../../draft-stream.js";
 import { normalizeSlackOutboundText } from "../../format.js";
 import { SLACK_TEXT_LIMIT } from "../../limits.js";
 import { recordSlackThreadParticipation } from "../../sent-thread-cache.js";
@@ -19,6 +19,7 @@ import {
   applyAppendOnlyStreamUpdate,
   buildStatusFinalPreviewText,
   resolveSlackStreamingConfig,
+  type SlackStreamMode,
 } from "../../stream-mode.js";
 import type { SlackStreamSession } from "../../streaming.js";
 import { appendSlackStream, startSlackStream, stopSlackStream } from "../../streaming.js";
@@ -70,6 +71,87 @@ function shouldUseStreaming(params: { streamingEnabled: boolean; threadTs: strin
     return false;
   }
   return true;
+}
+
+/**
+ * Deliver one reply of a run whose text was being previewed in a draft
+ * message: the final text is edited into the preview, so the reply is one
+ * message, and anything that cannot be edited in replaces the preview.
+ *
+ * The preview's first post goes out at the first partial and has no id until
+ * Slack answers. A short reply can end before then; it read no id, posted
+ * itself, and the preview landed after it as a second copy of the same reply
+ * (mai, 2026-10-02, one as the agent and one as the app). So an in-flight
+ * preview is waited for before the choice is made, and a preview that is not
+ * edited into the reply is removed before the reply is posted.
+ *
+ * Returns whether the preview was removed.
+ */
+export async function deliverSlackReplyOverPreview(params: {
+  payload: ReplyPayload;
+  draft: Pick<SlackDraftStream, "flush" | "stop" | "clear" | "messageId" | "channelId">;
+  previewStreamingEnabled: boolean;
+  streamMode: SlackStreamMode;
+  hasStreamedMessage: boolean;
+  editPreview: (
+    channelId: string,
+    messageId: string,
+    text: string,
+    blocks?: NonNullable<ReturnType<typeof readSlackReplyBlocks>>,
+  ) => Promise<void>;
+  markStatusComplete: (channelId: string, messageId: string) => Promise<void>;
+  deliverNormally: (payload: ReplyPayload) => Promise<void>;
+}): Promise<{ previewRemoved: boolean }> {
+  const { payload, draft } = params;
+  const reply = resolveSendableOutboundReplyParts(payload);
+  const slackBlocks = readSlackReplyBlocks(payload);
+  const previewing = params.previewStreamingEnabled && params.streamMode !== "status_final";
+  if (previewing && params.hasStreamedMessage) {
+    await draft.flush();
+  }
+  const draftMessageId = draft.messageId();
+  const draftChannelId = draft.channelId();
+  const trimmedFinalText = reply.trimmedText;
+  const canFinalizeViaPreviewEdit =
+    previewing &&
+    !reply.hasMedia &&
+    !payload.isError &&
+    (trimmedFinalText.length > 0 || Boolean(slackBlocks?.length)) &&
+    typeof draftMessageId === "string" &&
+    typeof draftChannelId === "string";
+
+  if (canFinalizeViaPreviewEdit) {
+    draft.stop();
+    try {
+      await params.editPreview(
+        draftChannelId,
+        draftMessageId,
+        normalizeSlackOutboundText(trimmedFinalText),
+        slackBlocks?.length ? slackBlocks : undefined,
+      );
+      return { previewRemoved: false };
+    } catch (err) {
+      logVerbose(`slack: preview final edit failed; falling back to standard send (${String(err)})`);
+    }
+  } else if (params.previewStreamingEnabled && params.streamMode === "status_final" && params.hasStreamedMessage) {
+    try {
+      if (draftChannelId && draftMessageId) {
+        await params.markStatusComplete(draftChannelId, draftMessageId);
+      }
+    } catch (err) {
+      logVerbose(`slack: status_final completion update failed (${String(err)})`);
+    }
+    await params.deliverNormally(payload);
+    return { previewRemoved: false };
+  }
+
+  let previewRemoved = false;
+  if (previewing && (reply.hasMedia || typeof draft.messageId() === "string")) {
+    await draft.clear();
+    previewRemoved = true;
+  }
+  await params.deliverNormally(payload);
+  return { previewRemoved };
 }
 
 export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessage) {
@@ -294,55 +376,33 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
         return;
       }
 
-      const reply = resolveSendableOutboundReplyParts(payload);
-      const slackBlocks = readSlackReplyBlocks(payload);
-      const draftMessageId = draftStream?.messageId();
-      const draftChannelId = draftStream?.channelId();
-      const finalText = reply.text;
-      const trimmedFinalText = reply.trimmedText;
-      const canFinalizeViaPreviewEdit =
-        previewStreamingEnabled &&
-        streamMode !== "status_final" &&
-        !reply.hasMedia &&
-        !payload.isError &&
-        (trimmedFinalText.length > 0 || Boolean(slackBlocks?.length)) &&
-        typeof draftMessageId === "string" &&
-        typeof draftChannelId === "string";
-
-      if (canFinalizeViaPreviewEdit) {
-        draftStream?.stop();
-        try {
-          await editSlackMessage(draftChannelId, draftMessageId, normalizeSlackOutboundText(trimmedFinalText), {
+      const { previewRemoved } = await deliverSlackReplyOverPreview({
+        payload,
+        draft: draftStream,
+        previewStreamingEnabled,
+        streamMode,
+        hasStreamedMessage,
+        editPreview: async (channelId, messageId, text, blocks) => {
+          await editSlackMessage(channelId, messageId, text, {
             token: ctx.botToken,
             accountId: account.accountId,
             client: ctx.app.client,
-            ...(slackBlocks?.length ? { blocks: slackBlocks } : {}),
+            ...(blocks?.length ? { blocks } : {}),
           });
-          return;
-        } catch (err) {
-          logVerbose(`slack: preview final edit failed; falling back to standard send (${String(err)})`);
-        }
-      } else if (previewStreamingEnabled && streamMode === "status_final" && hasStreamedMessage) {
-        try {
-          const statusChannelId = draftStream?.channelId();
-          const statusMessageId = draftStream?.messageId();
-          if (statusChannelId && statusMessageId) {
-            await ctx.app.client.chat.update({
-              token: ctx.botToken,
-              channel: statusChannelId,
-              ts: statusMessageId,
-              text: "Status: complete. Final answer posted below.",
-            });
-          }
-        } catch (err) {
-          logVerbose(`slack: status_final completion update failed (${String(err)})`);
-        }
-      } else if (reply.hasMedia) {
-        await draftStream?.clear();
+        },
+        markStatusComplete: async (channelId, messageId) => {
+          await ctx.app.client.chat.update({
+            token: ctx.botToken, // secret-scan-ok: a variable, as in the preview edit
+            channel: channelId,
+            ts: messageId,
+            text: "Status: complete. Final answer posted below.",
+          });
+        },
+        deliverNormally: (next) => deliverNormally(next),
+      });
+      if (previewRemoved) {
         hasStreamedMessage = false;
       }
-
-      await deliverNormally(payload);
     },
     onError: (err, info) => {
       runtime.error?.(danger(`slack ${info.kind} reply failed: ${String(err)}`));
@@ -354,6 +414,7 @@ export async function dispatchPreparedSlackMessage(prepared: PreparedSlackMessag
     target: prepared.replyTarget,
     token: ctx.botToken,
     accountId: account.accountId,
+    ...(slackIdentity ? { identity: slackIdentity } : {}),
     maxChars: Math.min(ctx.textLimit, SLACK_TEXT_LIMIT),
     resolveThreadTs: () => {
       const ts = replyPlan.nextThreadTs();

@@ -1,7 +1,7 @@
 import { createDraftStreamLoop } from "easy/plugin-sdk/channel-lifecycle";
 import { deleteSlackMessage, editSlackMessage } from "./actions.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
-import { sendMessageSlack } from "./send.js";
+import { sendMessageSlack, type SlackSendIdentity } from "./send.js";
 
 const DEFAULT_THROTTLE_MS = 1000;
 
@@ -22,6 +22,12 @@ export function createSlackDraftStream(params: {
   maxChars?: number;
   throttleMs?: number;
   resolveThreadTs?: () => string | undefined;
+  /**
+   * The agent's name and avatar, as its reply is posted with. The preview IS
+   * the reply once the final text is edited into it, and an edit cannot change
+   * who a message is from, so a preview posted as the app stayed the app's.
+   */
+  identity?: SlackSendIdentity;
   onMessageSent?: () => void;
   log?: (message: string) => void;
   warn?: (message: string) => void;
@@ -69,6 +75,7 @@ export function createSlackDraftStream(params: {
         token: params.token,
         accountId: params.accountId,
         threadTs: params.resolveThreadTs?.(),
+        ...(params.identity ? { identity: params.identity } : {}),
       });
       streamChannelId = sent.channelId || streamChannelId;
       streamMessageId = sent.messageId || streamMessageId;
