@@ -1468,9 +1468,20 @@ export const agentHandlers: GatewayRequestHandlers = {
     const normalizedTurnSource = normalizeMessageChannel(turnSourceChannel);
     const turnSourceMessageChannel =
       normalizedTurnSource && isGatewayMessageChannel(normalizedTurnSource) ? normalizedTurnSource : undefined;
+    // The turn happens where the person wrote it. A message typed in the web
+    // chat is a web chat turn even in a chat whose replies are pinned to a
+    // channel (the main chat a Telegram DM lands in): the delivery route above
+    // stays the channel's, but the run is told it is on the web, so it loads
+    // the web chat's skill, may speak with `audio_say` and write progress
+    // notes, and its reply is drawn where it was asked. The Easy chat page is
+    // a chat UI by its client id, not by the legacy webchat mode, so the check
+    // is the same one the provenance above makes; without it every web turn
+    // in such a chat ran as the channel's (mai, 2026-10-02).
     const originMessageChannel =
       turnSourceMessageChannel ??
-      (client?.connect && isWebchatConnect(client.connect) ? INTERNAL_MESSAGE_CHANNEL : resolvedChannel);
+      (chatUiClient || (client?.connect && isWebchatConnect(client.connect))
+        ? INTERNAL_MESSAGE_CHANNEL
+        : resolvedChannel);
 
     const deliver = request.deliver === true && resolvedChannel !== INTERNAL_MESSAGE_CHANNEL;
     const resolvedThreadId = explicitThreadId ?? deliveryPlan.resolvedThreadId;

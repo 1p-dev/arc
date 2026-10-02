@@ -1622,6 +1622,68 @@ describe("gateway agent handler", () => {
     });
   });
 
+  it("runs a message typed in the Easy chat page as a web chat turn in a chat pinned to a channel", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id", lastChannel: "telegram", lastTo: "12345" });
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, unknown> = {
+        "agent:main:main": buildExistingMainStoreEntry({ lastChannel: "telegram", lastTo: "12345" }),
+      };
+      return await updater(store);
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      { message: "web turn in the main chat", sessionKey: "agent:main:main", idempotencyKey: "test-easy-ui-origin" },
+      {
+        reqId: "easy-ui-origin-1",
+        // What `ui/src/gateway/client.ts` declares: a chat UI by id, mode `ui`.
+        client: { connect: { client: { id: "easy-control-ui", mode: "ui" } } } as AgentHandlerArgs["client"],
+        isWebchatConnect: () => false,
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as {
+      channel?: string;
+      deliver?: boolean;
+      messageChannel?: string;
+      runContext?: { messageChannel?: string; turnSource?: { provider?: string } };
+    };
+    // The reply route stays the channel's, nothing is sent there, and the
+    // turn is the web chat's.
+    expect(callArgs.channel).toBe("telegram");
+    expect(callArgs.deliver).toBe(false);
+    expect(callArgs.messageChannel).toBe("webchat");
+    expect(callArgs.runContext?.messageChannel).toBe("webchat");
+    expect(callArgs.runContext?.turnSource).toEqual({ provider: "webchat" });
+  });
+
+  it("keeps the channel's turn for a caller that is not a chat page", async () => {
+    mockMainSessionEntry({ sessionId: "existing-session-id", lastChannel: "telegram", lastTo: "12345" });
+    mocks.updateSessionStoreKeys.mockImplementation(async ({ mutate: updater }) => {
+      const store: Record<string, unknown> = {
+        "agent:main:main": buildExistingMainStoreEntry({ lastChannel: "telegram", lastTo: "12345" }),
+      };
+      return await updater(store);
+    });
+    mocks.agentCommand.mockResolvedValue({ payloads: [{ text: "ok" }], meta: { durationMs: 100 } });
+
+    await invokeAgent(
+      { message: "scripted turn", sessionKey: "agent:main:main", idempotencyKey: "test-cli-origin" },
+      {
+        reqId: "cli-origin-1",
+        client: {
+          connect: { role: "operator", scopes: ["operator.write"], client: { id: "gateway-client", mode: "backend" } },
+        } as AgentHandlerArgs["client"],
+        isWebchatConnect: () => false,
+      },
+    );
+
+    await waitForAssertion(() => expect(mocks.agentCommand).toHaveBeenCalled());
+    const callArgs = mocks.agentCommand.mock.calls.at(-1)?.[0] as { messageChannel?: string };
+    expect(callArgs.messageChannel).toBe("telegram");
+  });
+
   it("carries client correlation for the browser control UI identity", async () => {
     mocks.recordExternalUserActivity.mockClear();
     primeMainAgentRun();
