@@ -70,6 +70,8 @@ export type SendMSTeamsCardParams = {
   to: string;
   /** Adaptive Card JSON object */
   card: Record<string, unknown>;
+  /** The channel thread to post in: the root message's id. */
+  threadId?: string;
 };
 
 export type SendMSTeamsCardResult = {
@@ -398,6 +400,7 @@ export async function sendPollMSTeams(params: SendMSTeamsPollParams): Promise<Se
  */
 export async function sendAdaptiveCardMSTeams(params: SendMSTeamsCardParams): Promise<SendMSTeamsCardResult> {
   const { cfg, to, card } = params;
+  const threadId = params.threadId?.trim() || undefined;
   const { adapter, appId, conversationId, ref, log } = await resolveMSTeamsSendContext({
     cfg,
     to,
@@ -426,6 +429,7 @@ export async function sendAdaptiveCardMSTeams(params: SendMSTeamsCardParams): Pr
     ref,
     activity,
     errorPrefix: "msteams card send",
+    threadRootId: threadId && isMSTeamsChannelMessageId(threadId) ? threadId : undefined,
   });
 
   log.info("sent adaptive card", { conversationId, messageId });
@@ -434,6 +438,53 @@ export async function sendAdaptiveCardMSTeams(params: SendMSTeamsCardParams): Pr
     messageId,
     conversationId,
   };
+}
+
+export type EditMSTeamsMessageParams = {
+  cfg: EasyConfig;
+  /** The conversation the message is in, as a send names it. */
+  to: string;
+  /** The id of the bot's own message to replace. */
+  messageId: string;
+  text: string;
+};
+
+/**
+ * Replace one of the bot's own messages with text. A card's buttons go with
+ * it, which is how an answered question or approval is settled: Teams
+ * replaces the whole message, so nothing of the old card stays pressable.
+ */
+export async function editMessageMSTeams(params: EditMSTeamsMessageParams): Promise<{ messageId: string }> {
+  const messageId = params.messageId.trim();
+  if (!messageId) {
+    throw new Error("Editing a Teams message needs the id of the message to change.");
+  }
+  const tableMode = getMSTeamsRuntime().channel.text.resolveMarkdownTableMode({ cfg: params.cfg, channel: "msteams" });
+  const text = getMSTeamsRuntime().channel.text.convertMarkdownTables(params.text ?? "", tableMode);
+  const { adapter, appId, conversationId, ref, log } = await resolveMSTeamsSendContext({
+    cfg: params.cfg,
+    to: params.to,
+  });
+  const proactiveRef = { ...buildConversationReference(ref), activityId: undefined };
+  try {
+    await adapter.continueConversation(appId, proactiveRef, async (ctx) => {
+      await (ctx as unknown as { updateActivity: (activity: object) => Promise<unknown> }).updateActivity({
+        type: "message",
+        id: messageId,
+        text,
+        attachments: [],
+      });
+    });
+  } catch (err) {
+    const classification = classifyMSTeamsSendError(err);
+    const hint = formatMSTeamsSendErrorHint(classification);
+    const status = classification.statusCode ? ` (HTTP ${classification.statusCode})` : "";
+    throw new Error(`msteams edit failed${status}: ${formatUnknownError(err)}${hint ? ` (${hint})` : ""}`, {
+      cause: err,
+    });
+  }
+  log.info("edited message", { conversationId, messageId });
+  return { messageId };
 }
 
 /**

@@ -1,9 +1,12 @@
-import { createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
+import { attachChannelToResult, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
+import { resolveInteractiveTextFallback } from "easy/plugin-sdk/interactive-runtime";
 import { resolveOutboundSendDep } from "easy/plugin-sdk/outbound-runtime";
+import { resolvePayloadMediaUrls, sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
 import type { ChannelOutboundAdapter } from "../runtime-api.js";
+import { buildMSTeamsButtonsCard } from "./buttons.js";
 import { createMSTeamsPollStoreFs } from "./polls.js";
 import { getMSTeamsRuntime } from "./runtime.js";
-import { sendMessageMSTeams, sendPollMSTeams } from "./send.js";
+import { sendAdaptiveCardMSTeams, sendMessageMSTeams, sendPollMSTeams } from "./send.js";
 
 export const msteamsOutbound: ChannelOutboundAdapter = {
   deliveryMode: "direct",
@@ -11,6 +14,31 @@ export const msteamsOutbound: ChannelOutboundAdapter = {
   chunkerMode: "markdown",
   textChunkLimit: 4000,
   pollMaxOptions: 12,
+  // A payload with buttons goes out as an Adaptive Card whose buttons hand
+  // their value back when pressed; its files, if any, go first, as messages
+  // of their own. Anything else is sent as text and files.
+  sendPayload: async (ctx) => {
+    const text = resolveInteractiveTextFallback({ text: ctx.payload.text, interactive: ctx.payload.interactive });
+    const card = buildMSTeamsButtonsCard({ text, interactive: ctx.payload.interactive });
+    if (!card) {
+      return await sendTextMediaPayload({ channel: "msteams", ctx, adapter: msteamsOutbound });
+    }
+    const threadId = ctx.threadId != null ? String(ctx.threadId) : undefined;
+    for (const mediaUrl of resolvePayloadMediaUrls(ctx.payload)) {
+      await sendMessageMSTeams({
+        cfg: ctx.cfg,
+        to: ctx.to,
+        text: "",
+        mediaUrl,
+        mediaLocalRoots: ctx.mediaLocalRoots,
+        threadId,
+      });
+    }
+    return attachChannelToResult(
+      "msteams",
+      await sendAdaptiveCardMSTeams({ cfg: ctx.cfg, to: ctx.to, card, threadId }),
+    );
+  },
   ...createAttachedChannelResultAdapter({
     channel: "msteams",
     sendText: async ({ cfg, to, text, threadId, deps }) => {

@@ -4,12 +4,14 @@ import type { EasyConfig } from "../runtime-api.js";
 const mocks = vi.hoisted(() => ({
   sendMessageMSTeams: vi.fn(),
   sendPollMSTeams: vi.fn(),
+  sendAdaptiveCardMSTeams: vi.fn(),
   createPoll: vi.fn(),
 }));
 
 vi.mock("./send.js", () => ({
   sendMessageMSTeams: mocks.sendMessageMSTeams,
   sendPollMSTeams: mocks.sendPollMSTeams,
+  sendAdaptiveCardMSTeams: mocks.sendAdaptiveCardMSTeams,
 }));
 
 vi.mock("./polls.js", () => ({
@@ -28,6 +30,7 @@ vi.mock("./runtime.js", () => ({
   }),
 }));
 
+import { resolveMSTeamsCardPressText } from "./card-press.js";
 import { msteamsOutbound } from "./outbound.js";
 
 describe("msteamsOutbound cfg threading", () => {
@@ -127,5 +130,66 @@ describe("msteamsOutbound cfg threading", () => {
         options: ["Pizza", "Sushi"],
       }),
     );
+  });
+
+  describe("a payload with buttons", () => {
+    const cfg = { channels: { msteams: { appId: "app" } } } as EasyConfig;
+
+    beforeEach(() => {
+      mocks.sendAdaptiveCardMSTeams.mockReset();
+      mocks.sendAdaptiveCardMSTeams.mockResolvedValue({ messageId: "card-1", conversationId: "conv-1" });
+    });
+
+    it("goes out as one Adaptive Card whose buttons hand back their values, in the thread it was sent to", async () => {
+      const result = await msteamsOutbound.sendPayload!({
+        cfg,
+        to: "conversation:19:room@thread.tacv2",
+        text: "",
+        threadId: "1700000000001",
+        payload: {
+          text: "Deploy now?",
+          interactive: {
+            blocks: [
+              {
+                type: "buttons",
+                buttons: [
+                  { label: "Yes", value: "opr:req-1:0", style: "primary" },
+                  { label: "No", value: "opr:req-1:1", style: "danger" },
+                ],
+              },
+            ],
+          },
+        },
+      });
+
+      expect(result).toEqual({ channel: "msteams", messageId: "card-1", conversationId: "conv-1" });
+      expect(mocks.sendMessageMSTeams).not.toHaveBeenCalled();
+      const sent = mocks.sendAdaptiveCardMSTeams.mock.calls[0]?.[0] as {
+        to: string;
+        threadId?: string;
+        card: { body: Array<{ text: string }>; actions: Array<{ title: string; data: Record<string, string> }> };
+      };
+      expect(sent.to).toBe("conversation:19:room@thread.tacv2");
+      expect(sent.threadId).toBe("1700000000001");
+      expect(sent.card.body.map((block) => block.text)).toEqual(["Deploy now?"]);
+      expect(sent.card.actions.map((action) => [action.title, resolveMSTeamsCardPressText(action.data)])).toEqual([
+        ["Yes", "opr:req-1:0"],
+        ["No", "opr:req-1:1"],
+      ]);
+    });
+
+    it("sends a payload without buttons as text", async () => {
+      await msteamsOutbound.sendPayload!({
+        cfg,
+        to: "conversation:abc",
+        text: "",
+        payload: { text: "just words" },
+      });
+
+      expect(mocks.sendAdaptiveCardMSTeams).not.toHaveBeenCalled();
+      expect(mocks.sendMessageMSTeams).toHaveBeenCalledWith(
+        expect.objectContaining({ to: "conversation:abc", text: "just words" }),
+      );
+    });
   });
 });

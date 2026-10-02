@@ -124,8 +124,12 @@ function describeMSTeamsMessageTool({
 }: Parameters<NonNullable<ChannelMessageActionAdapter["describeMessageTool"]>>[0]): ChannelMessageToolDiscovery {
   const enabled = cfg.channels?.msteams?.enabled !== false && Boolean(resolveMSTeamsCredentials(cfg.channels?.msteams));
   return {
-    actions: enabled ? (["poll"] satisfies ChannelMessageActionName[]) : [],
-    capabilities: enabled ? ["cards"] : [],
+    // `edit` replaces one of the bot's own messages; it is also how an
+    // answered question or approval settles its buttons.
+    actions: enabled ? (["poll", "edit"] satisfies ChannelMessageActionName[]) : [],
+    // Buttons go out as an Adaptive Card (`sendPayload`, `buttons.ts`), and a
+    // press comes back as an inbound of the button's value.
+    capabilities: enabled ? ["cards", "buttons"] : [],
     schema: enabled
       ? {
           properties: {
@@ -403,6 +407,40 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount, ProbeMSTeamsRe
             details: { ok: true, channel: "msteams", messageId: result.messageId },
           };
         }
+        if (ctx.action === "edit") {
+          const readParam = (...keys: string[]) => {
+            for (const key of keys) {
+              const value = ctx.params[key];
+              if (typeof value === "string" && value.trim()) {
+                return value;
+              }
+            }
+            return undefined;
+          };
+          const to = readParam("to", "target")?.trim();
+          const messageId = readParam("messageId", "message_id")?.trim();
+          const text = readParam("message", "text", "content");
+          if (!to || !messageId || text === undefined) {
+            const error =
+              "Editing a Teams message needs the conversation (to), the message's id (messageId) and the new text (message).";
+            return {
+              isError: true,
+              content: [{ type: "text" as const, text: error }],
+              details: { error },
+            };
+          }
+          const { editMessageMSTeams } = await loadMSTeamsChannelRuntime();
+          const result = await editMessageMSTeams({ cfg: ctx.cfg, to, messageId, text });
+          return {
+            content: [
+              {
+                type: "text" as const,
+                text: JSON.stringify({ ok: true, channel: "msteams", messageId: result.messageId }),
+              },
+            ],
+            details: { ok: true, channel: "msteams", messageId: result.messageId },
+          };
+        }
         // Return null to fall through to default handler
         return null as never;
       },
@@ -517,5 +555,9 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount, ProbeMSTeamsRe
       sendMedia: { resolve: (runtime) => runtime.msteamsOutbound.sendMedia },
       sendPoll: { resolve: (runtime) => runtime.msteamsOutbound.sendPoll },
     }),
+    sendPayload: async (ctx) => {
+      const { msteamsOutbound } = await loadMSTeamsChannelRuntime();
+      return await msteamsOutbound.sendPayload!(ctx);
+    },
   },
 });

@@ -5,10 +5,12 @@ import {
 import { msteamsOutbound as msteamsOutboundImpl } from "./outbound.js";
 import { probeMSTeams as probeMSTeamsImpl } from "./probe.js";
 import {
+  editMessageMSTeams as editMessageMSTeamsImpl,
   sendAdaptiveCardMSTeams as sendAdaptiveCardMSTeamsImpl,
   sendMessageMSTeams as sendMessageMSTeamsImpl,
 } from "./send.js";
 export const msTeamsChannelRuntime = {
+  editMessageMSTeams: editMessageMSTeamsImpl,
   listMSTeamsDirectoryGroupsLive: listMSTeamsDirectoryGroupsLiveImpl,
   listMSTeamsDirectoryPeersLive: listMSTeamsDirectoryPeersLiveImpl,
   msteamsOutbound: { ...msteamsOutboundImpl },
