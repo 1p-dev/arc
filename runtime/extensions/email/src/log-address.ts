@@ -7,9 +7,11 @@ const ADDRESS = /[^\s@<>"'(),;:[\]]+@([A-Za-z0-9.-]+[A-Za-z0-9])/g;
 
 /** The domain of an address, for a log line; `none` when there is no address. */
 export function logDomain(address: string | null | undefined): string {
-  const at = address ? address.lastIndexOf("@") : -1;
-  const domain = at >= 0 ? address!.slice(at + 1).trim().toLowerCase() : "";
-  return /^[a-z0-9.-]+$/.test(domain) ? domain : "none";
+  const domain = (address ?? "")
+    .slice((address ?? "").lastIndexOf("@") + 1)
+    .trim()
+    .toLowerCase();
+  return address?.includes("@") && /^[a-z0-9.-]+$/.test(domain) ? domain : "none";
 }
 
 /**
