@@ -211,13 +211,40 @@ describe("main-chat links", () => {
   });
 
   describe("reconciling against the config", () => {
-    it("forgets an unlink once the sender is pinned to that main chat again", async () => {
-      recordMainChatUnlinks([SENDER]);
+    const writtenAt = (ms: number) =>
+      ({
+        ...configWith([pin("telegram:555000123")]),
+        meta: { lastTouchedAt: new Date(ms).toISOString() },
+      }) as EasyConfig;
 
-      const summary = await reconcileMainChatLinks({ cfg: configWith([pin("telegram:555000123")]) });
+    it("forgets an unlink once a config written after it pins the sender again", async () => {
+      recordMainChatUnlinks([SENDER], 1_000_000);
+
+      const summary = await reconcileMainChatLinks({ cfg: writtenAt(1_000_001) });
 
       expect(summary.relinked).toBe(1);
       expect(isMainChatSenderUnlinked(SENDER)).toBe(false);
+    });
+
+    /**
+     * The CLI records the unlink and then writes the config, so a reconcile can still be
+     * holding the config from before: it shows the old binding, which is the one being
+     * removed, not the sender being linked again.
+     */
+    it("keeps a just-recorded unlink when the config it reconciles is older", async () => {
+      recordMainChatUnlinks([SENDER], 1_000_000);
+
+      const summary = await reconcileMainChatLinks({ cfg: writtenAt(999_999) });
+
+      expect(summary.relinked).toBe(0);
+      expect(isMainChatSenderUnlinked(SENDER)).toBe(true);
+    });
+
+    it("keeps the unlink when the config says nothing of when it was written", async () => {
+      recordMainChatUnlinks([SENDER], 1_000_000);
+
+      expect((await reconcileMainChatLinks({ cfg: configWith([pin()]) })).relinked).toBe(0);
+      expect(isMainChatSenderUnlinked(SENDER)).toBe(true);
     });
 
     it("clears the main chat's record of a recorded sender the CLI could not reach", async () => {

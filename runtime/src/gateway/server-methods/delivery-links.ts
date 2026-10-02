@@ -3,18 +3,24 @@ import { unpinDelivery } from "../../routing/main-chat-unlink.js";
 import { formatControlPlaneActor, resolveControlPlaneActor } from "../control-plane-audit.js";
 import { ErrorCodes, errorShape } from "../protocol/index.js";
 import { formatForLog } from "../ws-log.js";
+import { requireSkillsAcknowledgement } from "./config.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
 // The explicit unlink as an RPC: what `agents unpin-delivery` does, for callers with
 // no shell (an agent's gateway tool, the UI). A config write that drops a delivery
 // binding is not an unlink; this is. It sits under `config.` so it needs the same
-// admin scope as every config write, and it shares their write budget.
+// admin scope as every config write, shares their write budget and, like
+// config.patch and config.apply, refuses a caller that has not loaded the
+// config-safety skills (`acknowledged_skills_loaded: true`).
 
 export const deliveryLinkHandlers: GatewayRequestHandlers = {
   "config.delivery.unpin": async ({ params, respond, client, context }) => {
     const sessionKey = typeof params.sessionKey === "string" ? params.sessionKey.trim() : "";
     if (!sessionKey || sessionKey.length > 512) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "config.delivery.unpin requires sessionKey"));
+      return;
+    }
+    if (!requireSkillsAcknowledgement(params, "config.delivery.unpin", respond)) {
       return;
     }
     try {

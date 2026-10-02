@@ -74,7 +74,7 @@ describe("config.delivery.unpin", () => {
   });
 
   it("removes the binding, records the unlink and clears the main chat's record at once", async () => {
-    const [ok, result] = await call({ sessionKey: MAIN_KEY });
+    const [ok, result] = await call({ sessionKey: MAIN_KEY, acknowledged_skills_loaded: true });
 
     expect(ok).toBe(true);
     expect(result).toMatchObject({
@@ -104,9 +104,21 @@ describe("config.delivery.unpin", () => {
       writeOptions: { baseline: "test" },
     });
 
-    const [ok] = await call({ sessionKey: MAIN_KEY });
+    const [ok] = await call({ sessionKey: MAIN_KEY, acknowledged_skills_loaded: true });
 
     expect(ok).toBe(false);
     expect(writeConfigFileMock).not.toHaveBeenCalled();
+  });
+
+  it("refuses a caller that has not loaded the config-safety skills, like config.patch", async () => {
+    for (const ack of [undefined, false, "true"]) {
+      const [ok, , error] = await call({ sessionKey: MAIN_KEY, acknowledged_skills_loaded: ack });
+      expect(ok).toBe(false);
+      expect(error?.message).toContain("acknowledged_skills_loaded");
+    }
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+    expect(
+      isMainChatSenderUnlinked({ sessionKey: MAIN_KEY, channel: "telegram", accountId: "bot-a", peerId: "555000123" }),
+    ).toBe(false);
   });
 });

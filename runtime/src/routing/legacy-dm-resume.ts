@@ -180,7 +180,10 @@ function startedOnSanitizedConfig(): boolean {
  * that changes `bindings`, and at boot through `reconcileMainChatLinksAtBoot`.
  *
  * - A recorded sender that `cfg` pins to that main chat again was linked again, so
- *   the record is forgotten and the old self-healing covers them once more.
+ *   the record is forgotten and the old self-healing covers them once more. Only a
+ *   config written after the unlink (`meta.lastTouchedAt` later than `unlinkedAt`)
+ *   can say so: a reconcile still holding the config from before a just-recorded
+ *   unlink sees the old binding and must not undo the unlink.
  * - Every other recorded sender gets the main chat's record of them cleared, which
  *   covers an unlink made from the CLI (whose process cannot write the session
  *   store safely) or one whose clearing failed.
@@ -206,7 +209,10 @@ export async function reconcileMainChatLinks(params: {
       return summary;
     }
     const pinned = new Set(listMainChatLinks(cfg).map(mainChatLinkKey));
-    const relinked = unlinks.filter((link) => pinned.has(mainChatLinkKey(link)));
+    const writtenAt = Date.parse(cfg.meta?.lastTouchedAt ?? "");
+    const relinked = unlinks.filter(
+      (link) => pinned.has(mainChatLinkKey(link)) && Number.isFinite(writtenAt) && writtenAt > link.unlinkedAt,
+    );
     summary.relinked = forgetMainChatUnlinks(relinked);
     for (const link of unlinks) {
       if (pinned.has(mainChatLinkKey(link))) {
