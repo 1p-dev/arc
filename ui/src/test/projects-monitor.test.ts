@@ -170,6 +170,67 @@ describe("ProjectsMonitor", () => {
     expect(monitor.data).toBeNull();
     monitor.stop();
   });
+
+  // Until the first list lands the project scope is unresolved, and the route
+  // guard renders nothing: one failed `project.list` on a fresh page left the
+  // whole app blank until the socket happened to reconnect.
+  it("retries a failed first load until the list arrives, with no reconnect", async () => {
+    vi.useFakeTimers();
+    const gateway = new MockGateway();
+    gateway.failMessage = "database is locked";
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(monitor.error).toBe("database is locked");
+    expect(monitor.data).toBeNull();
+
+    gateway.failMessage = null;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(gateway.requests.filter(([method]) => method === "project.list")).toHaveLength(2);
+    expect(monitor.data?.projects).toEqual([PROJECT]);
+    expect(monitor.error).toBeNull();
+    monitor.stop();
+  });
+
+  it("backs off between first-load retries and stops retrying when stopped", async () => {
+    vi.useFakeTimers();
+    const gateway = new MockGateway();
+    gateway.failMessage = "projects unavailable";
+    const monitor = new ProjectsMonitor();
+    const listCalls = () =>
+      gateway.requests.filter(([method]) => method === "project.list").length;
+    monitor.start(gateway as never);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(listCalls()).toBe(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(listCalls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1_999);
+    expect(listCalls()).toBe(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(listCalls()).toBe(3);
+
+    monitor.stop();
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(listCalls()).toBe(3);
+  });
+
+  it("keeps the list it has when a later refresh fails, without retrying", async () => {
+    vi.useFakeTimers();
+    const gateway = new MockGateway();
+    const monitor = new ProjectsMonitor();
+    monitor.start(gateway as never);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(monitor.data?.projects).toEqual([PROJECT]);
+
+    gateway.failMessage = "projects unavailable";
+    gateway.emit("projects.updated");
+    await vi.advanceTimersByTimeAsync(300);
+    expect(monitor.error).toBe("projects unavailable");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(gateway.requests.filter(([method]) => method === "project.list")).toHaveLength(2);
+    expect(monitor.data?.projects).toEqual([PROJECT]);
+    monitor.stop();
+  });
 });
 
 describe("project RPC helpers", () => {

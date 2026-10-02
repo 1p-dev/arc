@@ -90,12 +90,30 @@ function normalizeProject(project: ProjectWire): Project {
   return { ...project, avatar, defaultWorkspaceId: project.defaultWorkspaceId ?? null };
 }
 
+/** Pauses before each retry of a failed first `project.list`; the last repeats. */
+const FIRST_LOAD_RETRY_MS = [1_000, 2_000, 5_000, 10_000, 30_000];
+
 export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
   private orchestrationUnsub: (() => void) | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
+  private loadOutcomeUnsubs: Array<() => void> = [];
+  private firstLoadRetryTimer: ReturnType<typeof setTimeout> | null = null;
+  private firstLoadRetries = 0;
 
   override start(gateway: GatewayClient): void {
     super.start(gateway);
+    // Until the first list lands the project scope is unresolved, and the
+    // route guard renders nothing, so a failed first load must not wait for a
+    // reconnect that may never come: it is retried with a growing pause. A
+    // failed refresh is not retried here, because the list already held stays
+    // in use and the next `projects.updated` refreshes it.
+    this.loadOutcomeUnsubs = [
+      this.on("error", () => this.scheduleFirstLoadRetry()),
+      this.on("change", () => {
+        this.firstLoadRetries = 0;
+        this.clearFirstLoadRetry();
+      }),
+    ];
     this.orchestrationUnsub?.();
     this.orchestrationUnsub = gateway.on("projects.updated", (event) => {
       const pinEvent = event as {
@@ -120,7 +138,27 @@ export class ProjectsMonitor extends ResourceMonitor<ProjectsState> {
     this.orchestrationUnsub = null;
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = null;
+    for (const unsub of this.loadOutcomeUnsubs) unsub();
+    this.loadOutcomeUnsubs = [];
+    this.clearFirstLoadRetry();
+    this.firstLoadRetries = 0;
     super.stop();
+  }
+
+  private scheduleFirstLoadRetry(): void {
+    if (this.data !== null || this.firstLoadRetryTimer) return;
+    const pause =
+      FIRST_LOAD_RETRY_MS[Math.min(this.firstLoadRetries, FIRST_LOAD_RETRY_MS.length - 1)];
+    this.firstLoadRetries += 1;
+    this.firstLoadRetryTimer = setTimeout(() => {
+      this.firstLoadRetryTimer = null;
+      void this.refresh();
+    }, pause);
+  }
+
+  private clearFirstLoadRetry(): void {
+    if (this.firstLoadRetryTimer) clearTimeout(this.firstLoadRetryTimer);
+    this.firstLoadRetryTimer = null;
   }
 
   private debouncedRefresh(): void {
