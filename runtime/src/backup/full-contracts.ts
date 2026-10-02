@@ -920,6 +920,22 @@ export interface ExportListRequest extends PageRequest {
   section?: ExportSection;
 }
 
+/**
+ * Something a chosen-items export carries that was not chosen, because a
+ * chosen item needs it. `projectHome`: the home Workspace of a project the
+ * chosen items belong to, which travels with them because a restored project
+ * needs its home. `dependency`: something a chosen item uses (a flow's
+ * workspace, a job's agent).
+ */
+export interface ExportAddition {
+  type: EntityTypeV7;
+  /** Its name, as the Backups page shows it. */
+  name: string;
+  why: "projectHome" | "dependency";
+  /** The project whose home it is, for `projectHome`. */
+  projectName?: string;
+}
+
 /** One row of the export list. */
 export interface ExportListItem {
   /** Export id. */
@@ -944,6 +960,8 @@ export interface ExportListItem {
   selection: SelectionV7;
   /** Ids left out of an `"all"` key, so a row can say "All agents but 2". */
   exclude?: NonNullable<ExportStartRequest["exclude"]>;
+  /** What the export carries beyond the selection, once packed; absent when nothing. */
+  added?: ExportAddition[];
   /** ISO expiry of the prepared parts, null when none or already gone. */
   expiresAt: string | null;
   /** Plain failure message for a failed export; never carries a secret, path or token. */

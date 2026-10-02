@@ -122,6 +122,7 @@ function toExportListItem(record: ExportRecord, paths: boolean): ExportListItem 
     section: exportSectionOf(record.selection, record.scope),
     selection: record.selection,
     ...(record.exclude ? { exclude: record.exclude } : {}),
+    ...(record.added && record.added.length > 0 ? { added: record.added } : {}),
     expiresAt:
       record.status === "ready" && record.ttlExpiresAt !== null ? new Date(record.ttlExpiresAt).toISOString() : null,
     error:

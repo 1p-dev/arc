@@ -27,7 +27,7 @@ import {
 } from "../../runtime/src/backup/import.js";
 import type { MasterManifestV6 } from "../../runtime/src/backup/manifest.js";
 import { settledBackgroundWork, startPreview } from "../../runtime/src/backup/import-background.js";
-import { getImport } from "../../runtime/src/backup/registry.js";
+import { getExport, getImport } from "../../runtime/src/backup/registry.js";
 import type {
   ExportScope,
   Selection,
@@ -107,13 +107,14 @@ function runScopedExport(
   scope: ExportScope,
   selection: Selection,
   includeWorkspaceFiles = false,
+  includeDependencies = true,
 ): Promise<ExportRecord> {
   return new Promise((resolve, reject) => {
     startExport({
       selection,
       scope,
       flags: {
-        includeDependencies: true,
+        includeDependencies,
         includeWorkspaceFiles,
         includeSecrets: false,
       },
@@ -398,6 +399,64 @@ describe("Project default Workspace backup", () => {
     expect(
       getDb().prepare("SELECT 1 FROM workspaces WHERE id = ?").get("source-home"),
     ).toBeUndefined();
+  });
+
+  it("says what a Workspaces export carries beyond the one ticked, the project's home, in its row and its note (v0.3.282 shakedown)", async () => {
+    // ai.host.example.com, 2026-10-02: one Workspace ticked in the Workspaces section
+    // brought the project's home Workspace and its 1,151 files; the row said
+    // "1 Workspace" and info.txt said 2. The home is required: a project the
+    // restore creates needs its home, so it travels and both say so.
+    const project = createProject({ name: "Testing" });
+    insertStandaloneWorkspace("testing-home", "Testing Workspace");
+    insertStandaloneWorkspace("testing-probe", "Probe");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "testing-home", access: "manage" });
+    setProjectDefaultWorkspace(project.id, "testing-home");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "testing-probe", access: "manage" });
+
+    // The Workspaces section's flags: no dependencies asked for, files ticked.
+    const exported = await runScopedExport(
+      { kind: "project", projectId: project.id },
+      { workspaces: ["testing-probe"] },
+      true,
+      false,
+    );
+    const manifest = readExportManifest(exported);
+    expect(
+      manifest.entities
+        .filter((entity) => entity.type === "workspace")
+        .map((entity) => [entity.id, entity.addedBy])
+        .toSorted(),
+    ).toEqual([
+      ["testing-home", "dependency"],
+      ["testing-probe", "selection"],
+    ]);
+    expect(getExport(exported.id)?.added).toEqual([
+      { type: "workspace", name: "Testing Workspace", why: "projectHome", projectName: "Testing" },
+    ]);
+    const exportDirectory = join(dataDir(), "backups", "exports", exported.id);
+    const infoName = readdirSync(exportDirectory).find((name) => name.endsWith("info.txt"));
+    const info = readFileSync(join(exportDirectory, infoName!), "utf-8");
+    expect(info).toContain("Holds: 1 project, 2 workspaces\n");
+    expect(info).toContain(
+      "Of these, not chosen but carried because the chosen items need them: 1 workspace (a project's home Workspace travels with anything from that project)\n",
+    );
+  });
+
+  it("adds nothing to a row or a note when the home itself was ticked", async () => {
+    const project = createProject({ name: "Ticked Home" });
+    insertStandaloneWorkspace("ticked-home", "Ticked Home Workspace");
+    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "ticked-home", access: "manage" });
+    setProjectDefaultWorkspace(project.id, "ticked-home");
+    const exported = await runScopedExport(
+      { kind: "project", projectId: project.id },
+      { workspaces: ["ticked-home"] },
+      false,
+      false,
+    );
+    expect(getExport(exported.id)?.added).toBeUndefined();
+    const exportDirectory = join(dataDir(), "backups", "exports", exported.id);
+    const infoName = readdirSync(exportDirectory).find((name) => name.endsWith("info.txt"));
+    expect(readFileSync(join(exportDirectory, infoName!), "utf-8")).not.toContain("Of these");
   });
 
   it("does not export untouched Project defaults from a narrow all-Projects selection", async () => {

@@ -23,6 +23,7 @@ export function ProjectScopePicker({
   const { projects } = useProject();
   const labelId = useId();
   const value = scope.kind === "allProjects" ? ALL_PROJECTS : scope.kind === "project" ? scope.projectId : undefined;
+  const home = homeWorkspaceNote(scope, projects);
   return (
     <div role="group" aria-labelledby={labelId} className="mb-4 space-y-1.5">
       <div id={labelId} className="text-xs font-medium">Project scope</div>
@@ -33,8 +34,30 @@ export function ProjectScopePicker({
         specialOption={{ value: ALL_PROJECTS, label: "All projects" }}
         triggerClassName="sm:w-72"
       />
+      {home ? <p className="text-xs text-muted-foreground" data-project-home-note>{home}</p> : null}
     </div>
   );
+}
+
+/**
+ * What an export from this scope carries besides what is ticked: the home
+ * Workspace of each project it touches, since a project the restore creates
+ * needs its home. The export's row names it afterwards.
+ */
+export function homeWorkspaceNote(
+  scope: ExportScope,
+  projects: ReadonlyArray<{ id: string; name: string; defaultWorkspaceId?: string | null }>,
+): string | null {
+  if (scope.kind === "allProjects") {
+    return "Each project the chosen items belong to brings its home Workspace too, with its files when workspace files are included.";
+  }
+  if (scope.kind !== "project") {
+    return null;
+  }
+  const project = projects.find((candidate) => candidate.id === scope.projectId);
+  return project?.defaultWorkspaceId
+    ? `Anything exported from ${project.name} brings its home Workspace too, with its files when workspace files are included: a project the restore creates needs its home.`
+    : null;
 }
 
 export function scopeKey(scope: ExportScope): string {

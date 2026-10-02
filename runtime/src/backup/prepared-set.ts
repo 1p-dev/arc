@@ -82,6 +82,7 @@ import {
   type PreparedSetManifest,
   type PreparedSetMode,
 } from "./full-contracts.js";
+import type { EntityType } from "./manifest.js";
 import { InvalidCursorError, clampLimit, encodeCursor, readCursor } from "./paging.js";
 import { flaggedFilesNote, readerLegacyNotes, readerStatusNotes, readerText, secretFilesNote } from "./reader-view.js";
 import {
@@ -626,6 +627,18 @@ function serveInfo(params: {
   }).token;
 }
 
+/** Per kind, the manifest's entities carried because a chosen item needs them. */
+function addedCounts(entities: unknown): Partial<Record<EntityType, number>> {
+  const counts: Partial<Record<EntityType, number>> = {};
+  for (const entity of Array.isArray(entities) ? entities : []) {
+    const { type, addedBy } = (entity ?? {}) as { type?: unknown; addedBy?: unknown };
+    if (addedBy === "dependency" && typeof type === "string") {
+      counts[type as EntityType] = (counts[type as EntityType] ?? 0) + 1;
+    }
+  }
+  return counts;
+}
+
 /** The note written beside a finished set, from its manifest: counts and facts, never a name or a path. */
 function preparedSetInfo(manifest: Record<string, unknown> & { parts: unknown[] }, encrypted: boolean): string {
   const summary = (manifest.summary ?? null) as ManifestSummaryV7 | null;
@@ -638,6 +651,7 @@ function preparedSetInfo(manifest: Record<string, unknown> & { parts: unknown[] 
     version: summary?.sourceRuntimeVersion ?? "unknown",
     wholeInstance: scope?.kind === "instance",
     counts: summary?.counts ?? {},
+    added: addedCounts(manifest.entities),
     projects: Array.isArray(manifest.projects) ? manifest.projects.length : 0,
     includesSecrets: summary?.includesSecrets === true, // secret-scan-ok: a flag, not a credential
     encrypted,

@@ -1,4 +1,4 @@
-import { SELECTION_KEY_BY_TYPE } from "@/gateway/backupContracts";
+import { SELECTION_KEY_BY_TYPE, type ExportAddition } from "@/gateway/backupContracts";
 
 type SelectionLabel = {
   singular: string;
@@ -52,4 +52,26 @@ export function entitySummary(selection: object): string {
     }
   }
   return parts.length > 0 ? parts.join(", ") : "(empty)";
+}
+
+/** How many additions a row names before it counts the rest. */
+const ADDITIONS_NAMED = 3;
+
+/**
+ * What a chosen-items export carries beyond what was ticked, for its row:
+ * "Also holds Testing Workspace, the home Workspace of Testing", or null when
+ * nothing was added. A project's home travels with anything from that project,
+ * so a restore can recreate the project.
+ */
+export function additionsSummary(added: readonly ExportAddition[] | undefined): string | null {
+  if (!added || added.length === 0) {
+    return null;
+  }
+  const named = added.slice(0, ADDITIONS_NAMED).map((item) =>
+    item.why === "projectHome"
+      ? `${item.name}, the home Workspace of ${item.projectName ?? "its project"}`
+      : `${item.name} (${entityTypeLabel(item.type)}), which a chosen item uses`,
+  );
+  const more = added.length - named.length;
+  return `Also holds ${named.join("; ")}${more > 0 ? `; and ${more} more` : ""}.`;
 }

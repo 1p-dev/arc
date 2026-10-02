@@ -530,6 +530,15 @@ export interface ExportListRequest extends PageRequest {
 /** Why a listed backup failed, for its row's short reason. */
 export type ExportFailureCode = "credentialShaped" | "interrupted" | "notDownloadedInTime" | "failed";
 
+/** Something a chosen-items export carries that was not chosen, because a chosen item needs it. */
+export interface ExportAddition {
+  type: EntityTypeV7;
+  name: string;
+  /** `projectHome`: a project's home Workspace, which travels with anything from that project. */
+  why: "projectHome" | "dependency";
+  projectName?: string;
+}
+
 export interface ExportListItem {
   exportId: string;
   kind: "full" | "selective";
@@ -542,6 +551,7 @@ export interface ExportListItem {
   section: ExportSection | null;
   selection: SelectionV7;
   exclude?: NonNullable<ExportStartRequest["exclude"]>;
+  added?: ExportAddition[];
   expiresAt: string | null;
   error: string | null;
   errorCode?: ExportFailureCode | null;

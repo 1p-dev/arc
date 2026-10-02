@@ -22,7 +22,7 @@ import {
   type ExportStatusResponse,
   type Selection,
 } from "@/gateway/backupApi";
-import { entitySummary } from "./export-summary";
+import { additionsSummary, entitySummary } from "./export-summary";
 import { clickDownload } from "./downloads";
 import { ExportNotes } from "./ExportNotes";
 import { SET_DOWNLOAD_ICONS, SetDownloadButton, setDownloadChoices, useSetDownload } from "./set-download";
@@ -345,6 +345,7 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
   };
 
   const summary = item.kind === "full" ? "Full backup" : entitySummary(item.selection);
+  const alsoHolds = item.kind === "full" ? null : additionsSummary(item.added);
   const failed = status === "failed";
   const error = detail?.error ?? item.error;
   const partCount = detail && detail.parts.length > 0 ? detail.parts.length : item.partCount;
@@ -400,6 +401,7 @@ function ExportRow({ item, onChange }: { item: ExportListItem; onChange: () => v
               <span className="min-w-0 truncate text-sm font-medium text-foreground">{summary}</span>
               <span className="shrink-0 text-xs text-muted-foreground">{formatWhen(item.createdAt)}</span>
             </div>
+            {alsoHolds ? <p className="text-xs text-muted-foreground" data-row-added>{alsoHolds}</p> : null}
             {meta.length > 0 ? <p className="text-xs text-muted-foreground" data-row-meta>{meta.join(" · ")}</p> : null}
             {failed ? (
               <div className="text-xs" data-row-failure>

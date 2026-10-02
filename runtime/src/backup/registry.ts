@@ -2,6 +2,7 @@
 
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
 import type {
+  ExportAddition,
   ExportFailureCode,
   ExportStartRequest,
   ExportWarning,
@@ -41,6 +42,8 @@ export interface ExportRecord {
   error: string | null;
   /** What kind of failure, set with `error`. */
   errorCode: ExportFailureCode | null;
+  /** What it carries beyond the selection, recorded once packed (`setExportAdditions`). */
+  added?: ExportAddition[];
 }
 
 export interface ExportPartRecord {
@@ -91,6 +94,7 @@ interface ExportRow {
   ttlExpiresAt: number | null;
   error: string | null;
   errorCode?: string | null;
+  addedJson?: string | null;
 }
 
 function rowToExport(row: ExportRow): ExportRecord {
@@ -112,6 +116,7 @@ function rowToExport(row: ExportRow): ExportRecord {
     ttlExpiresAt: row.ttlExpiresAt,
     error: row.error,
     errorCode: row.status === "failed" ? ((row.errorCode as ExportFailureCode | null | undefined) ?? "failed") : null,
+    ...(row.addedJson ? { added: JSON.parse(row.addedJson) as ExportAddition[] } : {}),
   };
 }
 
@@ -198,6 +203,13 @@ export function markExportReady(id: string, partCount: number, totalBytes: numbe
        SET status = 'ready', partCount = ?, totalBytes = ?, ttlExpiresAt = ?
        WHERE id = ?`,
   ).run(...sqlParams(partCount, totalBytes, ttlExpiresAt, id));
+}
+
+/** Records what an export carries beyond its selection, so its row can say so. */
+export function setExportAdditions(id: string, added: readonly ExportAddition[]): void {
+  getDb()
+    .prepare(`UPDATE backup_exports SET addedJson = ? WHERE id = ?`)
+    .run(...sqlParams(added.length > 0 ? JSON.stringify(added) : null, id));
 }
 
 /** The most notes an export keeps; beyond them the counts say how many more there were. */

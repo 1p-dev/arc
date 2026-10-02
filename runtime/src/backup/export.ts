@@ -14,6 +14,7 @@ import { resolveSelection, type ResolvedEntity } from "./deps.js";
 import {
   EXPORT_SKIPPED_LISTED,
   INSTANCE_ENTITY_TYPE,
+  type ExportAddition,
   type ExportFailureCode,
   type ManifestSummaryV7,
   type MasterManifestV7,
@@ -51,6 +52,7 @@ import {
   getExport,
   markExportFailed,
   markExportReady,
+  setExportAdditions,
   setExportNotes,
   type ExportNoteRecord,
   type ExportRecord,
@@ -307,6 +309,33 @@ export async function resolveExportEntities(options: {
   return { resolved, selectedProjectIds, selectedProjectGraph, requiredDefaultWorkspaceKeys };
 }
 
+/**
+ * What a packed export carries that was not chosen, and why: a touched
+ * project's home Workspace (`requiredDefaultWorkspaceKeys`), or something a
+ * chosen item uses. Names only; the row shows them, the note beside the set
+ * counts them.
+ */
+export function exportAdditions(
+  entities: readonly ManifestEntity[],
+  graph: ExportProjectGraph,
+  requiredDefaultWorkspaceKeys: ReadonlySet<string>,
+): ExportAddition[] {
+  return entities
+    .filter((entity) => entity.addedBy === "dependency")
+    .map((entity): ExportAddition => {
+      if (!requiredDefaultWorkspaceKeys.has(`${entity.type}:${entity.id}`)) {
+        return { type: entity.type, name: entity.name, why: "dependency" };
+      }
+      const project = graph.projects.find((candidate) => candidate.defaultWorkspaceSourceId === entity.id);
+      return {
+        type: entity.type,
+        name: entity.name,
+        why: "projectHome",
+        ...(project ? { projectName: project.name } : {}),
+      };
+    });
+}
+
 /** The flags every packer of one export reads, with the writer it appends to. */
 export function packContextFor(writer: ZipPartWriter, flags: ExportFlags, projectIds: readonly string[]): PackContext {
   return {
@@ -448,6 +477,9 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   }
 
   notePackProgress(exportId, resolved.length, resolved.length);
+  // What it carries beyond the selection, for its row; the note beside the set
+  // counts the same from the manifest (`preparedSetInfo`).
+  setExportAdditions(exportId, exportAdditions(entities, selectedProjectGraph, requiredDefaultWorkspaceKeys));
 
   const exportedGraph = filterGraphToExportedEntities(selectedProjectGraph, entities, selectedProjectIds);
   const exportedProjects = await appendProjectAvatars(writer, exportedGraph);
