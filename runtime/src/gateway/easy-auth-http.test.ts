@@ -9,6 +9,7 @@ import { getEasyBuildInfo } from "../platform/build-info.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import { createEasyAuthHttpHandler, type EasyAuthHttpHandler } from "./easy-auth-http.js";
+import { createLoginThrottle, resolveLoginClient, type LoginThrottleMode } from "./easy-auth-login-throttle.js";
 import {
   EASY_AUTH_BOOTSTRAP_SCOPES,
   EASY_AUTH_TOKEN_LIFETIME_MS,
@@ -1306,118 +1307,191 @@ describe("device sign-in endpoints", () => {
 });
 
 describe("sign-in throttle", () => {
+  // Documentation addresses (RFC 5737): public, so the gateway sees them directly.
   const ATTACKER = "203.0.113.7";
   const OPERATOR = "198.51.100.20";
 
-  function attempt(handler: EasyAuthHttpHandler, password: string, remoteAddress: string, username = "admin") {
+  function attempt(
+    handler: EasyAuthHttpHandler,
+    password: string,
+    remoteAddress: string,
+    options: { username?: string; headers?: Record<string, string> } = {},
+  ) {
     return dispatch(handler, {
       method: "POST",
       path: "/api/auth/login",
-      body: { username, password },
+      body: { username: options.username ?? "admin", password },
+      headers: options.headers,
       remoteAddress,
     });
+  }
+
+  function throttled(mode: LoginThrottleMode, lines: string[] = []) {
+    return createLoginThrottle({ mode, log: (line) => lines.push(line) });
   }
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it("refuses the 11th wrong password from one address without hashing it", async () => {
+  describe("enforce", () => {
+    it("refuses the 11th wrong password from one address without hashing it, and says how long to wait", async () => {
+      const service = await createService();
+      const login = vi.spyOn(service, "login");
+      const lines: string[] = [];
+      const handler = createEasyAuthHttpHandler({ service, loginThrottle: throttled("enforce", lines) });
+
+      for (let i = 0; i < 10; i += 1) {
+        expect((await attempt(handler, `guess-${i}`, ATTACKER)).status).toBe(401);
+      }
+      expect(login).toHaveBeenCalledTimes(10);
+
+      const refused = await attempt(handler, "guess-10", ATTACKER);
+      expect(refused.status).toBe(429);
+      const retryAfter = Number(refused.headers["retry-after"]);
+      expect(retryAfter).toBeGreaterThan(14 * 60);
+      expect(parseJson(refused)).toEqual({ error: "Too many sign-in attempts", retryAfterSeconds: retryAfter });
+      // A lockout that checked the password first would tell the guesser when it
+      // was right, so the right one is refused here too, and nothing is hashed.
+      expect((await attempt(handler, "admin-password", ATTACKER)).status).toBe(429);
+      expect(login).toHaveBeenCalledTimes(10);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("sign-in locked");
+      expect(lines[0]).toContain("via direct");
+    });
+
+    it("leaves the same account untouched from another address, and other accounts from the same one", async () => {
+      const service = await createService();
+      await service.createUser("member", "member-password");
+      const handler = createEasyAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+      for (let i = 0; i < 10; i += 1) {
+        await attempt(handler, `guess-${i}`, ATTACKER);
+      }
+      expect((await attempt(handler, "guess-10", ATTACKER)).status).toBe(429);
+
+      expect((await attempt(handler, "wrong-once", OPERATOR)).status).toBe(401);
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+      expect((await attempt(handler, "member-password", ATTACKER, { username: "member" })).status).toBe(200);
+    });
+
+    it("lets the right password in again once the window has passed", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const service = await createService();
+      const handler = createEasyAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+      for (let i = 0; i < 10; i += 1) {
+        await attempt(handler, `typo-${i}`, OPERATOR);
+      }
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(429);
+
+      vi.setSystemTime(Date.now() + 15 * 60 * 1000 + 1000);
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+    });
+
+    it("counts only wrong passwords: right ones are never limited and clear the count", async () => {
+      const service = await createService();
+      const handler = createEasyAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+
+      for (let i = 0; i < 15; i += 1) {
+        expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+      }
+      for (let i = 0; i < 9; i += 1) {
+        await attempt(handler, `typo-${i}`, OPERATOR);
+      }
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+      for (let i = 0; i < 9; i += 1) {
+        expect((await attempt(handler, `typo-again-${i}`, OPERATOR)).status).toBe(401);
+      }
+      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
+    });
+
+    it("does not let a parallel burst past the limit while the first guesses are hashing", async () => {
+      const service = await createService();
+      const login = vi.spyOn(service, "login");
+      const handler = createEasyAuthHttpHandler({ service, loginThrottle: throttled("enforce") });
+
+      const statuses = (
+        await Promise.all(Array.from({ length: 16 }, (_, i) => attempt(handler, `burst-${i}`, ATTACKER)))
+      ).map((response) => response.status);
+      expect(statuses.filter((status) => status === 401)).toHaveLength(10);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(6);
+      expect(login).toHaveBeenCalledTimes(10);
+    });
+
+    it("refuses a visitor a trusted proxy named, and not the visitor behind it", async () => {
+      const service = await createService();
+      const handler = createEasyAuthHttpHandler({
+        service,
+        loginThrottle: throttled("enforce"),
+        resolveLoginClient: (req) => resolveLoginClient(req, { trustedProxies: ["10.0.0.0/8"] }),
+      });
+      const viaProxy = (client: string) => ({ headers: { "x-forwarded-for": client } });
+      for (let i = 0; i < 10; i += 1) {
+        await attempt(handler, `guess-${i}`, "10.0.0.5", viaProxy(ATTACKER));
+      }
+      expect((await attempt(handler, "guess-10", "10.0.0.5", viaProxy(ATTACKER))).status).toBe(429);
+      // Same proxy socket, different visitor behind it.
+      expect((await attempt(handler, "admin-password", "10.0.0.5", viaProxy(OPERATOR))).status).toBe(200);
+    });
+
+    it("never refuses where every visitor shares one address: loopback, or a proxy that is not trusted or names nobody", async () => {
+      const service = await createService();
+      const lines: string[] = [];
+      const handler = createEasyAuthHttpHandler({
+        service,
+        loginThrottle: throttled("enforce", lines),
+        resolveLoginClient: (req) => resolveLoginClient(req, { trustedProxies: ["10.0.0.0/8"] }),
+      });
+      const shared: Array<[string, Record<string, string> | undefined, string]> = [
+        ["127.0.0.1", undefined, "loopback"],
+        ["10.0.0.5", undefined, "untrusted-proxy"],
+        ["192.0.2.50", { "x-forwarded-for": ATTACKER }, "untrusted-proxy"],
+      ];
+      for (const [remoteAddress, headers, via] of shared) {
+        for (let i = 0; i < 12; i += 1) {
+          expect((await attempt(handler, `guess-${i}`, remoteAddress, { headers })).status).toBe(401);
+        }
+        expect((await attempt(handler, "admin-password", remoteAddress, { headers })).status).toBe(200);
+        expect(lines.at(-1)).toContain(`would lock: account`);
+        expect(lines.at(-1)).toContain(`via ${via}`);
+      }
+      expect(lines).toHaveLength(3);
+    });
+  });
+
+  it("refuses nothing in warn mode, the default, and writes one line naming neither address nor username", async () => {
     const service = await createService();
     const login = vi.spyOn(service, "login");
-    const handler = createEasyAuthHttpHandler({ service });
+    const lines: string[] = [];
+    const warned = createEasyAuthHttpHandler({ service, loginThrottle: throttled("warn", lines) });
 
-    for (let i = 0; i < 10; i += 1) {
+    for (let i = 0; i < 25; i += 1) {
+      expect((await attempt(warned, `guess-${i}`, ATTACKER)).status).toBe(401);
+    }
+    expect((await attempt(warned, "admin-password", ATTACKER)).status).toBe(200);
+    expect(login).toHaveBeenCalledTimes(26);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(
+      /^\[auth\] sign-in would lock: account [0-9a-f]{16} via direct, 10 wrong passwords in 15 min \(mode warn; limits reached since start: 1\)$/,
+    );
+    expect(lines[0]).not.toContain(ATTACKER);
+    expect(lines[0]).not.toContain("admin");
+
+    // No throttle given: the handler builds one in the default mode, which refuses nothing.
+    const byDefault = createEasyAuthHttpHandler({ service });
+    for (let i = 0; i < 12; i += 1) {
+      expect((await attempt(byDefault, `guess-${i}`, ATTACKER)).status).toBe(401);
+    }
+    expect((await attempt(byDefault, "admin-password", ATTACKER)).status).toBe(200);
+  });
+
+  it("counts and logs nothing when off", async () => {
+    const service = await createService();
+    const lines: string[] = [];
+    const handler = createEasyAuthHttpHandler({ service, loginThrottle: throttled("off", lines) });
+    for (let i = 0; i < 12; i += 1) {
       expect((await attempt(handler, `guess-${i}`, ATTACKER)).status).toBe(401);
     }
-    expect(login).toHaveBeenCalledTimes(10);
-
-    const refused = await attempt(handler, "guess-10", ATTACKER);
-    expect(refused.status).toBe(429);
-    expect(Number(refused.headers["retry-after"])).toBeGreaterThan(14 * 60);
-    expect(parseJson(refused)).toEqual({ error: "Too many sign-in attempts" });
-    // A lockout that checked the password first would tell the guesser when it
-    // was right, so the right one is refused here too, and nothing is hashed.
-    expect((await attempt(handler, "admin-password", ATTACKER)).status).toBe(429);
-    expect(login).toHaveBeenCalledTimes(10);
-  });
-
-  it("leaves the same account untouched from another address, and other accounts from the same one", async () => {
-    const service = await createService();
-    await service.createUser("member", "member-password");
-    const handler = createEasyAuthHttpHandler({ service });
-    for (let i = 0; i < 10; i += 1) {
-      await attempt(handler, `guess-${i}`, ATTACKER);
-    }
-    expect((await attempt(handler, "guess-10", ATTACKER)).status).toBe(429);
-
-    expect((await attempt(handler, "wrong-once", OPERATOR)).status).toBe(401);
-    expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
-    expect((await attempt(handler, "member-password", ATTACKER, "member")).status).toBe(200);
-  });
-
-  it("lets the right password in again once the window has passed", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const service = await createService();
-    const handler = createEasyAuthHttpHandler({ service });
-    for (let i = 0; i < 10; i += 1) {
-      await attempt(handler, `typo-${i}`, OPERATOR);
-    }
-    expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(429);
-
-    vi.setSystemTime(Date.now() + 15 * 60 * 1000 + 1000);
-    expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
-  });
-
-  it("counts only wrong passwords: right ones are never limited and clear the count", async () => {
-    const service = await createService();
-    const handler = createEasyAuthHttpHandler({ service });
-
-    for (let i = 0; i < 15; i += 1) {
-      expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
-    }
-    for (let i = 0; i < 9; i += 1) {
-      await attempt(handler, `typo-${i}`, OPERATOR);
-    }
-    expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
-    for (let i = 0; i < 9; i += 1) {
-      expect((await attempt(handler, `typo-again-${i}`, OPERATOR)).status).toBe(401);
-    }
-    expect((await attempt(handler, "admin-password", OPERATOR)).status).toBe(200);
-  });
-
-  it("does not let a parallel burst past the limit while the first guesses are hashing", async () => {
-    const service = await createService();
-    const login = vi.spyOn(service, "login");
-    const handler = createEasyAuthHttpHandler({ service });
-
-    const statuses = (
-      await Promise.all(Array.from({ length: 16 }, (_, i) => attempt(handler, `burst-${i}`, ATTACKER)))
-    ).map((response) => response.status);
-    expect(statuses.filter((status) => status === 401)).toHaveLength(10);
-    expect(statuses.filter((status) => status === 429)).toHaveLength(6);
-    expect(login).toHaveBeenCalledTimes(10);
-  });
-
-  it("reads the address from the gateway's resolver when one is given", async () => {
-    const service = await createService();
-    const handler = createEasyAuthHttpHandler({
-      service,
-      resolveClientIp: (req) => req.headers["x-test-client"] as string | undefined,
-    });
-    const from = (client: string, password: string) =>
-      dispatch(handler, {
-        method: "POST",
-        path: "/api/auth/login",
-        body: { username: "admin", password },
-        headers: { "x-test-client": client },
-        remoteAddress: "10.0.0.5",
-      });
-    for (let i = 0; i < 10; i += 1) {
-      await from(ATTACKER, `guess-${i}`);
-    }
-    expect((await from(ATTACKER, "guess-10")).status).toBe(429);
-    // Same proxy socket, different visitor behind it.
-    expect((await from(OPERATOR, "admin-password")).status).toBe(200);
+    expect((await attempt(handler, "admin-password", ATTACKER)).status).toBe(200);
+    expect(lines).toEqual([]);
   });
 });

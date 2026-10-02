@@ -7,14 +7,18 @@ import { logInfo, logWarn } from "../logger.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
-import { createLoginThrottle, type LoginThrottle } from "./easy-auth-login-throttle.js";
+import {
+  createLoginThrottle,
+  resolveLoginClient,
+  type LoginClient,
+  type LoginThrottle,
+} from "./easy-auth-login-throttle.js";
 import {
   DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE,
   type EasyAuthDeviceCodeRequest,
   type EasyAuthService,
   type EasyAuthUser,
 } from "./easy-auth-service.js";
-import { resolveRequestClientIp } from "./net.js";
 import { parseGatewayRole, type GatewayRole } from "./role-policy.js";
 
 export const DEFAULT_EASY_AUTH_MAX_JSON_BYTES = 64 * 1024;
@@ -57,12 +61,12 @@ export type EasyAuthHttpHandlerOptions = {
   now?: () => Date;
   buildIdentity?: () => EasyAuthBuildIdentity;
   /**
-   * The address a request came from, for the sign-in throttle. The gateway
-   * passes one that honours its trusted proxies; without it, the socket's own
-   * address is used.
+   * The address a sign-in came from and how it was learned, for the sign-in
+   * throttle. The gateway passes one that honours its trusted proxies; without
+   * it, no proxy is trusted.
    */
-  resolveClientIp?: (req: IncomingMessage) => string | undefined;
-  /** Counts wrong passwords on `/api/auth/login`; one per handler by default. */
+  resolveLoginClient?: (req: IncomingMessage) => LoginClient;
+  /** Counts wrong passwords on `/api/auth/login`; one per handler, in the default mode, by default. */
   loginThrottle?: LoginThrottle;
 };
 
@@ -661,7 +665,7 @@ async function handleAuthRoute(params: {
   service: EasyAuthService;
   maxJsonBodyBytes: number;
   gatewayProbe: EasyAuthGatewayProbe;
-  resolveClientIp: (req: IncomingMessage) => string | undefined;
+  resolveLoginClient: (req: IncomingMessage) => LoginClient;
   loginThrottle: LoginThrottle;
 }): Promise<void> {
   const { route, req, res, service } = params;
@@ -686,11 +690,14 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
-    // Refused before the password is hashed: see easy-auth-login-throttle.ts.
-    const admitted = params.loginThrottle.admit({ clientIp: params.resolveClientIp(req), username });
+    // Counted, and refused only in enforce mode, before the password is hashed:
+    // see easy-auth-login-throttle.ts.
+    const admitted = params.loginThrottle.admit({ client: params.resolveLoginClient(req), username });
     if (admitted.kind === "throttled") {
-      res.setHeader("Retry-After", String(Math.max(1, Math.ceil(admitted.retryAfterMs / 1000))));
-      sendJson(res, 429, { error: "Too many sign-in attempts" });
+      // The sign-in page words the wait from `retryAfterSeconds`.
+      const retryAfterSeconds = Math.max(1, Math.ceil(admitted.retryAfterMs / 1000));
+      res.setHeader("Retry-After", String(retryAfterSeconds));
+      sendJson(res, 429, { error: "Too many sign-in attempts", retryAfterSeconds });
       return;
     }
     if (admitted.kind === "busy") {
@@ -700,6 +707,7 @@ async function handleAuthRoute(params: {
     }
     const session = await admitted.attempt.verify(() => service.login(username, password, deviceId));
     if (!session) {
+      admitted.attempt.failed();
       sendEmpty(res, 401);
       return;
     }
@@ -1105,8 +1113,7 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
   const readinessRepair =
     options.readinessRepair ??
     ((reason: string) => repairGatewayReadinessFiles(reason, { info: logInfo, warn: logWarn }));
-  const resolveClientIp =
-    options.resolveClientIp ?? ((req: IncomingMessage) => resolveRequestClientIp(req) ?? req.socket?.remoteAddress);
+  const resolveLoginClientFor = options.resolveLoginClient ?? ((req: IncomingMessage) => resolveLoginClient(req));
   const loginThrottle = options.loginThrottle ?? createLoginThrottle();
 
   // Warm-up is terminal once it reaches ready or failed, so /health answers
@@ -1213,7 +1220,7 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
           service: options.service,
           maxJsonBodyBytes,
           gatewayProbe,
-          resolveClientIp,
+          resolveLoginClient: resolveLoginClientFor,
           loginThrottle,
         });
       }
