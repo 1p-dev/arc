@@ -1,14 +1,18 @@
-import type { EasyConfig } from "../config/config.js";
+import { type EasyConfig, readConfigFileSnapshot } from "../config/config.js";
 import { SessionStore } from "../config/sessions.js";
 import type { SessionEntry } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
+import { getStartupDegradedState } from "../infra/startup-degraded.js";
 import { deliveryContextFromSession } from "../utils/delivery-context.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import {
-  listUnlinkedMainChatLinks,
+  forgetMainChatUnlinks,
+  isAgentMainChatKey,
+  isMainChatSenderUnlinked,
+  listMainChatLinks,
+  listMainChatUnlinks,
+  type MainChatLink,
   mainChatLinkKey,
-  recordMainChatLinks,
-  wasMainChatLinkRemoved,
 } from "./main-chat-links.js";
 import { setLegacyDirectResumeProbe, type LegacyDirectResumeProbe } from "./resolve-route.js";
 import {
@@ -39,9 +43,10 @@ import {
  * - The marker must match the inbound sender exactly. Any other sender, and any
  *   read error at all, falls through to the canonical per-sender key - the same
  *   fail-open-to-isolation rule the rest of #437 follows.
- * - It never fires for a peer the operator unlinked from the main chat by removing
- *   its delivery binding (`main-chat-links.ts`). The marker outlives the binding, so
- *   without this the unlink was undone by the peer's next message.
+ * - It never fires for a sender the operator explicitly unlinked from the main chat
+ *   (`main-chat-links.ts`). The marker outlives the binding, so without this the
+ *   unlink was undone by the sender's next message. A binding dropped by a plain
+ *   config write is not an unlink, and this continuity still covers it.
  */
 /**
  * The channel, account and peer a main session was last conversing with -- the only
@@ -113,7 +118,7 @@ export function createLegacyDirectResumeProbe(): LegacyDirectResumeProbe {
         return null;
       }
       if (
-        wasMainChatLinkRemoved(params.cfg, {
+        isMainChatSenderUnlinked({
           sessionKey: mainSessionKey,
           channel: params.channel,
           accountId: params.accountId,
@@ -135,68 +140,112 @@ export function installLegacyDirectResumeProbe(): void {
 }
 
 /**
- * Applies the operator's unlinks to the main chats they name. Called at boot, before
- * the legacy sweep, and on every reload that changes `bindings`, so it sees a binding
- * removed by any path: the CLI, a config RPC, an agent's config write or a hand edit.
+ * Clears the main chat's last channel record when it names this sender, so the main
+ * chat stops replying there and no inference can relink it. The chat, its history and
+ * its place in the list stay. Runtime-only: the session store's lock is per process.
+ */
+export async function clearMainChatRecordOf(cfg: EasyConfig, link: MainChatLink): Promise<boolean> {
+  // Only ever an agent's main chat: the agent id picks a session store, so a key
+  // read from the record file is checked before it can name one.
+  const agentId = isAgentMainChatKey(cfg, link.sessionKey) ? parseAgentSessionKey(link.sessionKey)?.agentId : undefined;
+  if (!agentId) {
+    return false;
+  }
+  const storePath = resolveStorePath(cfg.session?.store, { agentId });
+  let cleared = false;
+  await SessionStore.mutate(storePath, link.sessionKey, (existing) => {
+    const marker = readLegacyDirectMarker(existing);
+    if (!existing || !marker || mainChatLinkKey({ sessionKey: link.sessionKey, ...marker }) !== mainChatLinkKey(link)) {
+      return undefined;
+    }
+    cleared = true;
+    return {
+      ...existing,
+      deliveryContext: undefined,
+      lastChannel: undefined,
+      lastTo: undefined,
+      lastAccountId: undefined,
+      lastThreadId: undefined,
+    };
+  });
+  return cleared;
+}
+
+function startedOnSanitizedConfig(): boolean {
+  return getStartupDegradedState().entries.some((entry) => entry.code === "CONFIG_SANITIZED");
+}
+
+/**
+ * Brings the recorded explicit unlinks in line with `cfg`. Called on every reload
+ * that changes `bindings`, and at boot through `reconcileMainChatLinksAtBoot`.
  *
- * It first remembers every main-chat link `cfg` has, then, for each remembered link
- * `cfg` no longer has, clears the main chat's last channel record if it still names
- * that peer. With the record gone, neither the resume probe nor the sweep has
- * anything to infer a link from, and the main chat stops treating that peer as its
- * reply destination. The chat itself, its history and its place in the list stay.
+ * - A recorded sender that `cfg` pins to that main chat again was linked again, so
+ *   the record is forgotten and the old self-healing covers them once more.
+ * - Every other recorded sender gets the main chat's record of them cleared, which
+ *   covers an unlink made from the CLI (whose process cannot write the session
+ *   store safely) or one whose clearing failed.
  *
- * A record naming anyone else is left alone, and so is every main chat whose link is
- * still in place: an instance that never unlinks sees no change. Errors are reported
- * per link and never thrown, so a reload or a boot cannot fail here.
+ * It never infers an unlink from the config: a binding that is merely absent changes
+ * nothing. It does nothing at all on a runtime that started on a sanitized config,
+ * whose bindings may be missing only because the sanitizer dropped them. Errors are
+ * reported and never thrown, so a reload or a boot cannot fail here.
  */
 export async function reconcileMainChatLinks(params: {
   cfg: EasyConfig;
   log?: (message: string) => void;
-}): Promise<{ recorded: number; retired: number }> {
+}): Promise<{ relinked: number; cleared: number }> {
   const { cfg } = params;
   const log = params.log ?? (() => {});
-  const recorded = recordMainChatLinks(cfg);
-  let retired = 0;
-  let unlinked: ReturnType<typeof listUnlinkedMainChatLinks> = [];
+  const summary = { relinked: 0, cleared: 0 };
+  if (startedOnSanitizedConfig()) {
+    return summary;
+  }
   try {
-    unlinked = listUnlinkedMainChatLinks(cfg);
-  } catch (error) {
-    log(`[main-chat-links] unlinks not read: ${String(error)}`);
-  }
-  for (const link of unlinked) {
-    const agentId = parseAgentSessionKey(link.sessionKey)?.agentId;
-    if (!agentId) {
-      continue;
+    const unlinks = listMainChatUnlinks();
+    if (unlinks.length === 0) {
+      return summary;
     }
-    try {
-      const storePath = resolveStorePath(cfg.session?.store, { agentId });
-      let cleared = false;
-      await SessionStore.mutate(storePath, link.sessionKey, (existing) => {
-        const marker = readLegacyDirectMarker(existing);
-        if (
-          !existing ||
-          !marker ||
-          mainChatLinkKey({ sessionKey: link.sessionKey, ...marker }) !== mainChatLinkKey(link)
-        ) {
-          return undefined;
-        }
-        cleared = true;
-        return {
-          ...existing,
-          deliveryContext: undefined,
-          lastChannel: undefined,
-          lastTo: undefined,
-          lastAccountId: undefined,
-          lastThreadId: undefined,
-        };
-      });
-      if (cleared) {
-        retired += 1;
-        log(`[main-chat-links] ${link.sessionKey} no longer replies to ${link.channel}:${link.peerId} (unlinked)`);
+    const pinned = new Set(listMainChatLinks(cfg).map(mainChatLinkKey));
+    const relinked = unlinks.filter((link) => pinned.has(mainChatLinkKey(link)));
+    summary.relinked = forgetMainChatUnlinks(relinked);
+    for (const link of unlinks) {
+      if (pinned.has(mainChatLinkKey(link))) {
+        continue;
       }
-    } catch (error) {
-      log(`[main-chat-links] ${link.sessionKey} not updated: ${String(error)}`);
+      try {
+        if (await clearMainChatRecordOf(cfg, link)) {
+          summary.cleared += 1;
+          log(`[main-chat-links] ${link.sessionKey} no longer replies to ${link.channel}:${link.peerId} (unlinked)`);
+        }
+      } catch (error) {
+        log(`[main-chat-links] ${link.sessionKey} not updated: ${String(error)}`);
+      }
     }
+  } catch (error) {
+    log(`[main-chat-links] not reconciled: ${String(error)}`);
   }
-  return { recorded, retired };
+  return summary;
+}
+
+/**
+ * The boot pass, run before the legacy sweep. It reads the config file itself rather
+ * than the runtime snapshot, and runs only on a valid file that the boot did not have
+ * to sanitize, so a dropped path can never pass for anything.
+ */
+export async function reconcileMainChatLinksAtBoot(params: {
+  log?: (message: string) => void;
+}): Promise<{ relinked: number; cleared: number } | null> {
+  if (startedOnSanitizedConfig()) {
+    return null;
+  }
+  try {
+    const snapshot = await readConfigFileSnapshot();
+    if (!snapshot.valid || snapshot.sanitized) {
+      return null;
+    }
+    return await reconcileMainChatLinks({ cfg: snapshot.config, log: params.log });
+  } catch (error) {
+    params.log?.(`[main-chat-links] not reconciled at boot: ${String(error)}`);
+    return null;
+  }
 }

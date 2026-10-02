@@ -33,6 +33,7 @@ import { contextConnectionsHandlers } from "./server-methods/context-connections
 import { cooldownsHandlers } from "./server-methods/cooldowns.js";
 import { cronHandlers } from "./server-methods/cron.js";
 import { debugHandlers } from "./server-methods/debug.js";
+import { deliveryLinkHandlers } from "./server-methods/delivery-links.js";
 import { deviceHandlers } from "./server-methods/devices.js";
 import { doctorHandlers } from "./server-methods/doctor.js";
 import { engramHandlers } from "./server-methods/engram.js";
@@ -94,7 +95,7 @@ import { wizardHandlers } from "./server-methods/wizard.js";
 import { workspaceMountActionHandlers } from "./server-methods/workspace-mount-actions.js";
 import { workspaceHandlers } from "./server-methods/workspace.js";
 
-const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "update.run"]);
+const CONTROL_PLANE_WRITE_METHODS = new Set(["config.apply", "config.patch", "config.delivery.unpin", "update.run"]);
 const UNSHADOWABLE_CORE_METHODS = new Set([
   "chat.deleteMessage",
   "chat.fork",
@@ -219,6 +220,7 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...toolsCatalogHandlers,
   ...ttsHandlers,
   ...uiPrefsHandlers,
+  ...deliveryLinkHandlers,
   ...siteSettingsHandlers,
   ...skillsHandlers,
   ...sessionMessagesOpenHandlers,

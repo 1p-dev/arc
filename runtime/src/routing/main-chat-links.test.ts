@@ -4,25 +4,42 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 
-const writeConfigFileMock = vi.hoisted(() => vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}));
+type TestSnapshotRead = {
+  snapshot: { valid: boolean; resolved: EasyConfig };
+  writeOptions: { baseline: string };
+};
 
-vi.mock("../config/config.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../config/config.js")>()),
-  readConfigFileSnapshotForWrite: vi.fn(async () => ({
+const writeConfigFileMock = vi.hoisted(() => vi.fn<(cfg: unknown, options?: unknown) => Promise<void>>(async () => {}));
+const readForWriteMock = vi.hoisted(() =>
+  vi.fn<() => Promise<TestSnapshotRead>>(async () => ({
     snapshot: { valid: true, resolved: {} as EasyConfig },
     writeOptions: { baseline: "test" },
   })),
+);
+const readSnapshotMock = vi.hoisted(() =>
+  vi.fn<() => Promise<{ valid: boolean; sanitized?: boolean; config: EasyConfig }>>(),
+);
+
+vi.mock("../config/config.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../config/config.js")>()),
+  readConfigFileSnapshot: readSnapshotMock,
+  readConfigFileSnapshotForWrite: readForWriteMock,
   writeConfigFile: writeConfigFileMock,
 }));
 
 const { SessionStore } = await import("../config/sessions.js");
+const { clearStartupDegraded, markStartupDegraded } = await import("../infra/startup-degraded.js");
 const { runLegacyDeliveryLinkSweep } = await import("./legacy-dm-link-sweep.js");
-const { createLegacyDirectResumeProbe, reconcileMainChatLinks } = await import("./legacy-dm-resume.js");
-const { listUnlinkedMainChatLinks, recordMainChatLinks } = await import("./main-chat-links.js");
+const { createLegacyDirectResumeProbe, reconcileMainChatLinks, reconcileMainChatLinksAtBoot } =
+  await import("./legacy-dm-resume.js");
+const { forgetMainChatUnlinks, isMainChatSenderUnlinked, listMainChatUnlinks, recordMainChatUnlinks } =
+  await import("./main-chat-links.js");
+const { unpinDelivery } = await import("./main-chat-unlink.js");
 const { resolveAgentRoute, setLegacyDirectResumeProbe } = await import("./resolve-route.js");
 
 const MAIN_KEY = "agent:main:main";
 const OWN_CHAT_KEY = "agent:main:telegram:bot-a:direct:555000123";
+const SENDER = { sessionKey: MAIN_KEY, channel: "telegram", accountId: "bot-a", peerId: "555000123" };
 const MARKER = {
   updatedAt: 1_700_000_000_000,
   lastChannel: "telegram",
@@ -31,7 +48,7 @@ const MARKER = {
   deliveryContext: { channel: "telegram", to: "telegram:555000123", accountId: "bot-a" },
 };
 
-describe("unlinking a channel peer from the main chat sticks", () => {
+describe("main-chat links", () => {
   let dir: string;
   let storePath: string;
 
@@ -60,124 +77,239 @@ describe("unlinking a channel peer from the main chat sticks", () => {
       peer: { kind: "direct", id: "555000123" },
     }).sessionKey;
 
+  /** The config file on disk, as the explicit unlink reads it for its write. */
+  const onDisk = (cfg: EasyConfig) =>
+    readForWriteMock.mockResolvedValue({
+      snapshot: { valid: true, resolved: cfg },
+      writeOptions: { baseline: "test" },
+    });
+
   beforeEach(async () => {
     dir = await fs.mkdtemp(path.join(os.tmpdir(), "main-chat-links-"));
     storePath = path.join(dir, "sessions.json");
     vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
-    writeConfigFileMock.mockClear();
+    writeConfigFileMock.mockReset();
+    writeConfigFileMock.mockResolvedValue(undefined);
+    readForWriteMock.mockReset();
+    onDisk(configWith());
+    readSnapshotMock.mockReset();
+    clearStartupDegraded();
     setLegacyDirectResumeProbe(createLegacyDirectResumeProbe());
   });
 
   afterEach(() => {
     setLegacyDirectResumeProbe(null);
+    clearStartupDegraded();
     vi.unstubAllEnvs();
   });
 
-  it("routes the peer's next message to its own chat, and keeps it there across a restart", async () => {
-    await writeStore({ [MAIN_KEY]: MARKER });
-    const linked = configWith([pin()]);
-    expect(routeTelegram(linked)).toBe(MAIN_KEY);
-    await reconcileMainChatLinks({ cfg: linked });
+  describe("an explicit unlink sticks", () => {
+    it("sends the sender's next message to their own chat, and keeps it there across a restart", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      const linked = configWith([pin()]);
+      expect(routeTelegram(linked)).toBe(MAIN_KEY);
 
-    // The operator removes the binding: by the CLI, a config RPC or a hand edit.
-    const unlinked = configWith();
-    await reconcileMainChatLinks({ cfg: unlinked });
-    expect(routeTelegram(unlinked)).toBe(OWN_CHAT_KEY);
+      onDisk(linked);
+      const outcome = await unpinDelivery({ sessionKey: MAIN_KEY });
+      expect(outcome).toMatchObject({ status: "unpinned", unlinked: [SENDER] });
+      expect((writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined)?.bindings).toEqual([]);
 
-    // A restart runs the boot reconcile and then the legacy sweep.
-    await reconcileMainChatLinks({ cfg: unlinked });
-    const sweep = await runLegacyDeliveryLinkSweep({ cfg: unlinked });
-    expect(sweep.written).toBe(0);
-    expect(writeConfigFileMock).not.toHaveBeenCalled();
-    expect(routeTelegram(configWith())).toBe(OWN_CHAT_KEY);
+      const unlinked = configWith();
+      expect(routeTelegram(unlinked)).toBe(OWN_CHAT_KEY);
+
+      // A restart: the boot pass, then the legacy sweep.
+      readSnapshotMock.mockResolvedValue({ valid: true, config: unlinked });
+      await reconcileMainChatLinksAtBoot({});
+      writeConfigFileMock.mockClear();
+      const sweep = await runLegacyDeliveryLinkSweep({ cfg: unlinked });
+      expect(sweep.written).toBe(0);
+      expect(writeConfigFileMock).not.toHaveBeenCalled();
+      expect(routeTelegram(configWith())).toBe(OWN_CHAT_KEY);
+    });
+
+    it("unlinks the sender the main chat names when it has no binding", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      expect(routeTelegram(configWith())).toBe(MAIN_KEY);
+
+      const outcome = await unpinDelivery({ sessionKey: MAIN_KEY });
+
+      expect(outcome).toMatchObject({ status: "unpinned", removed: [], unlinked: [SENDER] });
+      expect(writeConfigFileMock).not.toHaveBeenCalled();
+      expect(routeTelegram(configWith())).toBe(OWN_CHAT_KEY);
+    });
+
+    it("has nothing to do for a main chat with no binding and no channel record", async () => {
+      await writeStore({ [MAIN_KEY]: { updatedAt: 1 } });
+
+      expect(await unpinDelivery({ sessionKey: MAIN_KEY })).toEqual({ status: "none", sessionKey: MAIN_KEY });
+      expect(listMainChatUnlinks()).toEqual([]);
+    });
+
+    it("records nothing for a chat that is not a main chat", async () => {
+      onDisk(configWith([pin("555000123", OWN_CHAT_KEY)]));
+
+      const outcome = await unpinDelivery({ sessionKey: OWN_CHAT_KEY });
+
+      expect(outcome).toMatchObject({ status: "unpinned", unlinked: [] });
+      expect(listMainChatUnlinks()).toEqual([]);
+    });
+
+    it("takes the unlink back when the config write loses a race", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      onDisk(configWith([pin()]));
+      const conflict = Object.assign(new Error("changed"), { code: "CONFIG_WRITE_CONFLICT" });
+      writeConfigFileMock.mockRejectedValueOnce(conflict);
+
+      await expect(unpinDelivery({ sessionKey: MAIN_KEY })).resolves.toMatchObject({ status: "conflict" });
+      expect(listMainChatUnlinks()).toEqual([]);
+    });
+
+    it("clears the main chat's record when the caller asks, keeping its place in the list", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      onDisk(configWith([pin()]));
+      const { clearMainChatRecordOf } = await import("./legacy-dm-resume.js");
+
+      await unpinDelivery({
+        sessionKey: MAIN_KEY,
+        afterUnlink: async (cfg, links) => {
+          for (const link of links) {
+            await clearMainChatRecordOf(cfg, link);
+          }
+        },
+      });
+
+      const main = SessionStore.get(storePath, MAIN_KEY);
+      expect(main?.lastTo).toBeUndefined();
+      expect(main?.lastChannel).toBeUndefined();
+      expect(main?.deliveryContext).toBeUndefined();
+      expect(main?.updatedAt).toBe(MARKER.updatedAt);
+    });
   });
 
-  it("clears the main chat's record of the unlinked peer, and keeps its place in the list", async () => {
-    await writeStore({ [MAIN_KEY]: MARKER });
-    recordMainChatLinks(configWith([pin()]));
+  /**
+   * Option 2 of the review: only an explicit unlink sticks. A config patch, apply or
+   * restore that leaves a binding out is not the operator unlinking anyone, so the
+   * legacy continuity keeps the sender's conversation in the main chat as before.
+   */
+  describe("a binding dropped by a config write is not an unlink", () => {
+    it("keeps resuming the main chat and lets the sweep record the link again", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      await reconcileMainChatLinks({ cfg: configWith([pin()]) });
 
-    const summary = await reconcileMainChatLinks({ cfg: configWith() });
+      const dropped = configWith();
+      await reconcileMainChatLinks({ cfg: dropped });
 
-    expect(summary.retired).toBe(1);
-    const main = SessionStore.get(storePath, MAIN_KEY);
-    expect(main).toBeDefined();
-    expect(main?.lastChannel).toBeUndefined();
-    expect(main?.lastTo).toBeUndefined();
-    expect(main?.lastAccountId).toBeUndefined();
-    expect(main?.deliveryContext).toBeUndefined();
-    expect(main?.updatedAt).toBe(MARKER.updatedAt);
+      expect(routeTelegram(dropped)).toBe(MAIN_KEY);
+      expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe(MARKER.lastTo);
+      readForWriteMock.mockResolvedValue({
+        snapshot: { valid: true, resolved: {} as EasyConfig },
+        writeOptions: { baseline: "test" },
+      });
+      const sweep = await runLegacyDeliveryLinkSweep({ cfg: dropped });
+      expect(sweep.written).toBe(1);
+    });
   });
 
-  it("changes nothing while the link is still in place", async () => {
-    await writeStore({ [MAIN_KEY]: MARKER });
+  describe("reconciling against the config", () => {
+    it("forgets an unlink once the sender is pinned to that main chat again", async () => {
+      recordMainChatUnlinks([SENDER]);
 
-    const summary = await reconcileMainChatLinks({ cfg: configWith([pin()]) });
+      const summary = await reconcileMainChatLinks({ cfg: configWith([pin("telegram:555000123")]) });
 
-    expect(summary).toEqual({ recorded: 1, retired: 0 });
-    expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe(MARKER.lastTo);
-    expect(routeTelegram(configWith([pin()]))).toBe(MAIN_KEY);
+      expect(summary.relinked).toBe(1);
+      expect(isMainChatSenderUnlinked(SENDER)).toBe(false);
+    });
+
+    it("clears the main chat's record of a recorded sender the CLI could not reach", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      recordMainChatUnlinks([SENDER]);
+
+      const summary = await reconcileMainChatLinks({ cfg: configWith() });
+
+      expect(summary.cleared).toBe(1);
+      expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBeUndefined();
+    });
+
+    it("leaves a record that names someone else", async () => {
+      await writeStore({ [MAIN_KEY]: { ...MARKER, lastTo: "telegram:42", deliveryContext: undefined } });
+      recordMainChatUnlinks([SENDER]);
+
+      expect((await reconcileMainChatLinks({ cfg: configWith() })).cleared).toBe(0);
+      expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe("telegram:42");
+    });
+
+    it("writes nothing on an instance whose operator never unlinked", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+
+      expect(await reconcileMainChatLinks({ cfg: configWith([pin()]) })).toEqual({ relinked: 0, cleared: 0 });
+      await expect(fs.access(path.join(dir, "state", "main-chat-links.json"))).rejects.toThrow();
+      expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe(MARKER.lastTo);
+    });
+
+    it("does nothing on a runtime that started on a sanitized config", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      recordMainChatUnlinks([SENDER]);
+      markStartupDegraded({ code: "CONFIG_SANITIZED", message: "dropped bindings" });
+
+      expect(await reconcileMainChatLinks({ cfg: configWith([pin()]) })).toEqual({ relinked: 0, cleared: 0 });
+      expect(isMainChatSenderUnlinked(SENDER)).toBe(true);
+      expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe(MARKER.lastTo);
+    });
+
+    it("skips the boot pass unless the config file is valid and was not sanitized", async () => {
+      await writeStore({ [MAIN_KEY]: MARKER });
+      recordMainChatUnlinks([SENDER]);
+
+      readSnapshotMock.mockResolvedValue({ valid: false, config: configWith([pin()]) });
+      expect(await reconcileMainChatLinksAtBoot({})).toBeNull();
+      readSnapshotMock.mockResolvedValue({ valid: true, sanitized: true, config: configWith([pin()]) });
+      expect(await reconcileMainChatLinksAtBoot({})).toBeNull();
+
+      expect(isMainChatSenderUnlinked(SENDER)).toBe(true);
+      expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe(MARKER.lastTo);
+    });
   });
 
-  it("leaves the main chat's record alone when it names someone else", async () => {
-    await writeStore({ [MAIN_KEY]: { ...MARKER, lastTo: "telegram:42", deliveryContext: undefined } });
-    recordMainChatLinks(configWith([pin()]));
+  describe("the record file", () => {
+    it("reads a malformed or hostile file as no unlinks", async () => {
+      await fs.mkdir(path.join(dir, "state"), { recursive: true });
+      const file = path.join(dir, "state", "main-chat-links.json");
+      for (const body of [
+        "{not json",
+        JSON.stringify({ version: 2, links: [{ ...SENDER, unlinkedAt: 1 }] }),
+        JSON.stringify({ version: 1, links: "nope" }),
+        JSON.stringify({ version: 1, links: [null, 7, { ...SENDER }, { ...SENDER, unlinkedAt: -1 }] }),
+      ]) {
+        await fs.writeFile(file, body, "utf-8");
+        expect(listMainChatUnlinks()).toEqual([]);
+        expect(isMainChatSenderUnlinked(SENDER)).toBe(false);
+      }
+    });
 
-    const summary = await reconcileMainChatLinks({ cfg: configWith() });
+    it("never lets a recorded key outside an agent's main chat pick a session store", async () => {
+      await fs.mkdir(path.join(dir, "state"), { recursive: true });
+      await fs.writeFile(
+        path.join(dir, "state", "main-chat-links.json"),
+        JSON.stringify({ version: 1, links: [{ ...SENDER, sessionKey: "agent:../../etc:main", unlinkedAt: 1 }] }),
+        "utf-8",
+      );
 
-    expect(summary.retired).toBe(0);
-    expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe("telegram:42");
-  });
+      expect(await reconcileMainChatLinks({ cfg: configWith() })).toEqual({ relinked: 0, cleared: 0 });
+    });
 
-  it("writes nothing for an instance that has no main-chat link", async () => {
-    await writeStore({ [MAIN_KEY]: MARKER });
+    it("refuses to report an unlink it could not write", async () => {
+      // The state dir is a file, so nothing can be created under it.
+      await fs.writeFile(path.join(dir, "state"), "", "utf-8");
 
-    const summary = await reconcileMainChatLinks({ cfg: configWith([pin("555000123", OWN_CHAT_KEY)]) });
+      expect(() => recordMainChatUnlinks([SENDER])).toThrow();
+    });
 
-    expect(summary).toEqual({ recorded: 0, retired: 0 });
-    await expect(fs.access(path.join(dir, "state", "main-chat-links.json"))).rejects.toThrow();
-    expect(SessionStore.get(storePath, MAIN_KEY)?.lastTo).toBe(MARKER.lastTo);
-  });
+    it("forgets only what it is told to", () => {
+      const other = { ...SENDER, peerId: "42" };
+      recordMainChatUnlinks([SENDER, other]);
 
-  it("lets an explicit binding link the peer again", async () => {
-    await writeStore({ [MAIN_KEY]: MARKER });
-    recordMainChatLinks(configWith([pin()]));
-    await reconcileMainChatLinks({ cfg: configWith() });
-
-    const relinked = configWith([pin()]);
-
-    expect(listUnlinkedMainChatLinks(relinked)).toEqual([]);
-    expect(routeTelegram(relinked)).toBe(MAIN_KEY);
-  });
-
-  it("counts only bindings on an agent's main chat as main-chat links", () => {
-    const recorded = recordMainChatLinks(
-      configWith([pin("555000123", OWN_CHAT_KEY), pin("555000123", "agent:main:main:extra"), pin("555000123")]),
-    );
-
-    expect(recorded).toBe(1);
-    expect(listUnlinkedMainChatLinks(configWith())).toEqual([
-      { sessionKey: MAIN_KEY, channel: "telegram", accountId: "bot-a", peerId: "555000123" },
-    ]);
-  });
-
-  it("reads a malformed or hostile record as empty", async () => {
-    await fs.mkdir(path.join(dir, "state"), { recursive: true });
-    const file = path.join(dir, "state", "main-chat-links.json");
-    for (const body of [
-      "{not json",
-      JSON.stringify({ version: 2, links: [] }),
-      JSON.stringify({ version: 1, links: "nope" }),
-      JSON.stringify({ version: 1, links: [null, 7, { sessionKey: MAIN_KEY }] }),
-    ]) {
-      await fs.writeFile(file, body, "utf-8");
-      expect(listUnlinkedMainChatLinks(configWith())).toEqual([]);
-    }
-  });
-
-  it("never throws when the record cannot be written", async () => {
-    // The state dir is a file, so nothing can be created under it.
-    await fs.writeFile(path.join(dir, "state"), "", "utf-8");
-
-    expect(recordMainChatLinks(configWith([pin()]))).toBe(0);
+      expect(forgetMainChatUnlinks([SENDER])).toBe(1);
+      expect(listMainChatUnlinks().map((link) => link.peerId)).toEqual(["42"]);
+    });
   });
 });

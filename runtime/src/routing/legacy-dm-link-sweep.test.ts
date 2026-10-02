@@ -25,7 +25,7 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 }));
 
 const { runLegacyDeliveryLinkSweep } = await import("./legacy-dm-link-sweep.js");
-const { listUnlinkedMainChatLinks, recordMainChatLinks } = await import("./main-chat-links.js");
+const { recordMainChatUnlinks } = await import("./main-chat-links.js");
 
 const MAIN_KEY = "agent:main:main";
 const MARKER = { lastChannel: "telegram", lastTo: "telegram:555000123", lastAccountId: "main" };
@@ -180,23 +180,13 @@ describe("runLegacyDeliveryLinkSweep", () => {
   });
 
   /**
-   * The sweep cannot tell an unlinked peer from an upgraded one: both leave a main
-   * chat whose record names the peer and no binding. Before this it re-pinned the
-   * peer at every boot, so an operator's unlink lasted only until the next restart.
+   * The sweep cannot tell an unlinked sender from an upgraded one: both leave a main
+   * chat whose record names them and no binding. Before this it re-pinned the sender
+   * at every boot, so an operator's unlink lasted only until the next restart.
    */
-  it("never re-pins a peer the operator unlinked from the main chat", async () => {
+  it("never re-pins a sender the operator explicitly unlinked from the main chat", async () => {
     await writeStore({ [MAIN_KEY]: MARKER });
-    recordMainChatLinks(
-      configWith({
-        bindings: [
-          {
-            type: "delivery",
-            sessionKey: MAIN_KEY,
-            destination: { channel: "telegram", accountId: "main", to: "555000123" },
-          },
-        ],
-      } as Partial<EasyConfig>),
-    );
+    recordMainChatUnlinks([{ sessionKey: MAIN_KEY, channel: "telegram", accountId: "main", peerId: "555000123" }]);
 
     const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
@@ -205,13 +195,10 @@ describe("runLegacyDeliveryLinkSweep", () => {
     expect(summary.skipped[0]?.reason).toContain("unlinked");
   });
 
-  it("remembers the link it records, so removing it later sticks", async () => {
+  it("still re-pins another sender of the same main chat's channel", async () => {
     await writeStore({ [MAIN_KEY]: MARKER });
+    recordMainChatUnlinks([{ sessionKey: MAIN_KEY, channel: "telegram", accountId: "main", peerId: "42" }]);
 
-    await runLegacyDeliveryLinkSweep({ cfg });
-
-    expect(listUnlinkedMainChatLinks(cfg)).toEqual([
-      { sessionKey: MAIN_KEY, channel: "telegram", accountId: "main", peerId: "555000123" },
-    ]);
+    expect((await runLegacyDeliveryLinkSweep({ cfg })).written).toBe(1);
   });
 });

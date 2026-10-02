@@ -254,7 +254,7 @@ export const CENSUS: readonly CensusEntry[] = [
   carry(
     "state",
     "main-chat-links.json",
-    "The channel peers this instance has seen linked to an agent's main chat: carried with the bindings, so a peer the operator unlinked stays unlinked on the restored instance.",
+    "The channel senders the operator explicitly unlinked from an agent's main chat: carried with the bindings, so they stay unlinked on the restored instance.",
   ),
   pathOwner("leave", "state", "active-runs.json", "Live run state."),
   pathOwner("leave", "state", "restart-sentinel.json", "Live restart state."),

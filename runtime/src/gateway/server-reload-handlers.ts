@@ -228,9 +228,10 @@ export function createGatewayReloadHandlers(params: {
     // turn budget (#223) — so maxConcurrentTurns hot-reloads with the rest.
     applyGatewayLaneConcurrency(nextConfig);
 
-    // Every path that removes a delivery binding (the CLI, a config RPC, an agent's
-    // config write, a hand edit) ends in this reload. Remember the main chat's links
-    // and apply any unlink, so the legacy inferences cannot put the peer back.
+    // A bindings change brings the operator's explicit unlinks in line: a sender
+    // pinned to that main chat again is linked again, and the main chat's record of
+    // every other unlinked sender is cleared (the CLI that unlinked them cannot write
+    // the session store). A binding merely absent is never taken as an unlink.
     // Detached: it never throws and must not hold up the reload.
     if (plan.changedPaths.some((changed) => changed === "bindings" || changed.startsWith("bindings."))) {
       void reconcileMainChatLinks({ cfg: nextConfig, log: (message) => params.logReload.info(message) }).catch(

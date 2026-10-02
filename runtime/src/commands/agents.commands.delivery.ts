@@ -3,6 +3,8 @@ import { isConfigWriteConflictError, readConfigFileSnapshotForWrite, writeConfig
 import type { EasyConfig } from "../config/config.js";
 import { logConfigUpdated } from "../config/logging.js";
 import type { AgentBinding, AgentDeliveryBinding } from "../config/types.js";
+import { forgetMainChatUnlinks, recordMainChatUnlinks } from "../routing/main-chat-links.js";
+import { planDeliveryRepin, unpinDelivery } from "../routing/main-chat-unlink.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
 import { defaultRuntime } from "../runtime.js";
 import { requireValidConfig } from "./agents.command-shared.js";
@@ -128,6 +130,9 @@ export async function agentsPinDeliveryCommand(opts: AgentsPinDeliveryOptions, r
   );
   const replaced = (cfg.bindings ?? []).length !== others.length;
   const nextConfig = { ...cfg, bindings: [...others, binding] };
+  // Pinning is explicit: on a main chat it links this sender again, and a binding it
+  // replaces unlinks that one's sender (main-chat-links.ts).
+  const repin = planDeliveryRepin(cfg, binding);
 
   if (
     !(await writeDeliveryConfigOrReportConflict({
@@ -138,6 +143,12 @@ export async function agentsPinDeliveryCommand(opts: AgentsPinDeliveryOptions, r
     }))
   ) {
     return;
+  }
+  try {
+    forgetMainChatUnlinks(repin.relinks);
+    recordMainChatUnlinks(repin.unlinks);
+  } catch (error) {
+    runtime.error(`Pinned, but the main chat's unlinks were not updated: ${String(error)}`);
   }
   if (opts.json) {
     writeRuntimeJson(runtime, {
@@ -155,25 +166,40 @@ export async function agentsPinDeliveryCommand(opts: AgentsPinDeliveryOptions, r
   );
 }
 
+/**
+ * The explicit unlink. On an agent's main chat it records the sender as unlinked, so
+ * the legacy continuity that heals a binding dropped by a plain config write leaves
+ * them in their own chat (main-chat-links.ts). With no binding it unlinks the sender
+ * the main chat's last channel record names. The runtime clears that record on the
+ * reload this write causes, or at its next boot.
+ */
 export async function agentsUnpinDeliveryCommand(
   opts: AgentsUnpinDeliveryOptions,
   runtime: RuntimeEnv = defaultRuntime,
 ) {
-  const loaded = await loadConfigForWrite(runtime, opts.json);
-  if (!loaded) {
-    return;
-  }
-  const { cfg, writeOptions } = loaded;
   const sessionKey = normalizeSessionKey(opts.session);
   if (!sessionKey) {
     failWith(runtime, opts.json, "Provide --session <key>.");
     return;
   }
-  const bindings = cfg.bindings ?? [];
-  const remaining = bindings.filter(
-    (existing: AgentBinding) => existing.type !== "delivery" || normalizeSessionKey(existing.sessionKey) !== sessionKey,
-  );
-  if (remaining.length === bindings.length) {
+  const outcome = await unpinDelivery({ sessionKey });
+  if (outcome.status === "invalid-config") {
+    failWith(runtime, opts.json, "Config file is invalid; fix it before changing delivery bindings.");
+    return;
+  }
+  if (outcome.status === "conflict") {
+    const errorMessage = "Config changed while updating delivery bindings.";
+    const retryHint = "Reload the config and retry.";
+    if (opts.json) {
+      writeRuntimeJson(runtime, { ok: false, error: errorMessage, hints: [retryHint] });
+    } else {
+      runtime.error(errorMessage);
+      runtime.error(retryHint);
+    }
+    runtime.exit(1);
+    return;
+  }
+  if (outcome.status === "none") {
     if (opts.json) {
       writeRuntimeJson(runtime, { ok: true, action: "none", sessionKey });
     } else {
@@ -181,23 +207,23 @@ export async function agentsUnpinDeliveryCommand(
     }
     return;
   }
-  const nextConfig = { ...cfg, bindings: remaining };
-  if (
-    !(await writeDeliveryConfigOrReportConflict({
-      config: nextConfig,
-      writeOptions,
-      runtime,
-      json: opts.json,
-    }))
-  ) {
-    return;
-  }
+  const unlinked = outcome.unlinked.map(({ channel, accountId, peerId }) => ({ channel, accountId, to: peerId }));
   if (opts.json) {
-    writeRuntimeJson(runtime, { ok: true, action: "removed", sessionKey });
+    writeRuntimeJson(runtime, {
+      ok: true,
+      action: outcome.removed.length > 0 ? "removed" : "unlinked",
+      sessionKey,
+      unlinked,
+    });
     return;
   }
-  logConfigUpdated(runtime);
-  runtime.log(`Removed delivery binding for ${sessionKey}.`);
+  if (outcome.removed.length > 0) {
+    logConfigUpdated(runtime);
+    runtime.log(`Removed delivery binding for ${sessionKey}.`);
+  }
+  for (const link of unlinked) {
+    runtime.log(`Unlinked ${link.channel}:${link.to} from ${sessionKey}; their next message starts their own chat.`);
+  }
 }
 
 export async function agentsListDeliveryCommand(opts: { json?: boolean }, runtime: RuntimeEnv = defaultRuntime) {

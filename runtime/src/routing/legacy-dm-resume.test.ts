@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { createLegacyDirectResumeProbe } from "./legacy-dm-resume.js";
-import { recordMainChatLinks } from "./main-chat-links.js";
+import { recordMainChatUnlinks } from "./main-chat-links.js";
 
 const MAIN_KEY = "agent:main:main";
 const SENDER_KEY = "agent:main:telegram:bot-a:direct:555000123";
@@ -105,40 +105,31 @@ describe("createLegacyDirectResumeProbe", () => {
     expect(probeTelegram()).toBeNull();
   });
 
-  describe("once the operator has unlinked the peer from the main chat", () => {
-    const pinnedTo = (peerId: string): EasyConfig =>
-      ({
-        ...cfg,
-        bindings: [
-          {
-            type: "delivery",
-            sessionKey: MAIN_KEY,
-            destination: { channel: "telegram", accountId: "bot-a", to: peerId },
-          },
-        ],
-      }) as EasyConfig;
+  describe("once the operator has explicitly unlinked the sender from the main chat", () => {
+    const unlink = (peerId: string) =>
+      recordMainChatUnlinks([{ sessionKey: MAIN_KEY, channel: "telegram", accountId: "bot-a", peerId }]);
 
     /**
-     * Removing the binding leaves the main chat's record naming the peer, so before
-     * this the very next message resumed main by inference and the unlink was undone.
+     * The main chat's record outlives the binding, so before this the very next
+     * message resumed main by inference and the unlink was undone.
      */
-    it("does not put the peer back in the main chat", async () => {
+    it("does not put the sender back in the main chat", async () => {
       await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
-      recordMainChatLinks(pinnedTo("555000123"));
+      unlink("555000123");
 
       expect(probeTelegram()).toBeNull();
     });
 
-    it("matches the peer however the binding spelled it", async () => {
+    it("matches the sender however the unlink spelled them", async () => {
       await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
-      recordMainChatLinks(pinnedTo("telegram:555000123"));
+      unlink("telegram:555000123");
 
       expect(probeTelegram()).toBeNull();
     });
 
-    it("keeps legacy continuity for a peer that was never linked", async () => {
+    it("keeps legacy continuity for every other sender", async () => {
       await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
-      recordMainChatLinks(pinnedTo("someone-else"));
+      unlink("someone-else");
 
       expect(probeTelegram()).toBe(MAIN_KEY);
     });
@@ -151,5 +142,12 @@ describe("createLegacyDirectResumeProbe", () => {
 
       expect(probeTelegram()).toBe(MAIN_KEY);
     });
+  });
+
+  /** A binding a config write dropped is not an unlink: the self-healing still applies. */
+  it("still resumes the main chat when a binding was only dropped from the config", async () => {
+    await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
+
+    expect(probeTelegram()).toBe(MAIN_KEY);
   });
 });

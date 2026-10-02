@@ -16,8 +16,8 @@ Strict object. Top-level keys:
 
 ```
 session.scope -- "per-sender" | "global"
-session.dmScope -- accepted, ignored: see "Where direct messages land"
-session.identityLinks -- accepted, ignored by routing
+session.dmScope -- ignored by routing; see "Where direct messages land"
+session.identityLinks -- ignored by routing
 session.resetTriggers[]
 session.idleMinutes (positive int)
 session.reset.{mode,atHour,idleMinutes}      -- "daily" | "idle", atHour 0..23
@@ -57,17 +57,18 @@ Examples: `"7d"`, `"30d"`, `"2gb"`, `"512mb"`.
 
 ### `session.scope: "global"`
 
-All senders share one session. Use only when intentional -- per-sender is safer multi-user behaviour.
+It never merges channel chats: every channel message carries its own chat key. It renames the instance's main session to `global` and catches only messages that arrive with no chat key. Leave it at `per-sender`; to have a channel share the main chat, link it (below).
 
 ### Where direct messages land
 
-Every channel's direct messages get their own chat per sender: `agent:<agentId>:<channel>:<accountId>:direct:<senderId>`. So the operator's Telegram, Slack, WhatsApp and email each already have their own chat. No setting changes this; `dmScope` and `identityLinks` are accepted for old configs and do nothing.
+Every channel's direct messages get their own chat per sender: `agent:<agentId>:<channel>:<accountId>:direct:<senderId>`. So the operator's Telegram, Slack, WhatsApp and email each already have their own chat, and no setting merges them. `dmScope` is ignored by routing. It still matters in one place: left at `main` (the default), on Telegram, WhatsApp, Signal, LINE, Slack and Discord a message in the main chat from anyone but the one allow-listed owner does not move the main chat's reply route.
 
-A channel shares the agent's main chat only when it is linked: a `type: "delivery"` binding whose `sessionKey` is the main chat (`agent:<agentId>:main`) and whose `destination` is that channel, account and sender. Linked, the sender's messages and the copies of what the agent sends them land in the main chat, and the main chat replies there. Instances upgraded from before per-sender chats got this link recorded once for the one channel their main chat was using, so their history kept going.
+A channel shares the agent's main chat when it is linked: a `type: "delivery"` binding whose `sessionKey` is the main chat (`agent:<agentId>:main`) and whose `destination` is that channel, account and sender. Linked, the sender's messages and the copies of what the agent sends them land in the main chat, and the main chat replies there. An instance upgraded from before per-sender chats keeps the one channel its main chat was using linked, and heals that link by itself if a config write drops it.
 
-- Link or unlink: write the bindings array with or without that binding (see `config-bindings`), or from a shell `easy agents pin-delivery --session agent:<agentId>:main --channel <id> --account <id> --to <senderId>`, `easy agents unpin-delivery --session agent:<agentId>:main`, `easy agents list-delivery`.
-- An unlink sticks. The sender's next message starts their own chat for that channel, and nothing links it back by itself, across restarts too. The main chat keeps its history and stops replying on that channel. Only adding the binding again relinks.
-- Moving a channel out of the main chat leaves its earlier messages in the main chat; the new chat starts empty. Say so to the operator before unlinking.
+- Link: add the binding (see `config-bindings`), or `easy agents pin-delivery --session agent:<agentId>:main --channel <id> --account <id> --to <senderId>`.
+- Unlink: `easy agents unpin-delivery --session agent:<agentId>:main`, or the `gateway` tool's `delivery.unpin` action with `chat: "agent:<agentId>:main"`. Only these unlink. A config write that drops the binding does not: the link heals and the sender stays in the main chat. They also unlink a main chat that has no binding but whose replies still go to a sender.
+- An unlink sticks, across restarts too. The sender's next message starts their own chat for that channel; only linking them again undoes it. The main chat keeps its history and stops replying on that channel, so scheduled tasks and sentry alerts that name no channel stop reaching it as well. The new chat starts empty. Say both to the operator before unlinking.
+- An unlink made before this version was not recorded: run `unpin-delivery` again.
 
 ## `commands.*`
 
@@ -193,4 +194,4 @@ Session scope/reset changes apply on next session boundary. Maintenance changes 
 - **`pruneAfter: "7"` (no unit).** Default unit is days, so `"7"` resolves -- but `"7x"` is rejected with "invalid duration".
 - **`rotateBytes: "2 mb"` (with space).** Parser is lenient on whitespace, but malformed strings fail. Stick to `"2mb"`.
 - **`commands.bash: true` without `tools.elevated.enabled: true`.** Bash command exists but has no permission to run anything.
-- **`session.scope: "global"` in a multi-user channel.** Every user shares one session. Rarely what you want.
+- **`session.scope: "global"` to put every channel in one chat.** It does not; link the channels to the main chat instead.

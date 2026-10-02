@@ -62,6 +62,7 @@ const GATEWAY_ACTIONS = [
   "config.schema.lookup",
   "config.apply",
   "config.patch",
+  "delivery.unpin",
   "update.run",
 ] as const;
 
@@ -82,6 +83,10 @@ const GatewayToolSchema = Type.Object({
   // config.apply, config.patch
   raw: Type.Optional(Type.String()),
   baseHash: Type.Optional(Type.String()),
+  // delivery.unpin
+  chat: Type.Optional(
+    Type.String({ description: "delivery.unpin: session key of the chat whose delivery link to remove." }),
+  ),
   // config.apply, config.patch, update.run
   sessionKey: Type.Optional(Type.String()),
   note: Type.Optional(Type.String()),
@@ -103,7 +108,7 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Ea
     name: "gateway",
     ownerOnly: true,
     description:
-      "Restart, inspect config, inspect a specific config schema path, apply config, or update the gateway in-place (SIGUSR1). Use config.get with a targeted dot path; omit path only when the entire config snapshot is explicitly needed. Use config.schema.lookup with a targeted dot path before config edits. Use config.patch for safe partial config updates (merges with existing). Use config.apply only when replacing entire config. Both trigger restart after writing. Always pass a human-readable completion message via the `note` parameter so the system can deliver it to the user after restart. config.patch and config.apply require `acknowledged_skills_loaded: true`; the gateway refuses the call otherwise and the error names the config-safety skill family that must be loaded first.",
+      "Restart, inspect config, inspect a specific config schema path, apply config, or update the gateway in-place (SIGUSR1). Use config.get with a targeted dot path; omit path only when the entire config snapshot is explicitly needed. Use config.schema.lookup with a targeted dot path before config edits. Use config.patch for safe partial config updates (merges with existing). Use config.apply only when replacing entire config. Both trigger restart after writing. Use delivery.unpin with `chat` to unlink a channel from a chat it shares (a config write that drops the binding does not unlink). Always pass a human-readable completion message via the `note` parameter so the system can deliver it to the user after restart. config.patch and config.apply require `acknowledged_skills_loaded: true`; the gateway refuses the call otherwise and the error names the config-safety skill family that must be loaded first.",
     parameters: GatewayToolSchema,
     execute: async (_toolCallId, args) => {
       const params = args as Record<string, unknown>;
@@ -244,6 +249,11 @@ export function createGatewayTool(opts?: { agentSessionKey?: string; config?: Ea
           restartDelayMs,
           acknowledged_skills_loaded,
         });
+        return jsonResult({ ok: true, result });
+      }
+      if (action === "delivery.unpin") {
+        const chat = readStringParam(params, "chat", { required: true, label: "chat" });
+        const result = await callGatewayTool("config.delivery.unpin", gatewayOpts, { sessionKey: chat });
         return jsonResult({ ok: true, result });
       }
       if (action === "update.run") {

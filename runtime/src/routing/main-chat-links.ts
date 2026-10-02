@@ -1,30 +1,31 @@
 import { easyStatePath } from "../canon/paths.js";
 import { listDeliveryBindings } from "../config/bindings.js";
 import type { EasyConfig } from "../config/config.js";
+import type { AgentDeliveryBinding } from "../config/types.js";
 import { loadJsonFile, saveJsonFileAtomic } from "../infra/json-file.js";
 import { normalizeMessageChannel } from "../utils/message-channel.js";
 import { buildAgentMainSessionKey, normalizeAccountId, normalizeMainKey, parseAgentSessionKey } from "./session-key.js";
 
 /**
- * Every channel peer this instance has seen linked to an agent's main chat by a
- * delivery binding, kept so that removing the link sticks.
+ * The channel senders an operator explicitly unlinked from an agent's main chat.
  *
- * Two pieces of legacy continuity put a pre-#437 conversation back in the main
- * chat by inference: the per-message resume probe (`legacy-dm-resume.ts`) and the
- * boot sweep (`legacy-dm-link-sweep.ts`). Both read the main chat's last channel
- * record, which a removed binding leaves behind, so without this an operator's
- * unlink was undone by the next message or the next boot. A peer named here and no
- * longer pinned to that main chat was unlinked on purpose, and neither inference
- * may relink it. An explicit binding still can.
+ * A channel shares the main chat through a delivery binding. When the binding goes,
+ * two pieces of legacy continuity can put the sender back by inference: the
+ * per-message resume probe (`legacy-dm-resume.ts`) and the boot sweep
+ * (`legacy-dm-link-sweep.ts`). That self-healing is what keeps an upgraded tenant's
+ * conversation in one place, so a config write that merely drops the binding (a
+ * patch, an apply, a restore) leaves it working. Only an explicit unlink, the
+ * `agents unpin-delivery` command, its `config.delivery.unpin` RPC or a pin that
+ * replaces the binding, records the sender here with `unlinkedAt`, and the probe and
+ * the sweep leave a recorded sender alone.
  *
- * Only the gateway writes this file (at boot, on a bindings reload and after the
- * sweep records a link), so a link added and removed while it was down is never
- * seen. Any read failure is an empty record: an instance that never unlinks
- * behaves exactly as before.
+ * Nothing else creates this file: an instance whose operator never unlinks has none.
+ * An unreadable file is an empty record, which is the behaviour from before it.
  */
 
 const MAIN_CHAT_LINKS_FILE = "main-chat-links.json";
 
+/** One sender on one channel account, linked to (or unlinked from) one main chat. */
 export type MainChatLink = {
   sessionKey: string;
   channel: string;
@@ -32,18 +33,18 @@ export type MainChatLink = {
   peerId: string;
 };
 
-type StoredMainChatLink = MainChatLink & { firstSeenAt: number };
+export type MainChatUnlink = MainChatLink & { unlinkedAt: number };
 
-type MainChatLinksFile = { version: 1; links: StoredMainChatLink[] };
+type MainChatLinksFile = { version: 1; links: MainChatUnlink[] };
 
 function mainChatLinksPath(): string {
   return easyStatePath(MAIN_CHAT_LINKS_FILE);
 }
 
 /**
- * A link's identity, normalised the way the main chat's channel record is read
- * (`readLegacyDirectMarker`), so a binding and a record naming the same peer
- * compare equal however each spells it.
+ * A link's identity, normalised the way the main chat's last channel record is read
+ * (`readLegacyDirectMarker`), so a binding, a record and an inbound sender naming the
+ * same peer compare equal however each spells it.
  */
 export function mainChatLinkKey(link: MainChatLink): string {
   const channel = normalizeMessageChannel(link.channel) ?? "";
@@ -54,83 +55,106 @@ export function mainChatLinkKey(link: MainChatLink): string {
   return [link.sessionKey.trim().toLowerCase(), channel, accountId, peerId].join("\t");
 }
 
-/** The delivery bindings in `cfg` that link a channel peer to an agent's main chat. */
-export function listMainChatLinks(cfg: EasyConfig): MainChatLink[] {
-  const mainKey = normalizeMainKey(cfg.session?.mainKey);
-  const links: MainChatLink[] = [];
-  for (const binding of listDeliveryBindings(cfg)) {
-    const sessionKey = binding.sessionKey.trim().toLowerCase();
-    const parsed = parseAgentSessionKey(sessionKey);
-    if (!parsed || buildAgentMainSessionKey({ agentId: parsed.agentId, mainKey }).toLowerCase() !== sessionKey) {
-      continue;
-    }
-    const channel = normalizeMessageChannel(binding.destination.channel ?? "");
-    const peerId = (binding.destination.to ?? "").trim();
-    if (!channel || !peerId) {
-      continue;
-    }
-    links.push({ sessionKey, channel, accountId: normalizeAccountId(binding.destination.accountId), peerId });
+/** Whether `sessionKey` is an agent's main chat under this config's main key. */
+export function isAgentMainChatKey(cfg: EasyConfig, sessionKey: string): boolean {
+  const key = sessionKey.trim().toLowerCase();
+  const parsed = parseAgentSessionKey(key);
+  if (!parsed) {
+    return false;
   }
-  return links;
+  const mainKey = normalizeMainKey(cfg.session?.mainKey);
+  return buildAgentMainSessionKey({ agentId: parsed.agentId, mainKey }).toLowerCase() === key;
 }
 
-function readStoredLinks(): StoredMainChatLink[] {
+/** The main-chat link a delivery binding makes, or null when it pins some other chat. */
+export function mainChatLinkFromBinding(cfg: EasyConfig, binding: AgentDeliveryBinding): MainChatLink | null {
+  const sessionKey = binding.sessionKey.trim().toLowerCase();
+  if (!isAgentMainChatKey(cfg, sessionKey)) {
+    return null;
+  }
+  const channel = normalizeMessageChannel(binding.destination.channel ?? "");
+  const peerId = (binding.destination.to ?? "").trim();
+  if (!channel || !peerId) {
+    return null;
+  }
+  return { sessionKey, channel, accountId: normalizeAccountId(binding.destination.accountId), peerId };
+}
+
+/** The delivery bindings in `cfg` that link a sender to an agent's main chat. */
+export function listMainChatLinks(cfg: EasyConfig): MainChatLink[] {
+  return listDeliveryBindings(cfg)
+    .map((binding) => mainChatLinkFromBinding(cfg, binding))
+    .filter((link): link is MainChatLink => link !== null);
+}
+
+/** The recorded explicit unlinks. A malformed or hostile file reads as none. */
+export function listMainChatUnlinks(): MainChatUnlink[] {
   const raw = loadJsonFile(mainChatLinksPath()) as Partial<MainChatLinksFile> | undefined;
   if (!raw || raw.version !== 1 || !Array.isArray(raw.links)) {
     return [];
   }
   return raw.links.filter(
-    (link): link is StoredMainChatLink =>
+    (link): link is MainChatUnlink =>
       Boolean(link) &&
+      typeof link === "object" &&
       typeof link.sessionKey === "string" &&
       typeof link.channel === "string" &&
       typeof link.accountId === "string" &&
-      typeof link.peerId === "string",
+      typeof link.peerId === "string" &&
+      typeof link.unlinkedAt === "number" &&
+      Number.isSafeInteger(link.unlinkedAt) &&
+      link.unlinkedAt > 0,
   );
 }
 
+/** Whether the operator explicitly unlinked this exact sender from this main chat. */
+export function isMainChatSenderUnlinked(link: MainChatLink): boolean {
+  const key = mainChatLinkKey(link);
+  return listMainChatUnlinks().some((unlink) => mainChatLinkKey(unlink) === key);
+}
+
+function writeUnlinks(links: MainChatUnlink[]): void {
+  saveJsonFileAtomic(mainChatLinksPath(), { version: 1, links } satisfies MainChatLinksFile);
+}
+
 /**
- * Adds the main-chat links in `cfg` to the record. Writes only when a link is new,
- * so an instance with no main-chat link never gets the file. Never throws: an
- * unwritten record only means a later unlink is not remembered.
+ * Records explicit unlinks. Returns the ones that were not already recorded, so a
+ * caller whose config write then fails can take back exactly what it added. Throws
+ * when the record cannot be written: an explicit unlink that is not remembered is
+ * one the operator would see undone, so the caller must report it.
  */
-export function recordMainChatLinks(cfg: EasyConfig, now: number = Date.now()): number {
-  try {
-    const stored = readStoredLinks();
-    const known = new Set(stored.map(mainChatLinkKey));
-    const added: StoredMainChatLink[] = [];
-    for (const link of listMainChatLinks(cfg)) {
-      const key = mainChatLinkKey(link);
-      if (known.has(key)) {
-        continue;
-      }
-      known.add(key);
-      added.push({ ...link, firstSeenAt: now });
+export function recordMainChatUnlinks(links: readonly MainChatLink[], now: number = Date.now()): MainChatLink[] {
+  const stored = listMainChatUnlinks();
+  const known = new Set(stored.map(mainChatLinkKey));
+  const added: MainChatLink[] = [];
+  for (const link of links) {
+    const key = mainChatLinkKey(link);
+    if (known.has(key)) {
+      continue;
     }
-    if (added.length === 0) {
-      return 0;
-    }
-    const next: MainChatLinksFile = { version: 1, links: [...stored, ...added] };
-    saveJsonFileAtomic(mainChatLinksPath(), next);
-    return added.length;
-  } catch {
+    known.add(key);
+    added.push(link);
+  }
+  if (added.length > 0) {
+    writeUnlinks([...stored, ...added.map((link) => ({ ...link, unlinkedAt: now }))]);
+  }
+  return added;
+}
+
+/**
+ * Forgets recorded unlinks: the sender was linked again, or the unlink that recorded
+ * them did not happen after all. Writes only when something is forgotten.
+ */
+export function forgetMainChatUnlinks(links: readonly MainChatLink[]): number {
+  if (links.length === 0) {
     return 0;
   }
-}
-
-/** The recorded main-chat links that `cfg` no longer pins: each one an operator's unlink. */
-export function listUnlinkedMainChatLinks(cfg: EasyConfig): MainChatLink[] {
-  const current = new Set(listMainChatLinks(cfg).map(mainChatLinkKey));
-  return readStoredLinks()
-    .filter((link) => !current.has(mainChatLinkKey(link)))
-    .map(({ sessionKey, channel, accountId, peerId }) => ({ sessionKey, channel, accountId, peerId }));
-}
-
-/**
- * Whether this exact peer was linked to this main chat and the link has since been
- * removed. The legacy inferences ask this before putting the peer back in main.
- */
-export function wasMainChatLinkRemoved(cfg: EasyConfig, link: MainChatLink): boolean {
-  const key = mainChatLinkKey(link);
-  return listUnlinkedMainChatLinks(cfg).some((unlinked) => mainChatLinkKey(unlinked) === key);
+  const forget = new Set(links.map(mainChatLinkKey));
+  const stored = listMainChatUnlinks();
+  const kept = stored.filter((link) => !forget.has(mainChatLinkKey(link)));
+  if (kept.length === stored.length) {
+    return 0;
+  }
+  writeUnlinks(kept);
+  return stored.length - kept.length;
 }

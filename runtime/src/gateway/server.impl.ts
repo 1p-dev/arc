@@ -522,16 +522,14 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
   // above already makes the conversations work, so this is durability rather than
   // correctness: it must never delay a boot and never fail one. Detached and
   // self-contained on purpose -- the sweep swallows its own errors, and this catch is
-  // the second net behind that. A link the operator removed while the runtime was
-  // down is applied first, so the sweep cannot write it back.
+  // the second net behind that. The operator's explicit unlinks are applied first.
   void (async () => {
     try {
-      const { reconcileMainChatLinks } = await import("../routing/legacy-dm-resume.js");
+      const { reconcileMainChatLinksAtBoot } = await import("../routing/legacy-dm-resume.js");
       const { runLegacyDeliveryLinkSweep } = await import("../routing/legacy-dm-link-sweep.js");
-      const bootConfig = loadConfig();
-      await reconcileMainChatLinks({ cfg: bootConfig, log: (message) => log.info(message) });
+      await reconcileMainChatLinksAtBoot({ log: (message) => log.info(message) });
       const summary = await runLegacyDeliveryLinkSweep({
-        cfg: bootConfig,
+        cfg: loadConfig(),
         log: (message) => log.info(message),
       });
       if (summary.written > 0) {

@@ -1,14 +1,13 @@
 /**
- * A removed delivery binding reaches the runtime through a config reload, whichever
- * path removed it (the CLI, a config RPC, an agent's config write, a hand edit). The
- * reload is therefore where an unlink from the main chat is applied
- * (`routing/legacy-dm-resume.ts` `reconcileMainChatLinks`); without it the legacy
- * inferences put the peer straight back.
+ * A bindings reload brings the operator's explicit unlinks from the main chat in line
+ * with the config (`routing/legacy-dm-resume.ts` `reconcileMainChatLinks`): it is how
+ * an unlink made from the CLI gets the main chat's record cleared, and how a sender
+ * pinned again is linked again.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const reconcileMainChatLinks = vi.hoisted(() =>
-  vi.fn(async (_params: { cfg: unknown; log?: (message: string) => void }) => ({ recorded: 0, retired: 0 })),
+  vi.fn(async (_params: { cfg: unknown; log?: (message: string) => void }) => ({ relinked: 0, cleared: 0 })),
 );
 
 vi.mock("../routing/legacy-dm-resume.js", () => ({ reconcileMainChatLinks }));
@@ -76,7 +75,7 @@ function buildReloadHandlers() {
   });
 }
 
-describe("a bindings reload applies unlinks from the main chat", () => {
+describe("a bindings reload reconciles explicit unlinks from the main chat", () => {
   beforeEach(() => {
     reconcileMainChatLinks.mockClear();
   });
