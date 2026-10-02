@@ -2532,10 +2532,29 @@ function foldApprovalLifecycles(messages: RawChatMessage[]): RawChatMessage[] {
   return result;
 }
 
+/**
+ * System entries the runtime writes for the model alone. The web chat draws
+ * nothing for them, so they are no row of its own either.
+ *
+ * `agent-turn-context` is the trailing model context (#888,
+ * `runtime/src/agents/pi-embedded-runner/trailing-model-context.ts`): written
+ * after the operator's message, and again in the middle of a reply when its
+ * text changes, which Speak back makes it do once `audio_say` has spoken (#748).
+ * Kept as a row, that second copy stood between the player and the reply text
+ * and cut one reply into two: the spoken words were drawn twice and the newest
+ * assistant row held no clip, so the player never played (mai, 2026-10-02).
+ */
+const MODEL_ONLY_SYSTEM_ENTRY_TYPES: ReadonlySet<string> = new Set(["agent-turn-context"]);
+
+function isModelOnlySystemEntry(message: RawChatMessage): boolean {
+  return message.system !== undefined && MODEL_ONLY_SYSTEM_ENTRY_TYPES.has(message.system.type);
+}
+
 export function convertToThreadMessages(messages: RawChatMessage[]): ThreadMessageLike[] {
-  // First pass: reduce durable approval and compaction lifecycle rows to their
-  // latest visible state.
-  const withApprovals = foldApprovalLifecycles(messages);
+  // First pass: drop what is for the model alone, so it can never stand
+  // between two rows of one reply; then reduce durable approval and
+  // compaction lifecycle rows to their latest visible state.
+  const withApprovals = foldApprovalLifecycles(messages.filter((message) => !isModelOnlySystemEntry(message)));
   const withCompactionStatus = foldCompactionStatusLifecycle(withApprovals);
 
   // Second pass: pair tool_result content with preceding assistant messages
