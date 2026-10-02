@@ -482,7 +482,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
       />
     </button>
   );
-  // A reply made only of steps (a tools_load, say) still has a card: its
+  // A reply made only of steps (a tools_load, say) still has a row: its
   // footer holds the log.
   const hasAnyContent = visibleSegments.length > 0 || logEntries.length > 0;
 
@@ -668,6 +668,114 @@ export const AssistantMessage = memo(function AssistantMessage() {
     );
   }
 
+  // Settled, and nothing in the body: see the branch below.
+  const stepsOnly = !isRunning && visibleSegments.length === 0 && !showArtifactIndicator && !failedAttempt;
+
+  // The footer: the progress line while the reply runs, then the settled
+  // row (time, steps, model, usage, actions) and the log it opens.
+  const footer = (
+    <>
+      {/* Footer slot -- a fixed-height box reserved from the moment the
+          bubble mounts, holding everything that comes and goes at the end
+          of a message: the progress line while this message is the running
+          tail, the log toggle + time + model + usage row once it settles.
+          The two are absolute layers that cross-fade INSIDE the box over
+          150 ms (operator ruling); nothing here may add or remove height,
+          because the thread is bottom-pinned and any footer resize bounces
+          the whole chat above it. */}
+      {/* With the live log open the line's slot folds away, so the log
+          sits where the line was rather than under an empty band
+          (operator, 2026-09-06); the slot is its 30 px again when the
+          log closes or the reply settles. */}
+      <div
+        data-progress-slot={lineActive && logOpen ? "folded" : "open"}
+        // Pulled up under a body's text; a line with no body above it keeps its place.
+        className={cn("relative mb-1", !stepsOnly && "-mt-2", lineActive && logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
+      >
+        <span
+          className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
+            footerSettled ? "opacity-100" : "opacity-0 pointer-events-none"
+          }`}
+        >
+          {/* Children unmount while the line runs: hiding them with opacity
+              alone would leave invisible but keyboard-focusable buttons in
+              the tab order (the axe aria-hidden-focus violation). */}
+          {footerSettled && (
+            <Fragment>
+              <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
+                <MessageTime date={message.createdAt} />
+                {showLog && (
+                  <ProgressLogToggle
+                    count={logEntries.length}
+                    open={logOpen}
+                    onToggle={toggleLog}
+                    controlsId={logId}
+                  />
+                )}
+                <AssistantMessageFooterMetadata
+                  model={msgModel}
+                  provider={msgProvider}
+                  usage={msgUsage}
+                  usageAccounting={msgUsageAccounting}
+                />
+                {!isRunning && <MessageOverflowMenu />}
+              </span>
+            </Fragment>
+          )}
+        </span>
+        <span
+          aria-hidden={!lineActive}
+          // The line sits 8 px lower in the slot than the settled row, a
+          // little air between it and the text above (operator ruling,
+          // 2026-09-06); the slot itself keeps its height.
+          className={`absolute inset-x-0 top-2 -bottom-2 flex items-center pointer-events-none transition-opacity duration-150 ${
+            // The line's own dissolve is its exit; the layer only goes when
+            // the line has gone, so the blur-away is seen in full.
+            lineMounted ? "opacity-100" : "opacity-0"
+          }`}
+        >
+          {/* Mounted only while this message runs (plus the blur-away): the
+              spinner is an infinite animation, and every settled message in
+              the thread would otherwise pay for it forever. */}
+          {lineMounted && (
+            <ProgressLine
+              entries={progressEntries}
+              active={lineActive}
+              sequenceKey={sessionKey}
+              handoff={handingOff}
+              onOpenLog={showLog ? toggleLog : undefined}
+              hidden={logOpen}
+            />
+          )}
+        </span>
+      </div>
+      {/* The log opens from the settled footer, or from a click on the
+          running line, in which case it grows as the steps land. It stays
+          mounted so opening and closing both slide. */}
+      {showLog && (
+        <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
+      )}
+    </>
+  );
+
+  // A reply, or a part of one, with nothing to read: the steps that sent a
+  // teammate message before its card, the steps before a message the
+  // operator sent mid-run, a reply that ended without words. As a card it
+  // was the avatar and the name over an empty body, read as a blank
+  // message between the rows around it (operator, 2026-10-02). It is
+  // drawn as its footer line alone; the steps, the model and the tokens
+  // stay one click away. Anything visible in the body keeps the card.
+  if (stepsOnly) {
+    return (
+      <div className="flex items-start gap-3" data-reply-steps-only="true">
+        <MessagePrimitive.Root className="group relative flex-1 min-w-0">
+          <span className="sr-only">{senderDisplayName}</span>
+          {footer}
+        </MessagePrimitive.Root>
+      </div>
+    );
+  }
+
   return (
     <div className="flex items-start gap-3">
       {/* Squeezed side-chat (next to a wide preview): drop the avatar, keep
@@ -767,85 +875,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
             </div>
           )}
         </div>
-        {/* Footer slot -- a fixed-height box reserved from the moment the
-            bubble mounts, holding everything that comes and goes at the end
-            of a message: the progress line while this message is the running
-            tail, the log toggle + time + model + usage row once it settles.
-            The two are absolute layers that cross-fade INSIDE the box over
-            150 ms (operator ruling); nothing here may add or remove height,
-            because the thread is bottom-pinned and any footer resize bounces
-            the whole chat above it. */}
-        {/* With the live log open the line's slot folds away, so the log
-            sits where the line was rather than under an empty band
-            (operator, 2026-09-06); the slot is its 30 px again when the
-            log closes or the reply settles. */}
-        <div
-          data-progress-slot={lineActive && logOpen ? "folded" : "open"}
-          className={cn("relative -mt-2 mb-1", lineActive && logOpen ? "h-0 overflow-hidden" : "h-[30px]")}
-        >
-          <span
-            className={`absolute inset-0 flex items-center gap-2 transition-opacity duration-150 ${
-              footerSettled ? "opacity-100" : "opacity-0 pointer-events-none"
-            }`}
-          >
-            {/* Children unmount while the line runs: hiding them with opacity
-                alone would leave invisible but keyboard-focusable buttons in
-                the tab order (the axe aria-hidden-focus violation). */}
-            {footerSettled && (
-              <Fragment>
-                <span className="inline-flex min-w-0 flex-1 items-center gap-1 overflow-hidden whitespace-nowrap text-xs text-muted-foreground">
-                  <MessageTime date={message.createdAt} />
-                  {showLog && (
-                    <ProgressLogToggle
-                      count={logEntries.length}
-                      open={logOpen}
-                      onToggle={toggleLog}
-                      controlsId={logId}
-                    />
-                  )}
-                  <AssistantMessageFooterMetadata
-                    model={msgModel}
-                    provider={msgProvider}
-                    usage={msgUsage}
-                    usageAccounting={msgUsageAccounting}
-                  />
-                  {!isRunning && <MessageOverflowMenu />}
-                </span>
-              </Fragment>
-            )}
-          </span>
-          <span
-            aria-hidden={!lineActive}
-            // The line sits 8 px lower in the slot than the settled row, a
-            // little air between it and the text above (operator ruling,
-            // 2026-09-06); the slot itself keeps its height.
-            className={`absolute inset-x-0 top-2 -bottom-2 flex items-center pointer-events-none transition-opacity duration-150 ${
-              // The line's own dissolve is its exit; the layer only goes when
-              // the line has gone, so the blur-away is seen in full.
-              lineMounted ? "opacity-100" : "opacity-0"
-            }`}
-          >
-            {/* Mounted only while this message runs (plus the blur-away): the
-                spinner is an infinite animation, and every settled message in
-                the thread would otherwise pay for it forever. */}
-            {lineMounted && (
-              <ProgressLine
-                entries={progressEntries}
-                active={lineActive}
-                sequenceKey={sessionKey}
-                handoff={handingOff}
-                onOpenLog={showLog ? toggleLog : undefined}
-                hidden={logOpen}
-              />
-            )}
-          </span>
-        </div>
-        {/* The log opens from the settled footer, or from a click on the
-            running line, in which case it grows as the steps land. It stays
-            mounted so opening and closing both slide. */}
-        {showLog && (
-          <ProgressLog entries={logEntries} open={logOpen} id={logId} onClose={toggleLog} live={isRunning} tail={liveTailEntry} />
-        )}
+        {footer}
       </MessagePrimitive.Root>
     </div>
   );
