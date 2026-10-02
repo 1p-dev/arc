@@ -8,8 +8,13 @@
  * reads as "this From lends no owner authority".
  */
 import type { PluginRuntime } from "easy/plugin-sdk/core";
-import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import { composeAgentBody, dispatchAcceptedEmail } from "../src/dispatch.js";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import {
+  composeAgentBody,
+  dispatchAcceptedEmail,
+  resetSenderTrustNoticesForTests,
+  type SenderTrustNoticeDelivery,
+} from "../src/dispatch.js";
 import { DedupeCache } from "../src/inbound/dedupe.js";
 import { RateLimiter } from "../src/inbound/filtering.js";
 import { runInboundPipeline, type InboundOutcome, type PipelineContext } from "../src/inbound/pipeline.js";
@@ -68,9 +73,10 @@ function account(
 }
 
 let sequence = 0;
-function mail(authHeaders: string[], from = OWNER): string {
+function mail(authHeaders: string[], from = OWNER, extraHeaders: string[] = []): string {
   sequence += 1;
   return [
+    ...extraHeaders,
     ...authHeaders.map((value) => `Authentication-Results: ${value}`),
     `From: Owner <${from}>`,
     "To: assistant@example.org",
@@ -99,7 +105,13 @@ async function run(
   return outcome;
 }
 
-async function deliver(outcome: Extract<InboundOutcome, { outcome: "accept" }>, cfg: Record<string, unknown> = {}) {
+const notices = vi.fn<SenderTrustNoticeDelivery>(async () => {});
+
+async function deliver(
+  outcome: Extract<InboundOutcome, { outcome: "accept" }>,
+  cfg: Record<string, unknown> = {},
+  now: Date = new Date("2026-10-02T09:00:00Z"),
+) {
   const finalizeInboundContext = vi.fn((context: Record<string, unknown>) => context);
   const dispatchReplyFromConfig = vi.fn(async () => ({ queuedFinal: false, counts: {} }));
   const runtime = {
@@ -123,7 +135,7 @@ async function deliver(outcome: Extract<InboundOutcome, { outcome: "accept" }>, 
       },
     },
   } as unknown as PluginRuntime;
-  await dispatchAcceptedEmail({ runtime, accountId: "assistant", outcome });
+  await dispatchAcceptedEmail({ runtime, accountId: "assistant", outcome, notifyDowngrade: notices, now: () => now });
   const context = finalizeInboundContext.mock.calls[0]?.[0] ?? {};
   return { context, dispatchReplyFromConfig };
 }
@@ -133,6 +145,10 @@ const GMAIL_FAIL =
   "mx.google.com; dkim=none; spf=fail smtp.mailfrom=evil.example; dmarc=fail (p=REJECT sp=REJECT dis=REJECT) header.from=example.com";
 
 describe("sender trust", () => {
+  beforeEach(() => {
+    notices.mockClear();
+    resetSenderTrustNoticesForTests();
+  });
   let log: MockInstance<typeof console.log> | undefined;
   afterEach(() => {
     log?.mockRestore();
@@ -174,10 +190,20 @@ describe("sender trust", () => {
     expect(downgradeLines()).toEqual([]);
   });
 
-  it("forwarded mail the receiving server accepted on ARC keeps the owner's identity", async () => {
+  it("forwarded mail a trusted sealer saw pass, accepted on ARC, keeps the owner's identity", async () => {
     const forwarded =
       "mx.google.com; dkim=fail header.i=@example.com; arc=pass (i=1 spf=pass spfdomain=example.com dkim=pass dkdomain=example.com dmarc=pass fromdomain=example.com); spf=fail smtp.mailfrom=forwarder.example; dmarc=fail (p=QUARANTINE sp=QUARANTINE dis=NONE) header.from=example.com";
-    const outcome = await run(mail([forwarded]));
+    // Microsoft 365 sealed it with DMARC pass at its hop; Gmail checked the
+    // chain and added its own set on top.
+    const chain = [
+      "ARC-Seal: i=2; a=rsa-sha256; t=1; cv=pass; d=google.com; s=arc-20240605; b=AbCd",
+      "ARC-Authentication-Results: i=2; mx.google.com; arc=pass; dmarc=fail header.from=example.com",
+      "ARC-Seal: i=1; a=rsa-sha256; s=arcselector10001; d=microsoft.com; cv=none; b=AbCd",
+      "ARC-Authentication-Results: i=1; mx.microsoft.com 1; spf=pass; dkim=pass; dmarc=pass action=none header.from=example.com",
+    ];
+    // Without the chain, arc=pass alone proves nothing.
+    expect((await run(mail([forwarded]))).senderTrust).toMatchObject({ kind: "unverified" });
+    const outcome = await run(mail([forwarded], OWNER, chain));
     // The ARC chain's own "dmarc=pass" sits in a comment and is not this server's result.
     expect(outcome.message.authResults.dmarc).toBe("fail");
     expect(outcome.senderTrust).toEqual({ kind: "verified", via: "arc" });
@@ -232,6 +258,43 @@ describe("sender trust", () => {
     const [afterHead, afterBody] = after.split("\n\n");
     expect(afterBody).toBe(beforeBody);
     expect(afterHead).toBe(`${beforeHead}\nSender trust: unverified (DMARC fail does not meet not-fail)`);
+  });
+
+  it("gives a downgraded mail a session of its own, apart from the owner's", async () => {
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const forged = await deliver(await run(mail([GMAIL_FAIL])));
+    expect(forged.context.SessionKey).toBe(`agent:main:email:unverified:${OWNER}`);
+    // The genuine owner, and a stranger whose mail fails, keep their own sessions.
+    expect((await deliver(await run(mail([GMAIL_PASS])))).context.SessionKey).toBe(`agent:main:email:${OWNER}`);
+    const stranger = await deliver(await run(mail([GMAIL_FAIL], "someone@example.net"), account({ allowFrom: [] })));
+    expect(stranger.context.SessionKey).toBe("agent:main:email:someone@example.net");
+  });
+
+  it("tells the operator once a day per account, naming only the domain", async () => {
+    log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await deliver(await run(mail([GMAIL_FAIL])));
+    await deliver(await run(mail([GMAIL_FAIL])));
+    expect(notices).toHaveBeenCalledTimes(1);
+    expect(notices.mock.calls[0]?.[0]).toMatchObject({
+      accountId: "assistant",
+      agentId: "main",
+      fromDomain: "example.com",
+      day: "2026-10-02",
+      text: expect.stringMatching(
+        /^An email claiming to be from example\.com failed its sender check and was treated as from someone else\./,
+      ),
+    });
+    expect(notices.mock.calls[0]?.[0].text).not.toContain(OWNER);
+    await deliver(await run(mail([GMAIL_FAIL])), {}, new Date("2026-10-03T09:00:00Z"));
+    expect(notices).toHaveBeenCalledTimes(2);
+    // Nothing for a genuine pass, or for a stranger.
+    await deliver(await run(mail([GMAIL_PASS])), {}, new Date("2026-10-04T09:00:00Z"));
+    await deliver(
+      await run(mail([GMAIL_FAIL], "someone@example.net"), account({ allowFrom: [] })),
+      {},
+      new Date("2026-10-04T09:00:00Z"),
+    );
+    expect(notices).toHaveBeenCalledTimes(2);
   });
 
   it("is off when the account says so", async () => {

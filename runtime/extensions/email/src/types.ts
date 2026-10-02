@@ -92,17 +92,27 @@ export type NormalisedInboundEmail = {
     dmarc: "pass" | "fail" | "quarantine" | "reject" | "none";
   };
   /**
-   * What the topmost Authentication-Results header (the receiving server's
-   * own; a sender can only add headers below it) says about itself: who wrote
-   * it, and its ARC verdict. Absent on hand-built messages; `present: false`
-   * when the mail carried no Authentication-Results at all.
+   * What the receiving server's own Authentication-Results (the topmost block,
+   * `inbound/auth-results.ts`) say about themselves. Absent on hand-built
+   * messages; `present: false` when the mail carried no Authentication-Results
+   * at all.
    */
   authHeader?: {
     present: boolean;
-    /** The header's authserv-id, lowercased, or null when it names none (Microsoft 365 writes none). */
+    /** The topmost header's authserv-id, lowercased, or null when it names none (Microsoft 365 writes none). */
     authServId: string | null;
     arc: "pass" | "fail" | "none";
+    /** An unterminated quoted string or comment in the block: it cannot be read with confidence. */
+    malformed?: boolean;
+    /**
+     * The newest ARC sealer before the receiving server, and the DMARC result
+     * it recorded at its own hop; null when there is none or the chain is
+     * ambiguous.
+     */
+    arcVouch?: { sealer: string; dmarc: "pass" | "fail" | "quarantine" | "reject" | "none" } | null;
   };
+  /** How many addresses the From header(s) named; more than one cannot be verified. */
+  fromAddressCount?: number;
   raw: { source: "imap" | "webhook"; accountId: string };
 };
 

@@ -15790,6 +15790,26 @@
       "hasChildren": false
     },
     {
+      "path": "channels.email.accounts.*.filters.trustedArcSealers",
+      "kind": "channel",
+      "type": "array",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": true
+    },
+    {
+      "path": "channels.email.accounts.*.filters.trustedArcSealers.*",
+      "kind": "channel",
+      "type": "string",
+      "required": false,
+      "deprecated": false,
+      "sensitive": false,
+      "tags": [],
+      "hasChildren": false
+    },
+    {
       "path": "channels.email.accounts.*.filters.trustRequiresDmarc",
       "kind": "channel",
       "type": "string",

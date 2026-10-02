@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { simpleParser, type ParsedMail } from "mailparser";
 import { resolveThreadRoot, unbracket } from "../outbound/threading.js";
 import type { NormalisedInboundEmail } from "../types.js";
+import { mergeAuthResults, parseAuthResultsHeader, readAuthentication } from "./auth-results.js";
 import { stripQuotedText } from "./quote-strip.js";
 import { stripTrackingLinks } from "./tracking-strip.js";
 
@@ -34,13 +35,11 @@ export function mapParsed(parsed: ParsedMail, source: "imap" | "webhook", accoun
   });
 
   const headers = headersToObject(parsed.headers);
-  // Only the TOPMOST Authentication-Results counts. The receiving server
-  // prepends its own, so anything below it travelled with the message and
-  // could have been written by the sender; merging them let a forged lower
+  // Only the receiving server's own Authentication-Results count: the topmost
+  // block, never a header further down, which may be the sender's
+  // (inbound/auth-results.ts). Merging every header let a forged lower
   // "dmarc=pass" override the server's "dmarc=fail".
-  const topAuthHeader = topmostHeaderValue(parsed.headers, "authentication-results");
-  const authResults = parseAuthenticationResults(topAuthHeader ?? "");
-  const authHeader = describeAuthenticationResults(topAuthHeader);
+  const { authResults, authHeader } = readAuthentication(parsed.headers);
 
   return {
     messageId,
@@ -64,6 +63,7 @@ export function mapParsed(parsed: ParsedMail, source: "imap" | "webhook", accoun
     headers,
     authResults,
     authHeader,
+    fromAddressCount: countFromAddresses(parsed),
     raw: { source, accountId },
   };
 }
@@ -156,79 +156,38 @@ function stringify(v: unknown): string {
 }
 
 /**
- * The first value of a header that may repeat. mailparser keeps a repeated
- * header as an array in wire order, so the first entry is the topmost line.
+ * Every address the From header(s) name, groups included. mailparser keeps
+ * only the last of two From headers, so the raw lines are counted too.
  */
-function topmostHeaderValue(headers: ParsedMail["headers"], key: string): string | null {
-  const value = headers.get(key);
-  const first = Array.isArray(value) ? value[0] : value;
-  if (first == null) return null;
-  return typeof first === "string" ? first : stringify(first);
-}
-
-/**
- * RFC 5322 comments, removed before the header is read: Gmail writes the ARC
- * chain's own verdicts inside one (`arc=pass (i=1 spf=pass ... dmarc=pass)`),
- * and those are not this server's results.
- */
-function withoutComments(header: string): string {
-  let text = header;
-  let previous = "";
-  while (text !== previous) {
-    previous = text;
-    text = text.replace(/\([^()]*\)/g, " ");
+function countFromAddresses(parsed: ParsedMail): number {
+  const fromLines = (parsed.headerLines ?? []).filter((line) => line.key === "from").length;
+  const values = parsed.from?.value ?? [];
+  let addresses = 0;
+  for (const entry of values) {
+    const group = (entry as { group?: unknown[] }).group;
+    addresses += Array.isArray(group) ? group.length : entry.address ? 1 : 0;
   }
-  return text;
+  return Math.max(addresses, fromLines);
 }
 
-/** Who wrote an Authentication-Results header, and its ARC verdict. */
+/** Who wrote one Authentication-Results header, and its ARC verdict. */
 export function describeAuthenticationResults(
   header: string | null,
-): NonNullable<NormalisedInboundEmail["authHeader"]> {
-  if (!header?.trim()) return { present: false, authServId: null, arc: "none" };
-  const text = withoutComments(header);
-  // The authserv-id is the first `;`-separated part, unless that part is
-  // already a result (`spf=pass ...`), as in Microsoft 365's header.
-  const first = text.split(";")[0]?.trim() ?? "";
-  const authServId = first && !first.includes("=") ? (first.split(/\s+/)[0]?.toLowerCase() ?? null) : null;
-  const arcMatch = /(?:^|[;\s])arc\s*=\s*([a-z]+)/i.exec(text);
-  const arcStatus = arcMatch?.[1]?.toLowerCase();
-  const arc = arcStatus === "pass" || arcStatus === "fail" ? arcStatus : "none";
-  return { present: true, authServId: authServId || null, arc };
+): Pick<NonNullable<NormalisedInboundEmail["authHeader"]>, "present" | "authServId" | "arc"> {
+  if (!header?.trim()) {
+    return { present: false, authServId: null, arc: "none" };
+  }
+  const parsed = parseAuthResultsHeader(header);
+  return { present: true, authServId: parsed.authServId, arc: mergeAuthResults([parsed]).arc };
 }
 
 /**
- * Parse an RFC 8601 Authentication-Results header for SPF/DKIM/DMARC status.
- * Accepts the common comma/semicolon-separated form emitted by Gmail, Outlook,
- * and most MTAs. Non-present mechanisms default to "none". Comments are
- * ignored, so a verdict quoted inside one (Gmail's ARC summary) never counts.
+ * The SPF, DKIM and DMARC results of one Authentication-Results header: the
+ * `method=result` each entry starts with, quoted strings and comments dropped,
+ * a repeated method taking its worst result (DKIM its best). A method the
+ * header does not name is "none".
  */
 export function parseAuthenticationResults(header: string): NormalisedInboundEmail["authResults"] {
-  const result = { spf: "none", dkim: "none", dmarc: "none" } as NormalisedInboundEmail["authResults"];
-  if (!header) return result;
-  const text = withoutComments(header);
-  const mechRegex = /(?<![\w.-])(spf|dkim|dmarc)\s*=\s*([a-z]+)/gi;
-  let m: RegExpExecArray | null;
-  while ((m = mechRegex.exec(text)) !== null) {
-    const mech = m[1]!.toLowerCase() as "spf" | "dkim" | "dmarc";
-    const status = m[2]!.toLowerCase();
-    if (mech === "spf" && isSpfStatus(status)) {
-      result.spf = status;
-    } else if (mech === "dkim" && isDkimStatus(status)) {
-      result.dkim = status;
-    } else if (mech === "dmarc" && isDmarcStatus(status)) {
-      result.dmarc = status;
-    }
-  }
-  return result;
-}
-
-function isSpfStatus(s: string): s is NormalisedInboundEmail["authResults"]["spf"] {
-  return s === "pass" || s === "fail" || s === "softfail" || s === "neutral" || s === "none";
-}
-function isDkimStatus(s: string): s is NormalisedInboundEmail["authResults"]["dkim"] {
-  return s === "pass" || s === "fail" || s === "none";
-}
-function isDmarcStatus(s: string): s is NormalisedInboundEmail["authResults"]["dmarc"] {
-  return s === "pass" || s === "fail" || s === "quarantine" || s === "reject" || s === "none";
+  const merged = mergeAuthResults([parseAuthResultsHeader(header)]);
+  return { spf: merged.spf, dkim: merged.dkim, dmarc: merged.dmarc };
 }

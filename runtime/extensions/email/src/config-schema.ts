@@ -111,6 +111,13 @@ export const EmailFilterConfigSchema = z.object({
   // account needs it for sender trust to apply at all: a relay's message may
   // carry no header of its own, and then the topmost one is the sender's.
   authServId: z.string().trim().min(1).optional(),
+  // ARC sealers trusted to vouch for forwarded mail whose DMARC broke on the
+  // way: the `d=` of the newest ARC-Seal before the receiving server, matched
+  // with its subdomains. Their seal counts only when the receiving server's
+  // ARC check passed and the sealer recorded DMARC pass at its own hop.
+  // Absent means Google and Microsoft 365 ("google.com", "microsoft.com");
+  // an empty list trusts no sealer.
+  trustedArcSealers: z.array(z.string().trim().min(1)).optional(),
   // SPF and DKIM gates, same shape and the same parsed auth results as DMARC.
   requireSpf: AuthRequirementSchema,
   requireDkim: AuthRequirementSchema,

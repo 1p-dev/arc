@@ -154,7 +154,7 @@ describe("only the topmost Authentication-Results counts", () => {
     );
     const msg = await normaliseInbound({ source: "imap", accountId: "support", raw });
     expect(msg.authResults).toEqual({ spf: "fail", dkim: "none", dmarc: "fail" });
-    expect(msg.authHeader).toEqual({ present: true, authServId: "mx.google.com", arc: "none" });
+    expect(msg.authHeader).toMatchObject({ present: true, authServId: "mx.google.com", arc: "none", malformed: false });
   });
 
   it("ignores verdicts quoted inside a comment", () => {
