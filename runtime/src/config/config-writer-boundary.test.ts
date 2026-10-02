@@ -425,7 +425,8 @@ describe("production config writer boundary", () => {
 
     for (const caller of callers) {
       const source = await readRuntimeSource(caller);
-      expect(source, caller).toMatch(/\bwriteConfigFile\b/u);
+      // The central writer, or the read-modify-write over it (`mutateConfigFile`).
+      expect(source, caller).toMatch(/\b(?:writeConfigFile|mutateConfigFile)\b/u);
       expect(source, caller).not.toMatch(/\b(?:writeConfigFileAtomic|withConfigWriteLock|acquireFileLock)\b/u);
     }
   });

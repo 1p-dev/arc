@@ -33,9 +33,29 @@ vi.mock("../../plugins/status.js", async () => {
   };
 });
 
-/** Stands in for the baseline `readConfigFileSnapshotForWrite` returns; the
- * toggle must hand it back to the writer or the write is refused (#439). */
-const TEST_WRITE_OPTIONS = { expectedConfigPath: "/tmp/openclaw.json" };
+// The toggle is a `mutateConfigFile` mutation. Here the config it mutates is
+// the snapshot the command read, and the write goes to the write mock with the
+// mutation's options, so these cases test the command; the transaction under it
+// is `mutate.test.ts`'s subject.
+vi.mock("../../config/mutate.js", async () => {
+  const actual = await vi.importActual<typeof import("../../config/mutate.js")>("../../config/mutate.js");
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown, opts?: unknown) => {
+      const snapshot = (await readConfigFileSnapshotMock()) as { resolved?: Record<string, unknown> } | undefined;
+      const fresh = structuredClone(snapshot?.resolved ?? {});
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await writeConfigFileMock(fresh, opts);
+      return result;
+    },
+  };
+});
+
+/** The options the toggle's mutation names itself with. */
+const TEST_WRITE_OPTIONS = expect.objectContaining({ label: "chat/plugins" });
 
 import { handleCommands } from "./commands-core.js";
 import { buildCommandTestParams } from "./commands.test-harness.js";

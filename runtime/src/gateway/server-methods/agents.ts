@@ -97,7 +97,11 @@ async function mutateAgentConfigOrRespond(
   respond: RespondFn,
 ): Promise<"written" | "skipped" | "refused"> {
   try {
-    const outcome = await mutateConfigFile((fresh) => mutator(fresh as EasyConfig), opts);
+    const outcome = await mutateConfigFile((fresh) => mutator(fresh as EasyConfig), {
+      label: opts.label,
+      agentFileDeleteIds: opts.agentFileDeleteIds,
+      agentFileReviveIds: opts.agentFileReviveIds,
+    });
     return outcome === SKIP_WRITE ? "skipped" : "written";
   } catch (error) {
     if ((error as { persisted?: unknown } | null)?.persisted === true) {
