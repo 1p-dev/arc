@@ -371,6 +371,43 @@ describe("resolveOutboundSessionRoute", () => {
     });
   });
 
+  // The operator's Discord alert address is a bare user id. A Discord id does
+  // not say whether it is a person or a channel, and a bare one is read as a
+  // channel (`channel:<id>`), so the copy of what Easy sent the operator was
+  // filed in a channel session apart from the direct one they write in. The
+  // operator channel addresses it `user:<id>` (`operatorTargetAddress`), which
+  // lands in their DM's session.
+  it("routes the operator's Discord DM, addressed by their user, into the session their own DM messages run in", async () => {
+    const cfg = { session: { dmScope: "per-account-channel-peer" } } as EasyConfig;
+    const userId = "1100000000000000001";
+    const inbound = resolveAgentRoute({
+      cfg,
+      channel: "discord",
+      accountId: "default",
+      peer: { kind: "direct", id: userId },
+    });
+
+    const addressed = await resolveOutboundSessionRoute({
+      cfg,
+      channel: "discord",
+      agentId: "main",
+      accountId: "default",
+      target: `user:${userId}`,
+    });
+    const asChannel = await resolveOutboundSessionRoute({
+      cfg,
+      channel: "discord",
+      agentId: "main",
+      accountId: "default",
+      target: `channel:${userId}`,
+    });
+
+    expect(inbound.sessionKey).toBe(`agent:main:discord:default:direct:${userId}`);
+    expect(addressed?.sessionKey).toBe(inbound.sessionKey);
+    expect(addressed).toMatchObject({ chatType: "direct", to: `user:${userId}` });
+    expect(asChannel?.sessionKey).not.toBe(inbound.sessionKey);
+  });
+
   it("uses resolved Mattermost user targets to route bare ids as DMs", async () => {
     const userId = "dthcxgoxhifn3pwh65cut3ud3w";
     const route = await resolveOutboundSessionRoute({
