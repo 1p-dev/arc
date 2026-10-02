@@ -575,9 +575,10 @@ export function resolveCommandAuthorization(params: {
   if (commandsAllowFromList !== null) {
     // commands.allowFrom is configured - use it for authorization
     const commandsAllowAll = commandsAllowFromList.some((entry) => entry.trim() === "*");
-    const matchedCommandsAllowFrom = commandsAllowFromList.length
-      ? senderCandidates.find((candidate) => commandsAllowFromList.includes(candidate))
-      : undefined;
+    const matchedCommandsAllowFrom =
+      commandsAllowFromList.length && !identityUnverified
+        ? senderCandidates.find((candidate) => commandsAllowFromList.includes(candidate))
+        : undefined;
     isAuthorizedSender = !providerResolutionError && (commandsAllowAll || Boolean(matchedCommandsAllowFrom));
   } else {
     // Fall back to existing behavior

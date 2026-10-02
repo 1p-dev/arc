@@ -292,3 +292,16 @@ describe("a sender the ingress could not verify", () => {
     expect(unverified.senderIsOwner).toBe(false);
   });
 });
+
+describe("commands.allowFrom and a sender the ingress could not verify", () => {
+  it("does not authorise commands by a matching identity it could not verify", () => {
+    const cfg = { channels: { discord: {} }, commands: { allowFrom: { discord: ["456"] } } } as unknown as EasyConfig;
+    const ctx = (extra: Partial<MsgContext> = {}) =>
+      ({ Provider: "discord", Surface: "discord", From: "discord:456", SenderId: "456", ...extra }) as MsgContext;
+    expect(resolveCommandAuthorization({ ctx: ctx(), cfg, commandAuthorized: true }).isAuthorizedSender).toBe(true);
+    expect(
+      resolveCommandAuthorization({ ctx: ctx({ SenderIdentityUnverified: true }), cfg, commandAuthorized: true })
+        .isAuthorizedSender,
+    ).toBe(false);
+  });
+});

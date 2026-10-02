@@ -235,6 +235,7 @@ export async function dispatchReplyFromConfig(params: {
   const inboundClaimEvent = toPluginInboundClaimEvent(hookContext, {
     commandAuthorized: typeof ctx.CommandAuthorized === "boolean" ? ctx.CommandAuthorized : undefined,
     wasMentioned: typeof ctx.WasMentioned === "boolean" ? ctx.WasMentioned : undefined,
+    senderIdentityUnverified: ctx.SenderIdentityUnverified === true,
   });
 
   // Check if we should route replies to originating channel instead of dispatcher.

@@ -245,6 +245,7 @@ export function toPluginInboundClaimEvent(
   extras?: {
     commandAuthorized?: boolean;
     wasMentioned?: boolean;
+    senderIdentityUnverified?: boolean;
   },
 ): PluginHookInboundClaimEvent {
   const context = toPluginInboundClaimContext(canonical);
@@ -266,6 +267,7 @@ export function toPluginInboundClaimEvent(
     isGroup: canonical.isGroup,
     commandAuthorized: extras?.commandAuthorized,
     wasMentioned: extras?.wasMentioned,
+    ...(extras?.senderIdentityUnverified === true ? { senderIdentityUnverified: true as const } : {}),
     metadata: {
       from: canonical.from,
       to: canonical.to,

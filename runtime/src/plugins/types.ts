@@ -1820,6 +1820,12 @@ export type PluginHookInboundClaimEvent = {
   isGroup: boolean;
   commandAuthorized?: boolean;
   wasMentioned?: boolean;
+  /**
+   * The channel could not verify that the sender is who the message claims
+   * (`MsgContext.SenderIdentityUnverified`). Present only when true. A hook
+   * that acts on who sent a message must not act on this one's sender.
+   */
+  senderIdentityUnverified?: true;
   metadata?: Record<string, unknown>;
 };
 

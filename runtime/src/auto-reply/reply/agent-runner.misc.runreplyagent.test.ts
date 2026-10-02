@@ -253,7 +253,7 @@ describe("runReplyAgent deferred webchat steering", () => {
     };
   }
 
-  function createDeferredRun() {
+  function createDeferredRun(sessionCtxOverrides: Partial<TemplateContext> = {}) {
     const typing = createMockTypingController();
     const onAccepted = vi.fn();
     const onDrained = vi.fn();
@@ -299,6 +299,7 @@ describe("runReplyAgent deferred webchat steering", () => {
       OriginatingTo: "webchat:main",
       AccountId: "primary",
       MessageSid: "client-run-deferred",
+      ...sessionCtxOverrides,
     } as unknown as TemplateContext;
 
     return {
@@ -415,6 +416,23 @@ describe("runReplyAgent deferred webchat steering", () => {
       clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
     }
   });
+
+  it("never lets a sender the channel could not verify steer a run in flight", async () => {
+    const handle = createActiveHandle({ provider: "webchat", accountId: "primary", to: "webchat:main" });
+    setActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    runQueuedFollowupImmediately();
+    // The same run a verified sender steers (the test above), from a sender
+    // the channel could not verify: queued behind the run, never steered in.
+    const unverified = createDeferredRun({ SenderIdentityUnverified: true });
+    try {
+      await unverified.run();
+      expect(unverified.onAccepted).not.toHaveBeenCalled();
+      expect(__testingPendingSteers.size()).toBe(0);
+      expect(enqueueFollowupRun).toHaveBeenCalledTimes(1);
+    } finally {
+      clearActiveEmbeddedRun(sessionId, handle, "agent:main:main");
+    }
+  }, 15_000);
 });
 
 describe("runReplyAgent authProfileId fallback scoping", () => {
