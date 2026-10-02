@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { getMSTeamsRuntime } from "../runtime.js";
-import { downloadAndStoreMSTeamsRemoteMedia } from "./remote-media.js";
+import { classifyMSTeamsMediaFailure, downloadAndStoreMSTeamsRemoteMedia } from "./remote-media.js";
 import {
   extractInlineImageCandidates,
   inferPlaceholder,
@@ -13,11 +14,18 @@ import {
   resolveRequestUrl,
   safeFetchWithPolicy,
 } from "./shared.js";
-import type { MSTeamsAccessTokenProvider, MSTeamsAttachmentLike, MSTeamsInboundMedia } from "./types.js";
+import type {
+  MSTeamsAccessTokenProvider,
+  MSTeamsAttachmentLike,
+  MSTeamsInboundMedia,
+  MSTeamsMediaNotReceived,
+} from "./types.js";
 
 type DownloadCandidate = {
   url: string;
   fileHint?: string;
+  /** The sender's own name for the file, when the attachment carried one. */
+  fileName?: string;
   contentTypeHint?: string;
   placeholder: string;
 };
@@ -43,6 +51,7 @@ function resolveDownloadCandidate(att: MSTeamsAttachmentLike): DownloadCandidate
     return {
       url: downloadUrl,
       fileHint: fileHint || undefined,
+      fileName: name || fileName || undefined,
       contentTypeHint: undefined,
       placeholder: inferPlaceholder({
         contentType,
@@ -60,6 +69,7 @@ function resolveDownloadCandidate(att: MSTeamsAttachmentLike): DownloadCandidate
   return {
     url: contentUrl,
     fileHint: name || undefined,
+    fileName: name || undefined,
     contentTypeHint: contentType,
     placeholder: inferPlaceholder({ contentType, fileName: name }),
   };
@@ -157,10 +167,13 @@ export async function downloadMSTeamsAttachments(params: {
   allowHosts?: string[];
   authAllowHosts?: string[];
   fetchFn?: typeof fetch;
-  /** When true, embeds original filename in stored path for later extraction. */
-  preserveFilenames?: boolean;
+  /** Filled with the files that could not be brought in, and why. */
+  notReceived?: MSTeamsMediaNotReceived[];
+  /** Digests of files already saved for this message, shared with other passes. */
+  seenDigests?: Set<string>;
 }): Promise<MSTeamsInboundMedia[]> {
   const list = Array.isArray(params.attachments) ? params.attachments : [];
+  const seenDigests = params.seenDigests ?? new Set<string>();
   if (list.length === 0) {
     return [];
   }
@@ -179,7 +192,10 @@ export async function downloadMSTeamsAttachments(params: {
 
   const inlineCandidates = extractInlineImageCandidates(list);
 
-  const seenUrls = new Set<string>();
+  // A pasted picture can arrive both as an attachment and as the `<img>` in
+  // the message's HTML: one URL is fetched once (and one set of bytes saved
+  // once, below, when the two URLs differ).
+  const seenUrls = new Set<string>(candidates.map((candidate) => candidate.url));
   for (const inline of inlineCandidates) {
     if (inline.kind === "url") {
       if (!isUrlAllowed(inline.url, allowHosts)) {
@@ -207,8 +223,14 @@ export async function downloadMSTeamsAttachments(params: {
       continue;
     }
     if (inline.data.byteLength > params.maxBytes) {
+      params.notReceived?.push({ reason: "too-large", limitBytes: params.maxBytes });
       continue;
     }
+    const digest = createHash("sha256").update(inline.data).digest("hex");
+    if (seenDigests.has(digest)) {
+      continue;
+    }
+    seenDigests.add(digest);
     try {
       // Data inline candidates (base64 data URLs) don't have original filenames
       const saved = await getMSTeamsRuntime().channel.media.saveMediaBuffer(
@@ -234,10 +256,11 @@ export async function downloadMSTeamsAttachments(params: {
       const media = await downloadAndStoreMSTeamsRemoteMedia({
         url: candidate.url,
         filePathHint: candidate.fileHint ?? candidate.url,
+        fileName: candidate.fileName,
         maxBytes: params.maxBytes,
         contentTypeHint: candidate.contentTypeHint,
         placeholder: candidate.placeholder,
-        preserveFilenames: params.preserveFilenames,
+        seenDigests,
         ssrfPolicy,
         fetchImpl: (input, init) =>
           fetchWithAuthFallback({
@@ -248,9 +271,14 @@ export async function downloadMSTeamsAttachments(params: {
             policy,
           }),
       });
-      out.push(media);
-    } catch {
-      // Ignore download failures and continue with next candidate.
+      if (media) {
+        out.push(media);
+      }
+    } catch (err) {
+      // Carry on with the next candidate; the message says this one did not arrive.
+      params.notReceived?.push(
+        classifyMSTeamsMediaFailure(err, { fileName: candidate.fileName, maxBytes: params.maxBytes }),
+      );
     }
   }
   return out;

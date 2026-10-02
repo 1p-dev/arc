@@ -12,4 +12,5 @@ export type {
   MSTeamsGraphMediaResult,
   MSTeamsHtmlAttachmentSummary,
   MSTeamsInboundMedia,
+  MSTeamsMediaNotReceived,
 } from "./attachments/types.js";

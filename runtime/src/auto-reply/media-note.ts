@@ -1,5 +1,5 @@
 import type { InboundSystemEntry } from "../sessions/system-entry.js";
-import type { MsgContext } from "./templating.js";
+import type { InboundMediaNotReceived, MsgContext } from "./templating.js";
 
 /**
  * The inbound media note: the runtime's own, model-only description of the
@@ -196,13 +196,38 @@ export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
  * neither. The note's text is exactly the two lines that used to open the
  * message; the rest is exactly what used to follow the sender's words.
  */
+/**
+ * One line per file the channel could not bring in, so the model knows the
+ * sender sent something it cannot see rather than reading a placeholder as
+ * their words. The name is the sender's, so it is quoted, kept to one line
+ * and cut short.
+ */
+export function buildInboundMediaNotReceivedLines(entries: readonly InboundMediaNotReceived[] | undefined): string[] {
+  return (entries ?? []).map((entry) => {
+    const name = entry.fileName
+      // oxlint-disable-next-line no-control-regex -- a line break or control character in the name is what this removes.
+      ?.replace(/[\u0000-\u001f"[\]]+/g, " ")
+      .trim()
+      .slice(0, 120);
+    const what = name ? `"${name}"` : "a file";
+    const why =
+      entry.reason === "too-large"
+        ? entry.limitBytes
+          ? `larger than the ${Math.max(1, Math.round(entry.limitBytes / (1024 * 1024)))} MB limit`
+          : "larger than the limit"
+        : "the download failed";
+    return `[media not received: ${what} (${why})]`;
+  });
+}
+
 export function buildInboundMediaSystemEntry(ctx: MsgContext): InboundSystemEntry | undefined {
   const note = buildInboundMediaNote(ctx);
   // What the media understanding pass made of the files (image and video
   // descriptions, a document's text), which used to follow the sender's words
   // in the same message, follows the note here instead.
   const understood = ctx.InboundMediaContext?.trim();
-  const text = [note ? `${note}\n${INBOUND_MEDIA_REPLY_HINT}` : undefined, understood]
+  const notReceived = buildInboundMediaNotReceivedLines(ctx.MediaNotReceived).join("\n");
+  const text = [note ? `${note}\n${INBOUND_MEDIA_REPLY_HINT}` : undefined, notReceived || undefined, understood]
     .filter((part): part is string => Boolean(part))
     .join("\n\n");
   if (!text) {

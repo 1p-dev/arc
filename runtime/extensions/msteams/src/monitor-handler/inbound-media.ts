@@ -6,6 +6,7 @@ import {
   type MSTeamsAttachmentLike,
   type MSTeamsHtmlAttachmentSummary,
   type MSTeamsInboundMedia,
+  type MSTeamsMediaNotReceived,
 } from "../attachments.js";
 import type { MSTeamsTurnContext } from "../sdk-types.js";
 
@@ -25,9 +26,7 @@ export async function resolveMSTeamsInboundMedia(params: {
   conversationMessageId?: string;
   activity: Pick<MSTeamsTurnContext["activity"], "id" | "replyToId" | "channelData">;
   log: MSTeamsLogger;
-  /** When true, embeds original filename in stored path for later extraction. */
-  preserveFilenames?: boolean;
-}): Promise<MSTeamsInboundMedia[]> {
+}): Promise<{ media: MSTeamsInboundMedia[]; notReceived: MSTeamsMediaNotReceived[] }> {
   const {
     attachments,
     htmlSummary,
@@ -39,16 +38,16 @@ export async function resolveMSTeamsInboundMedia(params: {
     conversationMessageId,
     activity,
     log,
-    preserveFilenames,
   } = params;
 
+  let notReceived: MSTeamsMediaNotReceived[] = [];
   let mediaList = await downloadMSTeamsAttachments({
     attachments,
     maxBytes,
     tokenProvider,
     allowHosts,
     authAllowHosts: params.authAllowHosts,
-    preserveFilenames,
+    notReceived,
   });
 
   if (mediaList.length === 0) {
@@ -81,14 +80,20 @@ export async function resolveMSTeamsInboundMedia(params: {
           tokenError?: boolean;
         }> = [];
         for (const messageUrl of messageUrls) {
+          const graphNotReceived: MSTeamsMediaNotReceived[] = [];
           const graphMedia = await downloadMSTeamsGraphMedia({
             messageUrl,
             tokenProvider,
             maxBytes,
             allowHosts,
             authAllowHosts: params.authAllowHosts,
-            preserveFilenames,
+            notReceived: graphNotReceived,
           });
+          // The Graph pass reads the message itself, so what it could not
+          // bring in replaces what the first pass reported for the same files.
+          if (graphMedia.media.length > 0 || graphNotReceived.length > 0) {
+            notReceived = graphNotReceived;
+          }
           attempts.push({
             url: messageUrl,
             hostedStatus: graphMedia.hostedStatus,
@@ -123,5 +128,5 @@ export async function resolveMSTeamsInboundMedia(params: {
     });
   }
 
-  return mediaList;
+  return { media: mediaList, notReceived };
 }

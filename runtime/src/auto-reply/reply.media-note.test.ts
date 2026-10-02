@@ -194,6 +194,24 @@ describe("an inbound channel photo, as the transcript stores it", () => {
   });
 });
 
+describe("an inbound channel file that did not arrive, as the transcript stores the message", () => {
+  it("stores the media stand-in as the message and names the missing file in the typed entry", async () => {
+    await withTempHome(async (home) => {
+      const ctx = {
+        Body: "",
+        MediaNotReceived: [{ fileName: "huge.pdf", reason: "too-large", limitBytes: 20 * 1024 * 1024 }],
+      };
+
+      const seen = await captureRun(home, ctx, { workspace: true });
+
+      expect(seen.prompt).toBe(INBOUND_MEDIA_WITHOUT_CAPTION_BODY);
+      expect(seen.inboundSystemEntries?.find((entry) => entry.type === "inbound-media")?.text).toBe(
+        '[media not received: "huge.pdf" (larger than the 20 MB limit)]',
+      );
+    });
+  });
+});
+
 describe("getReplyFromConfig media note plumbing", () => {
   it("includes all MediaPaths in the note the model receives", async () => {
     await withTempHome(async (home) => {

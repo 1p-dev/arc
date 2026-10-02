@@ -8,6 +8,16 @@ import type { CommandArgs } from "./commands-registry.types.js";
 /** Valid message channels for routing. */
 export type OriginatingChannelType = ChannelId | InternalMessageChannel;
 
+/** A file a channel could not bring in from an inbound message, and why. */
+export type InboundMediaNotReceived = {
+  /** The file's name as the sender's app gave it, when it gave one. */
+  fileName?: string;
+  /** `too-large`: over the channel's limit; `unavailable`: the download failed. */
+  reason: "too-large" | "unavailable";
+  /** The limit the file was over, for `too-large`. */
+  limitBytes?: number;
+};
+
 export type MsgContext = {
   Body?: string;
   /**
@@ -117,6 +127,13 @@ export type MsgContext = {
    * entry (`media-note.ts`), never in the sender's words.
    */
   InboundMediaContext?: string;
+  /**
+   * Files on this message the channel could not bring in: too large for its
+   * limit, or the download failed. The model is told in the message's
+   * `inbound-media` entry (`media-note.ts`); the files are not in `MediaPaths`
+   * and the channel's placeholder is not the sender's words.
+   */
+  MediaNotReceived?: InboundMediaNotReceived[];
   /**
    * The attachment indexes (`MediaPaths` order) transcribed as voice notes by
    * the web chat's voice-note step (`inbound-voice-notes.ts`). Their transcript

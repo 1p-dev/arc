@@ -264,11 +264,14 @@ export async function runPreparedReply(
   const hasMediaAttachment = Boolean(
     sessionCtx.MediaPath || (sessionCtx.MediaPaths && sessionCtx.MediaPaths.length > 0),
   );
+  // Files the channel could not bring in: the sender still sent media, and the
+  // message's `inbound-media` entry says what did not arrive.
+  const hasMediaNotReceived = (ctx.MediaNotReceived?.length ?? 0) > 0;
   // Gate on real content. The metadata used to inflate the body, so a
   // metadata-only inbound (e.g. a bare forward/reaction) still ran -- preserve
   // that by treating inbound metadata as content for the run/skip decision.
   const hasInboundMeta = inboundUserContext.trim().length > 0;
-  if (!baseBodyTrimmed && !hasMediaAttachment && !hasInboundMeta) {
+  if (!baseBodyTrimmed && !hasMediaAttachment && !hasMediaNotReceived && !hasInboundMeta) {
     await typing.onReplyStart();
     logVerbose("Inbound body empty after normalization; skipping agent run");
     typing.cleanup();
@@ -287,7 +290,9 @@ export async function runPreparedReply(
       ? inboundAttachments.length > 0
         ? ""
         : INBOUND_MEDIA_WITHOUT_CAPTION_BODY
-      : "[No text in message]";
+      : hasMediaNotReceived
+        ? INBOUND_MEDIA_WITHOUT_CAPTION_BODY
+        : "[No text in message]";
   let prefixedBodyBase = await applySessionHints({
     baseBody: effectiveBaseBody,
     abortedLastRun,
@@ -368,8 +373,8 @@ export async function runPreparedReply(
   // message (`media-note.ts`). The message keeps what was sent: the caption,
   // and the files as its manifest.
   const inboundMediaEntry = buildInboundMediaSystemEntry(ctx);
-  const inboundEntryList = [systemEventsEntry, inboundMediaEntry].filter(
-    (entry): entry is InboundSystemEntry => Boolean(entry),
+  const inboundEntryList = [systemEventsEntry, inboundMediaEntry].filter((entry): entry is InboundSystemEntry =>
+    Boolean(entry),
   );
   const inboundSystemEntries = inboundEntryList.length > 0 ? inboundEntryList : undefined;
   const prefixedCommandBody = appendAttachmentManifestToText(prefixedBody, inboundAttachments);

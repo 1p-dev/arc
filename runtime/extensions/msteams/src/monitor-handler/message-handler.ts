@@ -423,7 +423,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
         return;
       }
     }
-    const mediaList = await resolveMSTeamsInboundMedia({
+    const { media: mediaList, notReceived: mediaNotReceived } = await resolveMSTeamsInboundMedia({
       attachments,
       htmlSummary: htmlSummary ?? undefined,
       maxBytes: mediaMaxBytes,
@@ -439,10 +439,14 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
         channelData: activity.channelData,
       },
       log,
-      preserveFilenames: (cfg as { media?: { preserveFilenames?: boolean } }).media?.preserveFilenames,
     });
 
     const mediaPayload = buildMSTeamsMediaPayload(mediaList);
+    // The placeholder stands for files that arrived (the shared pipeline drops
+    // it once they are the message's manifest). Files that did not arrive are
+    // named in the message's `inbound-media` entry instead, never as the
+    // sender's words.
+    const messageBody = text || (mediaList.length > 0 ? attachmentPlaceholder : "");
     const envelopeFrom = isDirectMessage ? senderName : conversationType;
     const { storePath, envelopeOptions, previousTimestamp } = resolveInboundSessionEnvelopeContext({
       cfg,
@@ -455,7 +459,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       timestamp,
       previousTimestamp,
       envelope: envelopeOptions,
-      body: rawBody,
+      body: messageBody,
     });
     let combinedBody = body;
     const isRoomish = !isDirectMessage;
@@ -489,9 +493,9 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
 
     const ctxPayload = core.channel.reply.finalizeInboundContext({
       Body: combinedBody,
-      BodyForAgent: rawBody,
+      BodyForAgent: messageBody,
       InboundHistory: inboundHistory,
-      RawBody: rawBody,
+      RawBody: messageBody,
       CommandBody: commandBody,
       BodyForCommands: commandBody,
       From: teamsFrom,
@@ -512,6 +516,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       OriginatingChannel: "msteams" as const,
       OriginatingTo: teamsTo,
       ...mediaPayload,
+      ...(mediaNotReceived.length > 0 ? { MediaNotReceived: mediaNotReceived } : {}),
     });
 
     await core.channel.session.recordInboundSession({
@@ -525,7 +530,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
 
     logVerboseMessage(
       formatMessageLogSummary("msteams inbound", {
-        body: rawBody,
+        body: messageBody,
         mediaCount: mediaList.length,
         fields: { from: ctxPayload.From },
       }),

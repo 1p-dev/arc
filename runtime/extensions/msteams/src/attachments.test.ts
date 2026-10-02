@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createPluginRuntimeMock } from "../../../test/helpers/extensions/plugin-runtime-mock.js";
 import type { PluginRuntime, SsrFPolicy } from "../runtime-api.js";
-import { downloadMSTeamsAttachments, downloadMSTeamsGraphMedia } from "./attachments.js";
+import { downloadMSTeamsAttachments, downloadMSTeamsGraphMedia, type MSTeamsMediaNotReceived } from "./attachments.js";
 import { setMSTeamsRuntime } from "./runtime.js";
 
 const GRAPH_HOST = "graph.microsoft.com";
@@ -655,6 +655,82 @@ describe("msteams attachments", () => {
 
       expectAttachmentMediaLength(media, 0);
       expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the sender's file name on the stored file, as Telegram does", async () => {
+      const fetchMock = createOkFetchMock(CONTENT_TYPE_APPLICATION_PDF, "pdf");
+      const media = await downloadAttachmentsWithFetch(
+        [{ contentType: CONTENT_TYPE_APPLICATION_PDF, contentUrl: TEST_URL_PDF, name: "Quarterly report.pdf" }],
+        fetchMock,
+      );
+
+      expectAttachmentMediaLength(media, 1);
+      expect((saveMediaBufferMock.mock.calls[0] as unknown[] | undefined)?.[4]).toBe("Quarterly report.pdf");
+      expect(media[0]?.fileName).toBe("Quarterly report.pdf");
+    });
+
+    it("never takes a URL for the file name when the attachment has none", async () => {
+      const fetchMock = createOkFetchMock(CONTENT_TYPE_IMAGE_PNG);
+      await downloadAttachmentsWithFetch(createImageAttachments(TEST_URL_IMAGE_PNG), fetchMock);
+
+      expect((saveMediaBufferMock.mock.calls[0] as unknown[] | undefined)?.[4]).toBeUndefined();
+    });
+
+    it("reports a file over the cap as not received, with its name and the limit", async () => {
+      fetchRemoteMediaMock.mockRejectedValueOnce(
+        Object.assign(new Error("payload exceeds maxBytes"), { code: "max_bytes" }),
+      );
+      const notReceived: MSTeamsMediaNotReceived[] = [];
+
+      const media = await downloadMSTeamsAttachments(
+        buildDownloadParams(
+          [{ contentType: CONTENT_TYPE_APPLICATION_PDF, contentUrl: TEST_URL_PDF, name: "huge.pdf" }],
+          { notReceived },
+        ),
+      );
+
+      expectAttachmentMediaLength(media, 0);
+      expect(notReceived).toEqual([{ fileName: "huge.pdf", reason: "too-large", limitBytes: DEFAULT_MAX_BYTES }]);
+    });
+
+    it("reports a file that could not be downloaded as not received", async () => {
+      const notReceived: MSTeamsMediaNotReceived[] = [];
+      const fetchMock = vi.fn(async () => createNotFoundResponse());
+
+      const media = await downloadMSTeamsAttachments(
+        buildDownloadParams(
+          [{ contentType: CONTENT_TYPE_APPLICATION_PDF, contentUrl: TEST_URL_PDF, name: "gone.pdf" }],
+          { notReceived, fetchFn: asFetchFn(fetchMock) },
+        ),
+      );
+
+      expectAttachmentMediaLength(media, 0);
+      expect(notReceived).toEqual([{ fileName: "gone.pdf", reason: "unavailable" }]);
+    });
+
+    it("fetches a pasted picture once when Teams sends it as an attachment and as the HTML image", async () => {
+      const fetchMock = createOkFetchMock(CONTENT_TYPE_IMAGE_PNG);
+
+      const media = await downloadAttachmentsWithFetch(
+        [IMAGE_ATTACHMENT, ...createHtmlImageAttachments([TEST_URL_IMAGE])],
+        fetchMock,
+      );
+
+      expectAttachmentMediaLength(media, 1);
+      expect(fetchRemoteMediaMock).toHaveBeenCalledTimes(1);
+      expect(saveMediaBufferMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("saves the same picture once when the attachment and the HTML image use different URLs", async () => {
+      const fetchMock = createOkFetchMock(CONTENT_TYPE_IMAGE_PNG);
+
+      const media = await downloadAttachmentsWithFetch(
+        [IMAGE_ATTACHMENT, ...createHtmlImageAttachments([TEST_URL_INLINE_IMAGE])],
+        fetchMock,
+      );
+
+      expectAttachmentMediaLength(media, 1);
+      expect(saveMediaBufferMock).toHaveBeenCalledTimes(1);
     });
   });
 

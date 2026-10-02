@@ -14,6 +14,18 @@ export type MSTeamsInboundMedia = {
   path: string;
   contentType?: string;
   placeholder: string;
+  /** The file's name as the sender's app gave it, when it gave one. */
+  fileName?: string;
+};
+
+/**
+ * A file on the message that could not be brought in, and why. Same shape as
+ * the core's `InboundMediaNotReceived` (`MsgContext.MediaNotReceived`).
+ */
+export type MSTeamsMediaNotReceived = {
+  fileName?: string;
+  reason: "too-large" | "unavailable";
+  limitBytes?: number;
 };
 
 export type MSTeamsHtmlAttachmentSummary = {

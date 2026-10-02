@@ -2,12 +2,11 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-easy-dir.js";
 import { createPluginRuntimeMock } from "../../../test/helpers/extensions/plugin-runtime-mock.js";
 import { SILENT_REPLY_TOKEN, type PluginRuntime } from "../runtime-api.js";
 import type { StoredConversationReference } from "./conversation-store.js";
 import { MSTeamsFileNotSentError } from "./graph-upload.js";
-
-import { resolvePreferredEasyTmpDir } from "../../../src/infra/tmp-easy-dir.js";
 import {
   type MSTeamsAdapter,
   type MSTeamsRenderedMessage,
@@ -253,9 +252,11 @@ describe("msteams messenger", () => {
         await expect(sending).rejects.toBeInstanceOf(MSTeamsFileNotSentError);
         await expect(sending).rejects.toThrow(/note\.txt.*sharePointSiteId/s);
         expect(sent).toEqual([]);
-        expect(fetchSpy.mock.calls.map(([url]) => (url instanceof Request ? url.url : url.toString())).filter((url) => url.includes("/me/drive"))).toEqual(
-          [],
-        );
+        expect(
+          fetchSpy.mock.calls
+            .map(([url]) => (url instanceof Request ? url.url : url.toString()))
+            .filter((url) => url.includes("/me/drive")),
+        ).toEqual([]);
       } finally {
         fetchSpy.mockRestore();
         await rm(tmpDir, { recursive: true, force: true });

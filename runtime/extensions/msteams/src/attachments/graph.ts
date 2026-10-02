@@ -1,7 +1,7 @@
 import { fetchWithSsrFGuard, type SsrFPolicy } from "../../runtime-api.js";
 import { getMSTeamsRuntime } from "../runtime.js";
 import { downloadMSTeamsAttachments } from "./download.js";
-import { downloadAndStoreMSTeamsRemoteMedia } from "./remote-media.js";
+import { classifyMSTeamsMediaFailure, downloadAndStoreMSTeamsRemoteMedia } from "./remote-media.js";
 import {
   applyAuthorizationHeaderForUrl,
   GRAPH_ROOT,
@@ -20,6 +20,7 @@ import type {
   MSTeamsAttachmentLike,
   MSTeamsGraphMediaResult,
   MSTeamsInboundMedia,
+  MSTeamsMediaNotReceived,
 } from "./types.js";
 
 type GraphHostedContent = {
@@ -176,8 +177,8 @@ async function downloadGraphHostedContent(params: {
   messageUrl: string;
   maxBytes: number;
   fetchFn?: typeof fetch;
-  preserveFilenames?: boolean;
   ssrfPolicy?: SsrFPolicy;
+  notReceived?: MSTeamsMediaNotReceived[];
 }): Promise<{ media: MSTeamsInboundMedia[]; status: number; count: number }> {
   const hosted = await fetchGraphCollection<GraphHostedContent>({
     url: `${params.messageUrl}/hostedContents`,
@@ -202,6 +203,7 @@ async function downloadGraphHostedContent(params: {
       continue;
     }
     if (buffer.byteLength > params.maxBytes) {
+      params.notReceived?.push({ reason: "too-large", limitBytes: params.maxBytes });
       continue;
     }
     const mime = await getMSTeamsRuntime().media.detectMime({
@@ -236,8 +238,8 @@ export async function downloadMSTeamsGraphMedia(params: {
   allowHosts?: string[];
   authAllowHosts?: string[];
   fetchFn?: typeof fetch;
-  /** When true, embeds original filename in stored path for later extraction. */
-  preserveFilenames?: boolean;
+  /** Filled with the files that could not be brought in, and why. */
+  notReceived?: MSTeamsMediaNotReceived[];
 }): Promise<MSTeamsGraphMediaResult> {
   if (!params.messageUrl || !params.tokenProvider) {
     return { media: [] };
@@ -301,9 +303,9 @@ export async function downloadMSTeamsGraphMedia(params: {
             const media = await downloadAndStoreMSTeamsRemoteMedia({
               url: sharesUrl,
               filePathHint: name,
+              fileName: att.name,
               maxBytes: params.maxBytes,
               contentTypeHint: "application/octet-stream",
-              preserveFilenames: params.preserveFilenames,
               ssrfPolicy,
               fetchImpl: async (input, init) => {
                 const requestUrl = resolveRequestUrl(input);
@@ -325,10 +327,14 @@ export async function downloadMSTeamsGraphMedia(params: {
                 });
               },
             });
-            sharePointMedia.push(media);
+            if (media) {
+              sharePointMedia.push(media);
+            }
             downloadedReferenceUrls.add(shareUrl);
-          } catch {
-            // Ignore SharePoint download failures.
+          } catch (err) {
+            params.notReceived?.push(
+              classifyMSTeamsMediaFailure(err, { fileName: att.name, maxBytes: params.maxBytes }),
+            );
           }
         }
       }
@@ -344,8 +350,8 @@ export async function downloadMSTeamsGraphMedia(params: {
     messageUrl,
     maxBytes: params.maxBytes,
     fetchFn: params.fetchFn,
-    preserveFilenames: params.preserveFilenames,
     ssrfPolicy,
+    notReceived: params.notReceived,
   });
 
   const attachments = await fetchGraphCollection<GraphAttachment>({
@@ -377,7 +383,7 @@ export async function downloadMSTeamsGraphMedia(params: {
     allowHosts: policy.allowHosts,
     authAllowHosts: policy.authAllowHosts,
     fetchFn: params.fetchFn,
-    preserveFilenames: params.preserveFilenames,
+    notReceived: params.notReceived,
   });
 
   return {

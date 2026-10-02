@@ -23,6 +23,17 @@ vi.mock("../../runtime-api.js", async (importOriginal) => ({
   }),
 }));
 
+const inboundMedia = vi.hoisted(() => ({
+  result: { media: [], notReceived: [] } as {
+    media: Array<{ path: string; contentType?: string; placeholder: string }>;
+    notReceived: Array<{ fileName?: string; reason: "too-large" | "unavailable"; limitBytes?: number }>;
+  },
+}));
+
+vi.mock("./inbound-media.js", () => ({
+  resolveMSTeamsInboundMedia: vi.fn(async () => inboundMedia.result),
+}));
+
 vi.mock("../reply-dispatcher.js", () => ({
   createMSTeamsReplyDispatcher: vi.fn(() => ({
     dispatcher: {},
@@ -106,6 +117,7 @@ const OPEN_DMS = { channels: { msteams: { dmPolicy: "open", allowFrom: ["*"] } }
 describe("an allowed Teams message on its way to the agent", () => {
   beforeEach(() => {
     dispatched.calls.length = 0;
+    inboundMedia.result = { media: [], notReceived: [] };
   });
 
   it("queues no system event of its own: the turn carries the message once, as the sender's", async () => {
@@ -141,5 +153,48 @@ describe("an allowed Teams message on its way to the agent", () => {
 
     expect(dispatched.calls).toHaveLength(0);
     expect(enqueueSystemEvent).not.toHaveBeenCalled();
+  });
+
+  it("names a file that did not arrive for the model, and does not pass its placeholder off as the sender's words", async () => {
+    const { deps } = createDeps(OPEN_DMS);
+    const handler = createMSTeamsMessageHandler(deps);
+    inboundMedia.result = {
+      media: [],
+      notReceived: [{ fileName: "huge.pdf", reason: "too-large", limitBytes: 1024 * 1024 }],
+    };
+
+    await handler(
+      dmActivity("", {
+        attachments: [{ contentType: "application/pdf", contentUrl: "https://x/huge.pdf", name: "huge.pdf" }],
+      }) as unknown as Parameters<typeof handler>[0],
+    );
+
+    expect(dispatched.calls).toHaveLength(1);
+    const ctx = dispatched.calls[0]?.ctxPayload ?? {};
+    expect(ctx.MediaNotReceived).toEqual([{ fileName: "huge.pdf", reason: "too-large", limitBytes: 1024 * 1024 }]);
+    expect(ctx.RawBody).toBe("");
+    expect(String(ctx.Body)).not.toContain("<media:");
+  });
+
+  it("keeps the placeholder for a file that did arrive, where the shared pipeline replaces it with the file", async () => {
+    const { deps } = createDeps(OPEN_DMS);
+    const handler = createMSTeamsMessageHandler(deps);
+    inboundMedia.result = {
+      media: [
+        { path: "/media/inbound/report---1.pdf", contentType: "application/pdf", placeholder: "<media:document>" },
+      ],
+      notReceived: [],
+    };
+
+    await handler(
+      dmActivity("", {
+        attachments: [{ contentType: "application/pdf", contentUrl: "https://x/report.pdf", name: "report.pdf" }],
+      }) as unknown as Parameters<typeof handler>[0],
+    );
+
+    const ctx = dispatched.calls[0]?.ctxPayload ?? {};
+    expect(ctx.RawBody).toBe("<media:document>");
+    expect(ctx.MediaNotReceived).toBeUndefined();
+    expect(ctx.MediaPath).toBe("/media/inbound/report---1.pdf");
   });
 });
