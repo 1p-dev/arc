@@ -898,29 +898,65 @@ function htmlResponse(title: string, body: string): string {
 </html>`;
 }
 
+/**
+ * A refusal from a cloud provider's own API (Microsoft Graph, a token
+ * endpoint), carrying the provider's reason so the person sees why.
+ */
+export class CloudProviderRequestError extends Error {
+  readonly kind: "graph" | "token_refresh";
+  readonly status: number;
+  readonly reason: string | undefined;
+  constructor(kind: "graph" | "token_refresh", status: number, reason: string | undefined) {
+    super(reason?.trim() || `${kind === "graph" ? "graph_request_failed" : "token_refresh_failed"}_${status}`);
+    this.name = "CloudProviderRequestError";
+    this.kind = kind;
+    this.status = status;
+    this.reason = reason?.trim() || undefined;
+  }
+}
+
+/** The sync module's error codes as the sentences a person reads (the Cloud folders toasts). */
+const SYNC_ERROR_SENTENCES: Record<string, string> = {
+  invalid_gateway_public_url: "EASY_GATEWAY_PUBLIC_URL must be a valid https URL.",
+  invalid_relay_callback_url: "RELAY_CALLBACK_URL must be a valid https URL.",
+  invalid_rclone_rc_url: "RCLONE_RC_URL must be a valid http(s) URL.",
+  local_workspace_required: "A local workspace is required for cloud sync.",
+  invalid_state_payload: "OAuth callback state was invalid.",
+  unsupported_provider: "That cloud provider is not supported.",
+  connection_id_required: "Choose a connection first.",
+  project_id_required: "Choose a project first.",
+  job_not_found: "That job no longer exists.",
+  remote_not_found: "That cloud account is no longer connected. Connect it again from Cloud folders.",
+  remote_job_mismatch: "That cloud account belongs to another job.",
+  remote_token_unavailable: "The cloud account's sign-in is missing or unreadable. Connect the account again.",
+  token_exchange_missing_access_token: "The provider did not return a sign-in. Try connecting again.",
+  onedrive_drive_resolution_failed:
+    "Microsoft did not return a OneDrive for this account. Check that the account has OneDrive (its licence includes it, and it has been opened once), then connect again.",
+  sharepoint_drive_resolution_failed: "That SharePoint site has no document library this account can open.",
+};
+
 export function parseSyncError(error: unknown): string {
   if (!(error instanceof Error)) {
     return "workspace_sync_failed";
   }
+  if (error instanceof CloudProviderRequestError) {
+    const reason = error.reason?.replace(/[.\s]+$/, "");
+    const why = reason ? `: ${reason}.` : ".";
+    return error.kind === "graph"
+      ? `Microsoft refused the request (HTTP ${error.status})${why}`
+      : `The account's sign-in could not be renewed (HTTP ${error.status})${why} Connect the account again.`;
+  }
+  const sentence = SYNC_ERROR_SENTENCES[error.message];
+  if (sentence) {
+    return sentence;
+  }
   if (error.message.startsWith("missing_env:")) {
     return `Missing environment variable: ${error.message.split(":")[1] ?? "unknown"}`;
   }
-  switch (error.message) {
-    case "invalid_gateway_url":
-      return `${EASY_GATEWAY_LISTEN_URL_ENV.easy} must be a valid https URL.`;
-    case "invalid_gateway_public_url":
-      return "EASY_GATEWAY_PUBLIC_URL must be a valid https URL.";
-    case "invalid_relay_callback_url":
-      return "RELAY_CALLBACK_URL must be a valid https URL.";
-    case "invalid_rclone_rc_url":
-      return "RCLONE_RC_URL must be a valid http(s) URL.";
-    case "local_workspace_required":
-      return "A local workspace is required for cloud sync.";
-    case "invalid_state_payload":
-      return "OAuth callback state was invalid.";
-    default:
-      return error.message;
+  if (error.message === "invalid_gateway_url") {
+    return `${EASY_GATEWAY_LISTEN_URL_ENV.easy} must be a valid https URL.`;
   }
+  return error.message;
 }
 
 export async function workspaceOAuthStart(params: {
@@ -1149,11 +1185,42 @@ async function rcloneRemoteTokenJson(remoteName: string): Promise<string> {
 }
 
 /**
- * A usable access token for direct API calls. rclone refreshes tokens for its
- * own transfers but the stored access token may be stale by the time we need
- * it here, so refresh ourselves when it is expired or nearly so.
+ * Write a renewed token back to the remote, so the next direct call and the
+ * next transfer start from it instead of renewing again, and a refresh token
+ * the provider rotated is not lost with the old one.
  */
-async function freshAccessToken(provider: OAuthProvider, tokenJson: string): Promise<string> {
+async function saveRcloneRemoteToken(remoteName: string, tokenJson: string): Promise<void> {
+  if ((await resolveRcloneRunnerMode()) === "child") {
+    const paths = resolveRcloneChildPaths();
+    const configPath = await prepareRcloneNamedConfig({ paths });
+    const section = await readRcloneConfigSection(configPath, remoteName);
+    if (!section) {
+      return;
+    }
+    const { type, ...parameters } = section;
+    await upsertRcloneConfigSection({
+      configPath,
+      name: remoteName,
+      type,
+      parameters: { ...parameters, token: tokenJson },
+    });
+    return;
+  }
+  await rcloneRc("config/update", { name: remoteName, parameters: { token: tokenJson } });
+}
+
+/**
+ * A usable access token for direct API calls, and the token as it now stands.
+ * rclone refreshes tokens for its own transfers but the stored access token
+ * may be stale by the time we need it here, so refresh ourselves when it is
+ * expired or nearly so, and save what the provider returned on the remote.
+ */
+async function freshAccessToken(
+  provider: OAuthProvider,
+  remoteName: string,
+  storedTokenJson?: string,
+): Promise<{ accessToken: string; tokenJson: string }> {
+  const tokenJson = storedTokenJson ?? (await rcloneRemoteTokenJson(remoteName));
   let parsed: { access_token?: string; refresh_token?: string; expiry?: string };
   try {
     parsed = JSON.parse(tokenJson) as typeof parsed;
@@ -1162,11 +1229,11 @@ async function freshAccessToken(provider: OAuthProvider, tokenJson: string): Pro
   }
   const expiryMs = parsed.expiry ? Date.parse(parsed.expiry) : NaN;
   if (parsed.access_token && Number.isFinite(expiryMs) && expiryMs - Date.now() > 60_000) {
-    return parsed.access_token;
+    return { accessToken: parsed.access_token, tokenJson }; // secret-scan-ok: field names, no secret
   }
   if (!parsed.refresh_token) {
     if (parsed.access_token) {
-      return parsed.access_token;
+      return { accessToken: parsed.access_token, tokenJson }; // secret-scan-ok: field names, no secret
     }
     throw new Error("remote_token_unavailable");
   }
@@ -1183,9 +1250,28 @@ async function freshAccessToken(provider: OAuthProvider, tokenJson: string): Pro
   });
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok || typeof body.access_token !== "string" || body.access_token.length === 0) {
-    throw new Error(textFromUnknown(body.error_description ?? body.error ?? `token_refresh_failed_${response.status}`));
+    const reason = body.error_description ?? body.error;
+    throw new CloudProviderRequestError(
+      "token_refresh",
+      response.status,
+      reason === undefined ? undefined : textFromUnknown(reason),
+    );
   }
-  return body.access_token;
+  const renewed = buildRcloneToken({
+    access_token: body.access_token, // secret-scan-ok: field names, no secret
+    // Microsoft may rotate the refresh token; keep the old one when it does not.
+    refresh_token:
+      typeof body.refresh_token === "string" && body.refresh_token ? body.refresh_token : parsed.refresh_token, // secret-scan-ok: field names, no secret
+    expires_in: typeof body.expires_in === "number" ? body.expires_in : undefined,
+    token_type: typeof body.token_type === "string" ? body.token_type : undefined,
+  });
+  try {
+    await saveRcloneRemoteToken(remoteName, renewed);
+  } catch (err) {
+    // The renewed token still serves this call; the next one renews again.
+    console.warn(`[workspace-sync] could not save a renewed token for ${remoteName}: ${(err as Error).message}`);
+  }
+  return { accessToken: body.access_token, tokenJson: renewed }; // secret-scan-ok: field names, no secret
 }
 
 async function graphGet<T>(accessToken: string, url: string): Promise<T> {
@@ -1193,7 +1279,7 @@ async function graphGet<T>(accessToken: string, url: string): Promise<T> {
   const body = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   if (!response.ok) {
     const err = body?.error as { message?: string } | undefined;
-    throw new Error(err?.message ?? `graph_request_failed_${response.status}`);
+    throw new CloudProviderRequestError("graph", response.status, err?.message);
   }
   return body as T;
 }
@@ -1201,13 +1287,13 @@ async function graphGet<T>(accessToken: string, url: string): Promise<T> {
 export async function workspaceSharePointSitesList(params: {
   remoteId: string;
   query?: string;
+  projectId?: string;
 }): Promise<SharePointSite[]> {
-  const remote = getRemoteOrThrow(params.remoteId);
+  const remote = workspaceRemoteGetForProject(params.remoteId, params.projectId);
   if (remote.provider !== "onedrive") {
     throw new Error("SharePoint sites can only be listed on a OneDrive connection.");
   }
-  const tokenJson = await rcloneRemoteTokenJson(remote.remoteName);
-  const accessToken = await freshAccessToken("onedrive", tokenJson);
+  const { accessToken } = await freshAccessToken("onedrive", remote.remoteName);
   const query = (params.query ?? "").trim() || "*";
   const data = await graphGet<{ value?: Array<Record<string, unknown>> }>(
     accessToken,
@@ -1235,13 +1321,14 @@ export async function workspaceSharePointSitesList(params: {
 export async function workspaceSharePointSiteAttach(params: {
   remoteId: string;
   siteId: string;
+  projectId?: string;
 }): Promise<WorkspaceRemote> {
-  const source = getRemoteOrThrow(params.remoteId);
+  const source = workspaceRemoteGetForProject(params.remoteId, params.projectId);
   if (source.provider !== "onedrive") {
     throw new Error("SharePoint sites can only be attached via a OneDrive connection.");
   }
-  const tokenJson = await rcloneRemoteTokenJson(source.remoteName);
-  const accessToken = await freshAccessToken("onedrive", tokenJson);
+  // The new remote starts from the token as it now stands, renewed if it had expired.
+  const { accessToken, tokenJson } = await freshAccessToken("onedrive", source.remoteName);
 
   const siteUrl = `https://graph.microsoft.com/v1.0/sites/${encodeURIComponent(params.siteId)}`;
   const site = await graphGet<{ displayName?: string; name?: string }>(accessToken, siteUrl);
@@ -2685,7 +2772,7 @@ export async function healDropboxTeamNamespace(remote: {
 
   let accessToken: string;
   try {
-    accessToken = await freshAccessToken("dropbox", tokenJson);
+    accessToken = (await freshAccessToken("dropbox", remote.remoteName, tokenJson)).accessToken;
   } catch (error) {
     return { status: "lookup_failed", detail: String(error) };
   }

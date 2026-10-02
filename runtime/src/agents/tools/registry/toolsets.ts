@@ -182,7 +182,7 @@ const TOOLSET_LIST: readonly Toolset[] = [
     id: "workspace-cloud",
     label: "Workspace cloud sync",
     description:
-      "Cloud drive sync for workspaces (Google Drive / Dropbox / OneDrive / Box): see status, " +
+      "Cloud drive sync for workspaces (Google Drive / Dropbox / OneDrive, with SharePoint sites through it / Box): see status, " +
       "connect an account via browser OAuth, browse remote folders, attach/detach synced folders, " +
       "trigger syncs, and read sync history. Operator-grade — tools_load clamps these to the " +
       "agent's policy (main only). Loaded by the cloud-drives skill.",

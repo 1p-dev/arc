@@ -5,6 +5,7 @@ metadata:
   easy:
     emoji: "☁️"
     always: false
+tags: [sharepoint, document library, microsoft 365]
 ---
 
 # Cloud drives — connect, attach, sync
@@ -39,6 +40,10 @@ These tools are project-scoped. A workspace that belongs to another project answ
 3. Poll `workspace_cloud_connect_status` with the stateToken every 10–20
    seconds while you wait. It stays `pending` until they finish; on `complete`
    it gives you the `remoteId` for the next steps.
+
+## SharePoint
+
+A SharePoint site's document library comes through a OneDrive connection: the same Microsoft sign-in, a different drive. No tool adds a site. The user adds one in the workspace's **Cloud sync** tab, in a OneDrive account's folder chooser (**Add a SharePoint site…**), which lists the sites their account can open. Each added site is then a connected account of its own, named after the site, and you browse, attach and sync it like any other. A refused site list carries Microsoft's own reason; a sign-in that cannot be renewed means connecting OneDrive again.
 
 ## Attaching folders
 

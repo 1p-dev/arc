@@ -213,18 +213,18 @@ export const workspaceHandlers: GatewayRequestHandlers = {
     }
   },
   "workspace.sharepoint.sites.list": async ({ params, respond }) => {
-    const { remoteId, query } = params as { remoteId: string; query?: string };
+    const { remoteId, query, projectId } = params as { remoteId: string; query?: string; projectId?: string };
     try {
-      const result = await workspaceSharePointSitesList({ remoteId, query });
+      const result = await workspaceSharePointSitesList({ remoteId, query, projectId });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_sharepoint_sites_failed", message: parseSyncError(error) });
     }
   },
   "workspace.sharepoint.attach": async ({ params, respond }) => {
-    const { remoteId, siteId } = params as { remoteId: string; siteId: string };
+    const { remoteId, siteId, projectId } = params as { remoteId: string; siteId: string; projectId?: string };
     try {
-      const result = await workspaceSharePointSiteAttach({ remoteId, siteId });
+      const result = await workspaceSharePointSiteAttach({ remoteId, siteId, projectId });
       respond(true, result);
     } catch (error) {
       respond(false, { error: "workspace_sharepoint_attach_failed", message: parseSyncError(error) });
