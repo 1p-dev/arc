@@ -25,6 +25,11 @@
  *
  * Only WHOLE LINES are ever removed. The marker inside a sentence is a
  * sentence.
+ *
+ * A channel's draft preview, edited in place while a reply streams, reads text
+ * that is still arriving too, so `stripProgressNoteLinesFromDraft` reads a
+ * half-arrived marker as the ui does. Where the runtime applies these to text
+ * leaving for a channel: `infra/outbound/progress-notes.ts`.
  */
 
 import { findCodeRegions, isInsideCode } from "./code-regions.js";
@@ -32,6 +37,8 @@ import { findCodeRegions, isInsideCode } from "./code-regions.js";
 export const PROGRESS_NOTE_MARKER = "[*]";
 
 const NOTE_LINE_RE = /^\s*\[\*\]\s?(.*)$/;
+/** A marker still arriving: "[" or "[*" alone on the last line (the ui's `NOTE_MARKER_PREFIX_RE`). */
+const NOTE_MARKER_ARRIVING_RE = /^\s*\[\*?$/;
 
 /** Is this one line, taken by itself, a progress note? */
 export function isProgressNoteLine(line: string): boolean {
@@ -49,7 +56,26 @@ export function isProgressNoteLine(line: string): boolean {
  * empty string.
  */
 export function stripProgressNoteLines(text: string): string {
-  if (!text.includes(PROGRESS_NOTE_MARKER)) {
+  return stripNoteLines(text, false);
+}
+
+/**
+ * The same for a reply that is STILL ARRIVING, as a channel's draft preview
+ * shows it while the reply streams.
+ *
+ * One difference: a last line that is only `[` or `[*` goes too, read as a
+ * note's marker half-way through arriving, exactly as the ui's progress line
+ * reads it. Shown, it would flash in the preview and vanish at the next edit,
+ * once the rest of the marker arrived.
+ */
+export function stripProgressNoteLinesFromDraft(text: string): string {
+  return stripNoteLines(text, true);
+}
+
+function stripNoteLines(text: string, arriving: boolean): string {
+  const lastLineStart = text.lastIndexOf("\n") + 1;
+  const markerArriving = arriving && NOTE_MARKER_ARRIVING_RE.test(text.slice(lastLineStart));
+  if (!text.includes(PROGRESS_NOTE_MARKER) && !markerArriving) {
     return text;
   }
   // Fenced blocks only. The same owner also finds inline spans, and one stray
@@ -63,7 +89,8 @@ export function stripProgressNoteLines(text: string): string {
   for (const line of text.split("\n")) {
     const lineStart = offset;
     offset += line.length + 1;
-    if (isProgressNoteLine(line) && !isInsideCode(lineStart + line.indexOf("["), fenced)) {
+    const isNote = isProgressNoteLine(line) || (markerArriving && lineStart === lastLineStart);
+    if (isNote && !isInsideCode(lineStart + line.indexOf("["), fenced)) {
       removedAny = true;
       afterRemoval = true;
       continue;

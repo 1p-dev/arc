@@ -79,6 +79,7 @@ When in doubt, prefer plain text. A reply that renders cleanly always beats one 
 - Use bullets sparingly. Two or three is fine; ten is a wall.
 - No emojis unless the user is using them. Telegram conversations skew more formal than webchat.
 - Do not narrate tool calls (Telegram has no expandable cards -- every word you write is visible in the chat). Just do the work and report the result.
+- No `[*]` progress lines, even when earlier turns of this chat used them on the web. Telegram has no progress line, so the marker arrives as literal text.
 
 ## Reply Length
 
