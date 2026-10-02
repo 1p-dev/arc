@@ -50,7 +50,13 @@ import {
   riderModeLabel,
   withRiderModeCap,
 } from "../infra/rider-mode.js";
-import { buildRiderNodeContext, setRiderPromptNodeSource, type RiderPromptNode } from "../infra/rider-node-prompt.js";
+import {
+  buildRiderNodeContext,
+  describeRiderAccessFromCaps,
+  setRiderPromptNodeSource,
+  type RiderPromptNode,
+} from "../infra/rider-node-prompt.js";
+import { planRiderLineEntries, RIDER_ENTRY_TYPE } from "../infra/rider-session-lines.js";
 import { announceRiderConnectionChange, announceRiderModeChange, riderModeRollupKey } from "./rider-mode-entry.js";
 import type { NodeEventContext } from "./server-node-events-types.js";
 import { handleNodeEvent } from "./server-node-events.js";
@@ -368,7 +374,7 @@ describe("rider.mode.changed tick changes", () => {
     ]);
     expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
     expect(appendSystemEntryMock.mock.calls[0]?.[0]?.text).toBe(
-      `Easy Rider on ${COMPUTER} is still in Change things; Files is now ticked, Run commands is now unticked; shell sessions closed`,
+      `Easy Rider on ${COMPUTER} is still in Change things: screen, files (Documents rw); Files is now ticked, Run commands is now unticked; shell sessions closed`,
     );
   });
 
@@ -391,7 +397,9 @@ describe("rider.mode.changed tick changes", () => {
       `node ${NODE_ID} Easy Rider mode is now observe (was observe)`,
     ]);
     expect(appendSystemEntryMock).toHaveBeenCalledTimes(1);
-    expect(appendSystemEntryMock.mock.calls[0]?.[0]?.text).toBe(`Easy Rider on ${COMPUTER} switched to Observe only`);
+    expect(appendSystemEntryMock.mock.calls[0]?.[0]?.text).toBe(
+      `Easy Rider on ${COMPUTER} switched to Observe only: screen`,
+    );
   });
 
   it("leaves the granted folders alone: this event carries none", async () => {
@@ -591,7 +599,9 @@ describe("rider.mode.changed from a browser", () => {
     expect(buildRiderNodeContext()).toBe(`[Easy Rider in ${BROWSER}: Change things: page]`);
     expect(warnings.join("\n")).toContain("ticks now page (was page, act)");
     const entry = String(appendSystemEntryMock.mock.calls[0]?.[0]?.text ?? "");
-    expect(entry).toContain(`Easy Rider in ${BROWSER} is still in Change things; Act on the page is now unticked`);
+    expect(entry).toContain(
+      `Easy Rider in ${BROWSER} is still in Change things: page; Act on the page is now unticked`,
+    );
   });
 
   it("writes nothing when a browser re-sends the ticks it already has", async () => {
@@ -618,5 +628,134 @@ describe("rider.mode.changed from a browser", () => {
     expect(caps).not.toContain("rider.tool:shell");
     expect(caps).not.toContain("rider.tool:files");
     expect(riderCapsAdmitShell(caps)).toBe(false);
+  });
+});
+
+// 2026-10-02, an agent's own note on mai: "Do not infer Easy Rider's
+// tab-switch permission solely from the connection line; it omitted tabs here
+// even though focusing a tab succeeded." The registry on mai carried
+// `rider.tool:tabs` (node.list, same day). The way a chat comes to hold a line
+// without it is an announcement: `switched to Change things` or `connected
+// again, Change things`, the mode word and no ticks, while the entry's data
+// recorded the full line as said, so no later turn restated it.
+describe("an announcement says what the line it records says", () => {
+  const BROWSER = "Brave on Windows";
+  const TABS_CAPS = [
+    "rider.surface:browser",
+    "rider.mode:control",
+    "rider.tool:page",
+    "rider.tool:act",
+    "rider.tool:tabs",
+  ];
+
+  beforeEach(() => {
+    resetNodeUsageForTests();
+    setRiderPromptNodeSource(null);
+    appendSystemEntryMock.mockClear();
+  });
+
+  function entries() {
+    return appendSystemEntryMock.mock.calls.map(([call]) => call);
+  }
+
+  it("names every tick when a browser moves up to Change things with tabs ticked", async () => {
+    const { nodes } = installNode({
+      nodeId: NODE_ID,
+      displayName: BROWSER,
+      caps: ["rider.surface:browser", "rider.mode:observe", "rider.tool:page"],
+    });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main" });
+
+    await handleNodeEvent(buildCtx(nodes), NODE_ID, {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({
+        mode: "control",
+        tools: ["page", "act", "tabs"],
+        previousMode: "observe",
+        previousTools: ["page"],
+      }),
+    });
+
+    expect(entries().map((entry) => entry?.text)).toEqual([
+      `Easy Rider in ${BROWSER} switched to Change things: page, act, tabs`,
+    ]);
+  });
+
+  it("names every tick when a browser connects again", () => {
+    installNode({ nodeId: NODE_ID, displayName: BROWSER, caps: [...TABS_CAPS] });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
+
+    const announced = announceRiderConnectionChange({
+      nodeId: NODE_ID,
+      connected: true,
+      mode: "control",
+      computer: BROWSER,
+      now: NOW,
+    });
+
+    expect(announced?.text).toBe(`Easy Rider in ${BROWSER} connected again, Change things: page, act, tabs`);
+  });
+
+  it("records a line only beside text that carries its access, so the next turn has nothing left unsaid", async () => {
+    // The state the defect came in by: an announcement whose `data.line` the
+    // next turn's comparison accepts as said. Every such entry, of every kind,
+    // must carry the line's access clause in the words the model reads.
+    const { nodes } = installNode({ nodeId: NODE_ID, displayName: BROWSER, caps: [...TABS_CAPS] });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main" });
+
+    announceRiderConnectionChange({ nodeId: NODE_ID, connected: true, mode: "control", computer: BROWSER });
+    await handleNodeEvent(buildCtx(nodes), NODE_ID, {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({ mode: "observe", tools: ["page"] }),
+    });
+    await handleNodeEvent(buildCtx(nodes), NODE_ID, {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({ mode: "control", tools: ["page", "act", "tabs"] }),
+    });
+    await handleNodeEvent(buildCtx(nodes), NODE_ID, {
+      event: "rider.mode.changed",
+      payloadJSON: JSON.stringify({ mode: "control", tools: ["page", "tabs"] }),
+    });
+
+    const written = entries();
+    expect(written).toHaveLength(4);
+    for (const entry of written) {
+      const line = (entry?.data as { line?: unknown } | undefined)?.line;
+      expect(typeof line, String(entry?.text)).toBe("string");
+      const access = String(line).slice(`[Easy Rider in ${BROWSER}: `.length, -1);
+      expect(entry?.text, "the model reads the text, never the data").toContain(access);
+    }
+    expect(written.at(-1)?.text).toContain(describeRiderAccessFromCaps(nodes[0]?.caps) ?? "no access");
+
+    // And the next turn, which reads the newest entry's recorded line, finds
+    // nothing to restate.
+    const transcript = written.map((entry) => ({
+      openclawSystem: { type: RIDER_ENTRY_TYPE, rollupKey: entry?.rollupKey, data: entry?.data },
+    }));
+    expect(
+      planRiderLineEntries({
+        messages: transcript,
+        nodes: [
+          {
+            nodeId: NODE_ID,
+            computer: BROWSER,
+            mode: "control",
+            surface: "browser",
+            line: buildRiderNodeContext(),
+          },
+        ],
+      }),
+    ).toEqual([]);
+  });
+
+  it("records no line when the registry does not hold the mode it announces, so the next turn writes it whole", () => {
+    installNode({ nodeId: NODE_ID, displayName: "host.example.com", caps: ["rider.mode:full-access"] });
+    recordNodeUse({ nodeId: NODE_ID, sessionKey: "agent:main:main", now: NOW });
+
+    announceRiderModeChange({ nodeId: NODE_ID, mode: "observe", previousMode: "full-access", now: NOW });
+
+    const entry = entries()[0];
+    expect(entry?.text).toBe("Easy Rider on host.example.com switched to Observe only");
+    expect(entry?.data).not.toHaveProperty("line");
   });
 });
