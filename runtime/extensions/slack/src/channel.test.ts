@@ -424,9 +424,9 @@ describe("slackPlugin outbound", () => {
           expect.objectContaining({
             type: "actions",
             elements: [
-              expect.objectContaining({ action_id: "easy:reply_button", value: "opr:op_1:0" }),
-              expect.objectContaining({ action_id: "easy:reply_button", value: "opr:op_1:1" }),
-              expect.objectContaining({ action_id: "easy:reply_button", value: "opr:op_1:2" }),
+              expect.objectContaining({ action_id: "easy:reply_button:0", value: "opr:op_1:0" }),
+              expect.objectContaining({ action_id: "easy:reply_button:1", value: "opr:op_1:1" }),
+              expect.objectContaining({ action_id: "easy:reply_button:2", value: "opr:op_1:2" }),
             ],
           }),
         ],

@@ -52,6 +52,33 @@ describe("slack reply action ids", () => {
     expect(isSlackReplyActionId("")).toBe(false);
   });
 
+  // mai, 2026-10-02: Slack refused an operator question's A/B/C and an exec
+  // approval's Once/Always/No as invalid_blocks ("action_id already exists"):
+  // every button in a row shared one action id.
+  it("gives every button in a row its own action id, and still recognises it", () => {
+    const [row] = buildSlackInteractiveBlocks({
+      blocks: [
+        {
+          type: "buttons",
+          buttons: [
+            { label: "Once", value: "exa:allow-once:a1" },
+            { label: "Always", value: "exa:allow-always:a1" },
+            { label: "No", value: "exa:deny:a1" },
+          ],
+        },
+      ],
+    }) as Array<{ elements?: Array<{ action_id?: string }> }>;
+    const ids = (row?.elements ?? []).map((element) => element.action_id ?? "");
+
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) {
+      expect(isSlackReplyActionId(id), id).toBe(true);
+    }
+    expect(isSlackReplyActionId("openclaw:reply_button:2")).toBe(true);
+    expect(isSlackReplyActionId("easy:reply_button:x")).toBe(false);
+    expect(isSlackReplyActionId("codex:1")).toBe(false);
+  });
+
   it("renders new messages under the Easy action ids and block ids", () => {
     const blocks = buildSlackInteractiveBlocks({
       blocks: [
@@ -63,7 +90,7 @@ describe("slack reply action ids", () => {
     const selectBlock = blocks.find((b) => b.block_id?.startsWith("easy_reply_select_"));
     expect(buttonBlock?.block_id).toBe("easy_reply_buttons_1");
     expect(selectBlock?.block_id).toBe("easy_reply_select_1");
-    expect(buttonBlock?.elements?.[0]?.action_id).toBe("easy:reply_button");
+    expect(buttonBlock?.elements?.[0]?.action_id).toBe("easy:reply_button:0");
     expect(selectBlock?.elements?.[0]?.action_id).toBe("easy:reply_select");
     // Control: nothing renders the old prefix any more.
     expect(blocks.some((b) => b.block_id?.startsWith("openclaw_"))).toBe(false);

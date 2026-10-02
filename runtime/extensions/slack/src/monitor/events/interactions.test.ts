@@ -334,6 +334,33 @@ describe("registerSlackInteractionEvents", () => {
     });
   });
 
+  it("hands a press on a numbered reply button to the dispatcher as the button's value", async () => {
+    const { ctx, getHandler } = createContext();
+    registerSlackInteractionEvents({ ctx: ctx as never });
+
+    await getHandler()!({
+      ack: vi.fn().mockResolvedValue(undefined),
+      respond: vi.fn().mockResolvedValue(undefined),
+      body: {
+        user: { id: "U123" },
+        channel: { id: "D1" },
+        container: { channel_id: "D1", message_ts: "300.401" },
+        message: { ts: "300.401", text: "Ship it?", blocks: [] },
+      },
+      action: {
+        type: "button",
+        action_id: "easy:reply_button:1",
+        block_id: "easy_reply_buttons_1",
+        value: "opr:op_1:1",
+        text: { type: "plain_text", text: "B" },
+      },
+    });
+
+    expect(dispatchPluginInteractiveHandlerMock).toHaveBeenCalledWith(
+      expect.objectContaining({ channel: "slack", data: "opr:op_1:1" }),
+    );
+  });
+
   it("registers a matcher that accepts plugin action ids beyond the OpenClaw prefix", () => {
     const { ctx, getActionMatcher } = createContext();
     registerSlackInteractionEvents({ ctx: ctx as never });
