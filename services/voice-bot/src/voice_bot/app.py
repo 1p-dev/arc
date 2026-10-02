@@ -109,12 +109,17 @@ logger = logging.getLogger(__name__)
 
 active_sessions: dict[str, dict[str, Any]] = {}
 _running_tasks: set[asyncio.Task] = set()
-# Maps session_key → (session_id, asyncio.Task) so we can cancel stale pipelines.
-# Keyed by session_key (globally unique) rather than agent_id to avoid
-# cross-tenant collisions in a shared deployment.
-_session_tasks: dict[str, tuple[str, asyncio.Task]] = {}
+# Maps a call's slot → (session_id, asyncio.Task) so we can cancel stale pipelines.
+# A slot is the gateway and the session key together (`_call_slot`): session
+# keys repeat across tenants (every runtime has an `agent:main:main`), so a key
+# alone would let one runtime's call replace another's in a shared deployment.
+_session_tasks: dict[tuple[str, str], tuple[str, asyncio.Task]] = {}
 _pending_session_expiry_tasks: dict[str, asyncio.Task] = {}
 _PENDING_SESSION_TTL_SECONDS = 120.0
+
+
+def _call_slot(session: SessionDescriptor) -> tuple[str, str]:
+    return (session.gateway_id or "", session.session_key)
 
 
 def _cancel_pending_session_expiry(session_id: str) -> None:
@@ -170,11 +175,14 @@ async def _claim_local_socket_session(
     if active_sessions.get(session_id) is not record:
         return False
 
-    previous = _session_tasks.get(session.session_key)
+    slot = _call_slot(session)
+    previous = _session_tasks.get(slot)
     for existing_id, existing in list(active_sessions.items()):
         if existing_id == session_id:
             continue
         if existing.get("session_key") != session.session_key:
+            continue
+        if existing.get("gateway_id") != session.gateway_id:
             continue
         # The exact runtime instance was just acknowledged for this socket.
         # Any other local wrapper is stale and must not end that shared call
@@ -185,8 +193,8 @@ async def _claim_local_socket_session(
 
     if previous and previous[0] != session_id:
         previous_id, previous_task = previous
-        if _session_tasks.get(session.session_key) == previous:
-            _session_tasks.pop(session.session_key, None)
+        if _session_tasks.get(slot) == previous:
+            _session_tasks.pop(slot, None)
         if previous_task is not asyncio.current_task() and not previous_task.done():
             logger.warning(
                 "cancelling stale pipeline for session_key %s (session %s) after gateway acknowledgement",
@@ -207,7 +215,7 @@ async def _claim_local_socket_session(
     if active_sessions.get(session_id) is not record:
         return False
     if handler_task:
-        _session_tasks[session.session_key] = (session_id, handler_task)
+        _session_tasks[slot] = (session_id, handler_task)
     return True
 
 
@@ -716,9 +724,9 @@ async def websocket_endpoint(ws: WebSocket, session_id: str):
         keepalive_task.cancel()
         if handler_task:
             _running_tasks.discard(handler_task)
-        prev = _session_tasks.get(session.session_key)
+        prev = _session_tasks.get(_call_slot(session))
         if prev and prev[0] == session_id:
-            _session_tasks.pop(session.session_key, None)
+            _session_tasks.pop(_call_slot(session), None)
         active_sessions.pop(session_id, None)
         _cancel_pending_session_expiry(session_id)
 
@@ -777,9 +785,9 @@ async def end_session(request: Request) -> dict[str, object]:
 
     # Stop any socket/pipeline still attached to this local session. The
     # runtime cleanup policy above remains visible to its finally block.
-    prev = _session_tasks.get(session.session_key)
+    prev = _session_tasks.get(_call_slot(session))
     if prev and prev[0] == matched_session_id:
-        _session_tasks.pop(session.session_key, None)
+        _session_tasks.pop(_call_slot(session), None)
         task = prev[1]
         if task is not asyncio.current_task() and not task.done():
             task.cancel()

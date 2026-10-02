@@ -598,6 +598,64 @@ class EndAndCallsAuthTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("check=end reason=missing_call_capability gateway=0b9f31c5403adf5a", logs.output[1])
 
 
+class CallSlotTests(unittest.IsolatedAsyncioTestCase):
+    """A call replaces older attempts of the same call, never another gateway's."""
+
+    async def asyncSetUp(self):
+        app_module.active_sessions.clear()
+        app_module._session_tasks.clear()
+        app_module._pending_session_expiry_tasks.clear()
+
+    async def asyncTearDown(self):
+        for _, task in app_module._session_tasks.values():
+            task.cancel()
+        app_module._session_tasks.clear()
+        for task in app_module._pending_session_expiry_tasks.values():
+            task.cancel()
+        app_module._pending_session_expiry_tasks.clear()
+        app_module.active_sessions.clear()
+
+    async def test_a_call_on_one_gateway_leaves_another_gateway_s_call_with_the_same_key(self):
+        # Every runtime has an `agent:main:main`; B is in a live call on it.
+        other = make_session(gateway_id="b" * 16)
+        other_record = other.model_dump(exclude_none=True)
+        app_module.active_sessions["gateway-b-call"] = other_record
+        other_task = asyncio.create_task(asyncio.Event().wait())
+        app_module._session_tasks[app_module._call_slot(other)] = ("gateway-b-call", other_task)
+
+        mine = make_session(gateway_id="a" * 16)
+
+        class Socket:
+            async def accept(self):
+                return None
+
+            async def send_text(self, message):
+                return None
+
+            async def close(self, *, code, reason):
+                return None
+
+        config = replace(
+            app_module.config,
+            runtime=replace(app_module.config.runtime, boot_mode="live", auth_mode="off"),
+            chat=replace(app_module.config.chat, target="easy"),
+        )
+        with (
+            patch.object(app_module, "config", config),
+            patch.object(app_module, "acknowledge_voice_session", AsyncMock(return_value={"ok": True})),
+            patch("voice_bot.bot.run_voice_session", new=AsyncMock()) as run_pipeline,
+        ):
+            started = await app_module.start_session(
+                FakeRequest({"preparedSession": True, "body": mine.model_dump(exclude_none=True)})
+            )
+            await app_module.websocket_endpoint(Socket(), started["sessionId"])
+
+        run_pipeline.assert_awaited_once()
+        self.assertIs(app_module.active_sessions.get("gateway-b-call"), other_record)
+        self.assertFalse(other_task.done())
+        self.assertEqual(app_module._session_tasks[app_module._call_slot(other)][0], "gateway-b-call")
+
+
 if __name__ == "__main__":
     logging.basicConfig()
     unittest.main()

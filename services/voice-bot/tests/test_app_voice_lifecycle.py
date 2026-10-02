@@ -422,7 +422,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
         }
         app_module.active_sessions[old_session_id] = old_session
         old_task = asyncio.create_task(asyncio.Event().wait())
-        app_module._session_tasks[session.session_key] = (old_session_id, old_task)
+        app_module._session_tasks[app_module._call_slot(session)] = (old_session_id, old_task)
 
         with (
             patch.object(
@@ -481,7 +481,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
         }
         app_module.active_sessions[current_id] = current_record
         current_task = asyncio.create_task(asyncio.Event().wait())
-        app_module._session_tasks[current.session_key] = (
+        app_module._session_tasks[app_module._call_slot(current)] = (
             current_id,
             current_task,
         )
@@ -539,7 +539,7 @@ class VoiceStartEndpointTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(app_module.active_sessions[current_id], current_record)
         self.assertFalse(current_task.done())
         self.assertEqual(
-            app_module._session_tasks[current.session_key][0],
+            app_module._session_tasks[app_module._call_slot(current)][0],
             current_id,
         )
         self.assertEqual(websocket.close_calls[0][0], VOICE_TERMINAL_CLOSE_CODE)
