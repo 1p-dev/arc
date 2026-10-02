@@ -31,7 +31,8 @@ vi.mock("./media-helpers.js", () => ({
   extractMessageId: () => "message-1",
 }));
 
-vi.mock("./messenger.js", () => ({
+vi.mock("./messenger.js", async (importOriginal) => ({
+  isMSTeamsChannelMessageId: (await importOriginal<typeof import("./messenger.js")>()).isMSTeamsChannelMessageId,
   sendMSTeamsMessages: mockState.sendMSTeamsMessages,
   buildConversationReference: () => ({}),
 }));
@@ -266,5 +267,38 @@ describe("sendMessageMSTeams", () => {
     await expect(sending).rejects.toBeInstanceOf(actual.MSTeamsFileNotSentError);
     await expect(sending).rejects.toThrow(/minutes\.pdf.*not sent.*sharePointSiteId/s);
     expect(continueConversation).not.toHaveBeenCalled();
+  });
+
+  it("posts into the channel thread the message tool names, and refuses a thread id that is not a message id", async () => {
+    mockState.resolveMSTeamsSendContext.mockResolvedValue({
+      adapter: {},
+      appId: "app-id",
+      conversationId: "19:room@thread.tacv2",
+      ref: {},
+      log: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      conversationType: "channel",
+      tokenProvider: { getAccessToken: vi.fn(async () => "token") },
+      mediaMaxBytes: 8 * 1024,
+      sharePointSiteId: undefined,
+    });
+
+    await sendMessageMSTeams({
+      cfg: {} as EasyConfig,
+      to: "conversation:19:room@thread.tacv2",
+      text: "in the thread",
+      threadId: "1700000000001",
+    });
+    expect(mockState.sendMSTeamsMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ threadRootId: "1700000000001" }),
+    );
+
+    await expect(
+      sendMessageMSTeams({
+        cfg: {} as EasyConfig,
+        to: "conversation:19:room@thread.tacv2",
+        text: "x",
+        threadId: "1;messageid=2",
+      }),
+    ).rejects.toThrow(/Not a Teams thread/);
   });
 });

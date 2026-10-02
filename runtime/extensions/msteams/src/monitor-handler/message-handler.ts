@@ -490,6 +490,13 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
           }))
         : undefined;
     const commandBody = text.trim();
+    // A channel message's thread: the root it was posted under, which a reply
+    // always stays in, or the post itself when it is top-level and the reply
+    // style is "thread". This holds for a reply sent proactively after the
+    // turn's context has gone, and the message tool threads there too.
+    const threadRootId = isChannel
+      ? (conversationMessageId ?? (replyStyle === "thread" ? (activity.id ?? undefined) : undefined))
+      : undefined;
 
     const ctxPayload = core.channel.reply.finalizeInboundContext({
       Body: combinedBody,
@@ -510,6 +517,8 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       Provider: "msteams" as const,
       Surface: "msteams" as const,
       MessageSid: activity.id,
+      // Set only for a reply inside a channel thread: the thread's root.
+      ...(isChannel && conversationMessageId ? { ReplyToId: conversationMessageId } : {}),
       Timestamp: timestamp?.getTime() ?? Date.now(),
       WasMentioned: isDirectMessage || params.wasMentioned || params.implicitMention,
       CommandAuthorized: commandAuthorized,
@@ -557,6 +566,7 @@ export function createMSTeamsMessageHandler(deps: MSTeamsMessageHandlerDeps) {
       tokenProvider,
       sharePointSiteId,
       sessionKey: route.sessionKey,
+      threadRootId,
     });
 
     log.info("dispatching to agent", { sessionKey: route.sessionKey });

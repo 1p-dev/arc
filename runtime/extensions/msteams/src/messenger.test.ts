@@ -329,6 +329,59 @@ describe("msteams messenger", () => {
       expect(ids).toEqual(["id:hello"]);
     });
 
+    it("keeps a channel thread when the reply falls back to a proactive send", async () => {
+      const proactiveSent: string[] = [];
+      let reference: { conversation?: { id?: string } } | undefined;
+      const adapter: MSTeamsAdapter = {
+        ...createFallbackAdapter(proactiveSent),
+        continueConversation: async (_appId, ref, logic) => {
+          reference = ref;
+          await logic({ sendActivity: createRecordedSendActivity(proactiveSent) });
+        },
+      };
+
+      await sendMSTeamsMessages({
+        replyStyle: "thread",
+        adapter,
+        appId: "app123",
+        conversationRef: {
+          ...baseRef,
+          conversation: { id: "19:room@thread.tacv2", conversationType: "channel" },
+        },
+        context: createRevokedThreadContext(),
+        messages: [{ text: "hello" }],
+        threadRootId: "1700000000001",
+      });
+
+      expect(proactiveSent).toEqual(["hello"]);
+      expect(reference?.conversation?.id).toBe("19:room@thread.tacv2;messageid=1700000000001");
+    });
+
+    it("never puts a thread on a chat, or a thread id that is not a message id", async () => {
+      for (const [conversationType, threadRootId] of [
+        ["groupChat", "1700000000001"],
+        ["channel", "1;messageid=2"],
+        ["channel", "../x"],
+      ] as const) {
+        let reference: { conversation?: { id?: string } } | undefined;
+        await sendMSTeamsMessages({
+          replyStyle: "top-level",
+          adapter: {
+            ...createNoopAdapter(),
+            continueConversation: async (_appId, ref, logic) => {
+              reference = ref;
+              await logic({ sendActivity: createRecordedSendActivity([]) });
+            },
+          },
+          appId: "app123",
+          conversationRef: { ...baseRef, conversation: { id: "19:room@thread.tacv2", conversationType } },
+          messages: [{ text: "hello" }],
+          threadRootId,
+        });
+        expect(reference?.conversation?.id).toBe("19:room@thread.tacv2");
+      }
+    });
+
     it("falls back only for remaining thread messages after context revocation", async () => {
       const threadSent: string[] = [];
       const proactiveSent: string[] = [];

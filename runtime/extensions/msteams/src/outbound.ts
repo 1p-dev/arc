@@ -13,17 +13,22 @@ export const msteamsOutbound: ChannelOutboundAdapter = {
   pollMaxOptions: 12,
   ...createAttachedChannelResultAdapter({
     channel: "msteams",
-    sendText: async ({ cfg, to, text, deps }) => {
-      type SendFn = (to: string, text: string) => Promise<{ messageId: string; conversationId: string }>;
-      const send =
-        resolveOutboundSendDep<SendFn>(deps, "msteams") ?? ((to, text) => sendMessageMSTeams({ cfg, to, text }));
-      return await send(to, text);
-    },
-    sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, deps }) => {
+    sendText: async ({ cfg, to, text, threadId, deps }) => {
       type SendFn = (
         to: string,
         text: string,
-        opts?: { mediaUrl?: string; mediaLocalRoots?: readonly string[] },
+        opts?: { threadId?: string },
+      ) => Promise<{ messageId: string; conversationId: string }>;
+      const send =
+        resolveOutboundSendDep<SendFn>(deps, "msteams") ??
+        ((to, text, opts) => sendMessageMSTeams({ cfg, to, text, threadId: opts?.threadId }));
+      return await send(to, text, { threadId: threadId != null ? String(threadId) : undefined });
+    },
+    sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, threadId, deps }) => {
+      type SendFn = (
+        to: string,
+        text: string,
+        opts?: { mediaUrl?: string; mediaLocalRoots?: readonly string[]; threadId?: string },
       ) => Promise<{ messageId: string; conversationId: string }>;
       const send =
         resolveOutboundSendDep<SendFn>(deps, "msteams") ??
@@ -34,8 +39,13 @@ export const msteamsOutbound: ChannelOutboundAdapter = {
             text,
             mediaUrl: opts?.mediaUrl,
             mediaLocalRoots: opts?.mediaLocalRoots,
+            threadId: opts?.threadId,
           }));
-      return await send(to, text, { mediaUrl, mediaLocalRoots });
+      return await send(to, text, {
+        mediaUrl,
+        mediaLocalRoots,
+        threadId: threadId != null ? String(threadId) : undefined,
+      });
     },
     sendPoll: async ({ cfg, to, poll }) => {
       const maxSelections = poll.maxSelections ?? 1;

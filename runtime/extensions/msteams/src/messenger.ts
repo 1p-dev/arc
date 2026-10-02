@@ -93,7 +93,22 @@ function normalizeConversationId(rawId: string): string {
   return rawId.split(";")[0] ?? rawId;
 }
 
-export function buildConversationReference(ref: StoredConversationReference): MSTeamsConversationReference {
+/** A Teams channel message id, as a thread's root carries it (`;messageid=<id>`). */
+const TEAMS_CHANNEL_MESSAGE_ID_RE = /^\d+$/;
+
+export function isMSTeamsChannelMessageId(value: string | undefined): boolean {
+  return typeof value === "string" && TEAMS_CHANNEL_MESSAGE_ID_RE.test(value);
+}
+
+/**
+ * The reference a proactive send uses. With `threadRootId`, a channel send
+ * goes into that thread (`<channel id>;messageid=<root>`); without it, or for
+ * a chat, it is a new top-level message.
+ */
+export function buildConversationReference(
+  ref: StoredConversationReference,
+  opts: { threadRootId?: string } = {},
+): MSTeamsConversationReference {
   const conversationId = ref.conversation?.id?.trim();
   if (!conversationId) {
     throw new Error("Invalid stored reference: missing conversation.id");
@@ -106,12 +121,15 @@ export function buildConversationReference(ref: StoredConversationReference): MS
   if (!user?.id) {
     throw new Error("Invalid stored reference: missing user.id");
   }
+  const isChannel = ref.conversation?.conversationType?.toLowerCase() === "channel";
+  const threadRootId = isChannel && isMSTeamsChannelMessageId(opts.threadRootId) ? opts.threadRootId : undefined;
+  const baseId = normalizeConversationId(conversationId);
   return {
     activityId: ref.activityId,
     user,
     agent,
     conversation: {
-      id: normalizeConversationId(conversationId),
+      id: threadRootId ? `${baseId};messageid=${threadRootId}` : baseId,
       conversationType: ref.conversation?.conversationType,
       tenantId: ref.conversation?.tenantId,
     },
@@ -363,6 +381,11 @@ export async function sendMSTeamsMessages(params: {
   sharePointSiteId?: string;
   /** Max media size in bytes. Default: 100MB. */
   mediaMaxBytes?: number;
+  /**
+   * The channel thread a proactive send belongs in (its root message id).
+   * Without it a proactive send in a channel starts a new top-level post.
+   */
+  threadRootId?: string;
 }): Promise<string[]> {
   const messages = params.messages.filter((m) => (m.text && m.text.trim().length > 0) || m.mediaUrl);
   if (messages.length === 0) {
@@ -441,7 +464,7 @@ export async function sendMSTeamsMessages(params: {
   };
 
   const sendProactively = async (batch: MSTeamsRenderedMessage[], startIndex: number): Promise<string[]> => {
-    const baseRef = buildConversationReference(params.conversationRef);
+    const baseRef = buildConversationReference(params.conversationRef, { threadRootId: params.threadRootId });
     const proactiveRef: MSTeamsConversationReference = {
       ...baseRef,
       activityId: undefined,

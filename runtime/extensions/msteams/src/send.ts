@@ -6,7 +6,7 @@ import { prepareFileConsentActivity, requiresFileConsent } from "./file-consent-
 import { buildTeamsFileInfoCard } from "./graph-chat.js";
 import { MSTeamsFileNotSentError, uploadMSTeamsConversationFile } from "./graph-upload.js";
 import { extractFilename, extractMessageId } from "./media-helpers.js";
-import { buildConversationReference, sendMSTeamsMessages } from "./messenger.js";
+import { buildConversationReference, isMSTeamsChannelMessageId, sendMSTeamsMessages } from "./messenger.js";
 import { buildMSTeamsPollCard } from "./polls.js";
 import { getMSTeamsRuntime } from "./runtime.js";
 import { resolveMSTeamsSendContext, type MSTeamsProactiveContext } from "./send-context.js";
@@ -21,6 +21,11 @@ export type SendMSTeamsMessageParams = {
   /** Optional media URL */
   mediaUrl?: string;
   mediaLocalRoots?: readonly string[];
+  /**
+   * The channel thread to post in: the root message's id. A chat has no
+   * threads, so it is ignored there.
+   */
+  threadId?: string;
 };
 
 export type SendMSTeamsMessageResult = {
@@ -86,6 +91,12 @@ export type SendMSTeamsCardResult = {
  */
 export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Promise<SendMSTeamsMessageResult> {
   const { cfg, to, text, mediaUrl, mediaLocalRoots } = params;
+  const threadId = params.threadId?.trim() || undefined;
+  if (threadId && !isMSTeamsChannelMessageId(threadId)) {
+    throw new Error(
+      `Not a Teams thread: "${threadId}". A thread is named by its first message's id, which is a number.`,
+    );
+  }
   const tableMode = getMSTeamsRuntime().channel.text.resolveMarkdownTableMode({
     cfg,
     channel: "msteams",
@@ -145,6 +156,7 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
         ref,
         activity,
         errorPrefix: "msteams consent card send",
+        threadRootId: threadId,
       });
 
       log.info("sent file consent card", { conversationId, messageId, uploadId });
@@ -162,14 +174,14 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
       const base64 = media.buffer.toString("base64");
       const finalMediaUrl = `data:${media.contentType};base64,${base64}`;
 
-      return sendTextWithMedia(ctx, messageText, finalMediaUrl);
+      return sendTextWithMedia(ctx, messageText, finalMediaUrl, threadId);
     }
 
     if (isImage && !sharePointSiteId) {
       // Group chat/channel without SharePoint: send image inline (avoids OneDrive failures)
       const base64 = media.buffer.toString("base64");
       const finalMediaUrl = `data:${media.contentType};base64,${base64}`;
-      return sendTextWithMedia(ctx, messageText, finalMediaUrl);
+      return sendTextWithMedia(ctx, messageText, finalMediaUrl, threadId);
     }
 
     // Group chat or channel: upload to SharePoint and send a native file card.
@@ -200,6 +212,7 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
         appId,
         ref,
         activity,
+        threadRootId: threadId,
       });
 
       log.info("sent native file card", {
@@ -222,7 +235,7 @@ export async function sendMessageMSTeams(params: SendMSTeamsMessageParams): Prom
   }
 
   // No media: send text only
-  return sendTextWithMedia(ctx, messageText, undefined);
+  return sendTextWithMedia(ctx, messageText, undefined, threadId);
 }
 
 /**
@@ -232,6 +245,7 @@ async function sendTextWithMedia(
   ctx: MSTeamsProactiveContext,
   text: string,
   mediaUrl: string | undefined,
+  threadRootId?: string,
 ): Promise<SendMSTeamsMessageResult> {
   const { adapter, appId, conversationId, ref, log, tokenProvider, sharePointSiteId, mediaMaxBytes } = ctx;
 
@@ -250,6 +264,7 @@ async function sendTextWithMedia(
       tokenProvider,
       sharePointSiteId,
       mediaMaxBytes,
+      threadRootId,
     });
   } catch (err) {
     const classification = classifyMSTeamsSendError(err);
@@ -275,6 +290,8 @@ type ProactiveActivityParams = {
   ref: MSTeamsProactiveContext["ref"];
   activity: Record<string, unknown>;
   errorPrefix: string;
+  /** The channel thread to post in (its root message id). */
+  threadRootId?: string;
 };
 
 type ProactiveActivityRawParams = Omit<ProactiveActivityParams, "errorPrefix">;
@@ -284,8 +301,9 @@ async function sendProactiveActivityRaw({
   appId,
   ref,
   activity,
+  threadRootId,
 }: ProactiveActivityRawParams): Promise<string> {
-  const baseRef = buildConversationReference(ref);
+  const baseRef = buildConversationReference(ref, { threadRootId });
   const proactiveRef = {
     ...baseRef,
     activityId: undefined,
@@ -305,6 +323,7 @@ async function sendProactiveActivity({
   ref,
   activity,
   errorPrefix,
+  threadRootId,
 }: ProactiveActivityParams): Promise<string> {
   try {
     return await sendProactiveActivityRaw({
@@ -312,6 +331,7 @@ async function sendProactiveActivity({
       appId,
       ref,
       activity,
+      threadRootId,
     });
   } catch (err) {
     const classification = classifyMSTeamsSendError(err);

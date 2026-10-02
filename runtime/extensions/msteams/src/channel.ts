@@ -41,6 +41,7 @@ import { getMSTeamsRuntime } from "./runtime.js";
 import { resolveMSTeamsOutboundSessionRoute } from "./session-route.js";
 import { msteamsSetupAdapter } from "./setup-core.js";
 import { msteamsSetupWizard } from "./setup-surface.js";
+import { resolveMSTeamsAutoThreadId } from "./threading.js";
 import { hasConfiguredMSTeamsCredentials, resolveMSTeamsCredentials } from "./token.js";
 
 type ResolvedMSTeamsAccount = {
@@ -489,11 +490,20 @@ export const msteamsPlugin: ChannelPlugin<ResolvedMSTeamsAccount, ProbeMSTeamsRe
     },
   },
   threading: {
+    // The thread a channel message belongs to: the root it was posted under
+    // (`ReplyToId`), or the post itself when it is top-level, so a message the
+    // agent sends to the same channel stays with the conversation.
     buildToolContext: ({ context, hasRepliedRef }) => ({
       currentChannelId: context.To?.trim() || undefined,
-      currentThreadTs: context.ReplyToId,
+      currentThreadTs:
+        context.ReplyToId ??
+        (context.ChatType === "channel" && context.CurrentMessageId != null
+          ? String(context.CurrentMessageId)
+          : undefined),
       hasRepliedRef,
     }),
+    resolveAutoThreadId: ({ to, toolContext, replyToId }) =>
+      replyToId ? undefined : resolveMSTeamsAutoThreadId({ to, toolContext }),
   },
   outbound: {
     deliveryMode: "direct",

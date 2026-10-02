@@ -41,6 +41,11 @@ export function createMSTeamsReplyDispatcher(params: {
   sharePointSiteId?: string;
   /** The chat the reply belongs to: told when part of the reply was not delivered. */
   sessionKey?: string;
+  /**
+   * The channel thread the reply belongs in (its root message id), for a
+   * reply sent proactively once the turn's context has gone.
+   */
+  threadRootId?: string;
 }) {
   const core = getMSTeamsRuntime();
 
@@ -121,6 +126,7 @@ export function createMSTeamsReplyDispatcher(params: {
       tokenProvider: params.tokenProvider,
       sharePointSiteId: params.sharePointSiteId,
       mediaMaxBytes,
+      threadRootId: params.threadRootId,
     });
   };
 

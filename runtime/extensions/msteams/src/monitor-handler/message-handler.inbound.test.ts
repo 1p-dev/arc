@@ -34,12 +34,19 @@ vi.mock("./inbound-media.js", () => ({
   resolveMSTeamsInboundMedia: vi.fn(async () => inboundMedia.result),
 }));
 
+const replyDispatcher = vi.hoisted(() => ({ calls: [] as Array<Record<string, unknown>> }));
+
 vi.mock("../reply-dispatcher.js", () => ({
-  createMSTeamsReplyDispatcher: vi.fn(() => ({
-    dispatcher: {},
-    replyOptions: {},
-    markDispatchIdle: vi.fn(),
-  })),
+  createMSTeamsReplyDispatcher: vi.fn(
+    (params: Record<string, unknown>) => (
+      replyDispatcher.calls.push(params),
+      {
+        dispatcher: {},
+        replyOptions: {},
+        markDispatchIdle: vi.fn(),
+      }
+    ),
+  ),
 }));
 
 function createDeps(cfg: EasyConfig) {
@@ -117,6 +124,7 @@ const OPEN_DMS = { channels: { msteams: { dmPolicy: "open", allowFrom: ["*"] } }
 describe("an allowed Teams message on its way to the agent", () => {
   beforeEach(() => {
     dispatched.calls.length = 0;
+    replyDispatcher.calls.length = 0;
     inboundMedia.result = { media: [], notReceived: [] };
   });
 
@@ -196,5 +204,47 @@ describe("an allowed Teams message on its way to the agent", () => {
     expect(ctx.RawBody).toBe("<media:document>");
     expect(ctx.MediaNotReceived).toBeUndefined();
     expect(ctx.MediaPath).toBe("/media/inbound/report---1.pdf");
+  });
+
+  describe("in a channel", () => {
+    const CHANNEL_CFG = { channels: { msteams: { groupPolicy: "open", requireMention: false } } } as EasyConfig;
+    const channelActivity = (conversationId: string, id: string) =>
+      dmActivity("status?", {
+        id,
+        conversation: { id: conversationId, conversationType: "channel" },
+        channelData: { team: { id: "team-1" }, channel: { id: "19:room@thread.tacv2" } },
+      }) as unknown as Parameters<ReturnType<typeof createMSTeamsMessageHandler>>[0];
+
+    it("keeps a reply inside the thread the message was posted in, whatever the reply style, and names its root for the message tool", async () => {
+      // No reply style set and no mention required: top-level by default, which governs top-level posts only.
+      const { deps } = createDeps(CHANNEL_CFG);
+      const handler = createMSTeamsMessageHandler(deps);
+
+      await handler(channelActivity("19:room@thread.tacv2;messageid=1700000000001", "1700000000099"));
+
+      expect(replyDispatcher.calls[0]?.threadRootId).toBe("1700000000001");
+      expect(dispatched.calls[0]?.ctxPayload.ReplyToId).toBe("1700000000001");
+    });
+
+    it("threads a reply under a top-level post when the reply style is thread, without claiming the post replies to anything", async () => {
+      const { deps } = createDeps({
+        channels: { msteams: { groupPolicy: "open", requireMention: false, replyStyle: "thread" } },
+      } as EasyConfig);
+      const handler = createMSTeamsMessageHandler(deps);
+
+      await handler(channelActivity("19:room@thread.tacv2", "1700000000002"));
+
+      expect(replyDispatcher.calls[0]?.threadRootId).toBe("1700000000002");
+      expect(dispatched.calls[0]?.ctxPayload.ReplyToId).toBeUndefined();
+    });
+
+    it("posts top-level under a top-level post when the reply style is top-level", async () => {
+      const { deps } = createDeps(CHANNEL_CFG);
+      const handler = createMSTeamsMessageHandler(deps);
+
+      await handler(channelActivity("19:room@thread.tacv2", "1700000000003"));
+
+      expect(replyDispatcher.calls[0]?.threadRootId).toBeUndefined();
+    });
   });
 });
