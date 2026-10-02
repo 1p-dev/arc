@@ -41,6 +41,17 @@ export async function readElevenLabsFailure(response: Response): Promise<ElevenL
 const PLAN_LIMIT_CODES = new Set(["subscription_required", "feature_not_available"]);
 
 /**
+ * The code for a voice the account's plan may not use through the API. Measured
+ * on a free account (2026-08 and 2026-10): a Voice Library voice added to the
+ * account renders in the web app, and every API render of it answers a 402
+ * `{ type: "payment_required", code: "paid_plan_required", message: "Free users
+ * cannot use library voices via the API. ..." }`. A 402, but the account has
+ * its credits: calling it out of credits sends the operator to top up an
+ * account that does not need it.
+ */
+const PAID_PLAN_VOICE_CODES = new Set(["paid_plan_required"]);
+
+/**
  * The codes that say the account has no credits left: `insufficient_credits`
  * (402, the errors reference), and `quota_exceeded`, the older name the help
  * centre still documents ("You have insufficient quota to complete the
@@ -49,17 +60,28 @@ const PLAN_LIMIT_CODES = new Set(["subscription_required", "feature_not_availabl
  */
 const OUT_OF_CREDITS_CODES = new Set(["insufficient_credits", "quota_exceeded"]);
 
+export type ElevenLabsFailureKind = "plan_limit" | "voice_needs_paid_plan" | "out_of_credits" | "other";
+
 /**
  * What a failed ElevenLabs request (speech, or transcription) means for the
- * operator. `plan_limit`: the plan on this key does not include the request.
- * `out_of_credits`: the account has no credits left for it. Anything else is
- * an ordinary failure.
+ * operator, read from ElevenLabs' code first. `plan_limit`: the plan on this
+ * key does not include the request. `voice_needs_paid_plan`: the plan may not
+ * use this voice through the API (a Voice Library voice on the free plan).
+ * `out_of_credits`: the account has no credits left for it. A 402 is out of
+ * credits only when it names no code, since the errors reference documents no
+ * other 402; a 402 naming a code this list does not know is an ordinary
+ * failure that keeps ElevenLabs' own words. Anything else is an ordinary
+ * failure.
  */
-export function classifyElevenLabsFailure(failure: ElevenLabsFailure): "plan_limit" | "out_of_credits" | "other" {
-  if (failure.code && PLAN_LIMIT_CODES.has(failure.code)) {
+export function classifyElevenLabsFailure(failure: ElevenLabsFailure): ElevenLabsFailureKind {
+  const code = failure.code;
+  if (code && PLAN_LIMIT_CODES.has(code)) {
     return "plan_limit";
   }
-  if (failure.status === 402 || (failure.code && OUT_OF_CREDITS_CODES.has(failure.code))) {
+  if (code && PAID_PLAN_VOICE_CODES.has(code)) {
+    return "voice_needs_paid_plan";
+  }
+  if (code ? OUT_OF_CREDITS_CODES.has(code) : failure.status === 402) {
     return "out_of_credits";
   }
   return "other";

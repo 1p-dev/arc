@@ -131,6 +131,13 @@ describe("transcribeElevenLabsAudio: failures, as the recording chain reads them
     expect(String(error)).toContain("insufficient_credits");
   });
 
+  it("any 402 stays billing, a library voice's paid_plan_required included", async () => {
+    for (const code of ["paid_plan_required", "some_new_reason"]) {
+      const error = await failureOf(402, code, "Payment required.");
+      expect(resolveFailoverReasonFromError(error)).toBe("billing");
+    }
+  });
+
   it("the older quota_exceeded on a 401 is billing too, not a bad key", async () => {
     const error = await failureOf(401, "quota_exceeded", "This request exceeds your quota of 10000.");
     expect(resolveFailoverReasonFromError(error)).toBe("billing");

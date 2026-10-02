@@ -37,6 +37,7 @@ import {
 import { curatedKindDispatchId } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import { emitWorkspaceFilesUpdated } from "../infra/domain-events/publishers.js";
+import { createSubsystemLogger } from "../logging/subsystem.js";
 import type { WorkspaceRef } from "../orchestration/types.js";
 import { requireWorkspaceAccess, type WorkspaceCallerContext } from "../workspaces/access.js";
 import { writeWorkspaceFileFromBuffer } from "../workspaces/files.js";
@@ -46,6 +47,8 @@ import { getAgentVoiceConfig } from "./config.js";
 import { listVoiceCredentials, resolveVoiceCredentials } from "./credentials.js";
 import { classifyElevenLabsFailure, type ElevenLabsFailure, readElevenLabsFailure } from "./elevenlabs-api.js";
 import { defaultVoiceModelFor } from "./voice-models.js";
+
+const log = createSubsystemLogger("voice");
 
 type SupportedProvider = "elevenlabs" | "openai";
 const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];
@@ -502,11 +505,26 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       } catch (error) {
         const kind = error instanceof ElevenLabsSpeechError ? classifyElevenLabsFailure(error.failure) : "other";
         const said = error instanceof ElevenLabsSpeechError ? (error.failure.message ?? "") : "";
+        if (error instanceof ElevenLabsSpeechError) {
+          // ElevenLabs' own status and code, and how they were read: what to
+          // check when a refusal reaches the agent under the wrong name. The
+          // voice and model are ids; the key and the text never appear.
+          log.warn(
+            `audio_say: ElevenLabs refused the render: HTTP ${error.failure.status}, code ${error.failure.code ?? "(none)"}, read as ${kind} (voice ${voiceId}, model ${model})`,
+          );
+        }
         if (kind === "plan_limit") {
           return fail(
             "plan_limit",
             `The ElevenLabs plan on this key does not include this request (${said}). The key works: use a model or setting the plan includes, or ask the operator to upgrade the plan.`,
             { provider, model },
+          );
+        }
+        if (kind === "voice_needs_paid_plan") {
+          return fail(
+            "voice_needs_paid_plan",
+            `ElevenLabs will not render voice '${voiceId}' on the account's plan (${said}). The key works and the account is not out of credits: pick a voice the plan includes, such as one of ElevenLabs' premade voices (voice_setup list_voices shows each voice's category), or ask the operator to upgrade the ElevenLabs plan.`,
+            { provider, model, voiceId },
           );
         }
         if (kind === "out_of_credits") {

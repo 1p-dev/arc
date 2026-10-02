@@ -455,6 +455,34 @@ describe("a refusal from the plan is not a key fault", () => {
     expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({ error: "out_of_credits" });
   });
 
+  it("reports a library voice on the free plan as the voice's plan, not as credits", async () => {
+    // ai.host.example.com, 2026-10-02: this 402 reached the agent as out_of_credits.
+    stubFetch(
+      Buffer.from(
+        JSON.stringify({
+          detail: {
+            type: "payment_required",
+            code: "paid_plan_required",
+            message:
+              "Free users cannot use library voices via the API. Please upgrade your subscription to use this voice.",
+            status: "payment_required",
+          },
+        }),
+      ),
+      { status: 402, statusText: "Payment Required" },
+    );
+    const result = await run({ text: "hi", provider: "elevenlabs", voiceId: "library-voice-1" });
+    expect(result).toMatchObject({
+      error: "voice_needs_paid_plan",
+      provider: "elevenlabs",
+      voiceId: "library-voice-1",
+    });
+    expect(result.message).toContain("Free users cannot use library voices via the API.");
+    expect(result.message).toContain("not out of credits");
+    expect(result.message).toMatch(/pick a voice the plan includes/);
+    expect(result.message).toMatch(/upgrade the ElevenLabs plan/);
+  });
+
   it("keeps a real permission refusal an ordinary failure", async () => {
     stubFetch(Buffer.from(JSON.stringify({ detail: { code: "voice_access_denied", message: "No access." } })), {
       status: 403,

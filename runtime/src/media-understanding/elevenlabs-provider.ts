@@ -37,16 +37,16 @@ function resolveModel(model?: string): string {
 
 /**
  * A failed transcription as the recording chain reads it. An account out of
- * credits, or on a plan without the request, is a billing failure, so the next
- * provider may try (ElevenLabs has answered an empty account with a 400 or a
- * 401, which read by status alone is a bad request or a bad key). Anything
- * else keeps ElevenLabs' status and code for the failover reader, as every
- * provider's failure does.
+ * credits, on a plan without the request, or answered with any 402, is a
+ * billing failure, so the next provider may try (ElevenLabs has answered an
+ * empty account with a 400 or a 401, which read by status alone is a bad
+ * request or a bad key). Anything else keeps ElevenLabs' status and code for
+ * the failover reader, as every provider's failure does.
  */
 function transcriptionFailure(failure: ElevenLabsFailure): Error {
   const detail = [failure.code, failure.message].filter(Boolean).join(": ");
   const message = `Audio transcription failed (HTTP ${failure.status})${detail ? `: ${detail}` : ""}`;
-  if (classifyElevenLabsFailure(failure) === "other") {
+  if (classifyElevenLabsFailure(failure) === "other" && failure.status !== 402) {
     return new Error(message);
   }
   return new FailoverError(message, {

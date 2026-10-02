@@ -53,6 +53,33 @@ describe("reading a failure", () => {
     expect(classifyElevenLabsFailure({ status: 403, code: "voice_access_denied" })).toBe("other");
     expect(classifyElevenLabsFailure({ status: 401, code: "invalid_api_key" })).toBe("other");
   });
+
+  it("reads a 402 by its code: a library voice on the free plan is not an empty account", async () => {
+    // The body ElevenLabs sent ai.host.example.com on 2026-10-02 for a Voice Library
+    // voice on a free account. Read by its status alone it said "out of
+    // credits", and the operator would have topped up an account with credits.
+    const failure = await readElevenLabsFailure(
+      new Response(
+        JSON.stringify({
+          detail: {
+            type: "payment_required",
+            code: "paid_plan_required",
+            message:
+              "Free users cannot use library voices via the API. Please upgrade your subscription to use this voice.",
+            status: "payment_required",
+          },
+        }),
+        { status: 402 },
+      ),
+    );
+    expect(failure.code).toBe("paid_plan_required");
+    expect(classifyElevenLabsFailure(failure)).toBe("voice_needs_paid_plan");
+    // Out of credits stays for the codes that say so, and a bare 402.
+    expect(classifyElevenLabsFailure({ status: 402, code: "insufficient_credits" })).toBe("out_of_credits");
+    expect(classifyElevenLabsFailure({ status: 402 })).toBe("out_of_credits");
+    // A 402 naming a code nobody has documented keeps ElevenLabs' own words.
+    expect(classifyElevenLabsFailure({ status: 402, code: "some_new_reason" })).toBe("other");
+  });
 });
 
 describe("readElevenLabsVoice", () => {
