@@ -174,11 +174,16 @@ export async function endVoiceBotCall(locator: {
   return await voiceBotRequest<Record<string, unknown>>("/end", { method: "POST", body: locator }, END_TIMEOUT_MS);
 }
 
-/** The voice-bot's view of a call, or null when it holds no such call. */
-export async function getVoiceBotCall(callId: string): Promise<Record<string, unknown> | null> {
+/**
+ * The voice-bot's view of a call, or null when it holds no such call. The view
+ * carries the call's transcript, so the voice-bot asks for the call's
+ * `instanceId` too; a voice-bot that predates that check ignores it.
+ */
+export async function getVoiceBotCall(callId: string, instanceId?: string): Promise<Record<string, unknown> | null> {
+  const query = instanceId ? `?instanceId=${encodeURIComponent(instanceId)}` : "";
   try {
     return await voiceBotRequest<Record<string, unknown>>(
-      `/calls/${encodeURIComponent(callId)}`,
+      `/calls/${encodeURIComponent(callId)}${query}`,
       { method: "GET" },
       STATUS_TIMEOUT_MS,
     );

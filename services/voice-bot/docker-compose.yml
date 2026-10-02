@@ -41,6 +41,13 @@ services:
       # No VOICE_CHAT_DEFAULT_MODEL: against a gateway the Model Router picks the
       # model for every spoken turn. A value here would be sent as a
       # provider-qualified id and silently override the operator's voice route.
+      # Who may act for a gateway (src/voice_bot/auth.py): off, warn (the
+      # default: nothing is refused, each caller that would be is logged as a
+      # "voice-auth would refuse" line) or enforce. Read the warn lines before
+      # switching to enforce. Under enforce, a runtime that does not sign its
+      # own calls (start-proof-v1) starts one only with VOICE_AUTH_SECRET, so
+      # set it here and on every such runtime, with the same value.
+      VOICE_AUTH_MODE: ${VOICE_AUTH_MODE:-warn}
       VOICE_AUTH_SECRET: ${VOICE_AUTH_SECRET:-}
     healthcheck:
       test: ["CMD", "curl", "-f", "http://127.0.0.1:7860/health"]

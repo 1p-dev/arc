@@ -89,6 +89,8 @@ vi.mock("../../voice/conversation-modes.js", () => ({
 vi.mock("../../voice/tunnel-runtime.js", () => ({
   getVoiceTunnelClient: () => ({
     getGatewayId: () => "gateway-test",
+    signStart: (start: { agentId: string; sessionKey: string; expires: number }) =>
+      `signed:${start.agentId}:${start.sessionKey}:${start.expires}`,
     supportsCapability: (capability: string) => capability === "preparation-ack-v1",
     isConnected: () => true,
     status: () => ({ configured: true, connected: true }),
@@ -595,9 +597,27 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
     expect(sent.body.voiceToken).toBe(
       createHmac("sha256", "voice-auth-test-secret").update(`${session.sessionKey}:${expires}`).digest("hex"),
     );
-    // What the browser may not see stays here: the Realtime instructions, and the token.
+    // The gateway's own token, signed by its tunnel over the gateway, agent,
+    // chat and the same expiry: the one a voice-bot that checks it requires.
+    expect(sent.body.voiceTokenV2).toBe(`signed:${session.agentId}:${session.sessionKey}:${expires}`);
+    // What the browser may not see stays here: the Realtime instructions, and the tokens.
     expect(sent.body).not.toHaveProperty("realtimeInstructions");
     expect(JSON.stringify(response)).not.toContain(String(sent.body.voiceToken));
+    expect(JSON.stringify(response)).not.toContain(String(sent.body.voiceTokenV2));
+  });
+
+  it("signs the start with the gateway's own token when no shared secret is set", async () => {
+    vi.stubEnv("VOICE_AUTH_SECRET", "");
+    fetchMock.mockResolvedValue(answer(200, { sessionId: "vb-session-1", wsUrl: "/ws/vb-session-1" }));
+    getVoiceSession.mockReturnValue(session);
+
+    await invoke("voice.bot.start", { sessionKey: session.sessionKey, instanceId: session.instanceId });
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    const sent = JSON.parse(init.body as string) as { body: Record<string, unknown> };
+    expect(sent.body).not.toHaveProperty("voiceToken");
+    const expires = sent.body.voiceExpires as number;
+    expect(sent.body.voiceTokenV2).toBe(`signed:${session.agentId}:${session.sessionKey}:${expires}`);
   });
 
   it("answers with the voice-bot's own reason when it refuses the call", async () => {
@@ -663,6 +683,8 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
   });
 
   it("reads the voice-bot's view of a call, and reports one it does not hold as not found", async () => {
+    // A call id this runtime holds no record of: asked for by call id alone.
+    getVoiceSession.mockReturnValue(undefined);
     fetchMock.mockResolvedValueOnce(answer(200, { sessionId: "vb-session-1", status: "connected" }));
     await expect(invoke("voice.bot.call", { callId: "call 1" })).resolves.toMatchObject({
       ok: true,
@@ -675,6 +697,15 @@ describe("voice.bot.* reaches the voice-bot for the browser", () => {
       ok: false,
       error: { code: "voice_session_not_found" },
     });
+
+    // A call this runtime holds is asked for with its instance id, the
+    // capability the voice-bot wants before it shows the call's transcript.
+    getVoiceSession.mockReturnValue(session);
+    fetchMock.mockResolvedValueOnce(answer(200, { sessionId: "vb-session-1", status: "connected" }));
+    await invoke("voice.bot.call", { callId: session.callId });
+    expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(
+      `http://voice.test:7860/calls/${encodeURIComponent(session.callId)}?instanceId=${encodeURIComponent(session.instanceId)}`,
+    );
   });
 
   it("records a failed start in the call's chat before the call-ended marker", async () => {
