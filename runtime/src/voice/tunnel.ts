@@ -1,11 +1,13 @@
-import { createHash, createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
 import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.js";
 /**
  * The runtime's end of the shared voice-bot tunnel.
  *
- * One outbound WebSocket to the voice-bot, authenticated by a runtime id
- * derived from the runtime token. The voice-bot drives calls over it: `llm.*`
+ * One outbound WebSocket to the voice-bot, authenticated by a credential
+ * derived from the runtime token and the gateway id derived from that
+ * (`gateway-identity.ts`); the token itself never leaves this runtime. The
+ * voice-bot drives calls over it: `llm.*`
  * requests are proxied to this runtime's own OpenAI-compatible endpoint and
  * streamed back, and `control.*` requests start, acknowledge, end and configure
  * calls through the same registry the `voice.*` RPCs use.
@@ -13,6 +15,7 @@ import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { setAgentVoiceConfig } from "./config.js";
 import { resolveVoiceCredentials } from "./credentials.js";
+import { deriveGatewayIdFromCredential, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
 import { appendRealtimeVoiceTranscript } from "./realtime-transcript.js";
 import {
   acknowledgeVoiceSessionPreparation,
@@ -48,41 +51,16 @@ export const VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK = "preparation-ack-v1";
  */
 export const VOICE_TUNNEL_CAPABILITY_START_PROOF = "start-proof-v1";
 
-// Shared with the voice-bot (services/voice-bot/src/voice_bot/auth.py); the
-// test vector in tunnel.test.ts and tests/test_voice_auth.py pins both sides.
-const VOICE_BOT_CREDENTIAL_LABEL = "easy-voice-bot-credential-v1";
-const VOICE_START_PROOF_LABEL = "easy-voice-start-v1";
-
-export function deriveGatewayId(token: string): string {
-  return createHash("sha256").update(token).digest("hex").slice(0, 16);
-}
-
-/**
- * The key this runtime and the voice-bot both derive from the runtime token
- * the tunnel authenticates with. It signs this runtime's call starts; it
- * cannot be turned back into the token.
- */
-export function deriveVoiceBotCredential(token: string): string {
-  return createHmac("sha256", token).update(VOICE_BOT_CREDENTIAL_LABEL).digest("hex");
-}
-
-/** A call start signed with the credential, over the gateway, the agent, the chat and the expiry. */
-export function signVoiceStart(
-  credential: string,
-  start: { gatewayId: string; agentId: string; sessionKey: string; expires: number },
-): string {
-  return createHmac("sha256", credential)
-    .update(
-      [VOICE_START_PROOF_LABEL, start.gatewayId, start.agentId, start.sessionKey, String(start.expires)].join("\n"),
-    )
-    .digest("hex");
-}
+export { deriveGatewayId, deriveVoiceBotCredential, signVoiceStart } from "./gateway-identity.js";
 
 export class VoiceTunnelClient {
   private ws: WebSocket | null = null;
   private readonly voiceBotUrl: string;
   private readonly gatewayId: string;
+  // The runtime token stays here: it authorises only this runtime's own model
+  // endpoint below. The voice-bot is sent the credential derived from it.
   private readonly gatewayToken: string;
+  private readonly credential: string;
   private readonly gatewayPort: number;
   private readonly stateDir: string;
   private readonly logger: Logger;
@@ -102,7 +80,8 @@ export class VoiceTunnelClient {
   }) {
     this.voiceBotUrl = opts.voiceBotUrl.replace(/\/+$/, "");
     this.gatewayToken = opts.gatewayToken;
-    this.gatewayId = deriveGatewayId(opts.gatewayToken);
+    this.credential = deriveVoiceBotCredential(opts.gatewayToken); // secret-scan-ok: derived at runtime
+    this.gatewayId = deriveGatewayIdFromCredential(this.credential);
     // Runtime sets EASY_GATEWAY_PORT at startup so the plugin can target
     // its parent's HTTP listener (default 18789, but the macOS menubar app
     // assigns a different port per profile).
@@ -137,7 +116,7 @@ export class VoiceTunnelClient {
         JSON.stringify({
           type: "auth",
           gatewayId: this.gatewayId,
-          token: this.gatewayToken,
+          credential: this.credential, // secret-scan-ok: derived at runtime
           capabilities: [VOICE_TUNNEL_CAPABILITY_START_PROOF],
         }),
       );
@@ -181,7 +160,7 @@ export class VoiceTunnelClient {
 
   /** This gateway's own token for one call start (`voiceTokenV2` on the voice-bot's `/start`). */
   signStart(start: { agentId: string; sessionKey: string; expires: number }): string {
-    return signVoiceStart(deriveVoiceBotCredential(this.gatewayToken), { gatewayId: this.gatewayId, ...start });
+    return signVoiceStart(this.credential, { gatewayId: this.gatewayId, ...start });
   }
 
   supportsCapability(capability: string): boolean {

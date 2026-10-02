@@ -12,6 +12,7 @@
  * `ws` is doubled with an event-emitting fake rather than a real socket, so the
  * module under test is unchanged: it still does `new WebSocket(url)`.
  */
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The fake socket is defined INSIDE vi.hoisted with no imports of its own: a
@@ -140,13 +141,15 @@ afterEach(() => {
 });
 
 describe("gateway identity", () => {
-  it("derives a stable 16-hex id from the token", () => {
+  it("derives a stable 32-hex id from the credential, not from the token", () => {
     const id = deriveGatewayId("tok-abc");
-    expect(id).toMatch(/^[0-9a-f]{16}$/);
+    expect(id).toMatch(/^[0-9a-f]{32}$/);
     expect(deriveGatewayId("tok-abc")).toBe(id);
     expect(deriveGatewayId("tok-abd")).not.toBe(id);
     // The token itself must not be recoverable from, or present in, the id.
     expect(id).not.toContain("tok-abc");
+    // Nor is it the id runtimes before this change derived from the token.
+    expect(id.startsWith(createHash("sha256").update("tok-abc").digest("hex").slice(0, 16))).toBe(false);
   });
 
   it("reports the id it authenticates with", () => {
@@ -155,22 +158,24 @@ describe("gateway identity", () => {
   });
 
   // The same vector is in services/voice-bot/tests/test_voice_auth.py: the
-  // voice-bot derives the credential from the token this runtime sends and
-  // checks the signature, so the two sides must agree to the byte.
-  it("derives the credential and signs a start exactly as the voice-bot checks them", () => {
+  // voice-bot checks the id against the credential this runtime sends, derives
+  // the same credential from the token older runtimes sent, and checks the
+  // start signature, so the two sides must agree to the byte.
+  it("derives the credential, the id and a start signature exactly as the voice-bot checks them", () => {
     const credential = deriveVoiceBotCredential("tok-abc"); // secret-scan-ok: shared test vector
-    expect(deriveGatewayId("tok-abc")).toBe("0b9f31c5403adf5a");
     expect(credential).toBe("df7c4f6449838fb593e23b35a2d18b304ee009acca4e63ef88080addfeb2e3f1");
+    expect(deriveGatewayId("tok-abc")).toBe("f66356aecd4433d026d4ba5cd465cdda");
+    expect(build().getGatewayId()).toBe("f66356aecd4433d026d4ba5cd465cdda");
     expect(
       signVoiceStart(credential, {
-        gatewayId: "0b9f31c5403adf5a",
+        gatewayId: "f66356aecd4433d026d4ba5cd465cdda",
         agentId: "main",
         sessionKey: "agent:main:main",
         expires: 1700000000,
       }),
-    ).toBe("d2363214a1a9aaa2fbb07baed0cedcaf654a45a8f51ce9be5728646bf0e3ba10");
+    ).toBe("b3391084ee959fce752e1d0425e0f2052d4a0487d8d4e21555abfd357da447a7");
     expect(build().signStart({ agentId: "main", sessionKey: "agent:main:main", expires: 1700000000 })).toBe(
-      "d2363214a1a9aaa2fbb07baed0cedcaf654a45a8f51ce9be5728646bf0e3ba10",
+      "b3391084ee959fce752e1d0425e0f2052d4a0487d8d4e21555abfd357da447a7",
     );
   });
 });
@@ -185,21 +190,25 @@ describe("connecting", () => {
     expect(sockets.at(-1)!.url).toBe("https://voice.example/tunnel");
   });
 
-  it("sends auth on open, with the gateway id, the token and that it signs its own starts", () => {
+  it("sends auth on open with the gateway id and the credential, never the runtime token", () => {
     const client = build();
     client.connect();
     const socket = sockets.at(-1)!;
     socket.emit("open");
-    // gatewayId and token keep the shape every released voice-bot accepts;
-    // `capabilities` is new and ignored by a voice-bot that predates it.
+    // A voice-bot that predates the credential accepts any auth message with a
+    // gatewayId; one that checks it verifies sha256(credential)[:32] == gatewayId.
     expect(socket.frames()).toEqual([
       {
         type: "auth",
         gatewayId: client.getGatewayId(),
-        token: "tok-abc",
+        credential: deriveVoiceBotCredential("tok-abc"), // secret-scan-ok: derived test value
         capabilities: [VOICE_TUNNEL_CAPABILITY_START_PROOF],
       },
     ]);
+    expect(client.getGatewayId()).toBe(
+      createHash("sha256").update(deriveVoiceBotCredential("tok-abc")).digest("hex").slice(0, 32),
+    );
+    expect(socket.sent.join("\n")).not.toContain("tok-abc");
   });
 
   it("is not connected, and claims no capability, before auth_ok", () => {
@@ -484,9 +493,13 @@ describe("LLM proxying", () => {
       // The routing surface is what puts a live call on the latency-sensitive
       // chain and reverts the route afterwards.
       expect(headers["x-easy-routing-surface"]).toBe("voice");
+      // The runtime token authorises only this runtime's own endpoint; nothing
+      // sent back down the tunnel carries it.
       expect(headers.Authorization).toBe("Bearer tok-abc");
       expect(headers["x-openclaw-session"]).toBe("s1");
       expect(headers.cookie).toBeUndefined();
+      await vi.waitFor(() => expect(socket.sent.length).toBeGreaterThan(1));
+      expect(socket.sent.join("\n")).not.toContain("tok-abc");
     } finally {
       vi.unstubAllGlobals();
     }

@@ -17,6 +17,7 @@ from starlette.websockets import WebSocketDisconnect
 from voice_bot.auth import (
     AUTH_MODE_ENFORCE,
     START_PROOF_CAPABILITY,
+    log_safe,
     parse_voice_expires,
     refuse,
     verify_start_proof,
@@ -243,7 +244,20 @@ def _authorise_start(session: SessionDescriptor, body: dict[str, Any]) -> None:
     voice_token = body.get("voiceToken") or body.get("voice_token")
     gateway_token = body.get("voiceTokenV2") or body.get("voice_token_v2")
 
-    tunnel = get_registry().get(gateway_id) if gateway_id else None
+    registry = get_registry()
+    tunnel = registry.get(gateway_id) if gateway_id else None
+    if gateway_id and tunnel is None and registry.get_for_call(gateway_id) is not None:
+        # The id is a runtime's earlier one: calls in progress under it still
+        # reach the runtime, but a new call is started only under the id the
+        # runtime is connected with now. Refused in every mode.
+        logger.warning(
+            "voice-auth refused: check=start reason=earlier_gateway_id gateway=%s",
+            log_safe(gateway_id),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="The runtime's voice tunnel is not connected to the voice bot; try again in a moment.",
+        )
     verified_tunnel = tunnel if tunnel is not None and tunnel.verified else None
     if (
         verified_tunnel is not None

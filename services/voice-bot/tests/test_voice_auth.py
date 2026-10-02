@@ -15,6 +15,7 @@ import unittest
 from dataclasses import replace
 from unittest.mock import AsyncMock, patch
 
+import httpx
 from starlette.websockets import WebSocketDisconnect
 
 import voice_bot.app as app_module
@@ -25,9 +26,11 @@ from voice_bot.auth import (
     sign_start,
     tunnel_credential_from_token,
 )
+from voice_bot.control.easy import EasyControlError, end_voice_session, start_voice_session
 from voice_bot.models import SessionDescriptor
 from voice_bot.tunnel.connection import TunnelConnection
 from voice_bot.tunnel.endpoint import tunnel_endpoint
+from voice_bot.tunnel.transport import TunnelTransport
 
 # Shared with runtime/src/voice/tunnel.test.ts: both sides must derive the
 # same credential and the same start signature from the same inputs.
@@ -35,6 +38,9 @@ VECTOR_TOKEN = "tok-abc"
 VECTOR_GATEWAY_ID = "0b9f31c5403adf5a"
 VECTOR_CREDENTIAL = "df7c4f6449838fb593e23b35a2d18b304ee009acca4e63ef88080addfeb2e3f1"
 VECTOR_START_TOKEN = "d2363214a1a9aaa2fbb07baed0cedcaf654a45a8f51ce9be5728646bf0e3ba10"
+# The id the runtime now connects with, and a start it signs under that id.
+VECTOR_CREDENTIAL_GATEWAY_ID = "f66356aecd4433d026d4ba5cd465cdda"
+VECTOR_CREDENTIAL_START_TOKEN = "b3391084ee959fce752e1d0425e0f2052d4a0487d8d4e21555abfd357da447a7"
 
 # A runtime token shaped like a real one; the tests only ever compare it.
 RUNTIME_TOKEN = "3f9a0c1e7b2d4a6f8e0b1c3d5f7a9b2c4e6f8a0b1c3d5e7f"
@@ -43,13 +49,28 @@ SHARED_SECRET = "cluster-wide-voice-secret"  # secret-scan-ok: test fixture
 
 
 def gateway_id_for(token: str) -> str:
-    """What every released runtime sends: runtime/src/voice/tunnel.ts deriveGatewayId."""
+    """What runtimes up to 0.3.283 send: sha256 of the runtime token, 16 hex."""
     return hashlib.sha256(token.encode()).hexdigest()[:16]
 
 
 def released_runtime_auth(token: str) -> dict:
     """The auth message of runtimes 0.3.255 to 0.3.281, byte for byte in shape."""
     return {"type": "auth", "gatewayId": gateway_id_for(token), "token": token}
+
+
+def credential_gateway_id_for(token: str) -> str:
+    """What the runtime connects with now: runtime/src/voice/gateway-identity.ts deriveGatewayId."""
+    return hashlib.sha256(tunnel_credential_from_token(token).encode()).hexdigest()[:32]
+
+
+def credential_runtime_auth(token: str) -> dict:
+    """The auth message the runtime sends now: the credential, never the token."""
+    return {
+        "type": "auth",
+        "gatewayId": credential_gateway_id_for(token),
+        "credential": tunnel_credential_from_token(token),
+        "capabilities": [START_PROOF_CAPABILITY],
+    }
 
 
 class FakeTunnelSocket:
@@ -94,6 +115,22 @@ async def close_tunnel(socket, task):
     await asyncio.wait_for(task, timeout=2)
 
 
+async def churn_tunnel(auth_message, mode="warn"):
+    """A tunnel that connects and goes away again."""
+    socket, task = await open_tunnel(auth_message, mode)
+    await close_tunnel(socket, task)
+
+
+async def sent_request(socket, method):
+    """The first request the voice-bot sent down `socket` with `method`."""
+    for _ in range(500):
+        for message in socket.sent:
+            if message.get("type") == "request" and message.get("method") == method:
+                return message
+        await asyncio.sleep(0)
+    raise AssertionError(f"no {method} request was sent")
+
+
 class FreshRegistryMixin:
     def fresh_registry(self):
         registry_module._registry = registry_module.TunnelRegistry()
@@ -113,6 +150,19 @@ class ParityVectorTests(unittest.TestCase):
                 expires=1700000000,
             ),
             VECTOR_START_TOKEN,
+        )
+
+    def test_credential_id_and_its_start_token_match_the_runtime(self):
+        self.assertEqual(credential_gateway_id_for(VECTOR_TOKEN), VECTOR_CREDENTIAL_GATEWAY_ID)
+        self.assertEqual(
+            sign_start(
+                VECTOR_CREDENTIAL,
+                gateway_id=VECTOR_CREDENTIAL_GATEWAY_ID,
+                agent_id="main",
+                session_key="agent:main:main",
+                expires=1700000000,
+            ),
+            VECTOR_CREDENTIAL_START_TOKEN,
         )
 
     def test_mode_defaults_to_warn(self):
@@ -204,6 +254,9 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         await close_tunnel(first, first_task)
 
         self.assertIs(self.registry.get(gateway_id), newer)
+        # The table itself, not only routing: a call could still reach the
+        # newer tunnel through its credential while the id's entry was gone.
+        self.assertEqual(self.registry.connected_ids(), [gateway_id])
         await close_tunnel(second, second_task)
         self.assertIsNone(self.registry.get(gateway_id))
 
@@ -258,6 +311,183 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(task, timeout=2)
                 self.assertEqual(socket.closed[0], 4001)
         self.assertEqual(self.registry.status(), [])
+
+    async def test_the_runtime_s_credential_handshake_is_verified_in_enforce(self):
+        socket, task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "enforce")
+
+        self.assertIsNone(socket.closed)
+        self.assertEqual(socket.sent[0]["type"], "auth_ok")
+        conn = self.registry.get(credential_gateway_id_for(RUNTIME_TOKEN))
+        self.assertTrue(conn.verified)
+        self.assertIn(START_PROOF_CAPABILITY, conn.capabilities)
+        await close_tunnel(socket, task)
+
+    # -- a call follows its runtime across the id change --
+
+    async def test_a_call_started_before_an_upgrade_follows_the_runtime_to_its_new_id(self):
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        before, before_task = await open_tunnel(released_runtime_auth(RUNTIME_TOKEN), "warn")
+        # The runtime restarts on the new version: its token tunnel closes and
+        # its credential tunnel opens under the new id.
+        await close_tunnel(before, before_task)
+        self.assertIsNone(self.registry.get_for_call(old_id))
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+
+        # A call started under the old id reaches the runtime's new tunnel.
+        self.assertIs(self.registry.get_for_call(old_id).websocket, after)
+        await close_tunnel(after, after_task)
+        self.assertIsNone(self.registry.get_for_call(old_id))
+
+    async def test_the_call_follows_when_the_new_tunnel_opens_before_the_old_one_closes(self):
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        before, before_task = await open_tunnel(released_runtime_auth(RUNTIME_TOKEN), "warn")
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+        self.assertIs(self.registry.get_for_call(old_id).websocket, before)
+
+        await close_tunnel(before, before_task)
+
+        self.assertIs(self.registry.get_for_call(old_id).websocket, after)
+        await close_tunnel(after, after_task)
+
+    async def test_a_call_follows_a_rollback_to_the_token_form_too(self):
+        new_id = credential_gateway_id_for(RUNTIME_TOKEN)
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+        await close_tunnel(after, after_task)
+        before, before_task = await open_tunnel(released_runtime_auth(RUNTIME_TOKEN), "warn")
+
+        self.assertIs(self.registry.get_for_call(new_id).websocket, before)
+        await close_tunnel(before, before_task)
+
+    async def test_a_call_in_progress_follows_through_the_model_transport(self):
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        await churn_tunnel(released_runtime_auth(RUNTIME_TOKEN))
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+        conn = self.registry.get(credential_gateway_id_for(RUNTIME_TOKEN))
+
+        transport = TunnelTransport(old_id, self.registry)
+        request = httpx.Request("POST", f"http://tunnel.{old_id}/v1/chat/completions", json={"stream": False})
+        answering = asyncio.create_task(transport.handle_async_request(request))
+        sent = await sent_request(after, "llm.completions")
+        await conn.dispatch(json.dumps({"type": "response", "id": sent["id"], "status": 200, "body": "{}"}))
+
+        self.assertEqual((await asyncio.wait_for(answering, 2)).status_code, 200)
+        await close_tunnel(after, after_task)
+
+    async def test_control_for_a_call_in_progress_follows_but_starting_one_does_not(self):
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        await churn_tunnel(released_runtime_auth(RUNTIME_TOKEN))
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+        conn = self.registry.get(credential_gateway_id_for(RUNTIME_TOKEN))
+        session = make_session(gateway_id=old_id)
+
+        with self.assertRaises(EasyControlError):
+            await start_voice_session(session, app_module.config)
+        self.assertEqual([m for m in after.sent if m.get("type") == "request"], [])
+
+        ending = asyncio.create_task(end_voice_session(session))
+        sent = await sent_request(after, "control.end")
+        await conn.dispatch(json.dumps({"type": "response", "id": sent["id"], "status": 200, "body": "{}"}))
+        self.assertEqual(await asyncio.wait_for(ending, 2), {})
+        await close_tunnel(after, after_task)
+
+    async def test_an_earlier_id_stops_following_a_few_hours_after_its_tunnel_closed(self):
+        now = [1000.0]
+        self.registry = registry_module._registry = registry_module.TunnelRegistry(clock=lambda: now[0])
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        await churn_tunnel(released_runtime_auth(RUNTIME_TOKEN))
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+
+        now[0] += registry_module.ALIAS_TTL_SECONDS
+        self.assertIs(self.registry.get_for_call(old_id).websocket, after)
+        now[0] += 1
+        self.assertIsNone(self.registry.get_for_call(old_id))
+        # And the id itself never answers for the other one.
+        self.assertIsNone(self.registry.get(old_id))
+        await close_tunnel(after, after_task)
+
+    async def test_when_the_new_tunnel_closes_first_the_old_one_takes_its_calls(self):
+        new_id = credential_gateway_id_for(RUNTIME_TOKEN)
+        before, before_task = await open_tunnel(released_runtime_auth(RUNTIME_TOKEN), "warn")
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+
+        await close_tunnel(after, after_task)
+
+        self.assertIs(self.registry.get_for_call(new_id).websocket, before)
+        await close_tunnel(before, before_task)
+
+    async def test_a_flood_of_throwaway_ids_evicts_its_own_pins_not_older_ones(self):
+        victim = gateway_id_for(RUNTIME_TOKEN)
+        with patch.object(registry_module, "MAX_PINNED_GATEWAYS", 3):
+            await churn_tunnel(released_runtime_auth(RUNTIME_TOKEN))
+            for n in range(6):
+                await churn_tunnel(released_runtime_auth(f"throwaway-{n}-" + "x" * 40))
+
+            # The victim's credential is still remembered while it is offline.
+            forged = TunnelConnection(
+                victim,
+                FakeTunnelSocket({}),
+                verified=True,
+                credential=tunnel_credential_from_token(OTHER_TOKEN),
+            )
+            self.assertFalse(self.registry.register(victim, forged, auth_mode="enforce"))
+
+    async def test_a_runtime_that_connects_at_the_pin_limit_keeps_its_own_pin(self):
+        victim = gateway_id_for(RUNTIME_TOKEN)
+        with patch.object(registry_module, "MAX_PINNED_GATEWAYS", 2):
+            await churn_tunnel(released_runtime_auth("throwaway-a-" + "x" * 40))
+            await churn_tunnel(released_runtime_auth("throwaway-b-" + "x" * 40))
+            genuine, genuine_task = await open_tunnel(released_runtime_auth(RUNTIME_TOKEN), "enforce")
+            live = self.registry.get(victim)
+
+            forged = TunnelConnection(
+                victim,
+                FakeTunnelSocket({}),
+                verified=True,
+                credential=tunnel_credential_from_token(OTHER_TOKEN),
+            )
+            self.assertFalse(self.registry.register(victim, forged, auth_mode="enforce"))
+            self.assertIs(self.registry.get(victim), live)
+            await close_tunnel(genuine, genuine_task)
+
+    async def test_an_id_whose_runtime_is_connected_under_its_other_id_keeps_its_pin(self):
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        with patch.object(registry_module, "MAX_PINNED_GATEWAYS", 3):
+            await churn_tunnel(released_runtime_auth("throwaway-a-" + "x" * 40))
+            await churn_tunnel(released_runtime_auth("throwaway-b-" + "x" * 40))
+            await churn_tunnel(released_runtime_auth(RUNTIME_TOKEN))
+            # The upgrade: the newest idle pin is the old id, and a call may be
+            # following it to the runtime's new tunnel.
+            after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+
+            self.assertIs(self.registry.get_for_call(old_id).websocket, after)
+            await close_tunnel(after, after_task)
+
+    async def test_a_client_that_drops_before_auth_ok_leaves_nothing_registered(self):
+        class DroppingSocket(FakeTunnelSocket):
+            async def send_text(self, message):
+                raise WebSocketDisconnect(code=1006)
+
+        socket = DroppingSocket(released_runtime_auth(RUNTIME_TOKEN))
+        task = asyncio.create_task(tunnel_endpoint(socket, auth_mode="enforce"))
+        await asyncio.wait_for(asyncio.gather(task, return_exceptions=True), 2)
+
+        self.assertEqual(self.registry.connected_ids(), [])
+        self.assertIsNone(self.registry.get(gateway_id_for(RUNTIME_TOKEN)))
+
+    async def test_another_runtime_never_receives_a_call_started_under_this_id(self):
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        before, before_task = await open_tunnel(released_runtime_auth(RUNTIME_TOKEN), "warn")
+        await close_tunnel(before, before_task)
+        other, other_task = await open_tunnel(credential_runtime_auth(OTHER_TOKEN), "warn")
+        # An unverified claim of a credential-shaped id does not alias either.
+        claim, claim_task = await open_tunnel(
+            {"type": "auth", "gatewayId": "c" * 32, "credential": tunnel_credential_from_token(RUNTIME_TOKEN) + "x"},
+            "warn",
+        )
+
+        self.assertIsNone(self.registry.get_for_call(old_id))
+        await close_tunnel(other, other_task)
+        await close_tunnel(claim, claim_task)
 
     async def test_credential_form_is_accepted_without_the_runtime_token(self):
         credential = tunnel_credential_from_token(RUNTIME_TOKEN)
@@ -496,6 +726,41 @@ class StartAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(response["sessionKey"], "agent:main:main")
         self.assertIn(response["sessionId"], app_module.active_sessions)
+
+    async def test_a_start_naming_a_runtime_s_earlier_id_is_refused_in_every_mode(self):
+        # After the upgrade the runtime is connected under its new id only. A
+        # start naming the earlier 16-hex id, with a valid shared-secret token,
+        # must not reach it through the route calls in progress follow.
+        old_id = gateway_id_for(RUNTIME_TOKEN)
+        await churn_tunnel(released_runtime_auth(RUNTIME_TOKEN))
+        after, after_task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "warn")
+        expires = int(time.time()) + 300
+        body = start_body(
+            old_id,
+            voiceToken=shared_secret_token("agent:main:main", expires),
+            voiceExpires=expires,
+        )
+        for mode in ("off", "warn", "enforce"):
+            with self.subTest(mode=mode), self.assertRaises(app_module.HTTPException) as raised:
+                await self.start(body, mode, secret=SHARED_SECRET)
+            self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(app_module.active_sessions, {})
+        self.start_gateway.assert_not_awaited()
+        await close_tunnel(after, after_task)
+
+    async def test_the_runtime_s_signed_start_under_its_credential_id_is_accepted(self):
+        # The runtime's real shapes end to end: its handshake, then a start it
+        # signs under the 32-hex id it connected with.
+        socket, task = await open_tunnel(credential_runtime_auth(RUNTIME_TOKEN), "enforce")
+        gateway_id = credential_gateway_id_for(RUNTIME_TOKEN)
+        expires, token = self.gateway_token(gateway_id=gateway_id)
+        body = start_body(gateway_id, voiceTokenV2=token, voiceExpires=expires)
+
+        response = await self.start(body, "enforce")
+
+        self.assertIn(response["sessionId"], app_module.active_sessions)
+        self.assertEqual(app_module.active_sessions[response["sessionId"]]["gateway_id"], gateway_id)
+        await close_tunnel(socket, task)
 
     async def test_gateway_signed_start_is_accepted_without_a_shared_secret(self):
         self.connect(capabilities=[START_PROOF_CAPABILITY])
