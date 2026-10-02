@@ -41,22 +41,23 @@ export function ProjectScopePicker({
 
 /**
  * What an export from this scope carries besides what is ticked: the home
- * Workspace of each project it touches, since a project the restore creates
- * needs its home. The export's row names it afterwards.
+ * Workspace of each project it touches, as its record only (empty) unless it
+ * is ticked, since a project the restore creates needs its home. The export's
+ * row names it afterwards.
  */
 export function homeWorkspaceNote(
   scope: ExportScope,
   projects: ReadonlyArray<{ id: string; name: string; defaultWorkspaceId?: string | null }>,
 ): string | null {
   if (scope.kind === "allProjects") {
-    return "Each project the chosen items belong to brings its home Workspace too, with its files when workspace files are included.";
+    return "Each project the chosen items belong to also brings its home Workspace, empty unless you tick it.";
   }
   if (scope.kind !== "project") {
     return null;
   }
   const project = projects.find((candidate) => candidate.id === scope.projectId);
   return project?.defaultWorkspaceId
-    ? `Anything exported from ${project.name} brings its home Workspace too, with its files when workspace files are included: a project the restore creates needs its home.`
+    ? `Anything exported from ${project.name} also brings its home Workspace, empty unless you tick it: a project the restore creates needs its home.`
     : null;
 }
 

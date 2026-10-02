@@ -59,9 +59,10 @@ const ADDITIONS_NAMED = 3;
 
 /**
  * What a chosen-items export carries beyond what was ticked, for its row:
- * "Also holds Testing Workspace, the home Workspace of Testing", or null when
- * nothing was added. A project's home travels with anything from that project,
- * so a restore can recreate the project.
+ * "Also holds the Testing Workspace (empty), the home of Testing.", or null
+ * when nothing was added. A project's home travels with anything from that
+ * project, as its record only unless it was ticked, so a restore can recreate
+ * the project.
  */
 export function additionsSummary(added: readonly ExportAddition[] | undefined): string | null {
   if (!added || added.length === 0) {
@@ -69,7 +70,7 @@ export function additionsSummary(added: readonly ExportAddition[] | undefined): 
   }
   const named = added.slice(0, ADDITIONS_NAMED).map((item) =>
     item.why === "projectHome"
-      ? `${item.name}, the home Workspace of ${item.projectName ?? "its project"}`
+      ? `the ${item.name} (empty), the home of ${item.projectName ?? "its project"}`
       : `${item.name} (${entityTypeLabel(item.type)}), which a chosen item uses`,
   );
   const more = added.length - named.length;

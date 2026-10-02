@@ -5,7 +5,16 @@
 // so a failed import can be rolled back.
 
 import { randomUUID } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  statSync,
+} from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { removeFlowBuildArtifactDirectory } from "../flowdown/builds/artifacts.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
@@ -104,6 +113,26 @@ export function listFilesRel(root: string): string[] {
  * can roll the directory back if a later entity fails. When `ctx.fsUndo` is
  * absent the snapshot is skipped and this behaves like a plain merge copy.
  */
+/**
+ * A restored Workspace whose files did not travel (a project's home nobody
+ * ticked, or any export without workspace files) still gets its folder, empty,
+ * so the Workspace it names exists on disk. Created only when missing, and a
+ * failed apply removes it again while it is still empty.
+ */
+export function ensureEmptyDirWithUndo(ctx: ApplyContext, dir: string): void {
+  if (existsSync(dir)) {
+    return;
+  }
+  mkdirSync(dir, { recursive: true });
+  ctx.fsUndo?.push(() => {
+    try {
+      rmdirSync(dir);
+    } catch {
+      // Not empty any more, or already gone: leave it.
+    }
+  });
+}
+
 export function mergeDirWithUndo(ctx: ApplyContext, destDir: string, srcDir: string): void {
   if (!ctx.fsUndo) {
     mkdirSync(destDir, { recursive: true });

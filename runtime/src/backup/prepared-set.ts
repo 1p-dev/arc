@@ -70,6 +70,7 @@ import {
   formatPreparedSetBundleFileName,
   formatPreparedSetInfoFileName,
   formatPreparedSetManifestFileName,
+  type ExportAddition,
   type ExportNote,
   type ExportNotesRequest,
   type ExportNotesResponse,
@@ -627,20 +628,29 @@ function serveInfo(params: {
   }).token;
 }
 
-/** Per kind, the manifest's entities carried because a chosen item needs them. */
-function addedCounts(entities: unknown): Partial<Record<EntityType, number>> {
-  const counts: Partial<Record<EntityType, number>> = {};
-  for (const entity of Array.isArray(entities) ? entities : []) {
-    const { type, addedBy } = (entity ?? {}) as { type?: unknown; addedBy?: unknown };
-    if (addedBy === "dependency" && typeof type === "string") {
-      counts[type as EntityType] = (counts[type as EntityType] ?? 0) + 1;
+/** What the note says about additions: the empty homes, and the rest by kind. */
+function additionCounts(added: readonly ExportAddition[] | undefined): {
+  emptyHomes: number;
+  usedByChosen: Partial<Record<EntityType, number>>;
+} {
+  const usedByChosen: Partial<Record<EntityType, number>> = {};
+  let emptyHomes = 0;
+  for (const item of added ?? []) {
+    if (item.why === "projectHome") {
+      emptyHomes += 1;
+    } else {
+      usedByChosen[item.type] = (usedByChosen[item.type] ?? 0) + 1;
     }
   }
-  return counts;
+  return { emptyHomes, usedByChosen };
 }
 
 /** The note written beside a finished set, from its manifest: counts and facts, never a name or a path. */
-function preparedSetInfo(manifest: Record<string, unknown> & { parts: unknown[] }, encrypted: boolean): string {
+function preparedSetInfo(
+  manifest: Record<string, unknown> & { parts: unknown[] },
+  encrypted: boolean,
+  added: readonly ExportAddition[] | undefined,
+): string {
   const summary = (manifest.summary ?? null) as ManifestSummaryV7 | null;
   const scope = manifest.scope as { kind?: unknown } | undefined;
   const made = typeof manifest.createdAt === "string" ? new Date(manifest.createdAt) : new Date();
@@ -651,7 +661,7 @@ function preparedSetInfo(manifest: Record<string, unknown> & { parts: unknown[] 
     version: summary?.sourceRuntimeVersion ?? "unknown",
     wholeInstance: scope?.kind === "instance",
     counts: summary?.counts ?? {},
-    added: addedCounts(manifest.entities),
+    ...additionCounts(added),
     projects: Array.isArray(manifest.projects) ? manifest.projects.length : 0,
     includesSecrets: summary?.includesSecrets === true, // secret-scan-ok: a flag, not a credential
     encrypted,
@@ -721,6 +731,8 @@ export async function finishPreparedSet(params: {
   encryption?: PartStreamEncryption;
   /** When the links expire (the export's TTL). */
   expiresAt: number;
+  /** What a chosen-items export carries beyond its selection, for the note's count of it. */
+  added?: readonly ExportAddition[];
 }): Promise<void> {
   const { exportId } = params;
   const set = getSetRow(exportId);
@@ -760,7 +772,7 @@ export async function finishPreparedSet(params: {
   try {
     const infoFilename = formatPreparedSetInfoFileName(exportId);
     const infoPath = join(outDir, infoFilename);
-    writeFileSync(infoPath, preparedSetInfo(params.manifest, encrypted), "utf-8");
+    writeFileSync(infoPath, preparedSetInfo(params.manifest, encrypted, params.added), "utf-8");
     info = {
       infoFilename,
       infoServeToken: serveInfo({ exportId, path: infoPath, filename: infoFilename, expiresAt: params.expiresAt }), // secret-scan-ok: a link id, not a credential

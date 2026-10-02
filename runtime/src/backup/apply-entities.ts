@@ -10,7 +10,13 @@ import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { resolveEasyConfigPath as getConfigPath, isSamePath } from "../canon/paths.js";
 import { composeAgentsIntoConfig, mutateConfigFile } from "../config/mutate.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
-import { mappedId, mergeDirWithUndo, portableWorkspacePath, readJsonFromStaging } from "./apply-fs.js";
+import {
+  ensureEmptyDirWithUndo,
+  mappedId,
+  mergeDirWithUndo,
+  portableWorkspacePath,
+  readJsonFromStaging,
+} from "./apply-fs.js";
 import type { ApplyContext, EntityApplier } from "./apply-types.js";
 import { restoreRedacted } from "./redact.js";
 import { heldWorkspacePluginDir, holdWorkspacePlugins } from "./restore-hold.js";
@@ -220,6 +226,8 @@ export const workspaceApplier: EntityApplier = {
         holdRestoredWorkspacePlugins(ctx, targetId, filesDir);
       }
       mergeDirWithUndo(ctx, localPath, filesDir);
+    } else if (localPath) {
+      ensureEmptyDirWithUndo(ctx, localPath);
     }
     return true;
   },

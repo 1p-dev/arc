@@ -34,7 +34,13 @@
 import { relativeWithin } from "../canon/paths.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
 import type { FolderFileCounts } from "./entry-limit.js";
-import { appendProjectAvatars, buildMasterManifest, packContextFor, resolveExportEntities } from "./export.js";
+import {
+  appendProjectAvatars,
+  buildMasterManifest,
+  entityPackContext,
+  packContextFor,
+  resolveExportEntities,
+} from "./export.js";
 import type {
   EntityTypeV7,
   ExportEstimateProgress,
@@ -189,7 +195,7 @@ async function measureEntities(
   const skipped: Array<{ type: string; id: string; reason: string }> = [];
   for (const item of plan.resolved) {
     try {
-      const entity = await getPacker(item.type).pack(item.id, ctx);
+      const entity = await getPacker(item.type).pack(item.id, entityPackContext(ctx, plan, item));
       entities.push({
         ...entity,
         logicalKey: entity.logicalKey ?? entity.id,

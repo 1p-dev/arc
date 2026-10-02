@@ -534,7 +534,7 @@ export type ExportFailureCode = "credentialShaped" | "interrupted" | "notDownloa
 export interface ExportAddition {
   type: EntityTypeV7;
   name: string;
-  /** `projectHome`: a project's home Workspace, which travels with anything from that project. */
+  /** `projectHome`: a project's home Workspace, which travels with anything from that project as its record only (empty). */
   why: "projectHome" | "dependency";
   projectName?: string;
 }

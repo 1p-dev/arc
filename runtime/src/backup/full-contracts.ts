@@ -923,9 +923,10 @@ export interface ExportListRequest extends PageRequest {
 /**
  * Something a chosen-items export carries that was not chosen, because a
  * chosen item needs it. `projectHome`: the home Workspace of a project the
- * chosen items belong to, which travels with them because a restored project
- * needs its home. `dependency`: something a chosen item uses (a flow's
- * workspace, a job's agent).
+ * chosen items belong to, which travels as its record only, empty, because a
+ * restored project needs its home (its files travel only when it is ticked).
+ * `dependency`: something a chosen item uses (a flow's workspace, a job's
+ * agent), carried as it is.
  */
 export interface ExportAddition {
   type: EntityTypeV7;

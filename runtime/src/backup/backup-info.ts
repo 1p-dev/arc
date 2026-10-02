@@ -21,10 +21,12 @@ export interface BackupInfoInput {
   /** Entities per kind. */
   counts: Partial<Record<EntityType, number>>;
   /**
-   * Of those, per kind, the ones carried because a chosen item needs them (a
-   * project's home Workspace, a flow's workspace), not because they were chosen.
+   * Of those, the projects' home Workspaces that were not chosen and travel as
+   * their record only, empty, because a project the restore creates needs its home.
    */
-  added?: Partial<Record<EntityType, number>>;
+  emptyHomes?: number;
+  /** Of those, per kind, the ones not chosen but carried because a chosen item uses them. */
+  usedByChosen?: Partial<Record<EntityType, number>>;
   /** Projects the backup carries. */
   projects: number;
   includesSecrets: boolean;
@@ -94,9 +96,10 @@ export function backupInfoText(input: BackupInfoInput): string {
       count(input.counts[kind] ?? 0, one, many),
     ),
   ];
-  const added = KIND_WORDS.filter(([kind]) => (input.added?.[kind] ?? 0) > 0).map(([kind, one, many]) =>
-    count(input.added?.[kind] ?? 0, one, many),
+  const used = KIND_WORDS.filter(([kind]) => (input.usedByChosen?.[kind] ?? 0) > 0).map(([kind, one, many]) =>
+    count(input.usedByChosen?.[kind] ?? 0, one, many),
   );
+  const emptyHomes = input.emptyHomes ?? 0;
   const lines = [
     "An Easy backup",
     "",
@@ -104,10 +107,13 @@ export function backupInfoText(input: BackupInfoInput): string {
     `Easy version: ${VERSION_RE.test(input.version) ? input.version : "unknown"}`,
     `Covers: ${input.wholeInstance ? "the whole instance, with its settings" : "chosen items"}`,
     `Holds: ${holds.length > 0 ? holds.join(", ") : "nothing counted"}`,
-    ...(!input.wholeInstance && added.length > 0
+    ...(!input.wholeInstance && emptyHomes > 0
       ? [
-          `Of these, not chosen but carried because the chosen items need them: ${added.join(", ")} (a project's home Workspace travels with anything from that project)`,
+          `Of these, not chosen: ${count(emptyHomes, "project's home Workspace", "projects' home Workspaces")}, empty (a project the restore creates needs its home; its files travel only when it is chosen)`,
         ]
+      : []),
+    ...(!input.wholeInstance && used.length > 0
+      ? [`Of these, not chosen but carried because the chosen items use them: ${used.join(", ")}`]
       : []),
     `Secrets: ${input.includesSecrets ? "included (passwords, API keys, connected accounts and sign-ins)" : "not included"}`,
     input.encrypted

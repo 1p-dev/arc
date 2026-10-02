@@ -251,6 +251,12 @@ export interface ExportEntityPlan {
   selectedProjectGraph: ExportProjectGraph;
   /** `type:id` of the default Workspaces the touched Projects require, never skipped. */
   requiredDefaultWorkspaceKeys: Set<string>;
+  /**
+   * Of those, the ones nothing chosen reached: a home Workspace that travels
+   * only because a restored project needs its home. It is packed as the
+   * workspace record alone, never its files (operator ruling, 2026-10-02).
+   */
+  homeOnlyWorkspaceKeys: Set<string>;
 }
 
 /**
@@ -306,24 +312,42 @@ export async function resolveExportEntities(options: {
     requiredEntities: requiredDefaultWorkspaces,
     ...(options.exclude ? { exclude: options.exclude } : {}),
   });
-  return { resolved, selectedProjectIds, selectedProjectGraph, requiredDefaultWorkspaceKeys };
+  // A home the selection or its dependencies reached travels as they do; one
+  // only the project's need for a home brought in is its record alone.
+  const reached = new Set(selected.map((entity) => `${entity.type}:${entity.id}`));
+  const homeOnlyWorkspaceKeys = new Set([...requiredDefaultWorkspaceKeys].filter((key) => !reached.has(key)));
+  return { resolved, selectedProjectIds, selectedProjectGraph, requiredDefaultWorkspaceKeys, homeOnlyWorkspaceKeys };
+}
+
+/**
+ * The context one entity is packed with: the export's own, except that a home
+ * Workspace nothing chosen reached is packed without its files.
+ */
+export function entityPackContext(
+  ctx: PackContext,
+  plan: Pick<ExportEntityPlan, "homeOnlyWorkspaceKeys">,
+  entity: { type: string; id: string },
+): PackContext {
+  return ctx.includeWorkspaceFiles && plan.homeOnlyWorkspaceKeys.has(`${entity.type}:${entity.id}`)
+    ? { ...ctx, includeWorkspaceFiles: false }
+    : ctx;
 }
 
 /**
  * What a packed export carries that was not chosen, and why: a touched
- * project's home Workspace (`requiredDefaultWorkspaceKeys`), or something a
- * chosen item uses. Names only; the row shows them, the note beside the set
- * counts them.
+ * project's home Workspace nothing chosen reached (`homeOnlyWorkspaceKeys`,
+ * its record only), or something a chosen item uses. Names only; the row shows
+ * them, the note beside the set counts them.
  */
 export function exportAdditions(
   entities: readonly ManifestEntity[],
   graph: ExportProjectGraph,
-  requiredDefaultWorkspaceKeys: ReadonlySet<string>,
+  homeOnlyWorkspaceKeys: ReadonlySet<string>,
 ): ExportAddition[] {
   return entities
     .filter((entity) => entity.addedBy === "dependency")
     .map((entity): ExportAddition => {
-      if (!requiredDefaultWorkspaceKeys.has(`${entity.type}:${entity.id}`)) {
+      if (!homeOnlyWorkspaceKeys.has(`${entity.type}:${entity.id}`)) {
         return { type: entity.type, name: entity.name, why: "dependency" };
       }
       const project = graph.projects.find((candidate) => candidate.defaultWorkspaceSourceId === entity.id);
@@ -421,8 +445,8 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   const outDir = preparedSetDir(exportId);
   mkdirSync(outDir, { recursive: true });
 
-  const { resolved, selectedProjectIds, selectedProjectGraph, requiredDefaultWorkspaceKeys } =
-    await resolveExportEntities(options);
+  const plan = await resolveExportEntities(options);
+  const { resolved, selectedProjectIds, selectedProjectGraph, requiredDefaultWorkspaceKeys } = plan;
 
   // Without secrets, every text entry is scanned for a credential's shape and
   // the first one found fails the export, naming it (`token-scan.ts`).
@@ -445,7 +469,10 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
     notePackProgress(exportId, packed++, resolved.length);
     const packer = getPacker(resolvedEntity.type);
     try {
-      const entity = await packer.pack(resolvedEntity.id, packContextFor(writer, options.flags, selectedProjectIds));
+      const entity = await packer.pack(
+        resolvedEntity.id,
+        entityPackContext(packContextFor(writer, options.flags, selectedProjectIds), plan, resolvedEntity),
+      );
       entities.push({
         ...entity,
         logicalKey: entity.logicalKey ?? entity.id,
@@ -479,7 +506,8 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   notePackProgress(exportId, resolved.length, resolved.length);
   // What it carries beyond the selection, for its row; the note beside the set
   // counts the same from the manifest (`preparedSetInfo`).
-  setExportAdditions(exportId, exportAdditions(entities, selectedProjectGraph, requiredDefaultWorkspaceKeys));
+  const additions = exportAdditions(entities, selectedProjectGraph, plan.homeOnlyWorkspaceKeys);
+  setExportAdditions(exportId, additions);
 
   const exportedGraph = filterGraphToExportedEntities(selectedProjectGraph, entities, selectedProjectIds);
   const exportedProjects = await appendProjectAvatars(writer, exportedGraph);
@@ -529,6 +557,7 @@ async function runExport(exportId: string, options: StartExportOptions, record: 
   };
   await finishPreparedSet({
     exportId,
+    added: additions,
     manifest: finalMaster as unknown as Record<string, unknown> & { parts: unknown[] },
     ...(options.encryption ? { encryption: options.encryption } : {}),
     expiresAt: ttlExpiresAt,

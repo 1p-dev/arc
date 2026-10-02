@@ -28,6 +28,7 @@ import {
 import type { MasterManifestV6 } from "../../runtime/src/backup/manifest.js";
 import { settledBackgroundWork, startPreview } from "../../runtime/src/backup/import-background.js";
 import { getExport, getImport } from "../../runtime/src/backup/registry.js";
+import { indexZipEntries, openStagedPartZip } from "../../runtime/src/backup/import-archive.js";
 import type {
   ExportScope,
   Selection,
@@ -143,6 +144,21 @@ function readExportManifest(record: ExportRecord): MasterManifestV6 {
   return JSON.parse(
     readFileSync(join(exportDirectory, sidecar!), "utf-8"),
   ) as MasterManifestV6;
+}
+
+/** Every entry name in an export's parts. */
+async function exportEntryNames(record: ExportRecord): Promise<string[]> {
+  const exportDirectory = join(dataDir(), "backups", "exports", record.id);
+  const names: string[] = [];
+  for (const part of readdirSync(exportDirectory).filter((name) => name.startsWith("export-") && name.endsWith(".zip"))) {
+    const zipfile = await openStagedPartZip(join(exportDirectory, part), "listing");
+    try {
+      names.push(...(await indexZipEntries(zipfile)).keys());
+    } finally {
+      zipfile.close();
+    }
+  }
+  return names.toSorted();
 }
 
 async function stageExport(record: ExportRecord): Promise<string> {
@@ -401,62 +417,148 @@ describe("Project default Workspace backup", () => {
     ).toBeUndefined();
   });
 
-  it("says what a Workspaces export carries beyond the one ticked, the project's home, in its row and its note (v0.3.282 shakedown)", async () => {
-    // ai.host.example.com, 2026-10-02: one Workspace ticked in the Workspaces section
-    // brought the project's home Workspace and its 1,151 files; the row said
-    // "1 Workspace" and info.txt said 2. The home is required: a project the
-    // restore creates needs its home, so it travels and both say so.
-    const project = createProject({ name: "Testing" });
-    insertStandaloneWorkspace("testing-home", "Testing Workspace");
-    insertStandaloneWorkspace("testing-probe", "Probe");
-    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "testing-home", access: "manage" });
-    setProjectDefaultWorkspace(project.id, "testing-home");
-    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "testing-probe", access: "manage" });
+  // ai.host.example.com, 2026-10-02 (v0.3.282 shakedown): one Workspace ticked in the
+  // Workspaces section brought the project's home Workspace and its 1,151
+  // files; the row said "1 Workspace" and info.txt said 2. Operator ruling,
+  // same day: a home nobody ticked travels as its record only (it restores as
+  // an empty folder, so the project the restore creates has its home), and its
+  // files travel only when it is ticked. Full backups and Move are unchanged.
+  describe("a home Workspace nobody ticked", () => {
+    function seedTesting(): { projectId: string } {
+      const project = createProject({ name: "Testing" });
+      insertStandaloneWorkspace("testing-home", "Testing Workspace");
+      insertStandaloneWorkspace("testing-probe", "Probe");
+      writeFileSync(join(directory, "workspaces", "testing-home", "home-notes.md"), "the home's own notes\n");
+      writeFileSync(join(directory, "workspaces", "testing-probe", "probe.md"), "the ticked workspace's file\n");
+      setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "testing-home", access: "manage" });
+      setProjectDefaultWorkspace(project.id, "testing-home");
+      setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "testing-probe", access: "manage" });
+      return { projectId: project.id };
+    }
 
     // The Workspaces section's flags: no dependencies asked for, files ticked.
-    const exported = await runScopedExport(
-      { kind: "project", projectId: project.id },
-      { workspaces: ["testing-probe"] },
-      true,
-      false,
-    );
-    const manifest = readExportManifest(exported);
-    expect(
-      manifest.entities
-        .filter((entity) => entity.type === "workspace")
-        .map((entity) => [entity.id, entity.addedBy])
-        .toSorted(),
-    ).toEqual([
-      ["testing-home", "dependency"],
-      ["testing-probe", "selection"],
-    ]);
-    expect(getExport(exported.id)?.added).toEqual([
-      { type: "workspace", name: "Testing Workspace", why: "projectHome", projectName: "Testing" },
-    ]);
-    const exportDirectory = join(dataDir(), "backups", "exports", exported.id);
-    const infoName = readdirSync(exportDirectory).find((name) => name.endsWith("info.txt"));
-    const info = readFileSync(join(exportDirectory, infoName!), "utf-8");
-    expect(info).toContain("Holds: 1 project, 2 workspaces\n");
-    expect(info).toContain(
-      "Of these, not chosen but carried because the chosen items need them: 1 workspace (a project's home Workspace travels with anything from that project)\n",
-    );
-  });
+    const exportWorkspaces = (projectId: string, workspaces: string[]) =>
+      runScopedExport({ kind: "project", projectId }, { workspaces }, true, false);
 
-  it("adds nothing to a row or a note when the home itself was ticked", async () => {
-    const project = createProject({ name: "Ticked Home" });
-    insertStandaloneWorkspace("ticked-home", "Ticked Home Workspace");
-    setProjectLink({ projectId: project.id, entityType: "workspace", entityId: "ticked-home", access: "manage" });
-    setProjectDefaultWorkspace(project.id, "ticked-home");
-    const exported = await runScopedExport(
-      { kind: "project", projectId: project.id },
-      { workspaces: ["ticked-home"] },
-      false,
-      false,
-    );
-    expect(getExport(exported.id)?.added).toBeUndefined();
-    const exportDirectory = join(dataDir(), "backups", "exports", exported.id);
-    const infoName = readdirSync(exportDirectory).find((name) => name.endsWith("info.txt"));
-    expect(readFileSync(join(exportDirectory, infoName!), "utf-8")).not.toContain("Of these");
+    function readInfo(record: ExportRecord): string {
+      const exportDirectory = join(dataDir(), "backups", "exports", record.id);
+      const infoName = readdirSync(exportDirectory).find((name) => name.endsWith("info.txt"));
+      return readFileSync(join(exportDirectory, infoName!), "utf-8");
+    }
+
+    function workspaceDir(workspaceId: string): string {
+      return (getDb().prepare("SELECT localPath FROM workspaces WHERE id = ?").get(workspaceId) as { localPath: string })
+        .localPath;
+    }
+
+    /** Empties the instance of the project and both Workspaces, folders included: a fresh target. */
+    function forgetTesting(projectId: string): void {
+      deleteProject(projectId);
+      for (const id of ["testing-home", "testing-probe"]) {
+        getDb().prepare("DELETE FROM workspaces WHERE id = ?").run(id);
+        rmSync(join(directory, "workspaces", id), { recursive: true, force: true });
+      }
+    }
+
+    async function restoreAll(importId: string): Promise<void> {
+      await previewImport(importId);
+      const resolution = { perEntity: {}, missingDeps: "abort" as const };
+      const plan = planImport(importId, resolution);
+      await applyImport(importId, { ...resolution, expectedPlan: plan! });
+    }
+
+    it("travels as its record only, with none of its files, and every place says so", async () => {
+      const { projectId } = seedTesting();
+      const exported = await exportWorkspaces(projectId, ["testing-probe"]);
+
+      const manifest = readExportManifest(exported);
+      expect(
+        manifest.entities
+          .filter((entity) => entity.type === "workspace")
+          .map((entity) => [entity.id, entity.addedBy])
+          .toSorted((left, right) => String(left[0]).localeCompare(String(right[0]))),
+      ).toEqual([
+        ["testing-home", "dependency"],
+        ["testing-probe", "selection"],
+      ]);
+      const entries = await exportEntryNames(exported);
+      expect(entries).toContain("workspaces/testing-home/metadata.json");
+      expect(entries.filter((name) => name.startsWith("workspaces/testing-home/files/"))).toEqual([]);
+      expect(entries).toContain("workspaces/testing-probe/files/probe.md");
+
+      expect(getExport(exported.id)?.added).toEqual([
+        { type: "workspace", name: "Testing Workspace", why: "projectHome", projectName: "Testing" },
+      ]);
+      const info = readInfo(exported);
+      expect(info).toContain("Holds: 1 project, 2 workspaces\n");
+      expect(info).toContain(
+        "Of these, not chosen: 1 project's home Workspace, empty (a project the restore creates needs its home; its files travel only when it is chosen)\n",
+      );
+    });
+
+    it("restores into a fresh instance as the project's empty home", async () => {
+      const { projectId } = seedTesting();
+      const exported = await exportWorkspaces(projectId, ["testing-probe"]);
+      const importId = await stageExport(exported);
+      forgetTesting(projectId);
+
+      await restoreAll(importId);
+
+      const restored = getProject(projectId);
+      expect(restored?.name).toBe("Testing");
+      const homeId = restored!.defaultWorkspaceId!;
+      expect(homeId).toBeTruthy();
+      expect(getProjectLink(projectId, "workspace", homeId)?.access).toBe("manage");
+      expect(readdirSync(workspaceDir(homeId))).toEqual([]);
+      expect(readFileSync(join(workspaceDir("testing-probe"), "probe.md"), "utf-8")).toBe(
+        "the ticked workspace's file\n",
+      );
+    });
+
+    it("carries its files when it is ticked, and adds nothing to the row or the note", async () => {
+      const { projectId } = seedTesting();
+      const exported = await exportWorkspaces(projectId, ["testing-home"]);
+      expect(await exportEntryNames(exported)).toContain("workspaces/testing-home/files/home-notes.md");
+      expect(getExport(exported.id)?.added).toBeUndefined();
+      expect(readInfo(exported)).not.toContain("Of these");
+    });
+
+    it("still restores an older export that carried the unticked home's files", async () => {
+      // Before the ruling the home travelled with its files whenever the
+      // export included workspace files. Such an archive is the home carried as
+      // a dependency WITH its files: built here from a ticked export, its
+      // manifest rewritten to say the home was added, not chosen.
+      const { projectId } = seedTesting();
+      const exported = await exportWorkspaces(projectId, ["testing-home", "testing-probe"]);
+      expect(await exportEntryNames(exported)).toContain("workspaces/testing-home/files/home-notes.md");
+      const importId = await stageExport(exported);
+      const exportDirectory = join(dataDir(), "backups", "exports", exported.id);
+      const sidecar = readdirSync(exportDirectory).find((name) => name.endsWith(".master-manifest.json"))!;
+      const manifest = readExportManifest(exported);
+      for (const entity of manifest.entities) {
+        if (entity.id === "testing-home") {
+          entity.addedBy = "dependency";
+          entity.dependencyReason = `Project default Workspace for ${projectId}`;
+        }
+      }
+      manifest.selection = { workspaces: ["testing-probe"] };
+      writeFileSync(join(importStagingDir(importId), sidecar), JSON.stringify(manifest, null, 2));
+      forgetTesting(projectId);
+
+      await restoreAll(importId);
+
+      const homeId = getProject(projectId)!.defaultWorkspaceId!;
+      expect(readFileSync(join(workspaceDir(homeId), "home-notes.md"), "utf-8")).toBe("the home's own notes\n");
+    });
+
+    it("leaves a full backup's homes as they were, files and all", async () => {
+      const { projectId } = seedTesting();
+      const exported = await runScopedExport({ kind: "project", projectId }, { workspaces: "all" }, true, true);
+      const entries = await exportEntryNames(exported);
+      expect(entries).toContain("workspaces/testing-home/files/home-notes.md");
+      expect(entries).toContain("workspaces/testing-probe/files/probe.md");
+      expect(getExport(exported.id)?.added).toBeUndefined();
+    });
   });
 
   it("does not export untouched Project defaults from a narrow all-Projects selection", async () => {
