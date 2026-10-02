@@ -431,7 +431,7 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `filters.allowFrom` | string[] | Allowed sender addresses. Exact, `@domain` or `*@domain` |
 | `filters.blockFrom` | string[] | Rejected sender addresses, same three forms, checked after `allowFrom` |
 | `filters.requireSpf` / `filters.requireDkim` | `"off"` \| `"not-fail"` \| `"strict"` | SPF and DKIM gates. `not-fail` accepts a domain publishing no record; `strict` does not |
-| `filters.trustRequiresDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | Sender trust, on by default as `"not-fail"`. Drops nothing; mail that misses it is delivered as from an unverified sender, with `trust=unverified` on its `Auth:` line |
+| `filters.trustRequiresDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | Sender trust, on by default as `"not-fail"`. Drops nothing; mail that misses it is delivered as from an unverified sender, with a `Sender trust: unverified (<reason>)` line after its `Auth:` line |
 | `filters.authServId` | string | The receiving server's authserv-id; the topmost `Authentication-Results` must carry it. Needed on a webhook account for sender trust to apply |
 | `filters.rejectNoReply` | bool | Reject `no-reply`-style senders (default false) |
 | `filters.rejectBulk` | bool | Reject `Precedence: bulk/junk/list` or a `List-Id` header (default false) |

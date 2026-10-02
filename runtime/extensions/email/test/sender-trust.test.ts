@@ -8,8 +8,8 @@
  * reads as "this From lends no owner authority".
  */
 import type { PluginRuntime } from "easy/plugin-sdk/core";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { dispatchAcceptedEmail } from "../src/dispatch.js";
+import { afterEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { composeAgentBody, dispatchAcceptedEmail } from "../src/dispatch.js";
 import { DedupeCache } from "../src/inbound/dedupe.js";
 import { RateLimiter } from "../src/inbound/filtering.js";
 import { runInboundPipeline, type InboundOutcome, type PipelineContext } from "../src/inbound/pipeline.js";
@@ -124,7 +124,7 @@ async function deliver(outcome: Extract<InboundOutcome, { outcome: "accept" }>, 
     },
   } as unknown as PluginRuntime;
   await dispatchAcceptedEmail({ runtime, accountId: "assistant", outcome });
-  const context = finalizeInboundContext.mock.calls[0]?.[0] as Record<string, unknown>;
+  const context = finalizeInboundContext.mock.calls[0]?.[0] ?? {};
   return { context, dispatchReplyFromConfig };
 }
 
@@ -133,12 +133,15 @@ const GMAIL_FAIL =
   "mx.google.com; dkim=none; spf=fail smtp.mailfrom=evil.example; dmarc=fail (p=REJECT sp=REJECT dis=REJECT) header.from=example.com";
 
 describe("sender trust", () => {
-  let log: ReturnType<typeof vi.spyOn>;
+  let log: MockInstance<typeof console.log> | undefined;
   afterEach(() => {
     log?.mockRestore();
+    log = undefined;
   });
-  const downgradeLines = () =>
-    log.mock.calls.map((call) => String(call[0])).filter((line) => line.includes("sender trust downgraded"));
+  const downgradeLines = (): string[] =>
+    (log?.mock.calls ?? [])
+      .map((call: unknown[]) => String(call[0]))
+      .filter((line: string) => line.includes("sender trust downgraded"));
 
   it("a forged lower header claiming pass no longer makes a failing From trusted", async () => {
     log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -148,7 +151,10 @@ describe("sender trust", () => {
 
     const { context, dispatchReplyFromConfig } = await deliver(outcome);
     expect(context.SenderIdentityUnverified).toBe(true);
-    expect(String(context.Body)).toContain("Auth: dmarc=fail spf=fail dkim=none trust=unverified");
+    // The Auth line is byte-identical to before; the downgrade is a line of its own after it.
+    expect(String(context.Body)).toContain(
+      "Auth: dmarc=fail spf=fail dkim=none\nSender trust: unverified (DMARC fail does not meet not-fail)\n\nPay it today.",
+    );
     // Delivered as before: the agent's turn and every flow listening still get it.
     expect(dispatchReplyFromConfig).toHaveBeenCalledOnce();
     expect(context.From).toBe(OWNER);
@@ -195,7 +201,7 @@ describe("sender trust", () => {
       expect(outcome.senderTrust).toEqual({ kind: "verified", via: "dmarc" });
       const { context } = await deliver(outcome);
       expect(context).not.toHaveProperty("SenderIdentityUnverified");
-      expect(String(context.Body)).not.toContain("trust=");
+      expect(String(context.Body)).not.toContain("Sender trust");
     }
     expect(downgradeLines()).toEqual([]);
   });
@@ -206,7 +212,7 @@ describe("sender trust", () => {
     expect(outcome.senderTrust).toMatchObject({ kind: "unverified", allowlisted: false });
     const { context } = await deliver(outcome);
     expect(context.SenderIdentityUnverified).toBe(true);
-    expect(String(context.Body)).not.toContain("trust=");
+    expect(String(context.Body)).not.toContain("Sender trust");
     expect(downgradeLines()).toEqual([]);
   });
 
@@ -214,8 +220,18 @@ describe("sender trust", () => {
     log = vi.spyOn(console, "log").mockImplementation(() => {});
     const outcome = await run(mail([GMAIL_FAIL]), account({ allowFrom: [] }));
     const { context } = await deliver(outcome, { commands: { ownerAllowFrom: [`email:${OWNER}`] } });
-    expect(String(context.Body)).toContain("trust=unverified");
+    expect(String(context.Body)).toContain("Sender trust: unverified");
     expect(downgradeLines()).toHaveLength(1);
+  });
+
+  it("leaves every line a flow already matches byte-identical, adding one line only on a downgrade", async () => {
+    const outcome = await run(mail([GMAIL_FAIL]));
+    const before = composeAgentBody(outcome.message);
+    const after = composeAgentBody(outcome.message, { senderUnverifiedReason: "DMARC fail does not meet not-fail" });
+    const [beforeHead, beforeBody] = before.split("\n\n");
+    const [afterHead, afterBody] = after.split("\n\n");
+    expect(afterBody).toBe(beforeBody);
+    expect(afterHead).toBe(`${beforeHead}\nSender trust: unverified (DMARC fail does not meet not-fail)`);
   });
 
   it("is off when the account says so", async () => {

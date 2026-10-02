@@ -58,7 +58,10 @@ const NOOP_DISPATCHER = {
  * `RawBody` (a separate MsgContext field) keeps the unprefixed original
  * body for callers that explicitly want it.
  */
-export function composeAgentBody(email: NormalisedInboundEmail, options: { senderUnverified?: boolean } = {}): string {
+export function composeAgentBody(
+  email: NormalisedInboundEmail,
+  options: { senderUnverifiedReason?: string } = {},
+): string {
   const originalBody = email.strippedBodyText || email.bodyText || "";
   const headerLines: string[] = [];
   const subject = email.subject?.trim();
@@ -69,10 +72,14 @@ export function composeAgentBody(email: NormalisedInboundEmail, options: { sende
   else if (fromAddress) headerLines.push(`From: ${fromAddress}`);
   const auth = email.authResults;
   if (auth) {
-    // `trust=unverified`: the From is on the allowlist but the mail did not
-    // show it came from there (security/sender-trust.ts).
-    const trust = options.senderUnverified ? " trust=unverified" : "";
-    headerLines.push(`Auth: dmarc=${auth.dmarc} spf=${auth.spf} dkim=${auth.dkim}${trust}`);
+    headerLines.push(`Auth: dmarc=${auth.dmarc} spf=${auth.spf} dkim=${auth.dkim}`);
+  }
+  // A line of its own, present only on a downgrade, so the lines above stay
+  // byte-identical for any flow that matches them: the From is on the
+  // allowlist but the mail did not show it came from there
+  // (security/sender-trust.ts).
+  if (options.senderUnverifiedReason) {
+    headerLines.push(`Sender trust: unverified (${options.senderUnverifiedReason})`);
   }
   if (headerLines.length === 0) return originalBody;
   return `${headerLines.join("\n")}\n\n${originalBody}`;
@@ -144,7 +151,7 @@ export async function dispatchAcceptedEmail(params: {
     );
   }
 
-  const agentBody = composeAgentBody(email, { senderUnverified: downgraded });
+  const agentBody = composeAgentBody(email, downgraded ? { senderUnverifiedReason: trust.reason } : {});
 
   // Build the legacy MsgContext shape. finalizeInboundContext fills in the
   // BodyForAgent / BodyForCommands derived fields and normalises types.
