@@ -16,8 +16,8 @@ Strict object. Top-level keys:
 
 ```
 session.scope -- "per-sender" | "global"
-session.dmScope -- "main" | "per-peer" | "per-channel-peer" | "per-account-channel-peer"
-session.identityLinks -- Record<id, string[]> of cross-channel identity merging
+session.dmScope -- accepted, ignored: see "Where direct messages land"
+session.identityLinks -- accepted, ignored by routing
 session.resetTriggers[]
 session.idleMinutes (positive int)
 session.reset.{mode,atHour,idleMinutes}      -- "daily" | "idle", atHour 0..23
@@ -59,15 +59,15 @@ Examples: `"7d"`, `"30d"`, `"2gb"`, `"512mb"`.
 
 All senders share one session. Use only when intentional -- per-sender is safer multi-user behaviour.
 
-### `session.dmScope` ladder
+### Where direct messages land
 
-Increasing isolation:
-- `"main"` -- one shared DM session.
-- `"per-peer"` -- one session per peer.
-- `"per-channel-peer"` -- isolate by channel and peer.
-- `"per-account-channel-peer"` -- additionally isolate by account.
+Every channel's direct messages get their own chat per sender: `agent:<agentId>:<channel>:<accountId>:direct:<senderId>`. So the operator's Telegram, Slack, WhatsApp and email each already have their own chat. No setting changes this; `dmScope` and `identityLinks` are accepted for old configs and do nothing.
 
-Use isolated modes for shared inboxes and multi-account deployments.
+A channel shares the agent's main chat only when it is linked: a `type: "delivery"` binding whose `sessionKey` is the main chat (`agent:<agentId>:main`) and whose `destination` is that channel, account and sender. Linked, the sender's messages and the copies of what the agent sends them land in the main chat, and the main chat replies there. Instances upgraded from before per-sender chats got this link recorded once for the one channel their main chat was using, so their history kept going.
+
+- Link or unlink: write the bindings array with or without that binding (see `config-bindings`), or from a shell `easy agents pin-delivery --session agent:<agentId>:main --channel <id> --account <id> --to <senderId>`, `easy agents unpin-delivery --session agent:<agentId>:main`, `easy agents list-delivery`.
+- An unlink sticks. The sender's next message starts their own chat for that channel, and nothing links it back by itself, across restarts too. The main chat keeps its history and stops replying on that channel. Only adding the binding again relinks.
+- Moving a channel out of the main chat leaves its earlier messages in the main chat; the new chat starts empty. Say so to the operator before unlinking.
 
 ## `commands.*`
 

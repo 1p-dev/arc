@@ -5,6 +5,7 @@ import { SessionStore } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import type { AgentDeliveryBinding } from "../config/types.js";
 import { readLegacyDirectMarker } from "./legacy-dm-resume.js";
+import { recordMainChatLinks, wasMainChatLinkRemoved } from "./main-chat-links.js";
 import {
   buildAgentMainSessionKey,
   buildAgentPeerSessionKey,
@@ -86,6 +87,12 @@ export async function runLegacyDeliveryLinkSweep(params: {
         skip("peer already pinned elsewhere");
         continue;
       }
+      // The operator removed this exact link. The marker outlives the binding, so
+      // without this every boot would write the link straight back.
+      if (wasMainChatLinkRemoved(cfg, { sessionKey: mainSessionKey, ...marker })) {
+        skip("operator unlinked this peer from the main chat");
+        continue;
+      }
 
       // The split has already happened for this sender: their conversation lives in
       // their own session now, and moving it back is a merge, not a migration.
@@ -145,6 +152,9 @@ export async function runLegacyDeliveryLinkSweep(params: {
     next.bindings = [...(next.bindings ?? []), ...additions];
     await writeConfigFile(next, writeOptions);
     summary.written = additions.length;
+    // Remember the links now rather than on the reload this write causes, so one
+    // removed before that reload (or with reloads off) is still known as an unlink.
+    recordMainChatLinks(next);
     for (const addition of additions) {
       log(
         `[legacy-link-sweep] linked ${addition.sessionKey} -> ${addition.destination.channel}:${addition.destination.to}`,

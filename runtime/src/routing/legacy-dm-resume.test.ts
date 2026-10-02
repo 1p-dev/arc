@@ -1,9 +1,10 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 import { createLegacyDirectResumeProbe } from "./legacy-dm-resume.js";
+import { recordMainChatLinks } from "./main-chat-links.js";
 
 const MAIN_KEY = "agent:main:main";
 const SENDER_KEY = "agent:main:telegram:bot-a:direct:555000123";
@@ -31,6 +32,11 @@ describe("createLegacyDirectResumeProbe", () => {
     const dir = await fs.mkdtemp(path.join(os.tmpdir(), "legacy-dm-resume-"));
     storePath = path.join(dir, "sessions.json");
     cfg = { session: { store: storePath } } as EasyConfig;
+    vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("resumes the main chat for the exact peer its marker names", async () => {
@@ -97,5 +103,53 @@ describe("createLegacyDirectResumeProbe", () => {
 
   it("a missing store file is an error, and errors fall back", async () => {
     expect(probeTelegram()).toBeNull();
+  });
+
+  describe("once the operator has unlinked the peer from the main chat", () => {
+    const pinnedTo = (peerId: string): EasyConfig =>
+      ({
+        ...cfg,
+        bindings: [
+          {
+            type: "delivery",
+            sessionKey: MAIN_KEY,
+            destination: { channel: "telegram", accountId: "bot-a", to: peerId },
+          },
+        ],
+      }) as EasyConfig;
+
+    /**
+     * Removing the binding leaves the main chat's record naming the peer, so before
+     * this the very next message resumed main by inference and the unlink was undone.
+     */
+    it("does not put the peer back in the main chat", async () => {
+      await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
+      recordMainChatLinks(pinnedTo("555000123"));
+
+      expect(probeTelegram()).toBeNull();
+    });
+
+    it("matches the peer however the binding spelled it", async () => {
+      await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
+      recordMainChatLinks(pinnedTo("telegram:555000123"));
+
+      expect(probeTelegram()).toBeNull();
+    });
+
+    it("keeps legacy continuity for a peer that was never linked", async () => {
+      await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
+      recordMainChatLinks(pinnedTo("someone-else"));
+
+      expect(probeTelegram()).toBe(MAIN_KEY);
+    });
+
+    it("treats an unreadable record as no record, as before", async () => {
+      await writeStore({ [MAIN_KEY]: LEGACY_MARKER });
+      const stateDir = process.env.EASY_STATE_DIR ?? "";
+      await fs.mkdir(stateDir, { recursive: true });
+      await fs.writeFile(path.join(stateDir, "main-chat-links.json"), "{not json", "utf-8");
+
+      expect(probeTelegram()).toBe(MAIN_KEY);
+    });
   });
 });

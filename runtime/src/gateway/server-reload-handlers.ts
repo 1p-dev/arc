@@ -16,6 +16,7 @@ import { updateSafeModeConfig } from "../infra/resource-safe-mode.js";
 import { deferGatewayRestartUntilIdle, emitGatewayRestart, setGatewaySigusr1RestartPolicy } from "../infra/restart.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import { getTotalQueueSize } from "../process/command-queue.js";
+import { reconcileMainChatLinks } from "../routing/legacy-dm-resume.js";
 import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
 import type { ChannelKind } from "./config-reload-plan.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
@@ -226,6 +227,16 @@ export function createGatewayReloadHandlers(params: {
     // One pass applies every concurrency cap — lane widths AND the global
     // turn budget (#223) — so maxConcurrentTurns hot-reloads with the rest.
     applyGatewayLaneConcurrency(nextConfig);
+
+    // Every path that removes a delivery binding (the CLI, a config RPC, an agent's
+    // config write, a hand edit) ends in this reload. Remember the main chat's links
+    // and apply any unlink, so the legacy inferences cannot put the peer back.
+    // Detached: it never throws and must not hold up the reload.
+    if (plan.changedPaths.some((changed) => changed === "bindings" || changed.startsWith("bindings."))) {
+      void reconcileMainChatLinks({ cfg: nextConfig, log: (message) => params.logReload.info(message) }).catch(
+        (err: unknown) => params.logReload.warn(`main chat links not reconciled: ${String(err)}`),
+      );
+    }
 
     if (plan.hotReasons.length > 0) {
       params.logReload.info(`config hot reload applied (${plan.hotReasons.join(", ")})`);

@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 - `type: "route"` (default if omitted) -- normal channel routing.
 - `type: "acp"` -- persistent ACP conversation binding (currently Discord, Telegram, Feishu only).
-- `type: "delivery"` -- pins one chat's outbound destination and links it both ways: `{ type: "delivery", sessionKey, destination: { channel, accountId?, to, threadId? }, comment? }`. A matching inbound sender lands back in the bound chat instead of forking a fresh per-sender one. Outbound precedence: an explicit target, then the channel the turn arrived on, then the binding, then the session's own fields. The destination is taken whole or not at all, and two delivery bindings for one session resolve to nothing. Note it carries NO `agentId` and NO `match` -- never assume every binding names an agent.
+- `type: "delivery"` -- pins one chat's outbound destination and links it both ways: `{ type: "delivery", sessionKey, destination: { channel, accountId?, to, threadId? }, comment? }`. A matching inbound sender lands back in the bound chat instead of forking a fresh per-sender one. Removing a binding on an agent's main chat unlinks that sender for good: their next message starts their own chat, and nothing relinks it except a new binding (`config-session-commands`, "Where direct messages land"). Outbound precedence: an explicit target, then the channel the turn arrived on, then the binding, then the session's own fields. The destination is taken whole or not at all, and two delivery bindings for one session resolve to nothing. Note it carries NO `agentId` and NO `match` -- never assume every binding names an agent.
 
 Both shapes are `.strict()`.
 

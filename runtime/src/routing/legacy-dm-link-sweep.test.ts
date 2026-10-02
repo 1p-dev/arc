@@ -1,7 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../config/config.js";
 
 type TestWriteOptions = { baseline: string };
@@ -25,6 +25,7 @@ vi.mock("../config/config.js", async (importOriginal) => ({
 }));
 
 const { runLegacyDeliveryLinkSweep } = await import("./legacy-dm-link-sweep.js");
+const { listUnlinkedMainChatLinks, recordMainChatLinks } = await import("./main-chat-links.js");
 
 const MAIN_KEY = "agent:main:main";
 const MARKER = { lastChannel: "telegram", lastTo: "telegram:555000123", lastAccountId: "main" };
@@ -55,6 +56,11 @@ describe("runLegacyDeliveryLinkSweep", () => {
       snapshot: { valid: true, resolved: {} as EasyConfig },
       writeOptions: { baseline: "test" },
     });
+    vi.stubEnv("EASY_STATE_DIR", path.join(dir, "state"));
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   it("records the legacy channel link as a delivery binding", async () => {
@@ -171,5 +177,41 @@ describe("runLegacyDeliveryLinkSweep", () => {
     });
 
     expect(summary.written).toBe(0);
+  });
+
+  /**
+   * The sweep cannot tell an unlinked peer from an upgraded one: both leave a main
+   * chat whose record names the peer and no binding. Before this it re-pinned the
+   * peer at every boot, so an operator's unlink lasted only until the next restart.
+   */
+  it("never re-pins a peer the operator unlinked from the main chat", async () => {
+    await writeStore({ [MAIN_KEY]: MARKER });
+    recordMainChatLinks(
+      configWith({
+        bindings: [
+          {
+            type: "delivery",
+            sessionKey: MAIN_KEY,
+            destination: { channel: "telegram", accountId: "main", to: "555000123" },
+          },
+        ],
+      } as Partial<EasyConfig>),
+    );
+
+    const summary = await runLegacyDeliveryLinkSweep({ cfg });
+
+    expect(summary.written).toBe(0);
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
+    expect(summary.skipped[0]?.reason).toContain("unlinked");
+  });
+
+  it("remembers the link it records, so removing it later sticks", async () => {
+    await writeStore({ [MAIN_KEY]: MARKER });
+
+    await runLegacyDeliveryLinkSweep({ cfg });
+
+    expect(listUnlinkedMainChatLinks(cfg)).toEqual([
+      { sessionKey: MAIN_KEY, channel: "telegram", accountId: "main", peerId: "555000123" },
+    ]);
   });
 });

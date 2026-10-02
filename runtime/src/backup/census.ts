@@ -251,6 +251,11 @@ export const CENSUS: readonly CensusEntry[] = [
     "system-events-prefix-cutover.json",
     "When the runtime stopped putting queued system events at the head of the sender's message: carried with the chats, so the restored instance reads back only the rows its source wrote before then.",
   ),
+  carry(
+    "state",
+    "main-chat-links.json",
+    "The channel peers this instance has seen linked to an agent's main chat: carried with the bindings, so a peer the operator unlinked stays unlinked on the restored instance.",
+  ),
   pathOwner("leave", "state", "active-runs.json", "Live run state."),
   pathOwner("leave", "state", "restart-sentinel.json", "Live restart state."),
   pathOwner("leave", "state", "delivery-queue", "The outbound delivery queue, in flight on the source."),
