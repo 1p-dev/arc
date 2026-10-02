@@ -1,20 +1,11 @@
-import {
-  attachChannelToResult,
-  type ChannelOutboundAdapter,
-  createAttachedChannelResultAdapter,
-} from "easy/plugin-sdk/channel-send-result";
+import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import { resolveOutboundSendDep, type OutboundIdentity } from "easy/plugin-sdk/outbound-runtime";
-import {
-  resolvePayloadMediaUrls,
-  sendPayloadMediaSequenceOrFallback,
-  sendTextMediaPayload,
-} from "easy/plugin-sdk/reply-payload";
-import type { DiscordComponentMessageSpec } from "./components.js";
+import { sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
 import { getThreadBindingManager, type ThreadBindingRecord } from "./monitor/thread-bindings.js";
 import { normalizeDiscordOutboundTarget } from "./normalize.js";
+import { sendDiscordPayload } from "./payload-send.js";
 import { sendDiscordComponentMessage, sendMessageDiscord, sendPollDiscord, sendWebhookMessageDiscord } from "./send.js";
-import { buildDiscordInteractiveComponents } from "./shared-interactive.js";
 
 export const DISCORD_TEXT_CHUNK_LIMIT = 2000;
 
@@ -91,63 +82,35 @@ export const discordOutbound: ChannelOutboundAdapter = {
       ...ctx.payload,
       text: ctx.payload.text ?? "",
     };
-    const discordData = payload.channelData?.discord as { components?: DiscordComponentMessageSpec } | undefined;
-    const rawComponentSpec = discordData?.components ?? buildDiscordInteractiveComponents(payload.interactive);
-    const componentSpec = rawComponentSpec
-      ? rawComponentSpec.text
-        ? rawComponentSpec
-        : {
-            ...rawComponentSpec,
-            text: payload.text?.trim() ? payload.text : undefined,
-          }
-      : undefined;
-    if (!componentSpec) {
-      return await sendTextMediaPayload({
+    const send = resolveOutboundSendDep<typeof sendMessageDiscord>(ctx.deps, "discord") ?? sendMessageDiscord;
+    const target = resolveDiscordOutboundTarget({ to: ctx.to, threadId: ctx.threadId });
+    const options = {
+      replyTo: ctx.replyToId ?? undefined,
+      accountId: ctx.accountId ?? undefined,
+      silent: ctx.silent ?? undefined,
+      cfg: ctx.cfg,
+    };
+    return (
+      (await sendDiscordPayload({
+        payload,
+        target,
+        sendComponents: async (spec, mediaUrl) =>
+          await sendDiscordComponentMessage(target, spec, {
+            ...(mediaUrl ? { mediaUrl, mediaLocalRoots: ctx.mediaLocalRoots } : {}),
+            ...options,
+          }),
+        sendMedia: async (text, mediaUrl) =>
+          await send(target, text, { verbose: false, mediaUrl, mediaLocalRoots: ctx.mediaLocalRoots, ...options }),
+      })) ??
+      (await sendTextMediaPayload({
         channel: "discord",
         ctx: {
           ...ctx,
           payload,
         },
         adapter: discordOutbound,
-      });
-    }
-    const send = resolveOutboundSendDep<typeof sendMessageDiscord>(ctx.deps, "discord") ?? sendMessageDiscord;
-    const target = resolveDiscordOutboundTarget({ to: ctx.to, threadId: ctx.threadId });
-    const mediaUrls = resolvePayloadMediaUrls(payload);
-    const result = await sendPayloadMediaSequenceOrFallback({
-      text: payload.text ?? "",
-      mediaUrls,
-      fallbackResult: { messageId: "", channelId: target },
-      sendNoMedia: async () =>
-        await sendDiscordComponentMessage(target, componentSpec, {
-          replyTo: ctx.replyToId ?? undefined,
-          accountId: ctx.accountId ?? undefined,
-          silent: ctx.silent ?? undefined,
-          cfg: ctx.cfg,
-        }),
-      send: async ({ text, mediaUrl, isFirst }) => {
-        if (isFirst) {
-          return await sendDiscordComponentMessage(target, componentSpec, {
-            mediaUrl,
-            mediaLocalRoots: ctx.mediaLocalRoots,
-            replyTo: ctx.replyToId ?? undefined,
-            accountId: ctx.accountId ?? undefined,
-            silent: ctx.silent ?? undefined,
-            cfg: ctx.cfg,
-          });
-        }
-        return await send(target, text, {
-          verbose: false,
-          mediaUrl,
-          mediaLocalRoots: ctx.mediaLocalRoots,
-          replyTo: ctx.replyToId ?? undefined,
-          accountId: ctx.accountId ?? undefined,
-          silent: ctx.silent ?? undefined,
-          cfg: ctx.cfg,
-        });
-      },
-    });
-    return attachChannelToResult("discord", result);
+      }))
+    );
   },
   ...createAttachedChannelResultAdapter({
     channel: "discord",

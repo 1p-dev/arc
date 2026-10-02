@@ -109,6 +109,76 @@ describe("discordPlugin outbound", () => {
     expect(result).toMatchObject({ channel: "discord", messageId: "m1" });
   });
 
+  // The plugin's own outbound is what the gateway delivers through. It had no
+  // payload sender, so an operator question's choices and an exec approval's
+  // Once, Always and No reached Discord as their text alone, while the
+  // adapter that drew them (`discordOutbound`) was reached only by tests. The
+  // Slack plugin had the same gap (#904).
+  it("sends a payload's buttons as Discord components, its text above them", async () => {
+    const sendComponentMessage = vi.fn(async () => ({ messageId: "m-question", channelId: "dm-1" }));
+    const sendMessageDiscord = vi.fn(async () => ({ messageId: "m-text", channelId: "dm-1" }));
+    installDiscordRuntime({ sendComponentMessage, sendMessageDiscord });
+
+    const result = await discordPlugin.outbound!.sendPayload!({
+      cfg: {} as EasyConfig,
+      to: "user:1100000000000000001",
+      text: "",
+      payload: {
+        text: "Ship the release?",
+        interactive: {
+          blocks: [
+            {
+              type: "buttons",
+              buttons: [
+                { label: "Ship it", value: "opr:op_1:0" },
+                { label: "Hold", value: "opr:op_1:1" },
+              ],
+            },
+          ],
+        },
+      },
+      accountId: "default",
+    });
+
+    expect(sendMessageDiscord).not.toHaveBeenCalled();
+    expect(sendComponentMessage).toHaveBeenCalledTimes(1);
+    expect(sendComponentMessage).toHaveBeenCalledWith(
+      "user:1100000000000000001",
+      {
+        text: "Ship the release?",
+        blocks: [
+          {
+            type: "actions",
+            buttons: [
+              { label: "Ship it", style: "secondary", callbackData: "opr:op_1:0" },
+              { label: "Hold", style: "secondary", callbackData: "opr:op_1:1" },
+            ],
+          },
+        ],
+      },
+      expect.objectContaining({ accountId: "default" }),
+    );
+    expect(result).toMatchObject({ channel: "discord", messageId: "m-question" });
+  });
+
+  it("sends a payload with nothing to draw as components as its text", async () => {
+    const sendComponentMessage = vi.fn(async () => ({ messageId: "m-components", channelId: "c-1" }));
+    const sendMessageDiscord = vi.fn(async () => ({ messageId: "m-text", channelId: "c-1" }));
+    installDiscordRuntime({ sendComponentMessage, sendMessageDiscord });
+
+    const result = await discordPlugin.outbound!.sendPayload!({
+      cfg: {} as EasyConfig,
+      to: "channel:123",
+      text: "",
+      payload: { text: "Pick one", interactive: { blocks: [{ type: "buttons", buttons: [] }] } },
+      accountId: "default",
+    });
+
+    expect(sendComponentMessage).not.toHaveBeenCalled();
+    expect(sendMessageDiscord).toHaveBeenCalledWith("channel:123", "Pick one", expect.objectContaining({ verbose: false }));
+    expect(result).toMatchObject({ channel: "discord", messageId: "m-text" });
+  });
+
   it("uses direct Discord probe helpers for status probes", async () => {
     const runtimeProbeDiscord = vi.fn(async () => {
       throw new Error("runtime Discord probe should not be used");

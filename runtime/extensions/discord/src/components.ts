@@ -25,6 +25,7 @@ import {
   type TopLevelComponents,
 } from "@buape/carbon";
 import { ButtonStyle, MessageFlags, TextInputStyle } from "discord-api-types/v10";
+import { hasCoreInteractiveHandler } from "easy/plugin-sdk/interactive-runtime";
 
 // Some test-only module graphs partially mock `@buape/carbon` and can drop `Modal`.
 // Keep dynamic form definitions loadable instead of crashing unrelated suites.
@@ -654,6 +655,24 @@ export function parseDiscordModalCustomIdForCarbon(id: string): ComponentParserR
   return { key: "*", data: parsed.data };
 }
 
+/** Discord's limit on a component's custom id. */
+const DISCORD_CUSTOM_ID_MAX_LENGTH = 100;
+
+/**
+ * The custom id of a button whose value goes to a handler the runtime owns (an
+ * operator question's choice, an exec approval's Once, Always and No): the
+ * value itself. Its press then reaches that handler however long after the
+ * send, and after a restart. Kept in the component registry instead, the
+ * button would be forgotten after thirty minutes or on a restart, long before
+ * an operator question closes. The handler checks who pressed.
+ */
+export function resolveRuntimeOwnedCustomId(callbackData: string | undefined): string | undefined {
+  const value = callbackData?.trim();
+  return value && value.length <= DISCORD_CUSTOM_ID_MAX_LENGTH && hasCoreInteractiveHandler("discord", value)
+    ? value
+    : undefined;
+}
+
 function buildTextDisplays(text?: string, texts?: string[]): TextDisplay[] {
   if (texts && texts.length > 0) {
     return texts.map((entry) => new TextDisplay(entry));
@@ -681,17 +700,23 @@ function createButtonComponent(params: { spec: DiscordComponentButtonSpec; compo
     }
     return { component: new DynamicLinkButton() };
   }
+  const runtimeOwnedId = params.modalId ? undefined : resolveRuntimeOwnedCustomId(params.spec.callbackData);
   const componentId = params.componentId ?? createShortId("btn_");
-  const customId = buildDiscordComponentCustomId({
-    componentId,
-    modalId: params.modalId,
-  });
+  const customId =
+    runtimeOwnedId ??
+    buildDiscordComponentCustomId({
+      componentId,
+      modalId: params.modalId,
+    });
   class DynamicButton extends Button {
     label = params.spec.label;
     customId = customId;
     style = style;
     emoji = params.spec.emoji;
     disabled = params.spec.disabled ?? false;
+  }
+  if (runtimeOwnedId) {
+    return { component: new DynamicButton() };
   }
   return {
     component: new DynamicButton(),

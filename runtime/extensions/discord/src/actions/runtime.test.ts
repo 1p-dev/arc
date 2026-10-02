@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EasyConfig } from "../../../../src/config/config.js";
 import type { DiscordActionConfig } from "../../../../src/config/types.discord.js";
+import { handleDiscordMessageAction } from "./handle-action.js";
 import { discordGuildActionRuntime, handleDiscordGuildAction } from "./runtime.guild.js";
 import { handleDiscordAction } from "./runtime.js";
 import { discordMessagingActionRuntime, handleDiscordMessagingAction } from "./runtime.messaging.js";
@@ -333,6 +334,52 @@ describe("handleDiscordMessagingAction", () => {
         mediaUrl: "/tmp/image.png",
         mediaLocalRoots: ["/tmp/agent-root"],
       }),
+    );
+  });
+
+  // The Slack message tool sent an agent's buttons alone, the question only in
+  // the notification (#904). Discord draws a message with components as the
+  // components alone too, so the text has to lead them as a text display.
+  it("a message-tool send with interactive buttons shows its text above them", async () => {
+    sendDiscordComponentMessage.mockClear();
+
+    await handleDiscordMessageAction({
+      action: "send",
+      params: {
+        to: "user:1100000000000000001",
+        message: "Mark the email read?",
+        interactive: {
+          blocks: [
+            {
+              type: "buttons",
+              buttons: [
+                { label: "Mark read", value: "triage:read" },
+                { label: "Leave", value: "triage:leave" },
+              ],
+            },
+          ],
+        },
+      },
+      cfg: { channels: { discord: { token: "Bot token-main" } } } as EasyConfig,
+      accountId: null,
+    });
+
+    expect(sendMessageDiscord).not.toHaveBeenCalled();
+    expect(sendDiscordComponentMessage).toHaveBeenCalledWith(
+      "user:1100000000000000001",
+      {
+        text: "Mark the email read?",
+        blocks: [
+          {
+            type: "actions",
+            buttons: [
+              { label: "Mark read", style: "secondary", callbackData: "triage:read" },
+              { label: "Leave", style: "secondary", callbackData: "triage:leave" },
+            ],
+          },
+        ],
+      },
+      expect.anything(),
     );
   });
 

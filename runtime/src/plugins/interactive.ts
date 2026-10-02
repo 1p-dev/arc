@@ -1,6 +1,12 @@
 import { createDedupeCache, resolveGlobalDedupeCache } from "../infra/dedupe.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import {
+  coreInteractiveHandlers,
+  interactiveNamespaceOf,
+  toInteractiveRegistryKey as toRegistryKey,
+  type RegisteredInteractiveHandler,
+} from "./interactive-core.js";
+import {
   dispatchDiscordInteractiveHandler,
   dispatchSlackInteractiveHandler,
   dispatchTelegramInteractiveHandler,
@@ -18,11 +24,7 @@ import type {
   PluginInteractiveTelegramHandlerContext,
 } from "./types.js";
 
-type RegisteredInteractiveHandler = PluginInteractiveHandlerRegistration & {
-  pluginId: string;
-  pluginName?: string;
-  pluginRoot?: string;
-};
+export { hasCoreInteractiveHandler } from "./interactive-core.js";
 
 type InteractiveRegistrationResult = {
   ok: boolean;
@@ -35,13 +37,6 @@ type InteractiveDispatchResult =
 
 type InteractiveState = {
   interactiveHandlers: Map<string, RegisteredInteractiveHandler>;
-  /**
-   * Namespaces the runtime itself owns (the operator channel's question
-   * buttons, `opr`). The core registrar installs once per process while every
-   * activating plugin build clears the plugin table, so these live apart, and
-   * no plugin can take their namespace.
-   */
-  coreInteractiveHandlers?: Map<string, RegisteredInteractiveHandler>;
   callbackDedupe: ReturnType<typeof createDedupeCache>;
 };
 
@@ -56,12 +51,7 @@ const state = resolveGlobalSingleton<InteractiveState>(PLUGIN_INTERACTIVE_STATE_
 }));
 
 const interactiveHandlers = state.interactiveHandlers;
-const coreInteractiveHandlers = (state.coreInteractiveHandlers ??= new Map<string, RegisteredInteractiveHandler>());
 const callbackDedupe = state.callbackDedupe;
-
-function toRegistryKey(channel: string, namespace: string): string {
-  return `${channel.trim().toLowerCase()}:${namespace.trim()}`;
-}
 
 function normalizeNamespace(namespace: string): string {
   return namespace.trim();
@@ -87,7 +77,7 @@ function resolveNamespaceMatch(
   }
 
   const separatorIndex = trimmedData.indexOf(":");
-  const namespace = separatorIndex >= 0 ? trimmedData.slice(0, separatorIndex) : normalizeNamespace(trimmedData);
+  const namespace = interactiveNamespaceOf(trimmedData);
   const key = toRegistryKey(channel, namespace);
   const registration = coreInteractiveHandlers.get(key) ?? interactiveHandlers.get(key);
   if (!registration) {
