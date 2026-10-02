@@ -136,9 +136,12 @@ export async function loadAgentAvatarHttpImage(source: string | FileHandle): Pro
         return { data: await compressMaster(bytes, AGENT_AVATAR_MAX_EDGE), contentType: "image/png", ...stamp };
       } catch (error) {
         // An image the decoder cannot read (BMP, ICO, HEIC, JPEG XL or JPEG
-        // 2000 in this build) is still a picture a browser may show, and
-        // avatar_set saves whatever image it is given: its own bytes, under
-        // the type its magic bytes name. Anything else is no avatar.
+        // 2000 in this build) is still a picture a browser may show: its own
+        // bytes, under the type its magic bytes name. Anything else is no
+        // avatar. Every writer now saves a re-encoded WebP and refuses these
+        // formats (`normaliseAvatarImage`, avatar-upload.ts), so this serves
+        // only avatars saved before that, and restores of them, which must
+        // not disappear.
         const sniffed = sniffRasterImageType(bytes);
         if (sniffed) {
           return { data: bytes, contentType: sniffed, ...stamp };

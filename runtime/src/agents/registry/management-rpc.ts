@@ -2,7 +2,7 @@ import type { EasyConfig } from "../../config/config.js";
 import { composeAgentsIntoConfig, mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
 import { listAgentIds } from "../agent-scope.js";
-import { decodeAvatarUploadDataUrl } from "../avatar-upload.js";
+import { decodeAvatarUploadDataUrl, normaliseAvatarImage } from "../avatar-upload.js";
 
 /**
  * `registeredAgentIdsFromConfig` lived in the `easy-config` seam itself rather
@@ -256,7 +256,14 @@ function registerAgentManagementRpcs(api: AgentManagementHost): void {
       respond(false, { error: decoded.error });
       return;
     }
-    const buffer = decoded.bytes;
+    // Saved as a clean WebP; a picture the decoder cannot read is refused,
+    // naming the formats that work.
+    const image = await normaliseAvatarImage(decoded.bytes);
+    if (!image.ok) {
+      respond(false, { error: image.error, message: image.message });
+      return;
+    }
+    const buffer = image.webp;
 
     // Resolve the agent's workspace directory from openclaw.json
     const configPath = resolveEasyConfigPath();
