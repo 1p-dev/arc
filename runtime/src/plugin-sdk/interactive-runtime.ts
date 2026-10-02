@@ -15,3 +15,4 @@ export {
   normalizeInteractiveReply,
   resolveInteractiveTextFallback,
 } from "../interactive/payload.js";
+export { hasCoreInteractiveHandler } from "../plugins/interactive-core.js";

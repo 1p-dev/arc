@@ -17,7 +17,7 @@ import {
   type UserSelectMenuInteraction,
 } from "@buape/carbon";
 import type { APIStringSelectComponent } from "discord-api-types/v10";
-import { ButtonStyle, ChannelType } from "discord-api-types/v10";
+import { ButtonStyle, ChannelType, MessageFlags } from "discord-api-types/v10";
 import { resolveHumanDelayConfig } from "easy/plugin-sdk/agent-runtime";
 import { formatInboundEnvelope, resolveEnvelopeFormatOptions } from "easy/plugin-sdk/channel-inbound";
 import { createChannelReplyPipeline } from "easy/plugin-sdk/channel-reply-pipeline";
@@ -49,10 +49,12 @@ import { logDebug, logError } from "easy/plugin-sdk/text-runtime";
 import { resolveDiscordMaxLinesPerMessage } from "../accounts.js";
 import { resolveDiscordComponentEntry, resolveDiscordModalEntry } from "../components-registry.js";
 import {
+  buildDiscordComponentMessage,
   createDiscordFormModal,
   formatDiscordComponentEventText,
   parseDiscordComponentCustomIdForCarbon,
   parseDiscordModalCustomIdForCarbon,
+  resolveRuntimeOwnedCustomId,
   type DiscordComponentEntry,
   type DiscordModalEntry,
 } from "../components.js";
@@ -97,6 +99,23 @@ import { buildDiscordInboundAccessContext, buildDiscordGroupSystemPrompt } from 
 import { buildDirectLabel, buildGuildLabel } from "./reply-context.js";
 import { deliverDiscordReply } from "./reply-delivery.js";
 import { sendTyping } from "./typing.js";
+
+/**
+ * The pressed message without its components. A message drawn as components
+ * (Discord's components v2, which every message with buttons from
+ * `buildDiscordComponentMessage` is) cannot take content: Discord refuses it,
+ * so the text comes back as a text display of its own and the buttons go.
+ */
+function withoutComponents(
+  interaction: AgentComponentInteraction,
+  text: string | undefined,
+): { text?: string; components: TopLevelComponents[] } {
+  const flags = interaction.message?.flags ?? 0;
+  if (text === undefined || (flags & MessageFlags.IsComponentsV2) === 0) {
+    return { text, components: [] };
+  }
+  return { components: buildDiscordComponentMessage({ spec: { text } }).components };
+}
 
 async function dispatchPluginDiscordInteractiveEvent(params: {
   ctx: AgentComponentContext;
@@ -165,10 +184,7 @@ async function dispatchPluginDiscordInteractiveEvent(params: {
     },
     clearComponents: async (input?: { text?: string }) => {
       responded = true;
-      await updateOriginalMessage({
-        text: input?.text,
-        components: [],
-      });
+      await updateOriginalMessage(withoutComponents(params.interaction, input?.text));
     },
   };
   const pluginBindingApproval = parsePluginBindingApprovalCustomId(params.data);
@@ -668,6 +684,89 @@ async function handleDiscordComponentEvent(params: {
   });
 }
 
+/**
+ * A press on a button whose custom id is its value, for a handler the runtime
+ * owns (`resolveRuntimeOwnedCustomId`): nothing to look up in the component
+ * registry, so it is answered however long after the send. It passes the same
+ * direct-message and guild-member gates as any other press, and the handler
+ * checks who pressed.
+ */
+async function handleRuntimeOwnedDiscordButton(params: {
+  ctx: AgentComponentContext;
+  interaction: ButtonInteraction;
+  customId: string;
+}): Promise<void> {
+  const { ctx, interaction, customId } = params;
+  const interactionCtx = await resolveInteractionContextWithDmAuth({
+    ctx,
+    interaction,
+    label: "discord runtime button",
+    componentLabel: "button",
+    defer: false,
+  });
+  if (!interactionCtx) {
+    return;
+  }
+  const { channelId, user, replyOpts, rawGuildId, memberRoleIds } = interactionCtx;
+  const guildInfo = resolveDiscordGuildEntry({
+    guild: interaction.guild ?? undefined,
+    guildId: rawGuildId,
+    guildEntries: ctx.guildEntries,
+  });
+  const channelCtx = resolveDiscordChannelContext(interaction);
+  const allowNameMatching = isDangerousNameMatchingEnabled(ctx.discordConfig);
+  const memberAllowed = await ensureGuildComponentMemberAllowed({
+    interaction,
+    guildInfo,
+    channelId,
+    rawGuildId,
+    channelCtx,
+    memberRoleIds,
+    user,
+    replyOpts,
+    componentLabel: "button",
+    unauthorizedReply: "You are not authorized to use this button.",
+    allowNameMatching,
+  });
+  if (!memberAllowed) {
+    return;
+  }
+  const channelConfig = resolveDiscordChannelConfigWithFallback({
+    guildInfo,
+    channelId,
+    channelName: channelCtx.channelName,
+    channelSlug: channelCtx.channelSlug,
+    parentId: channelCtx.parentId,
+    parentName: channelCtx.parentName,
+    parentSlug: channelCtx.parentSlug,
+    scope: channelCtx.isThread ? "thread" : "channel",
+  });
+  const dispatched = await dispatchPluginDiscordInteractiveEvent({
+    ctx,
+    interaction,
+    interactionCtx,
+    channelCtx,
+    isAuthorizedSender: resolveComponentCommandAuthorized({
+      ctx,
+      interactionCtx,
+      channelConfig,
+      guildInfo,
+      allowNameMatching,
+    }),
+    data: customId,
+    kind: "button",
+    messageId: interaction.message?.id,
+  });
+  if (dispatched === "handled") {
+    return;
+  }
+  try {
+    await interaction.reply({ content: "This component is no longer valid.", ephemeral: true });
+  } catch {
+    // Interaction may have expired
+  }
+}
+
 async function handleDiscordModalTrigger(params: {
   ctx: AgentComponentContext;
   interaction: ButtonInteraction;
@@ -977,7 +1076,12 @@ class DiscordComponentButton extends Button {
   }
 
   async run(interaction: ButtonInteraction, data: ComponentData): Promise<void> {
-    const parsed = parseDiscordComponentData(data, resolveInteractionCustomId(interaction));
+    const customId = resolveInteractionCustomId(interaction);
+    if (customId && resolveRuntimeOwnedCustomId(customId)) {
+      await handleRuntimeOwnedDiscordButton({ ctx: this.ctx, interaction, customId });
+      return;
+    }
+    const parsed = parseDiscordComponentData(data, customId);
     if (parsed?.modalId) {
       await handleDiscordModalTrigger({
         ctx: this.ctx,

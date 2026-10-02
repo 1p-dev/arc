@@ -55,6 +55,43 @@ describe("discord components", () => {
     expect(result.modals[0]?.allowedUsers).toEqual(["discord:user-1"]);
   });
 
+  // An operator question stays open for a day and an exec approval until it
+  // expires, far longer than the thirty minutes the component registry keeps
+  // a button, and neither survives a restart there. A button whose value goes
+  // to a handler the runtime owns carries the value as its id instead.
+  it("gives a button for a runtime-owned handler its value as its id, and no registry entry", async () => {
+    const { clearCoreInteractiveHandlersForTests, registerCoreInteractiveHandler } =
+      await import("../../../src/plugins/interactive.js");
+    registerCoreInteractiveHandler("operator-channel", {
+      channel: "discord",
+      namespace: "opr",
+      handler: async () => ({ handled: true }),
+    });
+    try {
+      const result = buildDiscordComponentMessage({
+        spec: {
+          text: "Ship the release?",
+          blocks: [
+            {
+              type: "actions",
+              buttons: [
+                { label: "Ship it", callbackData: "opr:op_1:0" },
+                { label: "Later", callbackData: "triage:later" },
+              ],
+            },
+          ],
+        },
+      });
+
+      const serialized = JSON.stringify(result.components[0]?.serialize());
+      expect(serialized).toContain('"custom_id":"opr:op_1:0"');
+      expect(serialized).not.toContain('"custom_id":"triage:later"');
+      expect(result.entries.map((entry) => entry.callbackData)).toEqual(["triage:later"]);
+    } finally {
+      clearCoreInteractiveHandlersForTests();
+    }
+  });
+
   it("requires options for modal select fields", () => {
     expect(() =>
       readDiscordComponentSpec({
