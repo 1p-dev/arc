@@ -69,6 +69,8 @@ Force-loads come from the agent's `prompt-config.json` (`skills.forceLoaded`, fa
 
 Because this injection owns the catalogue, skills-sync writes `skills.limits.maxSkillsInPrompt: 0` into the configuration, suppressing the harness's own `<available_skills>` block. A skill that is neither force-loaded nor hinted costs nothing until an agent searches for it.
 
+skills-sync also writes `skills.entries.<name>.enabled: false` for each deferred skill the configuration has no entry for yet. It writes no entry for a core skill, because a missing entry already means enabled, and it never changes an entry that exists: that entry is the operator's, set through `skills.update` or the configuration, and the sync runs at every boot.
+
 ## The tools
 
 | Tool | What it does |

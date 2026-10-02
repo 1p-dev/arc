@@ -29,7 +29,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { easyConfigHomePath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
+import { easyConfigHomePath, resolveEasyConfigPath, resolveEasyCustomSkillsDir } from "../../canon/paths.js";
 
 // Counts the SKILL.md checks in flight at once for the paths a case names,
 // passing every call through: the prune's checks used to run one after
@@ -133,8 +133,9 @@ let previousHome: string | undefined;
 let previousState: string | undefined;
 const log = { info: () => {}, warn: () => {} };
 
-function body(name: string, description: string): string {
-  return `---\nname: ${name}\ndescription: ${description}\ntier: deferred\ntags: [alpha]\n---\n\n# ${name}\n`;
+function body(name: string, description: string, tier: "core" | "deferred" = "deferred"): string {
+  const tierLine = tier === "deferred" ? "tier: deferred\n" : "";
+  return `---\nname: ${name}\ndescription: ${description}\n${tierLine}tags: [alpha]\n---\n\n# ${name}\n`;
 }
 
 function md5(text: string): string {
@@ -147,8 +148,9 @@ function ship(
   name: string,
   kind: "universal" | "child" | "role",
   role?: string,
+  tier: "core" | "deferred" = "deferred",
 ): { row: Record<string, unknown>; folder: string } {
-  const content = body(name, `${name} does a thing`);
+  const content = body(name, `${name} does a thing`, tier);
   mkdirSync(join(dir, name), { recursive: true });
   writeFileSync(join(dir, name, "SKILL.md"), content, "utf8");
   return {
@@ -156,7 +158,7 @@ function ship(
       name,
       kind,
       ...(role ? { role } : {}),
-      tier: "deferred",
+      tier,
       description: `${name} does a thing`,
       tags: ["alpha"],
       md5: md5(content),
@@ -165,7 +167,7 @@ function ship(
   };
 }
 
-type BundleOptions = { retired?: string[]; retiredRole?: string[]; omit?: string[] };
+type BundleOptions = { retired?: string[]; retiredRole?: string[]; omit?: string[]; core?: string[] };
 
 /**
  * A bundle the prune will actually act on. Its health guard skips the whole
@@ -180,6 +182,9 @@ async function buildBundle(opts: BundleOptions = {}): Promise<void> {
   shipped.push(ship(join(bundle, "skills"), "skill-router", "universal"));
   for (let i = 0; i < 59; i += 1) {
     shipped.push(ship(join(bundle, "skills"), `universal-${i}`, "universal"));
+  }
+  for (const name of opts.core ?? []) {
+    shipped.push(ship(join(bundle, "skills"), name, "universal", undefined, "core"));
   }
   for (let i = 0; i < 25; i += 1) {
     shipped.push(ship(join(bundle, "skill-data"), `child-${i}`, "child"));
@@ -705,5 +710,72 @@ describe("the file sync copies only the skills that changed", () => {
     await ensureOrchestrationSkills(log, [bundle]);
 
     expect(existsSync(join(easyConfigHomePath("skills"), "skill-router", "SKILL.md"))).toBe(true);
+  });
+});
+
+/**
+ * What the sync writes into `skills.entries`, and what it leaves alone.
+ *
+ * A missing entry means enabled (`shouldIncludeSkill` and `skills-status` refuse
+ * only `enabled === false`), so a core skill needs no entry, and writing one is a
+ * background write that changes nothing -- once per release that ships a skill,
+ * on every instance. An entry the config already has is the operator's choice
+ * (`skills.update`, `config-skills`, the assistant) and the sync never flips
+ * it: it used to turn a core skill the operator had switched off back on at
+ * every boot. A deferred skill the config has never seen gets `enabled: false`,
+ * which is a real change: it keeps the skill off the prompt and the slash menu.
+ */
+describe("the skill entries it writes into the config", () => {
+  function writeConfig(doc: Record<string, unknown>): void {
+    mkdirSync(dirname(resolveEasyConfigPath()), { recursive: true });
+    writeFileSync(resolveEasyConfigPath(), `${JSON.stringify(doc, null, 2)}\n`, "utf8");
+  }
+
+  function readEntries(): Record<string, unknown> {
+    const doc = JSON.parse(readFileSync(resolveEasyConfigPath(), "utf8")) as {
+      skills?: { entries?: Record<string, unknown> };
+    };
+    return doc.skills?.entries ?? {};
+  }
+
+  async function boot(): Promise<void> {
+    resetSearchIndexForTest();
+    await ensureOrchestrationSkills(log, [bundle]);
+  }
+
+  it("leaves a core skill the operator switched off switched off, boot after boot", async () => {
+    await buildBundle({ core: ["core-skill"] });
+    writeConfig({ skills: { entries: { "core-skill": { enabled: false } } } });
+
+    await boot();
+    await boot();
+
+    expect(readEntries()["core-skill"]).toEqual({ enabled: false });
+  });
+
+  it("writes no entry for a core skill, and nothing at all on a boot with nothing to change", async () => {
+    await buildBundle({ core: ["core-skill"] });
+    writeConfig({});
+
+    await boot();
+    expect(readEntries()["core-skill"]).toBeUndefined();
+    expect(readEntries()["skill-catalogue"]).toBeUndefined();
+
+    // The second boot finds nothing to do: the file is the same file.
+    const before = statSync(resolveEasyConfigPath(), { bigint: true });
+    const bytesBefore = readFileSync(resolveEasyConfigPath(), "utf8");
+    await boot();
+    expect(readFileSync(resolveEasyConfigPath(), "utf8")).toBe(bytesBefore);
+    expect(statSync(resolveEasyConfigPath(), { bigint: true }).mtimeNs).toBe(before.mtimeNs);
+  });
+
+  it("switches off a deferred skill it has not seen, and leaves an entry the config has alone", async () => {
+    await buildBundle();
+    writeConfig({ skills: { entries: { "universal-2": { enabled: true } } } });
+
+    await boot();
+
+    expect(readEntries()["universal-1"]).toEqual({ enabled: false });
+    expect(readEntries()["universal-2"]).toEqual({ enabled: true });
   });
 });

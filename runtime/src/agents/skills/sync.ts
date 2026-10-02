@@ -1004,12 +1004,15 @@ async function syncSkillFiles(
 const SILENT_LOG = { info: () => {}, warn: () => {} };
 
 /**
- * Ensure each discovered skill is enabled in openclaw.json
- * under `skills.entries.<name>.enabled: true`.
- *
- * Only core skills + the catalogue are enabled (appear in prompt).
- * Deferred skills are set to `enabled: false` so they stay off the prompt
+ * Keep the platform's skill settings in openclaw.json: the native prompt list
+ * off, the memory-core slot off, the custom-skills directory loaded, and a
+ * `skills.entries.<name>.enabled: false` for each deferred skill (and the
+ * replaced `clawhub`) the config has no entry for, so they stay off the prompt
  * but remain readable from disk.
+ *
+ * Core skills and the catalogue get no entry: a missing entry already means
+ * enabled. An entry the config has is never flipped, either way: it is the
+ * operator's (`skills.update`, `config-skills`), and this ran at every boot.
  */
 async function ensureSkillsEnabled(
   skills: Map<string, DiscoveredSkill>,
@@ -1104,20 +1107,13 @@ export function applySkillsConfigMutations(
     log.info("skills-sync: disabled memory-core plugin (Easy uses Engram)");
   }
 
-  // Enable core skills + catalogue (exclude children -- parent routes to them)
+  // Core skills + catalogue (children excluded -- the parent routes to them)
+  // need no entry: a missing entry means enabled. This used to write
+  // `{ enabled: true }` for each, which changed nothing but the file -- a
+  // background write and a reload on every release that shipped a skill -- and
+  // flipped a core skill the operator had switched off back on at every boot.
   const coreNames = [...skills.values()].filter((s) => s.tier === "core" && !s.parent).map((s) => s.name);
-  const toEnable = [...coreNames, SKILL_CATALOGUE];
-
-  for (const skillName of toEnable) {
-    const entry = config.skills.entries[skillName];
-    if (!entry) {
-      config.skills.entries[skillName] = { enabled: true };
-      changed = true;
-    } else if (entry.enabled !== true) {
-      entry.enabled = true;
-      changed = true;
-    }
-  }
+  const enabledCount = coreNames.length + 1;
 
   // Disable old per-audience catalogues if present
   for (const oldCat of RETIRED_SKILL_CATALOGUES) {
@@ -1127,14 +1123,11 @@ export function applySkillsConfigMutations(
     }
   }
 
-  // Disable bundled skills we're replacing with our own
+  // Switch off bundled skills we're replacing with our own, unless the config
+  // already says something about them.
   for (const bundled of ["clawhub"]) {
-    const entry = config.skills.entries[bundled];
-    if (!entry) {
+    if (!config.skills.entries[bundled]) {
       config.skills.entries[bundled] = { enabled: false };
-      changed = true;
-    } else if (entry.enabled !== false) {
-      entry.enabled = false;
       changed = true;
     }
   }
@@ -1153,22 +1146,19 @@ export function applySkillsConfigMutations(
     changed = true;
   }
 
-  // Disable deferred top-level skills (keep them off the prompt).
-  // Children are skipped entirely -- they don't need config entries.
+  // Switch off deferred top-level skills the config has never seen (keep them
+  // off the prompt). An entry that exists is left alone. Children are skipped
+  // entirely -- they don't need config entries.
   const deferredNames = [...skills.values()].filter((s) => s.tier === "deferred" && !s.parent).map((s) => s.name);
 
   for (const skillName of deferredNames) {
-    const entry = config.skills.entries[skillName];
-    if (!entry) {
+    if (!config.skills.entries[skillName]) {
       config.skills.entries[skillName] = { enabled: false };
-      changed = true;
-    } else if (entry.enabled !== false) {
-      entry.enabled = false;
       changed = true;
     }
   }
 
-  return { changed, enabledCount: toEnable.length, deferredCount: deferredNames.length };
+  return { changed, enabledCount, deferredCount: deferredNames.length };
 }
 
 // ---------------------------------------------------------------------------

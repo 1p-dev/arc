@@ -35,8 +35,10 @@ describe("applySkillsConfigMutations (#88)", () => {
     expect(res.deferredCount).toBe(1); // deferred-b (child-c excluded via parent)
     expect(config.skills.limits.maxSkillsInPrompt).toBe(0);
     expect(config.plugins.slots.memory).toBe("none");
-    expect(config.skills.entries["core-a"]).toEqual({ enabled: true });
-    expect(config.skills.entries["skill-catalogue"]).toEqual({ enabled: true });
+    // A missing entry already means enabled, so a core skill and the catalogue
+    // get none: writing `{ enabled: true }` changed nothing but the file.
+    expect(config.skills.entries["core-a"]).toBeUndefined();
+    expect(config.skills.entries["skill-catalogue"]).toBeUndefined();
     expect(config.skills.entries["deferred-b"]).toEqual({ enabled: false });
     expect(config.skills.entries["clawhub"]).toEqual({ enabled: false });
     expect(config.skills.entries["child-c"]).toBeUndefined();
@@ -63,13 +65,15 @@ describe("applySkillsConfigMutations (#88)", () => {
     expect(config.skills.entries["operator-added"]).toEqual({ enabled: true });
   });
 
-  it("removes the retired per-audience catalogues and re-enables a disabled core skill", () => {
+  it("removes the retired per-audience catalogues and leaves the operator's entries alone", () => {
     const config: Record<string, any> = {
       skills: {
         entries: {
           "skill-catalogue-coordinator": { enabled: true },
           "skill-catalogue-worker": { enabled: false },
           "core-a": { enabled: false },
+          "deferred-b": { enabled: true },
+          clawhub: { enabled: true },
         },
       },
     };
@@ -77,6 +81,10 @@ describe("applySkillsConfigMutations (#88)", () => {
     expect(res.changed).toBe(true);
     expect(config.skills.entries["skill-catalogue-coordinator"]).toBeUndefined();
     expect(config.skills.entries["skill-catalogue-worker"]).toBeUndefined();
-    expect(config.skills.entries["core-a"]).toEqual({ enabled: true });
+    // Switched off, switched on, kept: an entry the config has is the
+    // operator's, and this runs at every boot.
+    expect(config.skills.entries["core-a"]).toEqual({ enabled: false });
+    expect(config.skills.entries["deferred-b"]).toEqual({ enabled: true });
+    expect(config.skills.entries["clawhub"]).toEqual({ enabled: true });
   });
 });
