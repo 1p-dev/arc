@@ -278,7 +278,7 @@ Persistent webhook triggers go away the same way other trigger subscriptions do:
 | Stored in | `webhook_registrations` table | `flow_trigger_state` table |
 | Fires when matched by | Dispatcher matching on correlationId | `fireCompiledTrigger` call |
 | HMAC verify | Trusted provider integration | At runtime via `signingSecretRef` for simple HMAC; trusted verifier for provider-specific schemes |
-| Path is the secret? | Yes (16 bytes entropy) | Yes by default; HMAC if configured |
+| Path is the secret? | Yes (16 bytes entropy) | Yes by default, and a readable name is guessable; HMAC if configured |
 | Use case | "Stripe will tell me when this charge clears" | "Every GitHub push, run the deploy flow" |
 
 Both share `/webhooks/{name}`, the HTTP route, the capability gate, and the smoke-safety convention.
@@ -292,6 +292,7 @@ Both share `/webhooks/{name}`, the HTTP route, the capability gate, and the smok
 ## Security model
 
 - **Path-is-secret** for one-shot. 16 bytes of entropy → 22 base64url chars. Anyone with the URL can deliver one callback. Don't leak the URL to logs / tickets / chat.
+- **A persistent trigger without `signingSecretRef` is protected by its name alone, and the name is readable.** `/webhooks/new-order` can be guessed, and anyone who reaches it starts a run with whatever body they send. When the provider signs its calls, declare `signingSecretRef` (and `signingHeader` / `signingAlgorithm`). When it cannot, give the trigger a name with a random part (for example `new-order-7f3k9q2m`), treat the URL as a secret, and tell the operator that the URL is the only credential.
 - **Per-provider verification in the artifact**. The runtime doesn't validate provider signatures (Stripe's `Stripe-Signature` is HMAC over a specific concat; GitHub's `X-Hub-Signature-256` is HMAC over the raw body; each is different). The artifact reads `event.payload.headers` + `event.payload.bodyRaw` and runs the provider's library function. **Always verify in production paths.**
 - **No GETs handled.** A browser pasting the URL gets a `200 {"ok":true,"hint":"webhook endpoint; POST only"}` and nothing more. No directory listing, no exposure of the registration table.
 - **Smoke-safe.** Smoke runs (`FLOWDOWN_DISABLE_EXTERNAL_SIDE_EFFECTS=1`) skip the external POST that would normally hand the URL out, so no real callbacks land during build acceptance.

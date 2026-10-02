@@ -242,6 +242,65 @@ describe("the gateway's protected stores inside a workspace", () => {
   });
 });
 
+describe("secret-bearing files in a site folder", () => {
+  const files: Record<string, string> = {
+    ".env": "PRIVATE env file",
+    ".env.local": "PRIVATE local env file",
+    ".env.production": "PRIVATE production env file",
+    ".env.example": "template with no values",
+    ".git/config": "PRIVATE repository config",
+    ".npmrc": "PRIVATE npm config",
+    ".ssh/id_ed25519": "PRIVATE key",
+    "nested/.env": "PRIVATE nested env file",
+    ".well-known/security.txt": "Contact: https://example.test/report",
+    ".well-known/x": "well-known x",
+    ".nojekyll": "",
+    ".htaccess": "Options -Indexes",
+    ".vite/manifest.json": "{}",
+  };
+
+  beforeEach(async () => {
+    for (const [relative, content] of Object.entries(files)) {
+      const target = path.join(workspaceDir, "site", relative);
+      await fs.mkdir(path.dirname(target), { recursive: true });
+      await fs.writeFile(target, content, "utf-8");
+    }
+    await registerMount("site");
+  });
+
+  it("answers as missing for environment files, a Git repository, npm credentials and SSH keys", async () => {
+    for (const rest of [
+      "/.env",
+      "/.env.local",
+      "/.env.production",
+      "/.git/config",
+      "/.git/",
+      "/.npmrc",
+      "/.ssh/id_ed25519",
+      "/nested/.env",
+      "/.ENV",
+      "/%2eenv",
+      "/assets/../.env",
+      "/.git%2fconfig",
+    ]) {
+      const res = await get(rest);
+      expect(res.status, rest).toBe(404);
+      expect(res.body, rest).not.toMatch(/PRIVATE/);
+    }
+  });
+
+  it("still serves every other dotfile, the .env.example template and the site itself", async () => {
+    expect((await get("/.env.example")).body).toBe("template with no values");
+    expect((await get("/.well-known/x")).body).toBe("well-known x");
+    expect((await get("/.well-known/security.txt")).status).toBe(200);
+    expect((await get("/.nojekyll")).status).toBe(200);
+    expect((await get("/.htaccess")).body).toBe("Options -Indexes");
+    expect((await get("/.vite/manifest.json")).body).toBe("{}");
+    expect((await get("/")).body).toContain("live");
+    expect((await get("/assets/app.css")).body).toBe("body{}");
+  });
+});
+
 describe("making a mount", () => {
   it.runIf(process.platform !== "win32")("refuses a directory that is a link out of the workspace", async () => {
     await fs.symlink(outsideDir, path.join(workspaceDir, "linked"));

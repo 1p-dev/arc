@@ -50,8 +50,23 @@ export type WebhookCreateResult =
       kind: WebhookCreateKind;
       expiresAt: number | null;
       auth: WebhookAuth;
+      /** Present when the URL is the endpoint's only credential: always, for path auth. */
+      warning?: string;
     }
   | { ok: false; error: string; reason: string };
+
+/**
+ * What the creator is told when the URL itself is the only thing between the
+ * internet and this endpoint. A chosen name is readable, so it is guessable as
+ * well; a minted one is not, but it still works for anyone it reaches.
+ */
+export function webhookUnsignedWarning(name: string, chosen: boolean): string {
+  const base =
+    "This webhook has no signing secret: anyone who has its URL can trigger it, so give the URL only to the service that calls it.";
+  return chosen
+    ? `${base} Its name "${name}" was chosen, so the URL can also be guessed; omit the name for an unguessable one, or use a persistent Flowdown webhook with a signing secret for a provider that signs its calls.`
+    : base;
+}
 
 export type WebhookCreateDeps = {
   cfg: EasyConfig;
@@ -245,6 +260,10 @@ export async function createWebhookEndpoint(
       kind: ep.kind as WebhookCreateKind,
       expiresAt: ep.expiresAt,
       auth: ep.auth,
+      // Agent-created endpoints are path auth only (refused otherwise above).
+      ...(ep.auth.mode === "path" && !ep.auth.secretRef
+        ? { warning: webhookUnsignedWarning(ep.name, Boolean(requestedName)) }
+        : {}),
     };
   } catch (err) {
     if (err instanceof WebhookEndpointNameInUseError) {

@@ -32,10 +32,9 @@ webhook  action: "create"
   // ipAllowlist?, expiresMs?
 ```
 
-Returns `{ ok, name, url, kind, auth }` -- hand the user the `url` exactly as
-returned (`<public>/webhooks/<name>`). A `POST` of `{"text":"..."}` to it delivers
-the text (notify) or runs a turn (agent_turn). Manage with `webhook action:"list"`
-and `webhook action:"revoke" id:"whk_..."`.
+Returns `{ ok, name, url, kind, auth, warning }` -- hand the user the `url` exactly as returned (`<public>/webhooks/<name>`). A `POST` of `{"text":"..."}` to it delivers the text (notify) or runs a turn (agent_turn). Manage with `webhook action:"list"` and `webhook action:"revoke" id:"whk_..."`.
+
+`warning` says the URL is the endpoint's only credential: there is no signing secret, so anyone who has the URL can trigger it. Pass it on to the user with the URL. When you chose the `name`, the warning also says the URL can be guessed, because a readable name like `orders` is the whole secret; prefer omitting the name unless a provider needs a fixed path.
 
 > **Give out `/webhooks/...`, never `/hooks/...`.** Both prefixes reach the same
 > endpoints on the gateway, but only `/webhooks` is routed to it by tenant ingress:
