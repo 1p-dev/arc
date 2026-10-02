@@ -34,7 +34,13 @@ export function mapParsed(parsed: ParsedMail, source: "imap" | "webhook", accoun
   });
 
   const headers = headersToObject(parsed.headers);
-  const authResults = parseAuthenticationResults(headers["authentication-results"] ?? "");
+  // Only the TOPMOST Authentication-Results counts. The receiving server
+  // prepends its own, so anything below it travelled with the message and
+  // could have been written by the sender; merging them let a forged lower
+  // "dmarc=pass" override the server's "dmarc=fail".
+  const topAuthHeader = topmostHeaderValue(parsed.headers, "authentication-results");
+  const authResults = parseAuthenticationResults(topAuthHeader ?? "");
+  const authHeader = describeAuthenticationResults(topAuthHeader);
 
   return {
     messageId,
@@ -57,6 +63,7 @@ export function mapParsed(parsed: ParsedMail, source: "imap" | "webhook", accoun
     })),
     headers,
     authResults,
+    authHeader,
     raw: { source, accountId },
   };
 }
@@ -149,16 +156,60 @@ function stringify(v: unknown): string {
 }
 
 /**
+ * The first value of a header that may repeat. mailparser keeps a repeated
+ * header as an array in wire order, so the first entry is the topmost line.
+ */
+function topmostHeaderValue(headers: ParsedMail["headers"], key: string): string | null {
+  const value = headers.get(key);
+  const first = Array.isArray(value) ? value[0] : value;
+  if (first == null) return null;
+  return typeof first === "string" ? first : stringify(first);
+}
+
+/**
+ * RFC 5322 comments, removed before the header is read: Gmail writes the ARC
+ * chain's own verdicts inside one (`arc=pass (i=1 spf=pass ... dmarc=pass)`),
+ * and those are not this server's results.
+ */
+function withoutComments(header: string): string {
+  let text = header;
+  let previous = "";
+  while (text !== previous) {
+    previous = text;
+    text = text.replace(/\([^()]*\)/g, " ");
+  }
+  return text;
+}
+
+/** Who wrote an Authentication-Results header, and its ARC verdict. */
+export function describeAuthenticationResults(
+  header: string | null,
+): NonNullable<NormalisedInboundEmail["authHeader"]> {
+  if (!header?.trim()) return { present: false, authServId: null, arc: "none" };
+  const text = withoutComments(header);
+  // The authserv-id is the first `;`-separated part, unless that part is
+  // already a result (`spf=pass ...`), as in Microsoft 365's header.
+  const first = text.split(";")[0]?.trim() ?? "";
+  const authServId = first && !first.includes("=") ? (first.split(/\s+/)[0]?.toLowerCase() ?? null) : null;
+  const arcMatch = /(?:^|[;\s])arc\s*=\s*([a-z]+)/i.exec(text);
+  const arcStatus = arcMatch?.[1]?.toLowerCase();
+  const arc = arcStatus === "pass" || arcStatus === "fail" ? arcStatus : "none";
+  return { present: true, authServId: authServId || null, arc };
+}
+
+/**
  * Parse an RFC 8601 Authentication-Results header for SPF/DKIM/DMARC status.
  * Accepts the common comma/semicolon-separated form emitted by Gmail, Outlook,
- * and most MTAs. Non-present mechanisms default to "none".
+ * and most MTAs. Non-present mechanisms default to "none". Comments are
+ * ignored, so a verdict quoted inside one (Gmail's ARC summary) never counts.
  */
 export function parseAuthenticationResults(header: string): NormalisedInboundEmail["authResults"] {
   const result = { spf: "none", dkim: "none", dmarc: "none" } as NormalisedInboundEmail["authResults"];
   if (!header) return result;
-  const mechRegex = /(spf|dkim|dmarc)\s*=\s*([a-z]+)/gi;
+  const text = withoutComments(header);
+  const mechRegex = /(?<![\w.-])(spf|dkim|dmarc)\s*=\s*([a-z]+)/gi;
   let m: RegExpExecArray | null;
-  while ((m = mechRegex.exec(header)) !== null) {
+  while ((m = mechRegex.exec(text)) !== null) {
     const mech = m[1]!.toLowerCase() as "spf" | "dkim" | "dmarc";
     const status = m[2]!.toLowerCase();
     if (mech === "spf" && isSpfStatus(status)) {

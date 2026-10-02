@@ -295,6 +295,8 @@ Everything here is off or empty unless the operator asks for it, apart from `rej
 | `requireDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | `"off"` | DMARC verdict the mail must clear |
 | `requireSpf` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | SPF verdict the mail must clear |
 | `requireDkim` | `"off"` \| `"not-fail"` \| `"strict"` | `"off"` | DKIM verdict the mail must clear |
+| `trustRequiresDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | `"not-fail"` | Not a filter: drops nothing. An allowlisted sender whose mail misses it (and has no `arc=pass`) is still delivered, but as unverified, so its From lends no owner authority |
+| `authServId` | string | unset | The authserv-id the receiving server writes in `Authentication-Results` (Gmail: `mx.google.com`). When set, the topmost header must carry it. A webhook account needs it for sender trust to apply at all |
 | `rejectAutoSubmitted` | bool | `true` | Rejects mail carrying an `Auto-Submitted` header: vacation replies, bounces, ticket robots |
 | `rejectNoReply` | bool | `false` | Rejects a sender whose local part is `no-reply`, `noreply`, `do-not-reply` or `donotreply` |
 | `rejectBulk` | bool | `false` | Rejects `Precedence: bulk`, `junk` or `list`, or any mail with a `List-Id` header |
@@ -429,6 +431,8 @@ Tell the operator which native reference is now unused and ask them to delete it
 | `filters.allowFrom` | string[] | Allowed sender addresses. Exact, `@domain` or `*@domain` |
 | `filters.blockFrom` | string[] | Rejected sender addresses, same three forms, checked after `allowFrom` |
 | `filters.requireSpf` / `filters.requireDkim` | `"off"` \| `"not-fail"` \| `"strict"` | SPF and DKIM gates. `not-fail` accepts a domain publishing no record; `strict` does not |
+| `filters.trustRequiresDmarc` | `"off"` \| `"not-fail"` \| `"quarantine"` \| `"strict"` | Sender trust, on by default as `"not-fail"`. Drops nothing; mail that misses it is delivered as from an unverified sender, with `trust=unverified` on its `Auth:` line |
+| `filters.authServId` | string | The receiving server's authserv-id; the topmost `Authentication-Results` must carry it. Needed on a webhook account for sender trust to apply |
 | `filters.rejectNoReply` | bool | Reject `no-reply`-style senders (default false) |
 | `filters.rejectBulk` | bool | Reject `Precedence: bulk/junk/list` or a `List-Id` header (default false) |
 | `filters.requireSubject` | regex[] | Subject must match at least one |

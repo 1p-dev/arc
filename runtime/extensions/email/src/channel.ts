@@ -25,6 +25,7 @@ import type { AcceptedEmailDispatcher } from "./host-wiring.js";
 import { InMemoryAlertEmitter, type OperatorAlertEmitter } from "./operator-alerts.js";
 import { emailOutbound } from "./outbound-adapter.js";
 import { canonicaliseSenders, checkAllowList } from "./security/sender-canonical.js";
+import { senderVerificationUnavailable } from "./security/sender-trust.js";
 import type { EmailChannelConfig, ResolvedEmailAccount } from "./types.js";
 
 type EmailIngressExpectation = { senderIds: string[] };
@@ -55,6 +56,14 @@ function readEmailConfig(cfg: unknown): LenientEmailChannelConfig {
     throw new Error("Email channel configuration is invalid. Check the account settings, then save again.");
   }
 }
+
+/**
+ * Shown beside a webhook account that names no authserv-id: the relay's
+ * message may carry no Authentication-Results of its own, so there is nothing
+ * the account can check a From against, and mail is trusted as before.
+ */
+export const SENDER_VERIFICATION_UNAVAILABLE_NOTICE =
+  "Sender verification isn't available for mail this account receives by webhook: an allowlisted From is trusted as before. Set filters.authServId to the authserv-id your mail relay writes in Authentication-Results to turn it on.";
 
 /**
  * Placeholder for an account whose raw config failed validation. Keeps the
@@ -417,6 +426,7 @@ export const emailChannelPlugin = {
         lastConnectedAt: live ? live.lastConnectedAt : (runtime?.lastConnectedAt ?? null),
         lastInboundAt: live ? live.lastInboundAt : (runtime?.lastInboundAt ?? null),
         lastOutboundAt: live ? live.lastOutboundAt : (runtime?.lastOutboundAt ?? null),
+        ...(senderVerificationUnavailable(account) ? { notices: [SENDER_VERIFICATION_UNAVAILABLE_NOTICE] } : {}),
       };
     },
     collectStatusIssues(accounts) {

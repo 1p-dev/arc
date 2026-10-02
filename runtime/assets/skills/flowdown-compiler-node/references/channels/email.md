@@ -110,6 +110,8 @@ The order, first reject wins, with the stage tag each rejection carries in brack
 
 `requireSpf` and `requireDkim` each take `off`, `not-fail` or `strict`. `requireDmarc` takes `off`, `not-fail`, `quarantine` or `strict`.
 
+`trustRequiresDmarc` (same four values, default `not-fail`) is not a gate and rejects nothing: a flow receives every mail exactly as before. When an allowlisted sender's mail misses it, the header block's `Auth:` line ends with ` trust=unverified` and the turn carries no owner authority. All auth verdicts come from the topmost `Authentication-Results` only, the receiving server's own.
+
 The owner-only `channel_inbound` tool with action `test_filters` is the dry run: give it a sender and a subject and it reports every gate in order as accept, reject or off, plus all three auth verdicts and the resolved sender set, sending nothing. Reach for it before asking the operator to widen a filter, and before concluding the flow's trigger is at fault.
 
 A mail no flow claimed reaches the agent unless the account says otherwise: `channels.email.accounts.<accountId>.inbound.unclaimed` is `"agent"` (the default) or `"none"`, with `channels.email.inbound.unclaimed` as the channel-wide fallback. `none` means no agent turn and no chat, while observers still fire, so an observing flow still runs on a mail the agent never sees.

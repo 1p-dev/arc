@@ -58,7 +58,7 @@ const NOOP_DISPATCHER = {
  * `RawBody` (a separate MsgContext field) keeps the unprefixed original
  * body for callers that explicitly want it.
  */
-export function composeAgentBody(email: NormalisedInboundEmail): string {
+export function composeAgentBody(email: NormalisedInboundEmail, options: { senderUnverified?: boolean } = {}): string {
   const originalBody = email.strippedBodyText || email.bodyText || "";
   const headerLines: string[] = [];
   const subject = email.subject?.trim();
@@ -69,10 +69,33 @@ export function composeAgentBody(email: NormalisedInboundEmail): string {
   else if (fromAddress) headerLines.push(`From: ${fromAddress}`);
   const auth = email.authResults;
   if (auth) {
-    headerLines.push(`Auth: dmarc=${auth.dmarc} spf=${auth.spf} dkim=${auth.dkim}`);
+    // `trust=unverified`: the From is on the allowlist but the mail did not
+    // show it came from there (security/sender-trust.ts).
+    const trust = options.senderUnverified ? " trust=unverified" : "";
+    headerLines.push(`Auth: dmarc=${auth.dmarc} spf=${auth.spf} dkim=${auth.dkim}${trust}`);
   }
   if (headerLines.length === 0) return originalBody;
   return `${headerLines.join("\n")}\n\n${originalBody}`;
+}
+
+/**
+ * Is this address one of the gateway's configured owners
+ * (`commands.ownerAllowFrom`, bare or `email:`-prefixed)? The account
+ * allowlist is the other way an email address becomes the owner, and the
+ * pipeline already answered that one.
+ */
+function isConfiguredOwner(address: string, cfg: unknown): boolean {
+  const entries = (cfg as { commands?: { ownerAllowFrom?: unknown } } | null)?.commands?.ownerAllowFrom;
+  if (!address || !Array.isArray(entries)) return false;
+  const wanted = address.trim().toLowerCase();
+  return entries.some(
+    (entry) =>
+      typeof entry === "string" &&
+      entry
+        .trim()
+        .toLowerCase()
+        .replace(/^email:/, "") === wanted,
+  );
 }
 
 /**
@@ -107,7 +130,21 @@ export async function dispatchAcceptedEmail(params: {
     throw new Error(`email route rejected for account=${accountId}: matched binding agent is unavailable`);
   }
 
-  const agentBody = composeAgentBody(email);
+  // Sender trust (security/sender-trust.ts). Delivery is unchanged either
+  // way; an unverified From only loses the owner authority it would lend.
+  const trust = outcome.senderTrust;
+  const senderUnverified = trust?.kind === "unverified";
+  const downgraded = senderUnverified && (trust.allowlisted || isConfiguredOwner(fromAddress, cfg));
+  if (downgraded) {
+    const domain = fromAddress.includes("@") ? fromAddress.slice(fromAddress.lastIndexOf("@") + 1) : "unknown";
+    console.log(
+      `[email-channel] sender trust downgraded account=${accountId} dmarc=${email.authResults.dmarc} ` +
+        `arc=${email.authHeader?.arc ?? "none"} requirement=${trust.requirement} ` +
+        `authserv=${email.authHeader?.authServId ?? "none"} source=${email.raw.source} fromDomain=${domain}`,
+    );
+  }
+
+  const agentBody = composeAgentBody(email, { senderUnverified: downgraded });
 
   // Build the legacy MsgContext shape. finalizeInboundContext fills in the
   // BodyForAgent / BodyForCommands derived fields and normalises types.
@@ -140,6 +177,7 @@ export async function dispatchAcceptedEmail(params: {
     // by virtue of being delivered to our inbox.
     WasMentioned: true,
     CommandAuthorized: true,
+    ...(senderUnverified ? { SenderIdentityUnverified: true } : {}),
   });
 
   // Fire dispatch. The framework runs the message_received hook (which the

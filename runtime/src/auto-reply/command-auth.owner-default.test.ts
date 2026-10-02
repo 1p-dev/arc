@@ -253,3 +253,42 @@ describe("owner authority is a property of the session", () => {
     expect(auth.ownerAuthoritySource).toBe("none");
   });
 });
+
+describe("a sender the ingress could not verify", () => {
+  const cfg = {
+    channels: { discord: {} },
+    commands: { ownerAllowFrom: ["456"] },
+  } as EasyConfig;
+  const ownerCtx = (extra: Partial<MsgContext> = {}) =>
+    ({
+      Provider: "discord",
+      Surface: "discord",
+      ChatType: "direct",
+      From: "discord:456",
+      SenderId: "456",
+      ...extra,
+    }) as MsgContext;
+
+  it("does not borrow the owner's identity", () => {
+    expect(resolveCommandAuthorization({ ctx: ownerCtx(), cfg, commandAuthorized: true }).senderIsOwner).toBe(true);
+    const unverified = resolveCommandAuthorization({
+      ctx: ownerCtx({ SenderIdentityUnverified: true }),
+      cfg,
+      commandAuthorized: true,
+    });
+    expect(unverified.senderIsOwner).toBe(false);
+  });
+
+  it("does not inherit the session's owner stamp", () => {
+    const stranger = { From: "discord:789", SenderId: "789", SessionOwnerAuthority: true };
+    expect(resolveCommandAuthorization({ ctx: ownerCtx(stranger), cfg, commandAuthorized: true }).senderIsOwner).toBe(
+      true,
+    );
+    const unverified = resolveCommandAuthorization({
+      ctx: ownerCtx({ ...stranger, SenderIdentityUnverified: true }),
+      cfg,
+      commandAuthorized: true,
+    });
+    expect(unverified.senderIsOwner).toBe(false);
+  });
+});

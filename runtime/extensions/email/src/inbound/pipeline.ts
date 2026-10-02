@@ -17,6 +17,7 @@
 import type { OperatorAlertEmitter } from "../operator-alerts.js";
 import { derivePeer, type SessionPeer } from "../route/session-key.js";
 import { canonicaliseSenders } from "../security/sender-canonical.js";
+import { assessSenderTrust, type SenderTrust } from "../security/sender-trust.js";
 import type { NormalisedInboundEmail, ResolvedEmailAccount } from "../types.js";
 import { classifyBounce } from "./bounce-classifier.js";
 import { DedupeCache, hashBody } from "./dedupe.js";
@@ -27,6 +28,8 @@ export type AcceptedInbound = {
   outcome: "accept";
   message: NormalisedInboundEmail;
   peer: SessionPeer;
+  /** Whether the From can be believed (`security/sender-trust.ts`). Absent means not assessed. */
+  senderTrust?: SenderTrust;
 };
 
 export type RejectedInbound = {
@@ -47,6 +50,7 @@ export type AutoReplyOutcome = {
   outcome: "autoreply";
   message: NormalisedInboundEmail;
   peer: SessionPeer;
+  senderTrust?: SenderTrust;
 };
 
 export type InboundOutcome = AcceptedInbound | RejectedInbound | BounceOutcome | AutoReplyOutcome;
@@ -156,11 +160,15 @@ export async function processMessage(ctx: PipelineContext, message: NormalisedIn
     `[email-channel] auth account=${ctx.account.accountId} dmarc=${message.authResults.dmarc} spf=${message.authResults.spf} dkim=${message.authResults.dkim} from=${senders.primary || "?"}`,
   );
 
+  // Sender trust decides nothing about delivery: it travels with the message
+  // so the dispatch can withhold owner authority from a From it cannot believe.
+  const senderTrust = assessSenderTrust(message, ctx.account.filters);
+
   // 5. Auto-reply classification is informational — still routed, callers
   // may choose to elide agent run for autoreplies.
   if (bounce.kind === "autoreply") {
-    return { outcome: "autoreply", message, peer };
+    return { outcome: "autoreply", message, peer, senderTrust };
   }
 
-  return { outcome: "accept", message, peer };
+  return { outcome: "accept", message, peer, senderTrust };
 }

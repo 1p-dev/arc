@@ -519,12 +519,18 @@ export function resolveCommandAuthorization(params: {
     from,
     chatType: ctx.ChatType,
   });
-  const matchedSender = ownerList.length
-    ? senderCandidates.find((candidate) => ownerList.includes(candidate))
-    : undefined;
-  const matchedCommandOwner = ownerCandidatesForCommands.length
-    ? senderCandidates.find((candidate) => ownerCandidatesForCommands.includes(candidate))
-    : undefined;
+  // A sender the ingress could not verify (`SenderIdentityUnverified`) matches
+  // nobody: a forged From must not borrow the owner's identity, here or
+  // through the session's inherited stamp below.
+  const identityUnverified = ctx.SenderIdentityUnverified === true;
+  const matchedSender =
+    ownerList.length && !identityUnverified
+      ? senderCandidates.find((candidate) => ownerList.includes(candidate))
+      : undefined;
+  const matchedCommandOwner =
+    ownerCandidatesForCommands.length && !identityUnverified
+      ? senderCandidates.find((candidate) => ownerCandidatesForCommands.includes(candidate))
+      : undefined;
   const senderId = matchedSender ?? senderCandidates[0];
 
   const enforceOwner = Boolean(
@@ -543,7 +549,7 @@ export function resolveCommandAuthorization(params: {
   // connection relaying it happens to be admin-scoped.
   const ownerAuthority = resolveSessionOwnerAuthority({
     sessionOwnerAuthority: ctx.SessionOwnerAuthority,
-    senderIsExternalUser: ctx.SenderIsExternalUser,
+    senderIsExternalUser: identityUnverified || ctx.SenderIsExternalUser,
     // The provenance the ingress declared, so the resolver's remote-peer rule
     // applies on this path too rather than only on the two gateway methods.
     ...(ctx.InputProvenance ? { senderProvenanceKind: ctx.InputProvenance.kind } : {}),

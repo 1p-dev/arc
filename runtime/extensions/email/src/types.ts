@@ -91,6 +91,18 @@ export type NormalisedInboundEmail = {
     dkim: "pass" | "fail" | "none";
     dmarc: "pass" | "fail" | "quarantine" | "reject" | "none";
   };
+  /**
+   * What the topmost Authentication-Results header (the receiving server's
+   * own; a sender can only add headers below it) says about itself: who wrote
+   * it, and its ARC verdict. Absent on hand-built messages; `present: false`
+   * when the mail carried no Authentication-Results at all.
+   */
+  authHeader?: {
+    present: boolean;
+    /** The header's authserv-id, lowercased, or null when it names none (Microsoft 365 writes none). */
+    authServId: string | null;
+    arc: "pass" | "fail" | "none";
+  };
   raw: { source: "imap" | "webhook"; accountId: string };
 };
 
