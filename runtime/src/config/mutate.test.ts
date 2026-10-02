@@ -389,6 +389,32 @@ describe("acquireConfigLock", () => {
   });
 });
 
+describe("mutateConfigFile on a config that does not exist yet", () => {
+  it("creates it, as a first write does", async () => {
+    fs.rmSync(configPath());
+
+    const outcome = await mutateConfigFile((config) => {
+      config.gateway = { port: 18790 };
+      return "created";
+    });
+
+    expect(outcome).toBe("created");
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8"))).toMatchObject({ gateway: { port: 18790 } });
+  });
+
+  it("still refuses an empty file rather than writing over what recovery restores", async () => {
+    fs.writeFileSync(configPath(), "", "utf-8");
+
+    await expect(
+      mutateConfigFile((config) => {
+        config.gateway = { port: 18790 };
+        return true;
+      }),
+    ).rejects.toThrow();
+    expect(fs.readFileSync(configPath(), "utf-8")).toBe("");
+  });
+});
+
 describe("mutateConfigFile after a lost compare-and-swap", () => {
   /**
    * A writer that does not take the lock -- a hand edit, an older tool -- can

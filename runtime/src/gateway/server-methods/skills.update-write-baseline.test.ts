@@ -1,4 +1,5 @@
-// `skills.update` over RPC must be able to write on a booted runtime (#664).
+// `skills.update` over RPC must be able to write on a booted runtime (#664),
+// and since 2026-10-02 it is a `mutateConfigFile` mutation of the fresh config.
 //
 // Same class as `agents.create`: the candidate is spread out of `loadConfig()`,
 // which on a gateway is the provenance-free runtime snapshot, so
@@ -12,15 +13,14 @@
 // The fixture is the one that measured the create (`withBootedGateway`), so the
 // two members are compared on identical ground.
 import fsSync from "node:fs";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Fires immediately after the handler reads its write baseline, and is how the
- * REAL-conflict case below makes that baseline genuinely stale. It hangs off the
- * baseline read rather than off `loadConfig()`: a hook on the load would clobber
- * the file BEFORE the baseline is taken, so the write would succeed against the
- * clobbered state instead of losing. The case asserts the hook actually fired,
- * so it cannot pass on a build where `skills.update` reads no baseline at all.
+ * Fires immediately after a write baseline is read. `skills.update` writes
+ * through `mutateConfigFile`, which reads the file under the config lock, then
+ * the baseline, then writes: an edit made here comes from outside the lock, the
+ * only kind that can still overtake the write. The cases assert the hook fired,
+ * so they cannot pass on a build where the write reads no baseline at all.
  */
 const baselineReadHook = vi.hoisted(() => ({
   afterRead: undefined as (() => void) | undefined,
@@ -29,25 +29,7 @@ const baselineReadHook = vi.hoisted(() => ({
   writeOptions: [] as Array<Record<string, unknown> | undefined>,
 }));
 
-// Wrapped rather than replaced: everything below runs the REAL config I/O
-// against a real file, and these two spies only record what passed through.
-vi.mock("../../config/config.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../config/config.js")>();
-  return {
-    ...actual,
-    readConfigFileSnapshotForWrite: async (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
-      const result = await actual.readConfigFileSnapshotForWrite(...args);
-      baselineReadHook.calls += 1;
-      baselineReadHook.afterRead?.();
-      return result;
-    },
-    writeConfigFile: async (...args: Parameters<typeof actual.writeConfigFile>) => {
-      baselineReadHook.writeOptions.push(args[1] as Record<string, unknown> | undefined);
-      return await actual.writeConfigFile(...args);
-    },
-  };
-});
-
+import * as io from "../../config/io.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { skillsHandlers } from "./skills.js";
@@ -78,11 +60,29 @@ function readConfigDocument(configPath: string): {
   return JSON.parse(fsSync.readFileSync(configPath, "utf-8")) as ReturnType<typeof readConfigDocument>;
 }
 
+// Wrapped rather than replaced: everything below runs the REAL config I/O
+// against a real file, and these two spies only record what passed through.
 beforeEach(() => {
   baselineReadHook.afterRead = undefined;
   baselineReadHook.calls = 0;
   baselineReadHook.writeOptions = [];
   setRuntimeConfigSnapshotRefreshHandler(null);
+  const realRead = io.readConfigFileSnapshotForWrite;
+  const realWrite = io.writeConfigFile;
+  vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+    const result = await realRead(...args);
+    baselineReadHook.calls += 1;
+    baselineReadHook.afterRead?.();
+    return result;
+  });
+  vi.spyOn(io, "writeConfigFile").mockImplementation(async (...args) => {
+    baselineReadHook.writeOptions.push(args[1] as Record<string, unknown> | undefined);
+    return await realWrite(...args);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("skills.update on a booted gateway", () => {
@@ -124,26 +124,41 @@ describe("skills.update on a booted gateway", () => {
     });
   });
 
-  it("says a real conflict is a conflict, in the typed error the caller can act on", async () => {
-    // The refusal must survive the fix -- for a caller that really is overtaken
-    // it is the truth. What must change is its SHAPE: a typed INVALID_REQUEST
-    // over the wire, not a rejected handler promise.
+  it("keeps an overtaking writer's change to another key, and makes its own", async () => {
+    // A writer outside the lock replaces the file between the update's read and
+    // its write. The update loses that compare-and-swap, has written nothing,
+    // re-reads and applies its change to what the other writer left: both land.
     await withBootedGateway(async ({ configPath }) => {
       baselineReadHook.afterRead = () => {
-        fsSync.writeFileSync(
-          configPath,
-          `${JSON.stringify({ logging: { level: "debug-overtaken" } }, null, 2)}\n`,
-          "utf-8",
-        );
+        baselineReadHook.afterRead = undefined;
+        fsSync.writeFileSync(configPath, `${JSON.stringify({ logging: { level: "debug" } }, null, 2)}\n`, "utf-8");
       };
 
       const { promise, respond } = callSkillsUpdate({ skillKey: "web-search", enabled: true });
       await expect(promise).resolves.toBeUndefined();
 
-      // The control on this case: the conflict has to have come FROM a
-      // conflict. A build whose `skills.update` reads no baseline never fires
-      // this hook, and the case then fails rather than agreeing for the wrong
-      // reason.
+      // The control: the overtaking edit has to have happened.
+      expect(baselineReadHook.calls).toBeGreaterThanOrEqual(2);
+      expect(respondRefusals(respond)).toEqual([]);
+      expect(readConfigDocument(configPath).logging?.level).toBe("debug");
+      expect(readConfigDocument(configPath).skills?.entries?.["web-search"]).toMatchObject({ enabled: true });
+    });
+  });
+
+  it("says a real conflict is a conflict when the overtaking writer changed the same entry", async () => {
+    // The refusal must survive the fix -- for a caller overtaken on the very key
+    // it is changing it is the truth, and re-applying would put its value over
+    // theirs. What it says is the typed UNAVAILABLE the caller can act on.
+    await withBootedGateway(async ({ configPath }) => {
+      const theirs = { skills: { entries: { "web-search": { enabled: false } } }, logging: { level: "info" } };
+      baselineReadHook.afterRead = () => {
+        baselineReadHook.afterRead = undefined;
+        fsSync.writeFileSync(configPath, `${JSON.stringify(theirs, null, 2)}\n`, "utf-8");
+      };
+
+      const { promise, respond } = callSkillsUpdate({ skillKey: "web-search", enabled: true });
+      await expect(promise).resolves.toBeUndefined();
+
       expect(baselineReadHook.calls).toBeGreaterThanOrEqual(1);
       expect(respond).toHaveBeenCalledWith(
         false,
@@ -153,11 +168,8 @@ describe("skills.update on a booted gateway", () => {
           message: expect.stringMatching(/another process was writing the config/iu),
         }),
       );
-      // Nothing was changed, exactly as the message promises. The positive
-      // control for this negative is the case above, which writes the same key
-      // on the same fixture.
-      expect(readConfigDocument(configPath).skills?.entries?.["web-search"]).toBeUndefined();
-      expect(readConfigDocument(configPath).logging?.level).toBe("debug-overtaken");
+      // Nothing was changed, exactly as the message promises: their value stands.
+      expect(readConfigDocument(configPath).skills?.entries?.["web-search"]).toEqual({ enabled: false });
     });
   });
 

@@ -52,6 +52,26 @@ vi.mock("../../config/config.js", async (importOriginal) => ({
   writeConfigFile: mocks.writeConfigFile,
 }));
 
+// The handlers write through `mutateConfigFile`. Here the fresh config is the
+// `loadConfig` fixture and the write is the `writeConfigFile` mock, one attempt,
+// so a rejection of the mock is a conflict `mutateConfigFile` could not absorb.
+// Its own re-reads and same-key refusals are `mutate.test.ts`'s subject.
+vi.mock("../../config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/mutate.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown, opts?: unknown) => {
+      const fresh = structuredClone(mocks.loadConfigReturn);
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await (mocks.writeConfigFile as unknown as (config: unknown, options: unknown) => Promise<void>)(fresh, opts);
+      return result;
+    },
+  };
+});
+
 vi.mock("../../config/agent-files.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../config/agent-files.js")>()),
   clearAgentDeletionTombstone: mocks.clearAgentDeletionTombstone,
@@ -136,9 +156,6 @@ vi.mock("node:fs/promises", async () => {
 
 const { ConfigWriteConflictError } = await import("../../config/config.js");
 const { __testing: agentsTesting, agentsHandlers } = await import("./agents.js");
-// The bounded re-derive loop (0.3.222) would otherwise keep every always-
-// rejecting mock below busy for fifteen seconds; 0 keeps the #572 shape.
-agentsTesting.setCreateConflictDeadlineMsForTests(0);
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                            */
@@ -307,9 +324,6 @@ describe("agents.create", () => {
   });
 
   it("keeps a tombstoned id untouched when the create commit conflicts", async () => {
-    // Two rejections since #572: one conflict is now absorbed by a single
-    // internal retry, so a test that rejects once no longer reaches the
-    // refusal path it was written to exercise.
     mocks.writeConfigFile.mockRejectedValue(new ConfigWriteConflictError());
 
     const { respond, promise } = makeCall("agents.create", {
@@ -333,10 +347,11 @@ describe("agents.create", () => {
     );
   });
 
-  // #572. Two halves of one report: a refused create left the agent directory
-  // behind (78 -> 77 on removal), and the refusal itself was unavoidable for a
-  // one-shot caller because the remedy it prescribed could not work.
-  it("absorbs a single write conflict rather than refusing", async () => {
+  // #572 gave the create a re-derive of its own, and 0.3.222 a bounded loop.
+  // Both now live in `mutateConfigFile`, for every writer; a handler that also
+  // looped would multiply its attempts, so a conflict that reaches it is the
+  // answer.
+  it("leaves the re-reading to mutateConfigFile: a conflict that reaches the handler is answered", async () => {
     mocks.writeConfigFile.mockReset();
     mocks.writeConfigFile.mockResolvedValue(undefined);
     mocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
@@ -347,36 +362,8 @@ describe("agents.create", () => {
     });
     await promise;
 
-    expect(mocks.writeConfigFile).toHaveBeenCalledTimes(2);
-    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
-    expect(mocks.fsRm).not.toHaveBeenCalled();
-  });
-
-  it("re-derives for a bounded time until the write lands", async () => {
-    // [BEHAVIOUR, 0.3.221 delta read, operator ruling 2026-09-11] Six creates
-    // from one client: one landed, four were refused UNAVAILABLE within a
-    // second of it, because the single #572 re-derive lost to the next winner.
-    // A writer waits a bounded time; the bound is the config lock's own.
-    agentsTesting.setCreateConflictDeadlineMsForTests(2000);
-    try {
-      mocks.writeConfigFile.mockReset();
-      mocks.writeConfigFile.mockResolvedValue(undefined);
-      for (let i = 0; i < 4; i += 1) {
-        mocks.writeConfigFile.mockRejectedValueOnce(new ConfigWriteConflictError());
-      }
-
-      const { respond, promise } = makeCall("agents.create", {
-        name: "Test Agent",
-        workspace: "/home/user/agents/test",
-      });
-      await promise;
-
-      expect(mocks.writeConfigFile).toHaveBeenCalledTimes(5);
-      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
-      expect(mocks.fsRm).not.toHaveBeenCalled();
-    } finally {
-      agentsTesting.setCreateConflictDeadlineMsForTests(0);
-    }
+    expect(mocks.writeConfigFile).toHaveBeenCalledTimes(1);
+    expect(respond).toHaveBeenCalledWith(false, undefined, expect.objectContaining({ code: "UNAVAILABLE" }));
   });
 
   it("says what actually happened when the retry also loses", async () => {
@@ -390,7 +377,7 @@ describe("agents.create", () => {
     });
     await Promise.resolve(promise).catch(() => undefined);
 
-    expect(mocks.writeConfigFile).toHaveBeenCalledTimes(2);
+    expect(mocks.writeConfigFile).toHaveBeenCalledTimes(1);
     const message = String(respond.mock.calls.at(-1)?.[2]?.message ?? "");
     // The old wording asked the caller to reload and retry, which does nothing
     // for a caller whose baseline is already fresh: it is not stale, it is
@@ -718,11 +705,10 @@ describe("agents.delete", () => {
     expect(mocks.trashAgentData).not.toHaveBeenCalled();
     expect(respond).not.toHaveBeenCalledWith(true, expect.anything(), undefined);
     if (_label === "conflict") {
-      // Delete does NOT retry -- that is deliberate (#572 scoped the retry to
-      // create) -- but it shares the refusal wording, and the wording changed:
-      // "reload the agent list and retry" prescribed a remedy that does nothing
-      // for a caller whose baseline is already fresh, and never said the part
-      // that matters, which is that nothing was changed.
+      // The shared refusal wording: "reload the agent list and retry"
+      // prescribed a remedy that does nothing for a caller whose baseline is
+      // already fresh, and never said the part that matters, which is that
+      // nothing was changed.
       expect(respond).toHaveBeenCalledWith(
         false,
         undefined,

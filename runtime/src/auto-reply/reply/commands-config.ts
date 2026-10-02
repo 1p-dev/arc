@@ -7,10 +7,11 @@ import {
   unsetConfigValueAtPath,
 } from "../../config/config-paths.js";
 import {
-  readConfigFileSnapshotForWrite,
+  isConfigWriteConflictError,
+  readConfigFileSnapshot,
   validateConfigObjectWithPlugins,
-  writeConfigFile,
 } from "../../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import {
   getConfigOverrides,
   resetConfigOverrides,
@@ -97,11 +98,7 @@ export const handleConfigCommand: CommandHandler = async (params, allowTextComma
     }
   }
 
-  // `/config` edits a structuredClone of the parsed config and persists the
-  // Zod-validated result; both drop the read provenance the writer looks for,
-  // so the baseline from this read has to travel with every write below or the
-  // command is refused as an untracked candidate (#439).
-  const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+  const snapshot = await readConfigFileSnapshot();
   if (!snapshot.valid || !snapshot.parsed || typeof snapshot.parsed !== "object") {
     return {
       shouldContinue: false,
@@ -138,46 +135,73 @@ export const handleConfigCommand: CommandHandler = async (params, allowTextComma
     };
   }
 
-  if (configCommand.action === "unset") {
-    const removed = unsetConfigValueAtPath(parsedBase, parsedWritePath ?? []);
-    if (!removed) {
-      return {
-        shouldContinue: false,
-        reply: { text: `⚙️ No config value found for ${configCommand.path}.` },
-      };
-    }
-    const validated = validateConfigObjectWithPlugins(parsedBase);
-    if (!validated.ok) {
-      const issue = validated.issues[0];
-      return {
-        shouldContinue: false,
-        reply: {
-          text: `⚠️ Config invalid after unset (${issue.path}: ${issue.message}).`,
-        },
-      };
-    }
-    await writeConfigFile(validated.config, writeOptions);
-    return {
-      shouldContinue: false,
-      reply: { text: `⚙️ Config updated: ${configCommand.path} removed.` },
+  if (configCommand.action === "unset" || configCommand.action === "set") {
+    // A mutation of the fresh config under the config lock, so a writer that
+    // commits while the command runs neither refuses it nor is reverted by it.
+    // The validity check above is a quick answer; the mutation validates the
+    // config it actually changes.
+    const action = configCommand.action;
+    const setValue = configCommand.action === "set" ? configCommand.value : undefined;
+    // What the last run of the mutation decided, when it decided not to write.
+    const skipped: { missing: boolean; invalid: { path: string; message: string } | null } = {
+      missing: false,
+      invalid: null,
     };
-  }
-
-  if (configCommand.action === "set") {
-    setConfigValueAtPath(parsedBase, parsedWritePath ?? [], configCommand.value);
-    const validated = validateConfigObjectWithPlugins(parsedBase);
-    if (!validated.ok) {
-      const issue = validated.issues[0];
+    try {
+      const outcome = await mutateConfigFile(
+        (fresh) => {
+          skipped.missing = false;
+          skipped.invalid = null;
+          if (action === "unset") {
+            if (!unsetConfigValueAtPath(fresh, parsedWritePath ?? [])) {
+              skipped.missing = true;
+              return SKIP_WRITE;
+            }
+          } else {
+            setConfigValueAtPath(fresh, parsedWritePath ?? [], setValue);
+          }
+          const validated = validateConfigObjectWithPlugins(fresh);
+          if (!validated.ok) {
+            const issue = validated.issues[0];
+            skipped.invalid = { path: issue.path, message: issue.message };
+            return SKIP_WRITE;
+          }
+          return true;
+        },
+        { label: "chat/config" },
+      );
+      if (outcome === SKIP_WRITE && skipped.missing) {
+        return {
+          shouldContinue: false,
+          reply: { text: `⚙️ No config value found for ${configCommand.path}.` },
+        };
+      }
+      if (outcome === SKIP_WRITE && skipped.invalid) {
+        return {
+          shouldContinue: false,
+          reply: {
+            text: `⚠️ Config invalid after ${action} (${skipped.invalid.path}: ${skipped.invalid.message}).`,
+          },
+        };
+      }
+    } catch (error) {
+      if (!isConfigWriteConflictError(error)) {
+        throw error;
+      }
       return {
         shouldContinue: false,
         reply: {
-          text: `⚠️ Config invalid after set (${issue.path}: ${issue.message}).`,
+          text: "⚠️ Config not changed: another process was writing the config at the same time. Try again shortly.",
         },
       };
     }
-    await writeConfigFile(validated.config, writeOptions);
-    const valueLabel =
-      typeof configCommand.value === "string" ? `"${configCommand.value}"` : JSON.stringify(configCommand.value);
+    if (action === "unset") {
+      return {
+        shouldContinue: false,
+        reply: { text: `⚙️ Config updated: ${configCommand.path} removed.` },
+      };
+    }
+    const valueLabel = typeof setValue === "string" ? `"${setValue}"` : JSON.stringify(setValue);
     return {
       shouldContinue: false,
       reply: {

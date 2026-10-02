@@ -1,27 +1,26 @@
 import { describe, expect, it, vi } from "vitest";
 
 let writtenConfig: unknown = null;
-let writtenOptions: Record<string, unknown> | undefined;
+let writtenLabel: string | undefined;
 
-// `importOriginal` spread, not a hand-listed factory: a hand-listed one makes
-// `skills.ts` fail at IMPORT the moment it binds another name from this module,
-// so the suite goes dark rather than red. It did exactly that when #664 added
-// the baseline read here.
-vi.mock("../../config/config.js", async (importOriginal) => {
+// `skills.update` is a mutation of the fresh config (`mutateConfigFile`). Here
+// the fresh config is a fixture and the mutated one is captured, so this case is
+// about the normalisation; the transaction under it is `mutate.test.ts`'s.
+vi.mock("../../config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../config/mutate.js")>();
   return {
-    ...(await importOriginal<typeof import("../../config/config.js")>()),
-    loadConfig: () => ({
-      skills: {
-        entries: {},
-      },
-    }),
-    readConfigFileSnapshotForWrite: async (options?: { writerLabel?: string }) => ({
-      snapshot: null,
-      writeOptions: { expectedConfigSource: "test-baseline", ...options },
-    }),
-    writeConfigFile: async (cfg: unknown, options?: Record<string, unknown>) => {
-      writtenConfig = cfg;
-      writtenOptions = options;
+    ...actual,
+    mutateConfigFile: async (
+      mutator: (config: Record<string, unknown>) => unknown,
+      opts?: { label?: string },
+    ): Promise<unknown> => {
+      const fresh: Record<string, unknown> = { skills: { entries: {} } };
+      const result = await mutator(fresh);
+      if (result !== actual.SKIP_WRITE) {
+        writtenConfig = fresh;
+        writtenLabel = opts?.label;
+      }
+      return result;
     },
   };
 });
@@ -31,7 +30,7 @@ const { skillsHandlers } = await import("./skills.js");
 describe("skills.update", () => {
   it("strips embedded CR/LF from apiKey", async () => {
     writtenConfig = null;
-    writtenOptions = undefined;
+    writtenLabel = undefined;
 
     let ok: boolean | null = null;
     let error: unknown = null;
@@ -61,9 +60,7 @@ describe("skills.update", () => {
         },
       },
     });
-    // The write is handed the baseline it read, rather than being called bare
-    // (#664). Cheap here, and it is the wiring the write-baseline suite proves
-    // against real config I/O.
-    expect(writtenOptions).toMatchObject({ expectedConfigSource: "test-baseline" });
+    // The write names itself, so the `Config overwrite:` line says who made it (#664).
+    expect(writtenLabel).toBe("gateway/skills.update");
   });
 });

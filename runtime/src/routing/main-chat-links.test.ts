@@ -27,6 +27,29 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   writeConfigFile: writeConfigFileMock,
 }));
 
+// The sweep writes through `mutateConfigFile`. Here the config it mutates is the
+// snapshot the read mock answers and a write goes to the write mock, so these
+// cases test the sweep; the transaction under it is `mutate.test.ts`'s subject.
+vi.mock("../config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/mutate.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
+      const { snapshot } = await readForWriteMock();
+      if (!snapshot.valid) {
+        throw new Error("config invalid; nothing was written");
+      }
+      const fresh = structuredClone(snapshot.resolved) as Record<string, unknown>;
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await writeConfigFileMock(fresh);
+      return result;
+    },
+  };
+});
+
 const { SessionStore } = await import("../config/sessions.js");
 const { clearStartupDegraded, markStartupDegraded } = await import("../infra/startup-degraded.js");
 const { runLegacyDeliveryLinkSweep } = await import("./legacy-dm-link-sweep.js");

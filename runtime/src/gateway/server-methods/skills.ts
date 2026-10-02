@@ -11,13 +11,9 @@ import { buildWorkspaceSkillStatus } from "../../agents/skills-status.js";
 import { loadWorkspaceSkillEntries, type SkillEntry } from "../../agents/skills.js";
 import { listUnresolvedDeclaredSkills } from "../../agents/skills/declared-status.js";
 import { listAgentWorkspaceDirs } from "../../agents/workspace-dirs.js";
-import type { EasyConfig } from "../../config/config.js";
-import {
-  isConfigWriteConflictError,
-  loadConfig,
-  readConfigFileSnapshotForWrite,
-  writeConfigFile,
-} from "../../config/config.js";
+import type { EasyConfig, SkillConfig } from "../../config/config.js";
+import { isConfigWriteConflictError, loadConfig } from "../../config/config.js";
+import { mutateConfigFile } from "../../config/mutate.js";
 import { getRemoteSkillEligibility } from "../../infra/skills-remote.js";
 import { resolveProjectSkillLibraryRoot } from "../../projects/skills-store.js";
 import { getProject } from "../../projects/store.js";
@@ -295,65 +291,59 @@ export const skillsHandlers: GatewayRequestHandlers = {
       apiKey?: string;
       env?: Record<string, string>;
     };
-    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
-    // during boot and carries no read provenance -- so spreading it into a
-    // candidate preserves nothing, and `writeConfigFile` refuses the result with
-    // a concurrency message no concurrent writer earned (#664). Take the
-    // baseline from the file itself, exactly as `agents.*` do.
-    //
-    // BEFORE the `loadConfig()` the candidate is built from, never after. A
-    // baseline read afterwards would name a file state newer than the config the
-    // candidate was derived from, so an edit that landed in between would be
-    // overwritten by a write that believes it is current -- the
-    // compare-and-swap turned off rather than satisfied. Taken first it can only
-    // ever refuse too eagerly.
-    const { writeOptions } = await readConfigFileSnapshotForWrite({
-      writerLabel: SKILLS_UPDATE_WRITER_LABEL,
-    });
-    const cfg = loadConfig();
-    const skills = cfg.skills ? { ...cfg.skills } : {};
-    const entries = skills.entries ? { ...skills.entries } : {};
-    const current = entries[p.skillKey] ? { ...entries[p.skillKey] } : {};
-    if (typeof p.enabled === "boolean") {
-      current.enabled = p.enabled;
-    }
-    if (typeof p.apiKey === "string") {
-      const trimmed = normalizeSecretInput(p.apiKey);
-      if (trimmed) {
-        current.apiKey = trimmed;
-      } else {
-        delete current.apiKey;
-      }
-    }
-    if (p.env && typeof p.env === "object") {
-      const nextEnv = current.env ? { ...current.env } : {};
-      for (const [key, value] of Object.entries(p.env)) {
-        const trimmedKey = key.trim();
-        if (!trimmedKey) {
-          continue;
-        }
-        const trimmedVal = value.trim();
-        if (!trimmedVal) {
-          delete nextEnv[trimmedKey];
-        } else {
-          nextEnv[trimmedKey] = trimmedVal;
-        }
-      }
-      current.env = nextEnv;
-    }
-    entries[p.skillKey] = current;
-    skills.entries = entries;
-    const nextConfig: EasyConfig = {
-      ...cfg,
-      skills,
-    };
+    // A mutation of the fresh config under the config lock. It used to read a
+    // write baseline and spread `loadConfig()` into the candidate, which refused
+    // whenever another writer committed in between, and inside that writer's
+    // runtime refresh -- `loadConfig()` still the config from before its commit
+    // -- passed the compare-and-swap and put the old config back over the other
+    // writer's change (`config-writers.stale-runtime-snapshot.test.ts`).
+    let current: SkillConfig = {};
     try {
-      await writeConfigFile(nextConfig, writeOptions);
+      await mutateConfigFile(
+        (config) => {
+          const fresh = config as EasyConfig;
+          const skills = fresh.skills ? { ...fresh.skills } : {};
+          const entries = skills.entries ? { ...skills.entries } : {};
+          const entry: SkillConfig = entries[p.skillKey] ? { ...entries[p.skillKey] } : {};
+          if (typeof p.enabled === "boolean") {
+            entry.enabled = p.enabled;
+          }
+          if (typeof p.apiKey === "string") {
+            const trimmed = normalizeSecretInput(p.apiKey);
+            if (trimmed) {
+              entry.apiKey = trimmed;
+            } else {
+              delete entry.apiKey;
+            }
+          }
+          if (p.env && typeof p.env === "object") {
+            const nextEnv = entry.env ? { ...entry.env } : {};
+            for (const [key, value] of Object.entries(p.env)) {
+              const trimmedKey = key.trim();
+              if (!trimmedKey) {
+                continue;
+              }
+              const trimmedVal = value.trim();
+              if (!trimmedVal) {
+                delete nextEnv[trimmedKey];
+              } else {
+                nextEnv[trimmedKey] = trimmedVal;
+              }
+            }
+            entry.env = nextEnv;
+          }
+          entries[p.skillKey] = entry;
+          skills.entries = entries;
+          fresh.skills = skills;
+          current = entry;
+          return true;
+        },
+        { label: SKILLS_UPDATE_WRITER_LABEL },
+      );
     } catch (error) {
-      // Before #664 there was no catch at all here, so a lost compare-and-swap
-      // left the handler as a rejected promise rather than a typed error naming
-      // a remedy. Only the conflict is absorbed; every other failure still
-      // escapes exactly as it did.
+      // Only the conflict is absorbed, and only after `mutateConfigFile` has
+      // re-applied the change as often as it will (or refused a change another
+      // writer made to the same key); every other failure escapes as before.
       if (!isConfigWriteConflictError(error)) {
         throw error;
       }

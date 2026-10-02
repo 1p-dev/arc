@@ -1,6 +1,7 @@
 import { listAgentEntries, resolveDefaultAgentId } from "../agents/agent-scope.js";
 import { listDeliveryBindings } from "../config/bindings.js";
-import { type EasyConfig, readConfigFileSnapshotForWrite, writeConfigFile } from "../config/config.js";
+import type { EasyConfig } from "../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../config/mutate.js";
 import { SessionStore } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import type { AgentDeliveryBinding } from "../config/types.js";
@@ -44,17 +45,7 @@ export async function runLegacyDeliveryLinkSweep(params: {
   const log = params.log ?? (() => {});
   try {
     const cfg = params.cfg;
-    const existing = listDeliveryBindings(cfg);
-    const pinnedSessionKeys = new Set(existing.map((b) => b.sessionKey.trim().toLowerCase()));
-    const pinnedPeers = new Set(
-      existing.map((b) =>
-        [
-          (b.destination.channel ?? "").trim().toLowerCase(),
-          (b.destination.accountId ?? "").trim().toLowerCase(),
-          (b.destination.to ?? "").trim().toLowerCase(),
-        ].join("\t"),
-      ),
-    );
+    const { pinnedSessionKeys, pinnedPeers } = pinnedDeliveries(cfg);
 
     const agentIds = new Set<string>([resolveDefaultAgentId(cfg)]);
     for (const entry of listAgentEntries(cfg)) {
@@ -140,19 +131,30 @@ export async function runLegacyDeliveryLinkSweep(params: {
       return summary;
     }
 
-    // One compare-and-swap for the whole sweep, against a baseline read here rather
-    // than the config handed in, so a concurrent writer is detected instead of lost.
-    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
-    if (!snapshot.valid) {
-      summary.failed = "config invalid; left untouched";
-      log(`[legacy-link-sweep] ${summary.failed}`);
-      return summary;
-    }
-    const next = structuredClone(snapshot.resolved);
-    next.bindings = [...(next.bindings ?? []), ...additions];
-    await writeConfigFile(next, writeOptions);
-    summary.written = additions.length;
-    for (const addition of additions) {
+    // One mutation of the fresh config under the config lock for the whole sweep,
+    // so a writer that commits meanwhile is neither lost nor refuses the sweep. A
+    // link pinned in the meantime is dropped from the additions rather than
+    // written twice.
+    let written: AgentDeliveryBinding[] = [];
+    await mutateConfigFile(
+      (fresh) => {
+        const config = fresh as EasyConfig;
+        const pinned = pinnedDeliveries(config);
+        written = additions.filter(
+          (addition) =>
+            !pinned.pinnedSessionKeys.has(addition.sessionKey.trim().toLowerCase()) &&
+            !pinned.pinnedPeers.has(deliveryPeerKey(addition)),
+        );
+        if (written.length === 0) {
+          return SKIP_WRITE;
+        }
+        config.bindings = [...(config.bindings ?? []), ...written];
+        return true;
+      },
+      { label: "legacy-link-sweep" },
+    );
+    summary.written = written.length;
+    for (const addition of written) {
       log(
         `[legacy-link-sweep] linked ${addition.sessionKey} -> ${addition.destination.channel}:${addition.destination.to}`,
       );
@@ -166,4 +168,22 @@ export async function runLegacyDeliveryLinkSweep(params: {
     log(`[legacy-link-sweep] skipped: ${summary.failed}`);
     return summary;
   }
+}
+
+/** The peer a delivery binding names, in the form the sweep compares. */
+function deliveryPeerKey(binding: AgentDeliveryBinding): string {
+  return [
+    (binding.destination.channel ?? "").trim().toLowerCase(),
+    (binding.destination.accountId ?? "").trim().toLowerCase(),
+    (binding.destination.to ?? "").trim().toLowerCase(),
+  ].join("\t");
+}
+
+/** The main sessions and peers a config's delivery bindings already pin. */
+function pinnedDeliveries(cfg: EasyConfig): { pinnedSessionKeys: Set<string>; pinnedPeers: Set<string> } {
+  const existing = listDeliveryBindings(cfg);
+  return {
+    pinnedSessionKeys: new Set(existing.map((b) => b.sessionKey.trim().toLowerCase())),
+    pinnedPeers: new Set(existing.map(deliveryPeerKey)),
+  };
 }

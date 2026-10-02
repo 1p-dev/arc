@@ -1,12 +1,13 @@
 import { getChannelPlugin } from "../../channels/plugins/index.js";
-import type { ChannelId } from "../../channels/plugins/types.js";
+import type { ChannelAllowlistAdapter, ChannelId } from "../../channels/plugins/types.js";
 import { normalizeChannelId } from "../../channels/registry.js";
 import type { EasyConfig } from "../../config/config.js";
 import {
-  readConfigFileSnapshotForWrite,
+  isConfigWriteConflictError,
+  readConfigFileSnapshot,
   validateConfigObjectWithPlugins,
-  writeConfigFile,
 } from "../../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import {
   addChannelAllowFromStoreEntry,
   readChannelAllowFromStore,
@@ -229,6 +230,12 @@ async function readAllowlistConfig(params: { cfg: EasyConfig; channelId: Channel
   );
 }
 
+/** An edit `applyConfigEdit` made, as opposed to one it refused. */
+type AllowlistConfigEdit = Extract<
+  NonNullable<Awaited<ReturnType<NonNullable<ChannelAllowlistAdapter["applyConfigEdit"]>>>>,
+  { kind: "ok" }
+>;
+
 export const handleAllowlistCommand: CommandHandler = async (params, allowTextCommands) => {
   if (!allowTextCommands) {
     return null;
@@ -401,68 +408,84 @@ export const handleAllowlistCommand: CommandHandler = async (params, allowTextCo
       };
     }
 
-    // The edit runs on a structuredClone and persists the Zod-validated result;
-    // both drop the read provenance the writer looks for, so this baseline has
-    // to travel to the write or /allowlist is refused as untracked (#439).
-    const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+    // The edit is a mutation of the fresh config under the config lock, so a
+    // writer that commits while the command runs neither refuses it nor is
+    // reverted by it. The validity check here is a quick answer.
+    const snapshot = await readConfigFileSnapshot();
     if (!snapshot.valid || !snapshot.parsed || typeof snapshot.parsed !== "object") {
       return {
         shouldContinue: false,
         reply: { text: "⚠️ Config file is invalid; fix it before using /allowlist." },
       };
     }
-    const parsedConfig = structuredClone(snapshot.parsed as Record<string, unknown>);
-    const editResult = await plugin.allowlist.applyConfigEdit({
-      cfg: params.cfg,
-      parsedConfig,
-      accountId,
-      scope: parsed.scope,
-      action: parsed.action,
-      entry: parsed.entry,
-    });
-    if (!editResult) {
-      return {
-        shouldContinue: false,
-        reply: {
-          text: `⚠️ ${channelId} does not support ${parsed.scope} allowlist edits via /allowlist.`,
+    // What the last run of the mutation decided; a refusal is the reply.
+    const decided: { edit: AllowlistConfigEdit | null; refusal: string | null } = { edit: null, refusal: null };
+    const applyConfigEdit = plugin.allowlist.applyConfigEdit;
+    // Narrowed above; a closure does not carry a property's narrowing.
+    const scope = parsed.scope;
+    try {
+      await mutateConfigFile(
+        async (fresh) => {
+          decided.edit = null;
+          decided.refusal = null;
+          const editResult = await applyConfigEdit({
+            cfg: params.cfg,
+            parsedConfig: fresh,
+            accountId,
+            scope,
+            action: parsed.action,
+            entry: parsed.entry,
+          });
+          if (!editResult) {
+            decided.refusal = `⚠️ ${channelId} does not support ${scope} allowlist edits via /allowlist.`;
+            return SKIP_WRITE;
+          }
+          if (editResult.kind === "invalid-entry") {
+            decided.refusal = "⚠️ Invalid allowlist entry.";
+            return SKIP_WRITE;
+          }
+          const deniedText = resolveConfigWriteDeniedText({
+            cfg: params.cfg,
+            channel: params.command.channel,
+            channelId,
+            accountId: params.ctx.AccountId,
+            gatewayClientScopes: params.ctx.GatewayClientScopes,
+            target: editResult.writeTarget,
+          });
+          if (deniedText) {
+            decided.refusal = deniedText;
+            return SKIP_WRITE;
+          }
+          decided.edit = editResult;
+          if (!editResult.changed) {
+            return SKIP_WRITE;
+          }
+          const validated = validateConfigObjectWithPlugins(fresh);
+          if (!validated.ok) {
+            const issue = validated.issues[0];
+            decided.refusal = `⚠️ Config invalid after update (${issue.path}: ${issue.message}).`;
+            return SKIP_WRITE;
+          }
+          return true;
         },
-      };
-    }
-    if (editResult.kind === "invalid-entry") {
-      return {
-        shouldContinue: false,
-        reply: { text: "⚠️ Invalid allowlist entry." },
-      };
-    }
-    const deniedText = resolveConfigWriteDeniedText({
-      cfg: params.cfg,
-      channel: params.command.channel,
-      channelId,
-      accountId: params.ctx.AccountId,
-      gatewayClientScopes: params.ctx.GatewayClientScopes,
-      target: editResult.writeTarget,
-    });
-    if (deniedText) {
-      return {
-        shouldContinue: false,
-        reply: {
-          text: deniedText,
-        },
-      };
-    }
-    const configChanged = editResult.changed;
-
-    if (configChanged) {
-      const validated = validateConfigObjectWithPlugins(parsedConfig);
-      if (!validated.ok) {
-        const issue = validated.issues[0];
-        return {
-          shouldContinue: false,
-          reply: { text: `⚠️ Config invalid after update (${issue.path}: ${issue.message}).` },
-        };
+        { label: "chat/allowlist" },
+      );
+    } catch (error) {
+      if (!isConfigWriteConflictError(error)) {
+        throw error;
       }
-      await writeConfigFile(validated.config, writeOptions);
+      return {
+        shouldContinue: false,
+        reply: {
+          text: "⚠️ Allowlist not changed: another process was writing the config at the same time. Try again shortly.",
+        },
+      };
     }
+    if (decided.refusal || !decided.edit) {
+      return { shouldContinue: false, reply: { text: decided.refusal ?? "⚠️ Invalid allowlist entry." } };
+    }
+    const editResult = decided.edit;
+    const configChanged = editResult.changed;
 
     if (!configChanged && !shouldTouchStore) {
       const message = parsed.action === "add" ? "✅ Already allowlisted." : "⚠️ Entry not found.";

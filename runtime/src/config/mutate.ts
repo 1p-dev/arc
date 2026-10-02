@@ -280,11 +280,26 @@ async function mutateConfigFileOnce<T>(
   let operationError: unknown;
   let writeCompleted = false;
   try {
-    const raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    // A config that does not exist yet is the empty one, and this write creates
+    // it, as `writeConfigFile` does for a first write (the CLI on a fresh home).
+    // Only a MISSING file: an empty or unreadable one still fails here, because
+    // writing a mutation of nothing over it would replace what recovery can
+    // restore from the backups.
+    let raw: string;
+    let missing = false;
+    try {
+      raw = await fs.readFile(resolveEasyConfigPath(), "utf-8");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+        throw error;
+      }
+      raw = "";
+      missing = true;
+    }
     // Composed read: in files-only mode the disk file has no agents.list, so
     // the mutator must see the file-backed agents or its existence checks and
     // list edits operate on an empty list.
-    const config = composeAgentsIntoConfig(JSON.parse(raw) as Record<string, any>);
+    const config = composeAgentsIntoConfig((missing ? {} : JSON.parse(raw)) as Record<string, any>);
     if (lostAttempt) {
       const clash = changedUnderLostAttempt(lostAttempt, config);
       if (clash !== null) {

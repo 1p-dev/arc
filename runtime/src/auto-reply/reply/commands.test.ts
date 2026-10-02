@@ -23,6 +23,30 @@ vi.mock("../../config/config.js", async () => {
   };
 });
 
+// The commands write through `mutateConfigFile`. Here the config it mutates is
+// the snapshot the command itself just read (the last answer of the snapshot
+// mock), and a write goes to the write mock, so these cases test the commands;
+// the transaction under them is `mutate.test.ts`'s subject.
+vi.mock("../../config/mutate.js", async () => {
+  const actual = await vi.importActual<typeof import("../../config/mutate.js")>("../../config/mutate.js");
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
+      const lastRead = readConfigFileSnapshotMock.mock.results.at(-1)?.value as
+        | Promise<{ parsed?: Record<string, unknown> | null } | undefined>
+        | undefined;
+      const snapshot = lastRead ? await lastRead : undefined;
+      const fresh = structuredClone(snapshot?.parsed ?? {});
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await writeConfigFileMock(fresh);
+      return result;
+    },
+  };
+});
+
 const readChannelAllowFromStoreMock = vi.hoisted(() => vi.fn());
 const addChannelAllowFromStoreEntryMock = vi.hoisted(() => vi.fn());
 const removeChannelAllowFromStoreEntryMock = vi.hoisted(() => vi.fn());

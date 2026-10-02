@@ -31,16 +31,15 @@
 // not merely present.
 import fsSync from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Fires immediately after the handler reads its write baseline, and is how the
- * REAL-conflict case below makes the baseline genuinely stale. It hangs off the
- * baseline read rather than off `loadConfig()` on purpose: a hook on the load
- * would clobber the file BEFORE the baseline is taken, and the write would then
- * succeed against the clobbered state instead of losing. The case asserts the
- * hook actually fired, so it cannot pass on a build where `agents.create` never
- * reads a baseline at all.
+ * Fires immediately after a write baseline is read, and is how the REAL-conflict
+ * case below makes the baseline genuinely stale. The handlers write through
+ * `mutateConfigFile`, which reads the file under the config lock, then the
+ * baseline, then writes: an edit made here comes from outside the lock, the only
+ * kind that can still overtake a write. The case asserts the hook actually
+ * fired, so it cannot pass on a build that reads no baseline at all.
  */
 const baselineReadHook = vi.hoisted(() => ({
   afterRead: undefined as (() => void) | undefined,
@@ -48,25 +47,6 @@ const baselineReadHook = vi.hoisted(() => ({
   /** Options every `writeConfigFile` the handler makes was given, in order. */
   writeOptions: [] as Array<Record<string, unknown> | undefined>,
 }));
-
-// Wrapped rather than replaced: everything below runs the REAL config I/O
-// against a real file, and these two spies only record what passed through.
-vi.mock("../../config/config.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../config/config.js")>();
-  return {
-    ...actual,
-    readConfigFileSnapshotForWrite: async (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
-      const result = await actual.readConfigFileSnapshotForWrite(...args);
-      baselineReadHook.calls += 1;
-      baselineReadHook.afterRead?.();
-      return result;
-    },
-    writeConfigFile: async (...args: Parameters<typeof actual.writeConfigFile>) => {
-      baselineReadHook.writeOptions.push(args[1] as Record<string, unknown> | undefined);
-      return await actual.writeConfigFile(...args);
-    },
-  };
-});
 
 // Bootstrap-file creation is not what this file is about, and the real one
 // writes four templates into the workspace on every create.
@@ -83,13 +63,10 @@ vi.mock("../../browser/trash.js", () => ({
 }));
 
 import { agentFilePath } from "../../config/agent-files.js";
+import * as io from "../../config/io.js";
 import { setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
-import { __testing as agentsTesting, agentsHandlers } from "./agents.js";
-
-// The bounded re-derive loop (0.3.222) would keep the "genuinely overtaken"
-// case below re-reading for fifteen seconds; 0 keeps the #572 shape.
-agentsTesting.setCreateConflictDeadlineMsForTests(0);
+import { agentsHandlers } from "./agents.js";
 
 function callHandler(method: "agents.create" | "agents.delete" | "agents.update", params: Record<string, unknown>) {
   const respond = vi.fn();
@@ -115,11 +92,29 @@ function readAgentFileBytes(agentId: string): string {
 /** Every refusal this handler can produce, whatever its cause. */
 const refusals = respondRefusals;
 
+// Wrapped rather than replaced: everything below runs the REAL config I/O
+// against a real file, and these two spies only record what passed through.
 beforeEach(() => {
   baselineReadHook.afterRead = undefined;
   baselineReadHook.calls = 0;
   baselineReadHook.writeOptions = [];
   setRuntimeConfigSnapshotRefreshHandler(null);
+  const realRead = io.readConfigFileSnapshotForWrite;
+  const realWrite = io.writeConfigFile;
+  vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+    const result = await realRead(...args);
+    baselineReadHook.calls += 1;
+    baselineReadHook.afterRead?.();
+    return result;
+  });
+  vi.spyOn(io, "writeConfigFile").mockImplementation(async (...args) => {
+    baselineReadHook.writeOptions.push(args[1] as Record<string, unknown> | undefined);
+    return await realWrite(...args);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("agents.create on a booted gateway", () => {
@@ -161,10 +156,11 @@ describe("agents.create on a booted gateway", () => {
     });
   });
 
-  it("still refuses, and says so, when the baseline is genuinely overtaken", async () => {
+  it("still refuses, and says so, when every attempt is genuinely overtaken", async () => {
     // The false message must not be deleted with the false cause: for a caller
-    // that really is overtaken -- twice, because #572 absorbs the first loss by
-    // re-deriving -- it is the truth and it must survive the fix.
+    // that really is overtaken -- on every attempt, because `mutateConfigFile`
+    // re-reads and re-applies after each loss -- it is the truth and it must
+    // survive the fix.
     await withBootedGateway(async ({ root, configPath }) => {
       const mainBefore = readAgentFileBytes("main");
       let round = 0;

@@ -24,6 +24,29 @@ vi.mock("../config/config.js", async (importOriginal) => ({
   writeConfigFile: writeConfigFileMock,
 }));
 
+// The sweep writes through `mutateConfigFile`. Here the config it mutates is the
+// snapshot the read mock answers and a write goes to the write mock, so these
+// cases test the sweep; the transaction under it is `mutate.test.ts`'s subject.
+vi.mock("../config/mutate.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../config/mutate.js")>();
+  return {
+    ...actual,
+    mutateConfigFile: async (mutator: (config: Record<string, unknown>) => unknown) => {
+      const { snapshot } = await readForWriteMock();
+      if (!snapshot.valid) {
+        throw new Error("config invalid; nothing was written");
+      }
+      const fresh = structuredClone(snapshot.resolved) as Record<string, unknown>;
+      const result = await mutator(fresh);
+      if (result === actual.SKIP_WRITE) {
+        return result;
+      }
+      await writeConfigFileMock(fresh);
+      return result;
+    },
+  };
+});
+
 const { runLegacyDeliveryLinkSweep } = await import("./legacy-dm-link-sweep.js");
 const { recordMainChatUnlinks } = await import("./main-chat-links.js");
 
@@ -79,12 +102,51 @@ describe("runLegacyDeliveryLinkSweep", () => {
     ]);
   });
 
-  it("forwards the write baseline so a concurrent writer is detected (#439)", async () => {
+  /**
+   * The additions are worked out from the config the boot handed in, and written
+   * as a mutation of the fresh one: what another writer committed meanwhile is
+   * kept, and a link it pinned in the meantime is not written a second time.
+   */
+  it("writes onto the fresh config, keeping what another writer committed meanwhile", async () => {
     await writeStore({ [MAIN_KEY]: MARKER });
+    const otherBinding = { agentId: "main", match: { channel: "discord" } };
+    readForWriteMock.mockResolvedValue({
+      snapshot: { valid: true, resolved: { bindings: [otherBinding] } as unknown as EasyConfig },
+      writeOptions: { baseline: "test" },
+    });
 
-    await runLegacyDeliveryLinkSweep({ cfg });
+    const summary = await runLegacyDeliveryLinkSweep({ cfg });
 
-    expect(writeConfigFileMock.mock.calls[0]?.[1]).toEqual({ baseline: "test" });
+    expect(summary.written).toBe(1);
+    const written = writeConfigFileMock.mock.calls[0]?.[0] as EasyConfig | undefined;
+    expect(written?.bindings).toEqual([
+      otherBinding,
+      expect.objectContaining({ type: "delivery", sessionKey: MAIN_KEY }),
+    ]);
+  });
+
+  it("does not write a link that was pinned between the sweep's read and its write", async () => {
+    await writeStore({ [MAIN_KEY]: MARKER });
+    readForWriteMock.mockResolvedValue({
+      snapshot: {
+        valid: true,
+        resolved: {
+          bindings: [
+            {
+              type: "delivery",
+              sessionKey: MAIN_KEY,
+              destination: { channel: "telegram", accountId: "main", to: "555000123" },
+            },
+          ],
+        } as unknown as EasyConfig,
+      },
+      writeOptions: { baseline: "test" },
+    });
+
+    const summary = await runLegacyDeliveryLinkSweep({ cfg });
+
+    expect(summary.written).toBe(0);
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
   });
 
   it("is idempotent: a recorded link is not written twice", async () => {

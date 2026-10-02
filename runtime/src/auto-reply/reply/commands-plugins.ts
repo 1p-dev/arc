@@ -6,13 +6,14 @@ import {
   decidePreferredClawHubFallback,
   resolveFileNpmSpecToLocalPath,
 } from "../../cli/plugins-command-helpers.js";
-import { persistPluginInstall } from "../../cli/plugins-install-persist.js";
+import { persistPluginInstallToLiveConfig } from "../../cli/plugins-install-live.js";
 import {
-  readConfigFileSnapshotForWrite,
+  isConfigWriteConflictError,
+  readConfigFileSnapshot,
   validateConfigObjectWithPlugins,
-  writeConfigFile,
 } from "../../config/config.js";
 import type { EasyConfig } from "../../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import type { PluginInstallRecord } from "../../config/types.plugins.js";
 import { resolveArchiveKind } from "../../infra/archive.js";
 import { parseClawHubPluginSpec } from "../../infra/clawhub.js";
@@ -145,7 +146,6 @@ function looksLikeLocalPluginInstallSpec(raw: string): boolean {
 
 async function installPluginFromPluginsCommand(params: {
   raw: string;
-  config: EasyConfig;
 }): Promise<{ ok: true; pluginId: string } | { ok: false; error: string }> {
   const fileSpec = resolveFileNpmSpecToLocalPath(params.raw);
   if (fileSpec && !fileSpec.ok) {
@@ -164,8 +164,7 @@ async function installPluginFromPluginsCommand(params: {
     }
     clearPluginManifestRegistryCache();
     const source: "archive" | "path" = resolveArchiveKind(resolved) ? "archive" : "path";
-    await persistPluginInstall({
-      config: params.config,
+    await persistPluginInstallToLiveConfig({
       pluginId: result.pluginId,
       install: {
         source,
@@ -191,8 +190,7 @@ async function installPluginFromPluginsCommand(params: {
       return { ok: false, error: result.error };
     }
     clearPluginManifestRegistryCache();
-    await persistPluginInstall({
-      config: params.config,
+    await persistPluginInstallToLiveConfig({
       pluginId: result.pluginId,
       install: {
         source: "clawhub",
@@ -218,8 +216,7 @@ async function installPluginFromPluginsCommand(params: {
     });
     if (clawhubResult.ok) {
       clearPluginManifestRegistryCache();
-      await persistPluginInstall({
-        config: params.config,
+      await persistPluginInstallToLiveConfig({
         pluginId: clawhubResult.pluginId,
         install: {
           source: "clawhub",
@@ -255,8 +252,7 @@ async function installPluginFromPluginsCommand(params: {
     version: result.version,
     resolution: result.npmResolution,
   });
-  await persistPluginInstall({
-    config: params.config,
+  await persistPluginInstallToLiveConfig({
     pluginId: result.pluginId,
     install: installRecord,
   });
@@ -269,14 +265,12 @@ async function loadPluginCommandState(workspaceDir: string): Promise<
       path: string;
       config: EasyConfig;
       report: PluginStatusReport;
-      writeOptions: Awaited<ReturnType<typeof readConfigFileSnapshotForWrite>>["writeOptions"];
     }
   | { ok: false; path: string; error: string }
 > {
-  // The toggle persists a Zod-validated object built from a structuredClone, and
-  // both drop the read provenance the writer looks for, so this baseline has to
-  // reach the write or /plugins is refused as untracked (#439).
-  const { snapshot, writeOptions } = await readConfigFileSnapshotForWrite();
+  // What the command lists and inspects. Its writes are mutations of the fresh
+  // config under the lock, never of this read.
+  const snapshot = await readConfigFileSnapshot();
   if (!snapshot.valid) {
     return {
       ok: false,
@@ -290,9 +284,11 @@ async function loadPluginCommandState(workspaceDir: string): Promise<
     path: snapshot.path,
     config,
     report: buildPluginStatusReport({ config, workspaceDir }),
-    writeOptions,
   };
 }
+
+const PLUGINS_CONFIG_CONFLICT_TEXT =
+  "⚠️ Config not changed: another process was writing the config at the same time. Try again shortly.";
 
 export const handlePluginsCommand: CommandHandler = async (params, allowTextCommands) => {
   if (!allowTextCommands) {
@@ -390,10 +386,20 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
   }
 
   if (pluginsCommand.action === "install") {
-    const installed = await installPluginFromPluginsCommand({
-      raw: pluginsCommand.spec,
-      config: structuredClone(loaded.config),
-    });
+    let installed: Awaited<ReturnType<typeof installPluginFromPluginsCommand>>;
+    try {
+      installed = await installPluginFromPluginsCommand({ raw: pluginsCommand.spec });
+    } catch (error) {
+      if (!isConfigWriteConflictError(error)) {
+        throw error;
+      }
+      return {
+        shouldContinue: false,
+        reply: {
+          text: "⚠️ The plugin was downloaded but not added to the config: another process was writing the config at the same time. Run the install again shortly.",
+        },
+      };
+    }
     if (!installed.ok) {
       return {
         shouldContinue: false,
@@ -416,18 +422,41 @@ export const handlePluginsCommand: CommandHandler = async (params, allowTextComm
     };
   }
 
-  const next = setPluginEnabledInConfig(structuredClone(loaded.config), plugin.id, pluginsCommand.action === "enable");
-  const validated = validateConfigObjectWithPlugins(next);
-  if (!validated.ok) {
-    const issue = validated.issues[0];
+  // A mutation of the fresh config under the config lock, so a writer that
+  // commits meanwhile neither refuses the toggle nor is reverted by it.
+  const enabled = pluginsCommand.action === "enable";
+  const decided: { invalid: { path: string; message: string } | null } = { invalid: null };
+  try {
+    await mutateConfigFile(
+      (fresh) => {
+        decided.invalid = null;
+        const next = setPluginEnabledInConfig(fresh as EasyConfig, plugin.id, enabled);
+        const validated = validateConfigObjectWithPlugins(next);
+        if (!validated.ok) {
+          const issue = validated.issues[0];
+          decided.invalid = { path: issue.path, message: issue.message };
+          return SKIP_WRITE;
+        }
+        // `setPluginEnabledInConfig` returns every key of the config it was given.
+        Object.assign(fresh, next);
+        return true;
+      },
+      { label: "chat/plugins" },
+    );
+  } catch (error) {
+    if (!isConfigWriteConflictError(error)) {
+      throw error;
+    }
+    return { shouldContinue: false, reply: { text: PLUGINS_CONFIG_CONFLICT_TEXT } };
+  }
+  if (decided.invalid) {
     return {
       shouldContinue: false,
       reply: {
-        text: `⚠️ Config invalid after /plugins ${pluginsCommand.action} (${issue.path}: ${issue.message}).`,
+        text: `⚠️ Config invalid after /plugins ${pluginsCommand.action} (${decided.invalid.path}: ${decided.invalid.message}).`,
       },
     };
   }
-  await writeConfigFile(validated.config, loaded.writeOptions);
 
   return {
     shouldContinue: false,

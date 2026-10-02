@@ -41,6 +41,7 @@ import {
   writeAgentDeletionTombstone,
 } from "../../config/agent-files.js";
 import { clearConfigCache, clearRuntimeConfigSnapshot } from "../../config/config.js";
+import * as io from "../../config/io.js";
 import { clearConfigSnapshotCache, setRuntimeConfigSnapshotRefreshHandler } from "../../config/io.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
 import { agentsHandlers } from "./agents.js";
@@ -212,10 +213,10 @@ describe("gateway agent create transaction", () => {
 
       await Promise.resolve(promise).catch(() => undefined);
 
-      // Since #572 a lost race is absorbed once, by RE-DERIVING against the
-      // config that won rather than by re-writing the one that lost. So the
-      // create now completes, and the assertion that matters is stronger than
-      // "nothing happened": the winning edit must still be there afterwards.
+      // The create is a mutation of the fresh config under the lock, so the
+      // edit that landed first is in the config it writes: the create
+      // completes, and the assertion that matters is stronger than "nothing
+      // happened": the winning edit must still be there afterwards.
       const after = JSON.parse(await fs.readFile(configPath, "utf8")) as Record<string, unknown>;
       expect((after.logging as { level?: string } | undefined)?.level).toBe("debug");
       expect(after.agents).toBeDefined();
@@ -223,7 +224,7 @@ describe("gateway agent create transaction", () => {
       // and reviving the id is what a completed create does. The old property --
       // a tombstone left byte-identical when the create does not complete -- is
       // still pinned, by `keeps a tombstoned id untouched when the create commit
-      // conflicts` in agents-mutate.test.ts, which loses twice and so refuses.
+      // conflicts` in agents-mutate.test.ts, which loses and so refuses.
       expect(tombstoneBefore.length).toBeGreaterThan(0);
       expect(hasAgentDeletionTombstone("work")).toBe(false);
       expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true }), undefined);
@@ -274,32 +275,70 @@ describe("gateway agent delete transaction", () => {
     });
   });
 
-  it("preserves agent sources and skips trash when a raw root edit wins the CAS", async () => {
+  it("keeps a raw root edit that lands before its locked read, and still deletes", async () => {
+    // The delete is a mutation of the fresh config under the lock: an edit that
+    // landed before it read is in the config it prunes, and survives the prune.
     await withTempAgentConfig(async ({ root, configPath }) => {
-      const seeded = await seedAgent(root);
-      const winningRoot = '{"logging":{"level":"debug"}}\n';
+      await seedAgent(root);
       loadConfigHook.afterLoad = () => {
-        fsSync.writeFileSync(configPath, winningRoot, "utf8");
+        fsSync.writeFileSync(configPath, '{"logging":{"level":"debug"}}\n', "utf8");
       };
       const { promise, respond } = callDelete({ agentId: "work" });
 
-      await Promise.resolve(promise).catch(() => undefined);
+      await promise;
 
-      expect(await fs.readFile(configPath, "utf8")).toBe(winningRoot);
-      expect(await fs.readFile(agentFilePath("work"))).toEqual(seeded.agentBefore);
-      expect(await fs.readFile(agentProfilePath("work"))).toEqual(seeded.profileBefore);
-      expect(hasAgentDeletionTombstone("work")).toBe(false);
-      expect(trashAgentDataMock).not.toHaveBeenCalled();
-      // Delete does not retry -- #572 scoped that to create -- so this case is
-      // unchanged apart from the shared refusal wording.
-      expect(respond).toHaveBeenCalledWith(
-        false,
-        undefined,
-        expect.objectContaining({
-          code: "UNAVAILABLE",
-          message: expect.stringMatching(/nothing was changed/iu),
-        }),
-      );
+      const after = JSON.parse(await fs.readFile(configPath, "utf8")) as { logging?: { level?: string } };
+      expect(after.logging?.level).toBe("debug");
+      await expect(fs.readFile(agentFilePath("work"))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(trashAgentDataMock).toHaveBeenCalledTimes(1);
+      expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ ok: true, agentId: "work" }), undefined);
+    });
+  });
+
+  it("preserves agent sources and skips trash when the same agent is edited in its write window", async () => {
+    // Between the locked read and the write, a writer outside the lock renames
+    // the very agent being deleted. That is a genuine conflict: nothing is
+    // pruned, nothing is trashed, and the refusal says nothing was changed.
+    await withTempAgentConfig(async ({ root }) => {
+      const seeded = await seedAgent(root);
+      const realRead = io.readConfigFileSnapshotForWrite;
+      let fired = false;
+      vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+        const result = await realRead(...args);
+        if (!fired) {
+          fired = true;
+          const parsed = JSON.parse(fsSync.readFileSync(agentFilePath("work"), "utf8")) as {
+            agent: Record<string, unknown>;
+          };
+          parsed.agent.name = "Work Renamed Elsewhere";
+          fsSync.writeFileSync(agentFilePath("work"), `${JSON.stringify(parsed, null, 2)}\n`, "utf8");
+        }
+        return result;
+      });
+      try {
+        const { promise, respond } = callDelete({ agentId: "work" });
+
+        await Promise.resolve(promise).catch(() => undefined);
+
+        expect(fired).toBe(true);
+        const agentAfter = JSON.parse(await fs.readFile(agentFilePath("work"), "utf8")) as {
+          agent?: { name?: string };
+        };
+        expect(agentAfter.agent?.name).toBe("Work Renamed Elsewhere");
+        expect(await fs.readFile(agentProfilePath("work"))).toEqual(seeded.profileBefore);
+        expect(hasAgentDeletionTombstone("work")).toBe(false);
+        expect(trashAgentDataMock).not.toHaveBeenCalled();
+        expect(respond).toHaveBeenCalledWith(
+          false,
+          undefined,
+          expect.objectContaining({
+            code: "UNAVAILABLE",
+            message: expect.stringMatching(/nothing was changed/iu),
+          }),
+        );
+      } finally {
+        vi.restoreAllMocks();
+      }
     });
   });
 });

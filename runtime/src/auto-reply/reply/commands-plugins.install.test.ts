@@ -26,8 +26,8 @@ vi.mock("../../plugins/clawhub.js", async () => {
   };
 });
 
-vi.mock("../../cli/plugins-install-persist.js", () => ({
-  persistPluginInstall: persistPluginInstallMock,
+vi.mock("../../cli/plugins-install-live.js", () => ({
+  persistPluginInstallToLiveConfig: persistPluginInstallMock,
 }));
 
 const workspaceHarness = createCommandWorkspaceHarness("easy-command-plugins-install-");

@@ -12,6 +12,30 @@ import {
   logSlotWarnings,
 } from "./plugins-command-helpers.js";
 
+/** What installing a plugin changes in a config: enabled, recorded, and its slot chosen. */
+export function applyPluginInstall(
+  config: EasyConfig,
+  pluginId: string,
+  install: Omit<PluginInstallUpdate, "pluginId">,
+): { config: EasyConfig; warnings: string[] } {
+  let next = enablePluginInConfig(config, pluginId).config;
+  next = recordPluginInstall(next, { pluginId, ...install });
+  const slotResult = applySlotSelectionForPlugin(next, pluginId);
+  return { config: slotResult.config, warnings: slotResult.warnings };
+}
+
+export function logPluginInstalled(params: {
+  pluginId: string;
+  successMessage?: string;
+  warningMessage?: string;
+}): void {
+  if (params.warningMessage) {
+    defaultRuntime.log(theme.warn(params.warningMessage));
+  }
+  defaultRuntime.log(params.successMessage ?? `Installed plugin: ${params.pluginId}`);
+  defaultRuntime.log("Restart the gateway to load plugins.");
+}
+
 export async function persistPluginInstall(params: {
   config: EasyConfig;
   pluginId: string;
@@ -19,21 +43,11 @@ export async function persistPluginInstall(params: {
   successMessage?: string;
   warningMessage?: string;
 }): Promise<EasyConfig> {
-  let next = enablePluginInConfig(params.config, params.pluginId).config;
-  next = recordPluginInstall(next, {
-    pluginId: params.pluginId,
-    ...params.install,
-  });
-  const slotResult = applySlotSelectionForPlugin(next, params.pluginId);
-  next = slotResult.config;
-  await writeConfigFile(next);
-  logSlotWarnings(slotResult.warnings);
-  if (params.warningMessage) {
-    defaultRuntime.log(theme.warn(params.warningMessage));
-  }
-  defaultRuntime.log(params.successMessage ?? `Installed plugin: ${params.pluginId}`);
-  defaultRuntime.log("Restart the gateway to load plugins.");
-  return next;
+  const applied = applyPluginInstall(params.config, params.pluginId, params.install);
+  await writeConfigFile(applied.config);
+  logSlotWarnings(applied.warnings);
+  logPluginInstalled(params);
+  return applied.config;
 }
 
 export async function persistHookPackInstall(params: {

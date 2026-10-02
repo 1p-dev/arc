@@ -12,48 +12,29 @@
 //
 // REAL, EVERYWHERE: the handler, the config I/O against a real file on a
 // booted-gateway fixture, `ensureAgentWorkspace`, the workspace manager and the
-// orchestration store under the fixture's own state dir. The one wrapper, on
-// the baseline read, passes the real result through and exists to let the
+// orchestration store under the fixture's own state dir. The one spy, on the
+// baseline read, passes the real result through and exists to let the
 // lost-write case lose. The answer is read through `getAgentWorkspaceIdSync`,
 // the door the callers use, never through a spy on the registration call.
 import fsSync from "node:fs";
 import path from "node:path";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Fires immediately after the handler reads its write baseline, which is how
- * the lost-write case makes that baseline genuinely stale: the same seam, for
- * the same reason, as `agents.create-write-baseline.test.ts`.
+ * Fires immediately after a write baseline is read, which is how the lost-write
+ * case makes that baseline genuinely stale: the same seam, for the same reason,
+ * as `agents.create-write-baseline.test.ts`.
  */
 const baselineReadHook = vi.hoisted(() => ({
   afterRead: undefined as (() => void) | undefined,
   calls: 0,
 }));
 
-// Wrapped rather than replaced: the config I/O below is the real one against a
-// real file, and the wrapper only gives the lost-write case its moment.
-vi.mock("../../config/config.js", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../config/config.js")>();
-  return {
-    ...actual,
-    readConfigFileSnapshotForWrite: async (...args: Parameters<typeof actual.readConfigFileSnapshotForWrite>) => {
-      const result = await actual.readConfigFileSnapshotForWrite(...args);
-      baselineReadHook.calls += 1;
-      baselineReadHook.afterRead?.();
-      return result;
-    },
-  };
-});
-
+import * as io from "../../config/io.js";
 import { closeOrchestrationDb, getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import { respondRefusals, withBootedGateway } from "../../test-utils/booted-gateway-config.js";
 import { getAgentWorkspaceIdSync, getAgentWorkspacePathSync, workspaceGet } from "../../workspaces/manager.js";
-import { __testing as agentsTesting, agentsHandlers } from "./agents.js";
-
-// The bounded re-derive loop would keep the lost-write case re-reading for the
-// config lock's whole timeout; 0 keeps the #572 shape (one re-derive, then the
-// refusal).
-agentsTesting.setCreateConflictDeadlineMsForTests(0);
+import { agentsHandlers } from "./agents.js";
 
 function callCreate(params: Record<string, unknown>) {
   const respond = vi.fn();
@@ -99,9 +80,22 @@ function rowsFor(agentId: string, localPath: string): unknown[] {
     .all(agentId, localPath);
 }
 
+// Wrapped rather than replaced: the config I/O is the real one against a real
+// file, and the wrapper only gives the lost-write case its moment.
 beforeEach(() => {
   baselineReadHook.afterRead = undefined;
   baselineReadHook.calls = 0;
+  const realRead = io.readConfigFileSnapshotForWrite;
+  vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+    const result = await realRead(...args);
+    baselineReadHook.calls += 1;
+    baselineReadHook.afterRead?.();
+    return result;
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("agents.create registers the agent's workspace", () => {
@@ -136,7 +130,8 @@ describe("agents.create registers the agent's workspace", () => {
     await withBootedGatewayAndStore(async ({ root, configPath }) => {
       const workspace = path.join(root, "workspace-work");
       let round = 0;
-      // Overtaken twice, because the first loss is absorbed by re-deriving.
+      // Overtaken on every attempt, because `mutateConfigFile` re-reads and
+      // re-applies after each loss.
       baselineReadHook.afterRead = () => {
         round += 1;
         fsSync.writeFileSync(

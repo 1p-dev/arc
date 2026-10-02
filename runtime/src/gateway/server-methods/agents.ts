@@ -19,14 +19,9 @@ import {
   listAgentEntries,
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
-import {
-  isConfigWriteConflictError,
-  loadConfig,
-  readConfigFileSnapshotForWrite,
-  writeConfigFile,
-} from "../../config/config.js";
+import { type EasyConfig, isConfigWriteConflictError, loadConfig } from "../../config/config.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { resolveSessionTranscriptsDirForAgent } from "../../config/sessions/paths.js";
-import { DEFAULT_LOCK_TIMEOUT_MS } from "../../config/write-transaction.js";
 import { getOrchestrationDb } from "../../easy-db/orchestration-store.js";
 import { sameFileIdentity } from "../../infra/file-identity.js";
 import { SafeOpenError, readLocalFileSafely, writeFileWithinRoot } from "../../infra/fs-safe.js";
@@ -62,8 +57,9 @@ const log = createSubsystemLogger("agents");
 // write one (operator ruling, 2026-09-23).
 const BOOTSTRAP_FILE_NAMES = [DEFAULT_AGENTS_FILENAME, DEFAULT_SENTRY_FILENAME, DEFAULT_BOOTSTRAP_FILENAME] as const;
 const BOOTSTRAP_FILE_NAMES_POST_ONBOARDING = BOOTSTRAP_FILE_NAMES.filter((name) => name !== DEFAULT_BOOTSTRAP_FILENAME);
-// `CONFIG_WRITE_CONFLICT_MESSAGE` is said only when the retry below has ALSO
-// lost. It moved to its own module when `skills.update` joined the handlers
+// `CONFIG_WRITE_CONFLICT_MESSAGE` is said only when the mutation could not be
+// applied: `mutateConfigFile` has already re-read and re-applied it as often as
+// it will. It moved to its own module when `skills.update` joined the handlers
 // that say it (#664); the reasoning for the wording is there.
 //
 // What these writers call themselves in the `Config overwrite:` and
@@ -75,89 +71,53 @@ const AGENTS_CREATE_WRITER_LABEL = "gateway/agents.create";
 const AGENTS_DELETE_WRITER_LABEL = "gateway/agents.delete";
 const AGENTS_UPDATE_WRITER_LABEL = "gateway/agents.update";
 
-// How long `agents.create` keeps re-deriving against the config that won
-// before it reports contention. #572 retried once, on the reasoning that a
-// loop on a box being written continuously would spin, and that two losses
-// running is contention the caller should hear about. The operator's ruling
-// of 2026-09-11 asks a config writer to wait a bounded time instead of
-// refusing, and six creates from one client (the 0.3.221 delta read) lost
-// five of them to the single retry with nothing else writing. The bound is
-// the config lock's own; the first re-derive stays unconditional.
-let createConflictDeadlineMs = DEFAULT_LOCK_TIMEOUT_MS;
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function writeAgentConfigOrRespond(
-  config: Parameters<typeof writeConfigFile>[0],
-  options: NonNullable<Parameters<typeof writeConfigFile>[1]>,
+/**
+ * Apply an agent mutation to the fresh config under the config lock
+ * (`mutateConfigFile`), and answer the call when it cannot be applied.
+ *
+ * WHY A MUTATION. These handlers used to read a write baseline, derive the
+ * candidate from `loadConfig()` and write against the baseline. Any writer that
+ * committed in between made them refuse ("another process was writing the
+ * config"), and inside that writer's runtime refresh, when `loadConfig()` still
+ * returned the config from before its commit, the write passed the
+ * compare-and-swap and silently put the old value back over the other writer's
+ * change (2026-10-02, `config-writers.stale-runtime-snapshot.test.ts`). The
+ * mutator reads the file under the lock, so neither can happen; a writer outside
+ * the lock that changes the same key is still refused, by `mutateConfigFile`.
+ *
+ * "written" when the change is on disk -- including a commit whose runtime
+ * refresh or lock finalisation failed afterwards (`persisted`), which delete
+ * must treat as its commit point so the trash runs exactly once. "skipped" when
+ * the mutator decided there was nothing to do on the fresh read. "refused" when
+ * the conflict has been answered.
+ */
+async function mutateAgentConfigOrRespond(
+  mutator: (config: EasyConfig) => true | typeof SKIP_WRITE,
+  opts: { label: string; agentFileDeleteIds?: readonly string[]; agentFileReviveIds?: readonly string[] },
   respond: RespondFn,
-  /**
-   * Opt-in, and only `agents.create` opts in (#572). It returns a config
-   * rebuilt against a freshly loaded baseline, or null if the change is no
-   * longer applicable. A delete or an update that loses a race is a different
-   * question and is deliberately left alone: absorbing their conflicts here
-   * would change what they do to the trash and to agent files.
-   *
-   * It returns the write OPTIONS as well as the config, and must: the options
-   * carry the `expectedConfigSource` this attempt lost against (#664), so
-   * replaying them would refuse a second time on a baseline the retry has
-   * already re-read past. Re-deriving the config and reusing the stale baseline
-   * is a retry that can only ever fail.
-   *
-   * The re-derive runs again while `createConflictDeadlineMs` has time left,
-   * with a short jittered pause between attempts so a burst of creates lands
-   * one after another instead of all losing to the same winner.
-   */
-  retry?: {
-    rebuild: () => Promise<{
-      config: Parameters<typeof writeConfigFile>[0];
-      options: NonNullable<Parameters<typeof writeConfigFile>[1]>;
-    } | null>;
-  },
-): Promise<boolean> {
-  const startedAt = Date.now();
-  let attempt = 0;
-  let current = { config, options };
-  for (;;) {
-    try {
-      await writeConfigFile(current.config, current.options);
-      return true;
-    } catch (error) {
-      if (!retry || !isConfigWriteConflictError(error)) {
-        return handleAgentConfigWriteFailure(error, respond);
-      }
-      attempt += 1;
-      if (attempt > 1 && Date.now() - startedAt >= createConflictDeadlineMs) {
-        return handleAgentConfigWriteFailure(error, respond);
-      }
-      const rebuilt = await retry.rebuild();
-      if (!rebuilt) {
-        return handleAgentConfigWriteFailure(error, respond);
-      }
-      current = rebuilt;
-      if (attempt > 1) {
-        await sleep(50 + Math.floor(Math.random() * 100));
-      }
-    }
-  }
-}
-
-function handleAgentConfigWriteFailure(error: unknown, respond: RespondFn): boolean {
-  {
-    // The config/agent transaction committed; only runtime refresh or outer
-    // lock finalization failed. Treat persistence as the commit point so
-    // delete can finish its non-retryable trash cleanup exactly once.
+): Promise<"written" | "skipped" | "refused"> {
+  try {
+    const outcome = await mutateConfigFile((fresh) => mutator(fresh as EasyConfig), opts);
+    return outcome === SKIP_WRITE ? "skipped" : "written";
+  } catch (error) {
     if ((error as { persisted?: unknown } | null)?.persisted === true) {
-      return true;
+      return "written";
     }
     if (!isConfigWriteConflictError(error)) {
       throw error;
     }
     respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, CONFIG_WRITE_CONFLICT_MESSAGE));
-    return false;
+    return "refused";
   }
+}
+
+/**
+ * Put `next` over the fresh config the mutator was handed. `applyAgentConfig`
+ * and `pruneAgentConfig` return every key of the config they were given (the
+ * keys they change replaced), so this is exactly their change.
+ */
+function adoptConfig(fresh: EasyConfig, next: EasyConfig): void {
+  Object.assign(fresh, next);
 }
 
 async function pathExists(target: string): Promise<boolean> {
@@ -201,10 +161,6 @@ const agentsHandlerDeps = {
 };
 
 export const __testing = {
-  /** 0 keeps the #572 shape (one re-derive, then the refusal); see createConflictDeadlineMs. */
-  setCreateConflictDeadlineMsForTests(ms: number | null) {
-    createConflictDeadlineMs = ms ?? DEFAULT_LOCK_TIMEOUT_MS;
-  },
   setDepsForTests(
     overrides: Partial<{
       isWorkspaceSetupCompleted: typeof isWorkspaceSetupCompleted;
@@ -614,23 +570,10 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    // On a gateway `loadConfig()` returns the runtime snapshot, which is rebuilt
-    // during boot and carries no read provenance -- so spreading it into
-    // `applyAgentConfig` preserves nothing and the writer refuses the result
-    // with a concurrency message no concurrent writer earned. Take the baseline
-    // from the file itself, exactly as `agents.update` has since #439; this
-    // call was missed by that change (#664).
-    //
-    // BEFORE the `loadConfig()` the candidate is built from, never after. A
-    // baseline read afterwards would name a file state newer than the config
-    // the candidate was derived from, so an edit that landed in between would
-    // be overwritten by a write that believes it is current -- the CAS turned
-    // off rather than satisfied. Taken first it can only ever refuse too
-    // eagerly, and #572's re-derive absorbs exactly that.
-    const readBaseline = async () => await readConfigFileSnapshotForWrite({ writerLabel: AGENTS_CREATE_WRITER_LABEL });
-    let baseline = await readBaseline();
-    let cfg = loadConfig();
-
+    // A quick answer for the common case, from the live view. The mutation
+    // below asks again on the fresh config under the lock, which is the answer
+    // that counts: a create of the same id can land in between.
+    const cfg = loadConfig();
     if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `agent "${agentId}" already exists`));
       return;
@@ -640,22 +583,9 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const emoji = resolveOptionalStringParam(params.emoji);
     const avatar = resolveOptionalStringParam(params.avatar);
 
-    // Resolve agentDir against the config we're about to persist (vs the pre-write
-    // config), so subsequent resolutions can't disagree about the agent's directory.
-    // Name + emoji/avatar persist to config.identity (the authoritative store).
-    let nextConfig = applyAgentConfig(cfg, {
-      agentId,
-      name: rawName,
-      workspace: workspaceDir,
-      ...(emoji ? { emoji } : {}),
-      ...(avatar ? { avatar } : {}),
-    });
-    const agentDir = resolveAgentDir(nextConfig, agentId);
-    nextConfig = applyAgentConfig(nextConfig, { agentId, agentDir });
-
     // Ensure workspace & transcripts exist BEFORE writing config so a failure
     // here does not leave a broken config entry behind.
-    const skipBootstrap = Boolean(nextConfig.agents?.defaults?.skipBootstrap);
+    const skipBootstrap = Boolean(cfg.agents?.defaults?.skipBootstrap);
     // Note what we are about to create, so a refused write can leave the
     // filesystem as it found it (#572). Only what THIS call created is removed:
     // `workspace` may point at a folder the operator already had, and deleting
@@ -689,45 +619,29 @@ export const agentsHandlers: GatewayRequestHandlers = {
       }
     };
 
-    // One retry on a lost race, and it RE-DERIVES rather than re-writing (#572).
-    // Writing the same computed config a second time would overwrite whatever
-    // won the first race, which is the loss the guard exists to prevent -- two
-    // transaction tests caught exactly that. So reload, confirm the name is
-    // still free, rebuild against the config that won, and write once more --
-    // and again while the bounded wait has time left (createConflictDeadlineMs).
-    let written = false;
+    // The entry is built on the fresh config under the lock. agentDir is
+    // resolved against the config being persisted, so later resolutions cannot
+    // disagree about the agent's directory; name and emoji/avatar persist to
+    // config.identity (the authoritative store).
+    let outcome: Awaited<ReturnType<typeof mutateAgentConfigOrRespond>>;
     try {
-      written = await writeAgentConfigOrRespond(
-        nextConfig,
-        { ...baseline.writeOptions, agentFileReviveIds: [agentId] },
-        respond,
-        {
-          rebuild: async () => {
-            // Same order as the first attempt: baseline, then the config the
-            // candidate is derived from. Both are re-read -- the point of the
-            // re-derive is to write against whatever won, and a replayed
-            // baseline names the state that lost.
-            baseline = await readBaseline();
-            cfg = loadConfig();
-            if (findAgentEntryIndex(listAgentEntries(cfg), agentId) >= 0) {
-              return null;
-            }
-            const rebuilt = applyAgentConfig(cfg, {
-              agentId,
-              name: rawName,
-              workspace: workspaceDir,
-              ...(emoji ? { emoji } : {}),
-              ...(avatar ? { avatar } : {}),
-            });
-            return {
-              config: applyAgentConfig(rebuilt, {
-                agentId,
-                agentDir: resolveAgentDir(rebuilt, agentId),
-              }),
-              options: { ...baseline.writeOptions, agentFileReviveIds: [agentId] },
-            };
-          },
+      outcome = await mutateAgentConfigOrRespond(
+        (fresh) => {
+          if (findAgentEntryIndex(listAgentEntries(fresh), agentId) >= 0) {
+            return SKIP_WRITE;
+          }
+          const named = applyAgentConfig(fresh, {
+            agentId,
+            name: rawName,
+            workspace: workspaceDir,
+            ...(emoji ? { emoji } : {}),
+            ...(avatar ? { avatar } : {}),
+          });
+          adoptConfig(fresh, applyAgentConfig(named, { agentId, agentDir: resolveAgentDir(named, agentId) }));
+          return true;
         },
+        { label: AGENTS_CREATE_WRITER_LABEL, agentFileReviveIds: [agentId] },
+        respond,
       );
     } catch (error) {
       // Any failed write, not only a refusal: a thrown one (a bad disk, an
@@ -735,11 +649,18 @@ export const agentsHandlers: GatewayRequestHandlers = {
       await undoDirectories();
       throw error;
     }
-    if (!written) {
+    if (outcome === "refused") {
       // The directories go first on purpose -- a failure creating them must not
       // leave a config entry pointing at nothing -- so the fix for the other
       // direction is to undo, not to reorder.
       await undoDirectories();
+      return;
+    }
+    if (outcome === "skipped") {
+      // A create of the same id committed between the check above and the
+      // lock. Its directories are the same paths as these (the transcripts are
+      // per id), so nothing is undone: the agent that exists owns them now.
+      respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `agent "${agentId}" already exists`));
       return;
     }
 
@@ -772,18 +693,8 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    // BEFORE the `loadConfig()` the candidate is derived from, never after
-    // (#664). #439 gave this handler a baseline but took it afterwards, which
-    // defeats the compare-and-swap rather than satisfying it: an edit landing
-    // between the load and the read is already in the baseline the write then
-    // claims to be current against, while the candidate came from the runtime
-    // snapshot -- a boot-time projection that cannot contain it. The write
-    // committed and the edit was gone, with `ok: true` on the wire. Taken first
-    // the failure direction is a spurious refusal instead, which is the
-    // direction that loses no data.
-    const { writeOptions } = await readConfigFileSnapshotForWrite({
-      writerLabel: AGENTS_UPDATE_WRITER_LABEL,
-    });
+    // A quick answer from the live view; the mutation asks again on the fresh
+    // config under the lock.
     const cfg = loadConfig();
     const agentId = normalizeAgentId(params.agentId ?? "");
     if (!isConfiguredAgent(cfg, agentId)) {
@@ -817,29 +728,36 @@ export const agentsHandlers: GatewayRequestHandlers = {
     const model = resolveOptionalStringParam(params.model);
     const avatar = resolveOptionalStringParam(params.avatar);
 
-    const nextConfig = applyAgentConfig(cfg, {
-      agentId,
-      ...(typeof params.name === "string" && params.name.trim() ? { name: params.name.trim() } : {}),
-      ...(workspaceDir ? { workspace: workspaceDir } : {}),
-      ...(model ? { model } : {}),
-      ...(avatar ? { avatar } : {}),
-    });
-
-    // The baseline read is above, before the `loadConfig()` this candidate came
-    // from. It exists at all because on a runtime `loadConfig()` returns the
-    // runtime snapshot, which carries no read provenance, so spreading it into
-    // `applyAgentConfig` preserves nothing and the writer refuses the result
-    // (#439).
-    //
-    // No re-derive-and-retry, unlike the create (#572): a create that loses can
-    // be recomputed against the winner with no side effects, and an update that
-    // loses is a different question. Refusing by name is the change.
-    if (!(await writeAgentConfigOrRespond(nextConfig, writeOptions, respond))) {
+    let skipBootstrap = false;
+    const outcome = await mutateAgentConfigOrRespond(
+      (fresh) => {
+        if (!isConfiguredAgent(fresh, agentId)) {
+          return SKIP_WRITE;
+        }
+        const next = applyAgentConfig(fresh, {
+          agentId,
+          ...(typeof params.name === "string" && params.name.trim() ? { name: params.name.trim() } : {}),
+          ...(workspaceDir ? { workspace: workspaceDir } : {}),
+          ...(model ? { model } : {}),
+          ...(avatar ? { avatar } : {}),
+        });
+        skipBootstrap = Boolean(next.agents?.defaults?.skipBootstrap);
+        adoptConfig(fresh, next);
+        return true;
+      },
+      { label: AGENTS_UPDATE_WRITER_LABEL },
+      respond,
+    );
+    if (outcome === "refused") {
+      return;
+    }
+    if (outcome === "skipped") {
+      // Deleted between the check above and the lock.
+      respondAgentNotFound(respond, agentId);
       return;
     }
 
     if (workspaceDir) {
-      const skipBootstrap = Boolean(nextConfig.agents?.defaults?.skipBootstrap);
       await ensureAgentWorkspace({ dir: workspaceDir, ensureBootstrapFiles: !skipBootstrap, agentId });
     }
 
@@ -857,16 +775,8 @@ export const agentsHandlers: GatewayRequestHandlers = {
       return;
     }
 
-    // The same missing baseline `agents.create` had (#664), and it refuses the
-    // same way: `pruneAgentConfig` spreads the provenance-free runtime snapshot,
-    // the writer finds nothing to trace, and the operator is told about a
-    // concurrent writer that does not exist. Read before the `loadConfig()` the
-    // candidate is built from, for the reason spelled out on the create above:
-    // afterwards would turn the compare-and-swap off rather than satisfy it,
-    // and unlike the create this path has no re-derive to absorb a refusal.
-    const { writeOptions } = await readConfigFileSnapshotForWrite({
-      writerLabel: AGENTS_DELETE_WRITER_LABEL,
-    });
+    // A quick answer from the live view; the mutation asks again on the fresh
+    // config under the lock, and the paths the trash moves are read there too.
     const cfg = loadConfig();
     if (!isConfiguredAgent(cfg, agentId)) {
       respondAgentNotFound(respond, agentId);
@@ -874,14 +784,32 @@ export const agentsHandlers: GatewayRequestHandlers = {
     }
 
     const deleteFiles = typeof params.deleteFiles === "boolean" ? params.deleteFiles : true;
-    const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-    const agentDir = resolveAgentDir(cfg, agentId);
+    let workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
+    let agentDir = resolveAgentDir(cfg, agentId);
     const sessionsDir = resolveSessionTranscriptsDirForAgent(agentId);
 
-    const result = pruneAgentConfig(cfg, agentId);
-    if (
-      !(await writeAgentConfigOrRespond(result.config, { ...writeOptions, agentFileDeleteIds: [agentId] }, respond))
-    ) {
+    let removedBindings = 0;
+    const outcome = await mutateAgentConfigOrRespond(
+      (fresh) => {
+        if (!isConfiguredAgent(fresh, agentId)) {
+          return SKIP_WRITE;
+        }
+        workspaceDir = resolveAgentWorkspaceDir(fresh, agentId);
+        agentDir = resolveAgentDir(fresh, agentId);
+        const pruned = pruneAgentConfig(fresh, agentId);
+        removedBindings = pruned.removedBindings;
+        adoptConfig(fresh, pruned.config);
+        return true;
+      },
+      { label: AGENTS_DELETE_WRITER_LABEL, agentFileDeleteIds: [agentId] },
+      respond,
+    );
+    if (outcome === "refused") {
+      return;
+    }
+    if (outcome === "skipped") {
+      // Deleted by someone else between the check above and the lock.
+      respondAgentNotFound(respond, agentId);
       return;
     }
 
@@ -917,7 +845,7 @@ export const agentsHandlers: GatewayRequestHandlers = {
       {
         ok: true,
         agentId,
-        removedBindings: result.removedBindings,
+        removedBindings,
         ...(trashed
           ? {
               trashed: { trashBase: trashed.trashBase, moved: trashed.moved, failed: trashed.failed },
