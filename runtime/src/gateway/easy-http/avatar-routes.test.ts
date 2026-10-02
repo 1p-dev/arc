@@ -207,6 +207,55 @@ describe("/__avatars__ cache policy (#659)", () => {
 });
 
 /**
+ * The route is public: Slack fetches an agent's face from it as `icon_url`
+ * (#904), and anyone can ask it for anything. Only an agent's own avatar
+ * image ever comes back.
+ */
+describe("/__avatars__ against hostile requests", () => {
+  const PRIVATE_BYTES = "not-for-anyone-outside";
+
+  it("refuses an id that is not an agent id, so an encoded ../ reaches no folder", async () => {
+    // An agent can write in its own workspace; a planted agent.json there
+    // named the whole state dir as its workspace and a secret as its avatar.
+    await fs.mkdir(path.join(stateDir, "workspace-evil"), { recursive: true });
+    await fs.writeFile(
+      path.join(stateDir, "workspace-evil", "agent.json"),
+      JSON.stringify({ agent: { id: "evil", workspace: stateDir, identity: { avatar: "secret.json" } } }),
+      "utf8",
+    );
+    await fs.writeFile(path.join(stateDir, "secret.json"), PRIVATE_BYTES, "utf8");
+
+    for (const id of [
+      "%2E%2E%2Fworkspace-evil",
+      "..%2Fworkspace-evil",
+      "%2e%2e%5Cworkspace-evil",
+      "main%2F..%2F..%2Fsecret.json",
+    ]) {
+      const recorded = await serve(`/__avatars__/${id}`);
+      expect(recorded.status, id).toBe(400);
+      expect(String(recorded.body ?? ""), id).not.toContain(PRIVATE_BYTES);
+    }
+  });
+
+  it("never sends a file that is not an image, even one an agent names as its avatar", async () => {
+    await fs.writeFile(path.join(workspaceDir, "notes.txt"), PRIVATE_BYTES, "utf8");
+    await fs.writeFile(
+      path.join(stateDir, "agents", "main", "agent.json"),
+      JSON.stringify({ agent: { id: "main", workspace: workspaceDir, identity: { avatar: "notes.txt" } } }),
+      "utf8",
+    );
+
+    const recorded = await serve("/__avatars__/main");
+
+    expect(String(recorded.body ?? "")).not.toContain(PRIVATE_BYTES);
+  });
+
+  it("answers nothing below an agent's avatar", async () => {
+    expect((await serve("/__avatars__/main/agent.json")).status).toBe(404);
+  });
+});
+
+/**
  * The generated face for an agent nobody has a picture of, rendered here so no
  * browser asks a third party for it (`agents/generated-avatar.ts`).
  */
