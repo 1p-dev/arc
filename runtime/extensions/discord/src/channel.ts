@@ -278,7 +278,9 @@ function resolveDiscordOutboundSessionRoute(params: {
 }
 
 function resolveDiscordSend(deps: Parameters<typeof resolveOutboundSendDep>[0]): DiscordSendFn {
-  return resolveOutboundSendDep<DiscordSendFn>(deps, "discord") ?? getDiscordRuntime().channel.discord.sendMessageDiscord;
+  return (
+    resolveOutboundSendDep<DiscordSendFn>(deps, "discord") ?? getDiscordRuntime().channel.discord.sendMessageDiscord
+  );
 }
 
 /** The plugin's text, media and poll sends, which a payload with no components goes through too. */

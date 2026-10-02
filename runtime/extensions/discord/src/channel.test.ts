@@ -175,7 +175,11 @@ describe("discordPlugin outbound", () => {
     });
 
     expect(sendComponentMessage).not.toHaveBeenCalled();
-    expect(sendMessageDiscord).toHaveBeenCalledWith("channel:123", "Pick one", expect.objectContaining({ verbose: false }));
+    expect(sendMessageDiscord).toHaveBeenCalledWith(
+      "channel:123",
+      "Pick one",
+      expect.objectContaining({ verbose: false }),
+    );
     expect(result).toMatchObject({ channel: "discord", messageId: "m-text" });
   });
 

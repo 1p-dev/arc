@@ -335,7 +335,7 @@ exports[`toolset catalogue as data > advertises exactly the pinned toolsets: ids
     ],
   },
   {
-    "description": "Cloud drive sync for workspaces (Google Drive / Dropbox / OneDrive / Box): see status, connect an account via browser OAuth, browse remote folders, attach/detach synced folders, trigger syncs, and read sync history. Operator-grade — tools_load clamps these to the agent's policy (main only). Loaded by the cloud-drives skill.",
+    "description": "Cloud drive sync for workspaces (Google Drive / Dropbox / OneDrive, with SharePoint sites through it / Box): see status, connect an account via browser OAuth, browse remote folders, attach/detach synced folders, trigger syncs, and read sync history. Operator-grade — tools_load clamps these to the agent's policy (main only). Loaded by the cloud-drives skill.",
     "id": "workspace-cloud",
     "label": "Workspace cloud sync",
     "tools": [

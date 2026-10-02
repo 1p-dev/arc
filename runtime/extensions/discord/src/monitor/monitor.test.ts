@@ -828,7 +828,9 @@ describe("discord component interactions", () => {
       await button.run(interaction, {} as ComponentData);
 
       expect(dispatchPluginInteractiveHandlerMock).not.toHaveBeenCalled();
-      expect(reply).toHaveBeenCalledWith(expect.objectContaining({ content: "You are not authorized to use this button." }));
+      expect(reply).toHaveBeenCalledWith(
+        expect.objectContaining({ content: "You are not authorized to use this button." }),
+      );
     } finally {
       clearCoreInteractiveHandlersForTests();
     }
