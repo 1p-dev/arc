@@ -44,6 +44,8 @@ export type CanonicalInboundMessageHookContext = {
   channelName?: string;
   isGroup: boolean;
   groupId?: string;
+  /** The channel could not verify the sender (`MsgContext.SenderIdentityUnverified`). */
+  senderIdentityUnverified?: boolean;
 };
 
 export type CanonicalSentMessageHookContext = {
@@ -119,6 +121,7 @@ export function deriveInboundMessageHookContext(
     channelName: ctx.GroupChannel,
     isGroup,
     groupId: isGroup ? conversationId : undefined,
+    ...(ctx.SenderIdentityUnverified === true ? { senderIdentityUnverified: true } : {}),
   };
 }
 
@@ -267,7 +270,9 @@ export function toPluginInboundClaimEvent(
     isGroup: canonical.isGroup,
     commandAuthorized: extras?.commandAuthorized,
     wasMentioned: extras?.wasMentioned,
-    ...(extras?.senderIdentityUnverified === true ? { senderIdentityUnverified: true as const } : {}),
+    ...(extras?.senderIdentityUnverified === true || canonical.senderIdentityUnverified === true
+      ? { senderIdentityUnverified: true as const }
+      : {}),
     metadata: {
       from: canonical.from,
       to: canonical.to,
@@ -309,6 +314,7 @@ export function toPluginMessageReceivedEvent(
       senderE164: canonical.senderE164,
       guildId: canonical.guildId,
       channelName: canonical.channelName,
+      ...(canonical.senderIdentityUnverified === true ? { senderIdentityUnverified: true } : {}),
     },
   };
 }

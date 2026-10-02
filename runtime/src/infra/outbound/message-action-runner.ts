@@ -12,6 +12,7 @@ import { hasPollCreationParams } from "../../poll-params.js";
 import { resolvePollMaxSelections } from "../../polls.js";
 import { buildChannelAccountBindings } from "../../routing/bindings.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { claimedPeerId } from "../../routing/unverified-peer.js";
 import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { type GatewayClientMode, type GatewayClientName } from "../../utils/message-channel.js";
 import { throwIfAborted } from "./abort.js";
@@ -192,6 +193,30 @@ async function resolveChannel(
     params.channel = selection.channel;
   }
   return selection.channel;
+}
+
+/**
+ * A chat with a sender the channel could not verify (its current conversation
+ * is `unverified:<address>`, `routing/unverified-peer.ts`) answers in that
+ * conversation, never in the verified one of the address it claimed: a send
+ * to that same address is addressed to the unverified conversation instead,
+ * so it threads, mirrors and is recorded there and not in the real
+ * correspondent's chat. The channel still delivers it to the address.
+ */
+function redirectToUnverifiedConversation(
+  args: Record<string, unknown>,
+  toolContext: ChannelThreadingToolContext | undefined,
+): void {
+  const current = toolContext?.currentChannelId?.trim();
+  const claimed = claimedPeerId(current);
+  if (!current || !claimed || typeof args.to !== "string") {
+    return;
+  }
+  const raw = args.to.trim();
+  const address = (/<([^>]+)>\s*$/.exec(raw)?.[1] ?? raw).trim().toLowerCase();
+  if (address === claimed.toLowerCase()) {
+    args.to = current;
+  }
 }
 
 async function resolveActionTarget(params: {
@@ -705,6 +730,7 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
     mediaPolicy,
   });
 
+  redirectToUnverifiedConversation(params, input.toolContext);
   const resolvedTarget = await resolveActionTarget({
     cfg,
     channel,

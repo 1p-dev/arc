@@ -89,4 +89,14 @@ describe("operator channel: a sender the channel could not verify", () => {
     });
     expect(onInbound).not.toHaveBeenCalled();
   });
+
+  it("tells flows the sender is unverified, and only then", async () => {
+    const claim = install();
+    type Emitted = { payload: { message: Record<string, unknown> } };
+    const emitted = () => (emitProviderEvent.mock.calls.at(-1) as unknown as [Emitted] | undefined)?.[0];
+    await claim(reply());
+    expect(emitted()?.payload.message).not.toHaveProperty("senderIdentityUnverified");
+    await claim(reply({ senderIdentityUnverified: true }));
+    expect(emitted()?.payload.message).toMatchObject({ senderIdentityUnverified: true, senderId: "owner@example.com" });
+  });
 });

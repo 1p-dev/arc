@@ -468,6 +468,11 @@ async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, 
         isGroup,
         replyToMessageId:
           typeof event?.metadata?.replyToMessageId === "string" ? event.metadata.replyToMessageId : null,
+        // Present only when true: a flow that asked the owner must not take
+        // this as the owner's answer.
+        ...(event?.senderIdentityUnverified === true || event?.metadata?.senderIdentityUnverified === true
+          ? { senderIdentityUnverified: true }
+          : {}),
       },
     };
 

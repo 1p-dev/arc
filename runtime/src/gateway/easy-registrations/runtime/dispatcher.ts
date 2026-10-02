@@ -484,6 +484,12 @@ async function tryCompletePendingAskFromInbound(
   if (!channel || !senderId) {
     return null;
   }
+  // A sender the channel could not verify is not the one the ask went to,
+  // whatever address it claims: its message is not the answer, and goes on to
+  // the conversation and to flows as an ordinary message.
+  if (payload.senderIdentityUnverified === true) {
+    return null;
+  }
 
   // Resolve the inbound sender to a contactId so the matcher can also
   // accept replies that came from a DIFFERENT channel-address than the
@@ -669,6 +675,9 @@ function normaliseChannelMessage(rawEvent: unknown, rawContext: unknown): FlowEv
         : {}),
       ...(inReplyTo ? { inReplyTo } : {}),
       ...(rawBody && rawBody !== text ? { rawBody } : {}),
+      ...(e.senderIdentityUnverified === true || m.senderIdentityUnverified === true
+        ? { senderIdentityUnverified: true }
+        : {}),
       ts,
     },
     when: new Date().toISOString(),
@@ -748,3 +757,6 @@ function flattenDecisionSchema(schema: unknown): Record<string, unknown> {
   const required = Object.keys(requiredCounts).filter((k) => requiredCounts[k] === branches.length);
   return { type: "object", properties, ...(required.length ? { required } : {}) };
 }
+
+/** Test seam: the inbound normaliser and the ask matcher, without the dispatcher's loops. */
+export const __dispatcherTesting = { normaliseChannelMessage, tryCompletePendingAskFromInbound };

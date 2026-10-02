@@ -465,6 +465,21 @@ describe("runMessageAction context isolation", () => {
     expect(result.kind).toBe("send");
   });
 
+  it("answers a sender the channel could not verify in its own conversation, never the address it claimed", async () => {
+    const send = (target: string) =>
+      runDrySend({
+        cfg: whatsappConfig,
+        actionParams: { channel: "imessage", target, message: "hi" },
+        toolContext: { currentChannelId: "unverified:owner@example.com", currentChannelProvider: "imessage" },
+      });
+    const claimed = await send("Owner@Example.com");
+    expect(claimed.kind).toBe("send");
+    expect((claimed as { to?: string }).to).toBe("unverified:owner@example.com");
+    expect((await send("Owner <owner@example.com>")) as { to?: string }).toMatchObject({
+      to: "unverified:owner@example.com",
+    });
+  });
+
   it.each([
     {
       name: "infers channel + target from tool context when missing",

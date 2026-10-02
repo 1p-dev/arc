@@ -136,6 +136,14 @@ describe("message hook mappers", () => {
     expect(toPluginInboundClaimEvent(canonical)).not.toHaveProperty("senderIdentityUnverified");
   });
 
+  it("carries an unverified sender onto every inbound hook event, and only then", () => {
+    const unverified = deriveInboundMessageHookContext(makeInboundCtx({ SenderIdentityUnverified: true }));
+    expect(toPluginInboundClaimEvent(unverified).senderIdentityUnverified).toBe(true);
+    expect(toPluginMessageReceivedEvent(unverified).metadata).toMatchObject({ senderIdentityUnverified: true });
+    const verified = deriveInboundMessageHookContext(makeInboundCtx());
+    expect(toPluginMessageReceivedEvent(verified).metadata).not.toHaveProperty("senderIdentityUnverified");
+  });
+
   it("supports explicit content/messageId overrides", () => {
     const canonical = deriveInboundMessageHookContext(makeInboundCtx(), {
       content: "override-content",
