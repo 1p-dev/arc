@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetFileLockStateForTest, resolveFileLockPath } from "../plugin-sdk/file-lock.js";
 import * as io from "./io.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "./io.js";
-import { acquireConfigLock, mutateConfigFile, SKIP_WRITE } from "./mutate.js";
+import { acquireConfigLock, CONFIG_MUTATION_ATTEMPTS, mutateConfigFile, SKIP_WRITE } from "./mutate.js";
 import * as writeTransaction from "./write-transaction.js";
 
 // The config write lock: an in-process FIFO turn queue (promise-chain handoff,
@@ -386,5 +386,101 @@ describe("acquireConfigLock", () => {
     await release();
     expect(fs.existsSync(lockFile())).toBe(false);
     expect(fs.readFileSync(legacyLockFile(), "utf-8")).toBe(legacyRaw);
+  });
+});
+
+describe("mutateConfigFile after a lost compare-and-swap", () => {
+  /**
+   * A writer that does not take the lock -- a hand edit, an older tool -- can
+   * still move the file between the mutation's read and its write, and the
+   * transaction refuses having written nothing. The mutation is applied again
+   * to a fresh read rather than the refusal reaching the caller as
+   * "unavailable", and it is APPLIED, not replayed: the second run sees the
+   * other writer's value and decides on it.
+   */
+  it("applies the mutation again to a fresh read when a writer outside the lock moved the file", async () => {
+    const realRead = io.readConfigFileSnapshotForWrite;
+    let edited = false;
+    const readSpy = vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+      if (!edited) {
+        edited = true;
+        // Between the mutation's read and its write: the moment it can lose.
+        fs.writeFileSync(configPath(), `${JSON.stringify({ logging: { level: "warn" } })}\n`, "utf-8");
+      }
+      return await realRead(...args);
+    });
+    const seen: unknown[] = [];
+
+    const outcome = await mutateConfigFile(
+      (config) => {
+        seen.push(config.logging?.level);
+        config.gateway = { ...config.gateway, port: 18790 };
+        return "changed";
+      },
+      { label: "lost-once" },
+    );
+
+    expect(outcome).toBe("changed");
+    expect(seen).toEqual([undefined, "warn"]);
+    expect(readSpy).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(fs.readFileSync(configPath(), "utf-8"))).toMatchObject({
+      logging: { level: "warn" },
+      gateway: { port: 18790 },
+    });
+  });
+
+  it("refuses, without running the mutation again, when the writer outside the lock changed the same key", async () => {
+    const realRead = io.readConfigFileSnapshotForWrite;
+    let edited = false;
+    const theirs = `${JSON.stringify({ gateway: { port: 4444 } })}\n`;
+    vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+      if (!edited) {
+        edited = true;
+        fs.writeFileSync(configPath(), theirs, "utf-8");
+      }
+      return await realRead(...args);
+    });
+    let runs = 0;
+
+    const failure = await mutateConfigFile(
+      (config) => {
+        runs += 1;
+        config.gateway = { ...config.gateway, port: 18790 };
+        return true;
+      },
+      { label: "same-key" },
+    ).catch((error: unknown) => error);
+
+    // A genuine conflict stays one: a re-run would have put 18790 over their
+    // 4444 and reported success.
+    expect(failure).toBeInstanceOf(io.ConfigWriteConflictError);
+    expect((failure as Error).message).toMatch(/another writer changed gateway/u);
+    expect(runs).toBe(1);
+    expect(fs.readFileSync(configPath(), "utf-8")).toBe(theirs);
+  });
+
+  it("stops after a bounded number of attempts when the file moves every time, having written nothing of its own", async () => {
+    const realRead = io.readConfigFileSnapshotForWrite;
+    let edits = 0;
+    vi.spyOn(io, "readConfigFileSnapshotForWrite").mockImplementation(async (...args) => {
+      edits += 1;
+      fs.writeFileSync(configPath(), `${JSON.stringify({ logging: { level: `edit-${edits}` } })}\n`, "utf-8");
+      return await realRead(...args);
+    });
+    let runs = 0;
+
+    const failure = await mutateConfigFile(
+      (config) => {
+        runs += 1;
+        config.gateway = { ...config.gateway, port: 18790 };
+        return true;
+      },
+      { label: "always-losing" },
+    ).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(io.ConfigWriteConflictError);
+    expect(runs).toBe(CONFIG_MUTATION_ATTEMPTS);
+    const stored = JSON.parse(fs.readFileSync(configPath(), "utf-8")) as Record<string, unknown>;
+    expect(stored).toEqual({ logging: { level: `edit-${CONFIG_MUTATION_ATTEMPTS}` } });
   });
 });

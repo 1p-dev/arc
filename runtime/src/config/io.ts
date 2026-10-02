@@ -604,7 +604,13 @@ function collectEnvRefPaths(value: unknown, path: string, output: Map<string, st
   }
 }
 
-function collectChangedPaths(base: unknown, target: unknown, path: string, output: Set<string>): void {
+/**
+ * Every path at which `target` differs from `base`: dots for object keys,
+ * brackets for array indexes, and a key added or removed is its own path. Also
+ * how `mutateConfigFile` tells a change it may apply again from one another
+ * writer made to the same key.
+ */
+export function collectChangedPaths(base: unknown, target: unknown, path: string, output: Set<string>): void {
   if (Array.isArray(base) && Array.isArray(target)) {
     const max = Math.max(base.length, target.length);
     for (let index = 0; index < max; index += 1) {

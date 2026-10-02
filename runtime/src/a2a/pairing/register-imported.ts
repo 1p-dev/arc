@@ -26,6 +26,15 @@
  * Reuses the ordinary agent writer (`commands/agents.config.ts`), so an
  * imported entry is written by the same code that writes every other one and
  * cannot drift into a second shape.
+ *
+ * EVERY WRITE HERE IS A MUTATION OF THE FRESH CONFIG, under the config lock
+ * (`mutateConfigFile`). They used to read a write baseline, derive the entry
+ * from `loadConfig()` and write against that baseline, so any writer that
+ * committed in between -- the boot's skills enablement on a fresh instance,
+ * most often -- made the claim fail with `CONFIG_WRITE_CONFLICT` and the person
+ * saw "unavailable" (release battery, 2026-10-02, twice). Under the lock no
+ * cooperating writer can land between the read and the write, and the id is
+ * chosen against the roster the write is made on.
  */
 
 import { invalidateImportedAgentCache } from "../../agents/policy/imported-agents.js";
@@ -36,7 +45,8 @@ import {
   pruneAgentConfig,
 } from "../../commands/agents.config.js";
 import { loadConfig } from "../../config/config.js";
-import { readConfigFileSnapshotForWrite, writeConfigFile } from "../../config/io.js";
+import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
+import type { EasyConfig } from "../../config/types.js";
 import { emitAgentsUpdated } from "../../infra/domain-events/publishers.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
 import { A2A_NEUTRAL_SHARE_NAME } from "../profile/share-profile.js";
@@ -72,7 +82,7 @@ export function buildImportedLocalAgentId(params: { peer: A2aPeer; publication: 
  * They are separate connections and must be separate rows, so the second takes
  * a suffix rather than merging into the first.
  */
-function firstFreeAgentId(cfg: ReturnType<typeof loadConfig>, candidate: string): string {
+function firstFreeAgentId(cfg: EasyConfig, candidate: string): string {
   const entries = listAgentEntries(cfg);
   if (findAgentEntryIndex(entries, candidate) < 0) {
     return candidate;
@@ -140,21 +150,7 @@ export async function registerImportedAgent(params: {
     return { registration: existing, created: false };
   }
 
-  const cfg = loadConfig();
-  const localAgentId = firstFreeAgentId(cfg, buildImportedLocalAgentId(params));
-
-  const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
-  const nextConfig = applyAgentConfig(cfg, {
-    agentId: localAgentId,
-    name: importedAgentName(params.publication),
-    // The discriminator, and the whole reason this agent is not a local one.
-    // No sub-object: the peer and the publication have one owner, the store.
-    runtime: { type: "a2a" },
-  });
-  // `baseline.writeOptions` is the concurrency check: the write refuses if the
-  // file moved since the read, which is the same protection `agents.create`
-  // takes on a tree several sessions are editing.
-  //
+  const preferredId = buildImportedLocalAgentId(params);
   // `agentFileReviveIds` IS WHAT LETS A REMOVED IMPORT COME BACK (#876).
   // Removing an import deletes its agent file with `agentFileDeleteIds`, which
   // tombstones the id, and the tombstone keeps the id out of the composed
@@ -163,7 +159,33 @@ export async function registerImportedAgent(params: {
   // no roster row, filing it into a project failed with
   // `project_entity_not_found`, and a claim with no project left an import
   // nothing could dispatch to. `agents.create` passes it for the same reason.
-  await writeConfigFile(nextConfig, { ...baseline.writeOptions, agentFileReviveIds: [localAgentId] });
+  //
+  // The id is chosen on the fresh config inside the mutation, so the array is
+  // filled there; the write reads it after the mutation has run.
+  const reviveIds: string[] = [];
+  let localAgentId = preferredId;
+  await mutateConfigFile(
+    (fresh) => {
+      const config = fresh as EasyConfig;
+      localAgentId = firstFreeAgentId(config, preferredId);
+      reviveIds.splice(0, reviveIds.length, localAgentId);
+      // `applyAgentConfig` changes `agents` and nothing else, and returns every
+      // other key as it found it, so assigning its result over the fresh read
+      // is exactly that one change.
+      Object.assign(
+        fresh,
+        applyAgentConfig(config, {
+          agentId: localAgentId,
+          name: importedAgentName(params.publication),
+          // The discriminator, and the whole reason this agent is not a local one.
+          // No sub-object: the peer and the publication have one owner, the store.
+          runtime: { type: "a2a" },
+        }),
+      );
+      return true;
+    },
+    { label: WRITER_LABEL, agentFileReviveIds: reviveIds },
+  );
   // The registration decides what is imported, and the cache reads it.
   invalidateImportedAgentCache();
 
@@ -202,11 +224,13 @@ export async function registerImportedAgent(params: {
  */
 async function removeUnmappedEntry(localAgentId: string): Promise<void> {
   try {
-    const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
-    await writeConfigFile(pruneAgentConfig(loadConfig(), localAgentId).config, {
-      ...baseline.writeOptions,
-      agentFileDeleteIds: [localAgentId],
-    });
+    await mutateConfigFile(
+      (fresh) => {
+        Object.assign(fresh, pruneAgentConfig(fresh as EasyConfig, localAgentId).config);
+        return true;
+      },
+      { label: WRITER_LABEL, agentFileDeleteIds: [localAgentId] },
+    );
     invalidateImportedAgentCache();
   } catch {
     // The caller rethrows the original failure.
@@ -240,15 +264,30 @@ export async function renameImportedAgentEntry(params: {
 }): Promise<{ renamed: boolean }> {
   const agentId = normalizeAgentId(params.localAgentId);
   const next = importedAgentName(params.publication);
-  const entry = listAgentEntries(loadConfig()).find((row) => normalizeAgentId(row.id) === agentId);
   // No entry means no import to rename, and an unchanged name means a config
-  // write for nothing -- which on a tree several sessions are editing is a
-  // concurrency check that can fail for no benefit.
-  if (!entry || entry.name === next) {
+  // write for nothing. Asked of the live view first, so the common case takes
+  // no lock, and decided again on the fresh read the write is made on.
+  const needsRename = (config: EasyConfig): boolean => {
+    const entry = listAgentEntries(config).find((row) => normalizeAgentId(row.id) === agentId);
+    return Boolean(entry) && entry?.name !== next;
+  };
+  if (!needsRename(loadConfig())) {
     return { renamed: false };
   }
-  const baseline = await readConfigFileSnapshotForWrite({ writerLabel: WRITER_LABEL });
-  await writeConfigFile(applyAgentConfig(loadConfig(), { agentId, name: next }), baseline.writeOptions);
+  const outcome = await mutateConfigFile(
+    (fresh) => {
+      const config = fresh as EasyConfig;
+      if (!needsRename(config)) {
+        return SKIP_WRITE;
+      }
+      Object.assign(fresh, applyAgentConfig(config, { agentId, name: next }));
+      return true;
+    },
+    { label: WRITER_LABEL },
+  );
+  if (outcome === SKIP_WRITE) {
+    return { renamed: false };
+  }
   // The roster just changed, through the one publisher every other agent
   // mutation uses, so an open page refetches instead of showing the old name
   // until somebody reloads.
