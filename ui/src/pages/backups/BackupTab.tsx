@@ -104,16 +104,16 @@ export default function BackupTab() {
     setMeasuring(null);
     setEstimateError(null);
     let retry = measureAgain > 0;
+    const request = {
+      scope: { kind: "instance" as const },
+      selection: FULL_BACKUP_SELECTION,
+      flags: fullBackupFlags(includeSecrets),
+    };
     const ask = () => {
       const again = retry;
       retry = false;
       api
-        .estimateExport({
-          scope: { kind: "instance" },
-          selection: FULL_BACKUP_SELECTION,
-          flags: fullBackupFlags(includeSecrets),
-          ...(again ? { retry: true } : {}),
-        })
+        .estimateExport({ ...request, ...(again ? { retry: true } : {}) })
         .then(
           (answer) => {
             if (!alive) return;
@@ -132,6 +132,9 @@ export default function BackupTab() {
     return () => {
       alive = false;
       if (timer) clearTimeout(timer);
+      // The app's connection outlives this page, so the runtime is told the
+      // measuring is no longer wanted here; it stops unless another page follows it.
+      api.releaseEstimate(request).catch(() => undefined);
     };
   }, [api, includeSecrets, measureAgain]);
 

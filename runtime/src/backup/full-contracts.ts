@@ -721,6 +721,17 @@ export interface ExportEstimateRequest {
 }
 
 /**
+ * `backup.export.estimate.release` response. Asked with the request the page
+ * estimated (`ExportEstimateRequest`) when the Backup tab closes or asks for
+ * another backup: the measuring is let go for this connection and stops unless
+ * another page still follows it.
+ */
+export interface ExportEstimateReleaseResponse {
+  /** False when no measuring of that backup was going. */
+  released: boolean;
+}
+
+/**
  * `backup.export.estimate` response, answered at once: the size once it is
  * measured, or how far the measuring has got. Measuring a large instance takes
  * longer than a request may wait, so the page asks again with the same request

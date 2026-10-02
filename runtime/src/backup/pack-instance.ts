@@ -55,6 +55,7 @@ import { getOrchestrationDb, orchestrationDataDir } from "../easy-db/orchestrati
 import { createSqliteSnapshot } from "../easy-db/sqlite-snapshot.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { discoverAuthProfileSecretTargets, discoverConfigSecretTargets } from "../secrets/target-registry.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { resolveConfigDir } from "../utils.js";
 import { VERSION } from "../version.js";
 import { CENSUS, censusConfigEntry, censusHasEntriesBelow, resolveCensusPathOwner } from "./census.js";
@@ -604,6 +605,7 @@ async function carryTree(params: {
 /** Walks one open folder of a root, letting the most specific census entry decide each entry. */
 async function walkRoot(state: PackState, physical: PhysicalRoot, folder: OpenFolder, relDir: string): Promise<void> {
   for (const listed of await listFolder(folder, { statFiles: true })) {
+    await yieldTurnIfDue();
     if (!listed.info) {
       continue;
     }

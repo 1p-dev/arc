@@ -41,6 +41,7 @@ import { chatAttachmentArchivePath, resolveChatAttachmentPath } from "../session
 import type { ChatAttachmentManifestRef } from "../sessions/chat-attachment-manifest.js";
 import { extractAttachmentManifestFromText } from "../sessions/chat-attachment-manifest.js";
 import { sessionStorePathForAgent } from "../sessions/session-restore.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { depId } from "./manifest.js";
 import { leftOutAsSecret } from "./pack-files.js";
 import { flowArchiveSegment } from "./pack-flows.js";
@@ -210,13 +211,15 @@ function isPortableChat(record: ChatRecord): boolean {
 }
 
 /** Every active chat in the given Projects, paged (the catalogue caps a page at 500). */
-function listChatsInProjects(projectIds: readonly string[] | undefined): ChatRecord[] {
+async function listChatsInProjects(projectIds: readonly string[] | undefined): Promise<ChatRecord[]> {
   const scopes = projectIds && projectIds.length > 0 ? [...projectIds] : [undefined];
   const seen = new Set<string>();
   const out: ChatRecord[] = [];
   for (const projectId of scopes) {
     let skip = 0;
     for (;;) {
+      // Thousands of chats are read a page at a time, with the event loop's turns between.
+      await yieldTurnIfDue();
       const page = listChats({ ...(projectId ? { projectId } : {}), limit: 500, skip });
       for (const record of page) {
         if (seen.has(record.sessionKey) || !isPortableChat(record)) {
@@ -526,10 +529,12 @@ export const chatPacker: EntityPacker = {
   list(selection, context) {
     const projectIds = context?.projectIds;
     if (selection === "all") {
-      return listChatsInProjects(projectIds).map((record) => ({
-        id: record.sessionKey,
-        name: chatDisplayName(record),
-      }));
+      return listChatsInProjects(projectIds).then((records) =>
+        records.map((record) => ({
+          id: record.sessionKey,
+          name: chatDisplayName(record),
+        })),
+      );
     }
     return selection.map((sessionKey) => {
       const record = getChat(sessionKey);

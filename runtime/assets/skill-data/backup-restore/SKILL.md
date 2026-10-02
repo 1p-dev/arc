@@ -124,7 +124,7 @@ The `backup_status` tool reports each import's `status`:
 | `previewed` | The preview is ready for the operator to review |
 | `applying` | Restoring the items |
 | `awaiting_restart` | The items are in and the instance's own files are staged; Easy restarts once |
-| `applied` | Done |
+| `applied` | Done. There is nothing to cancel: the instance refuses to (`already_applied`) |
 | `failed` | Stopped, with the reason in `error`; nothing half-applied stays. It cannot be tried again from the same upload, because its parts were used up: fix the cause (usually a blocker above), then upload the backup again, or pull it again with a new code |
 | `needs_attention` | Stopped with something to look at: undoing what was applied did not finish cleanly, some of the instance's own files could not be put in place at the restart, or the restart could not be scheduled. Do not retry: keep what the `backup_status` tool shows, audit rows included, and use the `bug-report` skill. What did come across is still paused, so the page offers **Go live** here too, and **Start over** only once it is live: the instance refuses to cancel a restore that still holds anything, because nothing else would switch it back on |
 | `cancelled` | The operator cancelled it |

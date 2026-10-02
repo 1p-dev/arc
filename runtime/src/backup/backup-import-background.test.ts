@@ -933,6 +933,35 @@ describe("the hold marker is always released", () => {
     expect((await cancel(id))?.[0]).toBe(true);
     expect(getImport(id)?.status).toBe("cancelled");
   });
+
+  it("refuses to cancel an applied import, which would undo nothing, and keeps it applied", async () => {
+    const handlers = new Map<string, (ctx: Record<string, unknown>) => Promise<void>>();
+    registerBackupGatewayMethods(
+      { registerGatewayMethod: (name, handler) => handlers.set(name, handler as never) },
+      { platformVersion: "test" },
+    );
+    const cancel = async (importId: string) => {
+      const respond = vi.fn();
+      await handlers.get("backup.import.cancel")!({ params: { importId }, respond, client: { connect: {} } });
+      return respond.mock.calls[0];
+    };
+    // Applied and live: nothing holds it any more, and cancelling would put nothing back.
+    const live = heldImport("applied");
+    await goLive(live, "operator", { startChannels: async () => {} }, at);
+    // An applied restore that never held anything.
+    const plain = createImportRecord("operator").id;
+    updateImportStatus(plain, "applied");
+    for (const id of [live, plain]) {
+      const answer = await cancel(id);
+      expect(getImport(id)?.status).toBe("applied");
+      expect(answer?.[0]).toBe(false);
+      expect(answer?.[2]).toMatchObject({
+        code: "already_applied",
+        message: expect.stringMatching(/nothing to cancel/),
+      });
+      expect(listAudit(10, 0, { action: "import.cancel", targetId: id })).toEqual([]);
+    }
+  });
 });
 
 describe("imports a restart cut short", () => {

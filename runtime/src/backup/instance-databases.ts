@@ -20,6 +20,7 @@ import { createWriteStream } from "node:fs";
 import { basename } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { compactSqliteFile } from "../easy-db/sqlite-snapshot.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { yieldTick } from "./pack-types.js";
 import { isSecretKey, isSecretReference, redactSecretValues, SECRET_SENTINEL } from "./redact.js";
 import { hasTokenShape, maskTokenShapesInText } from "./token-scan.js";
@@ -539,6 +540,8 @@ async function* tableRowLines(params: {
     }
     offset += rows.length;
     for (const row of rows) {
+      // A page of large rows scrubbed one by one can outlast a turn.
+      await yieldTurnIfDue();
       if (withRowid) {
         after = Number(row.__backup_rowid);
       }

@@ -551,6 +551,34 @@ describe("Project default Workspace backup", () => {
       expect(readFileSync(join(workspaceDir(homeId), "home-notes.md"), "utf-8")).toBe("the home's own notes\n");
     });
 
+    it("names the home by its project in the restore list, never by the project's id, older backups included", async () => {
+      const { projectId } = seedTesting();
+      const reasonOf = async (importId: string): Promise<string | undefined> => {
+        await previewImport(importId);
+        const diff = JSON.parse(getImport(importId)!.diffJson!) as Array<{ id: string; dependencyReason?: string }>;
+        return diff.find((entity) => entity.id === "testing-home")?.dependencyReason;
+      };
+      const exported = await exportWorkspaces(projectId, ["testing-probe"]);
+      expect(readExportManifest(exported).entities.find((entity) => entity.id === "testing-home")?.dependencyReason).toBe(
+        "The home Workspace of Testing",
+      );
+      expect(await reasonOf(await stageExport(exported))).toBe("The home Workspace of Testing");
+
+      // A backup written before the reason named the project: its own list of projects names it.
+      const older = await exportWorkspaces(projectId, ["testing-probe"]);
+      const importId = await stageExport(older);
+      const exportDirectory = join(dataDir(), "backups", "exports", older.id);
+      const sidecar = readdirSync(exportDirectory).find((name) => name.endsWith(".master-manifest.json"))!;
+      const manifest = readExportManifest(older);
+      for (const entity of manifest.entities) {
+        if (entity.id === "testing-home") {
+          entity.dependencyReason = `Project default Workspace for ${projectId}`;
+        }
+      }
+      writeFileSync(join(importStagingDir(importId), sidecar), JSON.stringify(manifest, null, 2));
+      expect(await reasonOf(importId)).toBe("The home Workspace of Testing");
+    });
+
     it("leaves a full backup's homes as they were, files and all", async () => {
       const { projectId } = seedTesting();
       const exported = await runScopedExport({ kind: "project", projectId }, { workspaces: "all" }, true, true);

@@ -29,10 +29,18 @@
 // backup share one run (single flight), a finished one answers for
 // `ESTIMATE_CACHE_MS` (the Backup tab asks on opening and on every tick of
 // Include secrets, and the start reuses it), and a run whose callers have all
-// gone (their connections closed) stops at its next entry.
+// gone (their connections closed, or their pages let it go,
+// `releaseBackupSizing`) stops at its next item.
+//
+// And it never holds the gateway: every loop in it gives the event loop a
+// turn once it has worked for `TURN_BUDGET_MS` (`shared/event-loop-turns.ts`),
+// and the flows are listed once per run (`withFlowListing`). Listing them once
+// per flow, and giving a turn only every 25 items, stopped mai's gateway for
+// 2 s at a time while the Backup tab was open (2026-10-02).
 
 import { relativeWithin } from "../canon/paths.js";
 import { getEasyBuildInfo } from "../platform/build-info.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import type { FolderFileCounts } from "./entry-limit.js";
 import {
   appendProjectAvatars,
@@ -57,8 +65,8 @@ import {
   type ManifestEntity,
   type Selection,
 } from "./manifest.js";
+import { withFlowListing } from "./pack-flows.js";
 import { physicalRoots, resolveInstanceRoots } from "./pack-instance.js";
-import { yieldTick } from "./pack-types.js";
 import { getPacker, hasPacker } from "./pack.js";
 import { DEFAULT_PART_BYTES, planPreparedSet, type PreparedSetPlan } from "./prepared-set.js";
 import {
@@ -114,6 +122,7 @@ function selectedTypes(selection: Selection): Set<EntityType> {
 export async function countSelection(
   scope: ExportEstimateRequest["scope"],
   selection: Selection,
+  signal?: AbortSignal,
 ): Promise<Partial<Record<EntityTypeV7, number>>> {
   validateExportScope(scope, selection);
   const graph = captureExportProjectGraph(scope);
@@ -121,6 +130,7 @@ export async function countSelection(
   const projectIds = graph.projects.map((project) => project.sourceId);
   const counts: Partial<Record<EntityTypeV7, number>> = {};
   for (const type of selectedTypes(selection)) {
+    await yieldTurnIfDue(signal);
     const value = selection[SELECTION_KEY_BY_TYPE[type]];
     if (Array.isArray(value)) {
       counts[type] = value.length;
@@ -178,7 +188,7 @@ async function measureEntities(
   progress: SizingProgress | undefined,
 ): Promise<SelectionMeasure> {
   const options = { selection: request.selection, scope: request.scope, flags: request.flags };
-  const plan = await resolveExportEntities(options);
+  const plan = await resolveExportEntities({ ...options, ...(signal ? { signal } : {}) });
   if (progress) {
     progress.entitiesTotal = plan.resolved.length;
   }
@@ -209,7 +219,7 @@ async function measureEntities(
     if (progress) {
       progress.entitiesDone += 1;
     }
-    await yieldTick();
+    await yieldTurnIfDue(signal);
   }
   signal?.throwIfAborted();
   const graph = filterGraphToExportedEntities(plan.selectedProjectGraph, entities, plan.selectedProjectIds);
@@ -542,11 +552,12 @@ function flightFor(
     });
     try {
       return await Promise.race([
-        (async (): Promise<MeasuredBackup> => {
-          const counts = await countSelection(request.scope, request.selection);
+        // One listing of the flows serves the whole run (`withFlowListing`).
+        withFlowListing(async (): Promise<MeasuredBackup> => {
+          const counts = await countSelection(request.scope, request.selection, controller.signal);
           const measure = await measureSelection(request, partBytes, controller.signal, progress);
           return { counts, measure };
-        })(),
+        }),
         limit,
       ]);
     } finally {
@@ -752,6 +763,38 @@ export function lookAtBackupSizing(
       bytes: writer?.appendedBytes ?? 0,
     },
   };
+}
+
+/**
+ * Lets a sizing go for the connection `client` asked over: the page that asked
+ * has closed or moved on, though its connection stays open (the app keeps one
+ * connection for every page). The run stops at once when nobody else is
+ * waiting for it or watching it, another page of the same person included,
+ * and keeps nothing. False when no run of that backup is going.
+ */
+export function releaseBackupSizing(
+  asked: SizingRequest,
+  partBytes: number,
+  client: unknown,
+  caller: { owner?: string | null } = {},
+): boolean {
+  const flight = flights.get(sizingKey(normaliseSizingRequest(asked), partBytes));
+  const socket = socketOf(client);
+  if (!flight || flight.settled || !socket) {
+    return false;
+  }
+  const watcher = flight.sockets.get(socket);
+  if (watcher) {
+    watcher.dispose();
+    flight.sockets.delete(socket);
+  }
+  const who: unknown = caller.owner ?? socket;
+  const stillWatched = [...flight.sockets.values()].some((other) => other.owner === who);
+  if (runOfOwner.get(who) === flight && !stillWatched) {
+    runOfOwner.delete(who);
+  }
+  releaseIfUnwanted(flight);
+  return true;
 }
 
 /**

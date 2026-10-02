@@ -15,6 +15,7 @@
 
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { workspaceList } from "../workspaces/manager.js";
 import { parseFlow } from "./lib/parser.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "./lib/types.js";
@@ -107,6 +108,10 @@ export async function listFlows(
   const out: FlowSummary[] = [];
 
   for (const ws of workspaces) {
+    // Every folder is listed and every flow read and parsed synchronously: on
+    // an instance with hundreds of Workspaces that is longer than the gateway
+    // may stop for, so the walk gives the event loop its turns.
+    await yieldTurnIfDue();
     if (!ws.localPath) {
       continue;
     }
@@ -122,6 +127,7 @@ export async function listFlows(
     const wsName = (ws as { name?: string }).name || ws.id;
 
     for (const flowPath of walkFlowFiles(flowsDir)) {
+      await yieldTurnIfDue();
       // stat once so we can surface mtime AND pass it to the trigger builder.
       // Falls back to 0 if stat fails -- those flows sort to the bottom.
       let modifiedAt = 0;

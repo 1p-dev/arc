@@ -19,7 +19,7 @@ import { constants, existsSync, type Dirent, type Stats } from "node:fs";
 import { lstat, open, readdir, realpath, type FileHandle } from "node:fs/promises";
 import { join } from "node:path";
 import { relativeWithin } from "../canon/paths.js";
-import { yieldTick } from "./pack-types.js";
+import { yieldTurnIfDue } from "../shared/event-loop-turns.js";
 import { skippedBySizing } from "./sizing-mounts.js";
 
 const NOFOLLOW = constants.O_NOFOLLOW ?? 0;
@@ -222,9 +222,11 @@ export async function* walkFolder(
   if (await skippedBySizing(folder.path)) {
     return;
   }
-  let count = 0;
   const statFiles = options.openFiles || options.statFiles === true;
   for (const entry of await listFolder(folder, { statFiles })) {
+    // What the caller does with each file runs before the walk moves on, so
+    // the walk gives the event loop its turns for both (`yieldTurnIfDue`).
+    await yieldTurnIfDue();
     const relPath = relDir ? `${relDir}/${entry.name}` : entry.name;
     if (entry.isDirectory && entry.info) {
       const child = await openFolder(entry.path, entry.info);
@@ -237,9 +239,6 @@ export async function* walkFolder(
         await child.handle.close();
       }
       continue;
-    }
-    if (++count % 50 === 0) {
-      await yieldTick();
     }
     if (!options.openFiles || !entry.info) {
       yield { relPath, path: entry.path, info: entry.info, file: null };

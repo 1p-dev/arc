@@ -9,6 +9,7 @@ import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { writeAudit } from "./audit.js";
 import type {
+  ExportEstimateReleaseResponse,
   ExportEstimateRequest,
   ExportEstimateResponse,
   ExportStartResponse,
@@ -171,6 +172,43 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
           ? (await planEstimate(request, look.value, preparedSetPlanner())).response
           : { state: "measuring", progress: look.progress };
       respond(true, payload);
+    } catch (err) {
+      respond(false, undefined, {
+        code: "estimate_failed",
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  });
+
+  // The Backup tab is closed, or asks for another backup: the measuring it
+  // asked for over this connection is let go, and stops unless another page
+  // still follows it. The app keeps its connection open across pages, so the
+  // connection closing cannot say this (estimate.ts, `releaseBackupSizing`).
+  api.registerGatewayMethod("backup.export.estimate.release", async ({ params, respond, client, connection }) => {
+    const scope = params?.scope as ExportEstimateRequest["scope"] | undefined;
+    if (!scope) {
+      respond(false, undefined, { code: "scope_required", message: "export scope is required" });
+      return;
+    }
+    const flags = (params?.flags as ExportFlags | undefined) ?? {
+      includeDependencies: true,
+      includeWorkspaceFiles: false,
+      includeSecrets: false,
+    };
+    try {
+      const { releaseBackupSizing } = await import("./estimate.js");
+      const { exportSelectionFor } = await import("./scope.js");
+      const released = releaseBackupSizing(
+        {
+          scope,
+          flags,
+          selection: exportSelectionFor(scope, params?.selection as ExportEstimateRequest["selection"]),
+        },
+        DEFAULT_PART_BYTES,
+        client,
+        { owner: signedInUserId(client) ?? connection?.principal?.id ?? null },
+      );
+      respond(true, { released } satisfies ExportEstimateReleaseResponse);
     } catch (err) {
       respond(false, undefined, {
         code: "estimate_failed",
@@ -452,6 +490,15 @@ export function registerBackupGatewayMethods(api: GatewayApi, options: BackupGat
           rec.status === "awaiting_restart"
             ? "The restore finishes when Easy restarts; wait for it, then press Go live."
             : "This restore keeps channels, schedules and other items switched off until Go live. Press Go live first.",
+      });
+      return;
+    }
+    // An applied restore is in place: cancelling it undoes nothing, so it is
+    // refused, and the record keeps saying what happened.
+    if (rec.status === "applied") {
+      respond(false, undefined, {
+        code: "already_applied",
+        message: "This restore is already applied, so there is nothing to cancel.",
       });
       return;
     }

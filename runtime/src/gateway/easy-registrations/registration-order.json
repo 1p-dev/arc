@@ -151,6 +151,7 @@
     "job.healthCheck",
     "backup.export.start",
     "backup.export.estimate",
+    "backup.export.estimate.release",
     "backup.export.status",
     "backup.export.delete",
     "backup.export.rerun",

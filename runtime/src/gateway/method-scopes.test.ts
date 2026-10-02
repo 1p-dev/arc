@@ -77,6 +77,7 @@ describe("method scope resolution", () => {
     ["backup.export.counts", ["operator.read"]],
     ["backup.import.items", ["operator.read"]],
     ["backup.export.estimate", ["operator.write"]],
+    ["backup.export.estimate.release", ["operator.write"]],
     // Every backup and restore write is admin: a backup can carry every secret,
     // a restore replaces the stores.
     ["backup.export.start", ["operator.admin"]],

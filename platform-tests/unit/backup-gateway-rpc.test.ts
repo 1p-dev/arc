@@ -108,6 +108,7 @@ const ADVERTISED_BACKUP_METHODS = [
   "backup.export.counts",
   "backup.export.delete",
   "backup.export.estimate",
+  "backup.export.estimate.release",
   "backup.export.list",
   "backup.export.notes",
   "backup.export.rerun",

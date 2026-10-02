@@ -149,6 +149,7 @@ function install(
       mode: "wholeSet",
       fits: options.fits ?? true,
     }),
+    "backup.export.estimate.release": () => ({ released: true }),
     "backup.export.list": (params) => {
       // The tab asks only for backups of everything: the latest one, or Past backups a page at a time.
       expect(params).toMatchObject({ kind: "full" });
@@ -412,6 +413,17 @@ describe("Past backups", () => {
     expect(await screen.findByText(/No backups yet\. Back up now prepares one/)).toBeInTheDocument();
   });
 
+  it("lists past backups while the size is still being measured", async () => {
+    // The estimate never answers: Past backups is read on its own.
+    install({ latest: true, estimate: () => new Promise(() => undefined) });
+    renderTab();
+    await screen.findByText(/Last backup:/);
+    fireEvent.click(screen.getByRole("button", { name: "Past backups" }));
+    const list = await screen.findByRole("list", { name: "Past backups" });
+    expect(within(list).getByText("Full backup")).toBeInTheDocument();
+    expect(state.gateway.request).toHaveBeenCalledWith("backup.export.estimate", expect.anything());
+  });
+
   it("opens to list backups of everything a page at a time, without Run again", async () => {
     install({ latest: true });
     renderTab();
@@ -623,6 +635,38 @@ describe("the download area", () => {
     expect(estimates[0][1]).not.toHaveProperty("retry");
     expect(estimates[1][1]).toMatchObject({ retry: true });
     expect(screen.queryByRole("button", { name: "Measure again" })).not.toBeInTheDocument();
+  });
+
+  it("lets the measuring go when the tab closes, asking with the request it estimated", async () => {
+    install({ estimate: () => ({ state: "measuring", progress: { entitiesDone: 0, entitiesTotal: 0, files: 0, bytes: 0 } }) });
+    const view = renderTab();
+    await waitFor(() => expect(state.gateway.request).toHaveBeenCalledWith("backup.export.estimate", expect.anything()));
+    expect(state.gateway.request).not.toHaveBeenCalledWith("backup.export.estimate.release", expect.anything());
+    view.unmount();
+    expect(state.gateway.request).toHaveBeenCalledWith("backup.export.estimate.release", {
+      scope: { kind: "instance" },
+      selection: FULL_BACKUP_SELECTION,
+      flags: { includeDependencies: true, includeWorkspaceFiles: true, includeSecrets: false, includeAgentSkills: true, skipOnError: true },
+    });
+  });
+
+  it("lets the last measuring go when Include secrets changes which backup is measured", async () => {
+    renderTab();
+    await openDownload();
+    await screen.findByText(/Download size: about 4\.20 GB in 9 parts\./);
+    fireEvent.click(screen.getByRole("checkbox", { name: /Include secrets/ }));
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith(
+        "backup.export.estimate.release",
+        expect.objectContaining({ flags: expect.objectContaining({ includeSecrets: false }) }),
+      ),
+    );
+    await waitFor(() =>
+      expect(state.gateway.request).toHaveBeenCalledWith(
+        "backup.export.estimate",
+        expect.objectContaining({ flags: expect.objectContaining({ includeSecrets: true }) }),
+      ),
+    );
   });
 
   it("names the network drives the estimate did not measure", async () => {

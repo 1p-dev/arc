@@ -3,6 +3,7 @@
 // Flows and the providers they dispatch through. A flow's id is composite,
 // so the id helpers live here with the packer that mints them.
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync, lstatSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, relative, sep } from "node:path";
 import { getOrchestrationDb as getDb, sqlParams } from "../easy-db/orchestration-store.js";
@@ -81,13 +82,35 @@ export interface PortableFlowTriggerState {
   registeredAt: number;
 }
 
+/** One backup run's listing of the flows, taken the first time the run asks (`withFlowListing`). */
+const runListing = new AsyncLocalStorage<{ flows: Promise<FlowSummary[]> | null }>();
+
+/**
+ * Runs one export or estimate with one listing of the flows: the first time
+ * anything in `run` asks for the flows it lists them, and everything after in
+ * the same run is answered from that. Listing the flows reads every
+ * Workspace's flows folder and parses every flow, and the packer asks for one
+ * flow at a time: listing them afresh for each one held the gateway for
+ * seconds at a time on an instance with 95 flows among 306 Workspaces
+ * (2026-10-02, mai). The next run lists them again.
+ */
+export async function withFlowListing<T>(run: () => Promise<T>): Promise<T> {
+  return await runListing.run({ flows: null }, run);
+}
+
 export async function allFlows(): Promise<FlowSummary[]> {
   // Backup needs tombstoned declarations as well as operator-visible triggers,
   // otherwise an unregistered row has no portable target identity.
-  // Do not cache across calls: exports can run back-to-back after a create,
-  // rebuild, disable or unregister, and stale discovery can omit a new flow or
-  // revive old lifecycle state on restore.
-  return listFlows({ includeUnregisteredTriggers: true });
+  // Never kept from one run to the next: exports can run back-to-back after a
+  // create, rebuild, disable or unregister, and stale discovery can omit a new
+  // flow or revive old lifecycle state on restore. Within one run
+  // (`withFlowListing`) the flows are listed once.
+  const listing = runListing.getStore();
+  if (!listing) {
+    return await listFlows({ includeUnregisteredTriggers: true });
+  }
+  listing.flows ??= listFlows({ includeUnregisteredTriggers: true });
+  return await listing.flows;
 }
 
 export async function findFlow(id: string): Promise<FlowSummary | null> {
@@ -99,14 +122,16 @@ export async function findFlow(id: string): Promise<FlowSummary | null> {
 export const flowPacker: EntityPacker = {
   type: "flow",
   async list(selection) {
-    const flows = await allFlows();
-    if (selection === "all") {
-      return flows.map((f) => ({
-        id: makeFlowId(f.workspaceId, f.name),
-        name: f.name,
-      }));
+    // Named ids are named from the id itself: listing every flow for them is
+    // what made a backup's resolve list all the flows once per flow.
+    if (selection !== "all") {
+      return selection.map((id) => ({ id, name: splitFlowId(id).flowName }));
     }
-    return selection.map((id) => ({ id, name: splitFlowId(id).flowName }));
+    const flows = await allFlows();
+    return flows.map((f) => ({
+      id: makeFlowId(f.workspaceId, f.name),
+      name: f.name,
+    }));
   },
   listPage: (request, context) => listPageFromAll(flowPacker, request, context),
   count: (context) => countFromAll(flowPacker, context),

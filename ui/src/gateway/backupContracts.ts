@@ -415,6 +415,11 @@ export interface ExportEstimateRequest {
   retry?: boolean;
 }
 
+/** `backup.export.estimate.release`, asked with the estimated request when the Backup tab closes or asks for another backup. */
+export interface ExportEstimateReleaseResponse {
+  released: boolean;
+}
+
 /** Answered at once: the size once measured, or how far the measuring has got (ask again to follow it). */
 export type ExportEstimateResponse = ExportEstimateReady | ExportEstimateMeasuring;
 

@@ -850,6 +850,9 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // page costs one run). One with secrets asks for operator.admin in its
     // handler, as an export with secrets does.
     "backup.export.estimate",
+    // Lets that measuring go when the Backup tab closes: no more than the
+    // estimate itself may do.
+    "backup.export.estimate.release",
     "backup.import.plan",
   ],
   [ADMIN_SCOPE]: [

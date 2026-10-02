@@ -17,6 +17,7 @@ import type {
   ExportCandidatesResponse,
   ExportCountsRequest,
   ExportCountsResponse,
+  ExportEstimateReleaseResponse,
   ExportEstimateRequest,
   ExportEstimateResponse,
   ExportListRequest,
@@ -120,6 +121,9 @@ export function createBackupApi(gw: RequestClient) {
     // Export ---------------------------------------------------------------
     startExport: (req: ExportStartRequest) => call<ExportStartResponse>(gw, "backup.export.start", req),
     estimateExport: (req: ExportEstimateRequest) => call<ExportEstimateResponse>(gw, "backup.export.estimate", req),
+    /** The page no longer wants this estimate: the measuring stops unless another page follows it. */
+    releaseEstimate: (req: ExportEstimateRequest) =>
+      call<ExportEstimateReleaseResponse>(gw, "backup.export.estimate.release", req),
     exportStatus: (exportId: string) => call<ExportStatusResponse>(gw, "backup.export.status", { exportId }),
     listExports: (req: ExportListRequest) => call<ExportListResponse>(gw, "backup.export.list", req),
     exportNotes: (req: ExportNotesRequest) => call<ExportNotesResponse>(gw, "backup.export.notes", req),

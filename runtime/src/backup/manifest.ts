@@ -159,6 +159,28 @@ export type ManifestProjectSkill = {
   visibility: "force" | "hint" | "search" | "routed";
 };
 
+/** Why a project's home Workspace came along, as the restore list shows it: by the project's name, never its id. */
+export function homeWorkspaceReason(project: { sourceId: string; name: string }): string {
+  return `The home Workspace of ${project.name.trim() || project.sourceId}`;
+}
+
+/** The reason a backup written before 2026-10-02 gave a project's home: the project's id. */
+const LEGACY_HOME_REASON = /^Project default Workspace for (.+)$/;
+
+/**
+ * A dependency reason as the restore list shows it. A backup written before
+ * the reason named the project gave its id; the project's name is taken from
+ * the backup's own list of projects.
+ */
+export function readableDependencyReason(
+  reason: string,
+  projects: ReadonlyArray<{ sourceId: string; name: string }>,
+): string {
+  const legacy = LEGACY_HOME_REASON.exec(reason);
+  const project = legacy ? projects.find((candidate) => candidate.sourceId === legacy[1]) : undefined;
+  return project ? homeWorkspaceReason(project) : reason;
+}
+
 export type ManifestProject = {
   sourceId: string;
   name: string;

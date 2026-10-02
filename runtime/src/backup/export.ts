@@ -23,12 +23,14 @@ import {
 import { buildManifestSummary } from "./manifest-summary.js";
 import {
   BACKUP_SCHEMA_VERSION,
+  homeWorkspaceReason,
   type ExportFlags,
   type ExportScope,
   type ManifestEntity,
   type MasterManifestV6,
   type Selection,
 } from "./manifest.js";
+import { withFlowListing } from "./pack-flows.js";
 import type { PackContext } from "./pack-types.js";
 import { EmptyEntityError, getPacker } from "./pack.js";
 import {
@@ -176,7 +178,8 @@ export function launchExport(record: ExportRecord, options: StartExportOptions):
     scope: options.scope,
     flags: options.flags,
   });
-  void runExport(exportId, options, record)
+  // One listing of the flows serves the whole run (`withFlowListing`).
+  void withFlowListing(async () => await runExport(exportId, options, record))
     .catch((err) => failExport(exportId, options, record, err))
     .finally(() => options.storageReservation?.release());
 }
@@ -269,6 +272,8 @@ export async function resolveExportEntities(options: {
   exclude?: SelectionExclusions;
   scope: ExportScope;
   flags: ExportFlags;
+  /** Stops resolving between two items (an estimate nobody waits for any more). */
+  signal?: AbortSignal;
 }): Promise<ExportEntityPlan> {
   validateExportScope(options.scope, options.selection);
   validateSelectionExclusions(options.selection, options.exclude);
@@ -284,6 +289,7 @@ export async function resolveExportEntities(options: {
     eligibleIds,
     projectIds,
     ...(options.exclude ? { exclude: options.exclude } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
   const touchedProjectGraph = filterGraphToExportedEntities(
     projectGraph,
@@ -298,7 +304,7 @@ export async function resolveExportEntities(options: {
           {
             type: "workspace" as const,
             id: project.defaultWorkspaceSourceId,
-            reason: `Project default Workspace for ${project.sourceId}`,
+            reason: homeWorkspaceReason(project),
           },
         ]
       : [],
@@ -311,6 +317,7 @@ export async function resolveExportEntities(options: {
     projectIds: selectedProjectIds,
     requiredEntities: requiredDefaultWorkspaces,
     ...(options.exclude ? { exclude: options.exclude } : {}),
+    ...(options.signal ? { signal: options.signal } : {}),
   });
   // A home the selection or its dependencies reached travels as they do; one
   // only the project's need for a home brought in is its record alone.

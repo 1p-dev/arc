@@ -275,7 +275,7 @@ export function buildImportPlan(input: {
     if (!touchedProjectIds.has(project.sourceId) || !project.defaultWorkspaceSourceId) {
       continue;
     }
-    visit(`workspace:${project.defaultWorkspaceSourceId}`, `Project default Workspace for ${project.sourceId}`);
+    visit(`workspace:${project.defaultWorkspaceSourceId}`, `the project ${project.name.trim() || project.sourceId}`);
   }
 
   // Apply dependencies before their dependants. Archive order is intentionally

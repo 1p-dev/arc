@@ -59,6 +59,7 @@ import {
   isMasterManifestV2,
   isSupportedBackupSchemaVersion,
   parseDepId,
+  readableDependencyReason,
   type EntityType,
   type ManifestEntity,
   type MasterManifest,
@@ -143,7 +144,9 @@ export async function previewImport(importId: string): Promise<ImportDiff> {
     const provenance = isMasterManifestV2(master)
       ? {
           addedBy: entity.addedBy,
-          ...(entity.dependencyReason ? { dependencyReason: entity.dependencyReason } : {}),
+          ...(entity.dependencyReason
+            ? { dependencyReason: readableDependencyReason(entity.dependencyReason, master.projects) }
+            : {}),
         }
       : {};
     if (!hasApplier(entity.type)) {
