@@ -13,11 +13,18 @@
  * the answer names the source that holds it (#868). The path must stay inside the Fold project. A long read stops at a
  * line or character ceiling and says, through `truncateForModel`, how to read
  * on.
+ *
+ * Fold's paths are relative to the folder a source indexes, which for a Memory
+ * Space is its `memory` folder. A search row shows a Space's file at its
+ * absolute path on this host, and an agent that knows a Space's layout names
+ * the file from the Space's own folder (`memory/inbox/<file>`), so a read takes
+ * both as well as Fold's own form, and a missing file names the folder its
+ * paths are relative to (v0.3.282 shakedown).
  */
 
 import fs from "node:fs/promises";
 import path from "node:path";
-import { isWithin } from "../canon/paths.js";
+import { isWithin, relativeWithin } from "../canon/paths.js";
 import { getClientForSource } from "../context-sources/service.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { chatSearchableFoldSources, resolveReadableFoldSource } from "./context-search-fanout.js";
@@ -156,13 +163,13 @@ const LOCAL_READ_MAX_BYTES = 2 * 1024 * 1024;
  */
 async function findReachableCopy(
   roots: ReadonlyMap<string, FoldRootLocation>,
-  relativePaths: readonly string[],
+  relativePaths: (root: string) => readonly string[],
 ): Promise<{ sourceId: string; path: string; text: string } | null> {
   for (const [sourceId, location] of roots) {
     if (location.kind !== "local") {
       continue;
     }
-    for (const relativePath of relativePaths) {
+    for (const relativePath of relativePaths(location.path)) {
       try {
         const root = await fs.realpath(location.path);
         const file = await fs.realpath(path.join(root, relativePath));
@@ -182,6 +189,39 @@ async function findReachableCopy(
   return null;
 }
 
+/**
+ * An absolute path on this host as a path relative to `root`, or null when it
+ * is not inside it. Lexical, through the canon's comparison: the read itself
+ * goes to Fold with the relative path, which keeps it inside the project.
+ */
+function relativeToRoot(root: string, absolute: string): string | null {
+  const relative = relativeWithin(root, absolute, { realpath: false });
+  return relative ? safeFoldPath(relative.split(path.sep).join("/")) : null;
+}
+
+/**
+ * The paths to try for what was asked, in order, relative to the source's
+ * root: Fold's own form first, then the same path without a leading folder
+ * named like the root (`memory/inbox/x.md` against a Space's `<space>/memory`).
+ */
+function rootRelativeCandidates(filePath: string, localRoot: string | undefined): string[] {
+  const folder = localRoot ? path.basename(localRoot) : "";
+  return folder && filePath.startsWith(`${folder}/`) && filePath.length > folder.length + 1
+    ? [filePath, filePath.slice(folder.length + 1)]
+    : [filePath];
+}
+
+/** What a source's paths are relative to, for an answer that has to say so. */
+function pathBase(ref: string, root: FoldRootLocation | undefined): string {
+  if (root?.kind === "local") {
+    return `${ref} paths are relative to ${root.path}, the folder it indexes (an absolute path inside that folder works too).`;
+  }
+  if (root?.kind === "repo") {
+    return `${ref} paths are relative to the root of ${root.repo}.`;
+  }
+  return `${ref} paths are relative to the root of its Fold project.`;
+}
+
 /** The read action, from the tool's arguments to its answer. */
 export async function handleFoldRead(
   agentId: string,
@@ -192,8 +232,12 @@ export async function handleFoldRead(
   if (!ref) {
     return formatError('read needs `source`, the "fold:<slug>" a row names, and `path`.');
   }
-  const filePath = safeFoldPath(params.path);
-  if (!filePath) {
+  const rawPath = typeof params.path === "string" ? params.path.trim() : "";
+  // An absolute path is a row's local path: it is placed under the source's
+  // root once the source is known. Anything else must already be relative.
+  const absolute = path.isAbsolute(rawPath) && !rawPath.includes("\\");
+  const filePath = absolute ? null : safeFoldPath(params.path);
+  if (!absolute && !filePath) {
     return formatError(
       `read takes a path inside the Fold project, relative and without \`..\`: ${typeof params.path === "string" ? params.path : ""}`,
     );
@@ -202,16 +246,23 @@ export async function handleFoldRead(
   if (!range) {
     return formatError('`lines` is a line range such as "120-160", or a line to start from.');
   }
-  const source = resolveReadableFoldSource(agentId, ref, projectId);
-  if (!source) {
+  const readable = resolveReadableFoldSource(agentId, ref, projectId);
+  if (!readable) {
     const reach = chatSearchableFoldSources(agentId, projectId);
     // A guessed source: the path may be a file this chat reaches under one of
     // its own local roots, most often the agent's own Memory Space (#868).
     // The guess can also drop a folder named for the guessed source (a row
-    // at <root>/engram/concepts/... read as fold:engram concepts/...).
+    // at <root>/engram/concepts/... read as fold:engram concepts/...). An
+    // absolute path is tried only under the root that contains it.
     const slug = ref.replace(/^fold:/, "");
-    const underSlug = /^[A-Za-z0-9._-]+$/.test(slug) ? safeFoldPath(`${slug}/${filePath}`) : null;
-    const local = await findReachableCopy(reach.roots, underSlug ? [filePath, underSlug] : [filePath]);
+    const underSlug = filePath && /^[A-Za-z0-9._-]+$/.test(slug) ? safeFoldPath(`${slug}/${filePath}`) : null;
+    const local = await findReachableCopy(reach.roots, (root) => {
+      if (absolute) {
+        const relative = relativeToRoot(root, rawPath);
+        return relative ? [relative] : [];
+      }
+      return underSlug ? [filePath!, underSlug] : [filePath!];
+    });
     if (local) {
       return [
         `${ref} isn't searchable from this chat; ${local.path} is read from ${local.sourceId}, which holds it. A row with a local path opens with the read tool.`,
@@ -222,18 +273,34 @@ export async function handleFoldRead(
       `${ref} isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as \`fold:<slug> <path>\`. ${searchableHere(reach.ids)}`,
     );
   }
+  const { source, root } = readable;
+  const localRoot = root?.kind === "local" ? root.path : undefined;
+  let candidates: string[];
+  if (absolute) {
+    const relative = localRoot ? relativeToRoot(localRoot, rawPath) : null;
+    if (!relative) {
+      return formatError(`${rawPath} is not inside ${ref}. ${pathBase(ref, root)}`);
+    }
+    candidates = [relative];
+  } else {
+    candidates = rootRelativeCandidates(filePath!, localRoot);
+  }
   const client = await getClientForSource(source);
   if (!client) {
     return formatError(`${ref} cannot be read: its Fold endpoint credential is missing or unreadable.`);
   }
-  let text: string;
-  try {
-    text = await client.readFile(foldSourceProjectRef(source), filePath);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    return /\(404\)/.test(message)
-      ? formatError(`${ref} has no file ${filePath}.`)
-      : formatError(`${ref} ${filePath} could not be read: ${message}`);
+  for (const candidate of candidates) {
+    let text: string;
+    try {
+      text = await client.readFile(foldSourceProjectRef(source), candidate);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (/\(404\)/.test(message)) {
+        continue;
+      }
+      return formatError(`${ref} ${candidate} could not be read: ${message}`);
+    }
+    return renderFoldRead({ source: ref, path: candidate, text, range });
   }
-  return renderFoldRead({ source: ref, path: filePath, text, range });
+  return formatError(`${ref} has no file ${candidates[0]}. ${pathBase(ref, root)}`);
 }

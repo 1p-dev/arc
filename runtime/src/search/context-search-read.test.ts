@@ -83,6 +83,7 @@ const SOURCES = [
   foldSource("fold:secret-team", "secret-team"),
   foldSource("fold:mai", "mai"),
   foldSource("fold:engram", "engram"),
+  foldSource("fold:zz-mem", "zz-mem"),
 ];
 
 const tool = createContextSearchTool("main", "/ws/agent", "agent:main:aa:read");
@@ -210,6 +211,23 @@ describe("a guessed source whose file this chat can reach under another (#868)",
     expect(out).not.toContain("secret\n");
   });
 
+  it("reads an absolute path from the reachable root that contains it, and from no other", async () => {
+    const out = await read({ source: "fold:engram", path: `${root}/concepts/people/frank.md` });
+    expect(out.split("\n")[0]).toBe(
+      "fold:engram isn't searchable from this chat; concepts/people/frank.md is read from fold:mai, which holds it. A row with a local path opens with the read tool.",
+    );
+    const fs = await import("node:fs");
+    const os = await import("node:os");
+    const nodePath = await import("node:path");
+    const outside = fs.mkdtempSync(nodePath.join(os.tmpdir(), "read-outside-"));
+    fs.mkdirSync(nodePath.join(outside, "concepts", "people"), { recursive: true });
+    fs.writeFileSync(nodePath.join(outside, "concepts", "people", "frank.md"), "not this one\n");
+    expect(
+      await read({ source: "fold:engram", path: nodePath.join(outside, "concepts", "people", "frank.md") }),
+    ).toMatch(/^context_search: error \| fold:engram isn't searchable from this chat\. /);
+    expect(stubs.reads).toEqual([]);
+  });
+
   it("refuses as before when no reachable root holds the path", async () => {
     expect(await read({ source: "fold:engram", path: "concepts/people/nobody.md" })).toBe(
       "context_search: error | fold:engram isn't searchable from this chat. A row with a local path opens with the read tool; the read action is only for rows shown as `fold:<slug> <path>`. Searchable here: fold:mai.",
@@ -270,10 +288,82 @@ describe("lines", () => {
 });
 
 describe("a missing file", () => {
-  it("names the source and the path", async () => {
+  it("names the source, the path, and what its paths are relative to", async () => {
     expect(await read({ source: "fold:agency-agent", path: "planning/gone.md" })).toBe(
-      "context_search: error | fold:agency-agent has no file planning/gone.md.",
+      "context_search: error | fold:agency-agent has no file planning/gone.md. fold:agency-agent paths are relative to the root of its Fold project.",
     );
+  });
+});
+
+describe("a Memory Space's file, in the forms a search shows it (v0.3.282 shakedown)", () => {
+  // A Space's Fold project indexes its memory folder, so Fold's paths are
+  // relative to <space>/memory. The search row shows the absolute path, and
+  // an agent that knows the layout writes memory/inbox/<file>; live, that
+  // answered "has no file" and the agent gave up on the read action.
+  const space = "/home/node/.openclaw/workspaces/memory-systems/memories/zz-mem";
+  const root = `${space}/memory`;
+  beforeEach(() => {
+    stubs.allowed = new Set(["fold:zz-mem"]);
+    stubs.provenance = new Map([["zz-mem", { slug: "zz-mem", indexedRoot: root }]]);
+    stubs.files.set("project-zz-mem/inbox/marigold.md", "marigold-7351\nthird pier\n");
+  });
+
+  it("reads Fold's own form, relative to the memory folder", async () => {
+    expect(await read({ source: "fold:zz-mem", path: "inbox/marigold.md" })).toBe(
+      ["fold:zz-mem inbox/marigold.md:1-2 (2 lines)", "1  marigold-7351", "2  third pier"].join("\n"),
+    );
+  });
+
+  it("reads the absolute path a search row shows", async () => {
+    const out = await read({ source: "fold:zz-mem", path: `${root}/inbox/marigold.md`, lines: "2" });
+    expect(out).toBe(["fold:zz-mem inbox/marigold.md:2-2 (2 lines)", "2  third pier"].join("\n"));
+    expect(stubs.reads).toEqual([{ project: "project-zz-mem", path: "inbox/marigold.md" }]);
+  });
+
+  it("reads a path written from the Space's own folder", async () => {
+    const out = await read({ source: "fold:zz-mem", path: "memory/inbox/marigold.md" });
+    expect(out.split("\n")[0]).toBe("fold:zz-mem inbox/marigold.md:1-2 (2 lines)");
+    // Fold's form first, so a real memory/ folder inside the Space still wins.
+    expect(stubs.reads.map((entry) => entry.path)).toEqual(["memory/inbox/marigold.md", "inbox/marigold.md"]);
+  });
+
+  it("names the folder its paths are relative to when the file is missing", async () => {
+    expect(await read({ source: "fold:zz-mem", path: "memory/inbox/gone.md" })).toBe(
+      `context_search: error | fold:zz-mem has no file memory/inbox/gone.md. fold:zz-mem paths are relative to ${root}, the folder it indexes (an absolute path inside that folder works too).`,
+    );
+  });
+
+  it("refuses any absolute path outside the indexed folder, before asking Fold", async () => {
+    for (const outside of [
+      "/etc/passwd",
+      `${root}/../../other-space/memory/inbox/x.md`,
+      `${root}/../system/settings.json`,
+      `${space}/system/access.json`,
+      `${root}-evil/inbox/x.md`,
+      "/home/node/.openclaw/workspaces/memory-systems/memories/other-space/memory/inbox/x.md",
+      root,
+    ]) {
+      const out = await read({ source: "fold:zz-mem", path: outside });
+      expect(out, outside).toBe(
+        `context_search: error | ${outside} is not inside fold:zz-mem. fold:zz-mem paths are relative to ${root}, the folder it indexes (an absolute path inside that folder works too).`,
+      );
+    }
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("still refuses a relative path that climbs out", async () => {
+    expect(await read({ source: "fold:zz-mem", path: "memory/../system/settings.json" })).toMatch(
+      /^context_search: error \| read takes a path inside the Fold project, relative and without `\.\.`/,
+    );
+    expect(stubs.reads).toEqual([]);
+  });
+
+  it("takes no absolute path for a source with no folder on this host", async () => {
+    stubs.allowed = new Set(["fold:agency-agent"]);
+    expect(await read({ source: "fold:agency-agent", path: "/srv/agency-agent/planning/models/remote.md" })).toBe(
+      "context_search: error | /srv/agency-agent/planning/models/remote.md is not inside fold:agency-agent. fold:agency-agent paths are relative to the root of its Fold project.",
+    );
+    expect(stubs.reads).toEqual([]);
   });
 });
 

@@ -584,21 +584,34 @@ function chatSearchScope(agentId: string, projectId?: string) {
 }
 
 /**
- * The Fold source a `read` may open, or null. The same effective-source
- * resolution and project scope a search runs, asked about one source, so a
- * read never reaches a source the caller could not search: an explicit pin
- * that the resolver allows, or one of the caller's own searchable Memory
- * Spaces (which a search always includes). `ref` is a source id or the
- * `fold:<slug>` a ranked row names.
+ * The Fold source a `read` may open, and where its files are on this host, or
+ * null. The same effective-source resolution and project scope a search runs,
+ * asked about one source, so a read never reaches a source the caller could
+ * not search: an explicit pin that the resolver allows, or one of the
+ * caller's own searchable Memory Spaces (which a search always includes).
+ * `ref` is a source id or the `fold:<slug>` a ranked row names. `root` is the
+ * folder the source's paths are relative to (a Memory Space's indexed
+ * `memory` folder), as the search's Roots block names it.
  */
-export function resolveReadableFoldSource(agentId: string, ref: string, projectId?: string): ContextSource | null {
+export function resolveReadableFoldSource(
+  agentId: string,
+  ref: string,
+  projectId?: string,
+): { source: ContextSource; root: FoldRootLocation | undefined } | null {
   const { registeredSources, projectScope, resourceSnapshot, own } = chatSearchScope(agentId, projectId);
   const matches = registeredSources.filter(
     (source) => source.type === "fold" && (source.id === ref || `fold:${foldSourceSlug(source)}` === ref),
   );
+  const withRoot = (source: ContextSource) => ({
+    source,
+    root: foldRootLocations(
+      [{ slug: foldSourceSlug(source), config: source.config }],
+      resourceSnapshot.memoryProvenanceByFoldSlug,
+    ).get(foldSourceSlug(source)),
+  });
   for (const source of matches) {
     if (own.includes(source.id)) {
-      return source;
+      return withRoot(source);
     }
     const resolution = resolveContextSearchSources(
       agentId,
@@ -608,7 +621,7 @@ export function resolveReadableFoldSource(agentId: string, ref: string, projectI
       resourceSnapshot,
     );
     if (resolution.rejected.length === 0 && resolution.allowedSourceIds.includes(source.id)) {
-      return source;
+      return withRoot(source);
     }
   }
   return null;
