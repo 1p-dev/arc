@@ -246,6 +246,19 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         await close_tunnel(first, first_task)
         await close_tunnel(second, second_task)
 
+    async def test_hostile_handshake_values_are_refused_not_raised(self):
+        for message in (
+            {"type": "auth", "gatewayId": "\ud800" * 16, "token": "\ud800"},
+            {"type": "auth", "gatewayId": "a" * 32, "credential": "\ud800"},
+            {"type": "auth", "gatewayId": gateway_id_for(RUNTIME_TOKEN), "token": {"not": "a string"}},
+            {"type": "auth", "gatewayId": "x\ninjected", "capabilities": "start-proof-v1"},
+        ):
+            with self.subTest(message=sorted(message)):
+                socket, task = await open_tunnel(message, "enforce")
+                await asyncio.wait_for(task, timeout=2)
+                self.assertEqual(socket.closed[0], 4001)
+        self.assertEqual(self.registry.status(), [])
+
     async def test_credential_form_is_accepted_without_the_runtime_token(self):
         credential = tunnel_credential_from_token(RUNTIME_TOKEN)
         gateway_id = hashlib.sha256(credential.encode()).hexdigest()[:32]
@@ -426,6 +439,43 @@ class StartAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
             body = start_body(self.gateway_id, voiceTokenV2=token, voiceExpires=expires)
             with self.subTest(signed=signed), self.assertRaises(app_module.HTTPException) as raised:
                 await self.start(body, "enforce")
+            self.assertEqual(raised.exception.status_code, 401)
+        self.assertEqual(app_module.active_sessions, {})
+
+    async def test_start_for_a_gateway_whose_tunnel_is_not_connected_is_refused(self):
+        # A valid shared-secret token naming a gateway with no verified tunnel
+        # here: its tunnel is what says whether it signs its own starts.
+        expires = int(time.time()) + 300
+        body = start_body(
+            self.gateway_id,
+            voiceToken=shared_secret_token("agent:main:main", expires),
+            voiceExpires=expires,
+        )
+        with self.assertRaises(app_module.HTTPException) as raised:
+            await self.start(body, "enforce", secret=SHARED_SECRET)
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(app_module.active_sessions, {})
+
+    async def test_hostile_token_values_are_refused_not_raised(self):
+        self.connect(capabilities=[START_PROOF_CAPABILITY])
+        for extra in (
+            {"voiceTokenV2": "\ud800", "voiceExpires": int(time.time()) + 60},
+            {"voiceTokenV2": "0" * 64, "voiceExpires": float("inf")},
+            {"voiceTokenV2": ["not", "a", "string"], "voiceExpires": True},
+        ):
+            with self.subTest(extra=sorted(extra)), self.assertRaises(app_module.HTTPException) as raised:
+                await self.start(start_body(self.gateway_id, **extra), "enforce", secret=SHARED_SECRET)
+            self.assertEqual(raised.exception.status_code, 401)
+
+        # The same runtime reconnected without signing: the shared-token path.
+        self.connect()
+        for extra in (
+            {"voiceToken": "\ud800", "voiceExpires": int(time.time()) + 60},
+            {"voiceToken": "0" * 64, "voiceExpires": float("inf")},
+        ):
+            with self.subTest(extra=sorted(extra)), self.assertRaises(app_module.HTTPException) as raised:
+                await self.start(start_body(self.gateway_id, **extra), "enforce", secret=SHARED_SECRET)
             self.assertEqual(raised.exception.status_code, 401)
         self.assertEqual(app_module.active_sessions, {})
 

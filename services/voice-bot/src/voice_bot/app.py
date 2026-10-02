@@ -231,7 +231,10 @@ def _authorise_start(session: SessionDescriptor, body: dict[str, Any]) -> None:
     the chat (`voiceTokenV2`); nobody else can. Older runtimes send the
     shared-secret token (`voiceToken`), which is checked exactly as before, in
     every mode. Without either, `enforce` refuses rather than starting calls
-    for anyone (voice_bot/auth.py).
+    for anyone, and it starts a runtime's call only while that runtime's
+    verified tunnel is connected, since the call cannot run without it and the
+    tunnel is what says whether the runtime signs its starts
+    (voice_bot/auth.py).
     """
     mode = config.runtime.auth_mode
     gateway_id = session.gateway_id
@@ -257,6 +260,13 @@ def _authorise_start(session: SessionDescriptor, body: dict[str, Any]) -> None:
         )
     ):
         return
+
+    if verified_tunnel is None and is_easy_target(config.chat.target):
+        if refuse(mode, "start", "gateway_not_connected", gateway_id):
+            raise HTTPException(
+                status_code=503,
+                detail="The runtime's voice tunnel is not connected to the voice bot; try again in a moment.",
+            )
 
     if verified_tunnel is not None and START_PROOF_CAPABILITY in verified_tunnel.capabilities:
         # This gateway signs its own starts, so the shared-secret token does
@@ -401,8 +411,9 @@ async def lifespan(app: FastAPI):
     logger.info("voice-bot starting with %s", build_config_summary(config))
     if config.runtime.auth_mode == AUTH_MODE_ENFORCE and not config.runtime.auth_secret:
         logger.warning(
-            "VOICE_AUTH_MODE=enforce without VOICE_AUTH_SECRET: only runtimes that sign "
-            "their own calls (start-proof-v1) can start one"
+            "VOICE_AUTH_MODE=enforce without VOICE_AUTH_SECRET: a runtime that does not sign "
+            "its own calls (no start-proof-v1, which includes every runtime released before "
+            "it) cannot start one"
         )
 
     # Eagerly warm up heavy imports and cached resources in a thread so the

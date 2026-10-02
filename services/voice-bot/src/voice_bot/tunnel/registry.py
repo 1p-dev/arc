@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import hmac
 import logging
 from typing import TYPE_CHECKING
 
-from voice_bot.auth import DEFAULT_AUTH_MODE, refuse
+from voice_bot.auth import DEFAULT_AUTH_MODE, constant_time_equal, log_safe, refuse
 
 if TYPE_CHECKING:
     from voice_bot.tunnel.connection import TunnelConnection
@@ -43,7 +42,7 @@ class TunnelRegistry:
             pinned = self._pins.get(gateway_id)
             if pinned is None:
                 self._pin(gateway_id, conn.credential)
-            elif not hmac.compare_digest(pinned.encode("utf-8"), conn.credential.encode("utf-8")):
+            elif not constant_time_equal(pinned, conn.credential):
                 if refuse(auth_mode, "tunnel", "credential_conflict", gateway_id):
                     return False
         elif prev is not None and prev.verified:
@@ -51,11 +50,11 @@ class TunnelRegistry:
                 return False
 
         if prev is not None and prev is not conn:
-            logger.warning("replacing existing tunnel for gateway %s", gateway_id)
+            logger.warning("replacing existing tunnel for gateway %s", log_safe(gateway_id))
         self._tunnels[gateway_id] = conn
         logger.info(
             "tunnel registered: gateway=%s verified=%s (total=%d)",
-            gateway_id,
+            log_safe(gateway_id),
             conn.verified,
             len(self._tunnels),
         )
@@ -66,7 +65,7 @@ class TunnelRegistry:
         if self._tunnels.get(gateway_id) is not conn:
             return
         del self._tunnels[gateway_id]
-        logger.info("tunnel unregistered: gateway=%s (total=%d)", gateway_id, len(self._tunnels))
+        logger.info("tunnel unregistered: gateway=%s (total=%d)", log_safe(gateway_id), len(self._tunnels))
 
     def _pin(self, gateway_id: str, credential: str) -> None:
         self._pins[gateway_id] = credential

@@ -69,7 +69,7 @@ def parse_auth_mode(raw: str | None) -> str:
     return value if value in AUTH_MODES else DEFAULT_AUTH_MODE
 
 
-def _log_safe(value: Any) -> str:
+def log_safe(value: Any) -> str:
     """A claimed id is caller-controlled: keep log lines one line and short."""
     if value is None or value == "":
         return "-"
@@ -90,26 +90,28 @@ def refuse(mode: str, check: str, reason: str, gateway_id: Any) -> bool:
         "refused" if enforce else "would refuse",
         check,
         reason,
-        _log_safe(gateway_id),
+        log_safe(gateway_id),
     )
     return enforce
 
 
-def _equal(a: str, b: str) -> bool:
-    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+def _bytes(value: str) -> bytes:
+    # JSON can carry a lone surrogate, which plain UTF-8 refuses to encode;
+    # it must fail a comparison, not raise.
+    return value.encode("utf-8", "surrogatepass")
+
+
+def constant_time_equal(a: str, b: str) -> bool:
+    return hmac.compare_digest(_bytes(a), _bytes(b))
 
 
 def _sha256_hex(value: str) -> str:
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+    return hashlib.sha256(_bytes(value)).hexdigest()
 
 
 def tunnel_credential_from_token(token: str) -> str:
     """The per-gateway key both sides derive from the runtime token."""
-    return hmac.new(
-        token.encode("utf-8"),
-        TUNNEL_CREDENTIAL_LABEL.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+    return hmac.new(_bytes(token), _bytes(TUNNEL_CREDENTIAL_LABEL), hashlib.sha256).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -135,14 +137,14 @@ def verify_tunnel_auth(message: dict[str, Any], gateway_id: str) -> TunnelAuth:
     credential = message.get("credential")
     if isinstance(credential, str) and credential:
         expected = _sha256_hex(credential)[:CREDENTIAL_GATEWAY_ID_LENGTH]
-        if len(gateway_id) != CREDENTIAL_GATEWAY_ID_LENGTH or not _equal(expected, gateway_id):
+        if len(gateway_id) != CREDENTIAL_GATEWAY_ID_LENGTH or not constant_time_equal(expected, gateway_id):
             return TunnelAuth(False, "credential_id_mismatch", capabilities=capabilities)
         return TunnelAuth(True, credential=credential, capabilities=capabilities)
 
     token = message.get("token")
     if isinstance(token, str) and token:
         expected = _sha256_hex(token)[:TOKEN_GATEWAY_ID_LENGTH]
-        if len(gateway_id) != TOKEN_GATEWAY_ID_LENGTH or not _equal(expected, gateway_id):
+        if len(gateway_id) != TOKEN_GATEWAY_ID_LENGTH or not constant_time_equal(expected, gateway_id):
             return TunnelAuth(False, "token_id_mismatch", capabilities=capabilities)
         return TunnelAuth(
             True,
@@ -156,7 +158,7 @@ def verify_tunnel_auth(message: dict[str, Any], gateway_id: str) -> TunnelAuth:
 def parse_voice_expires(raw: Any) -> int | None:
     try:
         return int(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
 
 
@@ -169,12 +171,8 @@ def verify_voice_token(secret: str, session_key: str, token: str, expires: int) 
     """The shared-secret token: an HMAC-SHA256 of "sessionKey:expires" keyed by the shared secret."""
     if not _fresh(expires):
         return False
-    expected = hmac.new(
-        secret.encode("utf-8"),
-        f"{session_key}:{expires}".encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
-    return _equal(expected, str(token))
+    expected = hmac.new(_bytes(secret), _bytes(f"{session_key}:{expires}"), hashlib.sha256).hexdigest()
+    return constant_time_equal(expected, str(token))
 
 
 def sign_start(
@@ -186,11 +184,7 @@ def sign_start(
     expires: int,
 ) -> str:
     message = "\n".join([START_PROOF_LABEL, gateway_id, agent_id, session_key, str(expires)])
-    return hmac.new(
-        credential.encode("utf-8"),
-        message.encode("utf-8"),
-        hashlib.sha256,
-    ).hexdigest()
+    return hmac.new(_bytes(credential), _bytes(message), hashlib.sha256).hexdigest()
 
 
 def verify_start_proof(
@@ -212,4 +206,4 @@ def verify_start_proof(
         session_key=session_key,
         expires=expires,
     )
-    return _equal(expected, str(token))
+    return constant_time_equal(expected, str(token))

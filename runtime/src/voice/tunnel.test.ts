@@ -272,6 +272,25 @@ describe("connecting", () => {
     expect(sockets.length).toBe(before + 2);
   });
 
+  it("keeps backing off when the voice-bot opens the socket and then refuses it", () => {
+    vi.useFakeTimers();
+    const client = build();
+    client.connect();
+    const first = sockets.length;
+    // Opened, auth sent, refused before auth_ok: twice in a row.
+    sockets.at(-1)!.emit("open");
+    sockets.at(-1)!.emit("close", 4001, Buffer.from("tunnel authentication failed"));
+    vi.advanceTimersByTime(1000);
+    expect(sockets.length).toBe(first + 1);
+    sockets.at(-1)!.emit("open");
+    sockets.at(-1)!.emit("close", 4001, Buffer.from("tunnel authentication failed"));
+    vi.advanceTimersByTime(1999);
+    expect(sockets.length).toBe(first + 1);
+    vi.advanceTimersByTime(1);
+    expect(sockets.length).toBe(first + 2);
+    client.disconnect();
+  });
+
   it("answers a voice-bot ping with a pong", () => {
     const { socket } = connected();
     socket.sent.length = 0;

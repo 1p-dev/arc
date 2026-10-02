@@ -8,7 +8,7 @@ import time
 from fastapi import WebSocket
 from starlette.websockets import WebSocketDisconnect
 
-from voice_bot.auth import DEFAULT_AUTH_MODE, refuse, verify_tunnel_auth
+from voice_bot.auth import DEFAULT_AUTH_MODE, log_safe, refuse, verify_tunnel_auth
 from voice_bot.tunnel.connection import TunnelConnection
 from voice_bot.tunnel.registry import get_registry
 from voice_bot.version import get_version
@@ -36,6 +36,7 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
         return
 
     gateway_id = str(msg["gatewayId"]).strip()
+    log_id = log_safe(gateway_id)
 
     # A gateway id is accepted with the secret it is derived from (voice_bot/auth.py).
     auth = verify_tunnel_auth(msg, gateway_id)
@@ -61,7 +62,7 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
         "version": get_version(),
         "capabilities": ["preparation-ack-v1"],
     }))
-    logger.info("tunnel authenticated: gateway=%s verified=%s", gateway_id, auth.verified)
+    logger.info("tunnel authenticated: gateway=%s verified=%s", log_id, auth.verified)
 
     # ---- Heartbeat task ----
     async def _heartbeat() -> None:
@@ -74,7 +75,7 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
                     break
                 # Check pong staleness
                 if time.monotonic() - conn.last_pong > PING_INTERVAL + PONG_TIMEOUT:
-                    logger.warning("tunnel %s: pong timeout, closing", gateway_id)
+                    logger.warning("tunnel %s: pong timeout, closing", log_id)
                     await ws.close(code=4002, reason="pong timeout")
                     break
         except asyncio.CancelledError:
@@ -88,10 +89,10 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
             raw = await ws.receive_text()
             await conn.dispatch(raw)
     except WebSocketDisconnect:
-        logger.info("tunnel disconnected: gateway=%s", gateway_id)
+        logger.info("tunnel disconnected: gateway=%s", log_id)
     except Exception:
-        logger.exception("tunnel error: gateway=%s", gateway_id)
+        logger.exception("tunnel error: gateway=%s", log_id)
     finally:
         heartbeat_task.cancel()
-        conn.fail_all(f"tunnel disconnected for gateway {gateway_id}")
+        conn.fail_all(f"tunnel disconnected for gateway {log_id}")
         registry.unregister(gateway_id, conn)

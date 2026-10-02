@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from starlette.websockets import WebSocket
 
+from voice_bot.auth import log_safe
+
 logger = logging.getLogger(__name__)
 
 REQUEST_TIMEOUT = 30.0
@@ -110,7 +112,7 @@ class TunnelConnection:
         try:
             msg = json.loads(raw)
         except json.JSONDecodeError:
-            logger.warning("tunnel %s: invalid JSON", self.gateway_id)
+            logger.warning("tunnel %s: invalid JSON", log_safe(self.gateway_id))
             return
 
         msg_type = msg.get("type")
@@ -151,7 +153,7 @@ class TunnelConnection:
                 }))
                 return
 
-        logger.debug("tunnel %s: unhandled message type=%s", self.gateway_id, msg_type)
+        logger.debug("tunnel %s: unhandled message type=%s", log_safe(self.gateway_id), log_safe(msg_type))
 
     # ------------------------------------------------------------------
     # Lifecycle

@@ -131,7 +131,6 @@ export class VoiceTunnelClient {
 
     this.ws.on("open", () => {
       this.logger.info("[voice-tunnel] connected, sending auth");
-      this.reconnectDelay = 1000;
       this.ws!.send(
         JSON.stringify({
           type: "auth",
@@ -284,6 +283,9 @@ export class VoiceTunnelClient {
         }
       }
       this.authenticated = true;
+      // Back off from the first retry again only once the voice-bot accepted
+      // us: a socket that opens and is then refused keeps backing off.
+      this.reconnectDelay = 1000;
       this.logger.info(
         `[voice-tunnel] authenticated as ${msg.gatewayId} (voice-bot v${this.voiceBotVersion ?? "unknown"})`,
       );
