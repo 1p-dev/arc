@@ -11,6 +11,7 @@ import { canTestOperatorChannel } from "@/lib/operator-test-channels";
 import {
   AlertTriangle,
   ChevronDown,
+  Info,
   Loader2,
   MessageCircle,
   MessageCircleQuestion,
@@ -35,6 +36,8 @@ type ChannelAccount = {
   connected?: boolean;
   healthState?: string;
   lastError?: string | null;
+  /** Advice that is not an error: the account works, with less (Slack without agent names). */
+  notices?: string[];
   lastInboundAt?: number | null;
   lastOutboundAt?: number | null;
   lastConnectedAt?: number | null;
@@ -799,6 +802,11 @@ export default function Messaging() {
                                     </span>
                                   )}
                                 </div>
+                                {acc.notices?.map((notice) => (
+                                  <p key={notice} className="mt-0.5 flex items-start gap-1 text-[11px] text-muted-foreground">
+                                    <Info className="w-3 h-3 mt-0.5 shrink-0" aria-hidden="true" /> {notice}
+                                  </p>
+                                ))}
                                 <div className="mt-1 flex items-center gap-2 text-[11px] text-muted-foreground flex-wrap">
                                   <label className="inline-flex items-center gap-1" htmlFor={`unclaimed-${id}-${acc.accountId}`}>
                                     <span>Messages no flow handles</span>

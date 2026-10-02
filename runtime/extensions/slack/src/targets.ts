@@ -14,6 +14,9 @@ export type SlackTarget = MessagingTarget;
 
 type SlackTargetParseOptions = MessagingTargetParseOptions;
 
+/** A Slack user id: `U…`, or `W…` for an Enterprise Grid user. */
+const SLACK_USER_ID_PATTERN = /^[UW][A-Z0-9]{8,}$/i;
+
 export function parseSlackTarget(raw: string, options: SlackTargetParseOptions = {}): SlackTarget | undefined {
   const trimmed = raw.trim();
   if (!trimmed) {
@@ -41,6 +44,15 @@ export function parseSlackTarget(raw: string, options: SlackTargetParseOptions =
       errorMessage: "Slack channels require a channel id (use channel:<id>)",
     });
     return buildMessagingTarget("channel", id, trimmed);
+  }
+  // A bare user id names that person's direct message with the app, as
+  // `user:<id>` does: a send to one already opens the DM (send.ts). Read as a
+  // channel, Easy's copy of what it sent the operator (whose operator alert
+  // address is a bare user id) was filed under a channel session apart from
+  // the direct one the operator writes in, splitting one DM in two (mai,
+  // 2026-10-02). A `D…` DM channel id is still read as a channel.
+  if (SLACK_USER_ID_PATTERN.test(trimmed)) {
+    return buildMessagingTarget("user", trimmed, trimmed);
   }
   if (options.defaultKind) {
     return buildMessagingTarget(options.defaultKind, trimmed, trimmed);

@@ -1,60 +1,10 @@
-import {
-  attachChannelToResult,
-  type ChannelOutboundAdapter,
-  createAttachedChannelResultAdapter,
-} from "easy/plugin-sdk/channel-send-result";
-import { resolveInteractiveTextFallback, type InteractiveReply } from "easy/plugin-sdk/interactive-runtime";
+import { type ChannelOutboundAdapter, createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
 import { resolveOutboundSendDep, type OutboundIdentity } from "easy/plugin-sdk/outbound-runtime";
 import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
-import {
-  resolvePayloadMediaUrls,
-  sendPayloadMediaSequenceAndFinalize,
-  sendTextMediaPayload,
-} from "easy/plugin-sdk/reply-payload";
-import { parseSlackBlocksInput } from "./blocks-input.js";
-import { buildSlackInteractiveBlocks, type SlackBlock } from "./blocks-render.js";
-import { markdownToSlackMrkdwn } from "./format.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
-import { sendMessageSlack, type SlackSendIdentity } from "./send.js";
-
-const SLACK_MAX_BLOCKS = 50;
-
-function resolveRenderedInteractiveBlocks(interactive?: InteractiveReply): SlackBlock[] | undefined {
-  if (!interactive) {
-    return undefined;
-  }
-  const blocks = buildSlackInteractiveBlocks(interactive);
-  return blocks.length > 0 ? blocks : undefined;
-}
-
-/**
- * Slack shows a message's blocks and not its text once it has any, so text
- * sent with nothing but buttons leads them as a section of its own. Without
- * it an operator question or an exec approval arrived as bare buttons, the
- * question only in the notification. Interactive content that carries its own
- * text (a reply's Slack directives) already shows it.
- */
-function withVisibleText(text: string | undefined, interactive?: InteractiveReply): InteractiveReply | undefined {
-  const visible = text?.trim();
-  if (!interactive || !visible || interactive.blocks.some((block) => block.type === "text")) {
-    return interactive;
-  }
-  return { ...interactive, blocks: [{ type: "text", text: markdownToSlackMrkdwn(visible) }, ...interactive.blocks] };
-}
-
-function resolveSlackSendIdentity(identity?: OutboundIdentity): SlackSendIdentity | undefined {
-  if (!identity) {
-    return undefined;
-  }
-  const username = identity.name?.trim() || undefined;
-  const iconUrl = identity.avatarUrl?.trim() || undefined;
-  const rawEmoji = identity.emoji?.trim();
-  const iconEmoji = !iconUrl && rawEmoji && /^:[^:\s]+:$/.test(rawEmoji) ? rawEmoji : undefined;
-  if (!username && !iconUrl && !iconEmoji) {
-    return undefined;
-  }
-  return { username, iconUrl, iconEmoji };
-}
+import { sendSlackPayload } from "./payload-send.js";
+import { resolveSlackSendIdentity } from "./send-identity.js";
+import { sendMessageSlack } from "./send.js";
 
 async function applySlackMessageSendingHooks(params: {
   to: string;
@@ -127,86 +77,27 @@ async function sendSlackOutboundMessage(params: {
   return result;
 }
 
-function resolveSlackBlocks(payload: {
-  text?: string;
-  channelData?: Record<string, unknown>;
-  interactive?: InteractiveReply;
-}) {
-  const slackData = payload.channelData?.slack;
-  const renderedInteractive = resolveRenderedInteractiveBlocks(payload.interactive);
-  if (!slackData || typeof slackData !== "object" || Array.isArray(slackData)) {
-    return renderedInteractive && resolveRenderedInteractiveBlocks(withVisibleText(payload.text, payload.interactive));
-  }
-  const existingBlocks = parseSlackBlocksInput((slackData as { blocks?: unknown }).blocks) as SlackBlock[] | undefined;
-  const mergedBlocks = [...(existingBlocks ?? []), ...(renderedInteractive ?? [])];
-  if (mergedBlocks.length === 0) {
-    return undefined;
-  }
-  if (mergedBlocks.length > SLACK_MAX_BLOCKS) {
-    throw new Error(`Slack blocks cannot exceed ${SLACK_MAX_BLOCKS} items after interactive render`);
-  }
-  return mergedBlocks;
-}
-
 export const slackOutbound: ChannelOutboundAdapter = {
   deliveryMode: "direct",
   chunker: null,
   textChunkLimit: SLACK_TEXT_LIMIT,
-  sendPayload: async (ctx) => {
-    const payload = {
-      ...ctx.payload,
-      text:
-        resolveInteractiveTextFallback({
-          text: ctx.payload.text,
-          interactive: ctx.payload.interactive,
-        }) ?? "",
-    };
-    const blocks = resolveSlackBlocks(payload);
-    if (!blocks) {
-      return await sendTextMediaPayload({
-        channel: "slack",
-        ctx: {
-          ...ctx,
-          payload,
-        },
-        adapter: slackOutbound,
-      });
-    }
-    const mediaUrls = resolvePayloadMediaUrls(payload);
-    return attachChannelToResult(
-      "slack",
-      await sendPayloadMediaSequenceAndFinalize({
-        text: "",
-        mediaUrls,
-        send: async ({ text, mediaUrl }) =>
-          await sendSlackOutboundMessage({
-            cfg: ctx.cfg,
-            to: ctx.to,
-            text,
-            mediaUrl,
-            mediaLocalRoots: ctx.mediaLocalRoots,
-            accountId: ctx.accountId,
-            deps: ctx.deps,
-            replyToId: ctx.replyToId,
-            threadId: ctx.threadId,
-            identity: ctx.identity,
-          }),
-        finalize: async () =>
-          await sendSlackOutboundMessage({
-            cfg: ctx.cfg,
-            to: ctx.to,
-            text: payload.text ?? "",
-            mediaLocalRoots: ctx.mediaLocalRoots,
-            blocks,
-            accountId: ctx.accountId,
-            deps: ctx.deps,
-            replyToId: ctx.replyToId,
-            threadId: ctx.threadId,
-            identity: ctx.identity,
-          }),
-      }),
-    );
-  },
+  sendPayload: async (ctx) =>
+    await sendSlackPayload({
+      payload: ctx.payload,
+      send: async ({ text, mediaUrl, blocks }) =>
+        await sendSlackOutboundMessage({
+          cfg: ctx.cfg,
+          to: ctx.to,
+          text,
+          ...(mediaUrl ? { mediaUrl, mediaLocalRoots: ctx.mediaLocalRoots } : {}),
+          ...(blocks ? { blocks } : {}),
+          accountId: ctx.accountId,
+          deps: ctx.deps,
+          replyToId: ctx.replyToId,
+          threadId: ctx.threadId,
+          identity: ctx.identity,
+        }),
+    }),
   ...createAttachedChannelResultAdapter({
     channel: "slack",
     sendText: async ({ cfg, to, text, accountId, deps, replyToId, threadId, identity }) =>
