@@ -431,6 +431,24 @@ class TunnelAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
             )
             self.assertFalse(self.registry.register(victim, forged, auth_mode="enforce"))
 
+    async def test_a_runtime_that_connects_at_the_pin_limit_keeps_its_own_pin(self):
+        victim = gateway_id_for(RUNTIME_TOKEN)
+        with patch.object(registry_module, "MAX_PINNED_GATEWAYS", 2):
+            await churn_tunnel(released_runtime_auth("throwaway-a-" + "x" * 40))
+            await churn_tunnel(released_runtime_auth("throwaway-b-" + "x" * 40))
+            genuine, genuine_task = await open_tunnel(released_runtime_auth(RUNTIME_TOKEN), "enforce")
+            live = self.registry.get(victim)
+
+            forged = TunnelConnection(
+                victim,
+                FakeTunnelSocket({}),
+                verified=True,
+                credential=tunnel_credential_from_token(OTHER_TOKEN),
+            )
+            self.assertFalse(self.registry.register(victim, forged, auth_mode="enforce"))
+            self.assertIs(self.registry.get(victim), live)
+            await close_tunnel(genuine, genuine_task)
+
     async def test_an_id_whose_runtime_is_connected_under_its_other_id_keeps_its_pin(self):
         old_id = gateway_id_for(RUNTIME_TOKEN)
         with patch.object(registry_module, "MAX_PINNED_GATEWAYS", 3):

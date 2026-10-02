@@ -59,10 +59,11 @@ class TunnelRegistry:
         reconnect.
         """
         prev = self._tunnels.get(gateway_id)
+        pin = False
         if conn.verified and conn.credential:
             pinned = self._pins.get(gateway_id)
             if pinned is None:
-                self._pin(gateway_id, conn.credential)
+                pin = True
             elif not constant_time_equal(pinned, conn.credential):
                 if refuse(auth_mode, "tunnel", "credential_conflict", gateway_id):
                     return False
@@ -76,6 +77,9 @@ class TunnelRegistry:
         self._closed_at.pop(gateway_id, None)
         if conn.verified and conn.credential:
             self._by_credential[conn.credential] = conn
+        if pin:
+            # After the tunnel is live, so the overflow never evicts its own pin.
+            self._pin(gateway_id, conn.credential)
         logger.info(
             "tunnel registered: gateway=%s verified=%s (total=%d)",
             log_safe(gateway_id),
