@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ACCEPT_PENDING_TTL_MS, clearAcceptPending, markAcceptPending, peekAcceptPending } from "./accept-pending.js";
+import {
+  ACCEPT_PENDING_TTL_MS,
+  announceInboundAccepted,
+  clearAcceptPending,
+  markAcceptPending,
+  peekAcceptPending,
+  setAcceptPendingAnnouncer,
+  settleInboundAccepted,
+} from "./accept-pending.js";
 
 const KEY = "agent:main:aa:accept-pending-test";
 
@@ -56,5 +64,56 @@ describe("accept-pending markers", () => {
     markAcceptPending({ sessionKey: KEY, runId: "" });
     expect(peekAcceptPending(KEY)).toBeNull();
     expect(peekAcceptPending("")).toBeNull();
+  });
+});
+
+describe("an inbound message marked accepted before its preparation", () => {
+  const SESSION = "agent:main:telegram:direct:accept-announce-test";
+  const heard: Array<{ sessionKey: string; runId: string; phase: string }> = [];
+
+  beforeEach(() => {
+    heard.length = 0;
+    setAcceptPendingAnnouncer((event) => heard.push(event));
+    clearAcceptPending({ sessionKey: SESSION });
+  });
+  afterEach(() => {
+    setAcceptPendingAnnouncer(null);
+    clearAcceptPending({ sessionKey: SESSION });
+  });
+
+  it("marks the session and tells the web chat at once", () => {
+    announceInboundAccepted({ sessionKey: SESSION, runId: "run-a" });
+
+    expect(peekAcceptPending(SESSION)).toMatchObject({ runId: "run-a" });
+    expect(heard).toEqual([{ sessionKey: SESSION, runId: "run-a", phase: "accepted" }]);
+  });
+
+  it("ends it when the message is done without a run, and only then", () => {
+    announceInboundAccepted({ sessionKey: SESSION, runId: "run-a" });
+    settleInboundAccepted({ sessionKey: SESSION, runId: "run-a" });
+
+    expect(peekAcceptPending(SESSION)).toBeNull();
+    expect(heard.map((event) => event.phase)).toEqual(["accepted", "settled"]);
+  });
+
+  it("says nothing more once the run took the marker over", () => {
+    announceInboundAccepted({ sessionKey: SESSION, runId: "run-a" });
+    // The run's lifecycle:start clears the marker under the same id.
+    clearAcceptPending({ sessionKey: SESSION, runId: "run-a" });
+    settleInboundAccepted({ sessionKey: SESSION, runId: "run-a" });
+
+    expect(heard.map((event) => event.phase)).toEqual(["accepted"]);
+  });
+
+  it("never clears a newer message's marker", () => {
+    announceInboundAccepted({ sessionKey: SESSION, runId: "run-a" });
+    announceInboundAccepted({ sessionKey: SESSION, runId: "run-b" });
+    settleInboundAccepted({ sessionKey: SESSION, runId: "run-a" });
+
+    expect(peekAcceptPending(SESSION)).toMatchObject({ runId: "run-b" });
+    expect(heard.map((event) => [event.runId, event.phase])).toEqual([
+      ["run-a", "accepted"],
+      ["run-b", "accepted"],
+    ]);
   });
 });

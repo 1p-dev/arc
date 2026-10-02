@@ -192,13 +192,13 @@ describe("the hooks the operator channel installs (C1, C2)", () => {
     expect(hooks.message_received.opts).toEqual({ priority: 100 });
   });
 
-  it("takes the question and approval buttons' presses on Telegram and Slack, and only those", () => {
-    for (const channel of ["telegram", "slack"]) {
+  it("takes the question and approval buttons' presses on Telegram, Slack and Discord, and only those", () => {
+    for (const channel of ["telegram", "slack", "discord"]) {
       expect(hasPluginInteractiveHandler(channel, "opr:op_abc_123:0")).toBe(true);
       expect(hasPluginInteractiveHandler(channel, "exa:allow-once:3f9c2a1e")).toBe(true);
       expect(hasPluginInteractiveHandler(channel, "triage_yes")).toBe(false);
     }
-    expect(hasPluginInteractiveHandler("discord", "opr:op_abc_123:0")).toBe(false);
+    expect(hasPluginInteractiveHandler("whatsapp", "opr:op_abc_123:0")).toBe(false);
   });
 });
 
@@ -640,6 +640,120 @@ describe("Slack: an exec approval button (#904)", () => {
     const { result, notices, edits } = await slackPress(`exa:allow-once:${approvalId}`, {
       channelId: "C0SHARED",
       userId: "U0OTHER",
+    });
+
+    expect(result).toMatchObject({ matched: true, handled: true });
+    expect(resolve).not.toHaveBeenCalled();
+    expect(notices).toEqual([]);
+    expect(edits).toEqual([]);
+  });
+});
+
+/**
+ * A press on Discord, as its component handler dispatches it: acknowledged
+ * before the handler runs, so the press's ephemeral follow-ups and the redraws
+ * of its message are recorded. `user:1100000000000000001` is the operator's
+ * direct message with the bot, named as Discord's inbound names it.
+ */
+const DISCORD_OPERATOR = "1100000000000000001";
+async function discordPress(value: string, opts: { conversationId?: string; userId?: string; guildId?: string } = {}) {
+  const followUp = vi.fn(async (_params: { text: string; ephemeral?: boolean }) => {});
+  const clearComponents = vi.fn(async (_params?: { text?: string }) => {});
+  const result = await dispatchPluginInteractiveHandler({
+    channel: "discord",
+    data: value,
+    interactionId: freshMessageId(),
+    ctx: {
+      accountId: "default",
+      interactionId: "discord-press",
+      conversationId: opts.conversationId ?? `user:${DISCORD_OPERATOR}`,
+      ...(opts.guildId ? { guildId: opts.guildId } : {}),
+      senderId: opts.userId ?? DISCORD_OPERATOR,
+      auth: { isAuthorizedSender: true },
+      interaction: { kind: "button", messageId: "1287654321098765432" },
+    },
+    respond: {
+      acknowledge: vi.fn(async () => {}),
+      reply: vi.fn(async () => {}),
+      followUp,
+      editMessage: vi.fn(async () => {}),
+      clearComponents,
+    },
+  });
+  return {
+    result,
+    notices: followUp.mock.calls.map(([params]) => params),
+    edits: clearComponents.mock.calls.map(([params]) => params),
+  };
+}
+
+// Discord's plugin sent no buttons at all until its outbound gained a payload
+// sender; with them, a press reached no handler of the runtime's, and came in
+// as an inbound whose answer the operator never saw settle.
+describe("Discord: an exec approval button", () => {
+  const approvalId = "5d2c8e1f-3a4b-4c6d-9e0f-1a2b3c4d5e6f";
+  let resolve: ReturnType<typeof vi.fn>;
+
+  beforeEach(async () => {
+    resolve = vi.fn(async () => undefined);
+    configureExecApprovalChat({
+      getConfig: () => ({}) as never,
+      channelHasButtons: () => true,
+      deliver: vi.fn(async () => [{ conversationId: "dm-channel-1", messageId: "1287654321098765432" }]) as never,
+      editMessage: async () => true,
+      resolve,
+      isOperatorSender: ({ channel, senderId }) => channel === "discord" && senderId === DISCORD_OPERATOR,
+      warn: vi.fn(),
+    });
+    presentExecApprovalInChat({
+      id: approvalId,
+      createdAtMs: Date.now(),
+      expiresAtMs: Date.now() + 60_000,
+      request: {
+        command: "rsync -a src/ backup/",
+        turnSourceChannel: "discord",
+        turnSourceTo: "channel:dm-channel-1",
+        turnSourceOwner: true,
+      },
+    });
+    await new Promise((done) => setImmediate(done));
+  });
+
+  afterEach(() => {
+    execApprovalChatTesting.reset();
+  });
+
+  for (const [decision, mark] of [
+    ["allow-once", "✅"],
+    ["allow-always", "✅ ∞"],
+    ["deny", "⛔"],
+  ] as const) {
+    it(`${decision} answers that approval, and the pressed message is redrawn without its buttons`, async () => {
+      const { result, notices, edits } = await discordPress(`exa:${decision}:${approvalId}`);
+
+      expect(result).toMatchObject({ matched: true, handled: true });
+      expect(resolve).toHaveBeenCalledTimes(1);
+      expect(resolve).toHaveBeenCalledWith({ approvalId, decision, resolvedBy: "discord" });
+      expect(notices).toEqual([]);
+      expect(edits).toHaveLength(1);
+      expect(edits[0]?.text).toContain("rsync -a src/ backup/");
+      expect(edits[0]?.text?.endsWith(`\n\n${mark}`)).toBe(true);
+    });
+  }
+
+  it("a press on one no longer waiting gets its notice, to the presser alone", async () => {
+    const { notices, edits } = await discordPress("exa:allow-once:0b7d3f9c-2a1e-4c55-9a1f-2d6e8b4c7a10");
+
+    expect(notices).toEqual([{ text: "⌛", ephemeral: true }]);
+    expect(edits).toEqual([]);
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
+  it("a press from another Discord user answers nothing", async () => {
+    const { result, notices, edits } = await discordPress(`exa:allow-once:${approvalId}`, {
+      conversationId: "channel:222",
+      guildId: "333",
+      userId: "1100000000000000999",
     });
 
     expect(result).toMatchObject({ matched: true, handled: true });
@@ -1411,6 +1525,124 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     });
   });
 
+  // A question's choices on Discord went out as plain text (the plugin sent no
+  // buttons), and the operator's bare user id was sent to as a channel, so
+  // nothing reached them at all. Their presses now come from their own direct
+  // message, named `user:<id>` as Discord's inbound names it.
+  describe("Discord: a press answers only the question it names", () => {
+    beforeEach(() => {
+      mocks.readOperatorChannelConfig.mockReturnValue({
+        channels: { telegram: [{ chat_id: "c-1" }], discord: [{ user_id: DISCORD_OPERATOR }] },
+      });
+    });
+
+    async function twoQuestions() {
+      const older = await askOperator({
+        question: "Mark the email read?",
+        options: ["Mark read", "Leave unread"],
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["discord"],
+      });
+      const newer = await askOperator({
+        question: "Publish the release now?",
+        options: ["Publish", "Wait"],
+        source: { kind: "agent", agentId: "main", sessionKey: "agent:main:aa:chat-2" },
+        channels: ["discord"],
+      });
+      return { older, newer };
+    }
+
+    it("is asked in the operator's direct message, as Discord names it", async () => {
+      await twoQuestions();
+
+      const sentTo = mocks.sendRuntimeChannelMessage.mock.calls.map(([, params]) => (params as { to: string }).to);
+      expect(sentTo).toEqual([`user:${DISCORD_OPERATOR}`, `user:${DISCORD_OPERATOR}`]);
+    });
+
+    it("answers the question it names and no other, and settles the pressed message", async () => {
+      const { older, newer } = await twoQuestions();
+
+      const { result, notices, edits } = await discordPress(`opr:${older.requestId}:1`);
+
+      expect(result).toMatchObject({ matched: true, handled: true });
+      expect(getOperatorRequest(older.requestId)).toMatchObject({
+        status: "answered",
+        answer: "Leave unread",
+        answeredVia: "discord",
+      });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+      expect(delivered.map((turn) => turn.sessionKey)).toEqual([ASKING_CHAT]);
+      expect(delivered[0].input.text).toContain("Answer: Leave unread");
+      expect(notices).toEqual([]);
+      expect(edits).toEqual([{ text: "Mark the email read?\n\n✅ Leave unread\n↪ “Release checklist”" }]);
+    });
+
+    it("a press on a question already answered gets a notice, to the presser alone, and answers nothing else", async () => {
+      const { older, newer } = await twoQuestions();
+      await respondToOperatorRequest({ requestId: older.requestId, answer: "Mark read", via: "in-app" });
+      delivered.length = 0;
+
+      const { notices, edits } = await discordPress(`opr:${older.requestId}:1`);
+
+      expect(notices).toEqual([{ text: "✅ Mark read", ephemeral: true }]);
+      expect(edits).toEqual([{ text: "Mark the email read?\n\n✅ Mark read\n↪ “Release checklist”" }]);
+      expect(getOperatorRequest(older.requestId)).toMatchObject({ answer: "Mark read", answeredVia: "in-app" });
+      expect(getOperatorRequest(newer.requestId)?.status).toBe("pending");
+      expect(delivered).toEqual([]);
+    });
+
+    it("a press on a question that is gone says it closed", async () => {
+      await twoQuestions();
+
+      const gone = await discordPress("opr:op_gone_0000:0");
+
+      expect(gone.notices).toEqual([{ text: "⌛", ephemeral: true }]);
+      expect(gone.edits).toEqual([]);
+      expect(delivered).toEqual([]);
+    });
+
+    it("a press from a conversation that is not the operator's is refused", async () => {
+      const { older } = await twoQuestions();
+
+      // Another user in a guild channel, another user in their own direct
+      // message, and the operator's own id from a guild channel rather than
+      // their DM.
+      for (const from of [
+        { conversationId: "channel:222", guildId: "333", userId: "1100000000000000999" },
+        { conversationId: "user:1100000000000000999", userId: "1100000000000000999" },
+        { conversationId: "channel:222", guildId: "333", userId: DISCORD_OPERATOR },
+      ]) {
+        const { result, notices, edits } = await discordPress(`opr:${older.requestId}:0`, from);
+        expect(result).toMatchObject({ matched: true, handled: true });
+        expect(notices).toEqual([]);
+        expect(edits).toEqual([]);
+      }
+      expect(getOperatorRequest(older.requestId)?.status).toBe("pending");
+      expect(delivered).toEqual([]);
+    });
+
+    it("a plain reply in the operator's direct message answers the one open question", async () => {
+      const { requestId } = await askOperator({
+        question: "Ship the release?",
+        source: { kind: "agent", agentId: "main", sessionKey: ASKING_CHAT },
+        channels: ["discord"],
+      });
+
+      await hooks.inbound_claim.handler(
+        {
+          channel: "discord",
+          content: "yes",
+          conversationId: `user:${DISCORD_OPERATOR}`,
+          senderId: DISCORD_OPERATOR,
+          messageId: freshMessageId(),
+        },
+        { channelId: "discord", conversationId: `user:${DISCORD_OPERATOR}`, sessionKey: conversationOf("discord") },
+      );
+
+      expect(getOperatorRequest(requestId)).toMatchObject({ status: "answered", answer: "yes", answeredVia: "discord" });
+    });
+  });
+
   it("hands the choices to the channel send as buttons", async () => {
     uninstall();
     uninstall = installOperatorChatBridge({
@@ -1469,7 +1701,7 @@ describe("inbound_claim: a reply to another chat's question goes back to that ch
     {
       channel: "discord",
       target: { user_id: "1100000000000000001" },
-      conversationId: "1100000000000000001",
+      conversationId: "user:1100000000000000001",
       sent: "1287654321098765432",
       replyTo: "1287654321098765432",
     },

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ResolvedSlackAccount } from "./accounts.js";
 import type { EasyConfig } from "./runtime-api.js";
@@ -30,6 +31,7 @@ type SlackManifest = {
   };
   settings?: {
     socket_mode_enabled?: boolean;
+    interactivity?: { is_enabled?: boolean };
     token_rotation_enabled?: boolean;
     event_subscriptions?: {
       bot_events?: string[];
@@ -143,6 +145,28 @@ describe("buildSlackSetupLines", () => {
         "reactions:write",
       ]),
     );
+  });
+
+  // #904: an app made from this manifest rendered no button presses back to
+  // Easy (interactivity off) and posted every message as the app rather than
+  // the agent (no chat:write.customize).
+  it("turns interactivity on, so button presses reach Easy over the socket", () => {
+    expect(readGeneratedManifest().settings?.interactivity).toEqual({ is_enabled: true });
+  });
+
+  it("asks for chat:write.customize, so messages can show the agent's name", () => {
+    expect(readGeneratedManifest().oauth_config?.scopes?.bot).toContain("chat:write.customize");
+  });
+
+  // The slack-connect skill shows the operator the same manifest; a copy across
+  // the wire, so pinned here rather than imported.
+  it("is the manifest the slack-connect skill gives the operator", () => {
+    const skill = readFileSync(new URL("../../../assets/skills/slack-connect/SKILL.md", import.meta.url), "utf8");
+    const skillManifest = [...skill.matchAll(/```json\n([\s\S]*?)\n```/g)]
+      .map((match) => JSON.parse(match[1] ?? "{}") as SlackManifest)
+      .find((block) => block.oauth_config !== undefined);
+
+    expect(skillManifest).toEqual(readGeneratedManifest());
   });
 
   it("does not add Slack Agent View features", () => {

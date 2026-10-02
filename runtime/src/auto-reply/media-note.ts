@@ -14,9 +14,22 @@ import type { InboundMediaNotReceived, MsgContext } from "./templating.js";
  * and the files ride the message itself as its `<chat-attachments>` manifest.
  */
 
-/** Told to the model with every note; byte-identical to the text it always had. */
+/**
+ * The reply hint as it was stored at the head of a sender's message until
+ * 2026-10-01, kept byte for byte so `parseStoredInboundMediaNote` can recognise
+ * those rows. New entries carry `INBOUND_MEDIA_SEND_BACK_HINT` instead.
+ */
 export const INBOUND_MEDIA_REPLY_HINT =
   "To send an image back, prefer the message tool (media/path/filePath). If you must inline, use MEDIA:https://example.com/image.jpg (spaces ok, quote if needed) or a safe relative path like MEDIA:./image.jpg. Avoid absolute paths (MEDIA:/...) and ~ paths — they are blocked for security. Keep caption in the text body.";
+
+/**
+ * How to send media back, told with a message's files. Scoped to sending
+ * because the old hint, set right after the inbound file's absolute path, read
+ * as "this path is blocked" and a model went looking for the file elsewhere
+ * (mai, 2026-10-02). The rules themselves are unchanged.
+ */
+export const INBOUND_MEDIA_SEND_BACK_HINT =
+  "Sending media back: to put an image or file in your reply, prefer the message tool (media/path/filePath). If you must inline it, write MEDIA:https://example.com/image.jpg (spaces ok, quote if needed) or a safe relative path like MEDIA:./image.jpg. In a MEDIA: line, absolute paths (MEDIA:/...) and ~ paths are blocked for security. This applies only to what you send; the files above are yours to read at the paths given. Keep the caption in the text body.";
 
 /**
  * The body the runtime gives a media message that carries no caption and no
@@ -161,8 +174,8 @@ export function resolveInboundMediaNoteEntries(ctx: MsgContext): InboundMediaNot
   return entries;
 }
 
-export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
-  const entries = resolveInboundMediaNoteEntries(ctx);
+export function buildInboundMediaNote(ctx: MsgContext, exclude?: ReadonlySet<number>): string | undefined {
+  const entries = resolveInboundMediaNoteEntries(ctx).filter((entry) => !exclude?.has(entry.index));
   if (entries.length === 0) {
     return undefined;
   }
@@ -190,12 +203,16 @@ export function buildInboundMediaNote(ctx: MsgContext): string | undefined {
   return lines.join("\n");
 }
 
-/**
- * The note and the reply hint as the typed entry that carries them, then what
- * the media understanding pass made of the files, or undefined when there is
- * neither. The note's text is exactly the two lines that used to open the
- * message; the rest is exactly what used to follow the sender's words.
- */
+/** A file of the message that reached the chat's workspace, with its position in `MediaPaths`. */
+export type InboundMediaWorkspaceFile<
+  Ref extends { path: string; fileName: string } = { path: string; fileName: string },
+> = {
+  ref: Ref;
+  index: number;
+};
+
+const IMAGE_FILE_RE = /\.(?:png|jpe?g|gif|webp|bmp|tiff?|heic|heif)$/i;
+
 /**
  * One line per file the channel could not bring in, so the model knows the
  * sender sent something it cannot see rather than reading a placeholder as
@@ -220,22 +237,66 @@ export function buildInboundMediaNotReceivedLines(entries: readonly InboundMedia
   });
 }
 
-export function buildInboundMediaSystemEntry(ctx: MsgContext): InboundSystemEntry | undefined {
-  const note = buildInboundMediaNote(ctx);
+/**
+ * The message's typed entry: where each of its files is, how to send media
+ * back, the files the channel could not bring in, then what the media
+ * understanding pass made of the files, or undefined when there is nothing to
+ * say.
+ *
+ * Each file is named once, at the one path the model should use. A file that
+ * reached the chat's workspace (`workspaceFiles`, the message's manifest) is
+ * named by its workspace path, as a web upload's is, a path the file tools
+ * resolve against the workspace as written ("report.pdf is at
+ * media/inbound/report---<id>.pdf"). Only a file that did not reach the
+ * workspace keeps the inbound media note's line with its media-store path.
+ * Until 2026-10-02 the note named the media-store copy of every file beside
+ * the manifest's workspace copy, and a model guessed between them (mai).
+ *
+ * The media-store paths of the message's pictures still travel, in the
+ * entry's `data` and never in its text, so the runner can put them in front of
+ * a vision model (`inboundImagePaths`, `pi-embedded-runner/run/images.ts`).
+ */
+export function buildInboundMediaSystemEntry(
+  ctx: MsgContext,
+  workspaceFiles: readonly InboundMediaWorkspaceFile[] = [],
+): InboundSystemEntry | undefined {
+  const noted = resolveInboundMediaNoteEntries(ctx);
+  const inWorkspace = new Map(workspaceFiles.map((file) => [file.index, file.ref] as const));
+  const located = noted.flatMap((entry) => {
+    const ref = inWorkspace.get(entry.index);
+    return ref ? [`${ref.fileName} is at ${ref.path}`] : [];
+  });
+  const note = buildInboundMediaNote(ctx, new Set(inWorkspace.keys()));
+  const files = [
+    located.length > 0 ? `Files sent with this message:\n${located.map((line) => `- ${line}`).join("\n")}` : undefined,
+    note,
+  ]
+    .filter((part): part is string => Boolean(part))
+    .join("\n\n");
   // What the media understanding pass made of the files (image and video
   // descriptions, a document's text), which used to follow the sender's words
-  // in the same message, follows the note here instead.
+  // in the same message, follows here instead.
   const understood = ctx.InboundMediaContext?.trim();
+  // Files the channel could not bring in, after the ones it did.
   const notReceived = buildInboundMediaNotReceivedLines(ctx.MediaNotReceived).join("\n");
-  const text = [note ? `${note}\n${INBOUND_MEDIA_REPLY_HINT}` : undefined, notReceived || undefined, understood]
+  const text = [
+    files || undefined,
+    files ? INBOUND_MEDIA_SEND_BACK_HINT : undefined,
+    notReceived || undefined,
+    understood,
+  ]
     .filter((part): part is string => Boolean(part))
     .join("\n\n");
   if (!text) {
     return undefined;
   }
+  const imagePaths = noted
+    .filter((entry) => entry.type?.toLowerCase().startsWith("image/") || IMAGE_FILE_RE.test(entry.path))
+    .map((entry) => entry.path);
   return {
     type: INBOUND_MEDIA_ENTRY_TYPE,
     text,
+    ...(imagePaths.length > 0 ? { data: { imagePaths } } : {}),
     idempotencyKey: INBOUND_MEDIA_ENTRY_TYPE,
   };
 }

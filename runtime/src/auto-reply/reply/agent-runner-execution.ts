@@ -32,7 +32,11 @@ import {
   sanitizeUserFacingText,
 } from "../../agents/pi-embedded-helpers.js";
 import { compactEmbeddedPiSession } from "../../agents/pi-embedded-runner/compact.js";
-import { imageReferenceText, turnCarriesImageInput } from "../../agents/pi-embedded-runner/run/images.js";
+import {
+  imageReferenceText,
+  inboundImagePaths,
+  turnCarriesImageInput,
+} from "../../agents/pi-embedded-runner/run/images.js";
 import { runEmbeddedPiAgent } from "../../agents/pi-embedded.js";
 import { operatorTimeZoneForTurn } from "../../agents/prompt/operator-section.js";
 import { CONTEXT_RECOVERY_PRESERVED_NOTICE } from "../../canon/displacement.js";
@@ -332,6 +336,7 @@ async function runAgentTurnWithFallbackUnchecked(
         // resends it to whichever candidate answers (agency-agent#242).
         requiresImageInput: turnCarriesImageInput({
           prompt: imageReferenceText(params.commandBody, params.followupRun.inboundSystemEntries),
+          imagePaths: inboundImagePaths(params.followupRun.inboundSystemEntries),
           images: params.opts?.images,
         }),
         sessionInputTokens: fallbackCompaction.getProjectedInputTokens(),

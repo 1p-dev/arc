@@ -27,6 +27,7 @@ import {
   isConfiguredOperatorChannelTarget,
   listOperatorChannelAdapters,
   normaliseChannelTargets,
+  operatorTargetAddress,
   registerOperatorChannelAdapter,
   registerOperatorSourceCallback,
   respondToOperatorRequest,
@@ -315,6 +316,42 @@ describe("operator-channel: isConfiguredOperatorChannelTarget (E16)", () => {
         conversationId: "1",
         accountId: "acct-2",
       }),
+    ).toBe(false);
+  });
+});
+
+// A Discord id does not say whether it names a person or a channel, and the
+// Discord plugin reads a bare one as a channel: an alert to the operator's bare
+// user id went to a channel that does not exist. Their Discord DM is named
+// `user:<id>`, both to send to and in what their messages there arrive as.
+describe("operator-channel: the address a target is reached at", () => {
+  it("is the first address field, as before, on every channel but Discord's user ids", () => {
+    expect(operatorTargetAddress("telegram", { chat_id: "5551212", label: "me" })).toBe("5551212");
+    expect(operatorTargetAddress("slack", { user_id: "U0OPER" })).toBe("U0OPER");
+    expect(operatorTargetAddress("line", { user_id: "Uabc123" })).toBe("Uabc123");
+    expect(operatorTargetAddress("email", { address: "op@example.com" })).toBe("op@example.com");
+    expect(operatorTargetAddress("fakechan", { label: "x", custom: "c-1" })).toBe("c-1");
+    expect(operatorTargetAddress("telegram", { label: "x" })).toBeUndefined();
+  });
+
+  it("names a Discord user id as that user's direct message, and leaves anything else alone", () => {
+    expect(operatorTargetAddress("discord", { user_id: "1100000000000000001" })).toBe("user:1100000000000000001");
+    expect(operatorTargetAddress("discord", { user_id: " 1100000000000000001 " })).toBe("user:1100000000000000001");
+    expect(operatorTargetAddress("discord", { user_id: "user:1100000000000000001" })).toBe("user:1100000000000000001");
+    expect(operatorTargetAddress("discord", { to: "channel:222" })).toBe("channel:222");
+    expect(operatorTargetAddress("discord", { chat_id: "333", user_id: "444" })).toBe("333");
+  });
+
+  it("takes a Discord DM's messages, named by their user, for the configured operator", () => {
+    configure({ discord: [{ user_id: "1100000000000000001" }] });
+    expect(
+      isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "user:1100000000000000001" }),
+    ).toBe(true);
+    expect(
+      isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "user:1100000000000000999" }),
+    ).toBe(false);
+    expect(
+      isConfiguredOperatorChannelTarget({ channel: "discord", conversationId: "channel:1100000000000000001" }),
     ).toBe(false);
   });
 });

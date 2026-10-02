@@ -33,6 +33,7 @@ import { resolveSlackGroupRequireMention, resolveSlackGroupToolPolicy } from "./
 import { isSlackInteractiveRepliesEnabled } from "./interactive-replies.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
 import { normalizeAllowListLower } from "./monitor/allow-list.js";
+import { sendSlackPayload } from "./payload-send.js";
 import type { SlackProbe } from "./probe.js";
 import { resolveSlackUserAllowlist } from "./resolve-users.js";
 import {
@@ -47,6 +48,7 @@ import {
 } from "./runtime-api.js";
 import { getSlackRuntime } from "./runtime.js";
 import { fetchSlackScopes } from "./scopes.js";
+import { resolveSlackSendIdentity, SLACK_AGENT_NAMES_NOTICE, slackAgentNamesUnavailable } from "./send-identity.js";
 import { slackSetupAdapter } from "./setup-core.js";
 import { slackSetupWizard } from "./setup-surface.js";
 import { createSlackPluginBase, isSlackPluginAccountConfigured, slackConfigAdapter, SLACK_CHANNEL } from "./shared.js";
@@ -489,6 +491,7 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
           configured,
           extra: {
             ...projectCredentialSnapshotFields(account),
+            ...(slackAgentNamesUnavailable(account.accountId) ? { notices: [SLACK_AGENT_NAMES_NOTICE] } : {}),
           },
         };
       },
@@ -568,10 +571,37 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
       deliveryMode: "direct",
       chunker: null,
       textChunkLimit: SLACK_TEXT_LIMIT,
+      // A payload with buttons or Slack blocks: an operator question's
+      // choices, an exec approval's Once, Always and No, a reply's Slack
+      // directives. Without this the gateway sent each as its text alone.
+      sendPayload: async ({ to, payload, mediaLocalRoots, accountId, deps, replyToId, threadId, cfg, identity }) => {
+        const slackIdentity = resolveSlackSendIdentity(identity);
+        const { send, threadTsValue, tokenOverride } = resolveSlackSendContext({
+          cfg,
+          accountId: accountId ?? undefined,
+          deps,
+          replyToId,
+          threadId,
+        });
+        return await sendSlackPayload({
+          payload,
+          send: async ({ text, mediaUrl, blocks }) =>
+            await send(to, text, {
+              cfg,
+              threadTs: threadTsValue != null ? String(threadTsValue) : undefined,
+              accountId: accountId ?? undefined,
+              ...(mediaUrl ? { mediaUrl, mediaLocalRoots } : {}),
+              ...(blocks ? { blocks } : {}),
+              ...(slackIdentity ? { identity: slackIdentity } : {}),
+              ...(tokenOverride ? { token: tokenOverride } : {}), // secret-scan-ok: a variable, as in sendText
+            }),
+        });
+      },
     },
     attachedResults: {
       channel: "slack",
-      sendText: async ({ to, text, accountId, deps, replyToId, threadId, cfg }) => {
+      sendText: async ({ to, text, accountId, deps, replyToId, threadId, cfg, identity }) => {
+        const slackIdentity = resolveSlackSendIdentity(identity);
         const { send, threadTsValue, tokenOverride } = resolveSlackSendContext({
           cfg,
           accountId: accountId ?? undefined,
@@ -583,10 +613,23 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
           cfg,
           threadTs: threadTsValue != null ? String(threadTsValue) : undefined,
           accountId: accountId ?? undefined,
+          ...(slackIdentity ? { identity: slackIdentity } : {}),
           ...(tokenOverride ? { token: tokenOverride } : {}),
         });
       },
-      sendMedia: async ({ to, text, mediaUrl, mediaLocalRoots, accountId, deps, replyToId, threadId, cfg }) => {
+      sendMedia: async ({
+        to,
+        text,
+        mediaUrl,
+        mediaLocalRoots,
+        accountId,
+        deps,
+        replyToId,
+        threadId,
+        cfg,
+        identity,
+      }) => {
+        const slackIdentity = resolveSlackSendIdentity(identity);
         const { send, threadTsValue, tokenOverride } = resolveSlackSendContext({
           cfg,
           accountId: accountId ?? undefined,
@@ -600,6 +643,7 @@ export const slackPlugin: ChannelPlugin<ResolvedSlackAccount, SlackProbe> = crea
           mediaLocalRoots,
           threadTs: threadTsValue != null ? String(threadTsValue) : undefined,
           accountId: accountId ?? undefined,
+          ...(slackIdentity ? { identity: slackIdentity } : {}),
           ...(tokenOverride ? { token: tokenOverride } : {}),
         });
       },

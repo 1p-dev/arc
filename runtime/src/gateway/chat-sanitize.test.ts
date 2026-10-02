@@ -370,6 +370,82 @@ describe("a message stored with a document's text or a channel placeholder among
   });
 });
 
+describe("a channel voice note or document stored with the channel's envelope", () => {
+  const NOTE_CUTOVER = Date.UTC(2026, 9, 1, 12, 0);
+  const CONTEXT_CUTOVER = Date.UTC(2026, 9, 1, 20, 0);
+  const VOICE_CUTOVER = Date.UTC(2026, 9, 2, 12, 0);
+  const BEFORE_CONTEXT = CONTEXT_CUTOVER - 60_000;
+  const BEFORE_VOICE = VOICE_CUTOVER - 60_000;
+  const AFTER_ALL = VOICE_CUTOVER + 60_000;
+  const ENVELOPE = "[Telegram Ada Lovelace (@ada) id:4242 +2h Fri 2026-10-02 09:41 GMT+2]";
+  const VOICE = "file_160---6f1c2d3e-0000-4000-8000-000000000008.ogg";
+  const PDF = "report---6f1c2d3e-0000-4000-8000-000000000009.pdf";
+  let stateDir: string;
+
+  beforeEach(() => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "stored-envelope-"));
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    recordInboundMediaNoteCutover(NOTE_CUTOVER);
+    recordInboundMediaNoteCutover(CONTEXT_CUTOVER, "context");
+    recordInboundMediaNoteCutover(VOICE_CUTOVER, "voice");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  const manifest = (name: string, mimeType: string, origin?: string) =>
+    `<chat-attachments>${JSON.stringify([
+      {
+        workspaceId: "ws-main",
+        path: `media/inbound/${name}`,
+        fileName: name,
+        mimeType,
+        size: 10,
+        ...(origin ? { origin } : {}),
+      },
+    ])}</chat-attachments>`;
+  const row = (timestamp: number, text: string) => ({ role: "user", timestamp, content: [{ type: "text", text }] });
+  const voiceRow = (timestamp: number, origin = "voice-recorder") =>
+    row(timestamp, `call the bank tomorrow\n\n${ENVELOPE} <media:audio>\n\n${manifest(VOICE, "audio/ogg", origin)}`);
+
+  test("shows a transcribed voice note as its transcript and recording, without the envelope line", () => {
+    // What the operator saw: the transcript, the envelope and `media:audio`, the player.
+    const result = stripEnvelopeFromMessage(voiceRow(BEFORE_VOICE)) as { content: Array<{ text?: string }> };
+
+    expect(result.content[0]?.text).toBe(`call the bank tomorrow\n\n${manifest(VOICE, "audio/ogg", "voice-recorder")}`);
+  });
+
+  test("shows an older PDF row that opened with the envelope as its file alone", () => {
+    const block = `<file name="${PDF}" mime="application/pdf">\nquarterly figures\n</file>`;
+    const result = stripEnvelopeFromMessage(
+      row(BEFORE_CONTEXT, `${ENVELOPE} <media:document>\n\n${block}\n\n${manifest(PDF, "application/pdf")}`),
+    ) as { content: Array<{ text?: string }> };
+
+    expect(result.content[0]?.text).toBe(manifest(PDF, "application/pdf"));
+  });
+
+  test("leaves the row as stored after the cut-over, without a transcribed recording, or when the line is the sender's", () => {
+    const untouched = [
+      voiceRow(AFTER_ALL),
+      voiceRow(BEFORE_VOICE, "somewhere-else"),
+      row(
+        BEFORE_VOICE,
+        `call the bank tomorrow\n\n${ENVELOPE} and bring the papers\n\n${manifest(VOICE, "audio/ogg", "voice-recorder")}`,
+      ),
+      row(
+        BEFORE_VOICE,
+        `call the bank tomorrow\n\n[note] <media:audio>\n\n${manifest(VOICE, "audio/ogg", "voice-recorder")}`,
+      ),
+    ];
+    for (const stored of untouched) {
+      // The display still strips a leading envelope; there is none here.
+      expect(stripEnvelopeFromMessage(stored)).toEqual(stored);
+    }
+  });
+});
+
 describe("a message stored with queued system events in front", () => {
   const CUTOVER = Date.UTC(2026, 9, 2, 12, 0);
   const BEFORE = CUTOVER - 60_000;
@@ -424,6 +500,31 @@ describe("a message stored with queued system events in front", () => {
     }) as { content: Array<Record<string, unknown>> };
 
     expect(result.content.map((block) => block.text ?? block.mediaPath)).toEqual(["see this", photo]);
+  });
+
+  test("then reads back a transcribed voice note behind the events, in the same order as alone", () => {
+    recordInboundMediaNoteCutover(CUTOVER, "voice");
+    const voice = "file_160---6f1c2d3e-0000-4000-8000-000000000008.ogg";
+    const manifest = `<chat-attachments>${JSON.stringify([
+      {
+        workspaceId: "ws-main",
+        path: `media/inbound/${voice}`,
+        fileName: voice,
+        mimeType: "audio/ogg",
+        size: 10,
+        origin: "voice-recorder",
+      },
+    ])}</chat-attachments>`;
+    const envelope = "[Telegram Ada Lovelace (@ada) id:4242 +2h Fri 2026-10-02 09:41 GMT+2]";
+    const result = stripEnvelopeFromMessage({
+      role: "user",
+      timestamp: BEFORE,
+      content: [
+        { type: "text", text: `${EVENTS}\n\ncall the bank tomorrow\n\n${envelope} <media:audio>\n\n${manifest}` },
+      ],
+    }) as { content: Array<{ text?: string }> };
+
+    expect(result.content[0]?.text).toBe(`call the bank tomorrow\n\n${manifest}`);
   });
 
   test("shows as stored: a row after the cut-over, a typed entry, someone else's shape, or no recorded cut-over", () => {

@@ -377,6 +377,7 @@ describe("the databases a restore replaces whole", () => {
         "boot-cpu-record.json",
         "inbound-media-note-cutover.json",
         "inbound-media-context-cutover.json",
+        "inbound-media-voice-cutover.json",
         "system-events-prefix-cutover.json",
       ]),
     );

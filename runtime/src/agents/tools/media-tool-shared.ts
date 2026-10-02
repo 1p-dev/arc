@@ -3,9 +3,11 @@ import { type Api, type Model } from "@earendil-works/pi-ai";
 import { curatedDispatchModelId } from "../../catalog/curated-models.js";
 import type { EasyConfig } from "../../config/config.js";
 import { createAgentProtectedPathPolicy } from "../../infra/agent-protected-path.js";
+import { SafeOpenError } from "../../infra/fs-safe.js";
 import { ensureMediaLocalRoots, filterPresentMediaLocalRoots, getMediaScratchRoot } from "../../media/local-roots.js";
 import { getDefaultLocalRoots, LocalMediaAccessError } from "../../media/web-media.js";
 import { resolveGeneratedMediaDir } from "../../sessions/generated-media-destination.js";
+import { chatAttachmentLocationHint } from "../chat-attachment-location.js";
 import { errorResult } from "./common.js";
 import type { ImageModelConfig } from "./image-tool.helpers.js";
 import type { ToolModelConfig } from "./model-config.helpers.js";
@@ -107,6 +109,26 @@ function resolveSessionGeneratedMediaRoot(
     // Resolving a destination must never cost the tool its ordinary roots.
     return undefined;
   }
+}
+
+/**
+ * A media tool's file reference, relative to the agent's workspace as `read`
+ * resolves one. A chat's attachments are named by workspace path
+ * (`media/inbound/report---<id>.pdf`, `attachments/2026/oct/02/photo.jpg`),
+ * and the same path has to open in every file tool exactly as written; this
+ * tool used to resolve it against the gateway's own working directory and
+ * answer "not found" (mai, 2026-10-02). Absolute paths, `~` paths and URLs are
+ * left as they are; the tool's local-root checks apply to the result as before.
+ */
+export function resolveWorkspaceRelativeMediaPath(reference: string, workspaceDir: string | undefined): string {
+  const dir = workspaceDir?.trim();
+  if (!dir || !reference || path.isAbsolute(reference) || reference.startsWith("~")) {
+    return reference;
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(reference)) {
+    return reference;
+  }
+  return path.resolve(dir, reference);
 }
 
 export function resolveMediaToolLocalRoots(
@@ -233,7 +255,29 @@ export function buildLocalMediaPathErrorResult(params: {
   mediaType: "image" | "PDF";
   reference: string;
   localRoots: readonly string[];
+  /** The agent's workspace, named when a missed path points into a chat's attachment folders. */
+  workspaceDir?: string;
 }) {
+  // A missing file surfaces from the root check (`LocalMediaAccessError`) or
+  // from the protected read itself (`SafeOpenError`), both coded "not-found".
+  const missing =
+    (params.error instanceof LocalMediaAccessError || params.error instanceof SafeOpenError) &&
+    params.error.code === "not-found";
+  if (missing) {
+    // A missed chat attachment says where this chat's files are, so the next
+    // try is the right path rather than another guess.
+    const hint = chatAttachmentLocationHint(params.reference, params.workspaceDir);
+    if (!hint) {
+      return null;
+    }
+    return errorResult({
+      message: `Local ${params.mediaType} file not found: ${params.reference}.`,
+      kind: "missing",
+      remedy: hint,
+      retriable: false,
+      details: { code: "local_media_not_found", reference: params.reference },
+    });
+  }
   if (!(params.error instanceof LocalMediaAccessError) || params.error.code !== "path-not-allowed") {
     return null;
   }

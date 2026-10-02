@@ -16,6 +16,7 @@ import {
   resolveProviderVisionModelFromConfig,
 } from "./image-tool.helpers.js";
 import {
+  resolveWorkspaceRelativeMediaPath,
   applyImageModelConfigDefaults,
   buildLocalMediaPathErrorResult,
   describeMediaToolLocalRoots,
@@ -441,7 +442,7 @@ export function createImageTool(options?: {
           if (imageRaw.startsWith("~")) {
             return resolveUserPath(imageRaw);
           }
-          return imageRaw;
+          return resolveWorkspaceRelativeMediaPath(imageRaw, options?.workspaceDir);
         })();
         const resolvedPathInfo: { resolved: string; rewrittenFrom?: string } = isDataUrl
           ? { resolved: "" }
@@ -477,6 +478,7 @@ export function createImageTool(options?: {
             mediaType: "image",
             reference: imageRawInput,
             localRoots,
+            workspaceDir: options?.workspaceDir,
           });
           if (pathError) {
             return pathError;

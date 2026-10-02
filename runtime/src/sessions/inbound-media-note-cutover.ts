@@ -25,16 +25,19 @@ import { easyStatePath } from "../canon/paths.js";
  * of the message (2026-10-01, `[media attached: ...]`). `context`: what the
  * media understanding pass wrote after the sender's words (a document's text
  * as `<file>` blocks), and the channel placeholder a manifest made redundant,
- * which rows kept until the same day's later change. `system-events`: the
- * queued system events drained at the head of the message as `System: ...`
- * lines (2026-10-02). Each is recorded once, at the first start of the code
- * that stopped writing it.
+ * which rows kept until the same day's later change. `voice`: the channel's
+ * envelope and placeholder that a transcribed channel voice note's message
+ * kept after its transcript (2026-10-02). `system-events`: the queued system
+ * events drained at the head of the message as `System: ...` lines
+ * (2026-10-02). Each is recorded once, at the first start of the code that
+ * stopped writing it.
  */
-export type ReadBackCutover = "note" | "context" | "system-events";
+export type ReadBackCutover = "note" | "context" | "voice" | "system-events";
 
 const CUTOVER_FILES: Record<ReadBackCutover, string> = {
   note: "inbound-media-note-cutover.json",
   context: "inbound-media-context-cutover.json",
+  voice: "inbound-media-voice-cutover.json",
   "system-events": "system-events-prefix-cutover.json",
 };
 

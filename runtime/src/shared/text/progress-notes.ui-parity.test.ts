@@ -12,7 +12,12 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import { PROGRESS_NOTE_MARKER, isProgressNoteLine, stripProgressNoteLines } from "./progress-notes.js";
+import {
+  PROGRESS_NOTE_MARKER,
+  isProgressNoteLine,
+  stripProgressNoteLines,
+  stripProgressNoteLinesFromDraft,
+} from "./progress-notes.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiLib = path.resolve(here, "..", "..", "..", "..", "ui", "src", "lib");
@@ -97,5 +102,26 @@ describe("the progress-note grammar and the ui's copy agree", () => {
     const fenced = "```\n[*] the file's own line\n```";
     expect(ui.splitProgressNotes(fenced).text).toBe("```\n```");
     expect(stripProgressNoteLines(fenced)).toBe(fenced);
+  });
+
+  it("reads a reply still arriving as the ui does, so a channel's draft never flashes a note", () => {
+    // A channel's draft preview, like the ui, reads text that is still
+    // arriving: a last line that is only the start of a marker is a note.
+    for (const arriving of [
+      "[",
+      "[*",
+      "  [*",
+      "[*] Chec",
+      "The answer so far.\n[",
+      "The answer so far.\n[*",
+      "[*] Checking\nThe ans",
+      "First.\n\n[*] Working on the second\n\n[",
+      "The list opens with [",
+      "[x",
+    ]) {
+      expect(stripProgressNoteLinesFromDraft(arriving).trim(), JSON.stringify(arriving)).toBe(
+        ui.splitProgressNotes(arriving).text,
+      );
+    }
   });
 });

@@ -314,6 +314,81 @@ describe("deliverOutboundPayloads", () => {
     );
   });
 
+  describe("progress notes, which are the web chat's alone (progress-notes.ts)", () => {
+    const telegramCfg: EasyConfig = { channels: { telegram: { botToken: "tok-1", textChunkLimit: 4000 } } };
+
+    function useSlackPlugin() {
+      const sendText = vi.fn().mockResolvedValue({ channel: "slack", messageId: "s1" });
+      setActivePluginRegistry(
+        createTestRegistry([
+          {
+            pluginId: "slack",
+            source: "test",
+            plugin: createOutboundTestPlugin({ id: "slack", outbound: { deliveryMode: "direct", sendText } }),
+          },
+        ]),
+      );
+      return sendText;
+    }
+
+    it("sends Telegram the reply without its note, while the transcript keeps the note", async () => {
+      const sendTelegram = vi.fn().mockResolvedValue({ messageId: "m1", chatId: "c1" });
+
+      await deliverOutboundPayloads({
+        cfg: telegramCfg,
+        channel: "telegram",
+        to: "123",
+        payloads: [{ text: "[*] checking\nThe answer." }],
+        deps: { sendTelegram },
+        mirror: { sessionKey: "agent:main:main", text: "[*] checking\nThe answer." },
+      });
+
+      expect(sendTelegram).toHaveBeenCalledTimes(1);
+      expect(sendTelegram).toHaveBeenCalledWith("123", "The answer.", expect.anything());
+      expect(mocks.appendAssistantMessageToSessionTranscript).toHaveBeenCalledWith(
+        expect.objectContaining({ text: "[*] checking\nThe answer." }),
+      );
+    });
+
+    it("sends Slack the reply without its note", async () => {
+      const sendText = useSlackPlugin();
+
+      await deliverOutboundPayloads({
+        cfg: {},
+        channel: "slack",
+        to: "channel:C1",
+        payloads: [{ text: "[*] checking\nThe answer." }],
+      });
+
+      expect(sendText).toHaveBeenCalledTimes(1);
+      expect(sendText).toHaveBeenCalledWith(expect.objectContaining({ text: "The answer." }));
+    });
+
+    it("sends nothing at all for a reply that was only notes", async () => {
+      const sendTelegram = vi.fn().mockResolvedValue({ messageId: "m1", chatId: "c1" });
+
+      const results = await deliverOutboundPayloads({
+        cfg: telegramCfg,
+        channel: "telegram",
+        to: "123",
+        payloads: [{ text: "[*] checking\n[*] still checking" }],
+        deps: { sendTelegram },
+      });
+
+      expect(sendTelegram).not.toHaveBeenCalled();
+      expect(results).toEqual([]);
+    });
+
+    it("leaves a code block that shows the marker exactly as written", async () => {
+      const sendText = useSlackPlugin();
+      const said = "Start a note like this:\n```\n[*] Checking your calendar\n```";
+
+      await deliverOutboundPayloads({ cfg: {}, channel: "slack", to: "channel:C1", payloads: [{ text: said }] });
+
+      expect(sendText).toHaveBeenCalledWith(expect.objectContaining({ text: said }));
+    });
+  });
+
   it("preserves HTML text for telegram sendPayload channelData path", async () => {
     const sendTelegram = vi.fn().mockResolvedValue({ messageId: "m1", chatId: "c1" });
 

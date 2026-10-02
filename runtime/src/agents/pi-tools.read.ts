@@ -17,6 +17,7 @@ import { trySafeFileURLToPath } from "../infra/local-file-access.js";
 import { detectMime } from "../media/mime.js";
 import { sniffMimeFromBase64 } from "../media/sniff-mime-from-base64.js";
 import { assertWorkspaceFileSaveFits } from "./always-on-workspace-files.js";
+import { chatAttachmentLocationHint } from "./chat-attachment-location.js";
 import type { ImageSanitizationLimits } from "./image-sanitization.js";
 import { toRelativeWorkspacePath } from "./path-policy.js";
 import { wrapHostEditToolWithPostWriteRecovery } from "./pi-tools.host-edit.js";
@@ -58,6 +59,8 @@ const MAX_ADAPTIVE_READ_PAGES = 8;
 type EasyReadToolOptions = {
   modelContextWindowTokens?: number;
   imageSanitization?: ImageSanitizationLimits;
+  /** The root relative paths resolve against, named in the advice on a missed attachment. */
+  workspaceRoot?: string;
 };
 
 type ReadTruncationDetails = {
@@ -558,6 +561,7 @@ export function createSandboxedReadTool(params: SandboxToolParams) {
   return createEasyReadTool(base, {
     modelContextWindowTokens: params.modelContextWindowTokens,
     imageSanitization: params.imageSanitization,
+    workspaceRoot: params.root,
   });
 }
 
@@ -615,7 +619,7 @@ export function createHostWorkspaceReadTool(root: string, options?: EasyReadTool
       protectedPathPolicy,
     }),
   }) as unknown as AnyAgentTool;
-  return createEasyReadTool(base, options);
+  return createEasyReadTool(base, { ...options, workspaceRoot: options?.workspaceRoot ?? root });
 }
 
 export function createHostWorkspaceWriteTool(root: string, options?: HostPathPolicyOptions) {
@@ -675,12 +679,21 @@ export function workspaceIdPathHint(filePath: string): string | undefined {
   return WORKSPACE_ID_PATH_RE.test(filePath.replace(/\\/g, "/")) ? WORKSPACE_ID_PATH_ADVICE : undefined;
 }
 
+/** The advice for a failed read: a path built from a workspace id, or a missed chat attachment. */
+function failedReadHint(filePath: string, workspaceRoot?: string): string | undefined {
+  return workspaceIdPathHint(filePath) ?? chatAttachmentLocationHint(filePath, workspaceRoot);
+}
+
 /** Add the advice to a failed read, leaving a successful one untouched. */
-function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown }>(result: T, filePath: string): T {
+function addWorkspaceIdPathHint<T extends { isError?: boolean; content?: unknown }>(
+  result: T,
+  filePath: string,
+  workspaceRoot?: string,
+): T {
   if (!result?.isError) {
     return result;
   }
-  const hint = workspaceIdPathHint(filePath);
+  const hint = failedReadHint(filePath, workspaceRoot);
   if (!hint) {
     return result;
   }
@@ -710,7 +723,7 @@ export function createEasyReadTool(base: AnyAgentTool, options?: EasyReadToolOpt
       } catch (error) {
         // A missing file throws rather than returning an error result, so the
         // advice has to be attached on both routes out.
-        const hint = workspaceIdPathHint(filePath);
+        const hint = failedReadHint(filePath, options?.workspaceRoot);
         if (!hint) {
           throw error;
         }
@@ -725,7 +738,7 @@ export function createEasyReadTool(base: AnyAgentTool, options?: EasyReadToolOpt
         `read:${filePath}`,
         options?.imageSanitization,
       );
-      return addWorkspaceIdPathHint(sanitized, filePath);
+      return addWorkspaceIdPathHint(sanitized, filePath, options?.workspaceRoot);
     },
   };
 }

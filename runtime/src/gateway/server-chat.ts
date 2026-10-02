@@ -16,7 +16,7 @@ import { resolveAgentIdFromSessionKey } from "../routing/session-key.js";
 import { isToolsLoadContinuationInputProvenance } from "../sessions/input-provenance.js";
 import { normalizeTeamChatMessageDescriptor, type TeamChatMessageDescriptor } from "../sessions/team-chat.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
-import { clearAcceptPending, peekAcceptPending } from "./accept-pending.js";
+import { clearAcceptPending, peekAcceptPending, setAcceptPendingAnnouncer } from "./accept-pending.js";
 import { markRunActive, markRunEnded, noteGatewayInterruptedRun } from "./active-runs.js";
 import { AGENT_TEXT_WINDOW_MS, createAgentTextCoalescer, isAgentTextStream } from "./agent-text-coalescer.js";
 import { clearAutoContinuationPending, peekAutoContinuationPending } from "./auto-continuation.js";
@@ -635,6 +635,47 @@ export function createAgentEventHandler({
   // dropped at the run's terminal frame, or one idle window after the last
   // chunk of a run that never sends one.
   const agentTextCoalescer = createAgentTextCoalescer();
+
+  // An inbound channel message marks its session the moment it is accepted,
+  // before its files are read or its voice note transcribed, and the web chat
+  // hears of it here, through the same `sessions.changed` frame and session
+  // activity a run's lifecycle sends: "accepted" shows the session working
+  // (the queued state the chat already treats as active), "settled" -- only
+  // when no run took the marker over -- ends it like a run end with no run.
+  setAcceptPendingAnnouncer(({ sessionKey, runId, phase }) => {
+    const connIds = sessionEventSubscribers.getAll();
+    if (connIds.size === 0) {
+      return;
+    }
+    const runningSnapshot = lifecycleSnapshots.get(sessionKey);
+    const queuedRunPending = getQueuedCommandCount(resolveSessionLane(sessionKey)) > 0;
+    const acceptPending = phase === "accepted" ? runId : null;
+    const busy = Boolean(runningSnapshot) || queuedRunPending || Boolean(acceptPending);
+    // A run already going on the session (its lifecycle snapshot is open)
+    // keeps the session busy: a settled message that was queued behind it must
+    // not read as the end of that run.
+    const sessionActivity = resolveSessionActivity({
+      sessionKey,
+      queuedRunPending: queuedRunPending || Boolean(runningSnapshot),
+      acceptPending,
+      status: busy ? "running" : null,
+    });
+    broadcastToConnIds(
+      "sessions.changed",
+      {
+        sessionKey,
+        phase: phase === "accepted" ? "accepted" : "end",
+        runId,
+        ts: Date.now(),
+        status: busy ? "running" : null,
+        activeRunId: null,
+        queuedRunPending,
+        sessionActivity,
+      },
+      connIds,
+      { dropIfSlow: true },
+    );
+  });
 
   const buildSessionEventSnapshot = (sessionKey: string, evt: AgentEventPayload) => {
     const phase = evt?.stream === "lifecycle" && typeof evt.data?.phase === "string" ? evt.data.phase : undefined;

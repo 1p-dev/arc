@@ -165,6 +165,37 @@ export type OperatorChannelTarget = Record<string, string>;
  */
 export type OperatorChannelTargets = Record<string, OperatorChannelTarget[]>;
 
+/**
+ * The address Easy reaches a configured operator target at, which is also the
+ * name the channel's inbound messages give that conversation: the target's
+ * first address field.
+ *
+ * A Discord `user_id` is the one rewritten. A Discord id does not say whether
+ * it names a person or a channel, and the Discord plugin reads a bare one as a
+ * channel, so an alert to the operator's bare user id went to a channel that
+ * does not exist, and its copy was filed in a channel session apart from the
+ * direct one the operator writes in. Discord's inbound names a direct message
+ * `user:<id>` (`hooks/message-hook-mappers.ts`), and the field already says
+ * the id is a person's, so that is the address.
+ */
+export function operatorTargetAddress(channel: string, target: OperatorChannelTarget): string | undefined {
+  const address =
+    target.chat_id ??
+    target.user_id ??
+    target.address ??
+    target.jid ??
+    target.phone ??
+    target.to ??
+    Object.entries(target).find(
+      ([key, value]) => key !== "label" && key !== "account" && key !== "accountId" && typeof value === "string",
+    )?.[1];
+  const userId = target.user_id?.trim();
+  if (channel === "discord" && address === target.user_id && userId && /^\d+$/.test(userId)) {
+    return `user:${userId}`;
+  }
+  return address;
+}
+
 export type OperatorRouting = Partial<Record<"default" | Urgency, string[]>>;
 
 export type OperatorConfig = {
@@ -829,14 +860,7 @@ export async function askOperator(params: AskOperatorParams): Promise<AskOperato
             // any of them goes back to where the message came from, until
             // the question's deadline or, for a notice, the reply window.
             if (result.messageId) {
-              const conversationId =
-                result.conversationId ??
-                target.chat_id ??
-                target.user_id ??
-                target.address ??
-                target.jid ??
-                target.phone ??
-                target.to;
+              const conversationId = result.conversationId ?? operatorTargetAddress(channelId, target);
               if (conversationId) {
                 recordOperatorRequestDelivery({
                   requestId: request.id,
@@ -1689,9 +1713,15 @@ export function isConfiguredOperatorChannelTarget(params: {
   }
   const inboundAccount = params.accountId?.trim().toLowerCase();
   return configuredTargets.some((target) => {
-    const candidates = [target.chat_id, target.user_id, target.address, target.jid, target.phone, target.to].filter(
-      (value): value is string => typeof value === "string",
-    );
+    const candidates = [
+      target.chat_id,
+      target.user_id,
+      target.address,
+      target.jid,
+      target.phone,
+      target.to,
+      operatorTargetAddress(params.channel, target),
+    ].filter((value): value is string => typeof value === "string");
     if (!candidates.includes(params.conversationId)) {
       return false;
     }

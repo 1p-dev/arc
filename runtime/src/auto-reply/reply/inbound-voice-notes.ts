@@ -1,7 +1,6 @@
 import type { EasyConfig } from "../../config/config.js";
 import { logVerbose } from "../../globals.js";
 import { extractMediaUserText } from "../../media-understanding/format.js";
-import type { ChatAttachmentManifestRef } from "../../sessions/chat-attachment-manifest-codec.js";
 import type { MsgContext } from "../templating.js";
 import { finalizeInboundContext } from "./inbound-context.js";
 import type { ImportedInboundMedia } from "./inbound-media-attachments.js";
@@ -28,7 +27,10 @@ type TranscribeAudioAttachments =
  * `attachment` skill) that the transcript in front of it is that recording's.
  * The inbound media note leaves a transcribed voice note out, since a web
  * voice note has none. Runs before the message is read for commands, so a
- * spoken message is handled like a typed one, as it was.
+ * spoken message is handled like a typed one, as it was. The channel's
+ * envelope stays out of the stored message, as it does for a text message:
+ * the model gets the sender and the conversation through the request's
+ * inbound context, as for any channel message.
  *
  * A recording that cannot be transcribed (no transcriber, an unsupported
  * codec, a file too large for the direct step) stays an ordinary audio
@@ -43,12 +45,11 @@ export async function transcribeInboundVoiceNotes(params: {
   imported: ImportedInboundMedia;
   /** Tests substitute the step; production loads the web chat's own. */
   transcribe?: TranscribeAudioAttachments;
-}): Promise<ChatAttachmentManifestRef[]> {
+}): Promise<ImportedInboundMedia["files"]> {
   const { ctx, imported } = params;
-  const refs = imported.files.map((file) => file.ref);
   const voiceNotes = imported.files.filter((file) => file.ref.mimeType.startsWith("audio/"));
   if (voiceNotes.length === 0 || !imported.workspaceDir) {
-    return refs;
+    return imported.files;
   }
   const transcribe =
     params.transcribe ??
@@ -64,20 +65,26 @@ export async function transcribeInboundVoiceNotes(params: {
   });
   const transcript = result.message.trim();
   if (result.voiceTranscriptionFailed || !transcript) {
-    return refs;
+    return imported.files;
   }
 
-  // The sender's own words, if any, without the channel's file placeholder
-  // (`<media:audio>`), read as the media understanding pass reads them.
-  const ownWords = [ctx.CommandBody, ctx.RawBody, ctx.Body]
-    .map((value) => extractMediaUserText(value))
-    .find((value) => Boolean(value));
-  ctx.Body = [transcript, ownWords].filter(Boolean).join("\n\n");
+  // The sender's own words, if any, read from the fields that hold only what
+  // they wrote, never from `Body`: a channel builds `Body` with its envelope
+  // (`[Telegram <sender> ...]`) and, in a group, the chat's pending history, for
+  // the model's context and never for the stored message, exactly as for a
+  // text message, whose stored text is `BodyForAgent` alone. The channel's
+  // file placeholder (`<media:audio>`) is dropped as the media understanding
+  // pass drops it. `Body` keeps what the channel built, as a text message's does.
+  const ownWords = (...values: Array<string | undefined>) =>
+    values.map((value) => extractMediaUserText(value)).find((value) => Boolean(value));
+  const forAgent = ownWords(ctx.BodyForAgent, ctx.CommandBody, ctx.RawBody);
+  const forCommands = ownWords(ctx.CommandBody, ctx.RawBody, ctx.BodyForAgent);
+  ctx.BodyForAgent = [transcript, forAgent].filter(Boolean).join("\n\n");
   ctx.Transcript = transcript;
-  ctx.CommandBody = ownWords ?? transcript;
-  ctx.RawBody = ownWords ?? transcript;
+  ctx.CommandBody = forCommands ?? transcript;
+  ctx.RawBody = forCommands ?? transcript;
   ctx.TranscribedVoiceNoteIndexes = voiceNotes.map((file) => file.index);
-  finalizeInboundContext(ctx, { forceBodyForAgent: true, forceBodyForCommands: true });
+  finalizeInboundContext(ctx, { forceBodyForCommands: true });
 
   const audioCfg = params.cfg.tools?.media?.audio;
   if (audioCfg?.echoTranscript) {
@@ -91,6 +98,8 @@ export async function transcribeInboundVoiceNotes(params: {
     });
   }
 
-  const transcribed = new Set(voiceNotes.map((file) => file.ref));
-  return refs.map((ref) => (transcribed.has(ref) ? { ...ref, origin: "voice-recorder" as const } : ref));
+  const transcribed = new Set(voiceNotes);
+  return imported.files.map((file) =>
+    transcribed.has(file) ? { ...file, ref: { ...file.ref, origin: "voice-recorder" as const } } : file,
+  );
 }

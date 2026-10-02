@@ -7,10 +7,12 @@ import {
 import { createScopedDmSecurityResolver } from "easy/plugin-sdk/channel-config-helpers";
 import { createPairingPrefixStripper } from "easy/plugin-sdk/channel-pairing";
 import { createOpenProviderConfiguredRouteWarningCollector } from "easy/plugin-sdk/channel-policy";
+import { createAttachedChannelResultAdapter } from "easy/plugin-sdk/channel-send-result";
 import { resolveTargetsWithOptionalToken } from "easy/plugin-sdk/channel-targets";
 import { createChatChannelPlugin } from "easy/plugin-sdk/core";
 import { createChannelDirectoryAdapter, createRuntimeDirectoryLiveAdapter } from "easy/plugin-sdk/directory-runtime";
 import { createRuntimeOutboundDelegates, resolveOutboundSendDep } from "easy/plugin-sdk/infra-runtime";
+import { sendTextMediaPayload } from "easy/plugin-sdk/reply-payload";
 import {
   buildOutboundBaseSessionKey,
   normalizeMessageChannel,
@@ -29,6 +31,7 @@ import {
   normalizeDiscordMessagingTarget,
   normalizeDiscordOutboundTarget,
 } from "./normalize.js";
+import { sendDiscordPayload } from "./payload-send.js";
 import { probeDiscord, type DiscordProbe } from "./probe.js";
 import { resolveDiscordUserAllowlist } from "./resolve-users.js";
 import {
@@ -273,6 +276,39 @@ function resolveDiscordOutboundSessionRoute(params: {
     threadId: explicitThreadId ?? undefined,
   };
 }
+
+function resolveDiscordSend(deps: Parameters<typeof resolveOutboundSendDep>[0]): DiscordSendFn {
+  return resolveOutboundSendDep<DiscordSendFn>(deps, "discord") ?? getDiscordRuntime().channel.discord.sendMessageDiscord;
+}
+
+/** The plugin's text, media and poll sends, which a payload with no components goes through too. */
+const discordAttachedSends = {
+  channel: "discord",
+  sendText: async ({ cfg, to, text, accountId, deps, replyToId, silent }) =>
+    await resolveDiscordSend(deps)(to, text, {
+      verbose: false,
+      cfg,
+      replyTo: replyToId ?? undefined,
+      accountId: accountId ?? undefined,
+      silent: silent ?? undefined,
+    }),
+  sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, replyToId, silent }) =>
+    await resolveDiscordSend(deps)(to, text, {
+      verbose: false,
+      cfg,
+      mediaUrl,
+      mediaLocalRoots,
+      replyTo: replyToId ?? undefined,
+      accountId: accountId ?? undefined,
+      silent: silent ?? undefined,
+    }),
+  sendPoll: async ({ cfg, to, poll, accountId, silent }) =>
+    await getDiscordRuntime().channel.discord.sendPollDiscord(to, poll, {
+      cfg,
+      accountId: accountId ?? undefined,
+      silent: silent ?? undefined,
+    }),
+} satisfies Parameters<typeof createAttachedChannelResultAdapter>[0];
 
 export const discordPlugin: ChannelPlugin<ResolvedDiscordAccount, DiscordProbe> = createChatChannelPlugin<
   ResolvedDiscordAccount,
@@ -615,41 +651,37 @@ export const discordPlugin: ChannelPlugin<ResolvedDiscordAccount, DiscordProbe> 
       textChunkLimit: 2000,
       pollMaxOptions: 10,
       resolveTarget: ({ to }) => normalizeDiscordOutboundTarget(to),
-    },
-    attachedResults: {
-      channel: "discord",
-      sendText: async ({ cfg, to, text, accountId, deps, replyToId, silent }) => {
-        const send =
-          resolveOutboundSendDep<DiscordSendFn>(deps, "discord") ??
-          getDiscordRuntime().channel.discord.sendMessageDiscord;
-        return await send(to, text, {
-          verbose: false,
+      // A payload with buttons or Discord components: an operator question's
+      // choices, an exec approval's Once, Always and No, a reply's components.
+      // Without this the gateway sent each as its text alone.
+      sendPayload: async (ctx) => {
+        const { cfg, to, payload, mediaLocalRoots, accountId, deps, replyToId, silent } = ctx;
+        const options = {
           cfg,
           replyTo: replyToId ?? undefined,
           accountId: accountId ?? undefined,
           silent: silent ?? undefined,
-        });
+        };
+        return (
+          (await sendDiscordPayload({
+            payload,
+            target: to,
+            sendComponents: async (spec, mediaUrl) =>
+              await getDiscordRuntime().channel.discord.sendComponentMessage(to, spec, {
+                ...options,
+                ...(mediaUrl ? { mediaUrl, mediaLocalRoots } : {}),
+              }),
+            sendMedia: async (text, mediaUrl) =>
+              await resolveDiscordSend(deps)(to, text, { verbose: false, ...options, mediaUrl, mediaLocalRoots }),
+          })) ??
+          (await sendTextMediaPayload({
+            channel: "discord",
+            ctx,
+            adapter: createAttachedChannelResultAdapter(discordAttachedSends),
+          }))
+        );
       },
-      sendMedia: async ({ cfg, to, text, mediaUrl, mediaLocalRoots, accountId, deps, replyToId, silent }) => {
-        const send =
-          resolveOutboundSendDep<DiscordSendFn>(deps, "discord") ??
-          getDiscordRuntime().channel.discord.sendMessageDiscord;
-        return await send(to, text, {
-          verbose: false,
-          cfg,
-          mediaUrl,
-          mediaLocalRoots,
-          replyTo: replyToId ?? undefined,
-          accountId: accountId ?? undefined,
-          silent: silent ?? undefined,
-        });
-      },
-      sendPoll: async ({ cfg, to, poll, accountId, silent }) =>
-        await getDiscordRuntime().channel.discord.sendPollDiscord(to, poll, {
-          cfg,
-          accountId: accountId ?? undefined,
-          silent: silent ?? undefined,
-        }),
     },
+    attachedResults: discordAttachedSends,
   },
 });

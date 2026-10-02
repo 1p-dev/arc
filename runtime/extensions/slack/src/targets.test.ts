@@ -32,6 +32,18 @@ describe("parseSlackTarget", () => {
     }
   });
 
+  it("reads a bare user id as that user's direct message, and a bare channel id as a channel", () => {
+    for (const id of ["U0123OPERAT", "W012ABCDEF"]) {
+      expect(parseSlackTarget(id), id).toMatchObject({ kind: "user", id });
+      expect(parseSlackTarget(id, { defaultKind: "channel" }), id).toMatchObject({ kind: "user", id });
+      expect(normalizeSlackMessagingTarget(id), id).toBe(`user:${id.toLowerCase()}`);
+    }
+    // A DM channel id stays a channel for now; only a user id names the person.
+    for (const id of ["C0123ABCDE", "G0123ABCDE", "D0123ABCDE"]) {
+      expect(parseSlackTarget(id, { defaultKind: "channel" }), id).toMatchObject({ kind: "channel", id });
+    }
+  });
+
   it("rejects invalid @ and # targets", () => {
     const cases = [
       { input: "@bob-1", expectedMessage: /Slack DMs require a user id/ },

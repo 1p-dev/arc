@@ -1,11 +1,17 @@
 import type { ButtonInteraction, ComponentData, ModalInteraction, StringSelectMenuInteraction } from "@buape/carbon";
 import type { Client } from "@buape/carbon";
-import { ChannelType } from "discord-api-types/v10";
+import { ChannelType, MessageFlags } from "discord-api-types/v10";
 import type { GatewayPresenceUpdate } from "discord-api-types/v10";
 import type { EasyConfig } from "easy/plugin-sdk/config-runtime";
 import type { DiscordAccountConfig } from "easy/plugin-sdk/config-runtime";
 import { buildPluginBindingApprovalCustomId } from "easy/plugin-sdk/conversation-runtime";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Straight from the registry: the SDK's plugin-runtime reaches this extension
+// back through core target parsing, and importing it here defeats its mock.
+import {
+  clearCoreInteractiveHandlersForTests,
+  registerCoreInteractiveHandler,
+} from "../../../../src/plugins/interactive.js";
 import {
   clearDiscordComponentEntries,
   registerDiscordComponentEntries,
@@ -722,6 +728,110 @@ describe("discord component interactions", () => {
     });
     expect(update).not.toHaveBeenCalled();
     expect(dispatchReplyMock).not.toHaveBeenCalled();
+  });
+
+  // Every message with buttons from the runtime is drawn as components (v2),
+  // which cannot take content: a settle that set the text was refused, so the
+  // pressed question kept its live buttons.
+  it("clears a components-v2 message by drawing its text as a text display", async () => {
+    registerDiscordComponentEntries({
+      entries: [createButtonEntry({ callbackData: "codex:approve" })],
+      modals: [],
+    });
+    dispatchPluginInteractiveHandlerMock.mockImplementation(async (params: any) => {
+      await params.respond.acknowledge();
+      await params.respond.clearComponents({ text: "Ship the release?\n\n✅ Ship it" });
+      return { matched: true, handled: true, duplicate: false };
+    });
+
+    const button = createDiscordComponentButton(createComponentContext());
+    const reply = vi.fn().mockResolvedValue(undefined);
+    const interaction = {
+      ...(createComponentButtonInteraction().interaction as any),
+      message: { id: "msg-1", flags: MessageFlags.IsComponentsV2 },
+      acknowledge: vi.fn().mockResolvedValue(undefined),
+      reply,
+      update: vi.fn().mockResolvedValue(undefined),
+    } as ButtonInteraction;
+
+    await button.run(interaction, { cid: "btn_1" } as ComponentData);
+
+    expect(reply).toHaveBeenCalledTimes(1);
+    const [edit] = reply.mock.calls[0] as [{ content?: string; components: Array<{ serialize: () => unknown }> }];
+    expect(edit).not.toHaveProperty("content");
+    expect(edit.components).toHaveLength(1);
+    const drawn = JSON.stringify(edit.components[0]?.serialize());
+    expect(drawn).toContain(JSON.stringify("Ship the release?\n\n✅ Ship it"));
+    expect(drawn).not.toContain("custom_id");
+  });
+
+  // An operator question's choice and an exec approval's Once, Always and No
+  // carry their value as their id, so a press is answered with nothing left in
+  // the thirty-minute component registry: hours later, or after a restart.
+  it("hands a press on a runtime-owned button to its handler with no registry entry", async () => {
+    registerCoreInteractiveHandler("operator-channel", {
+      channel: "discord",
+      namespace: "opr",
+      handler: async () => ({ handled: true }),
+    });
+    dispatchPluginInteractiveHandlerMock.mockResolvedValue({ matched: true, handled: true, duplicate: false });
+    try {
+      const button = createDiscordComponentButton(createComponentContext());
+      const base = createComponentButtonInteraction().interaction as any;
+      const reply = vi.fn().mockResolvedValue(undefined);
+      const interaction = {
+        ...base,
+        rawData: { ...base.rawData, data: { custom_id: "opr:op_1:1" } },
+        message: { id: "msg-question" },
+        acknowledge: vi.fn().mockResolvedValue(undefined),
+        reply,
+      } as ButtonInteraction;
+
+      await button.run(interaction, {} as ComponentData);
+
+      expect(dispatchPluginInteractiveHandlerMock).toHaveBeenCalledTimes(1);
+      expect(dispatchPluginInteractiveHandlerMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          channel: "discord",
+          data: "opr:op_1:1",
+          ctx: expect.objectContaining({
+            conversationId: "user:123456789",
+            senderId: "123456789",
+            interaction: expect.objectContaining({ kind: "button", messageId: "msg-question" }),
+          }),
+        }),
+      );
+      expect(reply).not.toHaveBeenCalled();
+      expect(dispatchReplyMock).not.toHaveBeenCalled();
+    } finally {
+      clearCoreInteractiveHandlersForTests();
+    }
+  });
+
+  it("refuses a press on a runtime-owned button from a sender the direct-message allowlist refuses", async () => {
+    registerCoreInteractiveHandler("operator-channel", {
+      channel: "discord",
+      namespace: "exa",
+      handler: async () => ({ handled: true }),
+    });
+    try {
+      const button = createDiscordComponentButton(createComponentContext());
+      const base = createComponentButtonInteraction().interaction as any;
+      const reply = vi.fn().mockResolvedValue(undefined);
+      const interaction = {
+        ...base,
+        rawData: { ...base.rawData, data: { custom_id: "exa:allow-once:3f9c2a1e" } },
+        user: { id: "999999999", username: "Stranger", discriminator: "0001" },
+        reply,
+      } as ButtonInteraction;
+
+      await button.run(interaction, {} as ComponentData);
+
+      expect(dispatchPluginInteractiveHandlerMock).not.toHaveBeenCalled();
+      expect(reply).toHaveBeenCalledWith(expect.objectContaining({ content: "You are not authorized to use this button." }));
+    } finally {
+      clearCoreInteractiveHandlersForTests();
+    }
   });
 
   it("falls through to built-in Discord component routing when a plugin declines handling", async () => {

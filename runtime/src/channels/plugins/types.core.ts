@@ -165,6 +165,12 @@ export type ChannelAccountSnapshot = {
   lastEventAt?: number | null;
   lastTransportActivityAt?: number | null;
   lastError?: string | null;
+  /**
+   * Advice for the operator about something the channel cannot do as set up,
+   * which is not an error: the channel works, with less. Shown beside the
+   * account, never as its error (Slack without `chat:write.customize`).
+   */
+  notices?: string[];
   healthState?: string;
   /**
    * The channel's own classification of why it is failing, when it has one.

@@ -3,7 +3,7 @@ import type { ChannelMessageActionContext } from "easy/plugin-sdk/channel-contra
 import { normalizeInteractiveReply } from "easy/plugin-sdk/interactive-runtime";
 import { readNumberParam, readStringParam } from "easy/plugin-sdk/param-readers";
 import { parseSlackBlocksInput } from "./blocks-input.js";
-import { buildSlackInteractiveBlocks } from "./blocks-render.js";
+import { resolveSlackPayloadBlocks } from "./payload-send.js";
 
 type SlackActionInvoke = (
   action: Record<string, unknown>,
@@ -40,7 +40,11 @@ export async function handleSlackMessageAction(params: {
     });
     const mediaUrl = readStringParam(actionParams, "media", { trim: false });
     const interactive = normalizeInteractiveReply(actionParams.interactive);
-    const interactiveBlocks = interactive ? buildSlackInteractiveBlocks(interactive) : undefined;
+    // The message's text leads its buttons, as on every other Slack path:
+    // Slack does not show a message's text once it carries blocks.
+    const interactiveBlocks = interactive
+      ? resolveSlackPayloadBlocks({ text: content ?? undefined, interactive })
+      : undefined;
     const blocks = readSlackBlocksParam(actionParams) ?? interactiveBlocks;
     if (!content && !mediaUrl && !blocks) {
       throw new Error("Slack send requires message, blocks, or media.");

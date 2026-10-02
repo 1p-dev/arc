@@ -3,8 +3,8 @@
  *   - sync config reader from the resolved state dir's operator.json
  *   - outbound sender via Easy's session-aware channel runtime
  *   - the per-channel return adapters
- *   - the Telegram and Slack handlers for question and exec-approval
- *     buttons, which answer a press on a closed one with a notice
+ *   - the Telegram, Slack and Discord handlers for question and
+ *     exec-approval buttons, which answer a press on a closed one with a notice
  *   - inbound_claim hook -- matching replies update the request registry but
  *     remain normal conversation unless an active flow owns the chat; a button
  *     press is never taken for a reply
@@ -32,6 +32,7 @@ import { answerExecApprovalChoice, EXEC_APPROVAL_CHOICE_PREFIX } from "../../inf
 import { registerCoreInteractiveHandler } from "../../plugins/interactive.js";
 import type {
   EasyPluginApi,
+  PluginInteractiveDiscordHandlerContext,
   PluginInteractiveSlackHandlerContext,
   PluginInteractiveTelegramHandlerContext,
 } from "../../plugins/types.js";
@@ -46,6 +47,7 @@ import {
   getOperatorRequest as opGetRequest,
   isConfiguredOperatorChannelTarget as opIsConfiguredTarget,
   normaliseChannelTargets as opNormaliseChannelTargets,
+  operatorTargetAddress,
   registerOperatorChannelAdapter as opRegisterAdapter,
   respondToOperatorRequest as opRespondToRequest,
   setOperatorConfigReader,
@@ -73,16 +75,7 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
   // registered-channel transport. This keeps operator alerts on the same
   // adapter path as agents, cron delivery, and the message tool.
   setOperatorOutboundSender(async ({ channel, target, text, interactive, request }) => {
-    const to =
-      target.chat_id ??
-      target.user_id ??
-      target.address ??
-      target.jid ??
-      target.phone ??
-      target.to ??
-      Object.entries(target).find(
-        ([k, v]) => k !== "label" && k !== "account" && k !== "accountId" && typeof v === "string",
-      )?.[1];
+    const to = operatorTargetAddress(channel, target);
     if (!to) {
       return { ok: false, error: "no_target_field" };
     }
@@ -129,13 +122,14 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     }),
   );
 
-  // -- Telegram and Slack choice and approval buttons ----------------------
-  // On Telegram and Slack a press goes to a handler of its own rather than
-  // arriving as an inbound (Slack makes an unhandled press a system event, so
-  // without these it answered nothing). The press answers only the question
-  // or approval its value names; a press on one that has closed is told so,
-  // to the presser alone, instead of doing nothing in silence. Every other
-  // channel's press comes through inbound_claim below, as the button's value.
+  // -- Telegram, Slack and Discord choice and approval buttons -------------
+  // On Telegram, Slack and Discord a press goes to a handler of its own
+  // rather than arriving as an inbound (Slack makes an unhandled press a
+  // system event, so without these it answered nothing). The press answers
+  // only the question or approval its value names; a press on one that has
+  // closed is told so, to the presser alone, instead of doing nothing in
+  // silence. Every other channel's press comes through inbound_claim below,
+  // as the button's value.
   registerCoreInteractiveHandler(api.id, {
     channel: "telegram",
     namespace: OPERATOR_CHOICE_PREFIX,
@@ -149,6 +143,14 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     namespace: OPERATOR_CHOICE_PREFIX,
     handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
       await pressOperatorChoice(api, slackPress(api, ctx));
+      return { handled: true };
+    },
+  });
+  registerCoreInteractiveHandler(api.id, {
+    channel: "discord",
+    namespace: OPERATOR_CHOICE_PREFIX,
+    handler: async (ctx: PluginInteractiveDiscordHandlerContext) => {
+      await pressOperatorChoice(api, discordPress(api, ctx));
       return { handled: true };
     },
   });
@@ -169,6 +171,14 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
     namespace: EXEC_APPROVAL_CHOICE_PREFIX,
     handler: async (ctx: PluginInteractiveSlackHandlerContext) => {
       await pressExecApprovalChoice(slackPress(api, ctx));
+      return { handled: true };
+    },
+  });
+  registerCoreInteractiveHandler(api.id, {
+    channel: "discord",
+    namespace: EXEC_APPROVAL_CHOICE_PREFIX,
+    handler: async (ctx: PluginInteractiveDiscordHandlerContext) => {
+      await pressExecApprovalChoice(discordPress(api, ctx));
       return { handled: true };
     },
   });
@@ -209,8 +219,8 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         }
 
         // A pressed choice button, on a channel whose presses arrive as an
-        // inbound whose text is the button's value (Telegram's and Slack's go
-        // to the handlers above). It answers the question it names and is
+        // inbound whose text is the button's value (Telegram's, Slack's and
+        // Discord's go to the handlers above). It answers the question it names and is
         // claimed, because a button press is not something to say to the
         // conversation's agent.
         const choice = parseOperatorChoiceValue(typeof event.content === "string" ? event.content : undefined);
@@ -527,13 +537,7 @@ function telegramPress(ctx: PluginInteractiveTelegramHandlerContext): ChoicePres
  */
 function slackPress(api: EasyPluginApi, ctx: PluginInteractiveSlackHandlerContext): ChoicePress {
   const direct = ctx.conversationId.startsWith("D");
-  const feedback = async (what: string, send: () => Promise<void>) => {
-    try {
-      await send();
-    } catch (err) {
-      api.logger.warn(`[operator-channel] could not ${what} a slack press: ${(err as Error).message}`);
-    }
-  };
+  const feedback = pressFeedback(api, "slack");
   return {
     channel: "slack",
     data: ctx.interaction.data,
@@ -543,6 +547,42 @@ function slackPress(api: EasyPluginApi, ctx: PluginInteractiveSlackHandlerContex
     isGroup: !direct,
     notice: (text) => feedback("answer", () => ctx.respond.reply({ text, responseType: "ephemeral" })),
     settle: (text) => feedback("settle the message of", () => ctx.respond.editMessage({ text, blocks: [] })),
+  };
+}
+
+/**
+ * A Discord press. Its conversation is named as Discord's inbound messages
+ * name it: a direct message by its user (`user:<id>`), anything else by its
+ * channel (`channel:<id>`). The operator's Discord address is their user id,
+ * reached as `user:<id>` (`operatorTargetAddress`), so only their presses in
+ * their own direct message with the bot count. The press is acknowledged
+ * before it reaches here, so the notice is an ephemeral follow-up. A settled
+ * press redraws its message without the buttons: the message is drawn as
+ * components, which the text-only edit that settles it on every other channel
+ * cannot reach.
+ */
+function discordPress(api: EasyPluginApi, ctx: PluginInteractiveDiscordHandlerContext): ChoicePress {
+  const feedback = pressFeedback(api, "discord");
+  return {
+    channel: "discord",
+    data: ctx.interaction.data,
+    conversationId: ctx.conversationId,
+    accountId: ctx.accountId,
+    senderId: ctx.senderId,
+    isGroup: !ctx.conversationId.startsWith("user:"),
+    notice: (text) => feedback("answer", () => ctx.respond.followUp({ text, ephemeral: true })),
+    settle: (text) => feedback("settle the message of", () => ctx.respond.clearComponents({ text })),
+  };
+}
+
+/** Answers or settles a press, logging rather than throwing when the channel refuses. */
+function pressFeedback(api: EasyPluginApi, channel: string) {
+  return async (what: string, send: () => Promise<void>): Promise<void> => {
+    try {
+      await send();
+    } catch (err) {
+      api.logger.warn(`[operator-channel] could not ${what} a ${channel} press: ${(err as Error).message}`);
+    }
   };
 }
 

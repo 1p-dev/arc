@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isProgressNoteLine, stripProgressNoteLines } from "./progress-notes.js";
+import { isProgressNoteLine, stripProgressNoteLines, stripProgressNoteLinesFromDraft } from "./progress-notes.js";
 
 /**
  * What counts as a progress note in FINISHED text, and what is left when the
@@ -78,5 +78,34 @@ describe("taking the notes out of a finished reply", () => {
     // Even with the marker present, in a place where it is not a note.
     const mentioned = "The marker is [*].\n\n\nThree newlines above, and they stay.";
     expect(stripProgressNoteLines(mentioned)).toBe(mentioned);
+  });
+});
+
+describe("taking the notes out of a draft, a reply still arriving", () => {
+  it("shows nothing while the only line is a note, or the start of one", () => {
+    for (const draft of ["[", "[*", "  [*", "[*] Chec", "[*] Checking\n["]) {
+      expect(stripProgressNoteLinesFromDraft(draft), JSON.stringify(draft)).toBe("");
+    }
+  });
+
+  it("holds back a last line that may be a marker arriving, and only that line", () => {
+    expect(stripProgressNoteLinesFromDraft("The answer so far.\n[")).toBe("The answer so far.");
+    expect(stripProgressNoteLinesFromDraft("[*] Checking\nThe ans")).toBe("The ans");
+    // Not a marker: a bracket inside a sentence, or one that has become something else.
+    for (const draft of ["The list opens with [", "[x", "[link", "[\nnext line"]) {
+      expect(stripProgressNoteLinesFromDraft(draft), JSON.stringify(draft)).toBe(draft);
+    }
+  });
+
+  it("never touches a code block, even one still open", () => {
+    const open = "Here:\n```json\n[";
+    expect(stripProgressNoteLinesFromDraft(open)).toBe(open);
+    const notes = "Here:\n```\n[*] the file's own line\n";
+    expect(stripProgressNoteLinesFromDraft(notes)).toBe(notes);
+  });
+
+  it("hands back the very same string when there is nothing to remove", () => {
+    const said = "No notes here yet.\n\n";
+    expect(stripProgressNoteLinesFromDraft(said)).toBe(said);
   });
 });

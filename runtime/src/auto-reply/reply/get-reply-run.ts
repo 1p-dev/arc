@@ -21,7 +21,11 @@ import { isInternalMessageChannel } from "../../utils/message-channel.js";
 import { isReasoningTagProvider } from "../../utils/provider-utils.js";
 import { hasControlCommand } from "../command-detection.js";
 import { resolveEnvelopeFormatOptions } from "../envelope.js";
-import { buildInboundMediaSystemEntry, INBOUND_MEDIA_WITHOUT_CAPTION_BODY } from "../media-note.js";
+import {
+  buildInboundMediaSystemEntry,
+  INBOUND_MEDIA_WITHOUT_CAPTION_BODY,
+  type InboundMediaWorkspaceFile,
+} from "../media-note.js";
 import type { MsgContext, TemplateContext } from "../templating.js";
 import {
   type ElevatedLevel,
@@ -128,7 +132,7 @@ type RunPreparedReplyParams = {
    * `<chat-attachments>` manifest: what the web chat draws in the sender's
    * bubble, and the same reference a web upload gives the agent.
    */
-  inboundAttachments?: readonly ChatAttachmentManifestRef[];
+  inboundAttachments?: readonly InboundMediaWorkspaceFile<ChatAttachmentManifestRef>[];
 };
 
 export async function runPreparedReply(
@@ -167,7 +171,8 @@ export async function runPreparedReply(
     workspaceDir,
     sessionStore,
   } = params;
-  const inboundAttachments = params.inboundAttachments ?? [];
+  const inboundFiles = params.inboundAttachments ?? [];
+  const inboundAttachments: ChatAttachmentManifestRef[] = inboundFiles.map((file) => file.ref);
   let {
     sessionEntry,
     resolvedThinkLevel,
@@ -370,7 +375,9 @@ export async function runPreparedReply(
   // a typed entry written just before the turn, never inside the sender's
   // message (`media-note.ts`). The message keeps what was sent: the caption,
   // and the files as its manifest.
-  const inboundMediaEntry = buildInboundMediaSystemEntry(ctx);
+  const inboundMediaEntry = buildInboundMediaSystemEntry(ctx, inboundFiles);
+  // The queued system events first, then this message's own entry: both are
+  // model-only, each its own typed entry, written before the turn.
   const inboundEntryList = [systemEventsEntry, inboundMediaEntry].filter((entry): entry is InboundSystemEntry =>
     Boolean(entry),
   );

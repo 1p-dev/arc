@@ -243,6 +243,11 @@ export const CENSUS: readonly CensusEntry[] = [
   ),
   carry(
     "state",
+    "inbound-media-voice-cutover.json",
+    "When the runtime stopped keeping the channel's envelope and placeholder after a transcribed channel voice note: carried with the chats, so the restored instance reads back only the rows its source wrote before then.",
+  ),
+  carry(
+    "state",
     "system-events-prefix-cutover.json",
     "When the runtime stopped putting queued system events at the head of the sender's message: carried with the chats, so the restored instance reads back only the rows its source wrote before then.",
   ),

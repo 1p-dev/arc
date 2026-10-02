@@ -45,6 +45,7 @@
 
 import { validateToolArguments } from "@earendil-works/pi-ai";
 import { boundedLevenshteinDistance } from "../../utils/bounded-levenshtein.js";
+import { PlatformRefusalError } from "./tool-refusal.js";
 
 /** The refusal code an argument the tool cannot take is answered with. In
  *  `PLATFORM_REFUSAL_CODES`, so it never arms the save_memory nudge. */
@@ -252,11 +253,38 @@ function validatorMessage(error: unknown): string {
   return kept.length > MAX_VALIDATOR_MESSAGE_CHARS ? `${kept.slice(0, MAX_VALIDATOR_MESSAGE_CHARS)}...` : kept;
 }
 
-/** The thrown form of an argument refusal: the coded envelope, serialised. */
-export function toolArgumentRefusalError(toolName: string, message: string): Error {
-  return new Error(
-    JSON.stringify({ status: "error", tool: toolName, error: TOOL_ARGUMENT_REFUSAL_CODE, message }, null, 2),
-  );
+export type ToolArgumentRefusalEnvelope = {
+  status: "error";
+  tool: string;
+  error: typeof TOOL_ARGUMENT_REFUSAL_CODE;
+  message: string;
+};
+
+/**
+ * The thrown form of an argument refusal. Its message is the coded envelope,
+ * serialised, because the model runner keeps nothing but the message; the
+ * envelope also rides on the error itself, so a caller that catches it
+ * (`tools_load`'s transparent autoload) answers with the envelope rather than
+ * a sentence wrapped in another one.
+ */
+export class ToolArgumentRefusalError extends PlatformRefusalError {
+  readonly envelope: ToolArgumentRefusalEnvelope;
+
+  constructor(toolName: string, message: string) {
+    const envelope: ToolArgumentRefusalEnvelope = {
+      status: "error",
+      tool: toolName,
+      error: TOOL_ARGUMENT_REFUSAL_CODE,
+      message,
+    };
+    super(JSON.stringify(envelope, null, 2));
+    this.name = "ToolArgumentRefusalError";
+    this.envelope = envelope;
+  }
+}
+
+export function toolArgumentRefusalError(toolName: string, message: string): ToolArgumentRefusalError {
+  return new ToolArgumentRefusalError(toolName, message);
 }
 
 export interface CheckableTool {

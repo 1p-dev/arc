@@ -359,6 +359,117 @@ describe("dispatchReplyFromConfig", () => {
       mode: "final",
     });
   });
+  describe("progress notes, which only the web chat shows (infra/outbound/progress-notes.ts)", () => {
+    const sentText = (send: ReplyDispatcher[keyof ReplyDispatcher]) =>
+      (send as ReturnType<typeof vi.fn>).mock.calls.map((call) => (call[0] as ReplyPayload).text);
+
+    for (const channel of ["slack", "telegram"]) {
+      it(`sends ${channel} the reply without its note`, async () => {
+        setNoAbort();
+        const dispatcher = createDispatcher();
+        const ctx = buildTestCtx({ Provider: channel, Surface: channel });
+        const replyResolver = async () => ({ text: "[*] checking\nThe answer." }) satisfies ReplyPayload;
+
+        await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+        expect(sentText(dispatcher.sendFinalReply)).toEqual(["The answer."]);
+      });
+    }
+
+    it("sends nothing for a reply that was only notes, and gives TTS nothing to speak", async () => {
+      setNoAbort();
+      ttsMocks.state.synthesizeFinalAudio = true;
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "telegram", Surface: "telegram" });
+      const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions) => {
+        await opts?.onBlockReply?.({ text: "[*] Checking the calendar" });
+        return { text: "[*] checking\n[*] still checking" } satisfies ReplyPayload;
+      };
+
+      await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+      expect(dispatcher.sendBlockReply).not.toHaveBeenCalled();
+      expect(dispatcher.sendFinalReply).not.toHaveBeenCalled();
+      expect(ttsMocks.maybeApplyTtsToPayload).not.toHaveBeenCalled();
+    });
+
+    it("leaves a code block that shows the marker exactly as written", async () => {
+      setNoAbort();
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "slack", Surface: "slack" });
+      const said = "Start a note like this:\n```\n[*] Checking your calendar\n```";
+      const replyResolver = async () => ({ text: said }) satisfies ReplyPayload;
+
+      await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+      expect(sentText(dispatcher.sendFinalReply)).toEqual([said]);
+    });
+
+    it("never shows a note in a channel's draft, not even its half-arrived marker", async () => {
+      setNoAbort();
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "telegram", Surface: "telegram" });
+      const drafts: Array<string | undefined> = [];
+      const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions) => {
+        for (const text of ["[", "[*", "[*] chec", "[*] checking\nThe ans", "[*] checking\nThe answer.\n["]) {
+          await opts?.onPartialReply?.({ text });
+        }
+        return { text: "[*] checking\nThe answer." } satisfies ReplyPayload;
+      };
+
+      await dispatchReplyFromConfig({
+        ctx,
+        cfg: emptyConfig,
+        dispatcher,
+        replyResolver,
+        replyOptions: { onPartialReply: (payload) => void drafts.push(payload.text) },
+      });
+
+      expect(drafts).toEqual(["The ans", "The answer."]);
+      expect(sentText(dispatcher.sendFinalReply)).toEqual(["The answer."]);
+    });
+
+    it("strips a reply routed on to the channel the message came from", async () => {
+      setNoAbort();
+      mocks.routeReply.mockClear();
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({
+        Provider: "slack",
+        OriginatingChannel: "telegram",
+        OriginatingTo: "telegram:999",
+      });
+      const replyResolver = async () => ({ text: "[*] checking\nThe answer." }) satisfies ReplyPayload;
+
+      await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+      expect(mocks.routeReply).toHaveBeenCalledWith(
+        expect.objectContaining({ channel: "telegram", payload: expect.objectContaining({ text: "The answer." }) }),
+      );
+    });
+
+    it("hands the web chat its notes untouched, in the reply and in every draft", async () => {
+      setNoAbort();
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "webchat", Surface: "webchat", SessionKey: "agent:main:main" });
+      const drafts: Array<string | undefined> = [];
+      const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions) => {
+        await opts?.onPartialReply?.({ text: "[*] checking\nThe ans" });
+        return { text: "[*] checking\nThe answer." } satisfies ReplyPayload;
+      };
+
+      await dispatchReplyFromConfig({
+        ctx,
+        cfg: emptyConfig,
+        dispatcher,
+        replyResolver,
+        replyOptions: { onPartialReply: (payload) => void drafts.push(payload.text) },
+      });
+
+      expect(drafts).toEqual(["[*] checking\nThe ans"]);
+      expect(sentText(dispatcher.sendFinalReply)).toEqual(["[*] checking\nThe answer."]);
+    });
+  });
+
   it("does not route when Provider matches OriginatingChannel (even if Surface is missing)", async () => {
     setNoAbort();
     mocks.routeReply.mockClear();

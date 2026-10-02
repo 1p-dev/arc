@@ -184,6 +184,22 @@ export function imageReferenceText(prompt: string, entries?: readonly { text: st
 }
 
 /**
+ * The pictures a turn's typed entries carry by path in their `data`, never in
+ * their text: since 2026-10-02 the inbound media entry names a channel file by
+ * its workspace path only, so the model is told one place to look, and keeps
+ * the picture's own path here for the runner to put in front of a vision model,
+ * exactly the picture the note used to name.
+ */
+export function inboundImagePaths(entries?: readonly { data?: Record<string, unknown> }[]): string[] {
+  return (entries ?? []).flatMap((entry) => {
+    const paths = entry.data?.imagePaths;
+    return Array.isArray(paths)
+      ? paths.filter((value): value is string => typeof value === "string" && value.length > 0)
+      : [];
+  });
+}
+
+/**
  * Does this turn put an image in front of the model?
  *
  * The two transports have to be asked together. Inline base64 attachments (API
@@ -205,8 +221,12 @@ export function imageReferenceText(prompt: string, entries?: readonly { text: st
  * (`/`, `./`, `~/`, `file://`, or an attachment marker), so merely mentioning a
  * file name does not trip it.
  */
-export function turnCarriesImageInput(params: { prompt: string; images?: readonly unknown[] }): boolean {
-  if ((params.images?.length ?? 0) > 0) {
+export function turnCarriesImageInput(params: {
+  prompt: string;
+  images?: readonly unknown[];
+  imagePaths?: readonly string[];
+}): boolean {
+  if ((params.images?.length ?? 0) > 0 || (params.imagePaths?.length ?? 0) > 0) {
     return true;
   }
   return detectImageReferences(params.prompt).length > 0;
@@ -311,6 +331,8 @@ export function modelSupportsImages(model: { input?: string[] }): boolean {
  */
 export async function detectAndLoadPromptImages(params: {
   prompt: string;
+  /** Pictures named by path outside the prompt's text (`inboundImagePaths`). */
+  imagePaths?: readonly string[];
   workspaceDir: string;
   model: { input?: string[] };
   existingImages?: ImageContent[];
@@ -335,8 +357,14 @@ export async function detectAndLoadPromptImages(params: {
     };
   }
 
-  // Detect images from current prompt
+  // Detect images from current prompt, then add the ones named by path.
   const allRefs = detectImageReferences(params.prompt);
+  for (const imagePath of params.imagePaths ?? []) {
+    const raw = imagePath.trim();
+    if (raw && isImageExtension(raw) && !allRefs.some((ref) => ref.resolved === raw)) {
+      allRefs.push({ raw, type: "path", resolved: raw.startsWith("~") ? resolveUserPath(raw) : raw });
+    }
+  }
 
   if (allRefs.length === 0) {
     return {
