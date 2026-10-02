@@ -99,7 +99,7 @@ export async function buildSkillSections(params: {
   // (webchat / voice / telegram / slack / ...). Source-of-truth for the
   // mapping prefers the hook's live channel context and falls back to the
   // session key for older callers that do not provide it.
-  // Missing skills (e.g. `channel-discord` if not authored yet) degrade
+  // Missing skills (e.g. `channel-matrix`, which nobody has written) degrade
   // silently — readSkillContent returns empty and the loop skips.
   try {
     // Voice is deliberately excluded from channel-name inference here.

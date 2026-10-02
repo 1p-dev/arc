@@ -1346,10 +1346,10 @@ describe("channels and voice", () => {
     forgeActiveSessions.clear();
     flowEditorSessions.clear();
     const { handler, warns } = installHandler();
-    const result = await handler(LATER_TURN, { agentId: "assistant", sessionKey: "agent:assistant:discord:1", config: CONFIG });
+    const result = await handler(LATER_TURN, { agentId: "assistant", sessionKey: "agent:assistant:matrix:1", config: CONFIG });
 
     expect(warns).toEqual([]);
-    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-discord");
+    expect(state.skillResolveCalls.map(([name]) => name)).toContain("channel-matrix");
     expect(result.appendFinalSystemContext).toContain(
       joinFiles(
         skillBlock("nano-worker-responsibilities", "# Worker Responsibilities"),
@@ -1358,6 +1358,30 @@ describe("channels and voice", () => {
       ),
     );
   });
+
+  // No `channel-discord` or `channel-signal` skill existed, so the lookup found
+  // nothing on those turns and degraded silently: a Discord or Signal turn
+  // read no rules for its channel, the `[*]` progress line among them.
+  for (const [channel, session] of [
+    ["discord", "agent:assistant:discord:default:direct:1100000000000000001"],
+    ["signal", "agent:assistant:signal:default:direct:+447700900123"],
+  ] as const) {
+    it(`${channel}: the bundled channel skill exists and is force-loaded on a ${channel} turn`, async () => {
+      const bundled = fs.readFileSync(
+        nodePath.resolve(import.meta.dirname, `../../runtime/assets/skills/channel-${channel}/SKILL.md`),
+        "utf8",
+      );
+      expect(bundled).toMatch(new RegExp(`^---\nname: channel-${channel}\n`));
+      fullFixture();
+      state.skillFiles[`channel-${channel}`] = `# ${channel} Guidance`;
+      forgeActiveSessions.clear();
+      flowEditorSessions.clear();
+      const result = await installHandler().handler(LATER_TURN, { agentId: "assistant", sessionKey: session, config: CONFIG });
+
+      expect(state.skillResolveCalls.map(([name]) => name)).toContain(`channel-${channel}`);
+      expect(result.appendFinalSystemContext).toContain(skillBlock(`channel-${channel}`, `# ${channel} Guidance`));
+    });
+  }
 
   it("voice-call: no channel skill is inferred (the call registry owns channel-voice) and the footer says voice", async () => {
     fullFixture();
