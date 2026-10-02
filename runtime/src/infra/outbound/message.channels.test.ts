@@ -162,6 +162,36 @@ describe("sendMessage channel normalization", () => {
   });
 });
 
+// The operator's questions, approvals and alerts reach a channel through this
+// send (channels/operator/setup.ts -> sendRuntimeChannelMessage ->
+// runtime.channel.outbound.sendMessage -> sendConversationMessage -> here), as
+// do cron and announcement sends. A question's text is the agent's, so it can
+// carry a `[*]` progress note, which only the web chat draws.
+describe("sendMessage and progress notes", () => {
+  it("sends a channel the message without its progress note", async () => {
+    setRegistry(
+      createTestRegistry([
+        {
+          pluginId: "msteams",
+          source: "test",
+          plugin: createMSTeamsTestPlugin({ outbound: createMSTeamsOutbound() }),
+        },
+      ]),
+    );
+    const sendMSTeams = vi.fn(async () => ({ messageId: "m1", conversationId: "c1" }));
+
+    await sendMessage({
+      cfg: {},
+      channel: "msteams",
+      to: "conversation:19:abc@thread.tacv2",
+      content: "[*] Asking before I deploy\nShall I deploy the release now?",
+      deps: { sendMSTeams },
+    });
+
+    expect(sendMSTeams).toHaveBeenCalledWith("conversation:19:abc@thread.tacv2", "Shall I deploy the release now?");
+  });
+});
+
 describe("sendMessage replyToId threading", () => {
   const setupMattermostCapture = () => {
     const capturedCtx: Record<string, unknown>[] = [];

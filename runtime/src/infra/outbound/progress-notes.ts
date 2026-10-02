@@ -5,9 +5,10 @@
  * (`shared/text/progress-notes.ts` owns the grammar, `nano-narration` teaches
  * it). The web chat draws it on its progress line, under the reply. No other
  * surface has one, so on Slack, Telegram, WhatsApp, email or any other channel
- * the note arrives as a stray line in the middle of the message. The skills
- * tell the agent not to write one there; this is the net for when it does
- * anyway, typically because the same chat was used on the web a turn earlier.
+ * the note would arrive as a stray line in the middle of the message. The agent
+ * writes its notes on every turn, wherever the turn came from, so the web chat
+ * shows a channel-started turn's progress too (operator ruling, 2026-10-02);
+ * this is what keeps them off the channel.
  *
  * It is applied where text leaves for a channel, never per channel:
  * - `auto-reply/reply/dispatch-from-config.ts`, the one path every surface's
@@ -18,6 +19,11 @@
  *   announcements), none of which can be the web chat;
  * - `infra/outbound/message-action-runner.ts`: the message tool's send, which
  *   a channel plugin may deliver itself without passing `deliver.ts`.
+ *
+ * Text that is spoken rather than sent is stripped where it is spoken, by the
+ * Discord extension's voice channel and the voice-call extension's phone
+ * replies, through the plugin SDK's text runtime. A reply that leaves for
+ * another installation is stripped by `a2a/projection/public.ts`.
  *
  * The transcript keeps every note. It is written from the run, not from what a
  * channel was sent, so the web chat still shows them when the chat is opened

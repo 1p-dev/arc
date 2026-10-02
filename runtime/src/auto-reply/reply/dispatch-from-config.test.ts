@@ -447,6 +447,50 @@ describe("dispatchReplyFromConfig", () => {
       );
     });
 
+    it("sends a block reply without its note", async () => {
+      setNoAbort();
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "telegram", Surface: "telegram" });
+      const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions) => {
+        await opts?.onBlockReply?.({ text: "[*] Reading the file\nThe file has three sections." });
+        return undefined;
+      };
+
+      await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+      expect(sentText(dispatcher.sendBlockReply)).toEqual(["The file has three sections."]);
+    });
+
+    it("sends a tool result without its note", async () => {
+      setNoAbort();
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "telegram", Surface: "telegram" });
+      const replyResolver = async (_ctx: MsgContext, opts?: GetReplyOptions) => {
+        await opts?.onToolResult?.({ text: "[*] Running the build\nBuild finished." });
+        return { text: "Done." } satisfies ReplyPayload;
+      };
+
+      await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+      expect(sentText(dispatcher.sendToolResult)).toEqual(["Build finished."]);
+    });
+
+    it("gives TTS the reply without its note, so a voice reply never speaks one", async () => {
+      setNoAbort();
+      ttsMocks.state.synthesizeFinalAudio = true;
+      ttsMocks.maybeApplyTtsToPayload.mockClear();
+      const dispatcher = createDispatcher();
+      const ctx = buildTestCtx({ Provider: "telegram", Surface: "telegram" });
+      const replyResolver = async () => ({ text: "[*] checking\nThe answer." }) satisfies ReplyPayload;
+
+      await dispatchReplyFromConfig({ ctx, cfg: emptyConfig, dispatcher, replyResolver });
+
+      const spoken = ttsMocks.maybeApplyTtsToPayload.mock.calls.map(
+        (call) => (call[0] as { payload: ReplyPayload }).payload.text,
+      );
+      expect(spoken).toEqual(["The answer."]);
+    });
+
     it("hands the web chat its notes untouched, in the reply and in every draft", async () => {
       setNoAbort();
       const dispatcher = createDispatcher();

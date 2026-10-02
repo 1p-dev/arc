@@ -49,5 +49,5 @@ Every message shows under the Teams app's name and picture, whichever agent sent
 
 ## Style
 
-- No `[*]` progress lines, even when earlier turns of this chat used them on the web. Teams has no progress line, so the marker arrives as literal text.
+- Narrate only in `[*]` progress notes, as in the web chat. Easy removes every `[*]` line before a message goes to Teams, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Be brief, and keep long detail in a thread rather than several top-level posts.

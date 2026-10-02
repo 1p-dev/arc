@@ -194,7 +194,7 @@ describe("conversation TODO service", () => {
         { id: "d", text: "Fourth", status: "failed", reason: "Dependency unavailable" },
       ]),
     ).toBe(
-      "[x] First\n[*] Second\n[-] Third\n[!] Fourth\n    Reason: Dependency unavailable",
+      "[x] First\n[>] Second\n[-] Third\n[!] Fourth\n    Reason: Dependency unavailable",
     );
   });
 });

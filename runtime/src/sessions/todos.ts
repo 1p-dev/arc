@@ -15,9 +15,15 @@ import { parseAgentIdFromKey } from "./session-files.js";
 
 export const TODO_STATUSES = ["pending", "in_progress", "completed", "failed"] as const;
 export type TodoStatus = (typeof TODO_STATUSES)[number];
+/**
+ * The list as text, for a channel with no TODO card. The active item is `[>]`:
+ * a line starting `[*]` is a progress note, which every channel delivery
+ * removes (`infra/outbound/progress-notes.ts`), so an active item marked that
+ * way vanished from the list it was in.
+ */
 export const TODO_TEXT_MARKERS: Readonly<Record<TodoStatus, string>> = {
   pending: "-",
-  in_progress: "*",
+  in_progress: ">",
   completed: "x",
   failed: "!",
 };

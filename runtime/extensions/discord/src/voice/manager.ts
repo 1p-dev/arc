@@ -21,6 +21,7 @@ import { textToSpeech } from "easy/plugin-sdk/speech-runtime";
 import { formatMention } from "../mentions.js";
 import { resolveDiscordOwnerAccess } from "../monitor/allow-list.js";
 import { formatDiscordUserTag } from "../monitor/format.js";
+import { discordVoiceReplyText } from "./reply-text.js";
 import { loadDiscordVoiceSdk } from "./sdk-runtime.js";
 
 const SAMPLE_RATE = 48_000;
@@ -603,11 +604,7 @@ export class DiscordVoiceManager {
       this.params.runtime,
     );
 
-    const replyText = (result.payloads ?? [])
-      .map((payload) => payload.text)
-      .filter((text) => typeof text === "string" && text.trim())
-      .join("\n")
-      .trim();
+    const replyText = discordVoiceReplyText(result.payloads ?? []);
 
     if (!replyText) {
       logVoiceVerbose(`reply empty: guild ${entry.guildId} channel ${entry.channelId} user ${userId}`);
