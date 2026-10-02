@@ -474,7 +474,8 @@ describe("runMessageAction context isolation", () => {
       });
     const claimed = await send("Owner@Example.com");
     expect(claimed.kind).toBe("send");
-    expect((claimed as { to?: string }).to).toBe("unverified:owner@example.com");
+    // Delivered as written; addressed to the unverified conversation.
+    expect((claimed as { to?: string }).to).toBe("unverified:Owner@Example.com");
     expect((await send("Owner <owner@example.com>")) as { to?: string }).toMatchObject({
       to: "unverified:owner@example.com",
     });
