@@ -63,18 +63,6 @@ export function isSyntheticUserMessage(text: string): boolean {
 }
 
 /**
- * Legacy deliver-site guard. Logs rather than throwing so a missed marker does
- * not break delivery. Engagement remains safe because it uses provenance.
- */
-export function assertSyntheticUserMessagePrefix(text: string, source: string): void {
-  if (!isSyntheticUserMessage(text)) {
-    console.warn(
-      `[operator-engagement] synthetic message from ${source} does not start with a known legacy prefix. Add the prefix to SYNTHETIC_USER_MESSAGE_PREFIXES in operator-engagement.ts. First 80 chars: ${text.slice(0, 80)}`,
-    );
-  }
-}
-
-/**
  * Default engagement window. An operator who hasn't posted within this
  * window is treated as no longer driving. Sliding (each new message
  * resets the clock), so a back-and-forth conversation keeps the

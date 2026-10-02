@@ -15,7 +15,7 @@
  * the machine running the tests has real user templates in ~/.openclaw.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import * as fs from "fs/promises";
 import * as path from "path";
 import * as os from "os";
@@ -129,6 +129,26 @@ describe("searchForgeTemplates over the lite index", () => {
     const hit = relaxed.find((r) => r.template.id === "zz-lite-template");
     expect(hit).toBeDefined();
     expect(hit!.score).toBeGreaterThan(0);
+  });
+
+  it("logs the search by its size and result, never the words of the brief", async () => {
+    // The query is the agent's context_search brief, which carries words of the
+    // user's message; on mai it reached the gateway log as `query="..."`.
+    await writeIndex([indexEntry({})]);
+    const SENTINEL = "zzsentinelword";
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    let lines: string[];
+    try {
+      await searchForgeTemplates(`zz-lite-template for ${SENTINEL} please`, 10);
+      lines = log.mock.calls.map((call) => call.map(String).join(" ")).filter((line) => line.includes("[forge-templates]"));
+    } finally {
+      log.mockRestore();
+    }
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/tokens=3 templates=1 scored=\d+ returned=\d+ top=\S+/);
+    expect(lines[0]).toContain(`queryLen=${`zz-lite-template for ${SENTINEL} please`.length}`);
+    expect(lines[0]).not.toContain(SENTINEL);
+    expect(lines[0]).not.toContain("please");
   });
 
   it("matches primary fields identically in both modes", async () => {
