@@ -158,6 +158,28 @@ describe("createWebhookEndpoint (Plan 04 slice 2.3a)", () => {
     }
   });
 
+  it("warns that the URL is the only credential, and that a chosen name can be guessed, changing nothing else", async () => {
+    const chosen = await createWebhookEndpoint(
+      { name: "orders", kind: "notify", target: { channel: "telegram", to: "1" } },
+      deps(),
+    );
+    expect(chosen).toMatchObject({ ok: true, name: "orders", url: "https://gw.example/webhooks/orders" });
+    if (chosen.ok) {
+      expect(chosen.warning).toContain("no signing secret");
+      expect(chosen.warning).toContain('"orders"');
+      expect(chosen.warning).toContain("guessed");
+    }
+    expect(getEndpointByName("orders")).toMatchObject({ name: "orders", auth: { mode: "path" } });
+
+    const minted = await createWebhookEndpoint({ kind: "notify", target: { channel: "telegram", to: "1" } }, deps());
+    expect(minted.ok).toBe(true);
+    if (minted.ok) {
+      expect(minted.warning).toContain("no signing secret");
+      expect(minted.warning).not.toContain("guessed");
+      expect(minted.url).toBe(`https://gw.example/webhooks/${minted.name}`);
+    }
+  });
+
   it("agent_turn with deliver:false does not require a delivery target", async () => {
     const resolveTarget = vi.fn(async () => badTarget) as unknown as WebhookCreateDeps["resolveTarget"];
     const r = await createWebhookEndpoint(
