@@ -8,6 +8,12 @@ import { getEasyBuildInfo } from "../platform/build-info.js";
 import { getGatewayWarmupState, repairGatewayReadinessFiles } from "../platform/gateway-warmup.js";
 import { resolveRuntimeServiceVersion } from "../version.js";
 import {
+  createLoginThrottle,
+  resolveLoginClient,
+  type LoginClient,
+  type LoginThrottle,
+} from "./easy-auth-login-throttle.js";
+import {
   DEFAULT_EASY_AUTH_BOOTSTRAP_ROLE,
   type EasyAuthDeviceCodeRequest,
   type EasyAuthService,
@@ -54,6 +60,14 @@ export type EasyAuthHttpHandlerOptions = {
   readinessRepair?: EasyAuthReadinessRepair;
   now?: () => Date;
   buildIdentity?: () => EasyAuthBuildIdentity;
+  /**
+   * The address a sign-in came from and how it was learned, for the sign-in
+   * throttle. The gateway passes one that honours its trusted proxies; without
+   * it, no proxy is trusted.
+   */
+  resolveLoginClient?: (req: IncomingMessage) => LoginClient;
+  /** Counts wrong passwords on `/api/auth/login`; one per handler, in the default mode, by default. */
+  loginThrottle?: LoginThrottle;
 };
 
 type JsonObject = Record<string, unknown>;
@@ -651,6 +665,8 @@ async function handleAuthRoute(params: {
   service: EasyAuthService;
   maxJsonBodyBytes: number;
   gatewayProbe: EasyAuthGatewayProbe;
+  resolveLoginClient: (req: IncomingMessage) => LoginClient;
+  loginThrottle: LoginThrottle;
 }): Promise<void> {
   const { route, req, res, service } = params;
   if (route.kind === "login") {
@@ -674,11 +690,28 @@ async function handleAuthRoute(params: {
       sendJson(res, 400, { error: "Invalid request" });
       return;
     }
-    const session = await service.login(username, password, deviceId);
+    // Counted, and refused only in enforce mode, before the password is hashed:
+    // see easy-auth-login-throttle.ts.
+    const admitted = params.loginThrottle.admit({ client: params.resolveLoginClient(req), username });
+    if (admitted.kind === "throttled") {
+      // The sign-in page words the wait from `retryAfterSeconds`.
+      const retryAfterSeconds = Math.max(1, Math.ceil(admitted.retryAfterMs / 1000));
+      res.setHeader("Retry-After", String(retryAfterSeconds));
+      sendJson(res, 429, { error: "Too many sign-in attempts", retryAfterSeconds });
+      return;
+    }
+    if (admitted.kind === "busy") {
+      res.setHeader("Retry-After", "1");
+      sendJson(res, 503, { error: "Busy" });
+      return;
+    }
+    const session = await admitted.attempt.verify(() => service.login(username, password, deviceId));
     if (!session) {
+      admitted.attempt.failed();
       sendEmpty(res, 401);
       return;
     }
+    admitted.attempt.succeeded();
     sendJson(res, 200, {
       token: session.token, // secret-scan-ok: generated runtime session token
       bootstrapToken: await service.issueBootstrapToken(bootstrapRole),
@@ -1080,6 +1113,8 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
   const readinessRepair =
     options.readinessRepair ??
     ((reason: string) => repairGatewayReadinessFiles(reason, { info: logInfo, warn: logWarn }));
+  const resolveLoginClientFor = options.resolveLoginClient ?? ((req: IncomingMessage) => resolveLoginClient(req));
+  const loginThrottle = options.loginThrottle ?? createLoginThrottle();
 
   // Warm-up is terminal once it reaches ready or failed, so /health answers
   // from memory after that. Kubernetes probes this endpoint for the process
@@ -1185,6 +1220,8 @@ export function createEasyAuthHttpHandler(options: EasyAuthHttpHandlerOptions): 
           service: options.service,
           maxJsonBodyBytes,
           gatewayProbe,
+          resolveLoginClient: resolveLoginClientFor,
+          loginThrottle,
         });
       }
     } catch {

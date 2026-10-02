@@ -18,6 +18,12 @@ import type { ResolvedGatewayAuth } from "./auth.js";
 import type { ChatAbortControllerEntry } from "./chat-abort.js";
 import type { ControlUiRootState } from "./control-ui.js";
 import { createEasyAuthHttpHandler } from "./easy-auth-http.js";
+import {
+  LOGIN_THROTTLE_MODE_ENV,
+  createLoginThrottle,
+  parseLoginThrottleMode,
+  resolveLoginClient,
+} from "./easy-auth-login-throttle.js";
 import { getProcessEasyAuthService } from "./easy-auth-process.js";
 import type { HooksConfigResolved } from "./hooks.js";
 import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
@@ -163,7 +169,15 @@ export async function createGatewayRuntimeState(params: {
       log: params.logPlugins,
     });
     const easyAuthService = await getProcessEasyAuthService();
-    const handleEasyPublicRequest = createEasyAuthHttpHandler({ service: easyAuthService });
+    const handleEasyPublicRequest = createEasyAuthHttpHandler({
+      service: easyAuthService,
+      // The sign-in throttle counts per visitor, so it reads the address the
+      // same way the hooks do: through the gateway's trusted proxies.
+      resolveLoginClient: (req) => resolveLoginClient(req, params.getHookClientIpConfig()),
+      loginThrottle: createLoginThrottle({
+        mode: parseLoginThrottleMode(firstEnvironmentValue(LOGIN_THROTTLE_MODE_ENV)),
+      }),
+    });
     const handleEasyInternalRequest = createEasyAuthHttpHandler({
       service: easyAuthService,
       allowInternal: true,

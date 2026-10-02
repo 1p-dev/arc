@@ -51,6 +51,21 @@ export function getErrorInfo(error: unknown): ErrorInfo {
   return getMessageInfo(message);
 }
 
+/**
+ * How long to wait before signing in again, from the `retryAfterSeconds` the
+ * runtime sends with a refused sign-in. The wait is fifteen minutes from the
+ * last wrong password, so naming a fixed "minute" sent people back too early.
+ */
+function describeWait(body: unknown): string {
+  const seconds =
+    body && typeof body === "object" ? (body as { retryAfterSeconds?: unknown }).retryAfterSeconds : undefined;
+  if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds <= 0) {
+    return "Wait a few minutes and try again.";
+  }
+  const minutes = Math.ceil(seconds / 60);
+  return minutes <= 1 ? "Wait a minute and try again." : `Wait ${minutes} minutes and try again.`;
+}
+
 function getHttpErrorInfo(err: EasyAuthHttpError): ErrorInfo {
   switch (err.status) {
     case 401:
@@ -74,7 +89,7 @@ function getHttpErrorInfo(err: EasyAuthHttpError): ErrorInfo {
     case 429:
       return {
         title: "Too many attempts",
-        description: "You've tried to sign in too many times. Wait a minute and try again.",
+        description: `You've tried to sign in too many times. ${describeWait(err.body)}`,
       };
     case 408:
     case 500:
