@@ -1,5 +1,10 @@
 import { isWithin } from "../canon/paths.js";
-import { resolveSessionProjectWorkspace, resolveWorkspaceByPath } from "./session-project-workspace.js";
+import { parseAgentSessionKey } from "../sessions/session-key-utils.js";
+import {
+  resolveSessionProjectWorkspace,
+  resolveWorkspaceByPath,
+  type WorkspaceIdentity,
+} from "./session-project-workspace.js";
 
 /**
  * What a tool result says about where the file went.
@@ -63,7 +68,7 @@ export function workspaceWriteNotice(params: {
 
   // The case the bug lives in. `landed` is usually the agent's own workspace;
   // when nothing can name it, the path is still better than silence.
-  const where = landed ? `your agent workspace (${landed.workspaceName})` : targetDir;
+  const where = landed ? describeLanded(landed, sessionKey) : targetDir;
   return {
     text: ran
       ? `Ran in ${where}, not the project workspace (${project.workspaceName}). ` +
@@ -72,6 +77,22 @@ export function workspaceWriteNotice(params: {
         `To write to the project workspace, ${remedy}.`,
     workspace: landed?.workspaceName,
   };
+}
+
+/**
+ * The workspace a write landed in, in words that say whose it is. Only the
+ * calling agent's own workspace is "your agent workspace": on ai.host.example.com
+ * (v0.3.282 shakedown) a run in a Workspace of the session's own project was
+ * called that, which reads as the agent having wandered off home.
+ */
+function describeLanded(landed: WorkspaceIdentity, sessionKey: string | undefined): string {
+  if (!landed.agentId) {
+    return `the ${landed.workspaceName} Workspace`;
+  }
+  const caller = parseAgentSessionKey(sessionKey)?.agentId;
+  return caller && caller === landed.agentId.toLowerCase()
+    ? `your agent workspace (${landed.workspaceName})`
+    : `agent ${landed.agentId}'s workspace (${landed.workspaceName})`;
 }
 
 /**

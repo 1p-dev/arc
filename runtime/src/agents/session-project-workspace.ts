@@ -24,8 +24,12 @@ export type SessionProjectWorkspace = {
   workspaceName: string;
 };
 
-/** A workspace named by the directory it lives at, for describing where a write went. */
-export type WorkspaceIdentity = { workspaceId: string; workspaceName: string };
+/**
+ * A workspace named by the directory it lives at, for describing where a write
+ * went. `agentId` is the agent whose own workspace it is, null for a project's
+ * or a standalone Workspace.
+ */
+export type WorkspaceIdentity = { workspaceId: string; workspaceName: string; agentId?: string | null };
 
 /**
  * The session's project workspace, or `null` when there isn't one -- no
@@ -76,12 +80,12 @@ export function resolveWorkspaceByPath(dir: string | undefined): WorkspaceIdenti
     return null;
   }
   try {
-    const statement = getOrchestrationDb().prepare("SELECT id, name FROM workspaces WHERE localPath = ?");
+    const statement = getOrchestrationDb().prepare("SELECT id, name, agentId FROM workspaces WHERE localPath = ?");
     let current = nodePath.resolve(dir);
     for (;;) {
-      const row = statement.get(current) as { id?: string; name?: string } | undefined;
+      const row = statement.get(current) as { id?: string; name?: string; agentId?: string | null } | undefined;
       if (row?.id) {
-        return { workspaceId: row.id, workspaceName: row.name || row.id };
+        return { workspaceId: row.id, workspaceName: row.name || row.id, agentId: row.agentId || null };
       }
       const parent = nodePath.dirname(current);
       if (parent === current) {

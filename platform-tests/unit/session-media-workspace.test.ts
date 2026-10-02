@@ -122,14 +122,16 @@ describe("resolveWorkspaceByPath", () => {
   it("finds the registered workspace for a directory or any of its subdirectories", () => {
     const root = nodePath.join(tmpDir, "ws-root");
     insertWorkspace("ws-root", root, "Root");
-    expect(resolveWorkspaceByPath(root)).toEqual({ workspaceId: "ws-root", workspaceName: "Root" });
+    expect(resolveWorkspaceByPath(root)).toEqual({ workspaceId: "ws-root", workspaceName: "Root", agentId: null });
     expect(resolveWorkspaceByPath(nodePath.join(root, "deep", "er", "still"))).toEqual({
       workspaceId: "ws-root",
       workspaceName: "Root",
+      agentId: null,
     });
     expect(resolveWorkspaceByPath(nodePath.join(root, "..", "ws-root", "x"))).toEqual({
       workspaceId: "ws-root",
       workspaceName: "Root",
+      agentId: null,
     });
   });
 
@@ -141,10 +143,23 @@ describe("resolveWorkspaceByPath", () => {
     expect(resolveWorkspaceByPath(nodePath.join(inner, "file-dir"))).toEqual({
       workspaceId: "ws-inner",
       workspaceName: "ws-inner",
+      agentId: null,
     });
     expect(resolveWorkspaceByPath(nodePath.join(outer, "other"))).toEqual({
       workspaceId: "ws-outer",
       workspaceName: "Outer",
+      agentId: null,
+    });
+  });
+
+  it("says whose agent workspace it is, so a notice never calls another Workspace the caller's own", () => {
+    const home = nodePath.join(tmpDir, "agent-home");
+    insertWorkspace("ws-main", home, "main");
+    getDb().prepare("UPDATE workspaces SET agentId = 'main' WHERE id = 'ws-main'").run();
+    expect(resolveWorkspaceByPath(nodePath.join(home, "notes"))).toEqual({
+      workspaceId: "ws-main",
+      workspaceName: "main",
+      agentId: "main",
     });
   });
 

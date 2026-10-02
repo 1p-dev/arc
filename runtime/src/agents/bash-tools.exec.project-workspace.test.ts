@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetProcessRegistryForTests } from "./bash-process-registry.js";
 import { createExecTool } from "./bash-tools.exec.js";
 const workspaceResolvers = vi.hoisted(() => ({
-  byPath: (_dir: string | undefined): { workspaceId: string; workspaceName: string } | null => null,
+  byPath: (_dir: string | undefined): { workspaceId: string; workspaceName: string; agentId?: string | null } | null =>
+    null,
   bySession: (
     _sessionKey: string | undefined,
   ): { workspaceDir: string; workspaceId: string; workspaceName: string } | null => null,
@@ -31,6 +32,8 @@ describe("exec project workspace default", () => {
   let projectWorkspace: string;
   let agentWorkspace: string;
   let elsewhere: string;
+  let projectMember: string;
+  let coderWorkspace: string;
   const SESSION = "agent:main:session-with-project";
 
   const realpath = (dir: string) => fs.realpathSync(dir);
@@ -56,7 +59,9 @@ describe("exec project workspace default", () => {
     projectWorkspace = path.join(root, "project-workspace");
     agentWorkspace = path.join(root, "agent-workspace");
     elsewhere = path.join(root, "elsewhere");
-    for (const dir of [projectWorkspace, agentWorkspace, elsewhere]) {
+    projectMember = path.join(root, "zz-shake282-bk");
+    coderWorkspace = path.join(root, "coder");
+    for (const dir of [projectWorkspace, agentWorkspace, elsewhere, projectMember, coderWorkspace]) {
       fs.mkdirSync(dir, { recursive: true });
     }
     resetProcessRegistryForTests();
@@ -65,7 +70,13 @@ describe("exec project workspace default", () => {
         return { workspaceId: "ws-5ede7948", workspaceName: "Lighthouse" };
       }
       if (dir === agentWorkspace) {
-        return { workspaceId: "ws-main", workspaceName: "main" };
+        return { workspaceId: "ws-main", workspaceName: "main", agentId: "main" };
+      }
+      if (dir === projectMember) {
+        return { workspaceId: "ws-a38200a3", workspaceName: "zz-shake282-bk", agentId: null };
+      }
+      if (dir === coderWorkspace) {
+        return { workspaceId: "ws-coder", workspaceName: "coder", agentId: "coder" };
       }
       return null;
     };
@@ -118,6 +129,26 @@ describe("exec project workspace default", () => {
       "Ran in your agent workspace (main), not the project workspace (Lighthouse).",
     );
     expect(result.content[0]?.text).toContain("To run in the project workspace, omit workdir.");
+  });
+
+  /**
+   * ai.host.example.com, v0.3.282 shakedown: a run in a Workspace of the session's own
+   * project (not its home) was headed "Ran in your agent workspace
+   * (zz-shake282-bk)". Only the caller's own workspace is its agent workspace.
+   */
+  it("names a Workspace that is no agent's by its name, never as the agent's own", async () => {
+    const result = await runPwd(makeTool(SESSION, agentWorkspace), { workdir: projectMember });
+    const text = result.content[0]?.text ?? "";
+    expect(text).toContain("Ran in the zz-shake282-bk Workspace, not the project workspace (Lighthouse).");
+    expect(text).not.toContain("your agent workspace");
+    expect(result.details?.workspace).toBe("zz-shake282-bk");
+  });
+
+  it("names another agent's workspace as that agent's", async () => {
+    const result = await runPwd(makeTool(SESSION, agentWorkspace), { workdir: coderWorkspace });
+    expect(result.content[0]?.text).toContain(
+      "Ran in agent coder's workspace (coder), not the project workspace (Lighthouse).",
+    );
   });
 
   it("falls back to the path when nothing can name where it landed", async () => {

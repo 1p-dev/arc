@@ -4,7 +4,8 @@ import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHostWorkspaceWriteTool, wrapToolWorkspaceWriteNotice } from "./pi-tools.read.js";
 const workspaceResolvers = vi.hoisted(() => ({
-  byPath: (_dir: string | undefined): { workspaceId: string; workspaceName: string } | null => null,
+  byPath: (_dir: string | undefined): { workspaceId: string; workspaceName: string; agentId?: string | null } | null =>
+    null,
   bySession: (
     _sessionKey: string | undefined,
   ): { workspaceDir: string; workspaceId: string; workspaceName: string } | null => null,
@@ -50,7 +51,7 @@ describe("gateway write tool workspace notice", () => {
     fs.mkdirSync(agentWorkspace, { recursive: true });
     workspaceResolvers.byPath = (dir) =>
       dir === agentWorkspace
-        ? { workspaceId: "ws-main", workspaceName: "main" }
+        ? { workspaceId: "ws-main", workspaceName: "main", agentId: "main" }
         : dir === projectWorkspace
           ? { workspaceId: "ws-5ede7948", workspaceName: "Lighthouse" }
           : null;
