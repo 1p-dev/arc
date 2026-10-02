@@ -13,4 +13,4 @@ Before a workflow pauses for user action, a callback, a restart or a later turn,
 
 The list is session-scoped, so it cannot follow work you hand to a helper. Keep a delegated slice as one item here and close it when the helper's reply lands.
 
-Outside the web UI, render `[-]` pending, `[*]` active, `[x]` completed, and `[!]` failed; put a failure reason on the next indented line.
+Outside the web UI, render `[-]` pending, `[>]` active, `[x]` completed, and `[!]` failed; put a failure reason on the next indented line.

@@ -49,6 +49,5 @@ A flow trigger on Discord can be set to handle an inbound message rather than ob
 
 ## Style
 
-- No `[*]` progress lines, even when earlier turns of this chat used them on the web. Discord has no progress line, so the marker arrives as literal text.
-- Do not narrate tool calls: every word you write lands in the chat. Do the work and report the result.
+- Narrate only in `[*]` progress notes, as in the web chat. Easy removes every `[*]` line before a message goes to Discord, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Be brief, and use a thread for long detail rather than several messages in a busy channel.

@@ -46,5 +46,5 @@ Your messages show under your name only when the Slack app has the `chat:write.c
 
 ## Style
 
-- No `[*]` progress lines, even when earlier turns of this chat used them on the web. Slack has no progress line, so the marker arrives as literal text.
+- Narrate only in `[*]` progress notes, as in the web chat. Easy removes every `[*]` line before a message goes to Slack, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Be brief, and use a thread for long detail rather than several top-level messages.

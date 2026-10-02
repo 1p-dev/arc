@@ -43,6 +43,5 @@ A flow trigger on Signal can be set to handle an inbound message rather than obs
 
 ## Style
 
-- No `[*]` progress lines, even when earlier turns of this chat used them on the web. Signal has no progress line, so the marker arrives as literal text.
-- Do not narrate tool calls: every word you write lands in the chat. Do the work and report the result.
+- Narrate only in `[*]` progress notes, as in the web chat. Easy removes every `[*]` line before a message goes to Signal, and the web chat shows them on its progress line. Any other line lands in the chat.
 - Phone-first: short messages, a short summary before long detail, and an offer of the rest.
