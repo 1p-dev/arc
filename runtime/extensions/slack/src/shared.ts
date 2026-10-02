@@ -49,6 +49,8 @@ function buildSlackManifest(botName: string) {
       scopes: {
         bot: [
           "chat:write",
+          // Posts under the agent's name and avatar rather than the app's.
+          "chat:write.customize",
           "channels:history",
           "channels:read",
           "groups:history",
@@ -74,6 +76,11 @@ function buildSlackManifest(botName: string) {
     },
     settings: {
       socket_mode_enabled: true,
+      // Button presses (an operator question's choices, an exec approval's
+      // Once, Always and No) reach Easy over the socket only when this is on.
+      interactivity: {
+        is_enabled: true,
+      },
       token_rotation_enabled: false,
       event_subscriptions: {
         bot_events: [

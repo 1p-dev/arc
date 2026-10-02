@@ -66,6 +66,7 @@ If the ready modal has been closed, use the regular App Settings routes. For `xa
     "scopes": {
       "bot": [
         "chat:write",
+        "chat:write.customize",
         "channels:history",
         "channels:read",
         "groups:history",
@@ -91,6 +92,9 @@ If the ready modal has been closed, use the regular App Settings routes. For `xa
   },
   "settings": {
     "socket_mode_enabled": true,
+    "interactivity": {
+      "is_enabled": true
+    },
     "token_rotation_enabled": false,
     "event_subscriptions": {
       "bot_events": [

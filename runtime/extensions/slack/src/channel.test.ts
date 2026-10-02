@@ -3,6 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { createRuntimeEnv } from "../../../test/helpers/extensions/runtime-env.js";
 import { slackOutbound } from "./outbound-adapter.js";
 import type { EasyConfig } from "./runtime-api.js";
+import {
+  noteSlackAgentNamesAvailable,
+  noteSlackAgentNamesUnavailable,
+  SLACK_AGENT_NAMES_NOTICE,
+} from "./send-identity.js";
 
 const handleSlackActionMock = vi.fn();
 
@@ -428,6 +433,40 @@ describe("slackPlugin outbound", () => {
       }),
     );
     expect(result).toMatchObject({ channel: "slack", messageId: "m-question" });
+  });
+
+  // #904: replies to the operator's own Slack messages carried the agent's
+  // name; everything the gateway delivered through the plugin did not.
+  it("posts as the agent when the gateway names one", async () => {
+    const sendSlack = vi.fn().mockResolvedValue({ messageId: "m-agent" });
+    const sendText = requireSlackSendText();
+
+    await sendText({
+      cfg,
+      to: "user:U0OPER",
+      text: "Done.",
+      accountId: "default",
+      deps: { sendSlack },
+      identity: { name: "Mai", emoji: ":robot_face:" },
+    });
+
+    expect(sendSlack).toHaveBeenCalledWith(
+      "user:U0OPER",
+      "Done.",
+      expect.objectContaining({ identity: { username: "Mai", iconEmoji: ":robot_face:" } }),
+    );
+  });
+
+  it("tells the operator, beside the account, when Slack cannot show agent names", async () => {
+    const account = slackPlugin.config.resolveAccount(cfg, "default");
+    const snapshot = async () => await slackPlugin.status?.buildAccountSnapshot?.({ account, cfg, runtime: undefined });
+
+    noteSlackAgentNamesUnavailable("default");
+    expect((await snapshot())?.notices).toEqual([SLACK_AGENT_NAMES_NOTICE]);
+    expect((await snapshot())?.lastError ?? null).toBeNull();
+
+    noteSlackAgentNamesAvailable("default");
+    expect((await snapshot())?.notices).toBeUndefined();
   });
 
   it("sends a payload with nothing to render as blocks as its text", async () => {

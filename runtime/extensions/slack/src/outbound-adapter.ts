@@ -3,21 +3,8 @@ import { resolveOutboundSendDep, type OutboundIdentity } from "easy/plugin-sdk/o
 import { getGlobalHookRunner } from "easy/plugin-sdk/plugin-runtime";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
 import { sendSlackPayload } from "./payload-send.js";
-import { sendMessageSlack, type SlackSendIdentity } from "./send.js";
-
-function resolveSlackSendIdentity(identity?: OutboundIdentity): SlackSendIdentity | undefined {
-  if (!identity) {
-    return undefined;
-  }
-  const username = identity.name?.trim() || undefined;
-  const iconUrl = identity.avatarUrl?.trim() || undefined;
-  const rawEmoji = identity.emoji?.trim();
-  const iconEmoji = !iconUrl && rawEmoji && /^:[^:\s]+:$/.test(rawEmoji) ? rawEmoji : undefined;
-  if (!username && !iconUrl && !iconEmoji) {
-    return undefined;
-  }
-  return { username, iconUrl, iconEmoji };
-}
+import { resolveSlackSendIdentity } from "./send-identity.js";
+import { sendMessageSlack } from "./send.js";
 
 async function applySlackMessageSendingHooks(params: {
   to: string;

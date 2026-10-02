@@ -14,6 +14,7 @@ import { validateSlackBlocksArray } from "./blocks-input.js";
 import { createSlackWebClient } from "./client.js";
 import { markdownToSlackMrkdwnChunks } from "./format.js";
 import { SLACK_TEXT_LIMIT } from "./limits.js";
+import { noteSlackAgentNamesAvailable, noteSlackAgentNamesUnavailable } from "./send-identity.js";
 import { parseSlackTarget } from "./targets.js";
 import { resolveSlackBotToken } from "./token.js";
 const SLACK_UPLOAD_SSRF_POLICY = {
@@ -81,6 +82,7 @@ function isSlackCustomizeScopeError(err: unknown): boolean {
 
 async function postSlackMessageBestEffort(params: {
   client: WebClient;
+  accountId: string;
   channelId: string;
   text: string;
   threadTs?: string;
@@ -93,34 +95,41 @@ async function postSlackMessageBestEffort(params: {
     thread_ts: params.threadTs,
     ...(params.blocks?.length ? { blocks: params.blocks } : {}),
   };
+  let posted: Awaited<ReturnType<WebClient["chat"]["postMessage"]>>;
   try {
     // Slack Web API types model icon_url and icon_emoji as mutually exclusive.
     // Build payloads in explicit branches so TS and runtime stay aligned.
     if (params.identity?.iconUrl) {
-      return await params.client.chat.postMessage({
+      posted = await params.client.chat.postMessage({
         ...basePayload,
         ...(params.identity.username ? { username: params.identity.username } : {}),
         icon_url: params.identity.iconUrl,
       });
-    }
-    if (params.identity?.iconEmoji) {
-      return await params.client.chat.postMessage({
+    } else if (params.identity?.iconEmoji) {
+      posted = await params.client.chat.postMessage({
         ...basePayload,
         ...(params.identity.username ? { username: params.identity.username } : {}),
         icon_emoji: params.identity.iconEmoji,
       });
+    } else {
+      posted = await params.client.chat.postMessage({
+        ...basePayload,
+        ...(params.identity?.username ? { username: params.identity.username } : {}),
+      });
     }
-    return await params.client.chat.postMessage({
-      ...basePayload,
-      ...(params.identity?.username ? { username: params.identity.username } : {}),
-    });
   } catch (err) {
     if (!hasCustomIdentity(params.identity) || !isSlackCustomizeScopeError(err)) {
       throw err;
     }
     logVerbose("slack send: missing chat:write.customize, retrying without custom identity");
+    // Recorded for the channel's status, which tells the operator how to fix it.
+    noteSlackAgentNamesUnavailable(params.accountId);
     return params.client.chat.postMessage(basePayload);
   }
+  if (hasCustomIdentity(params.identity)) {
+    noteSlackAgentNamesAvailable(params.accountId);
+  }
+  return posted;
 }
 
 export type SlackSendResult = {
@@ -277,6 +286,7 @@ export async function sendMessageSlack(
     const fallbackText = trimmedMessage || buildSlackBlocksFallbackText(blocks);
     const response = await postSlackMessageBestEffort({
       client,
+      accountId: account.accountId,
       channelId,
       text: fallbackText,
       threadTs: opts.threadTs,
@@ -320,6 +330,7 @@ export async function sendMessageSlack(
     for (const chunk of rest) {
       const response = await postSlackMessageBestEffort({
         client,
+        accountId: account.accountId,
         channelId,
         text: chunk,
         threadTs: opts.threadTs,
@@ -331,6 +342,7 @@ export async function sendMessageSlack(
     for (const chunk of resolvedChunks.length ? resolvedChunks : [""]) {
       const response = await postSlackMessageBestEffort({
         client,
+        accountId: account.accountId,
         channelId,
         text: chunk,
         threadTs: opts.threadTs,
