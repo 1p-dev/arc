@@ -53,6 +53,7 @@ import {
 import { MAX_IMAP_RETRY_DELAY_MS } from "./inbound/imap-retry-policy.js";
 import { runInboundPipeline, type InboundOutcome, type PipelineContext } from "./inbound/pipeline.js";
 import { createEmailWebhookHandler, defaultEmailWebhookPath } from "./inbound/webhook-ingress.js";
+import { logDomain, redactAddresses } from "./log-address.js";
 import type { OperatorAlertEmitter } from "./operator-alerts.js";
 import { sendEmail, type OutboundSendInput, type OutboundSendOutcome } from "./outbound/send.js";
 import { createNodemailerTransport, type SmtpTransport } from "./outbound/smtp-adapter.js";
@@ -425,7 +426,7 @@ export class EmailChannelRuntime {
           const reason = (outcome as { reason?: string }).reason ?? "";
           const stage = (outcome as { stage?: string }).stage ?? "";
           console.log(
-            `[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + reason : ""} account=${acct.accountId}`,
+            `[email-channel] pipeline outcome=${outcome.outcome}${stage ? " stage=" + stage : ""}${reason ? " reason=" + redactAddresses(reason) : ""} account=${acct.accountId}`,
           );
           if (outcome.outcome === "accept" || outcome.outcome === "autoreply") {
             // Retain the accepted outcome until dispatch succeeds. A failed
@@ -438,7 +439,7 @@ export class EmailChannelRuntime {
               console.log(`[email-channel] dispatched accepted message via host callback account=${acct.accountId}`);
             } else {
               console.log(
-                `[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} from=${outcome.message.from.address} subjectLength=${outcome.message.subject.length}`,
+                `[email-channel] dispatched via runtime.channel.reply account=${acct.accountId} fromDomain=${logDomain(outcome.message.from.address)} subjectLength=${outcome.message.subject.length}`,
               );
             }
           }

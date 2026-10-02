@@ -361,7 +361,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
     });
   });
 
-  it("logs inbound mail by account, outcome and sender id, never its subject, body or file names", async () => {
+  it("logs inbound mail by account, outcome and sender domain, never its subject, body, file names or addresses", async () => {
     const { captureVerboseLogs } = await import("../../../test/helpers/extensions/log-capture.js");
     const SENTINEL = "SENTINEL-email-content";
     await withEnv("pw", async () => {
@@ -396,9 +396,13 @@ describe("EmailChannelRuntime — end-to-end", () => {
             "",
           ].join("\n"),
         },
+        // A filter's reason names the address it refused; the self-loop names the account's own.
+        { uid: 3, raw: "From: eve@example.net\nTo: support@example.com\nMessage-ID: <blocked@h>\nSubject: hi\n\nhi" },
+        { uid: 4, raw: "From: support@example.com\nTo: support@example.com\nMessage-ID: <loop@h>\nSubject: hi\n\nhi" },
       ]);
       const config = baseConfig();
       config.accounts.support!.filters!.attachment = { maxSizeMb: 0.00001, blockExt: [] };
+      config.accounts.support!.filters!.blockFrom = ["eve@example.net"];
       const capture = captureVerboseLogs();
       try {
         const rt = new EmailChannelRuntime({
@@ -416,7 +420,7 @@ describe("EmailChannelRuntime — end-to-end", () => {
 
         await rt.start();
         const deadline = Date.now() + 2000;
-        while (!capture.text().includes("stage=filter") && Date.now() < deadline) {
+        while (!capture.text().includes("stage=self-loop reason=") && Date.now() < deadline) {
           await new Promise((r) => setTimeout(r, 10));
         }
         await rt.stop();
@@ -427,6 +431,12 @@ describe("EmailChannelRuntime — end-to-end", () => {
         expect(logged).toContain("pipeline outcome=accept");
         expect(logged).toContain("reason=attachment of");
         expect(logged).not.toContain(SENTINEL);
+        // Addresses are contact details: the lines name the sender's domain, and a reason keeps which
+        // rule fired without who it fired on. Controls first, so the absence below means something.
+        expect(logged).toContain("fromDomain=example.org");
+        expect(logged).toContain("reason=sender in blockFrom: *@example.net");
+        expect(logged).toContain("stage=self-loop");
+        expect(logged).not.toMatch(/[a-z]+@example\.(?:org|net|com)/);
       } finally {
         capture.restore();
       }

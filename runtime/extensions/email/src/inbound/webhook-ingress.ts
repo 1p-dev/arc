@@ -22,6 +22,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { resolveSecret } from "../accounts.js";
+import { redactAddresses } from "../log-address.js";
 import type { InboundOutcome } from "./pipeline.js";
 
 /** Bigger than any message a filter would accept; the guard is against a hang, not a big mail. */
@@ -173,7 +174,7 @@ export function createEmailWebhookHandler(options: EmailWebhookHandlerOptions) {
       // says a message was filtered without saying which rule filtered it.
       options.log?.(
         `email webhook account=${options.accountId} outcome=${outcome.outcome}` +
-          `${stage ? ` stage=${stage}` : ""}${reason ? ` reason=${JSON.stringify(reason)}` : ""}`,
+          `${stage ? ` stage=${stage}` : ""}${reason ? ` reason=${JSON.stringify(redactAddresses(reason))}` : ""}`,
       );
       return respond(res, 200, {
         accountId: options.accountId,
@@ -184,7 +185,7 @@ export function createEmailWebhookHandler(options: EmailWebhookHandlerOptions) {
       });
     } catch (err) {
       options.log?.(
-        `email webhook ingest failed account=${options.accountId}: ${err instanceof Error ? err.message : String(err)}`,
+        `email webhook ingest failed account=${options.accountId}: ${redactAddresses(err instanceof Error ? err.message : String(err))}`,
       );
       return respond(res, 500, { error: "ingest_failed", message: err instanceof Error ? err.message : String(err) });
     }
