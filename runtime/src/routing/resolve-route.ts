@@ -17,6 +17,7 @@ import {
   parseAgentSessionKey,
   sanitizeAgentId,
 } from "./session-key.js";
+import { claimedPeerId } from "./unverified-peer.js";
 
 /** @deprecated Use ChatType from channels/chat-type.js */
 export type RoutePeerKind = ChatType;
@@ -750,12 +751,17 @@ export function resolveAgentRoute(input: ResolveAgentRouteInput): ResolvedAgentR
   const memberRoleIds = input.memberRoleIds ?? [];
   const memberRoleIdSet = new Set(memberRoleIds);
   const shouldLogDebug = shouldLogVerbose();
+  // An unverified peer (`routing/unverified-peer.ts`) inherits the bindings of
+  // the peer it claims, so it reaches the same agent, in a session of its own.
+  const claimed = peer?.kind === "direct" ? claimedPeerId(peer.id) : null;
   const parentPeer = input.parentPeer
     ? {
         kind: normalizeChatType(input.parentPeer.kind) ?? input.parentPeer.kind,
         id: normalizeId(input.parentPeer.id),
       }
-    : null;
+    : claimed && peer
+      ? { kind: peer.kind, id: claimed }
+      : null;
 
   // A linkable peer is an identified direct sender. Unidentified fallbacks can
   // never match a configured link, and groups keep their own session semantics.

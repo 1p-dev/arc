@@ -85,3 +85,17 @@ describe("resolveElevatedPermissions", () => {
     });
   });
 });
+
+describe("resolveElevatedPermissions and a sender the channel could not verify", () => {
+  it("refuses a matching sender whose identity the channel could not verify", () => {
+    expectAllowFromDecision({ allowFrom: ["+15550001111"], allowed: true });
+    const result = resolveElevatedPermissions({
+      cfg: buildConfig(["+15550001111"]),
+      agentId: "main",
+      provider: "whatsapp",
+      ctx: buildContext({ SenderIdentityUnverified: true }),
+    });
+    expect(result.allowed).toBe(false);
+    expect(result.failures).toContainEqual({ gate: "sender", key: "ctx.SenderIdentityUnverified" });
+  });
+});

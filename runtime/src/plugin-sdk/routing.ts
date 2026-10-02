@@ -24,6 +24,7 @@ export {
   sanitizeAgentId,
 } from "../routing/session-key.js";
 export { resolveAccountEntry } from "../routing/account-lookup.js";
+export { UNVERIFIED_PEER_PREFIX, claimedPeerId, unverifiedPeerId } from "../routing/unverified-peer.js";
 export { listBoundAccountIds, resolveDefaultAgentBoundAccountId } from "../routing/bindings.js";
 export {
   formatSetExplicitDefaultInstruction,

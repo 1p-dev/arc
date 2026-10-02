@@ -144,3 +144,30 @@ describe("legacy direct-message resume probe", () => {
     expect(route.sessionKey).toContain(":direct:unidentified-");
   });
 });
+
+describe("an unverified peer", () => {
+  const cfg = {
+    agents: { list: [{ id: "main", default: true }, { id: "assistant" }] },
+    bindings: [
+      {
+        agentId: "assistant",
+        match: { channel: "email", accountId: "inbox", peer: { kind: "direct", id: "owner@example.com" } },
+      },
+      {
+        type: "delivery",
+        sessionKey: "agent:assistant:main",
+        destination: { channel: "email", accountId: "inbox", to: "owner@example.com" },
+      },
+    ],
+  } as unknown as EasyConfig;
+  const route = (peerId: string) =>
+    resolveAgentRoute({ cfg, channel: "email", accountId: "inbox", peer: { kind: "direct", id: peerId } });
+
+  test("reaches the agent the claimed address is bound to, in a session of its own", () => {
+    expect(route("owner@example.com")).toMatchObject({ agentId: "assistant", sessionKey: "agent:assistant:main" });
+    const unverified = route("unverified:owner@example.com");
+    expect(unverified.agentId).toBe("assistant");
+    expect(unverified.sessionKey).toBe("agent:assistant:email:inbox:direct:unverified:owner@example.com");
+    expect(unverified.matchedBy).toBe("binding.peer.parent");
+  });
+});

@@ -191,6 +191,14 @@ export type MsgContext = {
    */
   SenderIsExternalUser?: boolean;
   /**
+   * The ingress could not verify that the sender is who the message claims:
+   * an email whose From failed its account's sender-trust check (DMARC, read
+   * from the receiving server's own Authentication-Results). For this message
+   * the sender's identity confers no owner authority, and the session's
+   * inherited owner stamp does not apply. Set only by a channel ingress.
+   */
+  SenderIdentityUnverified?: boolean;
+  /**
    * Internal-only authority delegated by a trusted run producer.
    * Never populate this from an inbound message or client payload.
    */

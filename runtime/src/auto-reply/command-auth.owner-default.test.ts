@@ -253,3 +253,55 @@ describe("owner authority is a property of the session", () => {
     expect(auth.ownerAuthoritySource).toBe("none");
   });
 });
+
+describe("a sender the ingress could not verify", () => {
+  const cfg = {
+    channels: { discord: {} },
+    commands: { ownerAllowFrom: ["456"] },
+  } as EasyConfig;
+  const ownerCtx = (extra: Partial<MsgContext> = {}) =>
+    ({
+      Provider: "discord",
+      Surface: "discord",
+      ChatType: "direct",
+      From: "discord:456",
+      SenderId: "456",
+      ...extra,
+    }) as MsgContext;
+
+  it("does not borrow the owner's identity", () => {
+    expect(resolveCommandAuthorization({ ctx: ownerCtx(), cfg, commandAuthorized: true }).senderIsOwner).toBe(true);
+    const unverified = resolveCommandAuthorization({
+      ctx: ownerCtx({ SenderIdentityUnverified: true }),
+      cfg,
+      commandAuthorized: true,
+    });
+    expect(unverified.senderIsOwner).toBe(false);
+  });
+
+  it("does not inherit the session's owner stamp", () => {
+    const stranger = { From: "discord:789", SenderId: "789", SessionOwnerAuthority: true };
+    expect(resolveCommandAuthorization({ ctx: ownerCtx(stranger), cfg, commandAuthorized: true }).senderIsOwner).toBe(
+      true,
+    );
+    const unverified = resolveCommandAuthorization({
+      ctx: ownerCtx({ ...stranger, SenderIdentityUnverified: true }),
+      cfg,
+      commandAuthorized: true,
+    });
+    expect(unverified.senderIsOwner).toBe(false);
+  });
+});
+
+describe("commands.allowFrom and a sender the ingress could not verify", () => {
+  it("does not authorise commands by a matching identity it could not verify", () => {
+    const cfg = { channels: { discord: {} }, commands: { allowFrom: { discord: ["456"] } } } as unknown as EasyConfig;
+    const ctx = (extra: Partial<MsgContext> = {}) =>
+      ({ Provider: "discord", Surface: "discord", From: "discord:456", SenderId: "456", ...extra }) as MsgContext;
+    expect(resolveCommandAuthorization({ ctx: ctx(), cfg, commandAuthorized: true }).isAuthorizedSender).toBe(true);
+    expect(
+      resolveCommandAuthorization({ ctx: ctx({ SenderIdentityUnverified: true }), cfg, commandAuthorized: true })
+        .isAuthorizedSender,
+    ).toBe(false);
+  });
+});

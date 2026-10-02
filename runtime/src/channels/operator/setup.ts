@@ -196,6 +196,16 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         if (!channel) {
           return { handled: false };
         }
+        // A sender the channel could not verify answers nothing: an email
+        // forged in the operator's name must not settle their questions or
+        // approvals. It goes on to its conversation and to flows as before.
+        const senderUnverified = event?.senderIdentityUnverified === true;
+        if (senderUnverified) {
+          api.logger.info(
+            `[operator-channel] ${channel} sender not verified; not matched against open questions or approvals`,
+          );
+        }
+
         // The chat this inbound is about to run in: the channel's own
         // conversation, which is where the outbound copy went too.
         const replySessionKey =
@@ -206,14 +216,15 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         // operator's chat (infra/exec-approval-chat.ts): answered as the web
         // card answers, when the operator pressed it, and claimed either way.
         if (
-          await answerExecApprovalChoice({
+          !senderUnverified &&
+          (await answerExecApprovalChoice({
             content: typeof event.content === "string" ? event.content : undefined,
             channel,
             accountId: typeof event.accountId === "string" ? event.accountId : undefined,
             senderId: typeof event.senderId === "string" ? event.senderId : undefined,
             conversationId: typeof event.conversationId === "string" ? event.conversationId : undefined,
             isGroup: event?.isGroup === true,
-          })
+          }))
         ) {
           return { handled: true };
         }
@@ -223,7 +234,9 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
         // Discord's go to the handlers above). It answers the question it names and is
         // claimed, because a button press is not something to say to the
         // conversation's agent.
-        const choice = parseOperatorChoiceValue(typeof event.content === "string" ? event.content : undefined);
+        const choice = senderUnverified
+          ? null
+          : parseOperatorChoiceValue(typeof event.content === "string" ? event.content : undefined);
         if (choice) {
           await answerOperatorChoice({
             api,
@@ -249,15 +262,16 @@ export function setupOperatorChannel(api: EasyPluginApi): void {
             `[operator-channel] a ${channel} button press on message ${pressedMessageId} answers no question; continuing normal ${channel} conversation`,
           );
         }
-        const adapter = pressedMessageId
-          ? null
-          : (opGetAdapter(channel) ??
-            createConversationReplyAdapter({
-              channel,
-              log: {
-                info: (message) => api.logger.info(`[operator-channel/${channel}] ${message}`),
-              },
-            }));
+        const adapter =
+          pressedMessageId || senderUnverified
+            ? null
+            : (opGetAdapter(channel) ??
+              createConversationReplyAdapter({
+                channel,
+                log: {
+                  info: (message) => api.logger.info(`[operator-channel/${channel}] ${message}`),
+                },
+              }));
         if (adapter?.enabled()) {
           const result = await adapter.onInbound({
             channel,
@@ -454,6 +468,11 @@ async function tryBridgeInboundToFlowDispatcher(api: EasyPluginApi, event: any, 
         isGroup,
         replyToMessageId:
           typeof event?.metadata?.replyToMessageId === "string" ? event.metadata.replyToMessageId : null,
+        // Present only when true: a flow that asked the owner must not take
+        // this as the owner's answer.
+        ...(event?.senderIdentityUnverified === true || event?.metadata?.senderIdentityUnverified === true
+          ? { senderIdentityUnverified: true }
+          : {}),
       },
     };
 

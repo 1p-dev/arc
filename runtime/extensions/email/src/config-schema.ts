@@ -93,6 +93,31 @@ export const EmailFilterConfigSchema = z.object({
   // channel layer pre-filters; flows that want their own policy should
   // leave this on "off" and gate at the flow trigger / artifact level.
   requireDmarc: z.enum(["off", "not-fail", "quarantine", "strict"]).default("off"),
+  // Sender trust: the DMARC verdict an allowlisted sender's mail must meet for
+  // its From to count as that sender (owner authority included). Unlike
+  // requireDmarc it drops nothing: mail that misses it is delivered as before,
+  // to the agent and to flows, but as from an unverified sender. Same tiers as
+  // requireDmarc, read from the topmost Authentication-Results only; an
+  // `arc=pass` there (the receiving server vouching for a forwarding hop)
+  // stands in for a failed DMARC. ON by default, deliberately: "not-fail"
+  // changes nothing for a domain with no DMARC record ("none"). Optional so
+  // every account written before it still parses to the same shape; ABSENT
+  // MEANS "not-fail" (`resolveSenderTrustRequirement`), unlike the options
+  // above whose absence means off.
+  trustRequiresDmarc: z.enum(["off", "not-fail", "quarantine", "strict"]).optional(),
+  // The authserv-id your receiving server writes at the start of its
+  // Authentication-Results (Gmail: "mx.google.com"). When set, the topmost
+  // header must carry it, or the sender counts as unverified. A webhook
+  // account needs it for sender trust to apply at all: a relay's message may
+  // carry no header of its own, and then the topmost one is the sender's.
+  authServId: z.string().trim().min(1).optional(),
+  // ARC sealers trusted to vouch for forwarded mail whose DMARC broke on the
+  // way: the `d=` of the newest ARC-Seal before the receiving server, matched
+  // with its subdomains. Their seal counts only when the receiving server's
+  // ARC check passed and the sealer recorded DMARC pass at its own hop.
+  // Absent means Google and Microsoft 365 ("google.com", "microsoft.com");
+  // an empty list trusts no sealer.
+  trustedArcSealers: z.array(z.string().trim().min(1)).optional(),
   // SPF and DKIM gates, same shape and the same parsed auth results as DMARC.
   requireSpf: AuthRequirementSchema,
   requireDkim: AuthRequirementSchema,

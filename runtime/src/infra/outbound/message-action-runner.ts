@@ -12,6 +12,7 @@ import { hasPollCreationParams } from "../../poll-params.js";
 import { resolvePollMaxSelections } from "../../polls.js";
 import { buildChannelAccountBindings } from "../../routing/bindings.js";
 import { normalizeAgentId } from "../../routing/session-key.js";
+import { claimedPeerId, unverifiedPeerId } from "../../routing/unverified-peer.js";
 import { stripProgressNoteLines } from "../../shared/text/progress-notes.js";
 import { type GatewayClientMode, type GatewayClientName } from "../../utils/message-channel.js";
 import { throwIfAborted } from "./abort.js";
@@ -192,6 +193,56 @@ async function resolveChannel(
     params.channel = selection.channel;
   }
   return selection.channel;
+}
+
+/**
+ * How a recipient is compared with the address an unverified conversation
+ * claims: lowercased, the address inside `Name <address>`, and for an email
+ * address the `+tag` dropped, as email routing and reply threading key a
+ * correspondent. Matching more loosely than delivery only ever moves a send's
+ * thread and transcript to the unverified conversation; where it is delivered
+ * is unchanged.
+ */
+function recipientKey(raw: string): string {
+  const address = (/<([^>]+)>\s*$/.exec(raw.trim())?.[1] ?? raw).trim().toLowerCase();
+  const at = address.lastIndexOf("@");
+  return at > 0 ? `${address.slice(0, at).split("+")[0]}${address.slice(at)}` : address;
+}
+
+/**
+ * A chat with a sender the channel could not verify (its current conversation
+ * is `unverified:<address>`, `routing/unverified-peer.ts`) answers in that
+ * conversation, never in the verified one of the address it claimed. Run on
+ * the RESOLVED target, so a contact name, a `+tag` spelling or a list that
+ * includes the address is caught as well as the bare address: every such
+ * recipient is addressed as `unverified:<recipient>`, so the send threads,
+ * mirrors and is recorded in the unverified conversation, not the real
+ * correspondent's chat. The channel still delivers to the recipient as written.
+ */
+function redirectToUnverifiedConversation(
+  args: Record<string, unknown>,
+  toolContext: ChannelThreadingToolContext | undefined,
+): void {
+  const claimed = claimedPeerId(toolContext?.currentChannelId);
+  if (!claimed || typeof args.to !== "string" || !args.to.trim()) {
+    return;
+  }
+  const claimedKey = recipientKey(claimed);
+  const recipients = args.to
+    .split(/[;,]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  let changed = false;
+  const rewritten = recipients.map((recipient) => {
+    if (claimedPeerId(recipient) || recipientKey(recipient) !== claimedKey) {
+      return recipient;
+    }
+    changed = true;
+    return unverifiedPeerId((/<([^>]+)>\s*$/.exec(recipient)?.[1] ?? recipient).trim());
+  });
+  if (changed) {
+    args.to = rewritten.join(", ");
+  }
 }
 
 async function resolveActionTarget(params: {
@@ -712,6 +763,7 @@ export async function runMessageAction(input: RunMessageActionParams): Promise<M
     args: params,
     accountId,
   });
+  redirectToUnverifiedConversation(params, input.toolContext);
 
   enforceCrossContextPolicy({
     channel,

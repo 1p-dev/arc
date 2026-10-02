@@ -65,6 +65,16 @@ describe("emailOutbound.sendText optional fields", () => {
     h.sent.length = 0;
   });
 
+  it("mails an unverified conversation's address, threaded and recorded under that conversation", async () => {
+    await send({ to: "unverified:owner@example.com", text: "Did you send this?", subject: "A message in your name" });
+    const { input } = h.sent[0]!;
+    expect(input.to).toEqual([{ address: "owner@example.com" }]);
+    expect(input.sessionKey).toBe("agent:main:email:dm:unverified:owner@example.com");
+    // The verified address keeps its own thread.
+    await send({ to: "owner@example.com", text: "Hi" });
+    expect(h.sent[1]!.input.sessionKey).toBe("agent:main:email:dm:owner@example.com");
+  });
+
   it("maps subject + cc + bcc through to the SMTP send input", async () => {
     const res = await send({
       to: "a@example.com",

@@ -91,6 +91,34 @@ export type NormalisedInboundEmail = {
     dkim: "pass" | "fail" | "none";
     dmarc: "pass" | "fail" | "quarantine" | "reject" | "none";
   };
+  /**
+   * What the receiving server's own Authentication-Results (the topmost block,
+   * `inbound/auth-results.ts`) say about themselves. Absent on hand-built
+   * messages; `present: false` when the mail carried no Authentication-Results
+   * at all.
+   */
+  authHeader?: {
+    present: boolean;
+    /** The topmost header's authserv-id, lowercased, or null when it names none (Microsoft 365 writes none). */
+    authServId: string | null;
+    arc: "pass" | "fail" | "none";
+    /** An unterminated quoted string or comment in the block: it cannot be read with confidence. */
+    malformed?: boolean;
+    /**
+     * The newest ARC sealer before the receiving server, and the DMARC result
+     * it recorded at its own hop; null when there is none or the chain is
+     * ambiguous.
+     */
+    arcVouch?: { sealer: string; dmarc: string } | null;
+    /**
+     * The DMARC result as the receiving server recorded it, unrecognised ones
+     * (`permerror`, `temperror`) included; `authResults.dmarc` maps those to
+     * "none" for the filters and flows that read it.
+     */
+    dmarcResult?: string;
+  };
+  /** How many addresses the From header(s) named; more than one cannot be verified. */
+  fromAddressCount?: number;
   raw: { source: "imap" | "webhook"; accountId: string };
 };
 

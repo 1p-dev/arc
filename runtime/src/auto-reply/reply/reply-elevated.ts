@@ -182,6 +182,12 @@ export function resolveElevatedPermissions(params: {
     failures.push({ gate: "provider", key: "ctx.Provider" });
     return { enabled, allowed: false, failures };
   }
+  // Every allowFrom below matches on who the sender says it is, and the
+  // ingress could not verify that (`SenderIdentityUnverified`).
+  if (params.ctx.SenderIdentityUnverified === true) {
+    failures.push({ gate: "sender", key: "ctx.SenderIdentityUnverified" });
+    return { enabled, allowed: false, failures };
+  }
 
   const normalizedProvider = normalizeChannelId(params.provider);
   const fallbackAllowFrom = normalizedProvider

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { normaliseInbound, parseAuthenticationResults } from "../src/inbound/normalise.js";
+import {
+  describeAuthenticationResults,
+  normaliseInbound,
+  parseAuthenticationResults,
+} from "../src/inbound/normalise.js";
 
 const SIMPLE_EMAIL = `From: Alice <alice@customer.com>
 To: Support <support@example.com>
@@ -138,5 +142,43 @@ describe("parseAuthenticationResults", () => {
       dkim: "none",
       dmarc: "none",
     });
+  });
+});
+
+describe("only the topmost Authentication-Results counts", () => {
+  it("never merges a lower header into the receiving server's verdict", async () => {
+    const raw = SIMPLE_EMAIL.replace(
+      /Authentication-Results: .+\n/,
+      "Authentication-Results: mx.google.com; spf=fail smtp.mailfrom=evil.example; dkim=none; dmarc=fail header.from=customer.com\n" +
+        "Authentication-Results: evil.example; spf=pass; dkim=pass; dmarc=pass\n",
+    );
+    const msg = await normaliseInbound({ source: "imap", accountId: "support", raw });
+    expect(msg.authResults).toEqual({ spf: "fail", dkim: "none", dmarc: "fail" });
+    expect(msg.authHeader).toMatchObject({ present: true, authServId: "mx.google.com", arc: "none", malformed: false });
+  });
+
+  it("ignores verdicts quoted inside a comment", () => {
+    expect(parseAuthenticationResults("mx.google.com; arc=pass (i=1 dmarc=pass); dmarc=fail")).toMatchObject({
+      dmarc: "fail",
+    });
+    expect(
+      parseAuthenticationResults("mx.google.com; dmarc=fail; arc=pass (i=1 spf=pass dkim=pass dmarc=pass)"),
+    ).toEqual({ spf: "none", dkim: "none", dmarc: "fail" });
+  });
+
+  it("names who wrote the header, and reads its ARC verdict", () => {
+    expect(describeAuthenticationResults(null)).toEqual({ present: false, authServId: null, arc: "none" });
+    expect(describeAuthenticationResults("MX.Google.com; arc=pass (i=1); dmarc=fail")).toEqual({
+      present: true,
+      authServId: "mx.google.com",
+      arc: "pass",
+    });
+    // Microsoft 365 starts with a result and names no authserv-id.
+    expect(
+      describeAuthenticationResults(
+        "spf=pass (sender IP is 192.0.2.1) smtp.mailfrom=customer.com; dkim=pass header.d=customer.com;dmarc=pass action=none header.from=customer.com;compauth=pass reason=100",
+      ),
+    ).toEqual({ present: true, authServId: null, arc: "none" });
+    expect(describeAuthenticationResults("mx.example 1; arc=fail; dmarc=pass").arc).toBe("fail");
   });
 });
