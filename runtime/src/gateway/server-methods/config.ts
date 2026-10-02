@@ -85,7 +85,7 @@ async function writeConfigOrRespond(
 // router so it dry-runs / picks the right config-<section> child skill first.
 // UI callers (e.g. ProviderSetupScreen) acknowledge on the operator's behalf
 // since the UI path is human-supervised.
-function requireSkillsAcknowledgement(params: unknown, methodName: string, respond: RespondFn): boolean {
+export function requireSkillsAcknowledgement(params: unknown, methodName: string, respond: RespondFn): boolean {
   const ack = (params as { acknowledged_skills_loaded?: unknown }).acknowledged_skills_loaded;
   if (ack === true) {
     return true;

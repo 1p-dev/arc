@@ -14,7 +14,7 @@ disable-model-invocation: true
 
 - `type: "route"` (default if omitted) -- normal channel routing.
 - `type: "acp"` -- persistent ACP conversation binding (currently Discord, Telegram, Feishu only).
-- `type: "delivery"` -- pins one chat's outbound destination and links it both ways: `{ type: "delivery", sessionKey, destination: { channel, accountId?, to, threadId? }, comment? }`. A matching inbound sender lands back in the bound chat instead of forking a fresh per-sender one. Outbound precedence: an explicit target, then the channel the turn arrived on, then the binding, then the session's own fields. The destination is taken whole or not at all, and two delivery bindings for one session resolve to nothing. Note it carries NO `agentId` and NO `match` -- never assume every binding names an agent.
+- `type: "delivery"` -- pins one chat's outbound destination and links it both ways: `{ type: "delivery", sessionKey, destination: { channel, accountId?, to, threadId? }, comment? }`. A matching inbound sender lands back in the bound chat instead of forking a fresh per-sender one. A config write that drops a delivery binding does not unlink: legacy continuity puts the sender back in the main chat while its last reply route still names them and they have no chat of their own. Unlink with `easy agents unpin-delivery` or the `gateway` tool's `delivery.unpin` action (`config-session-commands`, "Where direct messages land"). Outbound precedence: an explicit target, then the channel the turn arrived on, then the binding, then the session's own fields. The destination is taken whole or not at all, and two delivery bindings for one session resolve to nothing. Note it carries NO `agentId` and NO `match` -- never assume every binding names an agent.
 
 Both shapes are `.strict()`.
 
@@ -115,14 +115,14 @@ root merge-patch, which replaces the array wholesale. It is a ROOT patch (RFC
 7386) with **no `path` argument**, so nest the value under `bindings` in `raw`;
 pass `baseHash` from `config.get` so a concurrent write is rejected rather than
 silently overwritten. Read the current value
-first, prepend the narrower binding, then write the full array back:
+first, prepend the narrower binding, then write the full array back, every existing binding included (each `type: "delivery"` binding too):
 
 ```
 runtime({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
     { type: "route", agentId: "designer", match: { channel: "telegram", peer: { kind: "direct", id: "555000123" } } },
-    { type: "route", agentId: "main", match: { channel: "telegram" } }
+    ...existing  // every binding config.get returned, each type: "delivery" one included
   ] }),
   acknowledged_skills_loaded: true,
   baseHash: "<from config.get>",
@@ -137,7 +137,7 @@ Note the narrower binding comes first.
 runtime({
   action: "config.patch",
   raw: JSON.stringify({ bindings: [
-    /* existing bindings... */
+    ...existing,  // every binding config.get returned, each type: "delivery" one included
     { type: "acp", agentId: "coder", acp: { mode: "persistent", backend: "acpx" }, match: { channel: "discord", guildId: "123", peer: { kind: "channel", id: "456" } } }
   ] }),
   acknowledged_skills_loaded: true,

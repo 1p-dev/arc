@@ -16,8 +16,8 @@ Strict object. Top-level keys:
 
 ```
 session.scope -- "per-sender" | "global"
-session.dmScope -- "main" | "per-peer" | "per-channel-peer" | "per-account-channel-peer"
-session.identityLinks -- Record<id, string[]> of cross-channel identity merging
+session.dmScope -- ignored by routing; see "Where direct messages land"
+session.identityLinks -- ignored by routing
 session.resetTriggers[]
 session.idleMinutes (positive int)
 session.reset.{mode,atHour,idleMinutes}      -- "daily" | "idle", atHour 0..23
@@ -57,17 +57,18 @@ Examples: `"7d"`, `"30d"`, `"2gb"`, `"512mb"`.
 
 ### `session.scope: "global"`
 
-All senders share one session. Use only when intentional -- per-sender is safer multi-user behaviour.
+It never merges channel chats: every channel message carries its own chat key. It renames the instance's main session to `global` and catches only messages that arrive with no chat key. Leave it at `per-sender`; to have a channel share the main chat, link it (below).
 
-### `session.dmScope` ladder
+### Where direct messages land
 
-Increasing isolation:
-- `"main"` -- one shared DM session.
-- `"per-peer"` -- one session per peer.
-- `"per-channel-peer"` -- isolate by channel and peer.
-- `"per-account-channel-peer"` -- additionally isolate by account.
+Every channel's direct messages get their own chat per sender: `agent:<agentId>:<channel>:<accountId>:direct:<senderId>`. So the operator's Telegram, Slack, WhatsApp and email each already have their own chat, and no setting merges them. `dmScope` is ignored by routing. It still matters in one place: left at `main` (the default), on Telegram, WhatsApp, Signal, LINE, Slack and Discord a message in the main chat from anyone but the one allow-listed owner does not move the main chat's reply route.
 
-Use isolated modes for shared inboxes and multi-account deployments.
+A channel shares the agent's main chat when it is linked: a `type: "delivery"` binding whose `sessionKey` is the main chat (`agent:<agentId>:main`) and whose `destination` is that channel, account and sender. Linked, the sender's messages and the copies of what the agent sends them land in the main chat, and the main chat replies there. An instance upgraded from before per-sender chats keeps the one channel its main chat was using linked, and heals that link by itself if a config write drops it.
+
+- Link: add the binding (see `config-bindings`), or `easy agents pin-delivery --session agent:<agentId>:main --channel <id> --account <id> --to <senderId>`.
+- Unlink: `easy agents unpin-delivery --session agent:<agentId>:main`, or the `gateway` tool's `delivery.unpin` action with `chat: "agent:<agentId>:main"` and `acknowledged_skills_loaded: true`. Only these unlink. A config write that drops the binding does not: the link heals and the sender stays in the main chat, as long as the main chat's last reply route still names them and they have no chat of their own. They also unlink a main chat that has no binding but whose replies still go to a sender.
+- An unlink sticks, across restarts too. The sender's next message starts their own chat for that channel; only linking them again undoes it. The main chat keeps its history and stops replying on that channel, so scheduled tasks and sentry alerts that name no channel stop reaching it as well. The new chat starts empty. Say both to the operator before unlinking.
+- An unlink made before this version was not recorded: run `unpin-delivery` again.
 
 ## `commands.*`
 
@@ -193,4 +194,4 @@ Session scope/reset changes apply on next session boundary. Maintenance changes 
 - **`pruneAfter: "7"` (no unit).** Default unit is days, so `"7"` resolves -- but `"7x"` is rejected with "invalid duration".
 - **`rotateBytes: "2 mb"` (with space).** Parser is lenient on whitespace, but malformed strings fail. Stick to `"2mb"`.
 - **`commands.bash: true` without `tools.elevated.enabled: true`.** Bash command exists but has no permission to run anything.
-- **`session.scope: "global"` in a multi-user channel.** Every user shares one session. Rarely what you want.
+- **`session.scope: "global"` to put every channel in one chat.** It does not; link the channels to the main chat instead.

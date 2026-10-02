@@ -16,6 +16,7 @@ import { updateSafeModeConfig } from "../infra/resource-safe-mode.js";
 import { deferGatewayRestartUntilIdle, emitGatewayRestart, setGatewaySigusr1RestartPolicy } from "../infra/restart.js";
 import type { SentryRunner } from "../infra/sentry-runner.js";
 import { getTotalQueueSize } from "../process/command-queue.js";
+import { reconcileMainChatLinks } from "../routing/legacy-dm-resume.js";
 import type { ChannelHealthMonitor } from "./channel-health-monitor.js";
 import type { ChannelKind } from "./config-reload-plan.js";
 import type { GatewayReloadPlan } from "./config-reload.js";
@@ -226,6 +227,17 @@ export function createGatewayReloadHandlers(params: {
     // One pass applies every concurrency cap — lane widths AND the global
     // turn budget (#223) — so maxConcurrentTurns hot-reloads with the rest.
     applyGatewayLaneConcurrency(nextConfig);
+
+    // A bindings change brings the operator's explicit unlinks in line: a sender
+    // pinned to that main chat again is linked again, and the main chat's record of
+    // every other unlinked sender is cleared (the CLI that unlinked them cannot write
+    // the session store). A binding merely absent is never taken as an unlink.
+    // Detached: it never throws and must not hold up the reload.
+    if (plan.changedPaths.some((changed) => changed === "bindings" || changed.startsWith("bindings."))) {
+      void reconcileMainChatLinks({ cfg: nextConfig, log: (message) => params.logReload.info(message) }).catch(
+        (err: unknown) => params.logReload.warn(`main chat links not reconciled: ${String(err)}`),
+      );
+    }
 
     if (plan.hotReasons.length > 0) {
       params.logReload.info(`config hot reload applied (${plan.hotReasons.join(", ")})`);

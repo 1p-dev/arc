@@ -110,6 +110,7 @@ const ADVERTISED = [
   "chat.rewind",
   "chat.send",
   "config.apply",
+  "config.delivery.unpin",
   "config.get",
   "config.openFile",
   "config.patch",

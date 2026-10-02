@@ -68,3 +68,35 @@ describe("gateway config.get path", () => {
     ).rejects.toThrow("Config path not found: channels.signal");
   });
 });
+
+describe("gateway delivery.unpin", () => {
+  it("asks the runtime to unlink the named chat", async () => {
+    callGatewayTool.mockClear();
+
+    await tool.execute("call3", {
+      action: "delivery.unpin",
+      chat: "agent:main:main",
+      acknowledged_skills_loaded: true,
+    });
+
+    expect(callGatewayTool).toHaveBeenCalledWith("config.delivery.unpin", expect.any(Object), {
+      sessionKey: "agent:main:main",
+      acknowledged_skills_loaded: true,
+    });
+  });
+
+  it("passes a missing skills acknowledgement on as false, for the runtime to refuse", async () => {
+    callGatewayTool.mockClear();
+
+    await tool.execute("call5", { action: "delivery.unpin", chat: "agent:main:main" });
+
+    expect(callGatewayTool).toHaveBeenCalledWith("config.delivery.unpin", expect.any(Object), {
+      sessionKey: "agent:main:main",
+      acknowledged_skills_loaded: false,
+    });
+  });
+
+  it("needs the chat to unlink", async () => {
+    await expect(tool.execute("call4", { action: "delivery.unpin" })).rejects.toThrow(/chat/);
+  });
+});

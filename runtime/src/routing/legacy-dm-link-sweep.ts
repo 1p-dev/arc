@@ -5,6 +5,7 @@ import { SessionStore } from "../config/sessions.js";
 import { resolveStorePath } from "../config/sessions/paths.js";
 import type { AgentDeliveryBinding } from "../config/types.js";
 import { readLegacyDirectMarker } from "./legacy-dm-resume.js";
+import { isMainChatSenderUnlinked } from "./main-chat-links.js";
 import {
   buildAgentMainSessionKey,
   buildAgentPeerSessionKey,
@@ -84,6 +85,12 @@ export async function runLegacyDeliveryLinkSweep(params: {
       const peerKey = [marker.channel, marker.accountId, marker.peerId].join("\t");
       if (pinnedPeers.has(peerKey)) {
         skip("peer already pinned elsewhere");
+        continue;
+      }
+      // The operator explicitly unlinked this sender. The marker outlives the binding,
+      // so without this every boot would write the link straight back.
+      if (isMainChatSenderUnlinked({ sessionKey: mainSessionKey, ...marker })) {
+        skip("operator unlinked this peer from the main chat");
         continue;
       }
 
