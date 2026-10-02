@@ -122,6 +122,21 @@ async function handleFileConsentInvoke(context: MSTeamsTurnContext, log: MSTeams
   return true;
 }
 
+/**
+ * The turn context as the handler keeps it past the request: the activity as
+ * it is now, and sends that go to the live context while it lasts and throw
+ * the SDK's revoked-proxy error after, which the senders turn into proactive
+ * sends.
+ */
+export function detachMSTeamsTurnContext(live: MSTeamsTurnContext): MSTeamsTurnContext {
+  const activity = live.activity;
+  return {
+    activity,
+    sendActivity: async (textOrActivity) => await live.sendActivity(textOrActivity),
+    sendActivities: async (activities) => await live.sendActivities(activities),
+  };
+}
+
 export function registerMSTeamsHandlers<T extends MSTeamsActivityHandler>(
   handler: T,
   deps: MSTeamsMessageHandlerDeps,
@@ -156,11 +171,19 @@ export function registerMSTeamsHandlers<T extends MSTeamsActivityHandler>(
   }
 
   handler.onMessage(async (context, next) => {
-    try {
-      await handleTeamsMessage(context as MSTeamsTurnContext);
-    } catch (err) {
+    // Acknowledge the activity at once and run the turn after. The Bot
+    // Framework holds the webhook request open until this handler returns
+    // and expects an answer within 15 seconds; the server's 30-second socket
+    // timeout (`webhook-timeouts.ts`) cut a longer turn's request off, and
+    // the service then reports the delivery as failed or sends it again. The
+    // reply still goes out: once the turn's context is revoked, every send
+    // falls back to a proactive one (`withRevokedProxyFallback`), in the
+    // thread the message came from. The handler works on a copy of the
+    // activity taken now, since reading a revoked context throws.
+    const turn = detachMSTeamsTurnContext(context as MSTeamsTurnContext);
+    void handleTeamsMessage(turn).catch((err: unknown) => {
       deps.runtime.error?.(`msteams handler failed: ${String(err)}`);
-    }
+    });
     await next();
   });
 
