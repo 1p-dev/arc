@@ -240,3 +240,81 @@ describe("direct skill-save recognition", () => {
     expect(isDirectSkillSave("project_skills_admin", { action: "create", skill: "example" })).toBe(false);
   });
 });
+
+describe("detectToolFailure — expected answers that are not faults (v0.3.282 shakedown)", () => {
+  // v0.3.282 shakedown: the save-a-lesson nudge fired on `which` exiting 1 for
+  // a program that is not installed. The exit code is the probe's answer.
+  it("treats a probe that answered with its exit code alone as expected", () => {
+    for (const [command, exitCode] of [["which gemini", 1], ["test -f REVIEW.md", 1], ["grep -q zz notes.md", 1]] as const) {
+      const exitLine = `(Command exited with code ${exitCode})`;
+      const failure = detectToolFailure({
+        toolName: "exec",
+        isError: false,
+        details: { status: "completed", exitCode, aggregated: `\n\n${exitLine}` },
+        content: [{ type: "text", text: `[workspace: Testing Workspace]\n\n${exitLine}` }],
+      });
+      expect(failure, command).toEqual({ summary: expect.stringContaining(exitLine), exploratory: true });
+    }
+  });
+
+  it("keeps the nudge for a command that printed an error before exiting non-zero", () => {
+    const failure = detectToolFailure({
+      toolName: "exec",
+      isError: false,
+      details: {
+        status: "completed",
+        exitCode: 1,
+        aggregated: "Traceback (most recent call last):\nValueError: bad header\n\n(Command exited with code 1)",
+      },
+      content: [{
+        type: "text",
+        text: "Traceback (most recent call last):\nValueError: bad header\n\n(Command exited with code 1)",
+      }],
+    });
+    expect(failure?.exploratory).toBe(false);
+  });
+
+  it("keeps the nudge for a command exec reports as failed, silent or not", () => {
+    const failure = detectToolFailure({
+      toolName: "exec",
+      isError: true,
+      details: { status: "failed", exitCode: 127, aggregated: "" },
+      content: [{ type: "text", text: "sh: 1: gemini: not found\n\nCommand not found" }],
+    });
+    expect(failure?.exploratory).toBe(false);
+  });
+
+  it("treats a read of a file that is not there as expected, and other read errors as faults", () => {
+    // The flowdown pre-flight reads REVIEW.md before it has written one.
+    expect(
+      detectToolFailure({
+        toolName: "read",
+        isError: true,
+        content: [{ type: "text", text: "ENOENT: no such file or directory, access '/ws/flows/x/REVIEW.md'" }],
+      })?.exploratory,
+    ).toBe(true);
+    expect(
+      detectToolFailure({
+        toolName: "read",
+        isError: false,
+        details: { status: "error", tool: "read", error: "ENOENT: no such file or directory, access '/ws/REVIEW.md'" },
+      })?.exploratory,
+    ).toBe(true);
+    expect(
+      detectToolFailure({
+        toolName: "read",
+        isError: true,
+        content: [{ type: "text", text: "EACCES: permission denied, open '/ws/secret.md'" }],
+      })?.exploratory,
+    ).toBe(false);
+    // The errno is read for the file-reading tool only: a shell's missing
+    // file stays a fault unless it answered with its exit code alone.
+    expect(
+      detectToolFailure({
+        toolName: "write",
+        isError: true,
+        content: [{ type: "text", text: "ENOENT: no such file or directory, open '/ws/missing/dir/x.md'" }],
+      })?.exploratory,
+    ).toBe(false);
+  });
+});

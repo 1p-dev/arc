@@ -22,3 +22,14 @@ export const EXEC_DISK_SAFEGUARD_STOP_TEXT =
 export const EXEC_CANCELLED_STOP_TEXT =
   "Command cancelled before it finished: it was stopped with process kill, or the run that started it was stopped. " +
   "The command did not fail on its own.";
+
+/**
+ * The line exec appends when a command ran to its end and exited non-zero.
+ * The turn-failure classifier reads it back: a command whose whole output is
+ * this line answered with its exit code alone (`which` for a program that is
+ * not installed, `test -f` for a file that is not there), which is a probe's
+ * answer, not a fault to save a lesson about.
+ */
+export function execExitCodeLine(exitCode: number): string {
+  return `(Command exited with code ${exitCode})`;
+}

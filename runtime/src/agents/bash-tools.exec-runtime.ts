@@ -39,7 +39,11 @@ import { deliverDurableWake } from "./durable-wake-ledger.js";
 // caller and suite already reaches for them.
 export { EXEC_COMPLETION_OWN_WORK_NOTE, flushExecWakeSummaryForTests, resetExecWakeBudgetsForTests };
 import { describeExecOutputFile, openExecOutputFile, type ExecOutputFileSink } from "./bash-tools.exec-output-file.js";
-import { EXEC_CANCELLED_STOP_TEXT, EXEC_DISK_SAFEGUARD_STOP_TEXT } from "./bash-tools.exec-stop-reasons.js";
+import {
+  EXEC_CANCELLED_STOP_TEXT,
+  EXEC_DISK_SAFEGUARD_STOP_TEXT,
+  execExitCodeLine,
+} from "./bash-tools.exec-stop-reasons.js";
 import { buildDockerExecArgs, chunkString, clampWithDefault, readEnvInt } from "./bash-tools.shared.js";
 import { buildCursorPositionResponse, stripDsrRequests } from "./pty-dsr.js";
 import { getShellConfig, sanitizeBinaryOutput } from "./shell-utils.js";
@@ -622,7 +626,7 @@ export function buildExecExitOutcome(params: {
   const isShellFailure = exitCode === 126 || exitCode === 127;
   const status: ExecProcessOutcome["status"] = isNormalExit && !isShellFailure ? "completed" : "failed";
   if (status === "completed") {
-    const exitMsg = exitCode !== 0 ? `\n\n(Command exited with code ${exitCode})` : "";
+    const exitMsg = exitCode !== 0 ? `\n\n${execExitCodeLine(exitCode)}` : "";
     return {
       status: "completed",
       exitCode,

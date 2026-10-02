@@ -19,7 +19,11 @@
 import { truncateForModel } from "../../infra/truncate-for-model.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
-import { EXEC_CANCELLED_STOP_TEXT, EXEC_DISK_SAFEGUARD_STOP_TEXT } from "../bash-tools.exec-stop-reasons.js";
+import {
+  EXEC_CANCELLED_STOP_TEXT,
+  EXEC_DISK_SAFEGUARD_STOP_TEXT,
+  execExitCodeLine,
+} from "../bash-tools.exec-stop-reasons.js";
 import { TOOL_NOT_FOUND_MESSAGE_REGEX } from "../tools/policy/not-found.js";
 import {
   isMarkedToolRefusal,
@@ -238,6 +242,38 @@ function shouldScanShellFailureText(toolName: unknown): boolean {
   return SHELL_TEXT_FAILURE_TOOLS.has(toolName.trim());
 }
 
+/**
+ * A probe that answered with its exit code alone: a shell command that ran to
+ * its end (`status: "completed"`), exited non-zero and printed nothing but
+ * exec's exit line. `which` for a program that is not installed, `test -f` or
+ * `[ -e ]` for a file that is not there, `grep -q` with no match: the exit code
+ * IS the answer, and the v0.3.282 shakedown watched the save-a-lesson nudge
+ * fire on `which` exiting 1. A command that printed anything, or that exec
+ * reports as failed (a timeout, a signal, 126 or 127), keeps the nudge.
+ */
+function isExitCodeOnlyProbe(toolName: unknown, details: Record<string, unknown> | undefined): boolean {
+  if (!details || !shouldScanShellFailureText(toolName) || details.status !== "completed") {
+    return false;
+  }
+  const exitCode = details.exitCode;
+  if (typeof exitCode !== "number" || exitCode === 0 || typeof details.aggregated !== "string") {
+    return false;
+  }
+  return details.aggregated.replace(execExitCodeLine(exitCode), "").trim() === "";
+}
+
+/**
+ * The file-reading tool, for which a file that is not there is an answer to
+ * "is it there?", not a fault: the flowdown pre-flight reads `REVIEW.md`
+ * before it writes it. Read from the errno code (`ENOENT`) the error carries,
+ * never from the sentence around it.
+ */
+const FILE_READ_TOOLS: ReadonlySet<string> = new Set(["read"]);
+
+function isMissingFileRead(toolName: unknown, summary: string): boolean {
+  return typeof toolName === "string" && FILE_READ_TOOLS.has(toolName.trim()) && /\bENOENT\b/.test(summary);
+}
+
 function isNonLearnableTransientTransport(value: unknown): boolean {
   const text = typeof value === "string" ? value : summariseError(value);
   return NON_LEARNABLE_TRANSIENT_TRANSPORT_REGEX.test(text);
@@ -440,7 +476,8 @@ export function detectToolFailure(input: {
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
         isPlatformStoppedCommand(r) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
-        isNonLearnableTransientTransport(summary),
+        isNonLearnableTransientTransport(summary) ||
+        isMissingFileRead(input.toolName, summary),
     };
   }
   if (input?.error) {
@@ -453,7 +490,8 @@ export function detectToolFailure(input: {
         ABORT_SYNTHETIC_MESSAGE_REGEX.test(summary) ||
         isPlatformStoppedCommand(input.error) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
-        isNonLearnableTransientTransport(summary),
+        isNonLearnableTransientTransport(summary) ||
+        isMissingFileRead(input.toolName, summary),
     };
   }
   // Structured details envelope — the authoritative discriminator for tools that
@@ -495,7 +533,8 @@ export function detectToolFailure(input: {
         errorKind === "transient" ||
         isPlatformRefusal({ code, envelope }) ||
         isPlatformStoppedCommand(envelope.error?.message ?? envelope.message ?? envelope.error) ||
-        NON_LEARNABLE_VALIDATION_REGEX.test(summary);
+        NON_LEARNABLE_VALIDATION_REGEX.test(summary) ||
+        isMissingFileRead(input?.toolName, summary);
       return {
         summary,
         exploratory,
@@ -548,7 +587,8 @@ export function detectToolFailure(input: {
         TOOL_NOT_FOUND_MESSAGE_REGEX.test(text) ||
         isPlatformStoppedCommand(text) ||
         NON_LEARNABLE_VALIDATION_REGEX.test(text) ||
-        isNonLearnableTransientTransport(text),
+        isNonLearnableTransientTransport(text) ||
+        isExitCodeOnlyProbe(input?.toolName, envelope),
     };
   }
   // "Tool X not found" on its own doesn't match the shell-error markers above,
