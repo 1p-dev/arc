@@ -27,7 +27,7 @@ what:
 refuses nothing, and `enforce` refuses. The line names the check, a reason code
 and the gateway id, never a token.
 
-The two labels below are also in the runtime (`runtime/src/voice/tunnel.ts`);
+The two labels below are also in the runtime (`runtime/src/voice/gateway-identity.ts`);
 the shared test vector in `tests/test_voice_auth.py` and
 `runtime/src/voice/tunnel.test.ts` fails when they drift apart.
 """

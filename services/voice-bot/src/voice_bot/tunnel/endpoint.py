@@ -56,14 +56,6 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
         await ws.close(code=4001, reason="tunnel authentication failed")
         return
 
-    await ws.send_text(json.dumps({
-        "type": "auth_ok",
-        "gatewayId": gateway_id,
-        "version": get_version(),
-        "capabilities": ["preparation-ack-v1"],
-    }))
-    logger.info("tunnel authenticated: gateway=%s verified=%s", log_id, auth.verified)
-
     # ---- Heartbeat task ----
     async def _heartbeat() -> None:
         try:
@@ -81,10 +73,21 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
         except asyncio.CancelledError:
             pass
 
-    heartbeat_task = asyncio.create_task(_heartbeat())
-
-    # ---- Message loop ----
+    # From here the connection is registered, so every exit, including a
+    # client that drops before auth_ok reaches it, must unregister it.
+    heartbeat_task: asyncio.Task | None = None
     try:
+        await ws.send_text(json.dumps({
+            "type": "auth_ok",
+            "gatewayId": gateway_id,
+            "version": get_version(),
+            "capabilities": ["preparation-ack-v1"],
+        }))
+        logger.info("tunnel authenticated: gateway=%s verified=%s", log_id, auth.verified)
+
+        heartbeat_task = asyncio.create_task(_heartbeat())
+
+        # ---- Message loop ----
         while True:
             raw = await ws.receive_text()
             await conn.dispatch(raw)
@@ -93,6 +96,7 @@ async def tunnel_endpoint(ws: WebSocket, *, auth_mode: str = DEFAULT_AUTH_MODE) 
     except Exception:
         logger.exception("tunnel error: gateway=%s", log_id)
     finally:
-        heartbeat_task.cancel()
+        if heartbeat_task is not None:
+            heartbeat_task.cancel()
         conn.fail_all(f"tunnel disconnected for gateway {log_id}")
         registry.unregister(gateway_id, conn)

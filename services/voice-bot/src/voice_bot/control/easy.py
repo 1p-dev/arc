@@ -17,14 +17,28 @@ class EasyControlError(Exception):
         return self.message
 
 
-async def _tunnel_request(session: SessionDescriptor, action: str, payload: dict[str, Any]) -> dict[str, Any]:
-    """Send a control request through the tunnel to the gateway."""
+async def _tunnel_request(
+    session: SessionDescriptor,
+    action: str,
+    payload: dict[str, Any],
+    *,
+    in_progress: bool = True,
+) -> dict[str, Any]:
+    """Send a control request through the tunnel to the gateway.
+
+    A request for a call in progress follows the runtime to its tunnel under
+    its other id after a restart (TunnelRegistry.get_for_call); starting a
+    call (`in_progress=False`) uses the tunnel under the id itself only.
+    """
     from voice_bot.tunnel.registry import get_registry
 
     if not session.gateway_id:
         raise EasyControlError("gateway_id is required for Easy control operations")
 
-    tunnel = get_registry().get(session.gateway_id)
+    registry = get_registry()
+    tunnel = (
+        registry.get_for_call(session.gateway_id) if in_progress else registry.get(session.gateway_id)
+    )
     if tunnel is None:
         raise EasyControlError(
             f"No tunnel connection for gateway {session.gateway_id}. "
@@ -88,7 +102,7 @@ def _session_payload(session: SessionDescriptor) -> dict[str, Any]:
 
 
 async def start_voice_session(session: SessionDescriptor, config: AppConfig) -> SessionDescriptor:
-    result = await _tunnel_request(session, "start", _session_payload(session))
+    result = await _tunnel_request(session, "start", _session_payload(session), in_progress=False)
     session_payload = result.get("session") if isinstance(result, dict) else None
     if not isinstance(session_payload, dict):
         raise EasyControlError("Easy voice session start returned no session payload.")

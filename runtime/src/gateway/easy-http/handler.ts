@@ -21,9 +21,9 @@ import { ttlForAgent, vaultInvalidate, vaultStore } from "../../vault/secret-tra
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
 import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.js";
 import { saveAgentImportedVaultCredential, saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
-import { getVoiceBotPublicUrl, hasVoiceBotUrl, setAgentVoiceConfig } from "../../voice/config.js";
+import { getVoiceBotPublicUrl, setAgentVoiceConfig } from "../../voice/config.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials } from "../../voice/credentials.js";
-import { deriveGatewayId } from "../../voice/gateway-identity.js";
+import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import {
   endVoiceSession,
   getVoiceSession,
@@ -177,16 +177,12 @@ function getGatewayToken(): string | undefined {
 
 /**
  * The id the voice tunnel connects with, for the legacy voice-session route's
- * answer. Mirrors getGatewayToken(): env wins, then the same openclaw.json
- * config the tunnel reads. Derived by the one owner (`voice/gateway-identity.ts`),
- * so it is the id the voice-bot routes this runtime's calls by.
+ * answer: read from the tunnel client itself, so it is the id the voice-bot
+ * routes this runtime's calls by and there is no second derivation to drift.
+ * Undefined when this runtime has no voice tunnel.
  */
 export function getVoiceGatewayId(): string | undefined {
-  const token = getGatewayToken();
-  if (!token || !hasVoiceBotUrl()) {
-    return undefined;
-  }
-  return deriveGatewayId(token);
+  return getVoiceTunnelClient()?.getGatewayId();
 }
 
 function timingSafeCompare(a: string, b: string): boolean {

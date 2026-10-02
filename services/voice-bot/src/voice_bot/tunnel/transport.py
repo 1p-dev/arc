@@ -51,7 +51,9 @@ class TunnelTransport(httpx.AsyncBaseTransport):
         self._registry = registry
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        tunnel = self._registry.get(self._gateway_id)
+        # A call in progress: it follows its runtime across a restart under its
+        # other id (TunnelRegistry.get_for_call).
+        tunnel = self._registry.get_for_call(self._gateway_id)
         if tunnel is None:
             raise httpx.ConnectError(f"no tunnel for gateway {self._gateway_id}")
 
