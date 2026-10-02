@@ -38,6 +38,7 @@ import {
   MessageTime,
 } from "@/components/assistant-ui/thread/message-parts";
 import { SmartText } from "@/components/assistant-ui/thread/smart-text";
+import { ShowMoreClamp } from "@/components/chat/ShowMoreClamp";
 import type { UiTeamChatRecord } from "@/lib/message-converter";
 
 export interface TeamChatStatusNote {
@@ -434,12 +435,16 @@ export const TeamChatMessageCard = memo(function TeamChatMessageCard({
       <div className="text-foreground pb-3 text-[15px] [&_.prose]:text-[15px]">
         {/* The tint is the only visual difference from a normal assistant
             reply -- it marks the words as a teammate's, not this agent's. */}
-        <div className="group/message-copy relative mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5">
+        <div className="group/message-copy relative mt-1 rounded-lg bg-muted/60 px-3.5 py-2.5" data-team-chat-body="true">
           <MessageCopyButton
             text={displayText}
             className="absolute right-2 top-[10px] z-10 bg-transparent shadow-none"
           />
-          <SmartText text={displayText} />
+          {/* A long message shows its first five lines and "Show more"; the
+              copy button above still copies all of it. */}
+          <ShowMoreClamp storeKey={`team-chat:${createdAt?.getTime() ?? ""}:${displayText}`}>
+            <SmartText text={displayText} />
+          </ShowMoreClamp>
         </div>
       </div>
       <div className="flex h-[30px] items-center gap-2 -mt-2 mb-1">

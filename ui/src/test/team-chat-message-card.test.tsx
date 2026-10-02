@@ -101,7 +101,7 @@ describe("TeamChatMessageCard", () => {
     expect(screen.getByText("Eira").parentElement?.nextElementSibling).toContainElement(
       messageBody,
     );
-    expect(messageBody.parentElement).toHaveClass("bg-muted/60");
+    expect(messageBody.closest("[data-team-chat-body]")).toHaveClass("bg-muted/60");
     expect(screen.getByText("Eira")).toBeInTheDocument();
     expect(screen.getByText("to")).toHaveClass("sr-only");
     expect(screen.getByText("Yuna")).toBeInTheDocument();
@@ -153,7 +153,7 @@ describe("TeamChatMessageCard", () => {
     expect(mobileSourceAvatar.closest("button")).toHaveClass("md:hidden");
     expect(desktopSourceAvatar.closest("button")?.nextElementSibling).toContainElement(messageBody);
     expect(mobileSourceAvatar.closest("button")?.parentElement?.parentElement).toContainElement(messageBody);
-    expect(messageBody.parentElement).toHaveClass("bg-muted/60");
+    expect(messageBody.closest("[data-team-chat-body]")).toHaveClass("bg-muted/60");
     const copyButton = screen.getByRole("button", { name: "Copy" });
     expect(copyButton).toHaveAttribute(
       "data-copy-text",
@@ -166,7 +166,7 @@ describe("TeamChatMessageCard", () => {
       "bg-transparent",
       "shadow-none",
     );
-    expect(copyButton.parentElement).toBe(messageBody.parentElement);
+    expect(copyButton.parentElement).toBe(messageBody.closest("[data-team-chat-body]"));
     expect(screen.getAllByRole("img")).toHaveLength(2);
   });
 });
@@ -208,7 +208,7 @@ describe("TeamChatMessageCard and a sender on another instance", () => {
     expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
     // The words are in the card body -- the left-hand teammate presentation --
     // and not in an operator bubble.
-    expect(screen.getByText("Morning -- can you look at the copy?").parentElement).toHaveClass(
+    expect(screen.getByText("Morning -- can you look at the copy?").closest("[data-team-chat-body]")).toHaveClass(
       "bg-muted/60",
     );
   });
@@ -288,7 +288,7 @@ describe("TeamChatMessageCard and a sender on another instance", () => {
 
     expect(screen.getByText("Robin")).toBeInTheDocument();
     expect(document.querySelector("[data-remote-agent-badge]")).toBeNull();
-    expect(screen.getByText("Any chance you could look at this?").parentElement).toHaveClass(
+    expect(screen.getByText("Any chance you could look at this?").closest("[data-team-chat-body]")).toHaveClass(
       "bg-muted/60",
     );
   });
