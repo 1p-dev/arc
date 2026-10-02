@@ -20,7 +20,7 @@ import type { ControlUiRootState } from "./control-ui.js";
 import { createEasyAuthHttpHandler } from "./easy-auth-http.js";
 import { getProcessEasyAuthService } from "./easy-auth-process.js";
 import type { HooksConfigResolved } from "./hooks.js";
-import { isLoopbackHost, resolveGatewayListenHosts } from "./net.js";
+import { isLoopbackHost, resolveGatewayListenHosts, resolveRequestClientIp } from "./net.js";
 import {
   createGatewayBroadcaster,
   type GatewayBroadcastFn,
@@ -163,7 +163,18 @@ export async function createGatewayRuntimeState(params: {
       log: params.logPlugins,
     });
     const easyAuthService = await getProcessEasyAuthService();
-    const handleEasyPublicRequest = createEasyAuthHttpHandler({ service: easyAuthService });
+    const handleEasyPublicRequest = createEasyAuthHttpHandler({
+      service: easyAuthService,
+      // The sign-in throttle counts per visitor, so it reads the address the
+      // same way the hooks do: through the gateway's trusted proxies.
+      resolveClientIp: (req) => {
+        const clientIpConfig = params.getHookClientIpConfig();
+        return (
+          resolveRequestClientIp(req, clientIpConfig.trustedProxies, clientIpConfig.allowRealIpFallback === true) ??
+          req.socket?.remoteAddress
+        );
+      },
+    });
     const handleEasyInternalRequest = createEasyAuthHttpHandler({
       service: easyAuthService,
       allowInternal: true,
