@@ -25,9 +25,26 @@ const SLACK_REPLY_ACTION_IDS = new Set<string>([
   LEGACY_SLACK_REPLY_SELECT_ACTION_ID,
 ]);
 
-/** Did this click come from one of our reply blocks, under either spelling? */
+/**
+ * Slack refuses a block whose elements share an `action_id` (`invalid_blocks`,
+ * "action_id already exists"), so each reply button carries its own: the reply
+ * id and the button's place in its row, `easy:reply_button:1`.
+ */
+export function slackReplyButtonActionId(index: number): string {
+  return `${SLACK_REPLY_BUTTON_ACTION_ID}:${index}`;
+}
+
+/** Did this click come from one of our reply blocks, under either spelling, with or without a button's place? */
 export function isSlackReplyActionId(actionId: string): boolean {
-  return SLACK_REPLY_ACTION_IDS.has(actionId);
+  if (SLACK_REPLY_ACTION_IDS.has(actionId)) {
+    return true;
+  }
+  const separator = actionId.lastIndexOf(":");
+  return (
+    separator > 0 &&
+    /^\d+$/.test(actionId.slice(separator + 1)) &&
+    SLACK_REPLY_ACTION_IDS.has(actionId.slice(0, separator))
+  );
 }
 
 /**
@@ -74,7 +91,7 @@ export function buildSlackInteractiveBlocks(interactive?: InteractiveReply): Sla
         block_id: `${SLACK_REPLY_BUTTONS_BLOCK_ID_PREFIX}${++state.buttonIndex}`,
         elements: block.buttons.map((button, choiceIndex) => ({
           type: "button",
-          action_id: SLACK_REPLY_BUTTON_ACTION_ID,
+          action_id: slackReplyButtonActionId(choiceIndex),
           text: {
             type: "plain_text",
             text: truncateSlackText(button.label, SLACK_PLAIN_TEXT_MAX),

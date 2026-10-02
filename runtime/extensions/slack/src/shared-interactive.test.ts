@@ -77,7 +77,7 @@ describe("buildSlackInteractiveBlocks", () => {
       }>;
     };
 
-    expect(buttonBlock.elements?.[0]?.action_id).toBe("easy:reply_button");
+    expect(buttonBlock.elements?.[0]?.action_id).toBe("easy:reply_button:0");
     expect(buttonBlock.elements?.[0]?.value).toBe("pluginbind:approval-123:o");
     expect(selectBlock.elements?.[0]?.action_id).toBe("easy:reply_select");
     expect(selectBlock.elements?.[0]?.options?.[0]?.value).toBe("codex:approve:thread-1");
