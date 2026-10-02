@@ -8,6 +8,7 @@ import {
   FAIL,
   NOT_RUN,
   PASS,
+  classifySocket,
   countVoiceTurns,
   decodeVoiceFrame,
   energyInWindows,
@@ -159,6 +160,31 @@ test("voiceViolations counts every connect-src refusal and anything on the voice
     ["connect-src", "media-src"],
   );
   assert.deepEqual(voiceViolations(violations, null).map((v) => v.directive), ["connect-src"]);
+});
+
+// ── Sockets ──────────────────────────────────────────────────────────────────
+
+test("classifySocket finds the audio socket on Kubernetes and on a bare-metal host", () => {
+  // Kubernetes: the runtime socket is /ws on the tenant, the audio socket is on the cluster's voice host.
+  assert.equal(classifySocket("wss://ai.example/ws", "ai.example"), "runtime");
+  assert.equal(classifySocket(`wss://voice.cluster.example/voice-bot/ws/${UUID}`, "ai.example"), "voice");
+  // Bare metal (mai): the runtime socket is the bare origin, the audio socket is on the same host.
+  assert.equal(classifySocket("wss://mai.example/", "mai.example"), "runtime");
+  assert.equal(classifySocket(`wss://mai.example/voice-bot/ws/${UUID}`, "mai.example"), "voice");
+  // A voice-bot served at its root, as in local development.
+  assert.equal(classifySocket(`ws://127.0.0.1:7860/ws/${UUID}`, "localhost:3248"), "voice");
+});
+
+test("classifySocket counts nothing else as the call's socket", () => {
+  // The old rule took any socket that was not the tenant's /ws: on mai that was the runtime socket.
+  assert.notEqual(classifySocket("wss://mai.example/", "mai.example"), "voice");
+  assert.equal(classifySocket("wss://other.example/ws", "mai.example"), "other");
+  assert.equal(classifySocket("wss://other.example/", "mai.example"), "other");
+  assert.equal(classifySocket("wss://mai.example/voice-bot/ws/", "mai.example"), "runtime");
+  assert.equal(classifySocket(`wss://mai.example/voice-bot/ws/${UUID}/extra`, "mai.example"), "runtime");
+  assert.equal(classifySocket(`https://mai.example/voice-bot/ws/${UUID}`, "mai.example"), "other");
+  assert.equal(classifySocket("not a url", "mai.example"), "other");
+  assert.equal(classifySocket(undefined, "mai.example"), "other");
 });
 
 // ── Transcript ───────────────────────────────────────────────────────────────

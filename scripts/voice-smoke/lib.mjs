@@ -280,6 +280,37 @@ export function voiceViolations(violations, voiceHost) {
   });
 }
 
+// ── Sockets ──────────────────────────────────────────────────────────────────
+
+// The voice-bot's audio socket is `/ws/<session id>` under its public URL
+// (docs/technical/subsystems/voice.md), so the path ends in one `/ws/<id>`
+// segment pair whatever prefix the public URL carries.
+const VOICE_SOCKET_PATH_RE = /\/ws\/[^/]+$/;
+
+/**
+ * Which of the page's sockets a WebSocket URL is: "voice" for a call's audio
+ * socket, "runtime" for the web UI's runtime socket, "other" for anything else.
+ *
+ * The audio socket is recognised by its own path, wherever it is served: on
+ * Kubernetes `wss://voice.<cluster>/voice-bot/ws/<id>`, on a bare-metal host
+ * such as mai `wss://<tenant host>/voice-bot/ws/<id>`. The runtime socket is
+ * any other socket on the tenant host, which is `/ws` on Kubernetes and the
+ * bare origin `/` on a bare-metal host. A socket that is neither is not a
+ * voice socket, so it cannot stand in for the call.
+ */
+export function classifySocket(rawUrl, tenantHost) {
+  let url;
+  try {
+    url = new URL(String(rawUrl));
+  } catch {
+    return "other";
+  }
+  if (url.protocol !== "wss:" && url.protocol !== "ws:") return "other";
+  if (VOICE_SOCKET_PATH_RE.test(url.pathname)) return "voice";
+  if (url.host === tenantHost) return "runtime";
+  return "other";
+}
+
 // ── Transcript ───────────────────────────────────────────────────────────────
 
 function textOf(message) {

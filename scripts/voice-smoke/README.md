@@ -34,6 +34,8 @@ Before the token is sent, the script asks the same route without it and requires
 
 Every verdict needs something to be present, not only something to be absent. Every NOT RUN names its reason, for example "no live call to hang up (the page ended the call 0.6 s after the click)".
 
+The call's socket is recognised by its own path, the voice-bot's `/ws/<id>` under its public URL: on the cluster's voice host on Kubernetes, on the tenant's own host on a bare-metal host such as mai. Every other socket on the tenant host is the runtime socket, which is `/ws` on Kubernetes and the bare origin on a bare-metal host. The script runs on a bare-metal host too, but only a Kubernetes tenant proves arm b.
+
 Arm c measures inside speech windows because the voice-bot's hold loop and send beep are as loud as its speech: energy alone passes a bot that only played its hold sound. The evidence also gives the audible time measured on the wire (the bot's PCM as it arrived, before the page played it), which separates "the bot sent nothing" from "the page did not play it". The page's timers are coarse in headless Chromium (a 50 ms interval fires every 100 to 200 ms), so each level sample counts for the real time since the one before it.
 
 ## What it prints and what it leaves

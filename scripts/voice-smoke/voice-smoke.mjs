@@ -90,6 +90,7 @@ import {
   SPEECH_STARTS,
   SPEECH_STOPS,
   BOT_WORDS,
+  classifySocket,
   voiceViolations,
 } from "./lib.mjs";
 
@@ -356,13 +357,9 @@ try {
     failed: [],
   };
   page.on("websocket", (ws) => {
-    let url;
-    try {
-      url = new URL(ws.url());
-    } catch {
-      return;
-    }
-    if (url.host === host && url.pathname === "/ws") {
+    const kind = classifySocket(ws.url(), host);
+    if (kind === "other") return;
+    if (kind === "runtime") {
       // The runtime socket: watch only the voice methods, and keep only what
       // a verdict needs from their answers. The start answer carries a voice
       // token; it is added to the redactor and dropped.
@@ -409,7 +406,7 @@ try {
       });
       return;
     }
-    const socket = { url: redactUrl(ws.url()), host: url.host, createdAt: Date.now(), firstFrameAt: null, closedAt: null, frames: 0, audioFrames: 0, wire: [], rates: new Set(), error: null };
+    const socket = { url: redactUrl(ws.url()), host: new URL(ws.url()).host, createdAt: Date.now(), firstFrameAt: null, closedAt: null, frames: 0, audioFrames: 0, wire: [], rates: new Set(), error: null };
     seen.voiceSockets.push(socket);
     ws.on("framereceived", ({ payload }) => {
       socket.frames += 1;
@@ -685,7 +682,13 @@ try {
 
       const sessionKey = seen.voiceStart?.sessionKey ?? (voicePath ? voicePath.split("/").slice(2).join(":") : null);
       info.sessionKey = sessionKey;
-      const voiceSocket = seen.voiceSockets.find((s) => s.frames > 0) ?? seen.voiceSockets[0] ?? null;
+      // The call's socket: the one still open if the call reconnected, else
+      // the first that carried anything. Only audio sockets are listed here.
+      const voiceSocket =
+        seen.voiceSockets.find((s) => s.frames > 0 && s.closedAt === null) ??
+        seen.voiceSockets.find((s) => s.frames > 0) ??
+        seen.voiceSockets[0] ??
+        null;
       const voiceHost = seen.voiceStart?.voiceHost ?? voiceSocket?.host ?? null;
       const everLive = Boolean(voiceSocket && voiceSocket.frames > 0);
       const endedEarly =
