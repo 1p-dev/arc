@@ -20,6 +20,7 @@ import {
   toPluginMessageReceivedEvent,
 } from "../../hooks/message-hook-mappers.js";
 import { isDiagnosticsEnabled } from "../../infra/diagnostic-events.js";
+import { channelShowsProgressNotes, withoutProgressNotes } from "../../infra/outbound/progress-notes.js";
 import { logMessageProcessed, logMessageQueued, logSessionStateChange } from "../../logging/diagnostic.js";
 import {
   buildPluginBindingDeclinedText,
@@ -261,7 +262,14 @@ export async function dispatchReplyFromConfig(params: {
     originatingChannel !== currentSurface,
   );
   const shouldSuppressTyping = shouldRouteToOriginating || originatingChannel === INTERNAL_MESSAGE_CHANNEL;
-  const ttsChannel = shouldRouteToOriginating ? originatingChannel : currentSurface;
+  const replyChannel = shouldRouteToOriginating ? originatingChannel : currentSurface;
+  const ttsChannel = replyChannel;
+  // Progress notes are the web chat's. Anywhere else this turn's replies, and
+  // the drafts streamed before them, leave without them: stripped here, before
+  // TTS could speak one or a preview flash one (infra/outbound/progress-notes.ts).
+  const keepProgressNotes = channelShowsProgressNotes(replyChannel);
+  const forReplyChannel = (payload: ReplyPayload, opts?: { arriving?: boolean }): ReplyPayload | null =>
+    keepProgressNotes ? payload : withoutProgressNotes(payload, opts);
 
   /**
    * Helper to send a payload via route-reply (async).
@@ -596,14 +604,28 @@ export async function dispatchReplyFromConfig(params: {
     });
 
     const replyResolver = params.replyResolver ?? (await loadGetReplyFromConfigRuntime()).getReplyFromConfig;
+    const onPartialReply = params.replyOptions?.onPartialReply;
     const replyResult = await replyResolver(
       ctx,
       {
         ...params.replyOptions,
         typingPolicy: typing.typingPolicy,
         suppressTyping: typing.suppressTyping,
-        onToolResult: (payload: ReplyPayload) => {
+        onPartialReply: onPartialReply
+          ? async (draft: ReplyPayload) => {
+              // A draft that is only notes so far has nothing to show yet.
+              const visible = forReplyChannel(draft, { arriving: true });
+              if (visible) {
+                await onPartialReply(visible);
+              }
+            }
+          : undefined,
+        onToolResult: (rawPayload: ReplyPayload) => {
           const run = async () => {
+            const payload = forReplyChannel(rawPayload);
+            if (!payload) {
+              return;
+            }
             const ttsPayload = await maybeApplyTtsToPayload({
               payload,
               cfg,
@@ -625,12 +647,16 @@ export async function dispatchReplyFromConfig(params: {
           };
           return run();
         },
-        onBlockReply: (payload: ReplyPayload, context?: BlockReplyContext) => {
+        onBlockReply: (rawPayload: ReplyPayload, context?: BlockReplyContext) => {
           const run = async () => {
             // Suppress reasoning payloads — channels using this generic dispatch
             // path (WhatsApp, web, etc.) do not have a dedicated reasoning lane.
             // Telegram has its own dispatch path that handles reasoning splitting.
-            if (payload.isReasoning === true) {
+            if (rawPayload.isReasoning === true) {
+              return;
+            }
+            const payload = forReplyChannel(rawPayload);
+            if (!payload) {
               return;
             }
             // Accumulate block text for TTS generation after streaming.
@@ -668,10 +694,14 @@ export async function dispatchReplyFromConfig(params: {
 
     let queuedFinal = false;
     let routedFinalCount = 0;
-    for (const reply of replies) {
+    for (const rawReply of replies) {
       // Suppress reasoning payloads from channel delivery — channels using this
       // generic dispatch path do not have a dedicated reasoning lane.
-      if (reply.isReasoning === true) {
+      if (rawReply.isReasoning === true) {
+        continue;
+      }
+      const reply = forReplyChannel(rawReply);
+      if (!reply) {
         continue;
       }
       const ttsReply = await maybeApplyTtsToPayload({

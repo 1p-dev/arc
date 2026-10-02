@@ -29,6 +29,7 @@ import type { OutboundIdentity } from "./identity.js";
 import type { DeliveryMirror } from "./mirror.js";
 import type { NormalizedOutboundPayload } from "./payloads.js";
 import { normalizeReplyPayloadsForDelivery } from "./payloads.js";
+import { withoutProgressNotes } from "./progress-notes.js";
 import { isPlainTextSurface, sanitizeForPlainText } from "./sanitize-text.js";
 import { type OutboundSendDeps } from "./send-deps.js";
 import type { OutboundSessionContext } from "./session-context.js";
@@ -319,7 +320,13 @@ function normalizePayloadsForChannelDelivery(
   handler: ChannelHandler,
 ): ReplyPayload[] {
   const normalizedPayloads: ReplyPayload[] = [];
-  for (const payload of normalizeReplyPayloadsForDelivery(payloads)) {
+  for (const reply of normalizeReplyPayloadsForDelivery(payloads)) {
+    // No channel is the web chat, so none is sent a progress note; a reply that
+    // was only notes sends nothing (progress-notes.ts).
+    const payload = withoutProgressNotes(reply);
+    if (!payload) {
+      continue;
+    }
     let sanitizedPayload = payload;
     // Strip HTML tags for plain-text surfaces (WhatsApp, Signal, etc.)
     // Models occasionally produce <br>, <b>, etc. that render as literal text.

@@ -323,6 +323,33 @@ describe("runMessageAction plugin dispatch", () => {
       vi.clearAllMocks();
     });
 
+    it("hands a plugin that sends for itself the message without its progress notes", async () => {
+      // A `[*]` line is the web chat's progress line; no channel is the web chat
+      // (progress-notes.ts), and this plugin never reaches deliver.ts.
+      await runMessageAction({
+        cfg: { channels: { cardchat: { enabled: true } } } as EasyConfig,
+        action: "send",
+        params: { channel: "cardchat", target: "channel:test-card", message: "[*] checking\nThe answer." },
+        dryRun: false,
+      });
+
+      expect(handleAction).toHaveBeenCalledWith(
+        expect.objectContaining({ params: expect.objectContaining({ message: "The answer." }) }),
+      );
+    });
+
+    it("sends nothing for a message that was only progress notes", async () => {
+      await expect(
+        runMessageAction({
+          cfg: { channels: { cardchat: { enabled: true } } } as EasyConfig,
+          action: "send",
+          params: { channel: "cardchat", target: "channel:test-card", message: "[*] checking" },
+          dryRun: false,
+        }),
+      ).rejects.toThrow("send requires text or media");
+      expect(handleAction).not.toHaveBeenCalled();
+    });
+
     it("allows card-only sends without text or media", async () => {
       const cfg = {
         channels: {
