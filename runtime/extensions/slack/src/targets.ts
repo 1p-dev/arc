@@ -64,3 +64,19 @@ export function resolveSlackChannelId(raw: string): string {
   const target = parseSlackTarget(raw, { defaultKind: "channel" });
   return requireTargetKind({ platform: "Slack", target, kind: "channel" });
 }
+
+/**
+ * The conversation a Slack message action (edit, delete, read, react, pin)
+ * acts in: a channel id as Slack takes it, or `user:<id>` for a person's
+ * direct message, which the action opens for its channel id
+ * (`action-runtime.ts`). An operator question's Slack delivery names the DM by
+ * its person, and validating it as a channel here refused the edit that
+ * settles the question (mai, 2026-10-02).
+ */
+export function resolveSlackConversationTarget(raw: string): string {
+  const target = parseSlackTarget(raw, { defaultKind: "channel" });
+  if (target?.kind === "user") {
+    return `user:${target.id}`;
+  }
+  return resolveSlackChannelId(raw);
+}
