@@ -5,7 +5,7 @@ import {
   isAvatarNotModified,
   resolveAvatarCacheHeaders,
 } from "../../agents/avatar-cache.js";
-import { loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
+import { AVATAR_OPEN_FLAGS, loadAgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import type { AgentAvatarHttpImage } from "../../agents/avatar-http-image.js";
 import { handleGeneratedAvatarRequest } from "../../agents/generated-avatar.js";
 import { initHostSite, reconcileHostApps } from "../../agents/tools/host-site.js";
@@ -319,7 +319,8 @@ type ContainedAvatar = { kind: "open"; handle: FileHandle } | { kind: "escape" }
 async function openContainedAvatar(workspaceRoot: string, candidate: string): Promise<ContainedAvatar> {
   let handle: FileHandle;
   try {
-    handle = await fs.open(candidate, "r");
+    // Non-blocking: a named pipe opens at once and is refused as not a file.
+    handle = await fs.open(candidate, AVATAR_OPEN_FLAGS);
   } catch {
     return { kind: "missing" };
   }

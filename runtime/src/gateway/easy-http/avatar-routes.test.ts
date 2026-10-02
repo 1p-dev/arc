@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -296,6 +297,19 @@ describe("/__avatars__ against hostile requests", () => {
     const copied = await serve("/__avatars__/main");
     expect(copied.status).toBe(404);
     expect(String(copied.body ?? "")).not.toContain(PRIVATE_BYTES);
+  });
+
+  it.skipIf(process.platform === "win32")("refuses a named pipe at the avatar path at once", async () => {
+    await fs.rm(avatarPath);
+    execFileSync("mkfifo", [avatarPath]);
+
+    const answer = await Promise.race([
+      serve("/__avatars__/main"),
+      new Promise<"hung">((resolve) => setTimeout(() => resolve("hung"), 2000)),
+    ]);
+
+    expect(answer).not.toBe("hung");
+    expect((answer as Recorded).status).toBe(404);
   });
 
   it("refuses an avatar that is a link to a file outside the workspace", async () => {
