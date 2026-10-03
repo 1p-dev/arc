@@ -1,6 +1,7 @@
 import { resolveSendableOutboundReplyParts } from "easy/plugin-sdk/reply-payload";
 import { resolveSessionAgentId } from "../../agents/agent-scope.js";
 import { resolveConversationBindingRecord, touchConversationBindingRecord } from "../../bindings/records.js";
+import { stampInboundSessionProject } from "../../channels/inbound-session-project.js";
 import { logInboundUnclaimedDrop, resolveInboundUnclaimedPolicy } from "../../channels/inbound-unclaimed.js";
 import { shouldSuppressLocalExecApprovalPrompt } from "../../channels/plugins/exec-approval-local.js";
 import type { EasyConfig } from "../../config/config.js";
@@ -476,6 +477,13 @@ export async function dispatchReplyFromConfig(params: {
     markIdle("inbound_unclaimed_none");
     recordProcessed("skipped", { reason: "unclaimed-none" });
     return { queuedFinal: false, counts: dispatcher.getQueuedCounts() };
+  }
+
+  // The agent turn is going ahead, so the chat it lands in is filed under the
+  // Project its channel binding names before the turn creates it. Not every
+  // channel calls `recordInboundSession`, where the same stamp also runs.
+  if (!isInternalWebchatTurn) {
+    stampInboundSessionProject({ sessionKey: ctx.SessionKey, ctx, cfg });
   }
 
   markProcessing();
