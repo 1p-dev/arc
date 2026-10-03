@@ -1135,9 +1135,9 @@ function emitConfigLog(level: "info" | "warn" | "error", args: unknown[]): void 
 /**
  * JSON5 as config io reads it: `JSON.parse` first, JSON5 only for a file that is
  * not plain JSON. The runtime writes the config as JSON, and JSON5's parser is
- * many times slower: on mai one config write and the reload after it parsed the
- * 47 KB file with it about a dozen times, inside event-loop blocks of 330 and
- * 570 ms. A hand-edited file with comments or trailing commas still parses, and
+ * many times slower: a config.get, the config.patch after it and the watcher's
+ * reload read and parse the 47 KB file ten times (measured on a copy of mai's
+ * config), inside the event-loop blocks each write caused there. A hand-edited file with comments or trailing commas still parses, and
  * an invalid one still fails with JSON5's own error.
  */
 const CONFIG_JSON5: typeof JSON5 = {
