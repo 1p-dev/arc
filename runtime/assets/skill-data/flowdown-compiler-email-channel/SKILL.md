@@ -90,6 +90,7 @@ Acceptance fixtures describe an event after adapter admission; they do not redef
   "from": { "name": "Alice Example", "address": "alice@example.com" },
   "auth": { "dmarc": "none", "spf": "pass", "dkim": "pass" },
   "inReplyTo": "<original-id@host>",       // present on replies
+  "senderIdentityUnverified": true,        // present only when the sender check failed
   "timestamp": 1779360123456
 }
 ```
@@ -99,6 +100,16 @@ in the artifact's main(). `text` is the clean body — quote-stripped
 and with the header block removed; `rawText` keeps the original if you
 need it. For HTML-only emails `text` may be empty — surface as
 `{ok: false, code: "no_text_body"}` rather than crashing.
+
+`senderIdentityUnverified` is on the event only when the receiving server did not confirm the From (sender trust, below); `normaliseInbound(rt).senderIdentityUnverified` is always a boolean. The mail still reaches the flow, and what to do with it is the flow's call: the sender is unconfirmed, so do not treat the mail as the claimed sender's word. Branch on it before acting:
+
+```js
+const inbound = normaliseInbound(rt);
+if (inbound.ok && inbound.senderIdentityUnverified) {
+  // Skip it, or route it for review; never act on it as the claimed sender.
+  return rt.result({ ok: true, code: "skipped_unverified_sender" });
+}
+```
 
 When the contacts directory recognises the sender, the event also carries `payload.contactId`. `normaliseInbound(rt)` preserves the transport address as `senderId` and returns the directory identity separately as `contactId`. Compare manifest and address allowlists with `senderId`; use `contactId` for contact ownership, conversation matching and contact-targeted actions. Never compare a contact id with an email-address list.
 
@@ -128,7 +139,7 @@ The order, first reject wins, with the stage tag each rejection carries in brack
 
 `requireSpf` and `requireDkim` each take `off`, `not-fail` or `strict`. `requireDmarc` takes `off`, `not-fail`, `quarantine` or `strict`.
 
-`trustRequiresDmarc` (same four values, default `not-fail`) is not a gate and rejects nothing: a flow receives every mail exactly as before. When an allowlisted sender's mail misses it, the header block gains a line of its own after `Auth:`, `Sender trust: unverified (<reason>)`, the turn carries no owner authority and runs in a chat of its own; the `Auth:` line itself is unchanged, and the flow's trigger sees the mail as before, with `senderIdentityUnverified: true` added to the `channel.message` event. Such a mail never answers a flow's ask, even one sent to the address it claims. All auth verdicts come from the receiving server's own `Authentication-Results`, the block at the top of the message, never a header further down.
+`trustRequiresDmarc` (same four values, default `not-fail`) is not a gate and rejects nothing: a flow receives every mail exactly as before. When an allowlisted sender's mail misses it, the header block gains a line of its own after `Auth:`, `Sender trust: unverified (<reason>)`, the turn carries no owner authority and runs in a chat of its own; the `Auth:` line itself is unchanged, and the flow's trigger sees the mail as before, with `senderIdentityUnverified: true` added to the `channel.message` event (read it through `normaliseInbound`, above, and branch on it). Such a mail never answers a flow's ask, even one sent to the address it claims. All auth verdicts come from the receiving server's own `Authentication-Results`, the block at the top of the message, never a header further down.
 
 The owner-only `channel_inbound` tool with action `test_filters` is the dry run: give it a sender and a subject and it reports every gate in order as accept, reject or off, plus all three auth verdicts and the resolved sender set, sending nothing. Reach for it before asking the operator to widen a filter, and before concluding the flow's trigger is at fault.
 

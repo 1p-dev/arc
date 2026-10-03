@@ -57,6 +57,30 @@ test("normaliseInbound handles a flat payload without message wrapper", () => {
   assert.equal(m.senderId, "12345");
 });
 
+test("normaliseInbound says when the channel could not verify the sender, wherever the event carries it", () => {
+  // The flow dispatcher's channel.message event carries it beside the fields;
+  // the operator channel's bridge carries it on the nested message.
+  const flat = normaliseInbound({
+    reason: "trigger",
+    input: { payload: { channel: "email", senderId: "owner@example.com", text: "pay it", senderIdentityUnverified: true } },
+  });
+  assert.equal(flat.ok, true);
+  assert.equal(flat.senderIdentityUnverified, true);
+  const nested = normaliseInbound({
+    reason: "trigger",
+    input: { payload: { message: { channel: "email", senderId: "owner@example.com", text: "pay it", senderIdentityUnverified: true } } },
+  });
+  assert.equal(nested.senderIdentityUnverified, true);
+  // Absent, or anything but true, is a sender the channel did not doubt.
+  for (const value of [undefined, false, "true", 1]) {
+    const m = normaliseInbound({
+      reason: "trigger",
+      input: { payload: { message: { channel: "email", senderId: "a@example.com", text: "hi", senderIdentityUnverified: value } } },
+    });
+    assert.equal(m.senderIdentityUnverified, false, String(value));
+  }
+});
+
 test("normaliseInbound returns ok:false with reason when channel missing", () => {
   const rt = { reason: "trigger", input: { payload: { message: { senderId: "x", text: "hi" } } } };
   const m = normaliseInbound(rt);

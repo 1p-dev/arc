@@ -86,11 +86,21 @@ The Flowdown trigger bridge lifts the email adapter's header block into structur
   "from": { "name": "Alice", "address": "alice@example.com" },
   "auth": { "dmarc": "pass", "spf": "pass", "dkim": "pass" },
   "inReplyTo": "<original-id@example.com>",
+  "senderIdentityUnverified": true,
   "timestamp": 1779360123456
 }
 ```
 
-Use `normaliseInbound(rt)` from `flowdown-runtime/inbound` as the single payload-shape normaliser. It returns the channel, account, transport `senderId`, resolved `contactId` when present, message type, subject, clean text and raw envelope. Compare channel and manifest address rules with `senderId`; use `contactId` for contact ownership and contact-targeted actions. Do not substitute one identity for the other, maintain a flow-specific candidate-path scanner or parse subject headers from `text`; `rawText` exists only for unusual low-level needs.
+`senderIdentityUnverified` is present only when the receiving server did not confirm the From (see sender trust below); `normaliseInbound(rt).senderIdentityUnverified` is always a boolean. The mail still reaches the flow and the flow decides: skip it or route it for review, and never act on it as the claimed sender's word.
+
+```js
+const inbound = normaliseInbound(rt);
+if (inbound.ok && inbound.senderIdentityUnverified) {
+  return rt.result({ ok: true, code: "skipped_unverified_sender" });
+}
+```
+
+Use `normaliseInbound(rt)` from `flowdown-runtime/inbound` as the single payload-shape normaliser. It returns the channel, account, transport `senderId`, resolved `contactId` when present, message type, subject, clean text, `senderIdentityUnverified` and raw envelope. Compare channel and manifest address rules with `senderId`; use `contactId` for contact ownership and contact-targeted actions. Do not substitute one identity for the other, maintain a flow-specific candidate-path scanner or parse subject headers from `text`; `rawText` exists only for unusual low-level needs.
 
 Reading through it is unconditional, and acceptance refuses a mail flow that walks the payload itself. What the flow does with the result depends on the trigger row's `inbound.routing`: `"conversation"` (the default) means the flow reads what a person wrote and answers it, so it routes on an `AgentConversation` result rather than on the body text; `"deterministic"` means it decides on the normalised fields alone -- filing, forwarding, or filtering a mail nobody will answer -- and acceptance asks for no router. `flowdown-compiler-triggers` owns the declaration.
 
@@ -110,7 +120,7 @@ The order, first reject wins, with the stage tag each rejection carries in brack
 
 `requireSpf` and `requireDkim` each take `off`, `not-fail` or `strict`. `requireDmarc` takes `off`, `not-fail`, `quarantine` or `strict`.
 
-`trustRequiresDmarc` (same four values, default `not-fail`) is not a gate and rejects nothing: a flow receives every mail exactly as before. When an allowlisted sender's mail misses it, the header block gains a line of its own after `Auth:`, `Sender trust: unverified (<reason>)`, the turn carries no owner authority and runs in a chat of its own; the `Auth:` line itself is unchanged, and the flow's trigger sees the mail as before, with `senderIdentityUnverified: true` added to the `channel.message` event. Such a mail never answers a flow's ask, even one sent to the address it claims. All auth verdicts come from the receiving server's own `Authentication-Results`, the block at the top of the message, never a header further down.
+`trustRequiresDmarc` (same four values, default `not-fail`) is not a gate and rejects nothing: a flow receives every mail exactly as before. When an allowlisted sender's mail misses it, the header block gains a line of its own after `Auth:`, `Sender trust: unverified (<reason>)`, the turn carries no owner authority and runs in a chat of its own; the `Auth:` line itself is unchanged, and the flow's trigger sees the mail as before, with `senderIdentityUnverified: true` added to the `channel.message` event (read it through `normaliseInbound`, above, and branch on it). Such a mail never answers a flow's ask, even one sent to the address it claims. All auth verdicts come from the receiving server's own `Authentication-Results`, the block at the top of the message, never a header further down.
 
 The owner-only `channel_inbound` tool with action `test_filters` is the dry run: give it a sender and a subject and it reports every gate in order as accept, reject or off, plus all three auth verdicts and the resolved sender set, sending nothing. Reach for it before asking the operator to widen a filter, and before concluding the flow's trigger is at fault.
 

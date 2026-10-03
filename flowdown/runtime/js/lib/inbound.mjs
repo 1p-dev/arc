@@ -48,6 +48,13 @@ export function normaliseInbound(rt) {
     ? msg.text
     : (typeof msg.rawText === "string" ? msg.rawText : (typeof body.text === "string" ? body.text : ""));
 
+  // The channel could not confirm the sender is who it claims (an email whose
+  // From failed the receiving server's sender check). The event carries the
+  // flag only when true; here it is always a boolean, so a flow can branch on
+  // it: skip the mail, route it for review, or answer without taking the
+  // claimed sender's word for anything.
+  const senderIdentityUnverified = msg.senderIdentityUnverified === true || body.senderIdentityUnverified === true;
+
   if (!channel) {
     return { ok: false, kind: "channel", reason: "no channel", raw };
   }
@@ -65,6 +72,7 @@ export function normaliseInbound(rt) {
     messageType: messageType ?? null,
     subject: subject ?? null,
     text: text.trim(),
+    senderIdentityUnverified,
     raw,
   };
 }
