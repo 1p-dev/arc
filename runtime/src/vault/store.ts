@@ -52,6 +52,7 @@ const SCHEMA_VERSION = 8;
 const FINGERPRINT_KEY_NAME = "fingerprint-key";
 const MAX_METADATA_BYTES = 64 * 1024;
 export const MAX_VAULT_MATERIAL_BYTES = 1024 * 1024;
+const VAULT_WAL_SIZE_LIMIT_BYTES = 8 * 1024 * 1024;
 
 const log = createSubsystemLogger("vault");
 
@@ -366,6 +367,17 @@ type SerializedItem = {
 
 /** Where the read-audit trim's next batch starts: after this row of the timestamp order. */
 export type VaultAuditTrimCursor = { readonly timestamp: number; readonly rowid: number };
+
+/** A vault file's size: logical (pages), free pages, pages in use, and the database and WAL files on disk. */
+export type VaultFileSize = { fileBytes: number; freeBytes: number; liveBytes: number; diskBytes?: number };
+
+export type VaultAutoVacuumConversion =
+  | { status: "converted"; durationMs: number; before: VaultFileSize; after: VaultFileSize }
+  | {
+      status: "skipped";
+      reason: "already_incremental" | "auto_vacuum_full" | "too_little_free" | "too_much_live";
+      before: VaultFileSize;
+    };
 
 export class VaultLockedError extends Error {
   constructor(message = "Vault is locked") {
@@ -892,10 +904,16 @@ export class VaultStore {
     // auto_vacuum first: it takes effect only on a new file, before anything
     // (the WAL switch included) writes its header, and is ignored on an
     // existing one. A vault created now can then give back the pages the audit
-    // trim frees, in steps (`reclaimFreePages`); an older one keeps reusing them.
+    // trim frees, in steps (`reclaimFreePages`); an older one is turned over
+    // once, by the audit trim's sweep and never here at boot
+    // (`convertToIncrementalAutoVacuum`).
     this.#db.exec(
       "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;",
     );
+    // A WAL that grew for a large write (the audit trim's first pass, the
+    // one-off rewrite in `convertToIncrementalAutoVacuum`) is cut back to this
+    // when it next restarts, instead of keeping its largest size on disk.
+    this.#db.exec(`PRAGMA journal_size_limit = ${VAULT_WAL_SIZE_LIMIT_BYTES}`);
     migrate(this.#db);
     this.#vaultId = this.#loadOrCreateVaultId();
     hardenDatabaseFiles(this.#dbPath);
@@ -2582,11 +2600,10 @@ export class VaultStore {
 
   /**
    * Gives up to `maxPages` free pages back to the file system in one short
-   * step, keeping `keepPages` for the rows still to come. Only a database
-   * created with incremental auto-vacuum can (every vault created since the
-   * audit trim); on an older one this reports `none` and writes nothing, and
-   * its free pages are reused by new rows instead. Turning an older file over
-   * takes one full `VACUUM`, which this never runs.
+   * step, keeping `keepPages` for the rows still to come. Only a database in
+   * incremental auto-vacuum can: every vault created since the audit trim,
+   * and an older one once `convertToIncrementalAutoVacuum` has turned it
+   * over. On any other this reports its mode and writes nothing.
    */
   reclaimFreePages(input: { maxPages: number; keepPages: number }): {
     autoVacuum: "none" | "full" | "incremental";
@@ -2605,6 +2622,68 @@ export class VaultStore {
     this.#db.exec(`PRAGMA incremental_vacuum(${pages})`);
     const after = freePages();
     return { autoVacuum, freePages: after, reclaimedPages: before - after };
+  }
+
+  /**
+   * Turns a vault file made before incremental auto-vacuum over to it, once:
+   * sets the mode and rewrites the file with one `VACUUM`, which gives its
+   * free pages back to the file system. From then on `reclaimFreePages`
+   * returns freed pages in steps. Only when the file is mostly free space and
+   * its live content small enough for the rewrite to be short (`limits`):
+   * `VACUUM` is one synchronous statement that holds the event loop and the
+   * vault's write lock for its whole run. SQLite runs it as one transaction,
+   * so a rewrite that fails or is interrupted leaves the file as it was. It
+   * may renumber the rowids of tables without an INTEGER PRIMARY KEY; no vault
+   * code keeps one across it (the trim's cursor lives inside one pass).
+   */
+  convertToIncrementalAutoVacuum(limits: {
+    minFreeRatio: number;
+    minFreeBytes: number;
+    maxLiveBytes: number;
+  }): VaultAutoVacuumConversion {
+    const mode = (this.#db.prepare("PRAGMA auto_vacuum").get() as { auto_vacuum: number }).auto_vacuum;
+    const before = this.#fileSize();
+    if (mode !== 0) {
+      return { status: "skipped", reason: mode === 2 ? "already_incremental" : "auto_vacuum_full", before };
+    }
+    if (before.freeBytes < limits.minFreeBytes || before.freeBytes < before.fileBytes * limits.minFreeRatio) {
+      return { status: "skipped", reason: "too_little_free", before };
+    }
+    if (before.liveBytes > limits.maxLiveBytes) {
+      return { status: "skipped", reason: "too_much_live", before };
+    }
+    const startedAt = performance.now();
+    this.#db.exec("PRAGMA auto_vacuum = INCREMENTAL");
+    this.#db.exec("VACUUM");
+    // The rewrite sits in the WAL until a checkpoint copies it back and cuts
+    // the file; a passive one never waits for a reader.
+    this.#db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+    const durationMs = Math.round(performance.now() - startedAt);
+    hardenDatabaseFiles(this.#dbPath);
+    return { status: "converted", durationMs, before, after: this.#fileSize() };
+  }
+
+  #fileSize(): VaultFileSize {
+    const pageSize = (this.#db.prepare("PRAGMA page_size").get() as { page_size: number }).page_size;
+    const pages = (this.#db.prepare("PRAGMA page_count").get() as { page_count: number }).page_count;
+    const free = (this.#db.prepare("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count;
+    let diskBytes: number | undefined;
+    if (this.#dbPath !== ":memory:") {
+      diskBytes = 0;
+      for (const file of [this.#dbPath, `${this.#dbPath}-wal`]) {
+        try {
+          diskBytes += fs.statSync(file).size;
+        } catch {
+          // No WAL yet.
+        }
+      }
+    }
+    return {
+      fileBytes: pages * pageSize,
+      freeBytes: free * pageSize,
+      liveBytes: (pages - free) * pageSize,
+      diskBytes,
+    };
   }
 
   #loadOrCreateVaultId(): string {
