@@ -385,4 +385,29 @@ describe("the profiler pair", () => {
     const r = await call("debug.profile.stop");
     expect(r).toEqual({ ok: false, payload: { message: "No active profiling session" } });
   });
+
+  // On mai a start whose stop never came was followed by a second start, which
+  // replaced the only reference to the first session: it went on profiling,
+  // unreachable, until the gateway restarted.
+  it("refuses a second start while a profile runs, and the first stays stoppable", async () => {
+    const first = await call("debug.profile.start");
+    expect(first.ok).toBe(true);
+    const running = (globalThis as Record<string, unknown>).__cpuProfileSession;
+
+    const second = await call("debug.profile.start");
+    expect(second.ok).toBe(false);
+    expect(second.payload).toMatchObject({ code: "profile_already_running" });
+    expect(second.payload.message).toContain("debug.profile.stop");
+    expect((globalThis as Record<string, unknown>).__cpuProfileSession).toBe(running);
+
+    const stopped = await call("debug.profile.stop");
+    expect(stopped.ok).toBe(true);
+    const { rmSync } = await import("node:fs");
+    rmSync(stopped.payload.path, { force: true });
+    expect((globalThis as Record<string, unknown>).__cpuProfileSession).toBeUndefined();
+    // And a new profile can start once the old one is stopped.
+    expect((await call("debug.profile.start")).ok).toBe(true);
+    const again = await call("debug.profile.stop");
+    rmSync(again.payload.path, { force: true });
+  });
 });
