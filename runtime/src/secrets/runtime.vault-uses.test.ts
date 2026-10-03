@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthProfileStore } from "../agents/auth-profiles.js";
 import type { EasyConfig } from "../config/config.js";
@@ -75,5 +78,43 @@ describe("prepareSecretsRuntimeSnapshot - vault uses", () => {
     await prepareSecretsRuntimeSnapshot({ config, agentDirs: ["/tmp/vault-uses-one"], loadAuthStore: storeFor });
     expect(uses.filter((use) => use.endsWith(" shared-item"))).toHaveLength(4);
     expect(uses.filter((use) => use === "provider:openai openai-item")).toHaveLength(2);
+  });
+});
+
+// The preparation composes the per-agent registration files, and a file it has
+// to skip is reported. That report went to the raw console, an untagged line in
+// the gateway log on every config refresh; it is config io's tagged line now.
+describe("prepareSecretsRuntimeSnapshot - agent-file notices", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    clearSecretsRuntimeSnapshot();
+  });
+
+  it("reports a skipped agent file on a tagged config/io line", async () => {
+    const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "secrets-agent-files-"));
+    try {
+      fs.mkdirSync(path.join(stateDir, "agents", "zz-broken"), { recursive: true });
+      fs.writeFileSync(path.join(stateDir, "agents", "zz-broken", "agent.json"), "{ not json");
+      vi.stubEnv("EASY_AGENT_FILES", "only");
+      vi.stubEnv("EASY_STATE_DIR", stateDir);
+      vi.stubEnv("EASY_TEST_CONSOLE", "1");
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      let lines: string[];
+      try {
+        await prepareSecretsRuntimeSnapshot({
+          config: asConfig({}),
+          agentDirs: [stateDir],
+          loadAuthStore: (): AuthProfileStore => ({ version: 1, profiles: {} }),
+        });
+        lines = warn.mock.calls.map((call) => String(call[0]));
+      } finally {
+        warn.mockRestore();
+      }
+      const notice = lines.filter((line) => line.includes("agent-files: skipping invalid agent file"));
+      expect(notice).toHaveLength(1);
+      expect(notice[0]).toContain("[config/io]");
+    } finally {
+      fs.rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

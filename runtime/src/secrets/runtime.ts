@@ -14,6 +14,7 @@ import {
   setRuntimeConfigSnapshot,
   type EasyConfig,
 } from "../config/config.js";
+import { configLogger } from "../config/io.js";
 import { coreBootMark } from "../gateway/core-boot-trace.js";
 import { resolveUserPath } from "../utils.js";
 import { collectCommandSecretAssignmentsFromSnapshot, type CommandSecretAssignment } from "./command-config.js";
@@ -248,7 +249,7 @@ export async function prepareSecretsRuntimeSnapshot(params: {
   // The SOURCE side stays at the on-disk shape -- write merge-patches project
   // against it. No-op when EASY_AGENT_FILES is off or no files exist.
   const resolvedConfig = composeAgentsListFromFiles(structuredClone(params.config), {
-    logger: console,
+    logger: configLogger,
   });
   inheritConfigSourceLineage(params.config, sourceConfig, resolvedConfig);
   const context = createResolverContext({
