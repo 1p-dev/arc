@@ -110,6 +110,15 @@ function getRuntime(): VaultRuntimeState {
   return state.runtime;
 }
 
+/**
+ * The store this process already has open, for background maintenance (the
+ * read-audit trim), or undefined when nothing has opened the vault yet.
+ * Never opens one: maintenance must not create a database as a side effect.
+ */
+export function getOpenVaultStoreForMaintenance(): VaultStore | undefined {
+  return state.runtime?.store;
+}
+
 export async function getVaultRuntimeStatus(): Promise<VaultStoreStatus> {
   return await getRuntime().store.getStatus();
 }

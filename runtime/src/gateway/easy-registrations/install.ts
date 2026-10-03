@@ -129,6 +129,7 @@ import { onProjectsChanged } from "../../projects/events.js";
 import { installLlmCaptureHooks } from "../../sessions/llm-capture-hooks.js";
 import { installSessionIndexHooks } from "../../sessions/session-index-hooks.js";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
+import { startVaultAuditTrimSweep } from "../../vault/audit-trim-sweep.js";
 import { registerEasyVaultReferenceSources } from "../../vault/reference-sources.js";
 import { registerPhoneLineAdminMethods } from "../../voice/telephony/admin-methods.js";
 import { installTelephonyAtBoot } from "../../voice/telephony/boot.js";
@@ -760,6 +761,18 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     } catch (err) {
       api.logger?.error?.(
         `[backup] TTL cleaner start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
+      );
+    }
+  });
+  // Only a timer, like the sweep above: read and resolve audit rows older than
+  // 72 hours leave the vault about every 6 hours, the first pass at least 30
+  // minutes after the gateway is ready (vault/audit-trim-sweep.ts).
+  void bootRun("vault:audit-trim", async () => {
+    try {
+      startVaultAuditTrimSweep();
+    } catch (err) {
+      api.logger?.error?.(
+        `[vault] audit trim start failed: ${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
       );
     }
   });
