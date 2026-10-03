@@ -8,12 +8,17 @@ import {
   DiskPressureTracker,
   PrivilegedPrincipalHomesSizer,
   applyPrincipalHomesUsage,
+  diskAttributionCoverage,
+  diskMountAttribution,
+  diskRowSizeText,
+  diskUnmeasuredText,
   measureDiskAttribution,
   pruneNpxInstallTrees,
   resolveNpxInstallTreeDir,
   runDiskSelfHelp,
   sampleDiskMounts,
   worstDiskFraction,
+  type DiskMountSample,
   type DiskMountTarget,
   type DiskUsageEntry,
   type StatfsFn,
@@ -489,6 +494,124 @@ describe("measureDiskAttribution", () => {
     const total = entries.reduce((sum, entry) => sum + entry.bytes, 0);
     expect(total).toBe(6_000);
     expect(entries.find((entry) => entry.label === "other")?.bytes).toBe(4_000);
+  });
+});
+
+describe("attribution coverage (#918)", () => {
+  const GIB = 1024 ** 3;
+  const mount = (mountPath: string, totalGib: number, freeGib: number): DiskMountSample => ({
+    path: mountPath,
+    label: path.basename(mountPath),
+    totalBytes: totalGib * GIB,
+    freeBytes: freeGib * GIB,
+    fraction: (totalGib - freeGib) / totalGib,
+  });
+  const row = (label: string, rowPath: string, gib: number, truncated = false): DiskUsageEntry => ({
+    label,
+    path: rowPath,
+    bytes: gib * GIB,
+    truncated,
+  });
+  const gib = (bytes: number) => `${bytes / GIB} GiB`;
+
+  it("states the used space the rows leave unmeasured, per mount", () => {
+    // The ai.host.example.com reading: 21 GB used, rows totalling 12.5, two of them cut short by the scan.
+    const [state] = diskMountAttribution(
+      [mount("/data/state", 30, 9)],
+      [
+        row("workspaces", "/data/state/workspaces", 6, true),
+        row("tools", "/data/state/tools", 4.5, true),
+        row("sessions", "/data/state/agents", 2),
+      ],
+    );
+    expect(state.usedBytes).toBe(21 * GIB);
+    expect(state.attributedBytes).toBe(12.5 * GIB);
+    expect(state.unmeasuredBytes).toBe(8.5 * GIB);
+    expect(state.scanComplete).toBe(false);
+  });
+
+  it("counts an unreadable row as an incomplete scan even when it is not marked truncated", () => {
+    const [state] = diskMountAttribution(
+      [mount("/data/state", 30, 9)],
+      [
+        {
+          label: "runtime-principals",
+          path: "/data/state/runtime-principals",
+          bytes: 0,
+          truncated: false,
+          unreadable: true,
+        },
+      ],
+    );
+    expect(state.scanComplete).toBe(false);
+  });
+
+  it("puts each row on its longest-prefix mount and the folded other row on the first", () => {
+    const [state, workspace] = diskMountAttribution(
+      [mount("/data/state", 100, 50), mount("/home/node/.openclaw/workspace", 50, 10)],
+      [
+        row("other", "", 3),
+        row("workspace", "/home/node/.openclaw/workspace", 20, true),
+        row("sessions", "/data/state/agents", 7),
+      ],
+    );
+    expect(state.entries.map((entry) => entry.label)).toEqual(["other", "sessions"]);
+    expect(state.attributedBytes).toBe(10 * GIB);
+    expect(state.scanComplete).toBe(true);
+    expect(workspace.entries.map((entry) => entry.label)).toEqual(["workspace"]);
+    expect(workspace.unmeasuredBytes).toBe(20 * GIB);
+    expect(workspace.scanComplete).toBe(false);
+  });
+
+  it("is conclusive only for a complete scan whose remainder cannot outrank the largest row", () => {
+    const mounts = [mount("/data/state", 100, 80)];
+    const complete = diskAttributionCoverage(mounts, [
+      row("media", "/data/state/media", 12),
+      row("sessions", "/data/state/agents", 6),
+    ]);
+    expect(complete).toMatchObject({ conclusive: true, scanComplete: true, unmeasuredBytes: 2 * GIB });
+    expect(complete?.largest.label).toBe("media");
+
+    const bigRemainder = diskAttributionCoverage(mounts, [
+      row("media", "/data/state/media", 3),
+      row("sessions", "/data/state/agents", 1),
+    ]);
+    expect(bigRemainder).toMatchObject({ conclusive: false, scanComplete: true, unmeasuredBytes: 16 * GIB });
+
+    const truncated = diskAttributionCoverage(mounts, [
+      row("media", "/data/state/media", 12, true),
+      row("sessions", "/data/state/agents", 7),
+    ]);
+    expect(truncated).toMatchObject({ conclusive: false, scanComplete: false });
+  });
+
+  it("sums the remainder over every mount", () => {
+    const coverage = diskAttributionCoverage(
+      [mount("/data/state", 100, 50), mount("/home/node/.openclaw/workspace", 50, 10)],
+      [row("sessions", "/data/state/agents", 40), row("workspace", "/home/node/.openclaw/workspace", 30)],
+    );
+    expect(coverage).toMatchObject({ usedBytes: 90 * GIB, attributedBytes: 70 * GIB, unmeasuredBytes: 20 * GIB });
+  });
+
+  it("has nothing to qualify before attribution has run", () => {
+    expect(diskAttributionCoverage([mount("/data/state", 100, 50)], undefined)).toBeNull();
+    expect(diskAttributionCoverage([mount("/data/state", 100, 50)], [])).toBeNull();
+  });
+
+  it("never names a truncated row without 'at least', nor sizes an unreadable one", () => {
+    expect(diskRowSizeText(row("tools", "/data/state/tools", 3, true), gib)).toBe("at least 3 GiB");
+    expect(diskRowSizeText(row("media", "/data/state/media", 3), gib)).toBe("3 GiB");
+    expect(
+      diskRowSizeText({ label: "runtime-principals", path: "/x", bytes: 0, truncated: true, unreadable: true }, gib),
+    ).toBe("not measurable");
+  });
+
+  it("phrases the remainder with its share of used space, and says nothing when there is none", () => {
+    const mounts = [mount("/data/state", 100, 80)];
+    const partial = diskAttributionCoverage(mounts, [row("media", "/data/state/media", 5, true)]);
+    expect(partial && diskUnmeasuredText(partial, gib)).toBe("15 GiB (75% of used) not measured");
+    const covered = diskAttributionCoverage(mounts, [row("media", "/data/state/media", 20)]);
+    expect(covered && diskUnmeasuredText(covered, gib)).toBe("");
   });
 });
 

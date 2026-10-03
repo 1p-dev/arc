@@ -27,6 +27,7 @@ import {
   createPluginSubagentBackend,
   shouldFallbackToLoopbackSubagent,
 } from "../../gateway/loopback/subagent-backend.js";
+import { diskAttributionCoverage, diskRowSizeText, diskUnmeasuredText } from "../../infra/resource-disk.js";
 import { formatMemoryPressureLine } from "../../infra/resource-memory-line.js";
 import { onResourceDiskAlert, onResourcePressureAlert } from "../../infra/resource-monitor.js";
 import type { ResourceDiskAlertEvent, ResourcePressureAlertEvent } from "../../infra/resource-monitor.js";
@@ -152,13 +153,28 @@ function diskLine(event: ResourceDiskAlertEvent): string {
   );
 }
 
+/**
+ * The rows come from a bounded walk (#918). They are "Largest" only when they
+ * are the whole story; otherwise "Largest measured", with "at least" on a row
+ * the scan did not finish and the unmeasured remainder stated, because this
+ * line also opens the recovery chat and the agent acts on it.
+ */
 function diskConsumersLine(event: ResourceDiskAlertEvent): string {
-  const rows = event.snapshot.disk?.attribution?.slice(0, 3);
-  if (!rows || rows.length === 0) {
+  const disk = event.snapshot.disk;
+  const rows = disk?.attribution?.slice(0, 3);
+  const coverage = disk ? diskAttributionCoverage(disk.mounts, disk.attribution) : null;
+  if (!rows || rows.length === 0 || !coverage) {
     return "";
   }
-  const parts = rows.map((row) => `${row.label} ${humanBytes(row.bytes)}${row.truncated ? "+" : ""}`);
-  return ` Largest: ${parts.join(", ")}.`;
+  const parts = rows.map((row) => `${row.label} ${diskRowSizeText(row, humanBytes)}`).join(", ");
+  if (coverage.conclusive) {
+    return ` Largest: ${parts}.`;
+  }
+  const unmeasured = diskUnmeasuredText(coverage, humanBytes);
+  return (
+    ` Largest measured${coverage.scanComplete ? "" : " (scan incomplete)"}: ${parts};` +
+    `${unmeasured ? ` ${unmeasured};` : ""} confirm with a targeted du before acting on these figures.`
+  );
 }
 
 function diskSelfHelpNote(event: ResourceDiskAlertEvent): string {

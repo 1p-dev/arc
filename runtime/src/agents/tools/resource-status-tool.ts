@@ -7,6 +7,13 @@ import {
   type BrowserResourceDiagnosticsDepsOverrides,
 } from "../../browser/resource-diagnostics.js";
 import { getDiskTestOverrideStatus } from "../../infra/resource-disk-test-override.js";
+import {
+  diskAttributionCoverage,
+  diskMountAttribution,
+  diskRowSizeText,
+  diskUnmeasuredText,
+  type DiskSnapshot,
+} from "../../infra/resource-disk.js";
 import { getExecMemoryReservationDiagnostics } from "../../infra/resource-exec-budget.js";
 import {
   getDiskSafeguardStatus,
@@ -208,13 +215,40 @@ function recommendationFor(snapshot: ResourceSnapshot, hasInactiveOwnedBrowserSe
   }
 }
 
+function mibText(bytes: number): string {
+  return `${mib(bytes)} MiB`;
+}
+
+/**
+ * The disk recommendation's consumer clause. The attribution walk is bounded
+ * (#918), so a row may be a floor and the rows may leave most of the used space
+ * unmeasured. "Largest consumer" is said only when neither is true; otherwise
+ * the clause names the largest MEASURED row, states the unmeasured remainder,
+ * and sends the agent to a targeted du before it acts on either.
+ */
+function diskConsumerNote(disk: DiskSnapshot): string {
+  const coverage = diskAttributionCoverage(disk.mounts, disk.attribution);
+  if (!coverage) {
+    return "";
+  }
+  const { largest } = coverage;
+  if (coverage.conclusive) {
+    return ` Largest consumer: ${largest.label} (${mibText(largest.bytes)}).`;
+  }
+  const size = `${diskRowSizeText(largest, mibText)}${coverage.scanComplete ? "" : ", scan incomplete"}`;
+  const unmeasured = diskUnmeasuredText(coverage, mibText);
+  return (
+    ` Largest measured: ${largest.label} (${size});` +
+    `${unmeasured ? ` ${unmeasured};` : ""} confirm with a targeted du before acting on these figures.`
+  );
+}
+
 function diskRecommendationFor(snapshot: ResourceSnapshot): string | undefined {
   const disk = snapshot.disk;
   if (!disk) {
     return undefined;
   }
-  const biggest = disk.attribution?.[0];
-  const biggestNote = biggest ? ` Largest consumer: ${biggest.label} (${mib(biggest.bytes)} MiB).` : "";
+  const biggestNote = diskConsumerNote(disk);
   switch (disk.state) {
     case "critical":
       return (
@@ -231,6 +265,53 @@ function diskRecommendationFor(snapshot: ResourceSnapshot): string | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * The disk section. The attribution rows come from a bounded walk (#918), so
+ * each mount states what its rows cover and what they leave unmeasured, and a
+ * row the walk did not finish says it is a floor. The coverage fields appear
+ * only once attribution has run: before that nothing was measured, and a
+ * `scanComplete: true` over zero rows would be a claim with nothing under it.
+ */
+function diskPayload(disk: DiskSnapshot, nowMs: number) {
+  const coverage = disk.attribution !== undefined ? diskMountAttribution(disk.mounts, disk.attribution) : undefined;
+  return {
+    state: disk.state,
+    ageMs: nowMs - disk.atMs,
+    // Attribution is cached for up to half an hour while statfs is fresh, so
+    // the remainder compares a current used figure with an older walk.
+    attributionAgeMs: typeof disk.attributionAtMs === "number" ? nowMs - disk.attributionAtMs : undefined,
+    percentUsed: typeof disk.fraction === "number" ? Math.round(disk.fraction * 100) : null,
+    mounts: disk.mounts.map((m, index) => {
+      const covered = coverage?.[index];
+      return {
+        label: m.label,
+        path: m.path,
+        totalMiB: mib(m.totalBytes),
+        // Dropped by aaa4a3691's reshaping and missed until the 0.3.229
+        // shakedown (A3): the health lane reads used + free against total.
+        usedMiB: mib(Math.max(0, m.totalBytes - m.freeBytes)),
+        freeMiB: mib(m.freeBytes),
+        percentUsed: Math.round(m.fraction * 100),
+        ...(covered
+          ? {
+              attributedMiB: mib(covered.attributedBytes),
+              unmeasuredMiB: mib(covered.unmeasuredBytes),
+              scanComplete: covered.scanComplete,
+            }
+          : {}),
+      };
+    }),
+    attribution: disk.attribution?.map((entry) => ({
+      label: entry.label,
+      sizeMiB: mib(entry.bytes),
+      truncated: entry.truncated || undefined,
+      // The plain reading of `truncated`: sizeMiB is a floor, not the size.
+      atLeast: entry.truncated || undefined,
+      unreadable: entry.unreadable === true || undefined,
+    })),
+  };
 }
 
 export function buildResourceStatusPayload(
@@ -304,28 +385,7 @@ export function buildResourceStatusPayload(
     })),
     browser: browser.payload,
     gatewayMemory: gatewayMemoryPayload(snapshot),
-    disk: snapshot.disk
-      ? {
-          state: snapshot.disk.state,
-          ageMs: nowMs - snapshot.disk.atMs,
-          percentUsed: typeof snapshot.disk.fraction === "number" ? Math.round(snapshot.disk.fraction * 100) : null,
-          mounts: snapshot.disk.mounts.map((m) => ({
-            label: m.label,
-            path: m.path,
-            totalMiB: mib(m.totalBytes),
-            // Dropped by aaa4a3691's reshaping and missed until the 0.3.229
-            // shakedown (A3): the health lane reads used + free against total.
-            usedMiB: mib(Math.max(0, m.totalBytes - m.freeBytes)),
-            freeMiB: mib(m.freeBytes),
-            percentUsed: Math.round(m.fraction * 100),
-          })),
-          attribution: snapshot.disk.attribution?.map((entry) => ({
-            label: entry.label,
-            sizeMiB: mib(entry.bytes),
-            truncated: entry.truncated || undefined,
-          })),
-        }
-      : undefined,
+    disk: snapshot.disk ? diskPayload(snapshot.disk, nowMs) : undefined,
     diskSafeguard,
     diskTestOverride,
     execReservations,
@@ -341,8 +401,12 @@ export function createResourceStatusTool(): AnyAgentTool {
     description:
       "Read the container's current resource envelope: memory used vs the real container limit " +
       "(cgroup-aware), pressure state (ok/elevated/high/critical), CPU usage and throttling, activity " +
-      "counters, the largest processes by memory, and disk usage on the watched mounts (with a " +
-      "breakdown of what is taking the space), plus Easy's own memory split into live JS heap versus " +
+      "counters, the largest processes by memory, and disk usage on the watched mounts with a " +
+      "breakdown of what is taking the space. That breakdown comes from a bounded scan, so it can be " +
+      "partial: each mount reports attributedMiB, unmeasuredMiB (used space no row accounts for) and " +
+      "scanComplete, a row marked atLeast is a floor rather than its size, an unreadable row could not " +
+      "be measured at all, and attributionAgeMs says how old the scan is. Confirm a large or incomplete " +
+      "figure with a targeted du before acting on it. Also includes Easy's own memory split into live JS heap versus " +
       "off-heap and reservation, so a large gateway footprint can be told apart from a heavy workload. " +
       "Includes managed browser runtime and tab summaries, ownership-proved notes beside matching top " +
       "processes, a private-memory and process-count aggregate, safe tracked-session summaries, and recent " +

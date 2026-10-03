@@ -134,7 +134,7 @@ function diskEvent(overrides: {
   kind: ResourceDiskAlertEvent["action"]["kind"];
   level?: ResourceDiskAlertEvent["action"]["level"];
   selfHelpAtMs?: number;
-  attribution?: Array<{ label: string; path: string; bytes: number; truncated: boolean }>;
+  attribution?: Array<{ label: string; path: string; bytes: number; truncated: boolean; unreadable?: boolean }>;
 }): ResourceDiskAlertEvent {
   const base = event({ kind: overrides.kind, level: overrides.level });
   return {
@@ -174,10 +174,56 @@ describe("formatDiskPressureNotice", () => {
     expect(severity).toBe("warn");
     expect(text).toContain("93% used on the state mount");
     expect(text).toContain("3.5 GiB free of 50 GiB");
-    expect(text).toContain("Largest consumers:");
     expect(text).toContain("- media: 21 GiB");
-    expect(text).toContain("- sessions: 9.0 GiB+");
     expect(text).toContain("automatic cleanup pass");
+  });
+
+  it("heads a partial scan as measured, floors truncated rows and states the remainder (#918)", () => {
+    // 46.5 GiB used, 30 GiB in rows, and sessions cut short by the bounded walk.
+    const { text } = formatDiskPressureNotice(diskEvent({ kind: "notify", level: "high" }));
+    expect(text).not.toContain("Largest consumers:");
+    expect(text).toContain("Largest measured (scan incomplete):");
+    expect(text).toContain("- sessions: at least 9.0 GiB");
+    expect(text).not.toContain("9.0 GiB+");
+    expect(text).toContain(
+      "17 GiB (35% of used) not measured. Confirm with a targeted du before acting on these figures.",
+    );
+  });
+
+  it("names a folder the walk may not read as not measurable rather than 0 MiB", () => {
+    const { text } = formatDiskPressureNotice(
+      diskEvent({
+        kind: "notify",
+        level: "high",
+        attribution: [
+          { label: "media", path: "/data/state/media", bytes: 40 * GIB, truncated: false },
+          {
+            label: "runtime-principals",
+            path: "/data/state/runtime-principals",
+            bytes: 0,
+            truncated: true,
+            unreadable: true,
+          },
+        ],
+      }),
+    );
+    expect(text).toContain("- runtime-principals: not measurable");
+    expect(text).toContain("Largest measured (scan incomplete):");
+  });
+
+  it("keeps the consumers table for a complete scan that leaves little unmeasured", () => {
+    const { text } = formatDiskPressureNotice(
+      diskEvent({
+        kind: "notify",
+        level: "high",
+        attribution: [
+          { label: "media", path: "/data/state/media", bytes: 30 * GIB, truncated: false },
+          { label: "sessions", path: "/data/state/agents", bytes: 14 * GIB, truncated: false },
+        ],
+      }),
+    );
+    expect(text).toContain("Largest consumers:\n- media: 30 GiB\n- sessions: 14 GiB");
+    expect(text).not.toContain("not measured");
   });
 
   it("formats critical open-chat as an engagement error card", () => {

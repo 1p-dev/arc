@@ -1,4 +1,10 @@
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
+import {
+  diskAttributionCoverage,
+  diskRowSizeText,
+  diskUnmeasuredText,
+  type DiskSnapshot,
+} from "../infra/resource-disk.js";
 import { onGovernorPostureChange, type GovernorPostureChangeEvent } from "../infra/resource-governor.js";
 import { formatMemoryPressureLine } from "../infra/resource-memory-line.js";
 import {
@@ -229,6 +235,30 @@ function humanBytes(bytes: number | null | undefined): string {
   return `${Math.round(bytes / 1024 ** 2)} MiB`;
 }
 
+/**
+ * The attribution table is what makes the alert actionable: "93% full" is
+ * useless without "of which media is 2.1 GiB". But the walk behind it is
+ * bounded (#918), so the rows are headed "Largest consumers" only when they
+ * are the whole story; otherwise they are "Largest measured", a row the scan
+ * did not finish reads "at least", and the unmeasured remainder gets its own
+ * line.
+ */
+function diskAttributionTable(disk: DiskSnapshot): string {
+  const coverage = diskAttributionCoverage(disk.mounts, disk.attribution);
+  const rows = disk.attribution?.slice(0, 5) ?? [];
+  if (!coverage || rows.length === 0) {
+    return "";
+  }
+  const lines = rows.map((entry) => `- ${entry.label}: ${diskRowSizeText(entry, humanBytes)}`).join("\n");
+  if (coverage.conclusive) {
+    return `\nLargest consumers:\n${lines}`;
+  }
+  const heading = coverage.scanComplete ? "Largest measured:" : "Largest measured (scan incomplete):";
+  const unmeasured = diskUnmeasuredText(coverage, humanBytes);
+  const remainder = unmeasured ? `${unmeasured}. ` : "";
+  return `\n${heading}\n${lines}\n${remainder}Confirm with a targeted du before acting on these figures.`;
+}
+
 export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
   text: string;
   severity: SystemSeverity;
@@ -246,15 +276,7 @@ export function formatDiskPressureNotice(event: ResourceDiskAlertEvent): {
     ? `${Math.round(worst.fraction * 100)}% used on the ${worst.label} mount ` +
       `(${humanBytes(worst.freeBytes)} free of ${humanBytes(worst.totalBytes)})`
     : "usage unknown";
-  // The attribution table is what makes the alert actionable: "93% full" is
-  // useless without "of which media is 2.1 GiB".
-  const attribution = disk?.attribution?.slice(0, 5) ?? [];
-  const table =
-    attribution.length > 0
-      ? `\nLargest consumers:\n${attribution
-          .map((entry) => `- ${entry.label}: ${humanBytes(entry.bytes)}${entry.truncated ? "+" : ""}`)
-          .join("\n")}`
-      : "";
+  const table = disk ? diskAttributionTable(disk) : "";
   const selfHelpNote = disk?.selfHelpAtMs
     ? " An automatic cleanup pass (history rollups, cron run logs, WAL truncation) has already run."
     : "";

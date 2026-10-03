@@ -31,6 +31,7 @@ vi.mock("../../runtime/src/jobs/resource/disk-safeguard-orchestration.js", () =>
 }));
 
 import {
+  diskNoticeText,
   diskRecoveryPrompt,
   handleAlert,
   handleDiskAlert,
@@ -139,6 +140,41 @@ describe("disk pressure escalation", () => {
     expect(prompt).toContain("authorise diagnosis in this chat");
     expect(prompt).toContain("Load `heal-diskspace`");
     expect(prompt).toContain("fresh resource status reading");
+  });
+
+  it("names the measured rows as the largest only when the scan is complete", () => {
+    // 9,900 used, 5,000 in one finished row: the remainder cannot outrank it.
+    expect(diskNoticeText(diskEvent(true))).toContain(" Largest: media cache 0 MiB.");
+  });
+
+  it("tells the recovery chat what the bounded scan did not measure (#918)", () => {
+    const GIB = 1024 ** 3;
+    const event = diskEvent(true);
+    event.snapshot.disk.mounts = [
+      {
+        path: "/data/state",
+        label: "state",
+        totalBytes: 30 * GIB,
+        freeBytes: 9 * GIB,
+        fraction: 0.7,
+      },
+    ];
+    event.snapshot.disk.attribution = [
+      { label: "workspaces", path: "/data/state/workspaces", bytes: 6 * GIB, truncated: true },
+      { label: "tools", path: "/data/state/tools", bytes: 3.5 * GIB, truncated: true },
+      { label: "sessions", path: "/data/state/agents", bytes: 3 * GIB, truncated: false },
+    ];
+
+    const prompt = diskRecoveryPrompt(event);
+
+    expect(prompt).not.toContain("Largest: ");
+    expect(prompt).toContain(
+      "Largest measured (scan incomplete): workspaces at least 6.0 GiB, tools at least 3.5 GiB, sessions 3.0 GiB; " +
+        "8.5 GiB (40% of used) not measured; confirm with a targeted du before acting on these figures.",
+    );
+    expect(diskNoticeText(event)).toContain(
+      "Largest measured (scan incomplete): workspaces at least 6.0 GiB",
+    );
   });
 });
 
