@@ -382,6 +382,64 @@ export interface VaultAuditRecord {
   detailCode?: string;
 }
 
+// Which audit rows are reads, the only kind kept for 72 hours rather than for
+// good (operator ruling, 2026-10-03). Every other row stays: writes,
+// deletions, sharing and grant changes, administration, and every refusal or
+// error, whatever its action. The reason is volume: each secrets refresh
+// resolves every provider item an agent's auth store names and writes one
+// `integration_use` row per resolve, so mai's vault.db reached 2.06 million
+// audit rows (508 MB, about 32,000 a day) with nothing deleting any.
+//
+// An allowlist on purpose: an action added later is kept until someone decides
+// it is a read. `audit-retention.test.ts` checks that every name here is still
+// one `VaultService` writes, so a rename cannot quietly end the trim. The trim
+// is `VaultStore.trimReadAuditBatch`, run by `audit-trim-sweep.ts`.
+
+/**
+ * Audit actions that read or resolve and change nothing in the vault: material
+ * handed to a consumer, access checks, and metadata, grant, binding, session,
+ * request and audit listings.
+ */
+export const VAULT_READ_AUDIT_ACTIONS: ReadonlySet<string> = new Set([
+  // Material resolved or read.
+  "integration_use",
+  "get_use",
+  "get_read",
+  "lease_consume",
+  "session_authorize",
+  "migration_recovery_read",
+  "credential_validation_read",
+  // Checks that answer a question and grant nothing.
+  "access_check_use",
+  "access_check_read",
+  "binding_available",
+  // Metadata and listings.
+  "item_get",
+  "item_list",
+  "search",
+  "grant_list",
+  "binding_list",
+  "session_list",
+  "access_request_list",
+  "access_request_own_list",
+  "access_history",
+  "reference_list",
+  "audit_list",
+]);
+
+/** Action prefixes that are reads: a gateway capability check is `capability_use:<capability id>`. */
+export const VAULT_READ_AUDIT_ACTION_PREFIXES: readonly string[] = ["capability_use:"];
+
+/** Whether an audit row is a read or resolve that succeeded, the only kind the 72-hour trim removes. */
+export function isVaultReadAudit(action: string, outcome: string): boolean {
+  if (outcome !== "allowed") {
+    return false;
+  }
+  return (
+    VAULT_READ_AUDIT_ACTIONS.has(action) || VAULT_READ_AUDIT_ACTION_PREFIXES.some((prefix) => action.startsWith(prefix))
+  );
+}
+
 export type VaultStoreStatus =
   | {
       state: "unlocked";

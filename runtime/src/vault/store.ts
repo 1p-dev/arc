@@ -15,7 +15,7 @@ import {
 } from "./crypto.js";
 import type { VaultKeyProvider } from "./key-provider.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
-import { isVaultCapabilityId } from "./types.js";
+import { isVaultCapabilityId, isVaultReadAudit } from "./types.js";
 import type {
   VaultAccessEvent,
   VaultAccessEventType,
@@ -363,6 +363,9 @@ type SerializedItem = {
   metadata: VaultItemMetadata;
   material: string;
 };
+
+/** Where the read-audit trim's next batch starts: after this row of the timestamp order. */
+export type VaultAuditTrimCursor = { readonly timestamp: number; readonly rowid: number };
 
 export class VaultLockedError extends Error {
   constructor(message = "Vault is locked") {
@@ -886,8 +889,12 @@ export class VaultStore {
     }
     const sqlite = requireNodeSqlite();
     this.#db = new sqlite.DatabaseSync(this.#dbPath);
+    // auto_vacuum first: it takes effect only on a new file, before anything
+    // (the WAL switch included) writes its header, and is ignored on an
+    // existing one. A vault created now can then give back the pages the audit
+    // trim frees, in steps (`reclaimFreePages`); an older one keeps reusing them.
     this.#db.exec(
-      "PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;",
+      "PRAGMA auto_vacuum = INCREMENTAL; PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = 5000;",
     );
     migrate(this.#db);
     this.#vaultId = this.#loadOrCreateVaultId();
@@ -2506,6 +2513,98 @@ export class VaultStore {
       outcome: row.outcome,
       detailCode: row.detail_code ?? undefined,
     }));
+  }
+
+  /**
+   * One step of the read-audit trim (`isVaultReadAudit` in types.ts): reads
+   * the next `limit` audit rows older than `before`, oldest first, starting
+   * after `after`, and deletes the read and resolve rows among them in one
+   * short transaction. It walks the timestamp index by (timestamp, rowid), so
+   * a row it keeps is read once per pass rather than once per batch, and a
+   * batch with nothing to delete writes nothing (no commit, no checkpoint).
+   * `next` is where the following batch starts, absent once no older row is
+   * left.
+   */
+  trimReadAuditBatch(input: { after?: VaultAuditTrimCursor; before: number; limit: number }): {
+    next?: VaultAuditTrimCursor;
+    scanned: number;
+    deleted: number;
+  } {
+    const limit = Math.max(1, Math.trunc(input.limit));
+    const fromTimestamp = input.after?.timestamp ?? Number.MIN_SAFE_INTEGER;
+    const afterRowid = input.after?.rowid ?? Number.MIN_SAFE_INTEGER;
+    const rows = this.#db
+      .prepare(
+        `SELECT rowid AS row_id, timestamp, action, outcome FROM vault_audit
+         WHERE timestamp >= ? AND timestamp < ? AND NOT (timestamp = ? AND rowid <= ?)
+         ORDER BY timestamp, rowid
+         LIMIT ?`,
+      )
+      .all(fromTimestamp, input.before, fromTimestamp, afterRowid, limit) as Array<{
+      row_id: number;
+      timestamp: number;
+      action: string;
+      outcome: string;
+    }>;
+    const doomed = rows.filter((row) => isVaultReadAudit(row.action, row.outcome)).map((row) => row.row_id);
+    let deleted = 0;
+    if (doomed.length > 0) {
+      this.#db.exec("BEGIN IMMEDIATE");
+      try {
+        // The age and outcome again, inside the write: a row that is not the
+        // one read above can never qualify, whatever happened in between.
+        deleted = Number(
+          this.#db
+            .prepare(
+              `DELETE FROM vault_audit
+               WHERE rowid IN (SELECT value FROM json_each(?)) AND outcome = 'allowed' AND timestamp < ?`,
+            )
+            .run(JSON.stringify(doomed), input.before).changes,
+        );
+        this.#db.exec("COMMIT");
+      } catch (error) {
+        this.#db.exec("ROLLBACK");
+        throw error;
+      }
+      // Copy this batch into the database file now, in a step as short as the
+      // batch. Left to SQLite's own checkpoint, every few hundred batches one
+      // commit copied about 8 MB of WAL and held the loop 135 to 800 ms; a
+      // passive checkpoint never waits for a reader.
+      this.#db.exec("PRAGMA wal_checkpoint(PASSIVE)");
+    }
+    const last = rows.at(-1);
+    return {
+      next: last && rows.length === limit ? { timestamp: last.timestamp, rowid: last.row_id } : undefined,
+      scanned: rows.length,
+      deleted,
+    };
+  }
+
+  /**
+   * Gives up to `maxPages` free pages back to the file system in one short
+   * step, keeping `keepPages` for the rows still to come. Only a database
+   * created with incremental auto-vacuum can (every vault created since the
+   * audit trim); on an older one this reports `none` and writes nothing, and
+   * its free pages are reused by new rows instead. Turning an older file over
+   * takes one full `VACUUM`, which this never runs.
+   */
+  reclaimFreePages(input: { maxPages: number; keepPages: number }): {
+    autoVacuum: "none" | "full" | "incremental";
+    freePages: number;
+    reclaimedPages: number;
+  } {
+    const mode = (this.#db.prepare("PRAGMA auto_vacuum").get() as { auto_vacuum: number }).auto_vacuum;
+    const autoVacuum = mode === 2 ? "incremental" : mode === 1 ? "full" : "none";
+    const freePages = () =>
+      (this.#db.prepare("PRAGMA freelist_count").get() as { freelist_count: number }).freelist_count;
+    const before = freePages();
+    const pages = Math.min(Math.max(0, Math.trunc(input.maxPages)), before - Math.max(0, Math.trunc(input.keepPages)));
+    if (autoVacuum !== "incremental" || pages <= 0) {
+      return { autoVacuum, freePages: before, reclaimedPages: 0 };
+    }
+    this.#db.exec(`PRAGMA incremental_vacuum(${pages})`);
+    const after = freePages();
+    return { autoVacuum, freePages: after, reclaimedPages: before - after };
   }
 
   #loadOrCreateVaultId(): string {
