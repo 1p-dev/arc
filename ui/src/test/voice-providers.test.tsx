@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   request: vi.fn(),
   gateway: null as unknown,
   credentials: [] as Array<{ credentialId: string; provider: string }>,
-  voices: {} as Record<string, Array<{ voiceId: string; name: string }>>,
+  voices: {} as Record<string, Array<{ voiceId: string; name: string; category?: string }>>,
   upsertCredential: vi.fn(async () => ({})),
   vaultCreate: vi.fn(async () => ({ item: { ref: "vault:fixture-ref" } })),
   config: {} as Record<string, unknown>,
