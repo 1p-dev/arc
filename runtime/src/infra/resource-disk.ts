@@ -1084,6 +1084,145 @@ function foldAttributionTail(entries: DiskUsageEntry[], topN: number): DiskUsage
   return kept;
 }
 
+// ── Attribution coverage: what the rows leave unmeasured ────────────────────
+
+/**
+ * One watched mount, the attribution rows that sit on it, and the used space
+ * none of them accounts for. The walk is bounded on purpose (the entry and time
+ * budgets above), so the rows measure PART of the disk. Every reader that
+ * presents them has to present the remainder beside them, or a partial
+ * measurement reads as the whole story: on ai.host.example.com (#918) the rows totalled
+ * 13 GB of 21 GB used and nothing said so, and resource_status named a 1 MiB
+ * row as the largest consumer of a disk at 88%.
+ *
+ * Mirrors `diskMountBreakdowns` in ui/src/monitors/system-resources.ts, which
+ * draws the Resources page; resource-disk.ui-parity.test.ts pins the two.
+ */
+export interface DiskMountAttribution {
+  mount: DiskMountSample;
+  /** The rows on this mount, in attribution order (largest first). */
+  entries: DiskUsageEntry[];
+  usedBytes: number;
+  /** Sum of the rows on this mount: a floor whenever `scanComplete` is false. */
+  attributedBytes: number;
+  /** Used bytes no row accounts for, `max(0, used - attributed)`. */
+  unmeasuredBytes: number;
+  /** False when a row on this mount hit a scan bound or could not be read,
+   *  so part of `unmeasuredBytes` really belongs to that row. */
+  scanComplete: boolean;
+}
+
+function attributionPathKey(p: string): string {
+  return `${p.replace(/\\+/g, "/").replace(/\/+$/, "")}/`;
+}
+
+/**
+ * Each row goes to the mount whose path is its longest prefix. A row that
+ * matches no mount, including the folded `other` row (it has no path), goes to
+ * the first mount, the state dir, rather than disappearing: dropping it would
+ * move measured bytes into the remainder.
+ */
+export function diskMountAttribution(
+  mounts: readonly DiskMountSample[],
+  attribution: readonly DiskUsageEntry[] | undefined,
+): DiskMountAttribution[] {
+  const byMountPath = new Map<string, DiskUsageEntry[]>(mounts.map((mount) => [mount.path, []]));
+  for (const entry of attribution ?? []) {
+    const entryPath = entry.path ? attributionPathKey(entry.path) : "";
+    let best: DiskMountSample | undefined;
+    let bestLength = -1;
+    for (const mount of mounts) {
+      const mountPath = attributionPathKey(mount.path);
+      if (entryPath.startsWith(mountPath) && mountPath.length > bestLength) {
+        best = mount;
+        bestLength = mountPath.length;
+      }
+    }
+    const target = best ?? mounts[0];
+    if (target) {
+      byMountPath.get(target.path)?.push(entry);
+    }
+  }
+  return mounts.map((mount) => {
+    const entries = byMountPath.get(mount.path) ?? [];
+    const usedBytes = Math.max(0, mount.totalBytes - mount.freeBytes);
+    const attributedBytes = entries.reduce((sum, entry) => sum + entry.bytes, 0);
+    return {
+      mount,
+      entries,
+      usedBytes,
+      attributedBytes,
+      unmeasuredBytes: Math.max(0, usedBytes - attributedBytes),
+      scanComplete: !entries.some((entry) => entry.truncated || entry.unreadable === true),
+    };
+  });
+}
+
+/** The whole-disk view every text surface (tool, notice, job alert) speaks from. */
+export interface DiskAttributionCoverage {
+  usedBytes: number;
+  attributedBytes: number;
+  unmeasuredBytes: number;
+  /** False when any row hit a scan bound or could not be read. */
+  scanComplete: boolean;
+  /** The row with the most measured bytes. */
+  largest: DiskUsageEntry;
+  /**
+   * True only when the rows may be presented as THE consumers: every row was
+   * measured to the end, and the unmeasured remainder is no larger than the
+   * largest row, so nothing outside the rows can outrank it. Otherwise a reader
+   * says "largest measured", states the remainder, and asks for a targeted du.
+   */
+  conclusive: boolean;
+}
+
+/** Null when there are no rows yet: nothing was measured, so there is nothing to qualify. */
+export function diskAttributionCoverage(
+  mounts: readonly DiskMountSample[],
+  attribution: readonly DiskUsageEntry[] | undefined,
+): DiskAttributionCoverage | null {
+  if (!attribution || attribution.length === 0) {
+    return null;
+  }
+  const perMount = diskMountAttribution(mounts, attribution);
+  const usedBytes = perMount.reduce((sum, mount) => sum + mount.usedBytes, 0);
+  const attributedBytes = perMount.reduce((sum, mount) => sum + mount.attributedBytes, 0);
+  const unmeasuredBytes = perMount.reduce((sum, mount) => sum + mount.unmeasuredBytes, 0);
+  // Every row, not only those a mount claimed: with no mounts sampled the rows
+  // still say whether the scan finished.
+  const scanComplete = !attribution.some((entry) => entry.truncated || entry.unreadable === true);
+  const largest = attribution.reduce((best, entry) => (entry.bytes > best.bytes ? entry : best));
+  return {
+    usedBytes,
+    attributedBytes,
+    unmeasuredBytes,
+    scanComplete,
+    largest,
+    conclusive: scanComplete && unmeasuredBytes <= largest.bytes,
+  };
+}
+
+/**
+ * A row's size as text. A row the scan did not finish is a floor and is never
+ * named without "at least"; a row it may not read has no size at all.
+ */
+export function diskRowSizeText(entry: DiskUsageEntry, format: (bytes: number) => string): string {
+  if (entry.unreadable === true) {
+    return "not measurable";
+  }
+  return entry.truncated ? `at least ${format(entry.bytes)}` : format(entry.bytes);
+}
+
+/** "8.5 GiB (40% of used) not measured", or "" when the rows cover the used space. */
+export function diskUnmeasuredText(coverage: DiskAttributionCoverage, format: (bytes: number) => string): string {
+  if (coverage.unmeasuredBytes <= 0) {
+    return "";
+  }
+  const share =
+    coverage.usedBytes > 0 ? ` (${Math.round((coverage.unmeasuredBytes / coverage.usedBytes) * 100)}% of used)` : "";
+  return `${format(coverage.unmeasuredBytes)}${share} not measured`;
+}
+
 // ── npx install-tree pruning ────────────────────────────────────────────────
 
 /**

@@ -68,8 +68,8 @@ After each removal, take a fresh resource reading and report the before and afte
 
 `oc_resource_status({ refresh: true })` gives you fresh mounts and attribution. Two properties change what you should conclude:
 
-- An entry marked `truncated` was measured by a scan that hit its limit, so it is **larger** than the number shown. It can outrank an entry that currently looks bigger.
-- The attributed entries do not add up to the used figure, and the Resources page shows the difference as **System**. It is a subtraction, not a folder: there is nothing in it to delete. A large System share on a disk that holds only Easy's data means a category is under-reported, not that the machine's own files grew.
+- An entry marked `truncated` (and `atLeast`) was measured by a scan that hit its limit, so it is **larger** than the number shown. It can outrank an entry that currently looks bigger.
+- The attributed entries do not add up to the used figure. Each mount reports the difference as `unmeasuredMiB`, and the Resources page shows it as **System**. It is a subtraction, not a folder: there is nothing in it to delete. A large System share on a disk that holds only Easy's data means a category is under-reported, not that the machine's own files grew.
 
 Measure a candidate directly rather than trusting a category total, and keep the check on the same filesystem.
 

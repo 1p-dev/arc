@@ -378,3 +378,241 @@ describe("resource status browser ownership", () => {
     expect(payload.recommendation).toContain("inspect browser.sessions");
   });
 });
+
+type DiskPayload = {
+  attributionAgeMs?: number;
+  mounts: Array<{
+    label: string;
+    usedMiB: number;
+    attributedMiB?: number;
+    unmeasuredMiB?: number;
+    scanComplete?: boolean;
+  }>;
+  attribution?: Array<{
+    label: string;
+    sizeMiB: number;
+    truncated?: boolean;
+    atLeast?: boolean;
+    unreadable?: boolean;
+  }>;
+};
+
+function diskMount(mountPath: string, label: string, totalMiB: number, freeMiB: number) {
+  return {
+    path: mountPath,
+    label,
+    totalBytes: totalMiB * MIB,
+    freeBytes: freeMiB * MIB,
+    fraction: (totalMiB - freeMiB) / totalMiB,
+  };
+}
+
+function diskRow(
+  label: string,
+  rowPath: string,
+  sizeMiB: number,
+  flags: { truncated?: boolean; unreadable?: boolean } = {},
+) {
+  return {
+    label,
+    path: rowPath,
+    bytes: sizeMiB * MIB,
+    truncated: flags.truncated === true,
+    ...(flags.unreadable ? { unreadable: true } : {}),
+  };
+}
+
+function withDisk(disk: Partial<NonNullable<ResourceSnapshot["disk"]>>, nowMs: number): ResourceSnapshot {
+  const mounts = disk.mounts ?? [];
+  return {
+    ...snapshot(),
+    disk: {
+      state: "high",
+      atMs: nowMs - 5_000,
+      fraction: mounts.reduce((worst, m) => Math.max(worst, m.fraction), 0),
+      mounts,
+      ...disk,
+    },
+  };
+}
+
+function readDisk(nowMs: number): { disk: DiskPayload; diskRecommendation?: string } {
+  return buildResourceStatusPayload(nowMs) as { disk: DiskPayload; diskRecommendation?: string };
+}
+
+describe("resource status disk attribution (#918)", () => {
+  it("states the unmeasured remainder and never calls a truncated row the largest consumer", () => {
+    // The ai.host.example.com reading: 21 GB used, rows totalling 12.5 GB, two of them
+    // cut short by the bounded walk, 8.5 GB that no row accounts for.
+    const nowMs = Date.now();
+    setResourceMonitorSnapshotForTests(
+      withDisk(
+        {
+          mounts: [diskMount("/data/state", "state", 30 * 1024, 9 * 1024)],
+          attribution: [
+            diskRow("workspaces", "/data/state/workspaces", 6144, { truncated: true }),
+            diskRow("tools", "/data/state/tools", 3568, { truncated: true }),
+            diskRow("sessions", "/data/state/agents", 2048),
+            diskRow("other", "", 1039),
+            diskRow("browser", "/data/state/browser", 1),
+            diskRow("runtime-principals", "/data/state/runtime-principals", 0, { truncated: true, unreadable: true }),
+          ],
+          attributionAtMs: nowMs - 60_000,
+        },
+        nowMs,
+      ),
+    );
+
+    const { disk, diskRecommendation } = readDisk(nowMs);
+
+    expect(disk.mounts[0]).toMatchObject({
+      usedMiB: 21504,
+      attributedMiB: 12800,
+      unmeasuredMiB: 8704,
+      scanComplete: false,
+    });
+    expect(disk.attributionAgeMs).toBe(60_000);
+    expect(disk.attribution?.[0]).toMatchObject({ label: "workspaces", sizeMiB: 6144, truncated: true, atLeast: true });
+    expect(disk.attribution?.[2]).toEqual({ label: "sessions", sizeMiB: 2048 });
+    // Dropped before: a folder the walk may not read read as a plain 0 MiB.
+    expect(disk.attribution?.[5]).toMatchObject({ label: "runtime-principals", sizeMiB: 0, unreadable: true });
+
+    expect(diskRecommendation).not.toContain("Largest consumer");
+    expect(diskRecommendation).toContain(
+      "Largest measured: workspaces (at least 6144 MiB, scan incomplete); 8704 MiB (40% of used) not measured; " +
+        "confirm with a targeted du before acting on these figures.",
+    );
+  });
+
+  it("does not crown a 1 MiB row on a disk at 88% (the reported v0.3.255 reading)", () => {
+    const nowMs = Date.now();
+    setResourceMonitorSnapshotForTests(
+      withDisk(
+        {
+          mounts: [diskMount("/data/state", "state", 9979, 1199)],
+          attribution: [
+            diskRow("browser", "/data/state/browser", 1),
+            diskRow("tools", "/data/state/tools", 0.4, { truncated: true }),
+            diskRow("workspaces", "/data/state/workspaces", 0.2, { truncated: true }),
+          ],
+          attributionAtMs: nowMs - 1_000,
+        },
+        nowMs,
+      ),
+    );
+
+    const { disk, diskRecommendation } = readDisk(nowMs);
+
+    expect(disk.mounts[0]).toMatchObject({ usedMiB: 8780, unmeasuredMiB: 8778, scanComplete: false });
+    expect(diskRecommendation).not.toContain("Largest consumer");
+    expect(diskRecommendation).toContain(
+      "Largest measured: browser (1 MiB, scan incomplete); 8778 MiB (100% of used) not measured",
+    );
+  });
+
+  it("keeps the old wording for a complete scan that leaves little unmeasured", () => {
+    const nowMs = Date.now();
+    setResourceMonitorSnapshotForTests(
+      withDisk(
+        {
+          state: "elevated",
+          mounts: [diskMount("/data/state", "state", 20 * 1024, 10 * 1024)],
+          attribution: [
+            diskRow("media", "/data/state/media", 6144),
+            diskRow("sessions", "/data/state/agents", 3072),
+            diskRow("logs", "/data/state/logs", 512),
+          ],
+          attributionAtMs: nowMs - 1_000,
+        },
+        nowMs,
+      ),
+    );
+
+    const { disk, diskRecommendation } = readDisk(nowMs);
+
+    expect(diskRecommendation).toBe(
+      "Disk usage is elevated but workable. Avoid unnecessary large writes. Largest consumer: media (6144 MiB).",
+    );
+    expect(disk.mounts[0]).toMatchObject({ attributedMiB: 9728, unmeasuredMiB: 512, scanComplete: true });
+    expect(disk.attribution?.[0]).toEqual({ label: "media", sizeMiB: 6144 });
+  });
+
+  it("reports each mount against its own rows and sums the remainder across them", () => {
+    const nowMs = Date.now();
+    setResourceMonitorSnapshotForTests(
+      withDisk(
+        {
+          mounts: [
+            diskMount("/data/state", "state", 50 * 1024, 30 * 1024),
+            diskMount("/home/node/.openclaw/workspace", "workspace", 100 * 1024, 40 * 1024),
+          ],
+          attribution: [
+            diskRow("workspace", "/home/node/.openclaw/workspace", 25 * 1024, { truncated: true }),
+            diskRow("sessions", "/data/state/agents", 15 * 1024),
+          ],
+          attributionAtMs: nowMs - 1_000,
+        },
+        nowMs,
+      ),
+    );
+
+    const { disk, diskRecommendation } = readDisk(nowMs);
+
+    expect(disk.mounts).toEqual([
+      expect.objectContaining({ label: "state", attributedMiB: 15360, unmeasuredMiB: 5120, scanComplete: true }),
+      expect.objectContaining({ label: "workspace", attributedMiB: 25600, unmeasuredMiB: 35840, scanComplete: false }),
+    ]);
+    expect(diskRecommendation).toContain(
+      "Largest measured: workspace (at least 25600 MiB, scan incomplete); 40960 MiB (50% of used) not measured",
+    );
+  });
+
+  it("counts the folded other row on the first mount instead of leaving it unmeasured", () => {
+    // `other` is the measured tail folded into one row with no path. Matched by
+    // path it would belong to no mount, and its bytes would read as unmeasured.
+    const nowMs = Date.now();
+    setResourceMonitorSnapshotForTests(
+      withDisk(
+        {
+          mounts: [
+            diskMount("/data/state", "state", 20 * 1024, 10 * 1024),
+            diskMount("/home/node/.openclaw/workspace", "workspace", 10 * 1024, 8 * 1024),
+          ],
+          attribution: [
+            diskRow("media", "/data/state/media", 4096),
+            diskRow("other", "", 5120),
+            diskRow("workspace", "/home/node/.openclaw/workspace", 1536),
+          ],
+          attributionAtMs: nowMs - 1_000,
+        },
+        nowMs,
+      ),
+    );
+
+    const { disk } = readDisk(nowMs);
+
+    expect(disk.mounts[0]).toMatchObject({
+      label: "state",
+      attributedMiB: 9216,
+      unmeasuredMiB: 1024,
+      scanComplete: true,
+    });
+    expect(disk.mounts[1]).toMatchObject({ label: "workspace", attributedMiB: 1536, unmeasuredMiB: 512 });
+  });
+
+  it("claims no coverage before the first attribution walk", () => {
+    const nowMs = Date.now();
+    setResourceMonitorSnapshotForTests(
+      withDisk({ mounts: [diskMount("/data/state", "state", 10 * 1024, 512)] }, nowMs),
+    );
+
+    const { disk, diskRecommendation } = readDisk(nowMs);
+
+    expect(disk.mounts[0]).not.toHaveProperty("scanComplete");
+    expect(disk.mounts[0]).not.toHaveProperty("unmeasuredMiB");
+    expect(disk.attributionAgeMs).toBeUndefined();
+    expect(diskRecommendation).toBe(
+      "Disk space is running low. Prefer cleanup over new large writes and avoid generating big files.",
+    );
+  });
+});
