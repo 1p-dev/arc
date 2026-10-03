@@ -1,7 +1,7 @@
 import fs from "node:fs";
-import json5 from "json5";
 import { resolveConfigPath } from "../config/paths.js";
 import type { EasyConfig } from "../config/types.js";
+import { parseJsonWithJson5Fallback } from "../utils/parse-json-compat.js";
 
 type LoggingConfig = EasyConfig["logging"];
 
@@ -33,7 +33,9 @@ export function readLoggingConfig(): LoggingConfig | undefined {
       return cached.value;
     }
     const raw = fs.readFileSync(configPath, "utf-8");
-    const parsed = json5.parse(raw);
+    // JSON first: the config is written as JSON, and this runs once per config
+    // change on the first log line after it.
+    const parsed = parseJsonWithJson5Fallback(raw) as { logging?: unknown } | null;
     const logging = parsed?.logging;
     const value =
       !logging || typeof logging !== "object" || Array.isArray(logging) ? undefined : (logging as LoggingConfig);

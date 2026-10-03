@@ -19,6 +19,7 @@ import {
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { normalizeAgentId } from "../routing/session-key.js";
 import { sanitizeTerminalText } from "../terminal/safe-text.js";
+import { parseJsonWithJson5Fallback } from "../utils/parse-json-compat.js";
 import { VERSION } from "../version.js";
 import { DuplicateAgentDirError, findDuplicateAgentDirs } from "./agent-dirs.js";
 import { createAgentsListStandingBackupArtifact } from "./agent-files-backup.js";
@@ -1131,10 +1132,24 @@ function emitConfigLog(level: "info" | "warn" | "error", args: unknown[]): void 
   }
 }
 
+/**
+ * JSON5 as config io reads it: `JSON.parse` first, JSON5 only for a file that is
+ * not plain JSON. The runtime writes the config as JSON, and JSON5's parser is
+ * many times slower: on mai one config write and the reload after it parsed the
+ * 47 KB file with it about a dozen times, inside event-loop blocks of 330 and
+ * 570 ms. A hand-edited file with comments or trailing commas still parses, and
+ * an invalid one still fails with JSON5's own error.
+ */
+const CONFIG_JSON5: typeof JSON5 = {
+  ...JSON5,
+  parse: ((text: string, reviver?: Parameters<typeof JSON5.parse>[1]) =>
+    reviver ? JSON5.parse(text, reviver) : parseJsonWithJson5Fallback(text)) as typeof JSON5.parse,
+};
+
 function normalizeDeps(overrides: ConfigIoDeps = {}): Required<ConfigIoDeps> {
   return {
     fs: overrides.fs ?? fs,
-    json5: overrides.json5 ?? JSON5,
+    json5: overrides.json5 ?? CONFIG_JSON5,
     env: overrides.env ?? process.env,
     homedir: overrides.homedir ?? (() => resolveRequiredHomeDir(overrides.env ?? process.env, os.homedir)),
     configPath: overrides.configPath ?? "",
@@ -1153,7 +1168,7 @@ function maybeLoadDotEnvForConfig(env: NodeJS.ProcessEnv): void {
 
 export function parseConfigJson5(
   raw: string,
-  json5: { parse: (value: string) => unknown } = JSON5,
+  json5: { parse: (value: string) => unknown } = CONFIG_JSON5,
 ): ParseConfigJson5Result {
   try {
     return { ok: true, parsed: json5.parse(raw) };
