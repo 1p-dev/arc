@@ -289,6 +289,35 @@ describe("secret-bearing files in a site folder", () => {
     }
   });
 
+  it.runIf(process.platform !== "win32")(
+    "answers as missing through a linked folder that leads to a Git repository or SSH keys",
+    async () => {
+      // The request names an innocent folder; the link inside the site leads
+      // to `.git` or `.ssh`, so the rule is read on the path actually opened.
+      await fs.symlink(".git", path.join(workspaceDir, "site", "x"));
+      await fs.symlink(".ssh", path.join(workspaceDir, "site", "keys"));
+      await fs.mkdir(path.join(workspaceDir, "site", "nested"), { recursive: true });
+      await fs.symlink("../.git", path.join(workspaceDir, "site", "nested", "repo"));
+
+      for (const rest of ["/x/config", "/keys/id_ed25519", "/nested/repo/config", "/x/"]) {
+        const res = await get(rest);
+        expect(res.status, rest).toBe(404);
+        expect(res.body, rest).not.toMatch(/PRIVATE/);
+      }
+    },
+  );
+
+  it.runIf(process.platform !== "win32")(
+    "still serves through a linked folder that leads to ordinary files",
+    async () => {
+      await fs.symlink("assets", path.join(workspaceDir, "site", "static"));
+      await fs.symlink(".well-known", path.join(workspaceDir, "site", "wk"));
+
+      expect((await get("/static/app.css")).body).toBe("body{}");
+      expect((await get("/wk/x")).body).toBe("well-known x");
+    },
+  );
+
   it("still serves every other dotfile, the .env.example template and the site itself", async () => {
     expect((await get("/.env.example")).body).toBe("template with no values");
     expect((await get("/.well-known/x")).body).toBe("well-known x");

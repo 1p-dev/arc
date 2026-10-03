@@ -622,13 +622,18 @@ export async function tryServeMountedSite(
     // Opened inside the mount's real root: a file that is a link, or whose
     // real path leads out of the mount, is not served. Hardlinks are served
     // as before (package managers link installed files). A protected store
-    // answers as a missing file, whenever the mount was made.
+    // answers as a missing file, whenever the mount was made. The secret
+    // name rule is read again on the real path: a linked folder inside the
+    // site (`x -> .git`) passes the request-path check but opens `.git/...`.
     const opened = await openFileWithinRoot({
       rootDir: root,
       relativePath: path.relative(root, servedPath),
       rejectHardlinks: false,
     });
     try {
+      if (namesSecretBearingFile(path.relative(root, opened.realPath))) {
+        throw new Error("secret-bearing file");
+      }
       if (await protectedFromServing(opened.realPath)) {
         throw new Error("protected path");
       }
