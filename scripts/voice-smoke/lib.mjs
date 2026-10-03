@@ -311,6 +311,88 @@ export function classifySocket(rawUrl, tenantHost) {
   return "other";
 }
 
+// ── The agent's first-run turns ──────────────────────────────────────────────
+
+/**
+ * The chat a page path shows, as its session key: `/chat/agent/<id>/aa/<uuid>`
+ * is `agent:<id>:aa:<uuid>` (the UI's own `parseChatRoute` rule); a new chat's
+ * `/chat/<id>` has none yet.
+ */
+export function sessionKeyFromChatPath(pathname) {
+  const segments = String(pathname ?? "")
+    .split("/")
+    .filter(Boolean)
+    .map((segment) => {
+      try {
+        return decodeURIComponent(segment);
+      } catch {
+        return segment;
+      }
+    });
+  if (segments[0]?.toLowerCase() !== "chat" || segments[1] !== "agent" || segments.length < 4) return null;
+  return segments.slice(1).join(":");
+}
+
+/**
+ * Records an agent run's lifecycle from one runtime frame: `turns` maps a run
+ * id to `{ sessionKey, startedAt, endedAt }`, for runs in the agent's own
+ * sessions (`agent:<agentId>:...`). Only ids, phases and times are kept, never
+ * the text a frame carries. Returns true when the frame was such an event.
+ */
+export function noteRunLifecycle(turns, payload, agentId, now = Date.now()) {
+  if (typeof payload !== "string" || !payload.includes('"lifecycle"')) return false;
+  let frame;
+  try {
+    frame = JSON.parse(payload);
+  } catch {
+    return false;
+  }
+  const event = frame?.type === "event" && frame.event === "agent" ? frame.payload : null;
+  if (!event || event.stream !== "lifecycle" || typeof event.runId !== "string") return false;
+  const sessionKey = typeof event.sessionKey === "string" ? event.sessionKey.toLowerCase() : "";
+  if (!sessionKey.startsWith(`agent:${String(agentId).toLowerCase()}:`)) return false;
+  const phase = event.data?.phase;
+  const turn = turns.get(event.runId) ?? { sessionKey, startedAt: null, endedAt: null };
+  if (phase === "start" && turn.startedAt === null) turn.startedAt = now;
+  // An error with a fallback pending is the same run moving to its next model.
+  if (phase === "end" || (phase === "error" && event.data?.fallbackPending !== true)) {
+    if (turn.startedAt === null) turn.startedAt = now;
+    turn.endedAt = now;
+  }
+  turns.set(event.runId, turn);
+  return true;
+}
+
+/**
+ * What one click on "Voice call" has done so far. `call` once the page asked
+ * the runtime for a voice session, opened the microphone or moved to a voice
+ * URL. `setup-turn` when instead a run of the agent started, after the click,
+ * in the chat the page now shows: the button places no call for an agent with
+ * no voice, it sends a chat message that has the agent pick one, and a brand-new
+ * agent's first message runs its first-run (hatch) turn. `nothing` otherwise.
+ */
+export function classifyClick({ clickAt, voiceRequestAt = null, voiceUrlAt = null, micAt = null, pageSessionKey = null, turns }) {
+  if ((voiceRequestAt !== null && voiceRequestAt >= clickAt) || voiceUrlAt !== null || (micAt !== null && micAt >= clickAt)) {
+    return { kind: "call" };
+  }
+  const chat = pageSessionKey ? pageSessionKey.toLowerCase() : null;
+  if (chat && !chat.split(":").includes("voice")) {
+    for (const [runId, turn] of turns ?? new Map()) {
+      if (turn.sessionKey === chat && turn.startedAt !== null && turn.startedAt >= clickAt) return { kind: "setup-turn", runId };
+    }
+  }
+  return { kind: "nothing" };
+}
+
+/** True while any run in the session has started and not ended. */
+export function sessionBusy(turns, sessionKey) {
+  const chat = String(sessionKey ?? "").toLowerCase();
+  for (const turn of turns?.values() ?? []) {
+    if (turn.sessionKey === chat && turn.startedAt !== null && turn.endedAt === null) return true;
+  }
+  return false;
+}
+
 // ── Transcript ───────────────────────────────────────────────────────────────
 
 function textOf(message) {
