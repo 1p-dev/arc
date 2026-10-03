@@ -56,13 +56,14 @@ export function setRouteEventSink(sink: RouteEventSink | null): void {
   eventSink = sink;
 }
 
-export function emitRouteEvent(event: RouteEvent): void {
+export function emitRouteEvent(routeEvent: RouteEvent): void {
   // Resolution happens on every message; only non-routine events are logged.
-  if (event.type !== "route.resolved") {
-    log.info(`${event.type} ${JSON.stringify(event)}`);
+  // A route event is routing metadata (ids, models, reasons), never content.
+  if (routeEvent.type !== "route.resolved") {
+    log.info(`${routeEvent.type} ${JSON.stringify(routeEvent)}`);
   }
   try {
-    eventSink?.(event);
+    eventSink?.(routeEvent);
   } catch (err) {
     log.warn(`route event sink threw: ${err instanceof Error ? err.message : String(err)}`);
   }

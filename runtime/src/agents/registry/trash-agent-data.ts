@@ -117,9 +117,9 @@ export async function trashAgentData(params: {
   const failed: Array<{ path: string; error: string }> = [];
   const agentStateDir = easyStatePath("agents", agentId);
   const recordFailure = (from: string, error: unknown): void => {
-    const text = describe(error);
-    failed.push({ path: from, error: text });
-    log.warn(`could not move ${from} into ${trashBase} for agent ${agentId}: ${text}`);
+    const why = describe(error);
+    failed.push({ path: from, error: why });
+    log.warn(`could not move ${from} into ${trashBase} for agent ${agentId}: ${why}`);
   };
 
   const moveWhole = async (from: string, label: string): Promise<void> => {

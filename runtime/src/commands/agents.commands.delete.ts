@@ -10,7 +10,12 @@ import { defaultRuntime } from "../runtime.js";
 import { shortenHomePath } from "../utils.js";
 import { createClackPrompter } from "../wizard/clack-prompter.js";
 import { createQuietRuntime, requireValidConfig } from "./agents.command-shared.js";
-import { findAgentEntryIndex, listAgentEntries, pruneAgentConfig } from "./agents.config.js";
+import {
+  findAgentEntryIndex,
+  listRegisteredAgentEntries,
+  pruneAgentConfig,
+  withRegisteredAgents,
+} from "./agents.config.js";
 
 type AgentsDeleteOptions = {
   id: string;
@@ -41,7 +46,7 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
     return;
   }
 
-  if (findAgentEntryIndex(listAgentEntries(cfg), agentId) < 0) {
+  if (findAgentEntryIndex(listRegisteredAgentEntries(cfg), agentId) < 0) {
     runtime.error(`Agent "${agentId}" not found.`);
     runtime.exit(1);
     return;
@@ -64,8 +69,10 @@ export async function agentsDeleteCommand(opts: AgentsDeleteOptions, runtime: Ru
     }
   }
 
-  const workspaceDir = resolveAgentWorkspaceDir(cfg, agentId);
-  const agentDir = resolveAgentDir(cfg, agentId);
+  // The agent's own registration file may set its workspace and agent dir.
+  const registered = withRegisteredAgents(cfg);
+  const workspaceDir = resolveAgentWorkspaceDir(registered, agentId);
+  const agentDir = resolveAgentDir(registered, agentId);
   const sessionsDir = resolveSessionTranscriptsDirForAgent(agentId);
 
   const result = pruneAgentConfig(cfg, agentId);

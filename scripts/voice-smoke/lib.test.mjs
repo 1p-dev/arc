@@ -8,6 +8,7 @@ import {
   FAIL,
   NOT_RUN,
   PASS,
+  classifyClick,
   classifySocket,
   countVoiceTurns,
   decodeVoiceFrame,
@@ -18,7 +19,10 @@ import {
   readWav,
   redactText,
   redactUrl,
+  noteRunLifecycle,
   renderTable,
+  sessionBusy,
+  sessionKeyFromChatPath,
   speechWindows,
   summariseEnergy,
   voiceViolations,
@@ -275,4 +279,78 @@ test("renderTable refuses a NOT RUN with no reason and scrubs secrets from evide
   const table = renderTable([{ arm: "sign-in", result: PASS, evidence: `used ${SECRET}` }], [SECRET]);
   assert.ok(!table.includes(SECRET));
   assert.match(table, /sign-in\s+PASS\s+used <redacted>/);
+});
+
+// ── The agent's first-run turns ──────────────────────────────────────────────
+// On mai (2026-10-03) the smoke reported "voice.session.start never answered"
+// for a brand-new agent: its first click ran the agent's hatch turn, the second
+// a turn that picked its voice, and only the third placed a call.
+
+const lifecycle = (runId, sessionKey, phase, extra = {}) =>
+  JSON.stringify({ type: "event", event: "agent", payload: { runId, sessionKey, stream: "lifecycle", data: { phase, ...extra } } });
+
+test("sessionKeyFromChatPath reads a chat's session from its path, and a new chat has none", () => {
+  assert.equal(sessionKeyFromChatPath(`/chat/agent/zz-new/aa/${UUID}`), `agent:zz-new:aa:${UUID}`);
+  assert.equal(sessionKeyFromChatPath(`/chat/agent/zz-new/voice/${UUID}`), `agent:zz-new:voice:${UUID}`);
+  assert.equal(sessionKeyFromChatPath("/chat/zz-new"), null);
+  assert.equal(sessionKeyFromChatPath("/settings/agent/zz-new/aa"), null);
+  assert.equal(sessionKeyFromChatPath(undefined), null);
+});
+
+test("noteRunLifecycle keeps the agent's runs by phase and time, and nothing else", () => {
+  const turns = new Map();
+  const chat = `agent:zz-new:aa:${UUID}`;
+  assert.equal(noteRunLifecycle(turns, lifecycle("r1", chat, "start"), "zz-new", 1000), true);
+  assert.equal(noteRunLifecycle(turns, lifecycle("r1", chat, "error", { fallbackPending: true }), "zz-new", 1500), true);
+  assert.deepEqual(turns.get("r1"), { sessionKey: chat, startedAt: 1000, endedAt: null });
+  noteRunLifecycle(turns, lifecycle("r1", chat, "end"), "zz-new", 4000);
+  assert.deepEqual(turns.get("r1"), { sessionKey: chat, startedAt: 1000, endedAt: 4000 });
+  // Another agent's run, a text frame and garbage are not recorded.
+  assert.equal(noteRunLifecycle(turns, lifecycle("r2", "agent:main:main", "start"), "zz-new", 1200), false);
+  assert.equal(
+    noteRunLifecycle(turns, JSON.stringify({ type: "event", event: "agent", payload: { runId: "r3", sessionKey: chat, stream: "assistant", data: { text: "lifecycle" } } }), "zz-new"),
+    false,
+  );
+  assert.equal(noteRunLifecycle(turns, '{"lifecycle": [', "zz-new"), false);
+  assert.equal(noteRunLifecycle(turns, null, "zz-new"), false);
+  assert.deepEqual([...turns.keys()], ["r1"]);
+  assert.ok(!JSON.stringify([...turns.values()]).includes("text"));
+});
+
+test("classifyClick tells a placed call from a setup turn, and says nothing until either shows", () => {
+  const chat = `agent:zz-new:aa:${UUID}`;
+  const turns = new Map([["r1", { sessionKey: chat, startedAt: 5000, endedAt: null }]]);
+  // The call: a voice session request, the microphone or a voice URL after the click.
+  assert.deepEqual(classifyClick({ clickAt: 4000, voiceRequestAt: 4300, turns: new Map() }), { kind: "call" });
+  assert.deepEqual(classifyClick({ clickAt: 4000, micAt: 4400, turns: new Map() }), { kind: "call" });
+  assert.deepEqual(classifyClick({ clickAt: 4000, voiceUrlAt: 4500, turns: new Map() }), { kind: "call" });
+  // A call wins over a run it started itself.
+  assert.deepEqual(classifyClick({ clickAt: 4000, voiceRequestAt: 4300, pageSessionKey: chat, turns }), { kind: "call" });
+  // The setup turn: the agent ran in the chat the click opened, and no call was asked for.
+  assert.deepEqual(classifyClick({ clickAt: 4000, pageSessionKey: chat, turns }), { kind: "setup-turn", runId: "r1" });
+  assert.deepEqual(classifyClick({ clickAt: 4000, pageSessionKey: chat.toUpperCase(), turns }), { kind: "setup-turn", runId: "r1" });
+  // Not before the run shows, not for a run that started before the click, not in another chat.
+  assert.deepEqual(classifyClick({ clickAt: 4000, pageSessionKey: null, turns }), { kind: "nothing" });
+  assert.deepEqual(classifyClick({ clickAt: 6000, pageSessionKey: chat, turns }), { kind: "nothing" });
+  assert.deepEqual(classifyClick({ clickAt: 4000, pageSessionKey: `agent:zz-new:aa:${UUID.replace("0f8f", "1f8f")}`, turns }), { kind: "nothing" });
+  // A voice session's own runs are the call's, never a setup turn.
+  const voiceChat = `agent:zz-new:voice:${UUID}`;
+  assert.deepEqual(
+    classifyClick({ clickAt: 4000, pageSessionKey: voiceChat, turns: new Map([["r2", { sessionKey: voiceChat, startedAt: 5000, endedAt: null }]]) }),
+    { kind: "nothing" },
+  );
+  // An old voice request from before this click is not this click's call.
+  assert.deepEqual(classifyClick({ clickAt: 4000, voiceRequestAt: 3000, turns: new Map() }), { kind: "nothing" });
+});
+
+test("sessionBusy is true only while one of the chat's runs is open", () => {
+  const chat = `agent:zz-new:aa:${UUID}`;
+  const turns = new Map([
+    ["r1", { sessionKey: chat, startedAt: 1000, endedAt: 2000 }],
+    ["r2", { sessionKey: "agent:zz-new:main", startedAt: 1000, endedAt: null }],
+  ]);
+  assert.equal(sessionBusy(turns, chat), false);
+  turns.set("r3", { sessionKey: chat, startedAt: 2500, endedAt: null });
+  assert.equal(sessionBusy(turns, chat.toUpperCase()), true);
+  assert.equal(sessionBusy(new Map(), chat), false);
 });

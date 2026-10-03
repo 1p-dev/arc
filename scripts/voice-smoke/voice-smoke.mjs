@@ -57,10 +57,17 @@
  * run handled), and never conversation content: the transcript arm counts turns
  * inside the page and only the counts leave it.
  *
+ * ── An agent nobody has called yet ──────────────────────────────────────────
+ * Its first clicks run turns instead of a call: a brand-new agent's first-run
+ * (hatch) turn, and a turn that picks its voice. The run lets each finish, opens
+ * a new chat and clicks again, at most three times; the "agent setup" row says
+ * what ran.
+ *
  * ── Cost ────────────────────────────────────────────────────────────────────
  * A call that connects runs one short agent turn plus speech-to-text and
  * text-to-speech for a few seconds of audio: a few cents on the tenant's own
- * providers. The call is left in the agent's chat list as the record of the run.
+ * providers, and one more agent turn for each setup turn above. The call is
+ * left in the agent's chat list as the record of the run.
  *
  * Exit codes: 0 no FAIL, 1 a FAIL, 2 a diagnostic run (--no-call, --bypass-csp),
  * 3 could not start (bad arguments, no Playwright, host unreachable).
@@ -90,7 +97,11 @@ import {
   SPEECH_STARTS,
   SPEECH_STOPS,
   BOT_WORDS,
+  classifyClick,
   classifySocket,
+  noteRunLifecycle,
+  sessionBusy,
+  sessionKeyFromChatPath,
   voiceViolations,
 } from "./lib.mjs";
 
@@ -161,6 +172,15 @@ const FALLBACK_REPLY_MIN_MS = 1000;
 const REQUEST_MIN_MS = 1000;
 const LEVELS = { threshold: AUDIBLE_RMS, maxGapMs: MAX_GAP_MS, firstMs: STEP_MS };
 const VOICE_PATH_RE = new RegExp(`^/chat/agent/${agent}/voice/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, "i");
+// An agent nobody has called yet answers its first clicks with turns, not a
+// call (see "The agent's first-run turns" below). A click shows which within
+// SETUP_DECIDE_MS; a setup turn may take SETUP_TURN_MS, and counts as over once
+// the chat has had no open run for SETUP_SETTLE_MS. Three is the most a new
+// agent has needed: its hatch turn, then the turn that picks its voice.
+const SETUP_DECIDE_MS = 20_000;
+const SETUP_TURN_MS = 240_000;
+const SETUP_SETTLE_MS = 3_000;
+const MAX_SETUP_TURNS = 3;
 
 // ── Playwright ───────────────────────────────────────────────────────────────
 
@@ -350,7 +370,10 @@ try {
   const seen = {
     rpcIds: new Map(),
     voiceStart: null,
+    voiceRequestAt: null,
     voiceEndSentAt: null,
+    // The agent's runs by id: session, start and end times only.
+    turns: new Map(),
     voiceSockets: [],
     rtvi: [],
     consoleCsp: [],
@@ -369,6 +392,7 @@ try {
           const frame = JSON.parse(payload);
           if (frame?.type === "req" && typeof frame.method === "string" && frame.method.startsWith("voice.session.")) {
             seen.rpcIds.set(frame.id, frame.method);
+            if (frame.method === "voice.session.start") seen.voiceRequestAt = Date.now();
             if (frame.method === "voice.session.end" && seen.voiceEndSentAt === null) seen.voiceEndSentAt = Date.now();
           }
         } catch {
@@ -376,6 +400,7 @@ try {
         }
       });
       ws.on("framereceived", ({ payload }) => {
+        if (noteRunLifecycle(seen.turns, payload, agent)) return;
         if (typeof payload !== "string" || !seen.rpcIds.size) return;
         let frame;
         try {
@@ -564,42 +589,47 @@ try {
     for (const arm of callArms) row(arm, NOT_RUN, "not signed in");
   } else {
     // ── The call page ────────────────────────────────────────────────────────
-    const response = await page.goto(`${origin}/chat/${agent}`, { waitUntil: "domcontentloaded", timeout: 45_000 });
-    const servedCsp = parseCsp(response?.headers()["content-security-policy"] ?? "");
-    const servedConnect = servedCsp["connect-src"] ? `connect-src ${servedCsp["connect-src"].join(" ")}` : "no CSP header served";
-    await waitForConnected(25_000);
-    // What the sign-in page logged is not the call's business.
-    seen.consoleCsp.length = 0;
-    seen.failed.length = 0;
+    // A new chat with the agent, its served CSP, and the composer's call button.
+    async function openCallPage() {
+      const response = await page.goto(`${origin}/chat/${agent}`, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      const servedCsp = parseCsp(response?.headers()["content-security-policy"] ?? "");
+      const served = servedCsp["connect-src"] ? `connect-src ${servedCsp["connect-src"].join(" ")}` : "no CSP header served";
+      await waitForConnected(25_000);
+      // What the sign-in page logged is not the call's business.
+      seen.consoleCsp.length = 0;
+      seen.failed.length = 0;
 
-    // A fresh profile meets the home announcement, a modal that hides the rest
-    // of the page. Its dismissal lives in this browser's storage, so pressing
-    // its own button changes nothing for anybody else. Only a dialog's own
-    // dismiss buttons are pressed, never anything on the page behind it.
-    const dismissed = [];
-    for (let i = 0; i < 12 && dismissed.length < 3; i += 1) {
-      const dialog = page.locator('[role="dialog"]').first();
-      if (await dialog.isVisible().catch(() => false)) {
-        const button = dialog.locator("button").filter({ hasText: /^(Got it|Dismiss|Close)$/ }).first();
-        const title = ((await dialog.locator("h2").first().textContent().catch(() => "")) ?? "").trim().slice(0, 40);
-        if (await button.click({ timeout: 3_000 }).then(() => true, () => false)) dismissed.push(title || "untitled");
-      }
-      await sleep(500);
-    }
-
-    // Found by its label rather than by role, because a modal still open would
-    // hide it from the accessibility tree and read as "missing".
-    const callButton = page.locator('button[aria-label="Voice call"]').first();
-    const buttonReady = await callButton
-      .waitFor({ state: "visible", timeout: 30_000 })
-      .then(async () => {
-        for (let i = 0; i < 20; i += 1) {
-          if (await callButton.isEnabled().catch(() => false)) return "enabled";
-          await sleep(500);
+      // A fresh profile meets the home announcement, a modal that hides the rest
+      // of the page. Its dismissal lives in this browser's storage, so pressing
+      // its own button changes nothing for anybody else. Only a dialog's own
+      // dismiss buttons are pressed, never anything on the page behind it.
+      const closed = [];
+      for (let i = 0; i < 12 && closed.length < 3; i += 1) {
+        const dialog = page.locator('[role="dialog"]').first();
+        if (await dialog.isVisible().catch(() => false)) {
+          const button = dialog.locator("button").filter({ hasText: /^(Got it|Dismiss|Close)$/ }).first();
+          const title = ((await dialog.locator("h2").first().textContent().catch(() => "")) ?? "").trim().slice(0, 40);
+          if (await button.click({ timeout: 3_000 }).then(() => true, () => false)) closed.push(title || "untitled");
         }
-        return "disabled";
-      })
-      .catch(() => "missing");
+        await sleep(500);
+      }
+
+      // Found by its label rather than by role, because a modal still open would
+      // hide it from the accessibility tree and read as "missing".
+      const button = page.locator('button[aria-label="Voice call"]').first();
+      const ready = await button
+        .waitFor({ state: "visible", timeout: 30_000 })
+        .then(async () => {
+          for (let i = 0; i < 20; i += 1) {
+            if (await button.isEnabled().catch(() => false)) return "enabled";
+            await sleep(500);
+          }
+          return "disabled";
+        })
+        .catch(() => "missing");
+      return { servedConnect: served, dismissed: closed, callButton: button, buttonReady: ready };
+    }
+    let { servedConnect, dismissed, callButton, buttonReady } = await openCallPage();
 
     if (noCall) {
       // Rig check: does the fake microphone speak the request, and is the call button there?
@@ -626,271 +656,366 @@ try {
       row("a. voice URL", FAIL, `the composer's "Voice call" button is ${buttonReady} on /chat/${agent}`);
       for (const arm of callArms.slice(2)) row(arm, NOT_RUN, "no call was started");
     } else {
-      // ── The call ───────────────────────────────────────────────────────────
-      const clickAt = Date.now();
-      await callButton.click();
-      let consent = "not shown (already acknowledged in this profile)";
-      const consentDialog = page.getByRole("alertdialog").filter({ hasText: "Voice Mode (Beta)" });
-      if (await consentDialog.waitFor({ state: "visible", timeout: 4_000 }).then(() => true, () => false)) {
-        await consentDialog.getByRole("button", { name: "I understand" }).click();
-        consent = "accepted";
-      }
-
-      const pageInstruments = () =>
+      // ── The agent's first-run turns ────────────────────────────────────────
+      // An agent nobody has called yet places no call on its first clicks. The
+      // button sends a chat message instead when the agent has no voice (the
+      // agent picks one), and a brand-new agent's first message runs its
+      // first-run (hatch) turn whatever it says: on mai a new agent took three
+      // clicks, and the smoke reported "voice.session.start never answered".
+      // Each turn is needed once, so the run lets it finish, opens a new chat
+      // and clicks again, at most MAX_SETUP_TURNS times. The turns stay in the
+      // agent's chat list beside the call.
+      const agentVoice = () =>
         page
-          .evaluate(() => {
-            const s = window.__vsmoke ?? {};
-            return {
-              csp: s.csp ?? [],
-              play: s.play ?? [],
-              mic: s.mic ?? [],
-              gumAt: s.gumAt ?? null,
-              playTaps: s.playTaps ?? 0,
-              playRates: s.playRates ?? [],
-              playStates: s.playStates ?? {},
-            };
-          })
-          .catch(() => ({ csp: [], play: [], mic: [], gumAt: null, playTaps: 0, playRates: [], playStates: {} }));
-
-      let urlAt = null;
-      let voicePath = null;
-      let deadline = clickAt + (leadSeconds * 1000 + speechMs) + listenSeconds * 1000 + 10_000;
-      let instruments = await pageInstruments();
-      while (Date.now() < deadline && !interrupted) {
-        await sleep(250);
-        const pathname = new URL(page.url()).pathname;
-        if (urlAt === null && VOICE_PATH_RE.test(pathname)) {
-          urlAt = Date.now();
-          voicePath = pathname;
+          .evaluate(async (agentId) => {
+            try {
+              const response = await window.gatewayClient.request("voice.config.get", { agentId });
+              if (!response.ok) return `unknown (${response.error?.code ?? "refused"})`;
+              return response.payload?.config?.ttsVoiceId ? "assigned" : "not assigned";
+            } catch {
+              return "unknown";
+            }
+          }, agent)
+          .catch(() => "unknown");
+      const clickVoiceCall = async () => {
+        const at = Date.now();
+        await callButton.click();
+        const consentDialog = page.getByRole("alertdialog").filter({ hasText: "Voice Mode (Beta)" });
+        if (await consentDialog.waitFor({ state: "visible", timeout: 4_000 }).then(() => true, () => false)) {
+          await consentDialog.getByRole("button", { name: "I understand" }).click();
+          return { clickAt: at, consentAccepted: true };
         }
-        instruments = await pageInstruments();
-        if (instruments.gumAt) deadline = instruments.gumAt + leadSeconds * 1000 + speechMs + listenSeconds * 1000;
-        // The page ended the call itself and no audio ever flowed: nothing more will happen.
-        if (seen.voiceEndSentAt && !seen.voiceSockets.some((s) => s.frames > 0 && s.closedAt === null)) break;
-        // The bot has answered the caller, finished speaking, and the page
-        // has had time to play out what it was sent.
-        const accepted = seen.rtvi.find((m) => m.type === "user-llm-text");
-        if (accepted) {
-          const speech = seen.rtvi.filter((m) => m.at >= accepted.at && (SPEECH_STARTS.has(m.type) || SPEECH_STOPS.has(m.type)));
-          const last = speech[speech.length - 1];
-          const spoke = speech.some((m) => SPEECH_STARTS.has(m.type));
-          const words = seen.rtvi.some((m) => BOT_WORDS.has(m.type) && m.at >= accepted.at && m.words > 0);
-          if (spoke && words && last && SPEECH_STOPS.has(last.type) && Date.now() - last.at > 2500) break;
-        }
-      }
-      const listenEndedAt = Date.now();
-
-      const sessionKey = seen.voiceStart?.sessionKey ?? (voicePath ? voicePath.split("/").slice(2).join(":") : null);
-      info.sessionKey = sessionKey;
-      // The call's socket: the one still open if the call reconnected, else
-      // the first that carried anything. Only audio sockets are listed here.
-      const voiceSocket =
-        seen.voiceSockets.find((s) => s.frames > 0 && s.closedAt === null) ??
-        seen.voiceSockets.find((s) => s.frames > 0) ??
-        seen.voiceSockets[0] ??
-        null;
-      const voiceHost = seen.voiceStart?.voiceHost ?? voiceSocket?.host ?? null;
-      const everLive = Boolean(voiceSocket && voiceSocket.frames > 0);
-      const endedEarly =
-        seen.voiceEndSentAt && !everLive ? `the page ended the call ${((seen.voiceEndSentAt - clickAt) / 1000).toFixed(1)} s after the click` : null;
-
-      timeline = { clickAt, instruments, voiceSocket, rtvi: seen.rtvi, voiceEndSentAt: seen.voiceEndSentAt, urlAt };
-
-      // ── Request spoken ─────────────────────────────────────────────────────
-      const requestEndAt = instruments.gumAt ? instruments.gumAt + leadSeconds * 1000 + speechMs : null;
-      if (!instruments.gumAt) {
-        row("request spoken", NOT_RUN, "the page never opened the microphone, so the call failed before capture");
-      } else {
-        const mic = summariseEnergy(instruments.mic, { ...LEVELS, fromMs: instruments.gumAt });
-        row(
-          "request spoken",
-          mic.voicedMs >= REQUEST_MIN_MS ? PASS : FAIL,
-          `${(mic.voicedMs / 1000).toFixed(1)} s audible at the page's microphone, peak ${dbfs(mic.peak)}`,
-        );
-      }
-
-      // ── a. URL ─────────────────────────────────────────────────────────────
-      row(
-        "a. voice URL",
-        urlAt ? PASS : FAIL,
-        urlAt
-          ? `${voicePath} ${((urlAt - clickAt) / 1000).toFixed(1)} s after the click (consent dialog ${consent})`
-          : `URL stayed ${new URL(page.url()).pathname}; ${endedEarly ?? `no voice URL within ${((listenEndedAt - clickAt) / 1000).toFixed(0)} s`} (consent dialog ${consent}; voice.session.start ${seen.voiceStart ? (seen.voiceStart.ok ? "ok" : `refused ${seen.voiceStart.code}`) : "never answered"})`,
-      );
-
-      // ── b. CSP and network ─────────────────────────────────────────────────
-      const violations = voiceViolations(instruments.csp, voiceHost);
-      // A request the page itself cancelled (ERR_ABORTED, e.g. a status poll
-      // at hang-up) is not a block.
-      const blocked = seen.failed.filter(
-        (f) => !/ERR_ABORTED/i.test(f.error) && ((voiceHost && f.host === voiceHost) || /BLOCKED_BY/i.test(f.error)),
-      );
-      if (bypassCsp) {
-        row("b. CSP and network", NOT_RUN, `--bypass-csp: Chromium ignored the page's CSP, so it was not tested (served ${servedConnect})`);
-      } else if (violations.length || blocked.length || seen.consoleCsp.some((line) => /Refused to connect/i.test(line))) {
-        const named = [
-          ...violations.map((v) => `${v.directive} refused ${redactUrl(v.blocked)}`),
-          ...blocked.map((f) => `${f.url} failed ${f.error}`),
-        ];
-        const unique = [...new Set(named)].slice(0, 3);
-        row(
-          "b. CSP and network",
-          FAIL,
-          `${unique.join("; ") || seen.consoleCsp[0]} (served ${servedConnect})`,
-        );
-      } else if (!voiceSocket || voiceSocket.frames === 0) {
-        row(
-          "b. CSP and network",
-          FAIL,
-          `no violation, but no voice socket carried traffic either${voiceSocket?.error ? ` (${voiceSocket.error})` : ""} (served ${servedConnect})`,
-        );
-      } else {
-        row(
-          "b. CSP and network",
-          PASS,
-          `${voiceSocket.url} carried ${voiceSocket.frames} frames (${voiceSocket.audioFrames} audio); no CSP violation or blocked request (served ${servedConnect})`,
-        );
-      }
-
-      // ── c. Bot spoke back ──────────────────────────────────────────────────
-      const accepted = seen.rtvi.find((m) => m.type === "user-llm-text");
-      const stoppedSpeaking = seen.rtvi.find((m) => m.type === "user-stopped-speaking");
-      const reference = accepted
-        ? { at: accepted.at, label: "caller's turn was accepted" }
-        : stoppedSpeaking
-          ? { at: stoppedSpeaking.at, label: "caller stopped speaking" }
-          : requestEndAt
-            ? { at: requestEndAt, label: "request ended" }
-            : { at: clickAt, label: "click" };
-      const listenUntil = Math.min(reference.at + listenSeconds * 1000, listenEndedAt);
-      const windows = speechWindows(seen.rtvi, { fromMs: reference.at, endMs: listenUntil, lagMs: 1500 }).filter(([start]) => start <= listenUntil);
-      const speechEventsSeen = seen.rtvi.some((m) => SPEECH_STARTS.has(m.type));
-      const spoken = energyInWindows(instruments.play, windows, LEVELS);
-      const anySound = summariseEnergy(instruments.play, { ...LEVELS, fromMs: reference.at, untilMs: listenUntil });
-      const otherSoundMs = Math.max(0, anySound.voicedMs - spoken.voicedMs);
-      const words = seen.rtvi.filter((m) => BOT_WORDS.has(m.type) && m.at >= reference.at).reduce((sum, m) => sum + m.words, 0);
-      // The bot's own audio as it arrived, before the page played it, inside
-      // the same windows: a frame counts for the time its samples last.
-      const inWindows = (at) => windows.some(([start, end]) => at >= start && at <= end);
-      const wireSpokenMs = (voiceSocket?.wire ?? [])
-        .filter(([at, rms]) => rms >= AUDIBLE_RMS && inWindows(at))
-        .reduce((sum, [, , bytes, rate]) => sum + (rate ? (bytes / 2 / rate) * 1000 : 0), 0);
-      const botErrors = seen.rtvi.filter((m) => m.type === "error" || m.type === "bot-error").map((m) => m.code ?? "error");
-      const errorsNote = botErrors.length ? `; bot errors: ${[...new Set(botErrors)].join(", ")}` : "";
-      const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
-      if (instruments.playTaps === 0) {
-        row("c. bot spoke back", FAIL, `no voice audio reached the page: the call's playback never started${endedEarly ? ` (${endedEarly})` : ` within ${listenSeconds} s`}${errorsNote}`);
-      } else if (!speechEventsSeen) {
-        // An older bot that reports no speech events: any sound will have to
-        // do, and a hold sound would pass too, which the evidence says.
-        row(
-          "c. bot spoke back",
-          anySound.voicedMs >= FALLBACK_REPLY_MIN_MS ? PASS : FAIL,
-          `${seconds(anySound.voicedMs)} audible within ${listenSeconds} s after the ${reference.label}, peak ${dbfs(anySound.peak)}; the bot reports no speech events, so this is energy alone${errorsNote}`,
-        );
-      } else if (!windows.length) {
-        row(
-          "c. bot spoke back",
-          FAIL,
-          `the bot never started speaking within ${listenSeconds} s after the ${reference.label} (${seconds(otherSoundMs)} of other bot sound: send beeps, hold sound)${errorsNote}`,
-        );
-      } else {
-        row(
-          "c. bot spoke back",
-          spoken.voicedMs >= SPEECH_MIN_MS && words > 0 ? PASS : FAIL,
-          `the bot's speech played for ${seconds(spoken.voicedMs)} at the page (peak ${dbfs(spoken.peak)}), first +${spoken.firstAt ? ((spoken.firstAt - reference.at) / 1000).toFixed(1) : "-"} s after the ${reference.label}; ` +
-            `${windows.length} speech window(s), ${words} word(s), ${seconds(wireSpokenMs)} audible on the wire; ${seconds(otherSoundMs)} of other bot sound outside them${errorsNote}`,
-        );
-      }
-
-      // ── e. Hang-up (before the transcript, so the turns are flushed) ───────
-      const live = voiceSocket && voiceSocket.frames > 0 && voiceSocket.closedAt === null;
-      let hangUp;
-      if (!live) {
-        hangUp = { result: NOT_RUN, evidence: `no live call to hang up${endedEarly ? ` (${endedEarly})` : seen.voiceEndSentAt ? " (the call had already ended)" : ""}` };
-      } else {
-        const beforeGet = sessionKey ? await pageRpcStatus("voice.session.get", { sessionKey }) : { ok: false, code: "no session key" };
-        const endButton = page.locator('button[aria-label="End voice call"]').first();
-        await endButton.click({ timeout: 10_000 }).catch(() => undefined);
-        const hungAt = Date.now();
-        while (Date.now() - hungAt < 15_000 && (voiceSocket.closedAt === null || (await endButton.isVisible().catch(() => false)))) {
+        return { clickAt: at, consentAccepted: false };
+      };
+      const clickOutcome = async (since) => {
+        for (;;) {
+          const pathname = new URL(page.url()).pathname;
+          const micAt = await page.evaluate(() => window.__vsmoke?.gumAt ?? null).catch(() => null);
+          const pageSessionKey = sessionKeyFromChatPath(pathname);
+          const outcome = classifyClick({
+            clickAt: since,
+            voiceRequestAt: seen.voiceRequestAt,
+            voiceUrlAt: VOICE_PATH_RE.test(pathname) ? Date.now() : null,
+            micAt,
+            pageSessionKey,
+            turns: seen.turns,
+          });
+          if (outcome.kind !== "nothing" || Date.now() - since >= SETUP_DECIDE_MS || interrupted) return { ...outcome, pageSessionKey };
           await sleep(250);
         }
-        const afterGet = sessionKey ? await pageRpcStatus("voice.session.get", { sessionKey }) : { ok: false, code: "no session key" };
-        const ended = voiceSocket.closedAt !== null && !(await endButton.isVisible().catch(() => false)) && afterGet.code === "voice_session_not_found";
-        hangUp = {
-          result: ended ? PASS : FAIL,
-          evidence:
-            `voice socket ${voiceSocket.closedAt ? `closed ${((voiceSocket.closedAt - hungAt) / 1000).toFixed(1)} s after End` : "still open after 15 s"}; ` +
-            `runtime voice session ${beforeGet.ok ? "live" : `not live (${beforeGet.code})`} before, ${afterGet.ok ? "still live" : afterGet.code} after`,
-        };
-      }
-
-      // ── d. Transcript ──────────────────────────────────────────────────────
-      if (!sessionKey) {
-        row("d. transcript turns", NOT_RUN, "no voice session key: the runtime never answered voice.session.start");
-      } else {
-        // Counted inside the page: only role, kind and whether there was text
-        // leave it, so no conversation content reaches this process.
-        const readTurns = () =>
-          page
-            .evaluate(async (key) => {
-              const client = window.gatewayClient;
-              const methods = client?.features?.methods ?? [];
-              const method = methods.includes("chat.history.page") ? "chat.history.page" : "chat.history";
-              try {
-                const response = await client.request(method, { sessionKey: key, limit: 100 });
-                // A call that never produced a turn may have no transcript at all yet.
-                if (!response.ok && /^No session for /.test(response.error?.message ?? "")) return { method, rows: [], missing: true };
-                if (!response.ok) return { error: `${response.error?.code ?? "refused"} ${(response.error?.message ?? "").slice(0, 80)}`.trim(), method };
-                const rows = Array.isArray(response.payload?.messages) ? response.payload.messages : [];
-                return {
-                  method,
-                  rows: rows.map((m) => {
-                    const text =
-                      typeof m?.content === "string"
-                        ? m.content
-                        : typeof m?.text === "string"
-                          ? m.text
-                          : Array.isArray(m?.content)
-                            ? m.content.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("")
-                            : "";
-                    const trimmed = text.trim();
-                    return {
-                      role: m?.role,
-                      __openclaw: { kind: m?.__openclaw?.kind ?? null },
-                      openclawSystem: Boolean(m?.openclawSystem),
-                      provenance: m?.provenance?.kind ? { kind: m.provenance.kind } : undefined,
-                      content: trimmed ? (trimmed.startsWith("[[oc:") ? "[[oc:]]" : "x") : "",
-                    };
-                  }),
-                };
-              } catch (error) {
-                return { error: error?.code ?? String(error?.message ?? error).slice(0, 80), method };
-              }
-            }, sessionKey)
-            .catch((error) => ({ error: String(error.message).slice(0, 80) }));
-        let turns = await readTurns();
-        for (let i = 0; i < 12 && !turns.error; i += 1) {
-          const counted = countVoiceTurns(turns.rows);
-          if (counted.userTurns >= 1 && counted.assistantAfterUser >= 1) break;
-          await sleep(1000);
-          turns = await readTurns();
+      };
+      const waitForSetupTurn = async (sessionKey) => {
+        const started = Date.now();
+        let quietSince = null;
+        while (Date.now() - started < SETUP_TURN_MS && !interrupted) {
+          if (sessionBusy(seen.turns, sessionKey)) quietSince = null;
+          else if (quietSince === null) quietSince = Date.now();
+          else if (Date.now() - quietSince >= SETUP_SETTLE_MS) return quietSince - started;
+          await sleep(500);
         }
-        if (turns.error) {
-          row("d. transcript turns", NOT_RUN, `${turns.method ?? "chat.history.page"} refused for ${sessionKey}: ${turns.error}`);
+        return null;
+      };
+
+      const voiceBefore = await agentVoice();
+      const setupTurns = [];
+      let setupFailure = null;
+      let click = await clickVoiceCall();
+      let consentAccepted = click.consentAccepted;
+      let outcome = await clickOutcome(click.clickAt);
+      while (outcome.kind === "setup-turn" && !setupFailure) {
+        if (setupTurns.length >= MAX_SETUP_TURNS) {
+          setupFailure = `click ${setupTurns.length + 1} ran another setup turn`;
+          break;
+        }
+        const tookMs = await waitForSetupTurn(outcome.pageSessionKey);
+        setupTurns.push(tookMs);
+        if (tookMs === null) {
+          setupFailure = `setup turn ${setupTurns.length} did not finish within ${SETUP_TURN_MS / 1000} s`;
+          break;
+        }
+        ({ servedConnect, dismissed, callButton, buttonReady } = await openCallPage());
+        if (buttonReady !== "enabled") {
+          setupFailure = `after setup turn ${setupTurns.length} the composer's "Voice call" button is ${buttonReady}`;
+          break;
+        }
+        click = await clickVoiceCall();
+        consentAccepted ||= click.consentAccepted;
+        outcome = await clickOutcome(click.clickAt);
+      }
+      const voiceAfter = setupTurns.length ? await agentVoice() : voiceBefore;
+      const setupEvidence = setupTurns.length
+        ? `${setupTurns.length} click(s) ran the agent's first-run turns instead of a call (${setupTurns.map((ms) => (ms === null ? "unfinished" : `${(ms / 1000).toFixed(0)} s`)).join(", ")}); voice ${voiceBefore} before them, ${voiceAfter} after`
+        : `no setup turn ran; the agent's voice is ${voiceBefore}`;
+      if (setupFailure) {
+        row("agent setup", FAIL, `${setupFailure}; ${setupEvidence}. Call this agent once by hand, or pick one whose setup is done (--agent)`);
+        for (const arm of callArms) row(arm, NOT_RUN, "the agent's first-run turns did not finish, so no call was placed");
+      } else {
+        row(
+          "agent setup",
+          outcome.kind === "call" ? PASS : NOT_RUN,
+          outcome.kind === "call" ? `the last click placed the call; ${setupEvidence}` : `the click started neither a call nor a turn (see a.); ${setupEvidence}`,
+        );
+
+        // ── The call ───────────────────────────────────────────────────────────
+        const clickAt = click.clickAt;
+        const consent = consentAccepted ? "accepted" : "not shown (already acknowledged in this profile)";
+
+        const pageInstruments = () =>
+          page
+            .evaluate(() => {
+              const s = window.__vsmoke ?? {};
+              return {
+                csp: s.csp ?? [],
+                play: s.play ?? [],
+                mic: s.mic ?? [],
+                gumAt: s.gumAt ?? null,
+                playTaps: s.playTaps ?? 0,
+                playRates: s.playRates ?? [],
+                playStates: s.playStates ?? {},
+              };
+            })
+            .catch(() => ({ csp: [], play: [], mic: [], gumAt: null, playTaps: 0, playRates: [], playStates: {} }));
+
+        let urlAt = null;
+        let voicePath = null;
+        let deadline = clickAt + (leadSeconds * 1000 + speechMs) + listenSeconds * 1000 + 10_000;
+        let instruments = await pageInstruments();
+        while (Date.now() < deadline && !interrupted) {
+          await sleep(250);
+          const pathname = new URL(page.url()).pathname;
+          if (urlAt === null && VOICE_PATH_RE.test(pathname)) {
+            urlAt = Date.now();
+            voicePath = pathname;
+          }
+          instruments = await pageInstruments();
+          if (instruments.gumAt) deadline = instruments.gumAt + leadSeconds * 1000 + speechMs + listenSeconds * 1000;
+          // The page ended the call itself and no audio ever flowed: nothing more will happen.
+          if (seen.voiceEndSentAt && !seen.voiceSockets.some((s) => s.frames > 0 && s.closedAt === null)) break;
+          // The bot has answered the caller, finished speaking, and the page
+          // has had time to play out what it was sent.
+          const accepted = seen.rtvi.find((m) => m.type === "user-llm-text");
+          if (accepted) {
+            const speech = seen.rtvi.filter((m) => m.at >= accepted.at && (SPEECH_STARTS.has(m.type) || SPEECH_STOPS.has(m.type)));
+            const last = speech[speech.length - 1];
+            const spoke = speech.some((m) => SPEECH_STARTS.has(m.type));
+            const words = seen.rtvi.some((m) => BOT_WORDS.has(m.type) && m.at >= accepted.at && m.words > 0);
+            if (spoke && words && last && SPEECH_STOPS.has(last.type) && Date.now() - last.at > 2500) break;
+          }
+        }
+        const listenEndedAt = Date.now();
+
+        const sessionKey = seen.voiceStart?.sessionKey ?? (voicePath ? voicePath.split("/").slice(2).join(":") : null);
+        info.sessionKey = sessionKey;
+        // The call's socket: the one still open if the call reconnected, else
+        // the first that carried anything. Only audio sockets are listed here.
+        const voiceSocket =
+          seen.voiceSockets.find((s) => s.frames > 0 && s.closedAt === null) ??
+          seen.voiceSockets.find((s) => s.frames > 0) ??
+          seen.voiceSockets[0] ??
+          null;
+        const voiceHost = seen.voiceStart?.voiceHost ?? voiceSocket?.host ?? null;
+        const everLive = Boolean(voiceSocket && voiceSocket.frames > 0);
+        const endedEarly =
+          seen.voiceEndSentAt && !everLive ? `the page ended the call ${((seen.voiceEndSentAt - clickAt) / 1000).toFixed(1)} s after the click` : null;
+
+        timeline = { clickAt, instruments, voiceSocket, rtvi: seen.rtvi, voiceEndSentAt: seen.voiceEndSentAt, urlAt };
+
+        // ── Request spoken ─────────────────────────────────────────────────────
+        const requestEndAt = instruments.gumAt ? instruments.gumAt + leadSeconds * 1000 + speechMs : null;
+        if (!instruments.gumAt) {
+          row("request spoken", NOT_RUN, "the page never opened the microphone, so the call failed before capture");
         } else {
-          const counted = countVoiceTurns(turns.rows);
+          const mic = summariseEnergy(instruments.mic, { ...LEVELS, fromMs: instruments.gumAt });
           row(
-            "d. transcript turns",
-            counted.userTurns >= 1 && counted.assistantAfterUser >= 1 ? PASS : FAIL,
-            turns.missing
-              ? `the runtime holds no transcript for ${sessionKey} (${turns.method}: no session), so no turns`
-              : `${counted.userTurns} spoken user turn(s), ${counted.assistantAfterUser} assistant turn(s) after one, in ${sessionKey} (${turns.method}, ${turns.rows.length} rows)`,
+            "request spoken",
+            mic.voicedMs >= REQUEST_MIN_MS ? PASS : FAIL,
+            `${(mic.voicedMs / 1000).toFixed(1)} s audible at the page's microphone, peak ${dbfs(mic.peak)}`,
           );
         }
+
+        // ── a. URL ─────────────────────────────────────────────────────────────
+        row(
+          "a. voice URL",
+          urlAt ? PASS : FAIL,
+          urlAt
+            ? `${voicePath} ${((urlAt - clickAt) / 1000).toFixed(1)} s after the click (consent dialog ${consent})`
+            : `URL stayed ${new URL(page.url()).pathname}; ${endedEarly ?? `no voice URL within ${((listenEndedAt - clickAt) / 1000).toFixed(0)} s`} (consent dialog ${consent}; voice.session.start ${seen.voiceStart ? (seen.voiceStart.ok ? "ok" : `refused ${seen.voiceStart.code}`) : "never answered"})`,
+        );
+
+        // ── b. CSP and network ─────────────────────────────────────────────────
+        const violations = voiceViolations(instruments.csp, voiceHost);
+        // A request the page itself cancelled (ERR_ABORTED, e.g. a status poll
+        // at hang-up) is not a block.
+        const blocked = seen.failed.filter(
+          (f) => !/ERR_ABORTED/i.test(f.error) && ((voiceHost && f.host === voiceHost) || /BLOCKED_BY/i.test(f.error)),
+        );
+        if (bypassCsp) {
+          row("b. CSP and network", NOT_RUN, `--bypass-csp: Chromium ignored the page's CSP, so it was not tested (served ${servedConnect})`);
+        } else if (violations.length || blocked.length || seen.consoleCsp.some((line) => /Refused to connect/i.test(line))) {
+          const named = [
+            ...violations.map((v) => `${v.directive} refused ${redactUrl(v.blocked)}`),
+            ...blocked.map((f) => `${f.url} failed ${f.error}`),
+          ];
+          const unique = [...new Set(named)].slice(0, 3);
+          row(
+            "b. CSP and network",
+            FAIL,
+            `${unique.join("; ") || seen.consoleCsp[0]} (served ${servedConnect})`,
+          );
+        } else if (!voiceSocket || voiceSocket.frames === 0) {
+          row(
+            "b. CSP and network",
+            FAIL,
+            `no violation, but no voice socket carried traffic either${voiceSocket?.error ? ` (${voiceSocket.error})` : ""} (served ${servedConnect})`,
+          );
+        } else {
+          row(
+            "b. CSP and network",
+            PASS,
+            `${voiceSocket.url} carried ${voiceSocket.frames} frames (${voiceSocket.audioFrames} audio); no CSP violation or blocked request (served ${servedConnect})`,
+          );
+        }
+
+        // ── c. Bot spoke back ──────────────────────────────────────────────────
+        const accepted = seen.rtvi.find((m) => m.type === "user-llm-text");
+        const stoppedSpeaking = seen.rtvi.find((m) => m.type === "user-stopped-speaking");
+        const reference = accepted
+          ? { at: accepted.at, label: "caller's turn was accepted" }
+          : stoppedSpeaking
+            ? { at: stoppedSpeaking.at, label: "caller stopped speaking" }
+            : requestEndAt
+              ? { at: requestEndAt, label: "request ended" }
+              : { at: clickAt, label: "click" };
+        const listenUntil = Math.min(reference.at + listenSeconds * 1000, listenEndedAt);
+        const windows = speechWindows(seen.rtvi, { fromMs: reference.at, endMs: listenUntil, lagMs: 1500 }).filter(([start]) => start <= listenUntil);
+        const speechEventsSeen = seen.rtvi.some((m) => SPEECH_STARTS.has(m.type));
+        const spoken = energyInWindows(instruments.play, windows, LEVELS);
+        const anySound = summariseEnergy(instruments.play, { ...LEVELS, fromMs: reference.at, untilMs: listenUntil });
+        const otherSoundMs = Math.max(0, anySound.voicedMs - spoken.voicedMs);
+        const words = seen.rtvi.filter((m) => BOT_WORDS.has(m.type) && m.at >= reference.at).reduce((sum, m) => sum + m.words, 0);
+        // The bot's own audio as it arrived, before the page played it, inside
+        // the same windows: a frame counts for the time its samples last.
+        const inWindows = (at) => windows.some(([start, end]) => at >= start && at <= end);
+        const wireSpokenMs = (voiceSocket?.wire ?? [])
+          .filter(([at, rms]) => rms >= AUDIBLE_RMS && inWindows(at))
+          .reduce((sum, [, , bytes, rate]) => sum + (rate ? (bytes / 2 / rate) * 1000 : 0), 0);
+        const botErrors = seen.rtvi.filter((m) => m.type === "error" || m.type === "bot-error").map((m) => m.code ?? "error");
+        const errorsNote = botErrors.length ? `; bot errors: ${[...new Set(botErrors)].join(", ")}` : "";
+        const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+        if (instruments.playTaps === 0) {
+          row("c. bot spoke back", FAIL, `no voice audio reached the page: the call's playback never started${endedEarly ? ` (${endedEarly})` : ` within ${listenSeconds} s`}${errorsNote}`);
+        } else if (!speechEventsSeen) {
+          // An older bot that reports no speech events: any sound will have to
+          // do, and a hold sound would pass too, which the evidence says.
+          row(
+            "c. bot spoke back",
+            anySound.voicedMs >= FALLBACK_REPLY_MIN_MS ? PASS : FAIL,
+            `${seconds(anySound.voicedMs)} audible within ${listenSeconds} s after the ${reference.label}, peak ${dbfs(anySound.peak)}; the bot reports no speech events, so this is energy alone${errorsNote}`,
+          );
+        } else if (!windows.length) {
+          row(
+            "c. bot spoke back",
+            FAIL,
+            `the bot never started speaking within ${listenSeconds} s after the ${reference.label} (${seconds(otherSoundMs)} of other bot sound: send beeps, hold sound)${errorsNote}`,
+          );
+        } else {
+          row(
+            "c. bot spoke back",
+            spoken.voicedMs >= SPEECH_MIN_MS && words > 0 ? PASS : FAIL,
+            `the bot's speech played for ${seconds(spoken.voicedMs)} at the page (peak ${dbfs(spoken.peak)}), first +${spoken.firstAt ? ((spoken.firstAt - reference.at) / 1000).toFixed(1) : "-"} s after the ${reference.label}; ` +
+              `${windows.length} speech window(s), ${words} word(s), ${seconds(wireSpokenMs)} audible on the wire; ${seconds(otherSoundMs)} of other bot sound outside them${errorsNote}`,
+          );
+        }
+
+        // ── e. Hang-up (before the transcript, so the turns are flushed) ───────
+        const live = voiceSocket && voiceSocket.frames > 0 && voiceSocket.closedAt === null;
+        let hangUp;
+        if (!live) {
+          hangUp = { result: NOT_RUN, evidence: `no live call to hang up${endedEarly ? ` (${endedEarly})` : seen.voiceEndSentAt ? " (the call had already ended)" : ""}` };
+        } else {
+          const beforeGet = sessionKey ? await pageRpcStatus("voice.session.get", { sessionKey }) : { ok: false, code: "no session key" };
+          const endButton = page.locator('button[aria-label="End voice call"]').first();
+          await endButton.click({ timeout: 10_000 }).catch(() => undefined);
+          const hungAt = Date.now();
+          while (Date.now() - hungAt < 15_000 && (voiceSocket.closedAt === null || (await endButton.isVisible().catch(() => false)))) {
+            await sleep(250);
+          }
+          const afterGet = sessionKey ? await pageRpcStatus("voice.session.get", { sessionKey }) : { ok: false, code: "no session key" };
+          const ended = voiceSocket.closedAt !== null && !(await endButton.isVisible().catch(() => false)) && afterGet.code === "voice_session_not_found";
+          hangUp = {
+            result: ended ? PASS : FAIL,
+            evidence:
+              `voice socket ${voiceSocket.closedAt ? `closed ${((voiceSocket.closedAt - hungAt) / 1000).toFixed(1)} s after End` : "still open after 15 s"}; ` +
+              `runtime voice session ${beforeGet.ok ? "live" : `not live (${beforeGet.code})`} before, ${afterGet.ok ? "still live" : afterGet.code} after`,
+          };
+        }
+
+        // ── d. Transcript ──────────────────────────────────────────────────────
+        if (!sessionKey) {
+          row("d. transcript turns", NOT_RUN, "no voice session key: the runtime never answered voice.session.start");
+        } else {
+          // Counted inside the page: only role, kind and whether there was text
+          // leave it, so no conversation content reaches this process.
+          const readTurns = () =>
+            page
+              .evaluate(async (key) => {
+                const client = window.gatewayClient;
+                const methods = client?.features?.methods ?? [];
+                const method = methods.includes("chat.history.page") ? "chat.history.page" : "chat.history";
+                try {
+                  const response = await client.request(method, { sessionKey: key, limit: 100 });
+                  // A call that never produced a turn may have no transcript at all yet.
+                  if (!response.ok && /^No session for /.test(response.error?.message ?? "")) return { method, rows: [], missing: true };
+                  if (!response.ok) return { error: `${response.error?.code ?? "refused"} ${(response.error?.message ?? "").slice(0, 80)}`.trim(), method };
+                  const rows = Array.isArray(response.payload?.messages) ? response.payload.messages : [];
+                  return {
+                    method,
+                    rows: rows.map((m) => {
+                      const text =
+                        typeof m?.content === "string"
+                          ? m.content
+                          : typeof m?.text === "string"
+                            ? m.text
+                            : Array.isArray(m?.content)
+                              ? m.content.filter((b) => b?.type === "text").map((b) => b.text ?? "").join("")
+                              : "";
+                      const trimmed = text.trim();
+                      return {
+                        role: m?.role,
+                        __openclaw: { kind: m?.__openclaw?.kind ?? null },
+                        openclawSystem: Boolean(m?.openclawSystem),
+                        provenance: m?.provenance?.kind ? { kind: m.provenance.kind } : undefined,
+                        content: trimmed ? (trimmed.startsWith("[[oc:") ? "[[oc:]]" : "x") : "",
+                      };
+                    }),
+                  };
+                } catch (error) {
+                  return { error: error?.code ?? String(error?.message ?? error).slice(0, 80), method };
+                }
+              }, sessionKey)
+              .catch((error) => ({ error: String(error.message).slice(0, 80) }));
+          let turns = await readTurns();
+          for (let i = 0; i < 12 && !turns.error; i += 1) {
+            const counted = countVoiceTurns(turns.rows);
+            if (counted.userTurns >= 1 && counted.assistantAfterUser >= 1) break;
+            await sleep(1000);
+            turns = await readTurns();
+          }
+          if (turns.error) {
+            row("d. transcript turns", NOT_RUN, `${turns.method ?? "chat.history.page"} refused for ${sessionKey}: ${turns.error}`);
+          } else {
+            const counted = countVoiceTurns(turns.rows);
+            row(
+              "d. transcript turns",
+              counted.userTurns >= 1 && counted.assistantAfterUser >= 1 ? PASS : FAIL,
+              turns.missing
+                ? `the runtime holds no transcript for ${sessionKey} (${turns.method}: no session), so no turns`
+                : `${counted.userTurns} spoken user turn(s), ${counted.assistantAfterUser} assistant turn(s) after one, in ${sessionKey} (${turns.method}, ${turns.rows.length} rows)`,
+            );
+          }
+        }
+        row("e. hang-up", hangUp.result, hangUp.evidence);
       }
-      row("e. hang-up", hangUp.result, hangUp.evidence);
     }
   }
 } catch (error) {

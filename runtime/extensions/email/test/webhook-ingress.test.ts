@@ -140,6 +140,35 @@ describe("email webhook handler", () => {
     expect(JSON.parse(res.body)).toMatchObject({ outcome: "reject", stage: "filter" });
   });
 
+  it("logs which rule refused a mail and the sender's domain, never the address", async () => {
+    process.env.EMAIL_HOOK_SECRET = "s3cret-value"; // secret-scan-ok -- test fixture
+    ingest.mockResolvedValue({
+      outcome: "reject",
+      stage: "security",
+      reason: "sender not in allowFrom: eve@example.net, Mallory <mallory@example.net>",
+      message: { messageId: "<m@h>" },
+    } as unknown as InboundOutcome);
+    const log = vi.fn<(message: string) => void>();
+    const route = createEmailWebhookHandler({
+      accountId: "support",
+      signingSecret: { type: "env", name: "EMAIL_HOOK_SECRET" },
+      ingest,
+      log,
+    });
+    const res = response();
+    await route(request({ body: RAW, headers: { "x-easy-email-token": "s3cret-value" } }), res);
+    // The caller that signed the request still gets the whole reason back.
+    expect(JSON.parse(res.body).reason).toContain("eve@example.net");
+    const logged = log.mock.calls.map((call) => call[0]).join("\n");
+    expect(logged).toContain("outcome=reject stage=security");
+    expect(logged).toContain("sender not in allowFrom: *@example.net, Mallory <*@example.net>");
+    expect(logged).not.toMatch(/(?:eve|mallory)@/);
+
+    ingest.mockRejectedValue(new Error("route refused for bob@example.net"));
+    await route(request({ body: RAW, headers: { "x-easy-email-token": "s3cret-value" } }), response());
+    expect(log.mock.calls.at(-1)?.[0]).toContain("ingest failed account=support: route refused for *@example.net");
+  });
+
   it("refuses anything but POST, and an empty body", async () => {
     process.env.EMAIL_HOOK_SECRET = "s3cret-value"; // secret-scan-ok -- test fixture
     const route = handler({ type: "env", name: "EMAIL_HOOK_SECRET" });

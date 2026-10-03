@@ -14,6 +14,7 @@
 //   so the channel layer can hand them into openclaw's existing
 //   debounce + route-resolution + queue pipeline.
 
+import { logDomain } from "../log-address.js";
 import type { OperatorAlertEmitter } from "../operator-alerts.js";
 import { derivePeer, type SessionPeer } from "../route/session-key.js";
 import { canonicaliseSenders } from "../security/sender-canonical.js";
@@ -107,7 +108,7 @@ export async function processMessage(ctx: PipelineContext, message: NormalisedIn
   const accountAddress = ctx.account.address?.toLowerCase() ?? "";
   if (accountAddress && senders.primary && senders.primary === accountAddress) {
     console.log(
-      `[email-channel] pipeline outcome=reject stage=self-loop reason=from matches account address account=${ctx.account.accountId} from=${senders.primary}`,
+      `[email-channel] pipeline outcome=reject stage=self-loop reason=from matches account address account=${ctx.account.accountId} fromDomain=${logDomain(senders.primary)}`,
     );
     return {
       outcome: "reject",
@@ -157,7 +158,7 @@ export async function processMessage(ctx: PipelineContext, message: NormalisedIn
   // regardless of acceptance so a downgrade from "strict" to "off" still
   // leaves an audit trail.
   console.log(
-    `[email-channel] auth account=${ctx.account.accountId} dmarc=${message.authResults.dmarc} spf=${message.authResults.spf} dkim=${message.authResults.dkim} from=${senders.primary || "?"}`,
+    `[email-channel] auth account=${ctx.account.accountId} dmarc=${message.authResults.dmarc} spf=${message.authResults.spf} dkim=${message.authResults.dkim} fromDomain=${logDomain(senders.primary)}`,
   );
 
   // Sender trust decides nothing about delivery: it travels with the message

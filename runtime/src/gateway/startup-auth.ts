@@ -230,14 +230,14 @@ async function persistGatewayStartupAuth(params: {
   cfg: EasyConfig;
   writeOptions?: ConfigWriteOptions;
   intent: GatewayAuthPersistIntent;
-  subject: string;
+  what: string;
 }): Promise<boolean> {
   try {
     await writeConfigFile(params.cfg, params.writeOptions);
     return true;
   } catch (err) {
     console.warn(
-      `[gateway] gateway-auth startup persist failed (${params.subject}): ${err instanceof Error ? err.message : String(err)}. ` +
+      `[gateway] gateway-auth startup persist failed (${params.what}): ${err instanceof Error ? err.message : String(err)}. ` +
         "The gateway is starting on the credential it holds in memory, and the persist will be retried after boot.",
     );
     scheduleGatewayAuthPersistRetry(params.intent);
@@ -356,7 +356,7 @@ export async function ensureGatewayStartupAuth(params: {
           clearPassword: true,
           disableTailscaleFunnel,
         },
-        subject: "the unresolvable gateway-auth ref was replaced",
+        what: "the unresolvable gateway-auth ref was replaced",
       }));
     }
     assertHooksTokenSeparateFromGatewayAuth({ cfg: params.cfg, auth: resolved });
@@ -390,7 +390,7 @@ export async function ensureGatewayStartupAuth(params: {
         clearPassword: unavailableGatewayAuthRef,
         disableTailscaleFunnel,
       },
-      subject: "a replacement token was generated",
+      what: "a replacement token was generated",
     });
     deferredAuthPersist = !persistedGeneratedToken;
   }

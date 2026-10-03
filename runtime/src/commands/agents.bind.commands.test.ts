@@ -1,4 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AGENT_FILE_SCHEMA_VERSION } from "../config/agent-files.js";
 import { baseConfigSnapshot, createTestRuntime } from "./test-runtime-config-helpers.js";
 
 const readConfigFileSnapshotMock = vi.hoisted(() => vi.fn());
@@ -35,7 +39,7 @@ vi.mock("../channels/plugins/index.js", async (importOriginal) => {
 });
 
 import { DEFAULT_PROJECT_ID } from "../projects/types.js";
-import { agentsBindCommand, agentsBindingsCommand, agentsUnbindCommand } from "./agents.js";
+import { agentsBindCommand, agentsBindingsCommand, agentsListCommand, agentsUnbindCommand } from "./agents.js";
 
 const runtime = createTestRuntime();
 
@@ -224,5 +228,72 @@ describe("agents bind/unbind commands", () => {
       }),
     );
     expect(runtime.exit).not.toHaveBeenCalled();
+  });
+});
+
+// On mai the config file has no agents.list: every agent but the default lives in
+// its own registration file (<state>/agents/<id>/agent.json, files-only mode),
+// which is how the runtime lists them. The CLI read the file alone, so `bind`
+// and `bindings --agent` answered "not found" for agents the runtime listed and
+// `agents list` showed only main.
+describe("agents commands find agents the way the runtime does", () => {
+  let stateDir = "";
+
+  beforeEach(() => {
+    stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "agents-bind-files-"));
+    vi.stubEnv("EASY_AGENT_FILES", "only");
+    vi.stubEnv("EASY_STATE_DIR", stateDir);
+    // The runtime registers main in a file too.
+    for (const agent of [
+      { id: "main", default: true },
+      { id: "zz-files", name: "ZZ Files" },
+    ]) {
+      const dir = path.join(stateDir, "agents", agent.id);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(
+        path.join(dir, "agent.json"),
+        `${JSON.stringify({ schemaVersion: AGENT_FILE_SCHEMA_VERSION, agent })}\n`,
+      );
+    }
+    readConfigFileSnapshotMock.mockResolvedValue({ ...baseConfigSnapshot, config: {} });
+    writeConfigFileMock.mockClear();
+    runtime.log.mockClear();
+    runtime.error.mockClear();
+    runtime.exit.mockClear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    fs.rmSync(stateDir, { recursive: true, force: true });
+  });
+
+  it("binds a route to an agent that lives only in its registration file", async () => {
+    await agentsBindCommand({ agent: "zz-files", bind: ["telegram"] }, runtime);
+
+    expect(runtime.error).not.toHaveBeenCalled();
+    expect(runtime.exit).not.toHaveBeenCalled();
+    expect(writeConfigFileMock).toHaveBeenCalledTimes(1);
+    const written = writeConfigFileMock.mock.calls[0]?.[0] as { bindings?: unknown[]; agents?: unknown };
+    expect(written.bindings).toEqual([
+      expect.objectContaining({ agentId: "zz-files", match: { channel: "telegram" } }),
+    ]);
+    // The write is the config the command read: the composed view never reaches disk.
+    expect(written.agents).toBeUndefined();
+  });
+
+  it("lists that agent and its bindings", async () => {
+    await agentsBindingsCommand({ agent: "zz-files" }, runtime);
+    expect(runtime.error).not.toHaveBeenCalled();
+    expect(runtime.log).toHaveBeenCalledWith('No routing bindings for agent "zz-files".');
+
+    await agentsListCommand({ json: true }, runtime);
+    const listed = JSON.parse(String(runtime.log.mock.calls.at(-1)?.[0])) as Array<{ id: string }>;
+    expect(listed.map((agent) => agent.id).toSorted()).toEqual(["main", "zz-files"]);
+  });
+
+  it("still answers not found for an agent nobody registered", async () => {
+    await agentsBindCommand({ agent: "zz-nobody", bind: ["telegram"] }, runtime);
+    expect(runtime.error).toHaveBeenCalledWith('Agent "zz-nobody" not found.');
+    expect(writeConfigFileMock).not.toHaveBeenCalled();
   });
 });

@@ -22,16 +22,22 @@ describe("config validation fail-closed behavior", () => {
       },
       async () => {
         const spy = vi.spyOn(console, "error").mockImplementation(() => {});
+        // The error goes out through the config/io subsystem logger, whose
+        // console output is silent under vitest unless asked for.
+        vi.stubEnv("EASY_TEST_CONSOLE", "1");
         let thrown: unknown;
         try {
           loadConfig();
         } catch (err) {
           thrown = err;
+        } finally {
+          vi.unstubAllEnvs();
         }
 
         expect(thrown).toBeInstanceOf(Error);
         expect((thrown as { code?: string } | undefined)?.code).toBe("INVALID_CONFIG");
-        expect(spy).toHaveBeenCalled();
+        expect(spy).toHaveBeenCalledWith(expect.stringContaining("Invalid config at"));
+        expect(String(spy.mock.calls[0]?.[0])).toContain("[config/io]");
       },
     );
   });

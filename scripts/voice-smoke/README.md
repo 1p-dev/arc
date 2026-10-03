@@ -25,12 +25,15 @@ Before the token is sent, the script asks the same route without it and requires
 | Arm | PASS needs |
 |---|---|
 | sign-in | The UI's own runtime client reaches `connected`. |
+| agent setup | The click that is measured placed a call. An agent nobody has called yet answers its first clicks with turns instead (see below); the run lets each finish and clicks again from a new chat, at most three times, and FAILs naming the turn that did not finish. |
 | request spoken | At least 1 s of the request audible at the page's microphone. |
 | a. voice URL | The URL flips to `/chat/agent/<agent>/voice/<uuid>`. |
 | b. CSP and network | The voice socket carried traffic, and no CSP violation under `connect-src`, nothing refused on the voice host, and no blocked request. The served `connect-src` is quoted either way. |
 | c. bot spoke back | Inside the bot's own speech windows (from its `bot-tts-started` to `bot-tts-stopped` events, plus 1.5 s to play out) after the caller's turn was accepted, at least 0.3 s audible (-40 dBFS or more) at an AnalyserNode on the page's playback worklet, and at least one word reported by the bot. |
 | d. transcript turns | `chat.history.page` for the call's session holds a spoken user turn and an assistant turn with words after it. |
 | e. hang-up | After End: the voice socket closes, the End button goes, and `voice.session.get` moves from live to `voice_session_not_found`. |
+
+An agent nobody has called yet does not place a call on its first click. With no voice assigned, the button sends a chat message that has the agent pick one; on a brand-new agent that first message runs the agent's first-run (hatch) turn whatever it says. On mai a new agent took three clicks, and before the script knew this it reported "voice.session.start never answered". It now watches the agent's run lifecycle on the runtime socket (run ids, sessions and times only), waits for each such turn to end, opens a new chat and clicks again. The turns stay in the agent's chat list beside the call and cost one agent turn each.
 
 Every verdict needs something to be present, not only something to be absent. Every NOT RUN names its reason, for example "no live call to hang up (the page ended the call 0.6 s after the click)".
 

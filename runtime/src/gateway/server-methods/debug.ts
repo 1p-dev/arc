@@ -98,9 +98,21 @@ export const debugHandlers: GatewayRequestHandlers = {
   // --- CPU profiler (on-demand via inspector protocol) ---
 
   "debug.profile.start": async ({ respond }) => {
+    // One profile at a time. The session lives only in this slot, so a second
+    // start used to replace it and leave the first profiling, unreachable,
+    // until the process exited (it happened on mai, 2026-10-03).
+    if ((globalThis as any).__cpuProfileSession) {
+      const startedAt = (globalThis as any).__cpuProfileStartedAt;
+      respond(false, {
+        code: "profile_already_running",
+        message: `A CPU profile is already running${typeof startedAt === "number" ? ` (started ${Date.now() - startedAt} ms ago)` : ""}; stop it with debug.profile.stop first.`,
+      });
+      return;
+    }
+    let session: import("node:inspector/promises").Session | null = null;
     try {
       const inspector = await import("node:inspector/promises");
-      const session = new inspector.Session();
+      session = new inspector.Session();
       session.connect();
       await session.post("Profiler.enable");
       await session.post("Profiler.start");
@@ -108,6 +120,13 @@ export const debugHandlers: GatewayRequestHandlers = {
       (globalThis as any).__cpuProfileStartedAt = Date.now();
       respond(true, { status: "profiling started" });
     } catch (err: any) {
+      // A session that connected but never became the slot's is closed here,
+      // or nothing could ever stop it.
+      try {
+        session?.disconnect();
+      } catch {
+        // already closed
+      }
       respond(false, { message: err?.message ?? "Failed to start profiler" });
     }
   },

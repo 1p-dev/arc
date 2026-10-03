@@ -16,7 +16,7 @@ import {
   createAgentsListStandingBackupArtifact,
 } from "./agent-files-backup.js";
 import { type AgentEntry, type AgentEntryFileReadResult, agentFilesMode, listAgentEntryFiles } from "./agent-files.js";
-import { writeRawConfigStructuralTransaction } from "./io.js";
+import { configLogger, writeRawConfigStructuralTransaction } from "./io.js";
 import type { EasyConfig, ConfigFileSnapshot } from "./types.js";
 import { hashConfigSourceRaw, isConfigWriteConflictError, type ConfigSourceIdentity } from "./write-transaction.js";
 
@@ -312,7 +312,7 @@ export async function migrateAgentsListToFiles(params: {
   logger?: MigrationLogger;
 }): Promise<AgentFilesMigrationResult | null> {
   const env = params.env ?? process.env;
-  const logger = params.logger ?? console;
+  const logger = params.logger ?? configLogger;
   const mode = agentFilesMode(env);
   if (mode === "off") {
     return null;

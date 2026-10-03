@@ -155,8 +155,10 @@ export async function searchForgeTemplates(
   });
 
   const results = scored.slice(0, Math.max(1, limit));
+  // The query is the agent's search brief, which carries words of the user's
+  // message, so the line measures it and never prints it or its tokens.
   console.log(
-    `[forge-templates] query="${query}" tokens=${JSON.stringify(tokens)} templates=${templates.length} scored=${scored.length} returned=${results.length}${options.relaxed ? " relaxed" : ""}`,
+    `[forge-templates] queryLen=${query.length} tokens=${tokens.length} templates=${templates.length} scored=${scored.length} returned=${results.length} top=${results[0]?.template.id ?? "none"}${options.relaxed ? " relaxed" : ""}`,
   );
   return results;
 }

@@ -23,6 +23,7 @@ import { buildAgentMainSessionKey, unverifiedPeerId } from "easy/plugin-sdk/rout
 import { appendSystemEntryInSessionLane } from "easy/plugin-sdk/system-entry";
 import { normaliseAddress } from "./accounts.js";
 import type { AcceptedInbound, AutoReplyOutcome } from "./inbound/pipeline.js";
+import { redactAddresses } from "./log-address.js";
 import type { NormalisedInboundEmail } from "./types.js";
 
 /** No-op dispatcher (same shape used by feishu's observer-agent path). */
@@ -207,7 +208,7 @@ export async function dispatchAcceptedEmail(params: {
         // Forget the day, so the next downgrade tries again.
         noticedDay.delete(accountId);
         console.log(
-          `[email-channel] sender trust notice not delivered account=${accountId}: ${err instanceof Error ? err.message : String(err)}`,
+          `[email-channel] sender trust notice not delivered account=${accountId}: ${redactAddresses(err instanceof Error ? err.message : String(err))}`,
         );
       });
     }

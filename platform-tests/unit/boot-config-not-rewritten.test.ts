@@ -349,12 +349,15 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     // workspace cleanup). The line now carries `writer=<label>`, so the next
     // one is read rather than guessed. `writer=unlabelled` is the honest answer
     // for a caller that did not say.
+    // The line goes out through the config/io subsystem logger, whose console
+    // output is silent under vitest unless EASY_TEST_CONSOLE asks for it.
     const lines: string[] = [];
     const restore = console.warn;
     console.warn = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
     try {
       writeFixture();
       process.env.EASY_TEST_CONFIG_OVERWRITE_LOG = "1";
+      process.env.EASY_TEST_CONSOLE = "1";
       await mutateConfigFile(
         (config: Record<string, unknown>) => {
           const models = config.models as { providers: Record<string, unknown> };
@@ -366,10 +369,12 @@ describe("the boot chain does not rewrite openclaw.json", () => {
     } finally {
       console.warn = restore;
       delete process.env.EASY_TEST_CONFIG_OVERWRITE_LOG;
+      delete process.env.EASY_TEST_CONSOLE;
     }
     const overwrite = lines.find((line) => line.includes("Config overwrite:"));
     expect(overwrite, `no Config overwrite line in: ${lines.join(" | ")}`).toBeDefined();
     expect(overwrite).toContain("writer=lane13-attribution-probe");
+    expect(overwrite).toContain("[config/io]");
   });
 
   it("CONTROL: the same comparison notices a write of one key", async () => {
