@@ -17,7 +17,7 @@ import {
 import { coreBootMark } from "../gateway/core-boot-trace.js";
 import { resolveUserPath } from "../utils.js";
 import { collectCommandSecretAssignmentsFromSnapshot, type CommandSecretAssignment } from "./command-config.js";
-import { describeSafeSecretResolutionError, resolveSecretRefValue } from "./resolve.js";
+import { describeSafeSecretResolutionError, resolveSecretRefValue, type VaultSecretRefResolver } from "./resolve.js";
 import { collectAuthStoreAssignments } from "./runtime-auth-collectors.js";
 import { collectConfigAssignments } from "./runtime-config-collectors.js";
 import {
@@ -28,7 +28,7 @@ import {
 } from "./runtime-shared.js";
 import { resolveRuntimeWebTools, type RuntimeWebToolsMetadata } from "./runtime-web-tools.js";
 import { assertExpectedResolvedSecretValue } from "./secret-value.js";
-import { createVaultResolverForSecretPath } from "./vault-resolution.js";
+import { createVaultResolverForSecretPath, vaultConsumerForSecretPath } from "./vault-resolution.js";
 
 export type { SecretResolverWarning } from "./runtime-shared.js";
 
@@ -138,6 +138,41 @@ function mergeSecretsRuntimeEnv(
   return merged;
 }
 
+/**
+ * One preparation resolves each vault item once per consumer. Every agent's
+ * auth store names the same provider items, and each resolution decrypts the
+ * item and writes a vault audit row synchronously: on mai (2026-10-03) one
+ * config refresh resolved 17 items 285 times, seven providers once for each of
+ * 39 agent stores at about 1.2 ms each, which was most of the 330 ms and 570 ms
+ * event-loop blocks every config write caused (one refresh after the write,
+ * one more on reload). Within one preparation the answer cannot differ: an
+ * integration use is authorised by the item's grants for its consumer, and the
+ * audit row records the consumer, not the path that asked.
+ */
+const vaultUsesByContext = new WeakMap<ReturnType<typeof createResolverContext>, Map<string, Promise<unknown>>>();
+
+function vaultResolverForAssignment(
+  context: ReturnType<typeof createResolverContext>,
+  assignment: import("./runtime-shared.js").SecretAssignment,
+): VaultSecretRefResolver {
+  const consumer = assignment.vaultConsumer?.trim() || vaultConsumerForSecretPath(assignment.path);
+  const resolve = createVaultResolverForSecretPath({ path: assignment.path, consumer });
+  return (ref) => {
+    let uses = vaultUsesByContext.get(context);
+    if (!uses) {
+      uses = new Map();
+      vaultUsesByContext.set(context, uses);
+    }
+    const key = `${consumer}\u0000${ref.source}:${ref.provider}:${ref.id}`;
+    let use = uses.get(key);
+    if (!use) {
+      use = resolve(ref);
+      uses.set(key, use);
+    }
+    return use;
+  };
+}
+
 async function resolveAssignmentOrDisable(params: {
   assignment: import("./runtime-shared.js").SecretAssignment;
   sourceConfig: EasyConfig;
@@ -149,10 +184,7 @@ async function resolveAssignmentOrDisable(params: {
       config: sourceConfig,
       env: context.env,
       cache: context.cache,
-      vaultResolver: createVaultResolverForSecretPath({
-        path: assignment.path,
-        consumer: assignment.vaultConsumer,
-      }),
+      vaultResolver: vaultResolverForAssignment(context, assignment),
     });
     assertExpectedResolvedSecretValue({
       value,
