@@ -9,18 +9,21 @@
  */
 import type { PluginRuntime } from "easy/plugin-sdk/core";
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
-import {
-  composeAgentBody,
-  dispatchAcceptedEmail,
-  resetSenderTrustNoticesForTests,
-  type SenderTrustNoticeDelivery,
-} from "../src/dispatch.js";
+import { composeAgentBody, dispatchAcceptedEmail } from "../src/dispatch.js";
 import { DedupeCache } from "../src/inbound/dedupe.js";
 import { RateLimiter } from "../src/inbound/filtering.js";
 import { runInboundPipeline, type InboundOutcome, type PipelineContext } from "../src/inbound/pipeline.js";
 import { InMemoryAlertEmitter } from "../src/operator-alerts.js";
 import { assessSenderTrust, senderVerificationUnavailable } from "../src/security/sender-trust.js";
 import type { ResolvedEmailAccount } from "../src/types.js";
+
+const systemEntries = vi.hoisted(() => ({ append: vi.fn(async () => ({ ok: true })) }));
+// The seam a notice in the operator's chat is written through. The daily
+// sender-trust notice used it; nothing in a downgrade may.
+vi.mock("easy/plugin-sdk/system-entry", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("easy/plugin-sdk/system-entry")>()),
+  appendSystemEntryInSessionLane: systemEntries.append,
+}));
 
 const OWNER = "owner@example.com";
 
@@ -105,12 +108,10 @@ async function run(
   return outcome;
 }
 
-const notices = vi.fn<SenderTrustNoticeDelivery>(async () => {});
-
 async function deliver(
   outcome: Extract<InboundOutcome, { outcome: "accept" }>,
   cfg: Record<string, unknown> = {},
-  now: Date = new Date("2026-10-02T09:00:00Z"),
+  accountId = "assistant",
 ) {
   const finalizeInboundContext = vi.fn((context: Record<string, unknown>) => context);
   const dispatchReplyFromConfig = vi.fn(async () => ({ queuedFinal: false, counts: {} }));
@@ -135,7 +136,7 @@ async function deliver(
       },
     },
   } as unknown as PluginRuntime;
-  await dispatchAcceptedEmail({ runtime, accountId: "assistant", outcome, notifyDowngrade: notices, now: () => now });
+  await dispatchAcceptedEmail({ runtime, accountId, outcome });
   const context = finalizeInboundContext.mock.calls[0]?.[0] ?? {};
   return { context, dispatchReplyFromConfig };
 }
@@ -146,8 +147,7 @@ const GMAIL_FAIL =
 
 describe("sender trust", () => {
   beforeEach(() => {
-    notices.mockClear();
-    resetSenderTrustNoticesForTests();
+    systemEntries.append.mockClear();
   });
   let log: MockInstance<typeof console.log> | undefined;
   afterEach(() => {
@@ -294,31 +294,28 @@ describe("sender trust", () => {
     ).toBe(`agent:main:email:unverified:${OWNER}`);
   });
 
-  it("tells the operator once a day per account, naming only the domain", async () => {
+  it("writes nothing to the operator's chat on a downgrade: the log line is all", async () => {
     log = vi.spyOn(console, "log").mockImplementation(() => {});
-    await deliver(await run(mail([GMAIL_FAIL])));
-    await deliver(await run(mail([GMAIL_FAIL])));
-    expect(notices).toHaveBeenCalledTimes(1);
-    expect(notices.mock.calls[0]?.[0]).toMatchObject({
-      accountId: "assistant",
-      agentId: "main",
-      fromDomain: "example.com",
-      day: "2026-10-02",
-      text: expect.stringMatching(
-        /^An email claiming to be from example\.com failed its sender check and was treated as from someone else\./,
-      ),
-    });
-    expect(notices.mock.calls[0]?.[0].text).not.toContain(OWNER);
-    await deliver(await run(mail([GMAIL_FAIL])), {}, new Date("2026-10-03T09:00:00Z"));
-    expect(notices).toHaveBeenCalledTimes(2);
-    // Nothing for a genuine pass, or for a stranger.
-    await deliver(await run(mail([GMAIL_PASS])), {}, new Date("2026-10-04T09:00:00Z"));
+    // An allowlisted From twice, then a configured owner, each failing, on
+    // accounts no other test has used.
+    const forged = await deliver(await run(mail([GMAIL_FAIL])), {}, "quiet-a");
+    await deliver(await run(mail([GMAIL_FAIL])), {}, "quiet-a");
     await deliver(
-      await run(mail([GMAIL_FAIL], "someone@example.net"), account({ allowFrom: [] })),
-      {},
-      new Date("2026-10-04T09:00:00Z"),
+      await run(mail([GMAIL_FAIL]), account({ allowFrom: [] })),
+      { commands: { ownerAllowFrom: [`email:${OWNER}`] } },
+      "quiet-b",
     );
-    expect(notices).toHaveBeenCalledTimes(2);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(systemEntries.append).not.toHaveBeenCalled();
+    // Delivery and the flag are as before.
+    expect(forged.dispatchReplyFromConfig).toHaveBeenCalledOnce();
+    expect(forged.context.SessionKey).toBe(`agent:main:email:unverified:${OWNER}`);
+    expect(forged.context.SenderIdentityUnverified).toBe(true);
+    expect(downgradeLines()).toHaveLength(3);
+    expect(
+      (log?.mock.calls ?? []).map((call: unknown[]) => String(call[0])).filter((line) => line.includes("notice")),
+    ).toEqual([]);
   });
 
   it("is off when the account says so", async () => {

@@ -542,7 +542,7 @@ describe("round two: swallowing, ARC and DMARC results", () => {
         [m365("fail").replace("compauth=fail reason=000", "compauth=none reason=905")],
         [],
       ],
-    ])("%s is downgraded (documented, with the daily notice)", async (_name, headers, extraHeaders) => {
+    ])("%s is downgraded (documented)", async (_name, headers, extraHeaders) => {
       expect((await judge(headers, { extraHeaders })).trust.kind).toBe("unverified");
     });
 
