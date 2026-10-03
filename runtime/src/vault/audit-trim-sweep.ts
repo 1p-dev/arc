@@ -24,12 +24,18 @@
 // No new index: one on (action, outcome, timestamp) took 2.8 s to build over
 // 2.06 million rows in one synchronous statement, the boot-time freeze this
 // ruling avoids, and the walk above makes the idle pass cheap without it.
+//
+// Disk space: a vault file made before incremental auto-vacuum keeps its size
+// however much is deleted. Operator ruling (2026-10-03): after a pass, such a
+// file is turned over once, here and never at boot, when it is mostly free
+// space (`VAULT_AUTO_VACUUM_CONVERSION`); from then on each pass gives freed
+// pages back in steps.
 
 import { gatewayReadySinceMs } from "../infra/boot-window.js";
 import { runPeriodicTask } from "../infra/periodic-tasks.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
-import type { VaultAuditTrimCursor, VaultStore } from "./store.js";
+import type { VaultAuditTrimCursor, VaultAutoVacuumConversion, VaultStore } from "./store.js";
 
 const log = createSubsystemLogger("vault");
 
@@ -57,6 +63,25 @@ export const VAULT_AUDIT_TRIM_PAUSE_MS = 10;
 /** Free pages given back per step on a vault with incremental auto-vacuum, and how many are kept for new rows. */
 export const VAULT_AUDIT_TRIM_RECLAIM = { stepPages: 256, keepPages: 1024 } as const;
 
+/**
+ * When a vault file made before incremental auto-vacuum is turned over to it
+ * (`VaultStore.convertToIncrementalAutoVacuum`, one `VACUUM`, once): at least
+ * half the file and at least 50 MB free, and no more than 64 MB in use.
+ *
+ * The rewrite is synchronous and copies the pages in use, so its pause grows
+ * with them: on the dev box 50 ms for 6 MB in use, 290 to 330 ms for a file
+ * shaped like mai's after its first trim (481 MB, 46 MB in use), 380 to 490 ms
+ * at 63 MB and 570 to 670 ms at 87 MB. 64 MB keeps the pause near half a
+ * second, with room for a slower disk before it reaches one. The free-space
+ * floor keeps a small or mostly full file from paying for a rewrite that
+ * gives little back; its pages are reused by new rows instead.
+ */
+export const VAULT_AUTO_VACUUM_CONVERSION = {
+  minFreeRatio: 0.5,
+  minFreeBytes: 50 * 1024 * 1024,
+  maxLiveBytes: 64 * 1024 * 1024,
+} as const;
+
 /** The wait before the next tick: 30 minutes before the first pass, 6 hours after one, plus a fresh draw of up to 30 minutes. */
 export function vaultAuditTrimDelayMs(afterPass: boolean, random: () => number = Math.random): number {
   const draw = Math.min(Math.max(random(), 0), 1);
@@ -64,7 +89,8 @@ export function vaultAuditTrimDelayMs(afterPass: boolean, random: () => number =
   return base + Math.floor(draw * VAULT_AUDIT_TRIM_JITTER_MS);
 }
 
-export type VaultAuditTrimTarget = Pick<VaultStore, "trimReadAuditBatch" | "reclaimFreePages">;
+export type VaultAuditTrimTarget = Pick<VaultStore, "trimReadAuditBatch" | "reclaimFreePages"> &
+  Partial<Pick<VaultStore, "convertToIncrementalAutoVacuum">>;
 
 export interface VaultAuditTrimOptions {
   store: VaultAuditTrimTarget;
@@ -79,6 +105,8 @@ export interface VaultAuditTrimOptions {
   shouldContinue?: () => boolean;
   /** Free-page steps after a pass that deleted (`VAULT_AUDIT_TRIM_RECLAIM`). */
   reclaim?: { stepPages: number; keepPages: number };
+  /** When to turn an older file over to incremental auto-vacuum after the pass, or false never (`VAULT_AUTO_VACUUM_CONVERSION`). */
+  convert?: { minFreeRatio: number; minFreeBytes: number; maxLiveBytes: number } | false;
 }
 
 export interface VaultAuditTrimResult {
@@ -90,6 +118,8 @@ export interface VaultAuditTrimResult {
   complete: boolean;
   /** Where the next pass starts: the cutoff, once complete. */
   resumeFrom?: VaultAuditTrimCursor;
+  /** The check for an older file after a complete pass; `failed` left the file as it was. */
+  conversion?: VaultAutoVacuumConversion | { status: "failed"; error: string };
 }
 
 function pauseBetweenBatches(): Promise<void> {
@@ -119,6 +149,7 @@ export async function trimVaultReadAudit(options: VaultAuditTrimOptions): Promis
   const pause = options.pause ?? pauseBetweenBatches;
   const shouldContinue = options.shouldContinue ?? (() => true);
   const reclaim = options.reclaim ?? VAULT_AUDIT_TRIM_RECLAIM;
+  const convert = options.convert ?? VAULT_AUTO_VACUUM_CONVERSION;
   const before = now() - VAULT_READ_AUDIT_RETENTION_MS;
   const result: VaultAuditTrimResult = {
     deleted: 0,
@@ -160,6 +191,15 @@ export async function trimVaultReadAudit(options: VaultAuditTrimOptions): Promis
       await pause();
     }
   }
+  // An older file, once mostly free space after the trim, is rewritten once so
+  // that later passes can give pages back. A few pragma reads when it is not.
+  if (convert && store.convertToIncrementalAutoVacuum && shouldContinue()) {
+    try {
+      result.conversion = store.convertToIncrementalAutoVacuum(convert);
+    } catch (error) {
+      result.conversion = { status: "failed", error: String(error) };
+    }
+  }
   return result;
 }
 
@@ -170,6 +210,8 @@ interface SweepSlot {
   generation: number;
   /** Where the last completed pass on this store stopped. */
   resume?: { store: VaultAuditTrimTarget; from: VaultAuditTrimCursor };
+  /** Per store: its conversion failed (not tried again until a restart), or its skip was logged. */
+  conversion: WeakMap<object, { failed?: boolean; skipLogged?: boolean }>;
 }
 
 const SLOT = Symbol.for("easy.vault.audit-trim-sweep");
@@ -179,6 +221,7 @@ function slot(): SweepSlot {
     timer: null,
     running: false,
     generation: 0,
+    conversion: new WeakMap(),
   }));
 }
 
@@ -195,11 +238,14 @@ export async function runVaultAuditTrimSweep(): Promise<VaultAuditTrimResult | u
   }
   const state = slot();
   const generation = state.generation;
+  const notes = state.conversion.get(store) ?? {};
+  state.conversion.set(store, notes);
   const startedAt = Date.now();
   const result = await trimVaultReadAudit({
     store,
     after: state.resume?.store === store ? state.resume.from : undefined,
     shouldContinue: () => state.generation === generation,
+    convert: notes.failed ? false : VAULT_AUTO_VACUUM_CONVERSION,
   });
   if (result.complete && result.resumeFrom) {
     state.resume = { store, from: result.resumeFrom };
@@ -210,7 +256,38 @@ export async function runVaultAuditTrimSweep(): Promise<VaultAuditTrimResult | u
         `(${Date.now() - startedAt} ms, ${result.reclaimedPages} pages given back)`,
     );
   }
+  logConversion(result.conversion, notes);
   return result;
+}
+
+const MB = 1024 * 1024;
+const mb = (bytes: number | undefined): string => (bytes === undefined ? "?" : (bytes / MB).toFixed(1));
+
+function logConversion(
+  conversion: VaultAuditTrimResult["conversion"],
+  notes: { failed?: boolean; skipLogged?: boolean },
+): void {
+  if (conversion?.status === "converted") {
+    const { before, after } = conversion;
+    log.info(
+      `vault file turned over to incremental auto-vacuum in ${conversion.durationMs} ms: ` +
+        `${mb(before.fileBytes)} MB -> ${mb(after.fileBytes)} MB (${mb(before.liveBytes)} MB in use; ` +
+        `on disk with its WAL ${mb(before.diskBytes)} MB -> ${mb(after.diskBytes)} MB until the WAL next restarts); ` +
+        "later passes give freed pages back in steps",
+    );
+  } else if (conversion?.status === "failed") {
+    // Not tried again in this process: a rewrite that failed once (disk full,
+    // no temporary space) would fail the same way every 6 hours.
+    notes.failed = true;
+    log.warn(`vault file not turned over to incremental auto-vacuum, left as it was: ${conversion.error}`);
+  } else if (conversion?.status === "skipped" && conversion.reason === "too_much_live" && !notes.skipLogged) {
+    notes.skipLogged = true;
+    log.info(
+      `vault file keeps its free pages for new rows: ${mb(conversion.before.liveBytes)} MB in use is more than ` +
+        `the ${mb(VAULT_AUTO_VACUUM_CONVERSION.maxLiveBytes)} MB a one-off VACUUM may rewrite ` +
+        `(${mb(conversion.before.freeBytes)} MB free of ${mb(conversion.before.fileBytes)} MB)`,
+    );
+  }
 }
 
 export interface VaultAuditTrimSweepDeps {
