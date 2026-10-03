@@ -192,8 +192,47 @@ export async function runAcceptanceSmokeAttempt(
     return await verifyAcceptanceSmokeRun(params, run, { timeoutMs, v4Mode, modernMode });
   } catch (error) {
     await stopAbandonedAcceptanceRun(run.id);
-    throw error;
+    throw withGrantRefusal(run.id, error);
   }
+}
+
+/**
+ * The first call this run's grant refused, as the bridge recorded it (#919).
+ * A refused agent call usually kills the artifact, so the run ends `exit_1`;
+ * the refusal is the part that says what to change.
+ */
+function grantRefusalMessage(events: Array<{ kind: string; payload: unknown }>): string | null {
+  for (const event of events) {
+    if (event.kind !== "runtime_grant_refused" || !isPlainObject(event.payload)) {
+      continue;
+    }
+    const message = event.payload.message;
+    if (typeof message === "string" && message.trim()) {
+      return message.trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Name the grant refusal in a failure that does not already, whichever check
+ * the refusal tripped: an artifact that caught the 403 may still fail on its
+ * result or its business code rather than on its exit.
+ */
+function withGrantRefusal(runId: string, error: unknown): unknown {
+  if (!(error instanceof Error)) {
+    return error;
+  }
+  let refusal: string | null = null;
+  try {
+    refusal = grantRefusalMessage(listEvents({ runId, kinds: ["runtime_grant_refused"], limit: 10 }));
+  } catch {
+    return error;
+  }
+  if (!refusal || error.message.includes(refusal)) {
+    return error;
+  }
+  return new Error(`${error.message} The runtime refused a call during this run: ${refusal}`, { cause: error });
 }
 
 /**
@@ -307,8 +346,12 @@ async function verifyAcceptanceSmokeRun(
       .find(
         (event) => event.kind === "runtime_log" || event.kind === "artifact_failed" || event.kind === "artifact_stderr",
       );
+    const ended = final.terminalReason ?? final.status;
+    const refusal = grantRefusalMessage(events);
     throw new Error(
-      `Flowdown acceptance smoke failed for run ${run.id}: ${final.terminalReason ?? final.status}${lastError ? ` (${JSON.stringify(lastError.payload)})` : ""}`,
+      refusal
+        ? `Flowdown acceptance smoke failed for run ${run.id}: ${refusal} (the run then ended ${ended})`
+        : `Flowdown acceptance smoke failed for run ${run.id}: ${ended}${lastError ? ` (${JSON.stringify(lastError.payload)})` : ""}`,
     );
   }
   // A process can exit zero after saving a semantic failure. Inspect the durable

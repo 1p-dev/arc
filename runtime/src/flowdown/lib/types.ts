@@ -439,6 +439,10 @@ export type FlowEventKind =
   // from `error_handled`: the flow was told no, and healing is deliberately NOT
   // asked to repair it, so this is what the trail carries instead.
   | "runtime_refused"
+  // The bridge refused a call the run's grant does not allow, such as an agent
+  // the build's FLOW.md never declared (#919). Not progress, and not a #599
+  // caller-input refusal: healing still sees the run's failure as usual.
+  | "runtime_grant_refused"
   | "timeout_fired"
   | "step_timed_out"
   | "tool_invoked"

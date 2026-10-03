@@ -216,7 +216,7 @@ Each `flow_build` attempt receives a fresh app-data directory. Cases within that
 
 Human asks keep the real pending-ask, suspend, prose-completion and resume path. External delivery stays suppressed. `rt.notify_*` records without delivery, and direct external libraries still require their own smoke guard. A structured human reply parser may have its own deterministic `call_agent:conversation=human-reply:step=<step>` fixture without bypassing the suspend/resume lifecycle.
 
-Agent calls omit `agentId` by default and therefore use passthrough. A flow may target a named reasoning agent only when it deliberately needs that agent's tools, workspace or memory and the runtime grant includes it.
+Agent calls omit `agentId` by default and therefore use passthrough. A flow may target a named reasoning agent only when it deliberately needs that agent's tools, workspace or memory. The run's grant admits passthrough, the agent the run belongs to, and each agent the sealed FLOW.md names as `agent:<id>` under `## Requires`; a call to any other agent is refused with 403 `runtime grant does not allow agent <id>`, and the build refuses a declared agent that does not exist before acceptance.
 
 External libs the artifact uses directly (Stripe SDK, IMAP, raw `fetch`, file writes outside `FLOWDOWN_APP_DATA_DIR`) are NOT covered. Templates burn in `if (!SMOKE) { /* external */ }` guards at every external-call site.
 

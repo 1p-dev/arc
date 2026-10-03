@@ -1221,6 +1221,139 @@ describe("flow artifact runner", () => {
 });
 
 /**
+ * #919: the agents a build's FLOW.md declares reach the grant of every run of
+ * it, measured where the artifact meets it: the artifact itself calls the
+ * local bridge. A call the grant admits gets past it to the handler, which then
+ * refuses the missing prompt; a call it does not admit is answered 403 there.
+ */
+describe("named agents a build declares (#919)", () => {
+  const PROBE = [
+    "const agents = process.argv.slice(2);",
+    "(async () => {",
+    "  const out = [];",
+    "  for (const agentId of agents) {",
+    "    const res = await fetch(process.env.FLOWDOWN_RUNTIME_ENDPOINT, {",
+    "      method: 'POST',",
+    "      headers: { 'content-type': 'application/json', 'x-flowdown-grant': process.env.FLOWDOWN_CAPABILITY_GRANT },",
+    "      body: JSON.stringify({ method: 'flow.runtime.callAgent', params: { runId: process.env.EASY_RUN_ID, agentId } }),",
+    "    });",
+    "    const body = await res.json().catch(() => null);",
+    "    out.push({ agentId, status: res.status, message: body && body.error ? body.error.message : null });",
+    "  }",
+    "  console.log('PROBE' + JSON.stringify({ reason: process.env.EASY_INVOCATION_REASON, out }) + 'END');",
+    "  setTimeout(() => process.exit(0), 300);",
+    "})().catch((err) => { console.error(String(err)); process.exit(3); });",
+  ].join("\n");
+
+  type Probe = { reason: string; out: Array<{ agentId: string; status: number; message: string | null }> };
+
+  function probesOf(runId: string): Probe[] {
+    const text = listEvents({ runId })
+      .filter((event) => event.kind === "artifact_stdout")
+      .map((event) => {
+        const chunk = payloadOf(event).text;
+        return typeof chunk === "string" ? chunk : "";
+      })
+      .join("");
+    return [...text.matchAll(/PROBE(.*?)END/g)].map((match) => JSON.parse(match[1]) as Probe);
+  }
+
+  function statusOf(probe: Probe | undefined, agentId: string): number | undefined {
+    return probe?.out.find((entry) => entry.agentId === agentId)?.status;
+  }
+
+  it("admits them at start and on resume, from the run's snapshot, and refuses every other agent", async () => {
+    const script = nodePath.join(tmpDir, "named-agent-probe.cjs");
+    nodeFs.writeFileSync(script, PROBE);
+    makeApi();
+
+    const started = await startArtifactRun({
+      workspaceId: "ws_test",
+      flowName: "named-agent-flow",
+      flowPath: nodePath.join(tmpDir, "FLOW.md"),
+      artifact: {
+        command: process.execPath,
+        args: [script, "zz-reviewer", "stranger", "main"],
+        cwd: tmpDir,
+        runtimeAgents: ["zz-reviewer"],
+      },
+      input: {},
+      // Acceptance's identity: main is not this run's agent, so main is refused
+      // here exactly as it was before #919 unless FLOW.md declares it.
+      agentId: "passthrough",
+    });
+    const runId = started.id;
+    // Keep the run open across its first exit so it can be resumed.
+    const wait = createWait({ runId, invocationId: "inv_1", matcher: { kind: "correlation", id: "call_1" } });
+    await waitFor(() => getRun(runId)?.status === "suspended", 30_000, "the first invocation to suspend");
+
+    expect(markMatched(wait.waitId, "evt_1")?.status).toBe("matched");
+    await resumeArtifactRun({
+      runId,
+      resumeEvent: { matchedAwait: { kind: "correlation", id: "call_1" }, event: { id: "evt_1", type: "agent.call.completed" } },
+    });
+    await waitFor(() => getRun(runId)?.status === "completed", 30_000, "the resumed run to complete");
+
+    const [first, resumed] = probesOf(runId);
+    expect(resumed?.reason).toBe("resume");
+    for (const probe of [first, resumed]) {
+      // Past the grant: the handler answers, and what it refuses is the prompt.
+      expect(statusOf(probe, "zz-reviewer")).not.toBe(403);
+      expect(probe?.out.find((entry) => entry.agentId === "zz-reviewer")?.message).toMatch(/prompt/);
+      expect(statusOf(probe, "stranger")).toBe(403);
+      expect(statusOf(probe, "main")).toBe(403);
+    }
+    expect(first?.out.find((entry) => entry.agentId === "stranger")?.message).toContain("`agent:stranger`");
+
+    // Each refusal is on the run's record, naming the agent, once per call.
+    const refusals = listEvents({ runId }).filter((event) => event.kind === "runtime_grant_refused");
+    expect(refusals.map((event) => payloadOf(event).agentId)).toEqual(["stranger", "main", "stranger", "main"]);
+    expect(payloadOf(refusals[0])).toMatchObject({ method: "flow.runtime.callAgent", status: 403 });
+  });
+
+  it("keeps an artifact accepted before runtimeAgents existed on exactly the grant it had", async () => {
+    const script = nodePath.join(tmpDir, "legacy-agent-probe.cjs");
+    nodeFs.writeFileSync(script, PROBE);
+    makeApi();
+
+    const started = await startArtifactRun({
+      workspaceId: "ws_test",
+      flowName: "legacy-agent-flow",
+      flowPath: nodePath.join(tmpDir, "FLOW.md"),
+      artifact: { command: process.execPath, args: [script, "zz-reviewer", "main", "passthrough"], cwd: tmpDir },
+      input: {},
+      agentId: "main",
+    });
+    await waitFor(() => getRun(started.id)?.status === "completed", 30_000, "the legacy run to complete");
+
+    const [probe] = probesOf(started.id);
+    expect(statusOf(probe, "zz-reviewer")).toBe(403);
+    expect(statusOf(probe, "main")).not.toBe(403);
+    expect(statusOf(probe, "passthrough")).not.toBe(403);
+    expect(getRun(started.id)?.artifactSnapshot).not.toHaveProperty("runtimeAgents");
+  });
+
+  it("refuses a malformed runtimeAgents list rather than granting from it", async () => {
+    makeApi();
+    await expect(
+      startArtifactRun({
+        workspaceId: "ws_test",
+        flowName: "malformed-agents-flow",
+        flowPath: nodePath.join(tmpDir, "FLOW.md"),
+        artifact: {
+          command: process.execPath,
+          args: ["-e", "process.exit(0)"],
+          cwd: tmpDir,
+          runtimeAgents: "zz-reviewer" as unknown as string[],
+        },
+        input: {},
+        agentId: "main",
+      }),
+    ).rejects.toThrow(/runtimeAgents must be an array of agent ids/);
+  });
+});
+
+/**
  * Wait on the store's own signal, not on a clock.
  *
  * Every predicate here is settled by a run transition, and `applyTransition`

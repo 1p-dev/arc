@@ -42,6 +42,7 @@ import { type FlowArtifactSpec } from "../builds/artifact-spec.js";
 import { type StagedFlowBuildArtifact, stageFlowBuildArtifact } from "../builds/artifacts.js";
 import { commitAcceptedFlowBuild } from "../builds/commit.js";
 import { computeFlowSourceHash, createFlowBuild } from "../builds/registry.js";
+import { resolveFlowRuntimeAgents } from "../capability-inventory.js";
 import { parseFlow } from "../lib/parser.js";
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../lib/types.js";
 import { assertCompiledTriggerRowsAcceptable } from "../store/trigger-registry.js";
@@ -186,7 +187,10 @@ export async function runFlowBuild(
       requireExpectedResultCode: shape === "state-machine",
     });
   }
-  let artifact = params.artifact as FlowArtifactSpec;
+  // The compiler never decides which agents a flow may call; the sealed FLOW.md
+  // does, below (#919). Whatever the compiler put here is dropped, accepted
+  // build or failed one.
+  let artifact = withoutRuntimeAgents(params.artifact as FlowArtifactSpec);
   const effectiveCompileReport = mergeCompileReportFromManifest(params);
   // A trigger row the registry could not run -- a schedule with no or an
   // invalid expression, or a row that is neither schedule nor ingress -- is
@@ -228,6 +232,10 @@ export async function runFlowBuild(
     if (!expectedSourceHash) {
       throw new Error(`Flowdown build source file does not exist or cannot be read: ${flowPath}`);
     }
+    artifact = {
+      ...artifact,
+      runtimeAgents: resolveSealedRuntimeAgents({ flowName, flowPath, sourceHash: expectedSourceHash }),
+    };
     stagedArtifact = stageFlowBuildArtifact(artifact, dirname(flowPath), {
       workspaceRoot: resolveWorkspaceRoot(workspaceId),
     });
@@ -471,6 +479,46 @@ export async function runFlowBuild(
   } finally {
     stagedArtifact?.discard();
   }
+}
+
+function withoutRuntimeAgents(artifact: FlowArtifactSpec | undefined): FlowArtifactSpec {
+  if (!artifact || typeof artifact !== "object" || !("runtimeAgents" in artifact)) {
+    return artifact as FlowArtifactSpec;
+  }
+  const stripped = { ...artifact };
+  delete stripped.runtimeAgents;
+  return stripped;
+}
+
+/**
+ * The named agents an accepted build may call: every `agent:<id>` the sealed
+ * FLOW.md declares (#919), read through the capability inventory so the
+ * capability report and the runtime grant agree by construction.
+ *
+ * It parses the very bytes the build hashed, and refuses before acceptance when
+ * a declared agent does not exist, rather than accepting a build whose first
+ * call to that agent can only fail.
+ */
+export function resolveSealedRuntimeAgents(params: {
+  flowName: string;
+  flowPath: string;
+  sourceHash: string;
+}): string[] {
+  const source = readFileSync(params.flowPath, "utf8");
+  if (computeFlowSourceHash(params.flowPath, source) !== params.sourceHash) {
+    throw new Error(
+      "Flowdown source changed during the build. Re-run operator pre-flight and compile the current source.",
+    );
+  }
+  const { agentIds, missing } = resolveFlowRuntimeAgents(parseFlow(source, params.flowPath));
+  if (missing.length > 0) {
+    const names = missing.map((name) => `\`agent:${name}\``).join(", ");
+    throw new Error(
+      `Flowdown build refused before acceptance: ${params.flowName} names ${names} under ## Requires, ` +
+        `and no such agent exists on this instance. Create the agent, or correct the name in FLOW.md, then rebuild.`,
+    );
+  }
+  return agentIds;
 }
 
 export function assertFlowdownBuildAdmission(admission: FlowdownBuildAdmission | undefined): void {

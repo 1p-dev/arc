@@ -66,6 +66,54 @@ export async function resolveFlowdownCapabilityInventory(
   return available;
 }
 
+/**
+ * The named agents a compiled flow may call, read from the flow's declared
+ * `agent:<id>` entries under `## Requires` (#919).
+ *
+ * The capability report and the runtime grant used to answer this separately:
+ * the report checked that `agent:x` existed and nothing fed the grant, so every
+ * named agent a flow declared was refused at run time. Both now read the same
+ * declarations through the same existence rule, so a flow the report passes is
+ * a flow the grant admits.
+ *
+ * `agentIds` holds each declared agent as written and as the registry knows it,
+ * so a call naming either spelling of the same agent is admitted. `missing`
+ * names each declared agent that does not exist.
+ */
+export function resolveFlowRuntimeAgents(flow: ParsedFlow): { agentIds: string[]; missing: string[] } {
+  const agentIds = new Set<string>();
+  const missing: string[] = [];
+  for (const candidate of capabilityCandidates(flow)) {
+    if (candidate.kind.toLowerCase() !== "agent") {
+      continue;
+    }
+    const name = candidate.name.trim();
+    const registered = registeredAgentId(name);
+    if (!registered) {
+      missing.push(name);
+      continue;
+    }
+    agentIds.add(name);
+    agentIds.add(registered);
+  }
+  return { agentIds: [...agentIds], missing };
+}
+
+/**
+ * The id the agent registry knows a declared agent by, or null when there is no
+ * such agent. A blank name is not a declaration of anything.
+ */
+function registeredAgentId(name: string): string | null {
+  if (!name) {
+    return null;
+  }
+  const profile = getAgentProfile(name);
+  if (!profile) {
+    return null;
+  }
+  return profile.agentId?.trim() || name;
+}
+
 function capabilityCandidates(flow: ParsedFlow): CapabilityCandidate[] {
   const emptyReport = checkCapabilities(flow, []);
   const byId = new Map<string, CapabilityCandidate>();
@@ -143,7 +191,7 @@ async function isAuthoritativelyAvailable(
     return normalisedName === "job-runner";
   }
   if (kind === "agent") {
-    return Boolean(getAgentProfile(name));
+    return registeredAgentId(name) !== null;
   }
   if (kind === "flow") {
     return inventory.flowNames.has(normalisedName);
