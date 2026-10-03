@@ -42,6 +42,25 @@ const logVoice = createSubsystemLogger("voice");
 export const OPENAI_REALTIME_DEFAULT_VOICE = "marin";
 
 /**
+ * The voice each speech provider speaks with when nothing names one
+ * (`audio_say` with no voice, the Voice settings page's first-run voice), and
+ * the ElevenLabs voice a live call falls back to when the account's plan
+ * refuses the agent's own voice.
+ *
+ * ElevenLabs: Alice (`Xb7hH8MSUJpSbSDYk0k2`), one of ElevenLabs' premade
+ * voices, which every account holds and which a free plan renders through the
+ * API (measured on a free account, 2026-10-03). It replaced Rachel
+ * (`21m00Tcm4TlvDq8ikWAM`), once premade and assumed present on every account:
+ * on that account Rachel was not among its voices, the id read as a Voice
+ * Library voice, and a free plan refuses those (402 `paid_plan_required`), so
+ * the default spoke nothing. OpenAI: alloy, one of its built-in voices.
+ */
+export const HOUSE_SPEECH_VOICES: Readonly<Record<string, string>> = {
+  elevenlabs: "Xb7hH8MSUJpSbSDYk0k2",
+  openai: "alloy",
+};
+
+/**
  * The providers a live call can listen and speak with: the ones the voice-bot
  * and the voice credential store support. Their `speech`, `transcription` and
  * `realtime` rows are the ones a call, `audio_say` and the Voice page use.

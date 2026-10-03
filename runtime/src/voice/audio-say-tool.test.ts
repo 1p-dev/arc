@@ -194,8 +194,11 @@ describe("which provider, voice and model it picks", () => {
 
   it("falls back to the provider's house voice and reply model", async () => {
     stubFetch();
+    // Alice, a premade voice a free ElevenLabs plan renders. Not Rachel
+    // (21m00Tcm4TlvDq8ikWAM): a free plan refuses it as a Voice Library voice,
+    // so the old default rendered nothing there (measured 2026-10-03).
     expect(await run({ text: "hi", provider: "elevenlabs" })).toMatchObject({
-      voiceId: "21m00Tcm4TlvDq8ikWAM",
+      voiceId: "Xb7hH8MSUJpSbSDYk0k2",
       model: reply("elevenlabs"),
     });
     expect(await run({ text: "hi", provider: "openai" })).toMatchObject({

@@ -73,6 +73,7 @@ import { linkVoiceCredentialRef } from "../../voice/setup-tool.js";
 import { getVoiceTunnelClient } from "../../voice/tunnel-runtime.js";
 import { VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK } from "../../voice/tunnel.js";
 import { defaultVoiceModelFor, liveCallSpeechModel } from "../../voice/voice-models.js";
+import { checkElevenLabsVoicePlan } from "../../voice/voice-plan-check.js";
 import { appendSystemEntry } from "../system-entry.js";
 import type { GatewayRequestHandlers } from "./types.js";
 
@@ -205,6 +206,38 @@ function inferConfiguredVoiceProvider(
 
   const providers = [...new Set(credentials.map((credential) => credential.provider))];
   return providers.length === 1 ? providers[0] : undefined;
+}
+
+/**
+ * Whether the account's plan lets an agent's own voice speak, for the Voice
+ * pages: `{ refused: false }`, or the refusal with the operator's message.
+ * Undefined when there is nothing to check (not an ElevenLabs voice, a
+ * fast-voice agent, no key) or the check could not run.
+ */
+async function readAgentVoicePlan(
+  config: AgentVoiceConfig,
+  stateDir: string,
+): Promise<{ refused: false } | { refused: true; voiceId: string; message: string } | undefined> {
+  try {
+    const voiceId = config.ttsVoiceId?.trim();
+    const provider = inferConfiguredVoiceProvider(config, listVoiceCredentials(stateDir)); // secret-scan-ok: metadata only
+    if (provider !== "elevenlabs" || !voiceId || config.realtimeMode === true) {
+      return undefined;
+    }
+    const credentials = await resolveVoiceCredentials({ stateDir, ttsProvider: provider });
+    if (!credentials.ttsApiKey) {
+      return undefined;
+    }
+    const plan = await checkElevenLabsVoicePlan({
+      apiKey: credentials.ttsApiKey, // secret-scan-ok: the resolved key passed through, not a literal
+      baseUrl: credentials.ttsBaseUrl,
+      voiceId,
+      voiceName: config.ttsVoiceName,
+    });
+    return plan.refused ? { refused: true, voiceId: plan.voiceId, message: plan.message } : { refused: false };
+  } catch {
+    return undefined;
+  }
 }
 
 /**
@@ -533,6 +566,39 @@ export const voiceHandlers: GatewayRequestHandlers = {
         ttsCredentialId: realtime ? undefined : requestedTtsCredentialId,
       });
 
+      // A fast-voice call's own cues ("connecting", "go ahead") speak in
+      // the Realtime voice, so the call sounds like one voice throughout.
+      let ttsVoiceId = realtime
+        ? realtime.voice
+        : withDefault(
+            readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
+            ttsProviderMatchesStored ? agentVoice?.ttsVoiceId : undefined,
+          );
+      // An ElevenLabs plan that refuses the voice through the API gives the
+      // call's streaming socket no audio and no error, so the call would be
+      // silent. Speak with the house voice instead and say why in the log; the
+      // Voice pages tell the operator (voice-plan-check.ts).
+      if (!realtime && resolvedTtsProvider === "elevenlabs" && ttsVoiceId && runtime.ttsApiKey) {
+        const plan = await checkElevenLabsVoicePlan({
+          apiKey: runtime.ttsApiKey, // secret-scan-ok: the resolved key passed through, not a literal
+          baseUrl: runtime.ttsBaseUrl,
+          voiceId: ttsVoiceId,
+          voiceName: ttsProviderMatchesStored ? agentVoice?.ttsVoiceName : undefined,
+        });
+        if (plan.refused) {
+          if (!plan.fallbackVoiceId) {
+            logVoice.warn(
+              `voice.session.start: the ElevenLabs plan (${plan.tier}) refuses voice ${ttsVoiceId} (${plan.category}) and it is the house voice; not starting the call`,
+            );
+            throw new Error(plan.message);
+          }
+          logVoice.warn(
+            `voice.session.start: the ElevenLabs plan (${plan.tier}) refuses voice ${ttsVoiceId} (${plan.category}) through the API; agent=${requestAgentId} speaks this call with ${plan.fallbackVoiceId}`,
+          );
+          ttsVoiceId = plan.fallbackVoiceId;
+        }
+      }
+
       const supportsPreparationAck = Boolean(
         getVoiceTunnelClient()?.supportsCapability?.(VOICE_TUNNEL_CAPABILITY_PREPARATION_ACK),
       );
@@ -552,14 +618,7 @@ export const voiceHandlers: GatewayRequestHandlers = {
         sttCredentialId: runtime.sttCredentialId,
         ttsProvider: resolvedTtsProvider,
         ttsModel,
-        // A fast-voice call's own cues ("connecting", "go ahead") speak in
-        // the Realtime voice, so the call sounds like one voice throughout.
-        ttsVoiceId: realtime
-          ? realtime.voice
-          : withDefault(
-              readVoiceParam(params, "ttsVoiceId", "tts_voice_id", "voiceId", "voice_id") as string | undefined,
-              ttsProviderMatchesStored ? agentVoice?.ttsVoiceId : undefined,
-            ),
+        ttsVoiceId,
         ttsInstructions: withDefault(
           readVoiceParam(params, "ttsInstructions", "tts_instructions") as string | undefined,
           ttsProviderMatchesStored ? agentVoice?.ttsInstructions : undefined,
@@ -997,10 +1056,15 @@ export const voiceHandlers: GatewayRequestHandlers = {
     // call, re-exported through `config/paths.ts`, so the value is unchanged.
     const stateDir = resolveEasyStateDir();
     const agentId = (params?.agentId ?? params?.agent_id ?? "main") as string;
+    const config = getAgentVoiceConfig(agentId, stateDir) || {};
+    // The Voice pages ask (`checkPlan`) whether the account's plan lets this
+    // voice speak; nothing else pays for the two provider reads.
+    const voicePlan = params?.checkPlan === true ? await readAgentVoicePlan(config, stateDir) : undefined;
     respond(true, {
       agentId,
-      config: getAgentVoiceConfig(agentId, stateDir) || {},
+      config,
       voiceEnabled: hasVoiceBotUrl(),
+      ...(voicePlan ? { voicePlan } : {}),
     });
   },
 

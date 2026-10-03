@@ -30,7 +30,7 @@ Every list but Files is **one pick per voice provider**, because a voice job run
 ## Health and agents
 
 - **Voice Health** traces the real voice path (the runtime's tunnel to the shared voice-bot): configured, connected, round-trip, and whether voice credentials are stored. The checks run from the page; you can read a failing check and explain what to fix, but you do not run them.
-- **Agents' voices** is a table of every agent: the voice it speaks with (and its gender and accent where the provider states them), the speech and live transcription models it chose for itself ("Follows the defaults" where it chose none), and whether Fast voice is on. Each agent links to its own voice page. The table is read-only.
+- **Agents' voices** is a table of every agent: the voice it speaks with (and its gender and accent where the provider states them), the speech and live transcription models it chose for itself ("Follows the defaults" where it chose none), and whether Fast voice is on. Each agent links to its own voice page. The table is read-only. Under a voice the account's ElevenLabs plan cannot use (a Voice Library voice on the free plan) it says so: that agent's calls speak with a premade voice until it is given one, or the plan is upgraded. The agent's own voice page shows the same note.
 
 ## Acting on this page
 

@@ -327,6 +327,33 @@ describe("an agent's voice list", () => {
     );
   });
 
+  it("says when the account's plan cannot use the saved voice, and stops once another voice is saved", async () => {
+    // The runtime's answer to voice.config.get with checkPlan for a Voice
+    // Library voice on a free ElevenLabs plan.
+    setVoiceModelsForTest(catalogue);
+    const message = "Your ElevenLabs plan can't use the voice \"Nina\" through the API.";
+    state.config = { ttsProvider: "elevenlabs", ttsVoiceId: "voice-nina", ttsVoiceName: "Nina" };
+    state.credentials = [{ credentialId: "fixture-elevenlabs", provider: "elevenlabs" }];
+    state.voices = {
+      elevenlabs: [
+        { voiceId: "voice-nina", name: "Nina", category: "professional" },
+        { voiceId: "voice-alice", name: "Alice", category: "premade" },
+      ],
+    };
+    const base = state.request.getMockImplementation()!;
+    state.request.mockImplementation(async (method: string, params: Record<string, unknown>) =>
+      method === "voice.config.get" && params.checkPlan === true
+        ? { ok: true, payload: { config: state.config, voiceEnabled: true, voicePlan: { refused: true, voiceId: "voice-nina", message } } }
+        : base(method, params as never),
+    );
+    render(<AgentVoiceEditor agentId="fixture-agent" />);
+    expect((await screen.findByRole("status")).textContent).toBe(message);
+
+    fireEvent.click(await screen.findByText("Alice"));
+    fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+    await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
+  });
+
   it("names the provider whose key is missing", async () => {
     setVoiceModelsForTest(catalogue);
     state.config = { ttsProvider: THIRD };

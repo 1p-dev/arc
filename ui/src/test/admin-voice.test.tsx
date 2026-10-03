@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   purposes: null as unknown,
   agents: [] as Array<{ id: string; name?: string }>,
   voiceConfigs: {} as Record<string, Record<string, unknown>>,
+  voicePlans: {} as Record<string, Record<string, unknown>>,
+  voiceConfigParams: [] as Array<Record<string, unknown>>,
   credentials: [] as Array<{ credentialId: string; provider: string }>,
   providerVoices: {} as Record<string, Array<Record<string, unknown>>>,
 }));
@@ -76,6 +78,8 @@ beforeEach(() => {
   state.purposes = fixtureModelPurposes();
   state.agents = [];
   state.voiceConfigs = {};
+  state.voicePlans = {};
+  state.voiceConfigParams = [];
   state.credentials = [];
   state.providerVoices = {};
   state.gateway.request.mockReset().mockImplementation(async (method: string, params: Record<string, unknown>) => {
@@ -86,8 +90,14 @@ beforeEach(() => {
         return { ok: true, payload: { hash: "hash-1", config: {} } };
       case "config.patch":
         return { ok: true, payload: { ok: true } };
-      case "voice.config.get":
-        return { ok: true, payload: { config: state.voiceConfigs[params.agentId as string] ?? {} } };
+      case "voice.config.get": {
+        state.voiceConfigParams.push(params);
+        const voicePlan = params.checkPlan === true ? state.voicePlans[params.agentId as string] : undefined;
+        return {
+          ok: true,
+          payload: { config: state.voiceConfigs[params.agentId as string] ?? {}, ...(voicePlan ? { voicePlan } : {}) },
+        };
+      }
       case "voice.credential.list":
         return { ok: true, payload: { credentials: state.credentials } };
       case "voice.provider.listVoices":
@@ -389,6 +399,34 @@ describe("Admin > Voice Models > Health and agents: each agent's voice", () => {
     expect(within(second).getByText("No voice set")).toBeTruthy();
     expect(within(second).getAllByText("Follows the defaults")).toHaveLength(2);
     expect(within(second).getByText("Off")).toBeTruthy();
+  });
+
+  it("says when the account's plan cannot use an agent's voice, with what to do", async () => {
+    // The runtime's words for a free ElevenLabs plan and a Voice Library voice
+    // (voice.config.get with checkPlan); the table shows them under the voice.
+    const speech = voiceProvider("speech");
+    const message =
+      "Your ElevenLabs plan can't use the voice \"Nina\" through the API: it is a Voice Library voice, and the free plan speaks only ElevenLabs' premade voices.";
+    state.agents = [
+      { id: "fixture-agent-a", name: "Fixture Agent A" },
+      { id: "fixture-agent-b", name: "Fixture Agent B" },
+    ];
+    state.voiceConfigs = {
+      "fixture-agent-a": { ttsProvider: speech.provider, ttsVoiceId: "voice-nina", ttsVoiceName: "Nina" },
+      "fixture-agent-b": { ttsProvider: speech.provider, ttsVoiceId: "voice-alice", ttsVoiceName: "Alice" },
+    };
+    state.voicePlans = {
+      "fixture-agent-a": { refused: true, voiceId: "voice-nina", message },
+      "fixture-agent-b": { refused: false },
+    };
+    renderAgents();
+    const table = await screen.findByRole("table", { name: "Agents' voices" });
+    await waitFor(() => expect(within(table).getByText("Nina")).toBeTruthy());
+    const [, first, second] = within(table).getAllByRole("row");
+
+    expect(within(first).getByRole("status").textContent).toBe(message);
+    expect(within(second).queryByRole("status")).toBeNull();
+    expect(state.voiceConfigParams.every((params) => params.checkPlan === true)).toBe(true);
   });
 
   it("says what kind of account each agent's voice runs on, and nothing where the list gives no kind", async () => {

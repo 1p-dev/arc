@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, Play, RefreshCw, Save, Search, Square, X } from "lucide-react";
+import { AlertTriangle, Check, Loader2, Play, RefreshCw, Save, Search, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { useGateway } from "@/gateway/hooks";
 import { useVoiceModels } from "@/gateway/voiceGatewayApi";
@@ -85,6 +85,9 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [serverConfig, setServerConfig] = useState<AgentVoiceConfig>({});
+  // Whether the account's plan lets the saved voice speak (voice.config.get
+  // with checkPlan): the runtime's message when a free ElevenLabs plan refuses it.
+  const [voicePlan, setVoicePlan] = useState<{ refused: boolean; voiceId?: string; message?: string } | undefined>();
   const [draftVoiceId, setDraftVoiceId] = useState<string>("");
 
   // The voice list of the agent's voice provider
@@ -128,11 +131,16 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    gw.request("voice.config.get", { agentId }).then((res) => {
+    gw.request("voice.config.get", { agentId, checkPlan: true }).then((res) => {
       if (cancelled) return;
       if (res.ok && res.payload) {
-        const p = res.payload as { config: AgentVoiceConfig; voiceEnabled?: boolean };
+        const p = res.payload as {
+          config: AgentVoiceConfig;
+          voiceEnabled?: boolean;
+          voicePlan?: { refused: boolean; voiceId?: string; message?: string };
+        };
         setServerConfig(p.config ?? {});
+        setVoicePlan(p.voicePlan);
         setDraftVoiceId(p.config?.ttsVoiceId ?? "");
         setVoiceEnabled(p.voiceEnabled !== false);
       }
@@ -300,6 +308,15 @@ export function AgentVoiceEditor({ agentId }: { agentId: string }) {
       {!voiceEnabled && (
         <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 px-4 py-3 text-sm text-yellow-700 dark:text-yellow-400">
           Voice mode is unavailable. Set <code className="font-mono text-xs bg-yellow-500/10 px-1 py-0.5 rounded">VOICE_BOT_URL</code> on the runtime to connect to the shared voice bot.
+        </div>
+      )}
+      {voicePlan?.refused && voicePlan.message && voicePlan.voiceId === serverConfig.ttsVoiceId && (
+        <div
+          role="status"
+          className="flex items-start gap-2 rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-xs text-amber-800 dark:text-amber-200"
+        >
+          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <span>{voicePlan.message}</span>
         </div>
       )}
       <div className="flex items-start justify-between gap-4">

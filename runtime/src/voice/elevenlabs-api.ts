@@ -87,6 +87,20 @@ export function classifyElevenLabsFailure(failure: ElevenLabsFailure): ElevenLab
   return "other";
 }
 
+/**
+ * Whether an ElevenLabs plan refuses a voice through the API, from the plan's
+ * tier and the voice's category as `GET /v1/voices/{id}` and
+ * `GET /v1/user/subscription` read them. Measured on a free account
+ * (2026-08 and 2026-10-03): a Voice Library voice reads as category
+ * `professional` (or `shared` in the account's voice list) and every API
+ * render of it answers 402 `paid_plan_required`, while the account's premade
+ * voices render. Only that is known, so only that answers true: a cloned or
+ * designed voice, an unknown category or an unknown tier answers false.
+ */
+export function elevenLabsPlanRefusesVoice(input: { tier?: string; category?: string }): boolean {
+  return input.tier === "free" && (input.category === "professional" || input.category === "shared");
+}
+
 function baseUrlOf(baseUrl: string | undefined): string {
   return (clean(baseUrl) ?? ELEVENLABS_DEFAULT_BASE_URL).replace(/\/+$/, "");
 }

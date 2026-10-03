@@ -46,7 +46,9 @@ const VOICE_PROVIDER_FACTS: Record<string, VoiceProviderFacts> = {
       tail: " account, copy your API key from the dashboard, and paste it below.",
       placeholder: "sk_...",
     },
-    defaultVoice: "21m00Tcm4TlvDq8ikWAM",
+    // Alice, a premade voice a free plan renders: the runtime's house voice
+    // (HOUSE_SPEECH_VOICES), pinned by voice-speech-models.test.ts.
+    defaultVoice: "Xb7hH8MSUJpSbSDYk0k2",
   },
   openai: {
     label: "OpenAI",

@@ -17,6 +17,7 @@ import { realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js
 import type { ModelKind } from "../catalog/catalogue-format.js";
 import { bundledCatalogue } from "../catalog/catalogue-holder.js";
 import {
+  HOUSE_SPEECH_VOICES,
   isNarrationModelAlias,
   LIVE_CALL_SPEECH_SOCKET,
   NARRATION_MODEL_ALIAS,
@@ -228,6 +229,18 @@ describe("one owner", () => {
     // Empty until voice.models fills in the provider's defaults.
     expect(defaults).toContain(`sttModel: "",`);
     expect(defaults).toContain(`ttsModel: "",`);
+  });
+
+  it("the Voice settings page's default voice for each provider is the runtime's house voice", () => {
+    // The page cannot import the canon, so its copy is read by source. The
+    // ElevenLabs default must be a voice every plan renders: the page's old
+    // default, Rachel, was refused on a free plan and spoke nothing.
+    const source = read("ui", "src", "lib", "voice-providers.ts");
+    for (const [provider, voice] of Object.entries(HOUSE_SPEECH_VOICES)) {
+      const block = source.slice(source.indexOf(`  ${provider}: {`));
+      expect(block.slice(0, block.indexOf("\n  },")), provider).toContain(`defaultVoice: "${voice}",`);
+    }
+    expect(source).not.toContain("21m00Tcm4TlvDq8ikWAM");
   });
 
   it("the voice-bot's env defaults name the same ElevenLabs models, through speech_models", () => {

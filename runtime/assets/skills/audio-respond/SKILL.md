@@ -103,14 +103,14 @@ Narration or a voiceover file where delivery matters (emphasis, emotion, an acce
 - the agent's per-agent `ttsVoiceId` from `voice-config.json` (the same
   voice used for live calls -- Heather for `main`, Daniel for `coordinator`,
   etc.)
-- failing that, the provider's house default (Rachel on ElevenLabs, alloy
-  on OpenAI).
+- failing that, the provider's house default (Alice, a premade voice every
+  plan renders, on ElevenLabs; alloy on OpenAI).
 
 You only need to pass `voiceId` if the operator specifically asked for a
 different voice (e.g. *"say it in a French accent"* -- pick a French voice
 via `voice_setup list_voices` first, then pass the id to `audio_say`).
 
-ElevenLabs' free plan refuses Voice Library voices through the API (`voice_needs_paid_plan`: the plan, not the key or the credits). Pick a premade voice (`list_voices` shows each voice's category), or tell the operator that voice needs a paid plan.
+ElevenLabs' free plan refuses Voice Library voices through the API (`voice_needs_paid_plan`: the plan, not the key or the credits). Pick a premade voice (`list_voices` shows each voice's category), or tell the operator that voice needs a paid plan. A live call on such a voice speaks with the house default instead, and the agent's Voice page and Admin > Voice Models > Health and agents say why.
 
 ## Anti-patterns
 

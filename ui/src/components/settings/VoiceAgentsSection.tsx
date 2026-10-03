@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { AccountKindLabel } from "@/components/AccountKindLabel";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import { useModelPurposes, type ModelPurposes, type PurposeVoiceDetail } from "@/gateway/modelPurposesApi";
@@ -32,6 +32,14 @@ type AgentVoice = {
 };
 
 type VoiceLabel = { gender?: string; accent?: string };
+
+/**
+ * Whether the account's plan lets the agent's voice speak, as the runtime
+ * reads it for `voice.config.get` with `checkPlan` (a free ElevenLabs plan
+ * refuses Voice Library voices). The message is the runtime's: what is wrong
+ * and what to do.
+ */
+type VoicePlan = { refused: false } | { refused: true; voiceId: string; message: string };
 
 const HEALTH_ASSIST_DEF = defineAssist({
   id: "settings-voice-health",
@@ -106,6 +114,7 @@ export function VoiceAgentsSection() {
   const agents = useAgentList();
   const { purposes } = useModelPurposes();
   const [voices, setVoices] = useState<Record<string, AgentVoice> | null>(null);
+  const [voicePlans, setVoicePlans] = useState<Record<string, VoicePlan | undefined>>({});
   const [accountLabels, setAccountLabels] = useState<Record<string, Record<string, VoiceLabel>>>({});
 
   const agentIds = useMemo(() => agents.map((agent) => agent.id).join("\n"), [agents]);
@@ -115,12 +124,16 @@ export function VoiceAgentsSection() {
     let live = true;
     void Promise.all(
       agentIds.split("\n").map(async (agentId) => {
-        const res = await gw.request("voice.config.get", { agentId });
-        const config = res.ok ? ((res.payload as { config?: AgentVoice }).config ?? {}) : {};
-        return [agentId, config] as const;
+        const res = await gw.request("voice.config.get", { agentId, checkPlan: true });
+        const payload: { config?: AgentVoice; voicePlan?: VoicePlan } = res.ok
+          ? (res.payload as { config?: AgentVoice; voicePlan?: VoicePlan })
+          : {};
+        return [agentId, payload.config ?? {}, payload.voicePlan] as const;
       }),
     ).then((entries) => {
-      if (live) setVoices(Object.fromEntries(entries));
+      if (!live) return;
+      setVoices(Object.fromEntries(entries.map(([agentId, config]) => [agentId, config])));
+      setVoicePlans(Object.fromEntries(entries.map(([agentId, , plan]) => [agentId, plan])));
     });
     return () => {
       live = false;
@@ -191,6 +204,8 @@ export function VoiceAgentsSection() {
                   provider && voiceId
                     ? labelText(catalogueVoiceLabels(purposes, provider)[voiceId] ?? accountLabels[provider]?.[voiceId])
                     : undefined;
+                const plan = voicePlans[agent.id];
+                const planRefusal = plan?.refused && plan.voiceId === voiceId ? plan.message : undefined;
                 return (
                   <tr key={agent.id} className="border-t border-border">
                     <td className="px-3 py-2">
@@ -210,6 +225,15 @@ export function VoiceAgentsSection() {
                             {voiceProviderLabel(provider)}
                             <AccountKindLabel kind={voiceAccountKind(purposes, provider)} />
                           </span>
+                          {planRefusal ? (
+                            <span
+                              role="status"
+                              className="mt-1 flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300"
+                            >
+                              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              {planRefusal}
+                            </span>
+                          ) : null}
                         </span>
                       ) : (
                         <span className="text-xs text-muted-foreground">No voice set</span>

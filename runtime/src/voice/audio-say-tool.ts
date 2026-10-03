@@ -31,6 +31,7 @@
 import * as path from "node:path";
 import {
   ELEVENLABS_STABILITY_PRESETS,
+  HOUSE_SPEECH_VOICES,
   isNarrationModelAlias,
   speechVoiceSettingsToSend,
 } from "../canon/voice-speech-models.js";
@@ -52,12 +53,6 @@ const log = createSubsystemLogger("voice");
 
 type SupportedProvider = "elevenlabs" | "openai";
 const SUPPORTED: SupportedProvider[] = ["elevenlabs", "openai"];
-
-const HOUSE_VOICES: Record<SupportedProvider, string> = {
-  // Rachel — ElevenLabs' stock voice, present on every account.
-  elevenlabs: "21m00Tcm4TlvDq8ikWAM",
-  openai: "alloy",
-};
 
 /**
  * One call's ceiling. It sits under every model this tool reaches: the
@@ -436,7 +431,8 @@ export function createAudioSayTool(context: WorkspaceCallerContext = {}) {
       const voiceId =
         (typeof params.voiceId === "string" && params.voiceId.trim()) ||
         storedVoice?.ttsVoiceId ||
-        HOUSE_VOICES[provider];
+        // A premade voice every plan renders (the canon says why it is not Rachel).
+        HOUSE_SPEECH_VOICES[provider];
       const requestedModel = typeof params.model === "string" ? params.model.trim() : "";
       const narrationRoute = isNarrationModelAlias(requestedModel);
       const cfg = loadConfig();
