@@ -78,6 +78,20 @@ describe("createFlowRuntimeGrant", () => {
     ]);
   });
 
+  it("adds the agents a build's FLOW.md declares to the run's own agent and passthrough (#919)", () => {
+    // Acceptance runs as passthrough and production as main; the declared
+    // agents are granted to both, and neither identity is lost.
+    const acceptance = createFlowRuntimeGrant(run({ agentId: "passthrough" }), { runtimeAgents: ["zz-reviewer"] });
+    expect([...acceptance.agents].sort()).toEqual(["passthrough", "zz-reviewer"]);
+    const production = createFlowRuntimeGrant(run({ agentId: "main" }), { runtimeAgents: ["zz-reviewer"] });
+    expect([...production.agents].sort()).toEqual(["main", "passthrough", "zz-reviewer"]);
+  });
+
+  it("adds declared agents on top of an explicit agent list instead of replacing it", () => {
+    const grant = createFlowRuntimeGrant(run(), { agents: ["only-this"], runtimeAgents: ["zz-reviewer"] });
+    expect([...grant.agents].sort()).toEqual(["only-this", "zz-reviewer"]);
+  });
+
   it("merges partial limits over the defaults rather than replacing them", () => {
     const grant = createFlowRuntimeGrant(run(), { limits: { maxAgentCalls: 2 } });
     expect(grant.limits).toMatchObject({
@@ -146,6 +160,39 @@ describe("callAgent is the metered method", () => {
     const refused = callAgent(grant.id, { agentId: "someone-else" });
     expect(refused).toMatchObject({ status: 403 });
     expect(!refused.ok && refused.message).toContain("someone-else");
+  });
+
+  it("admits a declared agent, and tells a flow calling an undeclared one how to fix it (#919)", () => {
+    const grant = createFlowRuntimeGrant(run(), { runtimeAgents: ["zz-reviewer"] });
+    expect(callAgent(grant.id, { agentId: "zz-reviewer" }).ok).toBe(true);
+    const refused = callAgent(grant.id, { agentId: "stranger" });
+    expect(refused).toMatchObject({ ok: false, status: 403 });
+    const message = !refused.ok ? refused.message : "";
+    expect(message).toMatch(/^runtime grant does not allow agent stranger\./);
+    expect(message).toContain("`agent:stranger`");
+    expect(message).toContain("omit agentId");
+  });
+
+  it("attributes a refused agent call to the grant's own run, and nothing it was merely told (#919)", () => {
+    // The bridge writes the refusal onto this run. It must be the run the grant
+    // belongs to: a payload naming another run is a mismatch, not a refusal to
+    // record against whatever run the caller named.
+    const grant = createFlowRuntimeGrant(run());
+    expect(callAgent(grant.id, { agentId: "stranger" })).toMatchObject({
+      refusal: { runId: "run_1", method: "flow.runtime.callAgent", agentId: "stranger" },
+    });
+    const mismatch = validateFlowRuntimeGrant({
+      grantId: grant.id,
+      method: "flow.runtime.callAgent",
+      payload: { runId: "run_2", agentId: "stranger" },
+    });
+    expect(mismatch).toMatchObject({ ok: false, status: 403 });
+    expect(mismatch).not.toHaveProperty("refusal");
+    expect(validateFlowRuntimeGrant({
+      grantId: "nope",
+      method: "flow.runtime.callAgent",
+      payload: { runId: "run_1", agentId: "stranger" },
+    })).not.toHaveProperty("refusal");
   });
 
   it("VALIDATION CONSUMES A CALL: it is a meter read, not a pure check", () => {

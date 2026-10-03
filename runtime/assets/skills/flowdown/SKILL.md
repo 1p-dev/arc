@@ -290,6 +290,7 @@ Common English words inside backticks (`` `error` ``, `` `payload` ``, `` `webho
 - For repeated work say *"review every unread email"*, not *"pop the queue"*.
 - Ask the missing business rule instead of inventing one.
 - Domain knowledge belongs in skills (`**RUN SKILL:** …`), not embedded as long manuals in source.
+- A step that must be done by a named agent, for its tools, workspace or memory, lists that agent as `` `agent:<id>` `` under `## Requires`. The compiled flow may call only the agents listed there, besides passthrough and the agent the run belongs to, and the build refuses one that does not exist.
 
 ## `save_memory` discipline
 

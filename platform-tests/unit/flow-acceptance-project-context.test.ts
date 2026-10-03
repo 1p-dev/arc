@@ -495,6 +495,71 @@ describe("Flowdown acceptance project context", () => {
     })).rejects.toThrow(/without an exact case-local fixture/i);
   });
 
+  // #919: a refused agent call kills the artifact, and the build used to fail
+  // with `exit_1`. The refusal is what says which agent and what to change.
+  const REFUSAL =
+    "runtime grant does not allow agent zz-reviewer. A compiled flow may call passthrough, the agent its run " +
+    "belongs to, and each agent its FLOW.md names as `agent:<id>` under ## Requires. Name it as " +
+    "`agent:zz-reviewer` in FLOW.md and rebuild, or omit agentId for a plain model call.";
+
+  it("names the grant refusal instead of the exit code it caused (#919)", async () => {
+    mocks.getRun.mockReturnValue({ id: "validation-run", status: "failed", terminalReason: "exit_1" });
+    mocks.listEvents.mockReturnValue([
+      { kind: "agent_call_started", payload: { agentId: "passthrough" } },
+      {
+        kind: "runtime_grant_refused",
+        payload: { method: "flow.runtime.callAgent", agentId: "zz-reviewer", status: 403, message: REFUSAL },
+      },
+      { kind: "artifact_stderr", payload: { text: "FlowdownRuntimeError: HTTP 403" } },
+      { kind: "artifact_failed", payload: { code: 1, signal: null } },
+    ]);
+
+    const failure = runAcceptanceSmoke({
+      workspaceId: "workspace",
+      flowName: "named-agent-flow",
+      flowPath: "C:/flows/named-agent-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      smokeInput: {},
+    });
+
+    await expect(failure).rejects.toThrow(
+      "Flowdown acceptance smoke failed for run validation-run: " + REFUSAL + " (the run then ended exit_1)",
+    );
+  });
+
+  it("adds the grant refusal to a failure it caused by another route (#919)", async () => {
+    // An artifact that catches the 403 and falls back finishes on the wrong
+    // business branch instead of dying; the refusal is still the reason.
+    mocks.listEvents.mockReturnValue([
+      { kind: "runtime_grant_refused", payload: { agentId: "zz-reviewer", status: 403, message: REFUSAL } },
+      { kind: "result_saved", payload: { result: { ok: true, code: "reviewed_by_fallback" } } },
+    ]);
+
+    const failure = runAcceptanceSmoke({
+      workspaceId: "workspace",
+      flowName: "named-agent-flow",
+      flowPath: "C:/flows/named-agent-flow/FLOW.md",
+      artifact: { command: process.execPath },
+      smokeInput: {},
+      expectedResultCode: "reviewed",
+    });
+
+    await expect(failure).rejects.toThrow(/business outcome mismatch.*The runtime refused a call during this run: runtime grant does not allow agent zz-reviewer/s);
+  });
+
+  it("leaves a failure with no grant refusal exactly as it was", async () => {
+    mocks.getRun.mockReturnValue({ id: "validation-run", status: "failed", terminalReason: "exit_7" });
+    mocks.listEvents.mockReturnValue([{ kind: "artifact_failed", payload: { code: 7, signal: null } }]);
+
+    await expect(runAcceptanceSmoke({
+      workspaceId: "workspace",
+      flowName: "plain-failure",
+      flowPath: "C:/flows/plain-failure/FLOW.md",
+      artifact: { command: process.execPath },
+      smokeInput: {},
+    })).rejects.toThrow('Flowdown acceptance smoke failed for run validation-run: exit_7 ({"code":7,"signal":null})');
+  });
+
   it("accepts suspended runs only for the tape-based contract", async () => {
     mocks.getRun.mockReturnValue({
       id: "validation-run",

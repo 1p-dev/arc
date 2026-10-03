@@ -16,7 +16,7 @@ import {
   FLOWDOWN_ACCEPTANCE_AGENT_FIXTURES_ENV,
   FLOWDOWN_ACCEPTANCE_REQUIRE_AGENT_FIXTURES_ENV,
 } from "../builds/acceptance.js";
-import type { FlowArtifactSpec } from "../builds/artifact-spec.js";
+import { type FlowArtifactSpec, normaliseRuntimeAgents } from "../builds/artifact-spec.js";
 import { assertFlowBuildArtifactIntegrity, isImmutableFlowBuildArtifactDirectory } from "../builds/artifacts.js";
 import type { FlowRun, FlowRunStatus } from "../lib/types.js";
 import { appendRuntimeEvent, applyTransition, createRun, FlowRunNotFoundError, getRun, newId } from "../store/runs.js";
@@ -1221,7 +1221,6 @@ const activeArtifacts = new Map<string, ActiveArtifact>();
 const deferredResumes = new Map<string, ResumeArtifactRunParams[]>();
 const TERMINAL_STATUSES = new Set<FlowRunStatus>(["completed", "failed", "stopped", "cancelled"]);
 const MAX_OUTPUT_CHUNK = 16_000;
-const DEFAULT_RAW_LLM_AGENT_ID = "passthrough";
 
 // ---------------------------------------------------------------------------
 // Public API — shape-dispatched.
@@ -1314,9 +1313,12 @@ async function startSpawnedArtifactRun(params: StartArtifactRunParams): Promise<
     });
   }
 
+  // The run's own agent and passthrough, plus every agent the build's sealed
+  // FLOW.md declares (#919). The declared list rides on the artifact, so the
+  // run snapshot carries it to every resume and a child flow brings its own.
   const grant = createFlowRuntimeGrant(run, {
     ...params.runtimeGrant,
-    agents: params.runtimeGrant?.agents ?? Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
+    runtimeAgents: artifact.runtimeAgents,
   });
   const triggerSmoke = artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
   const appDataDir = resolveFlowdownAppDataDir(
@@ -1677,8 +1679,10 @@ async function resumeSpawnedArtifactRun(params: ResumeArtifactRunParams): Promis
       message: "re-vendored flowdown-runtime on resume (the build's pinned copy was missing); recompile to re-pin",
     });
   }
+  // The same grant the run started with: its own agent, passthrough, and the
+  // declared agents the snapshot carries (#919).
   const grant = createFlowRuntimeGrant(run, {
-    agents: Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID])),
+    runtimeAgents: artifact.runtimeAgents,
   });
   const resumeSmoke = artifact.env?.FLOWDOWN_ACCEPTANCE_SMOKE === "1" || artifact.env?.FLOWDOWN_TEST_MODE === "1";
   const appDataDir = resolveFlowdownAppDataDir(
@@ -2443,6 +2447,7 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
     integrityVersion: value.integrityVersion,
     executableFiles: value.executableFiles,
     acceptanceConfigPath: value.acceptanceConfigPath,
+    runtimeAgents: normaliseRuntimeAgents(value.runtimeAgents),
   };
 }
 

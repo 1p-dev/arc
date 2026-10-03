@@ -56,7 +56,10 @@ vi.mock("../../runtime/src/flowdown/list.js", async (io) => ({
   listFlows,
 }));
 
-import { resolveFlowdownCapabilityInventory } from "../../runtime/src/flowdown/capability-inventory.js";
+import {
+  resolveFlowdownCapabilityInventory,
+  resolveFlowRuntimeAgents,
+} from "../../runtime/src/flowdown/capability-inventory.js";
 
 const context = { workspaceDir: "/ws", workspaceId: "ws-1", agentId: "main" };
 
@@ -241,6 +244,33 @@ describe("what makes each kind authoritative", () => {
     expect(await resolveFlowdownCapabilityInventory(flow, context)).toEqual(["agent:main"]);
     getAgentProfile.mockReturnValue(undefined);
     expect(await resolveFlowdownCapabilityInventory(flow, context)).toEqual([]);
+  });
+
+  /**
+   * #919: the runtime grant of a compiled flow reads the same declarations
+   * through the same existence rule, so a flow the report passes is a flow the
+   * grant admits, and an agent the report fails is one the build refuses.
+   */
+  it("hands the runtime grant exactly the declared agents the report passes", async () => {
+    candidates(
+      { id: "agent:zz-reviewer", kind: "agent", name: "zz-reviewer" },
+      { id: "agent:zz-ghost", kind: "agent", name: "zz-ghost" },
+      { id: "skill:zz-style", kind: "skill", name: "zz-style" },
+    );
+    getAgentProfile.mockImplementation((id: string) => (id === "zz-reviewer" ? { agentId: "zz-reviewer" } : undefined));
+    resolveSkillWithContext.mockResolvedValue({ name: "zz-style" });
+
+    expect(await resolveFlowdownCapabilityInventory(flow, context)).toEqual(["agent:zz-reviewer", "skill:zz-style"]);
+    expect(resolveFlowRuntimeAgents(flow)).toEqual({ agentIds: ["zz-reviewer"], missing: ["zz-ghost"] });
+  });
+
+  it("treats a blank agent declaration as missing in both, never as the default agent", async () => {
+    // The registry reads a blank id as `main`; neither the report nor the grant may.
+    candidates({ id: "agent:", kind: "agent", name: "" });
+    getAgentProfile.mockImplementation(() => ({ agentId: "main" }));
+
+    expect(await resolveFlowdownCapabilityInventory(flow, context)).toEqual([]);
+    expect(resolveFlowRuntimeAgents(flow)).toEqual({ agentIds: [], missing: [""] });
   });
 
   it("requires a flow to exist in the workspace, matched case-insensitively", async () => {

@@ -24,10 +24,32 @@ export interface FlowRuntimeGrant {
 
 export interface CreateFlowRuntimeGrantOptions {
   allowedMethods?: string[];
+  /** Replaces the default agents (the run's own and passthrough). */
   agents?: string[];
+  /**
+   * The agents the build's sealed FLOW.md declares as `agent:<id>` under
+   * `## Requires` (`artifact.runtimeAgents`, #919). Added to the agents above,
+   * never replacing them.
+   */
+  runtimeAgents?: readonly string[];
   expiresInMs?: number;
   limits?: FlowRuntimeGrantLimits;
 }
+
+/**
+ * A call this grant refused, for the run it belongs to (#919). The bridge
+ * records it on the run, so a failure the refusal caused can name the refusal
+ * rather than the exit code it ended in.
+ */
+export interface FlowRuntimeGrantRefusal {
+  runId: string;
+  method: string;
+  agentId: string;
+}
+
+export type FlowRuntimeGrantCheck =
+  | { ok: true; grant: FlowRuntimeGrant }
+  | { ok: false; status: number; message: string; refusal?: FlowRuntimeGrantRefusal };
 
 const DEFAULT_ALLOWED_METHODS = [
   "flow.runtime.log",
@@ -103,14 +125,15 @@ function grantMap(): Map<string, FlowRuntimeGrant> {
 export function createFlowRuntimeGrant(run: FlowRun, options: CreateFlowRuntimeGrantOptions = {}): FlowRuntimeGrant {
   cleanupExpiredFlowRuntimeGrants();
   const limits = { ...DEFAULT_LIMITS, ...options.limits };
-  const defaultAgents = Array.from(new Set([run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID]));
+  const defaultAgents = [run.agentId || "main", DEFAULT_RAW_LLM_AGENT_ID];
+  const baseAgents = options.agents?.length ? options.agents : defaultAgents;
   const grant: FlowRuntimeGrant = {
     id: `grant_${randomUUID().replace(/-/g, "")}`,
     runId: run.id,
     flowName: run.flowName,
     expiresAt: Date.now() + (options.expiresInMs ?? limits.maxRuntimeMinutes * 60_000),
     allowedMethods: new Set(options.allowedMethods ?? DEFAULT_ALLOWED_METHODS),
-    agents: new Set(options.agents?.length ? options.agents : defaultAgents),
+    agents: new Set([...baseAgents, ...(options.runtimeAgents ?? [])]),
     limits,
     usage: {
       agentCalls: 0,
@@ -128,7 +151,7 @@ export function validateFlowRuntimeGrant(params: {
   grantId: string;
   method: string;
   payload: Record<string, unknown>;
-}): { ok: true; grant: FlowRuntimeGrant } | { ok: false; status: number; message: string } {
+}): FlowRuntimeGrantCheck {
   cleanupExpiredFlowRuntimeGrants();
   const grant = grantMap().get(params.grantId);
   if (!grant) {
@@ -152,7 +175,12 @@ export function validateFlowRuntimeGrant(params: {
         ? params.payload.agentId.trim()
         : null;
     if (agentId && !grant.agents.has(agentId)) {
-      return { ok: false, status: 403, message: `runtime grant does not allow agent ${agentId}` };
+      return {
+        ok: false,
+        status: 403,
+        message: refusedAgentMessage(agentId),
+        refusal: { runId: grant.runId, method: params.method, agentId },
+      };
     }
     if (grant.usage.agentCalls >= grant.limits.maxAgentCalls) {
       return { ok: false, status: 429, message: "runtime grant agent call limit reached" };
@@ -172,6 +200,19 @@ export function validateFlowRuntimeGrant(params: {
   }
 
   return { ok: true, grant };
+}
+
+/**
+ * Says what the flow can do about it (#919). The grant lists the run's own
+ * agent, passthrough and the agents the build's FLOW.md declares, so the fix
+ * is in the source, or in not naming an agent at all.
+ */
+function refusedAgentMessage(agentId: string): string {
+  return (
+    `runtime grant does not allow agent ${agentId}. A compiled flow may call passthrough, the agent its run ` +
+    `belongs to, and each agent its FLOW.md names as \`agent:<id>\` under ## Requires. Name it as ` +
+    `\`agent:${agentId}\` in FLOW.md and rebuild, or omit agentId for a plain model call.`
+  );
 }
 
 function cleanupExpiredFlowRuntimeGrants(): void {

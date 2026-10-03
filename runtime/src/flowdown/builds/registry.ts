@@ -8,7 +8,7 @@ import { resolvePathViaExistingAncestorSync } from "../../infra/boundary-path.js
 import { DEFAULT_FLOW_SHAPE, type FlowShape } from "../lib/types.js";
 import { newId } from "../store/runs.js";
 import type { AcceptanceSmokeResult } from "./acceptance.js";
-import type { FlowArtifactSpec } from "./artifact-spec.js";
+import { type FlowArtifactSpec, normaliseRuntimeAgents } from "./artifact-spec.js";
 
 // Artifact cleanup is its own module beside this one (artifact-cleanup.ts):
 // same rows, but it deletes directories. It lived in the plugin for two series
@@ -420,6 +420,7 @@ function normaliseArtifact(value: FlowArtifactSpec | undefined): FlowArtifactSpe
     integrityHash: value.integrityHash,
     integrityVersion: value.integrityVersion,
     executableFiles: value.executableFiles,
+    runtimeAgents: normaliseRuntimeAgents(value.runtimeAgents),
   };
 }
 

@@ -1,6 +1,7 @@
 import http from "node:http";
 import { resolveGlobalSingleton } from "../../shared/global-singleton.js";
-import { validateFlowRuntimeGrant } from "./grants.js";
+import { appendRuntimeEvent } from "../store/runs.js";
+import { type FlowRuntimeGrantRefusal, validateFlowRuntimeGrant } from "./grants.js";
 import { validateFlowProviderGrant } from "./provider-grants.js";
 
 export type FlowRuntimeMethodHandler = (params: Record<string, unknown>) => Promise<unknown>;
@@ -131,6 +132,9 @@ export function startFlowRuntimeLocalBridge(
               : "";
         const grantCheck = validateBridgeGrant({ grantId, method, payload: params });
         if (!grantCheck.ok) {
+          if (grantCheck.refusal) {
+            recordGrantRefusal(grantCheck.refusal, grantCheck.status, grantCheck.message);
+          }
           writeJson(res, grantCheck.status, { ok: false, error: { message: grantCheck.message } });
           return;
         }
@@ -248,11 +252,32 @@ function isErrorEnvelope(value: unknown): value is { error: string; message: str
   );
 }
 
+/**
+ * Put a refused call on its run's record (#919). Only a refusal the grant
+ * attributes to its own run arrives here, never a runId a caller merely
+ * supplied. The artifact usually dies of the 403, and its run then ends
+ * `exit_1`; this event is what lets acceptance, and anyone reading the run,
+ * say which call was refused and how to fix it. Best effort: the 403 is the
+ * answer either way.
+ */
+function recordGrantRefusal(refusal: FlowRuntimeGrantRefusal, status: number, message: string): void {
+  try {
+    appendRuntimeEvent(refusal.runId, "runtime_grant_refused", {
+      method: refusal.method,
+      agentId: refusal.agentId,
+      status,
+      message,
+    });
+  } catch {
+    // the run row has gone; the refusal is still answered
+  }
+}
+
 function validateBridgeGrant(params: {
   grantId: string;
   method: string;
   payload: Record<string, unknown>;
-}): { ok: true } | { ok: false; status: number; message: string } {
+}): { ok: true } | { ok: false; status: number; message: string; refusal?: FlowRuntimeGrantRefusal } {
   const runtime = validateFlowRuntimeGrant(params);
   if (runtime.ok) {
     return { ok: true };

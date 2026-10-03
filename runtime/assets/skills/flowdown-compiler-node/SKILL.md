@@ -103,7 +103,7 @@ Use three distinct outcomes:
 - an unmet flow obligation saves `ok:false` with a precise failure code;
 - an execution fault throws or exits non-zero so the runtime records the failed process.
 
-Omit `agentId` for ordinary `AgentConversation` judgement so it uses passthrough. A flow may target a named reasoning agent only when the sealed brief deliberately requires that agent's tools, workspace or memory and the runtime grant proves it is available. A skill or demanding classification prompt alone is not a reason to inherit an agent's standing context.
+Omit `agentId` for ordinary `AgentConversation` judgement so it uses passthrough. A flow may target a named reasoning agent only when the sealed brief deliberately requires that agent's tools, workspace or memory, and only an agent the sealed FLOW.md names as `agent:<id>` under `## Requires`: that declaration is what puts it in the run's grant, beside passthrough and the agent the run belongs to. A skill or demanding classification prompt alone is not a reason to inherit an agent's standing context.
 
 Acceptance gives each `flow_build` attempt fresh app data while sharing that data across cases in the same attempt. Keep fixture IDs stable across retries; do not rename or namespace them merely because an earlier attempt ran. Within one attempt, use distinct IDs for unrelated cases. Reuse an ID only when the case deliberately proves idempotency or deduplication, and distinguish that branch with its expected result code.
 
