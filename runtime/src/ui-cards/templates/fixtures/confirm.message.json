@@ -60,6 +60,7 @@
         {
           "id": "confirm",
           "component": "Button",
+          "variant": "primary",
           "label": {
             "path": "/confirmLabel"
           },
