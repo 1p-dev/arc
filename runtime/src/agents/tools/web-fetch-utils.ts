@@ -88,6 +88,61 @@ export function htmlToMarkdown(html: string): { text: string; title?: string } {
   return { text, title };
 }
 
+/** The tags a page names its preview picture with, best first (Open Graph, then Twitter's card). */
+const PREVIEW_IMAGE_KEYS = ["og:image:secure_url", "og:image:url", "og:image", "twitter:image", "twitter:image:src"];
+/** The head is at the top; a page that never closes it is read this far. */
+const PREVIEW_SCAN_CHARS = 512_000;
+const META_TAG = /<meta\b[^>]*>/gi;
+const META_ATTRIBUTE = /([^\s=/>]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+
+/**
+ * The page's own preview pictures, best first, as absolute addresses
+ * resolved against the page: `og:image` (its `secure_url` and `url` forms
+ * first) and then `twitter:image`. Read from the `<meta>` tags of the raw
+ * head. The page wrote them, so the caller checks each one before handing it
+ * on.
+ */
+export function extractPreviewImages(html: string, pageUrl: string): string[] {
+  const headEnd = html.search(/<\/head\s*>/i);
+  const head = html.slice(0, headEnd >= 0 ? Math.min(headEnd, PREVIEW_SCAN_CHARS) : PREVIEW_SCAN_CHARS);
+  const byKey = new Map<string, string[]>();
+  for (const tag of head.matchAll(META_TAG)) {
+    let key: string | undefined;
+    let content: string | undefined;
+    for (const attribute of tag[0].slice("<meta".length).matchAll(META_ATTRIBUTE)) {
+      const name = attribute[1]?.toLowerCase();
+      const value = attribute[2] ?? attribute[3] ?? attribute[4] ?? "";
+      if ((name === "property" || name === "name") && key === undefined) {
+        key = value.trim().toLowerCase();
+      } else if (name === "content" && content === undefined) {
+        content = value;
+      }
+    }
+    if (key && content !== undefined && PREVIEW_IMAGE_KEYS.includes(key)) {
+      byKey.set(key, [...(byKey.get(key) ?? []), content]);
+    }
+  }
+  const out: string[] = [];
+  for (const key of PREVIEW_IMAGE_KEYS) {
+    for (const content of byKey.get(key) ?? []) {
+      const value = decodeEntities(content).trim();
+      // An empty content would resolve to the page itself.
+      if (!value) {
+        continue;
+      }
+      try {
+        const resolved = new URL(value, pageUrl).href;
+        if (!out.includes(resolved)) {
+          out.push(resolved);
+        }
+      } catch {
+        // Not an address; the next tag may be.
+      }
+    }
+  }
+  return out;
+}
+
 export function markdownToText(markdown: string): string {
   let text = markdown;
   text = text.replace(/!\[[^\]]*]\([^)]+\)/g, "");

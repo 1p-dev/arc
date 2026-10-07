@@ -5,12 +5,14 @@ import { SsrFBlockedError } from "../../infra/net/ssrf.js";
 import { logDebug } from "../../logger.js";
 import type { RuntimeWebFetchFirecrawlMetadata } from "../../secrets/runtime-web-tools.js";
 import { wrapExternalContent, wrapWebContent } from "../../security/external-content.js";
+import { checkMediaSource } from "../../ui-cards/media.js";
 import { normalizeSecretInput } from "../../utils/normalize-secret-input.js";
 import { stringEnum } from "../schema/typebox.js";
 import type { AnyAgentTool } from "./common.js";
 import { jsonResult, readNumberParam, readStringParam } from "./common.js";
 import {
   extractBasicHtmlContent,
+  extractPreviewImages,
   extractReadableContent,
   htmlToMarkdown,
   markdownToText,
@@ -330,6 +332,22 @@ function buildFirecrawlWebFetchPayload(params: {
   };
 }
 
+/**
+ * The page's preview picture as a card media handle (seam S10 of
+ * planning/ui-cards/BUILD.md): the best of its `og:image` and
+ * `twitter:image` tags that the card media check accepts, or nothing. A raw
+ * address for tool chaining, like `url`, so never wrapped.
+ */
+function previewHandle(html: string, pageUrl: string): { src: string } | undefined {
+  for (const candidate of extractPreviewImages(html, pageUrl)) {
+    const checked = checkMediaSource(candidate, { kind: "image" });
+    if (checked.ok && "src" in checked.source) {
+      return { src: checked.source.src };
+    }
+  }
+  return undefined;
+}
+
 function normalizeContentType(value: string | null | undefined): string | undefined {
   if (!value) {
     return undefined;
@@ -587,6 +605,7 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
     let title: string | undefined;
     let extractor = "raw";
     let text = body;
+    const preview = contentType.includes("text/html") ? previewHandle(body, finalUrl) : undefined;
     if (contentType.includes("text/markdown")) {
       // Cloudflare Markdown for Agents: server returned pre-rendered markdown
       extractor = "cf-markdown";
@@ -648,6 +667,8 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
       status: res.status,
       contentType: normalizedContentType, // Protocol metadata, don't wrap
       title: wrappedTitle,
+      // Only when the page names one, so a page without is byte for byte what it was.
+      ...(preview ? { preview } : {}),
       extractMode: params.extractMode,
       extractor,
       externalContent: {
