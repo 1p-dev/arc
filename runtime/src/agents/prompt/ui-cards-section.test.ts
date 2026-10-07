@@ -9,9 +9,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  QUICK_LIST_CELL_MAX_CHARS,
   QUICK_LIST_DEFAULT_TEMPLATES,
-  QUICK_LIST_ROWS_BUDGET_CHARS,
+  QUICK_LIST_MAX_ROWS,
+  QUICK_LIST_NAME_MAX_CHARS,
+  QUICK_LIST_ROW_CONTENT_MAX_CHARS,
   quickListMaxRowChars,
 } from "../../canon/ui-cards-quick-list.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
@@ -21,6 +22,8 @@ import type { SessionEntry } from "../../config/sessions/types.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
 import { createProject, setSessionProjectId } from "../../projects/store.js";
 import { DEFAULT_PROJECT_ID } from "../../projects/types.js";
+import { listTemplates } from "../../ui-cards/templates/index.js";
+import { UI_SHOW_TOOL_NAME } from "../tools/ui-show.js";
 import {
   buildUiCardsSection,
   holdsUiShow,
@@ -30,6 +33,7 @@ import {
   renderQuickList,
   resetQuickListTemplateSourceForTests,
   UI_CARDS_NANO,
+  UI_SHOW_TOOL,
 } from "./ui-cards-section.js";
 
 // ---------------------------------------------------------------------------
@@ -155,6 +159,12 @@ describe("the nano layer", () => {
     expect(UI_CARDS_NANO).toBe(NANO);
     expect(UI_CARDS_NANO.split("\n")).toHaveLength(4);
   });
+
+  it("keys on the tool's own name", () => {
+    // A copy, not an import: the tool module pulls the card engine, and the
+    // prompt builder runs on every turn. This pin keeps the copy honest.
+    expect(UI_SHOW_TOOL).toBe(UI_SHOW_TOOL_NAME);
+  });
 });
 
 describe("renderQuickList", () => {
@@ -163,7 +173,7 @@ describe("renderQuickList", () => {
   });
 
   it("orders the rows by the canon's default list, whatever order the source uses", () => {
-    expect(renderQuickList([...TEN].reverse(), quiet)).toBe(TEN_BLOCK);
+    expect(renderQuickList(TEN.toReversed(), quiet)).toBe(TEN_BLOCK);
   });
 
   it("names the rest on a closing line, sorted, and never names user-prompt", () => {
@@ -183,26 +193,31 @@ describe("renderQuickList", () => {
 
   it("moves a row over its cap to the closing line instead of clipping it, and says so", () => {
     const warns: string[] = [];
-    const long = { ...TEN[0], useFor: "x".repeat(QUICK_LIST_CELL_MAX_CHARS.useFor + 1) };
+    // The room the row's content leaves for the use-for, at the cap exactly.
+    const room = QUICK_LIST_ROW_CONTENT_MAX_CHARS - "choice-cards".length - TEN[0].dataShape.length;
+    const long = { ...TEN[0], useFor: "x".repeat(room + 1) };
     const out = renderQuickList([long, ...TEN.slice(1)], (message) => warns.push(message));
     expect(out).not.toContain("| `choice-cards` |");
     expect(out).not.toContain("x".repeat(10));
     expect(out.endsWith("\n\nAlso by name: `choice-cards`.")).toBe(true);
     expect(warns).toEqual([
-      "[ui-cards] quick list: `choice-cards` named on the closing line instead of a row: its useFor is empty or over 56 characters",
+      "[ui-cards] quick list: `choice-cards` named on the closing line instead of a row: its name, useFor and dataShape are 161 characters, over 160",
     ]);
     // Control: at the cap exactly, the row stays.
-    const atCap = { ...TEN[0], useFor: "y".repeat(QUICK_LIST_CELL_MAX_CHARS.useFor) };
-    expect(renderQuickList([atCap], quiet)).toContain(`| \`choice-cards\` | ${"y".repeat(56)} |`);
+    const atCap = { ...TEN[0], useFor: "y".repeat(room) };
+    expect(renderQuickList([atCap], quiet)).toContain(`| \`choice-cards\` | ${"y".repeat(room)} |`);
   });
 
-  it("moves a row with an empty or over-long data shape the same way", () => {
+  it("moves a row with an empty use-for or data shape the same way", () => {
     const warns: string[] = [];
     const noShape = { ...TEN[1], dataShape: "   " };
-    const longShape = { ...TEN[2], dataShape: "z".repeat(QUICK_LIST_CELL_MAX_CHARS.dataShape + 1) };
-    const out = renderQuickList([noShape, longShape], (message) => warns.push(message));
+    const noUse = { ...TEN[2], useFor: "\n\t" };
+    const out = renderQuickList([noShape, noUse], (message) => warns.push(message));
     expect(out).toBe("### Quick list\n\nAlso by name: `confirm`, `form`.");
-    expect(warns).toHaveLength(2);
+    expect(warns).toEqual([
+      "[ui-cards] quick list: `form` named on the closing line instead of a row: its dataShape is empty",
+      "[ui-cards] quick list: `confirm` named on the closing line instead of a row: its useFor is empty",
+    ]);
   });
 
   it("leaves out a template whose name is not a slug the agent could pass back", () => {
@@ -212,7 +227,7 @@ describe("renderQuickList", () => {
         { ...HOTELS, name: "Bad Name" },
         { ...HOTELS, name: "../etc" },
         { ...HOTELS, name: "a|b" },
-        { ...HOTELS, name: "x".repeat(25) },
+        { ...HOTELS, name: "x".repeat(QUICK_LIST_NAME_MAX_CHARS + 1) },
         { ...HOTELS, name: undefined as unknown as string },
         FLIGHTS,
       ],
@@ -261,21 +276,39 @@ describe("renderQuickList", () => {
     expect(closing).not.toContain("extra-16");
   });
 
-  it("keeps ten rows at every cap within the canon's rows budget", () => {
+  it("keeps ten rows at the cap within the canon's longest row", () => {
     const maximal = QUICK_LIST_DEFAULT_TEMPLATES.map((name) => ({
       name,
       version: 1,
-      useFor: "u".repeat(QUICK_LIST_CELL_MAX_CHARS.useFor),
-      dataShape: "d".repeat(QUICK_LIST_CELL_MAX_CHARS.dataShape),
+      useFor: "u".repeat(QUICK_LIST_ROW_CONTENT_MAX_CHARS - name.length - 40),
+      dataShape: "d".repeat(40),
     }));
     const rows = renderQuickList(maximal, quiet).split("\n").slice(4);
-    expect(rows).toHaveLength(10);
+    expect(rows).toHaveLength(QUICK_LIST_MAX_ROWS);
     for (const row of rows) {
-      expect(row.length).toBeLessThanOrEqual(quickListMaxRowChars());
+      expect(row.length).toBe(quickListMaxRowChars());
     }
-    expect(rows.join("\n").length).toBeLessThanOrEqual(QUICK_LIST_ROWS_BUDGET_CHARS);
-    // The fake's own rows sit near the TEMPLATES.md estimate of about 1,600.
-    expect(TEN_BLOCK.length).toBeLessThan(QUICK_LIST_ROWS_BUDGET_CHARS);
+  });
+
+  it("renders the real built-in templates as rows, none pushed out by the budget", () => {
+    // The templates lane's own strings (runtime/assets/ui-templates/*.json),
+    // through seam S4's listTemplates().
+    const warns: string[] = [];
+    const templates = listTemplates();
+    const out = renderQuickList(templates, (message) => warns.push(message));
+    expect(warns).toEqual([]);
+    const listed = new Set(templates.map((template) => template.name));
+    const rowNames = out
+      .split("\n")
+      .filter((line) => line.startsWith("| `"))
+      .map((line) => line.slice(3, line.indexOf("`", 3)));
+    // Every default template the install ships is a row, in the canon's order.
+    expect(rowNames).toEqual(QUICK_LIST_DEFAULT_TEMPLATES.filter((name) => listed.has(name)));
+    expect(rowNames).toEqual(expect.arrayContaining(["choice-cards", "confirm"]));
+    for (const row of out.split("\n").filter((line) => line.startsWith("| `"))) {
+      expect(row.length, row).toBeLessThanOrEqual(quickListMaxRowChars());
+    }
+    expect(out).not.toContain("user-prompt");
   });
 });
 

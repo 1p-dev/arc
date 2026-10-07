@@ -34,12 +34,13 @@
  */
 
 import {
-  QUICK_LIST_CELL_MAX_CHARS,
   QUICK_LIST_DEFAULT_TEMPLATES,
   QUICK_LIST_MAX_MORE_NAMES,
   QUICK_LIST_MAX_ROWS,
+  QUICK_LIST_NAME_MAX_CHARS,
   QUICK_LIST_NAME_PATTERN,
   QUICK_LIST_NEVER_LISTED,
+  QUICK_LIST_ROW_CONTENT_MAX_CHARS,
 } from "../../canon/ui-cards-quick-list.js";
 import { resolveStorePath } from "../../config/sessions/paths.js";
 import { SessionStore } from "../../config/sessions/session-store.js";
@@ -139,9 +140,9 @@ function cellText(value: unknown): string {
  * name.
  *
  * A template whose name is not a slug is left out altogether (the agent could
- * not pass it back). A row whose use-for or data shape is missing or over its
- * cap is not clipped: the template moves to the closing line, still usable by
- * name, and `warn` says which and why.
+ * not pass it back). A row with no use-for or data shape, or whose content is
+ * over the canon's row cap, is not clipped: the template moves to the closing
+ * line, still usable by name, and `warn` says which and why.
  */
 export function renderQuickList(
   templates: readonly QuickListTemplate[],
@@ -150,8 +151,10 @@ export function renderQuickList(
   const byName = new Map<string, QuickListTemplate>();
   for (const template of Array.isArray(templates) ? templates : []) {
     const name = typeof template?.name === "string" ? template.name : "";
-    if (!QUICK_LIST_NAME_PATTERN.test(name) || name.length > QUICK_LIST_CELL_MAX_CHARS.name) {
-      warn(`[ui-cards] quick list: left out a template whose name is not a slug of at most ${QUICK_LIST_CELL_MAX_CHARS.name} characters`);
+    if (!QUICK_LIST_NAME_PATTERN.test(name) || name.length > QUICK_LIST_NAME_MAX_CHARS) {
+      warn(
+        `[ui-cards] quick list: left out a template whose name is not a slug of at most ${QUICK_LIST_NAME_MAX_CHARS} characters`,
+      );
       continue;
     }
     if (NEVER_LISTED.has(name) || byName.has(name)) {
@@ -172,16 +175,16 @@ export function renderQuickList(
     }
     const useFor = cellText(template.useFor);
     const dataShape = cellText(template.dataShape);
-    const over =
-      !useFor || useFor.length > QUICK_LIST_CELL_MAX_CHARS.useFor
-        ? "useFor"
-        : !dataShape || dataShape.length > QUICK_LIST_CELL_MAX_CHARS.dataShape
-          ? "dataShape"
+    const width = name.length + useFor.length + dataShape.length;
+    const why = !useFor
+      ? "its useFor is empty"
+      : !dataShape
+        ? "its dataShape is empty"
+        : width > QUICK_LIST_ROW_CONTENT_MAX_CHARS
+          ? `its name, useFor and dataShape are ${width} characters, over ${QUICK_LIST_ROW_CONTENT_MAX_CHARS}`
           : undefined;
-    if (over) {
-      warn(
-        `[ui-cards] quick list: \`${name}\` named on the closing line instead of a row: its ${over} is empty or over ${QUICK_LIST_CELL_MAX_CHARS[over]} characters`,
-      );
+    if (why) {
+      warn(`[ui-cards] quick list: \`${name}\` named on the closing line instead of a row: ${why}`);
       continue;
     }
     rows.push(`| \`${name}\` | ${useFor} | \`${dataShape}\` |`);
@@ -190,7 +193,7 @@ export function renderQuickList(
 
   // Sorted by name, so the closing line does not depend on the order the
   // source happened to list its templates in.
-  const rest = [...byName.keys()].filter((name) => !inRows.has(name)).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const rest = [...byName.keys()].filter((name) => !inRows.has(name)).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (rows.length === 0 && rest.length === 0) {
     return "";
   }
@@ -258,7 +261,9 @@ async function resolveSessionQuickList(agentId: string, sessionKey: string): Pro
     storePath = resolveStorePath(undefined, { agentId });
     entry = sessionKey ? (SessionStore.get(storePath, sessionKey) as SessionEntryWithQuickList | undefined) : undefined;
   } catch (error) {
-    console.warn(`[ui-cards] quick list: could not read the session entry: ${(error as Error)?.message ?? String(error)}`);
+    console.warn(
+      `[ui-cards] quick list: could not read the session entry: ${(error as Error)?.message ?? String(error)}`,
+    );
     entry = undefined;
   }
   let projectId: string | undefined;
