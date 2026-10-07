@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { USER_PROMPT_CREDENTIAL_NAME_RE } from "../vault/user-prompt-credentials.js";
+import { VAULT_ITEM_KINDS } from "../vault/types.js";
 import {
   A2UI_VERSION,
   ACTION_NAME_PATTERN,
@@ -21,6 +22,7 @@ import {
   RESERVED_ACTIONS,
   RESERVED_ICONS,
   TONES,
+  VAULT_NAME_PATTERN,
   VAULT_PATH_PATTERN,
   validateCardStructure,
   validateDataModel,
@@ -866,6 +868,116 @@ describe("validateDataModel", () => {
     expect(validateDataModel([])).toMatchObject({ ok: false });
     expect(validateDataModel("x")).toMatchObject({ ok: false });
     expect(validateDataModel({ big: "x".repeat(LIMITS.maxDataBytes) })).toMatchObject({ ok: false, errors: [{ message: expect.stringContaining("32768") }] });
+  });
+});
+
+describe("the field props of the 2026-10-08 ruling", () => {
+  const form = (...fields: Component[]) =>
+    card(column("root", ["form"]), { id: "form", component: "FormFlow", children: fields.map((field) => field.id), action: { event: { name: "submit" } } }, ...fields);
+  const inputs: Component[] = [
+    { id: "f", component: "TextField", label: "Name" },
+    { id: "f", component: "CheckBox", label: "Agree", value: false },
+    { id: "f", component: "ChoicePicker", label: "Mode", options: [{ label: "A", value: "a" }], value: [] },
+    { id: "f", component: "Slider", label: "Rating", max: 5, value: 1 },
+    { id: "f", component: "DateTimeInput", label: "When", value: "" },
+    { id: "f", component: "ConfirmField", label: "Sure?" },
+    { id: "f", component: "KeyValueField", label: "Env" },
+    { id: "f", component: "VaultField", label: "Key", value: { path: "/__vault/k" } },
+  ];
+
+  it("(1) required on every input component, and only as a boolean", () => {
+    for (const input of inputs) {
+      expect(stored(form({ ...input, required: true }), "f").required, input.component).toBe(true);
+      expect(refused(form({ ...input, required: "yes" }))[0].path, input.component).toBe("/components/2/required");
+    }
+    expect(refused(card(text("root", "x", { required: true })))[0].message).toBe("Text has no property required");
+  });
+
+  it("(2) description on the five standard inputs, bindable, held to maxTextChars", () => {
+    for (const input of inputs.slice(0, 5)) {
+      expect(stored(form({ ...input, description: "Helper text" }), "f").description, input.component).toBe("Helper text");
+      expect(stored(form({ ...input, description: { path: "/help" } }), "f").description, input.component).toEqual({ path: "/help" });
+      expect(refused(form({ ...input, description: "x".repeat(LIMITS.maxTextChars + 1) }))[0].path, input.component).toBe("/components/2/description");
+    }
+  });
+
+  it("(3) placeholder on TextField and KeyValueField (and the vault field, as today's secret field has one), held to maxFieldLabelChars", () => {
+    for (const name of ["TextField", "KeyValueField", "VaultField"]) {
+      const input = inputs.find((entry) => entry.component === name) as Component;
+      expect(stored(form({ ...input, placeholder: "you@example.com" }), "f").placeholder, name).toBe("you@example.com");
+      expect(refused(form({ ...input, placeholder: "x".repeat(LIMITS.maxFieldLabelChars + 1) }))[0].path, name).toBe("/components/2/placeholder");
+    }
+    expect(refused(form({ ...inputs[1], placeholder: "x" }))[0].hint).toContain("CheckBox takes");
+  });
+
+  it("(4) ChoicePicker options take an optional description; Segmented options do not", () => {
+    const picker = stored(
+      card({ id: "root", component: "ChoicePicker", options: [{ label: "Email", value: "email", description: "We reply within a day" }, { label: "Phone", value: "phone" }], value: [] }),
+      "root",
+    );
+    expect(picker.options).toEqual([{ label: "Email", value: "email", description: "We reply within a day" }, { label: "Phone", value: "phone" }]);
+    expect(
+      refused(card({ id: "root", component: "ChoicePicker", options: [{ label: "A", value: "a", description: "x".repeat(LIMITS.maxFieldLabelChars + 1) }], value: [] }))[0].path,
+    ).toBe("/components/0/options/0/description");
+    expect(refused(card({ id: "root", component: "Segmented", options: [{ label: "A", value: "a", description: "no" }, { label: "B", value: "b" }], value: "a" }))[0].path).toBe(
+      "/components/0/options/0/description",
+    );
+  });
+
+  it("(5) FormFlow takes title, description and autoSubmit", () => {
+    const flow = stored(
+      card({ id: "root", component: "FormFlow", children: [], action: { event: { name: "submit" } }, title: "Connect Stripe", description: { path: "/intro" }, autoSubmit: true, allowSkip: false }),
+      "root",
+    );
+    expect(flow).toMatchObject({ title: "Connect Stripe", description: { path: "/intro" }, autoSubmit: true, allowSkip: false });
+    const base = { id: "root", component: "FormFlow", children: [], action: { event: { name: "submit" } } };
+    expect(refused(card({ ...base, title: "x".repeat(LIMITS.maxLabelChars + 1) }))[0].path).toBe("/components/0/title");
+    expect(refused(card({ ...base, autoSubmit: "yes" }))[0].path).toBe("/components/0/autoSubmit");
+    // The expander's old name; by edit distance skipLabel is the nearer prop, so the hint is a hint and the expander renames.
+    expect(refused(card({ ...base, skippable: true }))[0]).toMatchObject({ path: "/components/0/skippable", hint: expect.stringMatching(/did you mean (?:skipLabel|allowSkip)\?/) });
+  });
+
+  it("(6) ChoiceCards takes chooseLabel (literal or bound), min and max", () => {
+    const base = { id: "root", component: "ChoiceCards", options: [{ value: "a", title: "A" }, { value: "b", title: "B" }], variant: "multipleSelection" };
+    expect(stored(card({ ...base, chooseLabel: "Book", min: 1, max: 2 }), "root")).toMatchObject({ chooseLabel: "Book", min: 1, max: 2 });
+    expect(stored(card({ ...base, chooseLabel: { path: "/chooseLabel" } }), "root").chooseLabel).toEqual({ path: "/chooseLabel" });
+    expect(refused(card({ ...base, chooseLabel: "x".repeat(LIMITS.maxLabelChars + 1) }))[0].path).toBe("/components/0/chooseLabel");
+    expect(refused(card({ ...base, min: "1" }))[0].path).toBe("/components/0/min");
+    // The expander's old name, nothing near it: the hint lists what ChoiceCards takes.
+    expect(refused(card({ ...base, choose: true }))[0]).toMatchObject({ path: "/components/0/choose", hint: expect.stringContaining("ChoiceCards takes") });
+  });
+
+  it("(7) VaultField takes disablePasswordManager and the persist block", () => {
+    const vault = inputs[7];
+    const persist = { name: "stripe.api-key", title: "Stripe", description: "The live secret key", kind: "api-key", tags: ["stripe", "billing"], aliases: ["stripe secret"], label: "Keep it", default: true };
+    const field = stored(form({ ...vault, disablePasswordManager: true, persist }), "f");
+    expect(field.disablePasswordManager).toBe(true);
+    expect(field.persist).toEqual(persist);
+    expect(stored(form({ ...vault, persist: { name: "k" } }), "f").persist).toEqual({ name: "k" });
+    const bad = (value: unknown) => refused(form({ ...vault, persist: value }))[0];
+    expect(bad({ title: "No name" })).toMatchObject({ path: "/components/2/persist/name", message: expect.stringContaining("needs a name") });
+    expect(bad({ name: "../etc" }).path).toBe("/components/2/persist/name");
+    expect(bad({ name: "a/b" }).path).toBe("/components/2/persist/name");
+    expect(bad({ name: "k", kind: "apikey" })).toMatchObject({ path: "/components/2/persist/kind", hint: "did you mean api-key?" });
+    expect(bad({ name: "k", tags: Array.from({ length: 21 }, (_, i) => `t${i}`) }).path).toBe("/components/2/persist/tags");
+    expect(bad({ name: "k", aliases: ["x".repeat(41)] }).path).toBe("/components/2/persist/aliases/0");
+    expect(bad({ name: "k", title: "x".repeat(81) }).path).toBe("/components/2/persist/title");
+    expect(bad({ name: "k", default: "yes" }).path).toBe("/components/2/persist/default");
+    expect(bad({ name: "k", folder: "x" })).toMatchObject({ path: "/components/2/persist/folder" });
+    expect(bad({ path: "/persist" }).path).toBe("/components/2/persist");
+    expect(refused(form({ ...vault, disablePasswordManager: 1 }))[0].path).toBe("/components/2/disablePasswordManager");
+  });
+
+  it("pins VaultField.kind and persist.kind to the vault's own kinds, and persist.name to the vault path grammar", () => {
+    const spec = COMPONENTS.VaultField.props;
+    expect(spec.kind.enum).toEqual([...VAULT_ITEM_KINDS]);
+    for (const kind of VAULT_ITEM_KINDS) {
+      stored(form({ ...inputs[7], kind, persist: { name: "k", kind } }), "f");
+    }
+    for (const name of ["stripe.api-key", "a".repeat(128), ".hidden", "a/b", "", "a".repeat(129)]) {
+      expect(VAULT_NAME_PATTERN.test(name), name).toBe(VAULT_PATH_PATTERN.test(`/__vault/${name}`));
+      expect(VAULT_NAME_PATTERN.test(name), name).toBe(USER_PROMPT_CREDENTIAL_NAME_RE.test(name));
+    }
   });
 });
 

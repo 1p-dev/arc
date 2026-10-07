@@ -59,6 +59,36 @@ const FORBIDDEN = [
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mjs", ".js", ".mts"]);
 
+/**
+ * Restatements that exist today in files other lanes own, pinned as
+ * divergences the way `config-path.test.ts` pins its known copies. Each entry
+ * must still offend for the sweep to pass: the moment the owning lane imports
+ * the canon instead, the entry fails and is removed. Nothing is added here
+ * without the owning lane named and a reason.
+ */
+const KNOWN_RESTATEMENTS = [
+  {
+    // Written before the canon module existed; `LIMITS` is importable from
+    // `../../../canon/a2ui-chat-catalogue.mjs` and the copy should go.
+    root: "runtime",
+    file: "ui-cards/templates/testing/s1-limits.ts",
+    rule: "a limit restated as a number",
+    owner: "cards-templates",
+  },
+  {
+    // The engine adapter stamps the version itself because the UI alias onto
+    // the canon module is not wired yet; once it is, this imports A2UI_VERSION.
+    root: "ui",
+    file: "components/ui-cards/host/engine.ts",
+    rule: "the version string written out",
+    owner: "cards-spike / renderer",
+  },
+] as const;
+
+function isKnown(root: "runtime" | "ui", offence: string): boolean {
+  return KNOWN_RESTATEMENTS.some((known) => known.root === root && offence.startsWith(`${known.file}: ${known.rule} --`));
+}
+
 /** Every source file under a root, tests, declarations, vendored JSON and the owner itself aside. */
 function collectSources(root: string): string[] {
   const out: string[] = [];
@@ -143,10 +173,22 @@ describe("the chat card catalogue has one owner", () => {
   });
 
   it("finds no module under runtime/src carrying its own copy", () => {
-    expect(offencesIn(runtimeSrc)).toEqual([]);
+    expect(offencesIn(runtimeSrc).filter((offence) => !isKnown("runtime", offence))).toEqual([]);
   });
 
   it("finds no module under ui/src carrying its own copy", () => {
-    expect(offencesIn(uiSrc)).toEqual([]);
+    expect(offencesIn(uiSrc).filter((offence) => !isKnown("ui", offence))).toEqual([]);
+  });
+
+  it("keeps each pinned restatement only while it still exists", () => {
+    // A fixed file must take its entry with it, or the list grows into an
+    // allow-list nobody reads.
+    const offences = { runtime: offencesIn(runtimeSrc), ui: offencesIn(uiSrc) };
+    for (const known of KNOWN_RESTATEMENTS) {
+      expect(
+        offences[known.root].some((offence) => offence.startsWith(`${known.file}: ${known.rule} --`)),
+        `${known.file} no longer restates (${known.owner} imported the canon); remove its entry`,
+      ).toBe(true);
+    }
   });
 });

@@ -242,7 +242,22 @@ export const RESERVED_ACTIONS = Object.freeze(["ui_response", "dismiss", "__*"])
  * letters, digits, dot, dash, underscore, at most 128). This file cannot
  * import that module, so `a2ui-chat-catalogue.test.ts` pins the two together.
  */
-export const VAULT_PATH_PATTERN = /^\/__vault\/[a-z0-9][a-z0-9._-]{0,127}$/i;
+const VAULT_NAME_SOURCE = "[a-z0-9][a-z0-9._-]{0,127}";
+export const VAULT_PATH_PATTERN = new RegExp(`^\\/__vault\\/${VAULT_NAME_SOURCE}$`, "i");
+/** The same grammar on its own, for `VaultField.persist.name`. */
+export const VAULT_NAME_PATTERN = new RegExp(`^${VAULT_NAME_SOURCE}$`, "i");
+
+/** The vault's item kinds (`vault/types.ts` VAULT_ITEM_KINDS), for `VaultField.kind` and `persist.kind`; pinned there by the test. */
+const VAULT_ITEM_KINDS = Object.freeze([
+  "secret-text",
+  "secure-note",
+  "api-key",
+  "private-key",
+  "certificate",
+  "password",
+  "oauth-bundle",
+  "credential-bundle",
+]);
 
 /** The protocols a Link may open, and the only ones a picture or a sound may load from. */
 export const LINK_PROTOCOLS = Object.freeze(["https:", "mailto:"]);
@@ -290,6 +305,10 @@ const requiredLabel = p("string", { required: true, bindable: true, max: LIMITS.
 /** An input component's label: the question it asks, held to maxFieldLabelChars. */
 const fieldLabel = p("string", { bindable: true, max: LIMITS.maxFieldLabelChars });
 const requiredFieldLabel = p("string", { required: true, bindable: true, max: LIMITS.maxFieldLabelChars });
+/** The props every input component carries (coordinator ruling, 2026-10-08): must it be filled, and the helper text under its label. */
+const isRequired = p("boolean");
+const fieldDescription = p("string", { bindable: true, max: LIMITS.maxTextChars });
+const placeholder = p("string", { max: LIMITS.maxFieldLabelChars });
 const icon = p("enum", { enum: ICONS });
 const childList = p("children", { required: true });
 const singleChild = p("child", { required: true });
@@ -372,6 +391,9 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       label: requiredFieldLabel,
+      description: fieldDescription,
+      required: isRequired,
+      placeholder,
       value: p("string", { bindable: true, max: LIMITS.maxTextChars }),
       // `obscured` is gone: secrets go in a VaultField.
       variant: p("enum", { enum: ["shortText", "longText", "number"] }),
@@ -383,6 +405,8 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       label: requiredFieldLabel,
+      description: fieldDescription,
+      required: isRequired,
       value: p("boolean", { required: true, bindable: true }),
       checks,
     }),
@@ -392,6 +416,8 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       label: fieldLabel,
+      description: fieldDescription,
+      required: isRequired,
       options: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
       value: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
       variant: p("enum", { enum: ["multipleSelection", "mutuallyExclusive"] }),
@@ -408,6 +434,8 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       label: fieldLabel,
+      description: fieldDescription,
+      required: isRequired,
       min: p("number"),
       max: p("number", { required: true }),
       value: p("number", { required: true, bindable: true }),
@@ -419,6 +447,8 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       label: fieldLabel,
+      description: fieldDescription,
+      required: isRequired,
       value: p("string", { required: true, bindable: true, max: LIMITS.maxLabelChars }),
       enableDate: p("boolean"),
       enableTime: p("boolean"),
@@ -448,6 +478,10 @@ export const COMPONENTS = Object.freeze({
       // When present the selection footer carries this as its primary action
       // and the event context carries the selection (DECISIONS 28).
       action: p("action"),
+      chooseLabel: label,
+      // Fewest and most picks, with multipleSelection.
+      min: p("number"),
+      max: p("number"),
     }),
     children: "none",
   }),
@@ -487,8 +521,9 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       label: requiredFieldLabel,
+      description: fieldDescription,
+      required: isRequired,
       value: p("boolean", { bindable: true }),
-      description: p("string", { bindable: true, max: LIMITS.maxTextChars }),
       confirmLabel: label,
       denyLabel: label,
       checks,
@@ -499,10 +534,12 @@ export const COMPONENTS = Object.freeze({
     props: Object.freeze({
       ...COMMON_PROPS,
       label: requiredFieldLabel,
+      description: fieldDescription,
+      required: isRequired,
+      placeholder,
       value: p("object", { bindable: true, max: LIMITS.maxListItems }),
       keys: p("object", { max: LIMITS.maxListItems }),
       allowCustomKeys: p("boolean"),
-      description: p("string", { bindable: true, max: LIMITS.maxTextChars }),
       checks,
     }),
     children: "none",
@@ -512,11 +549,14 @@ export const COMPONENTS = Object.freeze({
       ...COMMON_PROPS,
       label: requiredFieldLabel,
       value: p("binding", { required: true }),
-      kind: p("enum", {
-        enum: ["secret-text", "secure-note", "api-key", "private-key", "certificate", "password", "oauth-bundle", "credential-bundle"],
-      }),
-      description: p("string", { bindable: true, max: LIMITS.maxTextChars }),
-      required: p("boolean"),
+      kind: p("enum", { enum: VAULT_ITEM_KINDS }),
+      description: fieldDescription,
+      required: isRequired,
+      // Today's user_prompt secret field takes a placeholder too.
+      placeholder,
+      disablePasswordManager: p("boolean"),
+      // The "Save permanently" offer: what the vault stores the capture under.
+      persist: p("object"),
     }),
     children: "none",
   }),
@@ -525,9 +565,12 @@ export const COMPONENTS = Object.freeze({
       ...COMMON_PROPS,
       children: childList,
       action: p("action", { required: true }),
+      title: label,
+      description: fieldDescription,
       submitLabel: label,
       skipLabel: label,
       allowSkip: p("boolean"),
+      autoSubmit: p("boolean"),
     }),
     children: "list",
   }),
@@ -1158,8 +1201,8 @@ function checkChildren(value, at, ctx) {
   return undefined;
 }
 
-/** Shared shape of an `{ label, value }` option list, bounded by `max`. */
-function checkOptionList(value, at, ctx, max, minItems) {
+/** Shared shape of an `{ label, value, description? }` option list, bounded by `max`; `withDescription` is ChoicePicker's. */
+function checkOptionList(value, at, ctx, max, minItems, withDescription = false) {
   if (!Array.isArray(value)) {
     ctx.fail(at, "options must be an array of { label, value }", '[{ "label": "Email", "value": "email" }]');
     return undefined;
@@ -1176,8 +1219,8 @@ function checkOptionList(value, at, ctx, max, minItems) {
       return undefined;
     }
     for (const key of Object.keys(item)) {
-      if (key !== "label" && key !== "value") {
-        ctx.fail(itemAt + pointer(key), `an option is { label, value }, not ${key}`);
+      if (key !== "label" && key !== "value" && !(withDescription && key === "description")) {
+        ctx.fail(itemAt + pointer(key), `an option is { label, value${withDescription ? ", description?" : ""} }, not ${key}`);
         return undefined;
       }
     }
@@ -1188,13 +1231,20 @@ function checkOptionList(value, at, ctx, max, minItems) {
     if (!checkString(item.value, itemAt + pointer("value"), LIMITS.maxLabelChars, ctx)) {
       return undefined;
     }
-    out.push({ label, value: item.value });
+    const option = { label, value: item.value };
+    if (item.description !== undefined) {
+      if (!checkString(item.description, itemAt + pointer("description"), LIMITS.maxFieldLabelChars, ctx)) {
+        return undefined;
+      }
+      option.description = item.description;
+    }
+    out.push(option);
   }
   return out;
 }
 
-/** A list of string values, bounded. */
-function checkStringList(value, at, ctx, max) {
+/** A list of string values, bounded in count and, optionally, per item. */
+function checkStringList(value, at, ctx, max, itemMax = LIMITS.maxLabelChars) {
   if (!Array.isArray(value)) {
     ctx.fail(at, "expected an array of strings");
     return undefined;
@@ -1204,11 +1254,88 @@ function checkStringList(value, at, ctx, max) {
     return undefined;
   }
   for (const [i, item] of value.entries()) {
-    if (!checkString(item, at + pointer(i), LIMITS.maxLabelChars, ctx)) {
+    if (!checkString(item, at + pointer(i), itemMax, ctx)) {
       return undefined;
     }
   }
   return [...value];
+}
+
+const MAX_PERSIST_TAGS = 20;
+const MAX_PERSIST_TAG_CHARS = 40;
+
+/** The VaultField `persist` block: what the vault stores a capture under when the user ticks "Save permanently". */
+function checkPersist(value, at, ctx) {
+  if (!isPlainObject(value)) {
+    ctx.fail(at, "persist is { name, title?, description?, kind?, tags?, aliases?, label?, default? }", '{ "name": "stripe-api-key", "kind": "api-key" }');
+    return undefined;
+  }
+  const out = {};
+  for (const key of Object.keys(value)) {
+    const keyAt = at + pointer(key);
+    const entry = value[key];
+    switch (key) {
+      case "name": {
+        if (typeof entry !== "string" || !VAULT_NAME_PATTERN.test(entry)) {
+          ctx.fail(keyAt, "a vault name is letters, digits, dot, dash or underscore, alphanumeric first, at most 128");
+          return undefined;
+        }
+        out.name = entry;
+        break;
+      }
+      case "title":
+      case "label": {
+        if (!checkString(entry, keyAt, LIMITS.maxLabelChars, ctx)) {
+          return undefined;
+        }
+        out[key] = entry;
+        break;
+      }
+      case "description": {
+        if (!checkString(entry, keyAt, LIMITS.maxFieldLabelChars, ctx)) {
+          return undefined;
+        }
+        out.description = entry;
+        break;
+      }
+      case "kind": {
+        if (!VAULT_ITEM_KINDS.includes(entry)) {
+          const hint = typeof entry === "string" ? nearest(entry, VAULT_ITEM_KINDS) : null;
+          ctx.fail(keyAt, `kind must be one of ${VAULT_ITEM_KINDS.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+          return undefined;
+        }
+        out.kind = entry;
+        break;
+      }
+      case "tags":
+      case "aliases": {
+        const list = checkStringList(entry, keyAt, ctx, MAX_PERSIST_TAGS, MAX_PERSIST_TAG_CHARS);
+        if (list === undefined) {
+          return undefined;
+        }
+        out[key] = list;
+        break;
+      }
+      case "default": {
+        if (typeof entry !== "boolean") {
+          ctx.fail(keyAt, "default is true or false");
+          return undefined;
+        }
+        out.default = entry;
+        break;
+      }
+      default: {
+        const hint = nearest(key, ["name", "title", "description", "kind", "tags", "aliases", "label", "default"]);
+        ctx.fail(keyAt, `persist has no ${key}`, hint ? `did you mean ${hint}?` : undefined);
+        return undefined;
+      }
+    }
+  }
+  if (out.name === undefined) {
+    ctx.fail(at + pointer("name"), "persist needs a name to save under");
+    return undefined;
+  }
+  return out;
 }
 
 /** One record of named fields with their expected kinds; unknown keys refused. */
@@ -1288,7 +1415,7 @@ const CHOICE_CARD_FIELDS = Object.freeze({
   title: p("string", { required: true, max: LIMITS.maxLabelChars }),
   description: p("string", { max: LIMITS.maxTextChars }),
   image: p("url"),
-  imageAlt: p("string", { max: LIMITS.maxLabelChars }),
+  alt: p("string", { max: LIMITS.maxLabelChars }),
   badge: p("string", { max: LIMITS.maxLabelChars }),
   tone: p("enum", { enum: TONES }),
   price: p("string", { max: LIMITS.maxLabelChars }),
@@ -1320,7 +1447,7 @@ const TAB_FIELDS = Object.freeze({
  * literal shapes are what this table checks.
  */
 const OBJECT_SHAPES = Object.freeze({
-  "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 1),
+  "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 1, true),
   "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
   "ChoiceCards.options": (value, at, ctx) => checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
   "ChoiceCards.value": (value, at, ctx) =>
@@ -1350,6 +1477,7 @@ const OBJECT_SHAPES = Object.freeze({
   "KeyValueField.keys": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
   "SortableList.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
   "Segmented.options": (value, at, ctx) => checkOptionList(value, at, ctx, MAX_SEGMENTS, 2),
+  "VaultField.persist": checkPersist,
   accessibility: (value, at, ctx) =>
     checkRecord(value, at, ctx, { label: p("string", { max: LIMITS.maxLabelChars }), description: p("string", { max: LIMITS.maxTextChars }) }, "accessibility"),
 });

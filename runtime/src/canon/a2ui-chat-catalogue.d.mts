@@ -39,6 +39,29 @@ export const ACTION_NAME_PATTERN: RegExp;
 /** `ui_response`, `dismiss`, and `__*` for any name starting with two underscores. */
 export const RESERVED_ACTIONS: readonly ["ui_response", "dismiss", "__*"];
 export const VAULT_PATH_PATTERN: RegExp;
+/** The `<name>` part of VAULT_PATH_PATTERN on its own, for `VaultField.persist.name`. */
+export const VAULT_NAME_PATTERN: RegExp;
+
+/** A ChoicePicker or Segmented option; `description` is ChoicePicker's only. */
+export interface ChoiceOption {
+  label: string | DataBinding | FunctionCall;
+  value: string;
+  description?: string;
+}
+
+/** A VaultField's "Save permanently" offer: what the vault stores the capture under. */
+export interface VaultPersist {
+  name: string;
+  title?: string;
+  description?: string;
+  kind?: "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
+  tags?: string[];
+  aliases?: string[];
+  /** The checkbox label; default "Save permanently". */
+  label?: string;
+  /** Whether the checkbox starts ticked. */
+  default?: boolean;
+}
 export const LINK_PROTOCOLS: readonly ["https:", "mailto:"];
 export const MEDIA_PROTOCOLS: readonly ["https:"];
 

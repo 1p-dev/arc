@@ -260,6 +260,20 @@ describe("the vault", () => {
     attack(card({ id: "root", component: "TextField", label: "x", checks: [{ condition: { call: "required", args: { value: { path: "/__vault/x" } } }, message: "m" }] }), "check reads vault");
   });
 
+  it("refuses a persist block that names a path, a prototype key or hostile tags", () => {
+    const persisted = (persist: unknown) => form({ ...vault({ path: "/__vault/x" }), persist });
+    attack(persisted({ name: "../../etc/passwd" }), "traversal name");
+    attack(persisted({ name: "/__vault/x" }), "path as name");
+    attack(persisted({ name: "x".repeat(200) }), "long name");
+    attack(persisted(JSON.parse('{"name": "k", "__proto__": {"polluted": true}}')), "__proto__ in persist");
+    attack(persisted({ name: "k", tags: ["ok", "bad\u0000"] }), "control char tag");
+    attack(persisted({ name: "k", aliases: Array.from({ length: 1000 }, (_, i) => `a${i}`) }), "1000 aliases");
+    attack(persisted({ name: "k", kind: "api-key; DROP TABLE" }), "injection kind");
+    attack(persisted("stripe"), "persist as a string");
+    attack(persisted({ path: "/__vault/k" }), "persist as a binding");
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
   it("refuses a data model that seeds the vault", () => {
     attack({ components: [text("root", "x")], data: { __vault: { "stripe-key": "sk_live" } } }, "seeded vault");
     attack({ components: [text("root", "x")], data: { form: { __vault: {} } } }, "nested seeded vault");
