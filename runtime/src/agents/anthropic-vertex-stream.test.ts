@@ -27,7 +27,7 @@ vi.mock("@anthropic-ai/vertex-sdk", () => ({
   }),
 }));
 
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { curatedEffortSpec } from "../catalog/curated-models.js";
 import { resolveAnthropicVertexRegion, resolveAnthropicVertexRegionFromBaseUrl } from "./anthropic-vertex-provider.js";
 import { createAnthropicVertexStreamFn, createAnthropicVertexStreamFnForModel } from "./anthropic-vertex-stream.js";
@@ -35,11 +35,11 @@ import { createAnthropicVertexStreamFn, createAnthropicVertexStreamFnForModel } 
 /** A Vertex row's id, for the cases that exercise plumbing rather than a model's facts. */
 const vertexModelId = () => realCatalogue.recommended("anthropic-vertex").id;
 
-function makeModel(params: { id: string; maxTokens?: number }): Model<"anthropic-messages"> {
+function makeModel(params: { id: string; maxTokens?: number; provider?: string }): Model<"anthropic-messages"> {
   return {
     id: params.id,
     api: "anthropic-messages",
-    provider: "anthropic-vertex",
+    provider: params.provider ?? "anthropic-vertex",
     ...(params.maxTokens !== undefined ? { maxTokens: params.maxTokens } : {}),
   } as Model<"anthropic-messages">;
 }
@@ -134,23 +134,6 @@ describe("createAnthropicVertexStreamFn", () => {
     );
   });
 
-  it("gives a row without adaptive thinking a thinking budget, not an effort level", () => {
-    const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
-    const row = realCatalogue.where(
-      "an anthropic-vertex row that reasons without adaptive thinking",
-      (candidate) => candidate.provider === "anthropic-vertex" && candidate.reasoning && !candidate.effort?.adaptive,
-    );
-    const model = makeModel({ id: row.id, maxTokens: 64000 });
-
-    void streamFn(model, { messages: [] }, { reasoning: "high" });
-    const options = hoisted.streamAnthropicMock.mock.lastCall?.[2] as {
-      effort?: unknown;
-      thinkingBudgetTokens?: unknown;
-    };
-    expect(options).toMatchObject({ thinkingEnabled: true, thinkingBudgetTokens: 10000 });
-    expect(options.effort).toBeUndefined();
-  });
-
   it("omits maxTokens when neither the model nor request provide a finite limit", () => {
     const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
     const model = makeModel({ id: vertexModelId() });
@@ -164,6 +147,29 @@ describe("createAnthropicVertexStreamFn", () => {
         maxTokens: expect.anything(),
       }),
     );
+  });
+});
+
+// No shipped Vertex row is budget-era any more, so the row without adaptive thinking is the fixture's.
+describe("createAnthropicVertexStreamFn on a row without adaptive thinking", () => {
+  useFixtureCatalogue();
+  beforeEach(() => {
+    hoisted.streamAnthropicMock.mockClear();
+    hoisted.anthropicVertexCtorMock.mockClear();
+  });
+
+  it("gives a row without adaptive thinking a thinking budget, not an effort level", () => {
+    const streamFn = createAnthropicVertexStreamFn("vertex-project", "us-east5");
+    const row = fixtureModel("shape-budget");
+    const model = makeModel({ id: row.id, provider: row.provider, maxTokens: 64000 });
+
+    void streamFn(model, { messages: [] }, { reasoning: "high" });
+    const options = hoisted.streamAnthropicMock.mock.lastCall?.[2] as {
+      effort?: unknown;
+      thinkingBudgetTokens?: unknown;
+    };
+    expect(options).toMatchObject({ thinkingEnabled: true, thinkingBudgetTokens: 10000 });
+    expect(options.effort).toBeUndefined();
   });
 });
 

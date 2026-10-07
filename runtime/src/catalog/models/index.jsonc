@@ -168,6 +168,21 @@
       },
       "listPrice": { "input": 2, "output": 10, "cacheRead": 0.2 },
     },
+    // Maker-reported reasoning, from the maker's own published results (read 2026-10-07):
+    //   HLE 45.9: HLE without tools, the full 2,500 questions, adaptive thinking at max effort, five trials (system
+    //     card Table 8.1.A and s.8.8.1);
+    //     https://www-cdn.anthropic.com/e1080d6bf5ae2018ea3c2f414064be03232f5be5/Claude%20Haiku%205.5%20System%20Card.pdf
+    //     (https://www.anthropic.com/document/claude-haiku-5-5-system-card)
+    // No overall, coding or agent grade: the launch post and the system card publish no GPQA Diamond, ARC-AGI-2,
+    // FrontierMath, SWE-bench Verified, Terminal-Bench 2.0, Aider Polyglot, OSWorld-Verified or OSWorld 2.0 figure.
+    // Left out: OSWorld 2.1 (partial 72.4, strict 37.1, the offline subset of the 10 Sep 2026 task files), Terminal-Bench
+    // 4.0 (39.2) and HLE with tools (57.4), each another version or condition.
+    "claude-haiku-5.5": {
+      "name": "Claude Haiku 5.5",
+      "grades": { "reasoning": 8 },
+      "evidence": "maker-reported",
+      "reference": "anthropic/claude-haiku-5-5",
+    },
     "claude-haiku-4.5": {
       "name": "Claude Haiku 4.5",
       "grades": { "overall": 3, "reasoning": 3, "coding": 4, "agent": 4 },

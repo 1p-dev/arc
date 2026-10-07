@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "16936a7954c02bcb107e8398ea44f06f7c608f6f270e39d0b4b454fce0da5827",
-      "url": "anthropic.16936a7954c02bcb.json"
+      "sha256": "dd31902d47c4ee5c2998c530c3be3f7d7817b57c118b52b45534e2d1bbbb098f",
+      "url": "anthropic.dd31902d47c4ee5c.json"
     },
     {
       "id": "openai",
@@ -132,8 +132,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "bcb231b7f9b6e8f8d4a4e941440716cc647665bb2ddbf3a2e1df76bc3138e522",
-      "url": "anthropic-vertex.bcb231b7f9b6e8f8.json"
+      "sha256": "c393df9f4377791ef6702b89631121664868075560c596f161fc82d8cd123191",
+      "url": "anthropic-vertex.c393df9f4377791e.json"
     },
     {
       "id": "volcengine-plan",
@@ -281,6 +281,14 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
         "output": 10,
         "cacheRead": 0.2
       }
+    },
+    "claude-haiku-5.5": {
+      "name": "Claude Haiku 5.5",
+      "grades": {
+        "reasoning": 8
+      },
+      "evidence": "maker-reported",
+      "reference": "anthropic/claude-haiku-5-5"
     },
     "claude-haiku-4.5": {
       "name": "Claude Haiku 4.5",
@@ -1153,6 +1161,83 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "tagline": "Fast Claude for everyday coding, documents and agent work",
       "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half Sonnet 5's $0.20 since 7 Oct 2026).",
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
+      "knowledgeCutoff": "2026-06"
+    },
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "family": "claude-haiku-5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": [
+        "text",
+        "image",
+        "document"
+      ],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.2
+      },
+      "grades": {
+        "power": 4,
+        "speed": 6,
+        "speedBasis": "estimate",
+        "cost": 3
+      },
+      "tokenizerFamily": "anthropic-4.7+",
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native",
+        "passthrough": "native"
+      },
+      "effort": {
+        "levels": [
+          "off",
+          "minimal",
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
+        ],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinks by default; Anthropic's own default effort is medium. Thinking off runs at high effort at most."
+      },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled",
+        "maxEffort": "high"
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "refusedToolTypes": [
+        "computer_20250124"
+      ],
+      "thinkingBinding": "prefix",
+      "params": {
+        "cache_control": {
+          "type": "ephemeral",
+          "ttl": "1h"
+        }
+      },
+      "releasedAt": "2026-10-07",
+      "tagline": "Fastest, cheapest Claude, for high-volume and subagent work",
+      "description": "Claude Haiku 5.5 (7 Oct 2026): Anthropic's cheapest, fastest and most capable small model, built for high-volume, latency-sensitive work such as classification, routing, extraction, summaries, compaction and subagent tasks. Adaptive thinking with effort, a 1M-token context and 128K output. $0.10/$0.50 per 1M tokens with $0.01 cache reads for prompts up to 100K tokens; a prompt over 100K tokens bills five times that, $0.50/$2.50. Sonnet 5.5 and Opus 5.5 remain the better choice for complex agentic coding.",
+      "docs": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
       "knowledgeCutoff": "2026-06"
     },
     {
@@ -8058,7 +8143,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   },
   "speedSource": {
     "basis": "borrowed",
-    "note": "Artificial Analysis measures Vertex for Claude Haiku 4.5 only; the other rows take Anthropic's own API timing"
+    "note": "Artificial Analysis measured Vertex for Claude Haiku 4.5 only (2026-09-24), a row that has since moved to Haiku 5.5; the rows take Anthropic's own API timing, or say they are estimates"
   },
   "models": [
     {
@@ -8262,12 +8347,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
-      "id": "claude-haiku-4-5",
-      "name": "Claude Haiku 4.5",
-      "family": "claude-haiku-4.5",
-      "otherIds": [
-        "claude-haiku-4-5@20251001"
-      ],
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "family": "claude-haiku-5.5",
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -8275,22 +8357,21 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "image",
         "document"
       ],
-      "contextWindow": 200000,
-      "maxTokens": 64000,
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
       "cost": {
-        "input": 1,
-        "output": 5,
-        "cacheRead": 0.1,
-        "cacheWrite": 2
+        "input": 0.1,
+        "output": 0.5,
+        "cacheRead": 0.01,
+        "cacheWrite": 0.2
       },
       "grades": {
-        "power": 3,
-        "speed": 4,
-        "powerOff": 3,
-        "speedBasis": "measured",
-        "cost": 6
+        "power": 4,
+        "speed": 5,
+        "speedBasis": "estimate",
+        "cost": 3
       },
-      "tokenizerFamily": "anthropic-pre-4.7",
+      "tokenizerFamily": "anthropic-4.7+",
       "capabilities": {
         "agentic": "limited",
         "tool-use": "limited",
@@ -8304,23 +8385,43 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
           "minimal",
           "low",
           "medium",
-          "high"
+          "high",
+          "xhigh",
+          "max",
+          "adaptive"
         ],
-        "native": "off",
+        "native": "adaptive",
         "default": "high",
-        "note": "Budget-based thinking only."
+        "adaptive": true,
+        "note": "Thinks by default; Anthropic's own default effort is medium. Thinking off runs at high effort at most."
       },
+      "compat": {
+        "anthropicAdaptiveThinking": true
+      },
+      "thinkingOff": {
+        "type": "disabled",
+        "maxEffort": "high"
+      },
+      "refusedParams": [
+        "temperature",
+        "top_p",
+        "top_k"
+      ],
+      "refusedToolTypes": [
+        "computer_20250124"
+      ],
+      "thinkingBinding": "prefix",
       "params": {
         "cache_control": {
           "type": "ephemeral",
           "ttl": "1h"
         }
       },
-      "releasedAt": "2025-10-15",
-      "tagline": "Fastest, cheapest Claude; near-frontier quality",
-      "description": "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work.",
-      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/haiku-4-5",
-      "knowledgeCutoff": "2025-02"
+      "releasedAt": "2026-10-07",
+      "tagline": "Fastest, cheapest Claude, for high-volume and subagent work",
+      "description": "Claude Haiku 5.5 (7 Oct 2026): Anthropic's cheapest, fastest and most capable small model, built for high-volume, latency-sensitive work such as classification, routing, extraction, summaries, compaction and subagent tasks. Adaptive thinking with effort, a 1M-token context and 128K output. $0.10/$0.50 per 1M tokens with $0.01 cache reads for prompts up to 100K tokens; a prompt over 100K tokens bills five times that, $0.50/$2.50. Sonnet 5.5 and Opus 5.5 remain the better choice for complex agentic coding.",
+      "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/haiku-5-5",
+      "knowledgeCutoff": "2026-06"
     }
   ],
   "superseded": {
@@ -8338,13 +8439,15 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "claude-fable-5": "claude-fable-5-1",
     "claude-sonnet-4-0": "claude-sonnet-5-5",
     "claude-sonnet-4-1": "claude-sonnet-5-5",
-    "claude-haiku-3-5": "claude-haiku-4-5",
+    "claude-haiku-4-5": "claude-haiku-5-5",
+    "claude-haiku-4-5@20251001": "claude-haiku-5-5",
+    "claude-haiku-3-5": "claude-haiku-5-5",
     "claude-opus-4-5@20251101": "claude-opus-5-5",
     "claude-opus-4-1@20250805": "claude-opus-5-5",
     "claude-opus-4@20250514": "claude-opus-5-5",
     "claude-sonnet-4-5@20250929": "claude-sonnet-5-5",
     "claude-sonnet-4@20250514": "claude-sonnet-5-5",
-    "claude-3-5-haiku@20241022": "claude-haiku-4-5"
+    "claude-3-5-haiku@20241022": "claude-haiku-5-5"
   },
   "removed": [],
   "disabled": []

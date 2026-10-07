@@ -2,19 +2,21 @@ import type { StreamFn } from "@earendil-works/pi-agent-core";
 import type { Context, Model } from "@earendil-works/pi-ai";
 import { describe, expect, it } from "vitest";
 import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../../test/helpers/models.js";
-import { curatedEffortSpec, toModelDefinition } from "../../catalog/curated-models.js";
+import { curatedEffortSpec, curatedRequestShape, toModelDefinition } from "../../catalog/curated-models.js";
 import { bindsThinkingToPrefixStopgap, createAnthropicEffortWrapper } from "./anthropic-stream-wrappers.js";
 
 /**
  * The adaptive thinking shape the wrapper writes for a model, with the
- * thinking-binding stopgap's field on the models it covers (#888,
- * thinking-binding-stopgap.test.ts).
+ * thinking-binding field on the models that bind: a row's own `thinkingBinding`,
+ * or the stopgap's id list (#888, thinking-binding-stopgap.test.ts).
  */
-function adaptiveThinking(modelId: string): Record<string, unknown> {
+function adaptiveThinking(modelId: string, provider = "anthropic"): Record<string, unknown> {
+  const binds =
+    curatedRequestShape(provider, modelId)?.thinkingBinding === "prefix" || bindsThinkingToPrefixStopgap(modelId);
   return {
     type: "adaptive",
     display: "summarized",
-    ...(bindsThinkingToPrefixStopgap(modelId) ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
+    ...(binds ? { block_binding: { prefix_mismatch_behavior: "drop_block" } } : {}),
   };
 }
 
@@ -246,7 +248,7 @@ describe("anthropic effort wrapper gate: catalogue facts, not a provider id", ()
         const payload = patchPayload({ modelId: handle.id, provider: handle.provider, payload: legacyBudgetPayload() });
         // The whole payload, not a part of it: the adaptive shape, the catalogue default, no sampling params.
         expect(payload, handle.ref).toEqual({
-          thinking: adaptiveThinking(handle.id),
+          thinking: adaptiveThinking(handle.id, handle.provider),
           output_config: { effort: spec?.default },
         });
         // Ours, never pi's forceAdaptiveThinking: on that one pi also changes max_tokens and the betas.

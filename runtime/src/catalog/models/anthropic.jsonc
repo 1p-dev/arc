@@ -57,8 +57,8 @@
   "models": [
     // Opus 5.5 replaced Opus 5 on 2026-09-22; the Opus 5 and Opus 4.8 rows were dropped the same day as fully
     // superseded (curation, not retirement: Anthropic still serves both, so they are not in `removed` and stale pins
-    // repoint to this flagship). Since Sonnet 5.5 replaced Sonnet 5 on 2026-09-28, Haiku 4.5 is the only Anthropic
-    // row that can switch thinking off and accept a forced tool choice. Opus 5.5 shares Fable 5.1's API shape rather
+    // repoint to this flagship). Since Sonnet 5.5 replaced Sonnet 5 on 2026-09-28, Haiku 4.5 was the only Anthropic
+    // row that could switch thinking off and accept a forced tool choice; Haiku 5.5 (2026-10-07) can too. Opus 5.5 shares Fable 5.1's API shape rather
     // than Opus 5's: thinking is always on (no "off", no
     // "minimal"; {type:"disabled"} and budget mode both 400) and a forced tool choice 400s. Anthropic's API default
     // effort is medium; the platform floor still starts sessions at high.
@@ -223,6 +223,93 @@
       "tagline": "Fast Claude for everyday coding, documents and agent work",
       "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half Sonnet 5's $0.20 since 7 Oct 2026).",
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
+      // The model page, "Reliable knowledge cutoff": Jun 2026.
+      "knowledgeCutoff": "2026-06",
+    },
+    // Haiku 5.5 (released 2026-10-07): https://platform.claude.com/docs/en/models/haiku-5-5/overview,
+    // .../haiku-5-5/whats-new-haiku-5-5 and .../haiku-5-5/migration-guide, read 2026-10-07, and the launch post
+    // https://www.anthropic.com/claude-haiku-5-5. Model id claude-haiku-5-5, a fixed id with no date suffix and no
+    // alias; 1M context, 128K output (300K on batches with the output-300k-2026-03-24 beta); text and images in;
+    // retirement not sooner than 2027-10-07. The newer tokenizer (about 30% more tokens than Haiku 4.5's for the same
+    // text). Adaptive thinking on by default, effort low to max with Anthropic's default at medium.
+    //
+    // PRICE is tiered by PROMPT length, and the row carries the standard tier. Up to 100,000 prompt tokens: $0.10 in,
+    // $0.50 out, cache reads $0.01, five-minute writes $0.125, one-hour writes $0.20 (the row's cacheWrite, as every
+    // anthropic row asks for one-hour caching). OVER 100,000 prompt tokens the whole request bills at five times
+    // that: $0.50 in, $2.50 out, reads $0.05, five-minute writes $0.625, one-hour writes $1. A long-context job on
+    // this "cheap job" row costs five times what its price here says (Anthropic's launch post: about 90% of Haiku 4.5
+    // requests were under 100K). Even then it costs less than Haiku 4.5's $1/$5. Batch is 50% off. Priority Tier is
+    // not supported on Haiku 5.5 (migration guide), and no `fast` is written, as for every anthropic row.
+    //
+    // REQUEST SHAPE (migration guide, read 2026-10-07):
+    // - Thinking turns off with {"type": "disabled"}, accepted at high effort or below only (effort page), so
+    //   `thinkingOff` carries maxEffort high. A manual budget_tokens is a 400.
+    // - A non-default temperature, top_p or top_k is a 400 (`refusedParams`). A trailing assistant message (a prefill)
+    //   is a 400 too, with thinking off as well; the chat path strips one for every Anthropic row (attempt.ts,
+    //   stripTrailingAssistantPrefillTurns), so the row needs no field for it.
+    // - Computer use works only through computer_toolset_20260801 on the Claude API and Google Cloud;
+    //   computer_20250124 is a 400 (`refusedToolTypes`).
+    // - A FORCED tool_choice (any, or one named tool) is ACCEPTED ("the response starts with the tool call and has no
+    //   thinking block"), so no `forcedToolChoice: false`.
+    // - Thinking blocks stay valid only while everything before them is unchanged, and only in the account that
+    //   produced them (`thinkingBinding`).
+    // - The safety classifiers can decline a request (stop_reason "refusal"), with no server-side fallback.
+    //
+    // An API-key row for now, and Haiku 4.5 stays the current row on this provider (see `superseded`).
+    // NO compat.supportsDeferredToolUniverse, as for Haiku 4.5: Anthropic's tool-search table lists Haiku 5.5, but that
+    // is server-side tool search, and nobody has sent it client-side tool_reference blocks.
+    {
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "family": "claude-haiku-5.5",
+      "api": "anthropic-messages",
+      "reasoning": true,
+      "input": ["text", "image", "document"],
+      "contextWindow": 1000000,
+      "maxTokens": 128000,
+      // $0.10/$0.50 in/out; cache reads $0.01 (0.1x); one-hour writes $0.20 (2x); five-minute writes $0.125. Over 100K
+      // prompt tokens the whole request is $0.50/$2.50, reads $0.05, one-hour writes $1 (see above).
+      "cost": { "input": 0.1, "output": 0.5, "cacheRead": 0.01, "cacheWrite": 0.2 },
+      // Grades: an estimate until an Artificial Analysis API read; no key is held, and AA's pages are not read.
+      // Power 4: Haiku 4.5's 3 (AA v4.3.2, 2026-09-24, index 16.9) plus the one point the runbook allows for strong
+      // evidence: Anthropic's system card, Haiku 5.5 against Haiku 4.5 at max effort, HLE without tools 45.9 against
+      // 10.2, GDPval-AA v2.1 1620 against 735, Terminal-Bench 4.0 39.2% against 0.0%
+      // (https://www.anthropic.com/document/claude-haiku-5-5-system-card, table 8.1.A, read 2026-10-07). Speed 6 at
+      // minimal: never below Haiku 4.5's 3, and at least Sonnet 5.5's estimated 6 on this provider, because Anthropic
+      // calls Haiku 5.5 "our fastest model to date at each model's standard speed" (launch post, footnote 1). No
+      // powerOff: nothing measures it with thinking off, so it counts one point below power.
+      "grades": { "power": 4, "speed": 6, "speedBasis": "estimate" },
+      "tokenizerFamily": "anthropic-4.7+",
+      // The same capability set as Haiku 4.5, which Anthropic's launch post supports: Haiku 5.5 is "best suited to more
+      // narrowly scoped tasks ... like compaction, summarization, or subagent work", and "Sonnet 5.5 and Opus 5.5
+      // remain better choices for complex agentic coding". So cheap and fast for plain chat and raw passthrough
+      // (Fold etc.), not agentic, no coding or reasoning route. Pickers warn; the implicit routing default skips it.
+      "capabilities": {
+        "agentic": "limited",
+        "tool-use": "limited",
+        "reasoning": "limited",
+        "chat": "native",
+        "passthrough": "native",
+      },
+      // Adaptive thinking on by default (effort page, read 2026-10-07: levels low, medium, high, xhigh and max; the
+      // default is medium). Thinking can be switched off with {"type": "disabled"} at high effort or below.
+      "effort": {
+        "levels": ["off", "minimal", "low", "medium", "high", "xhigh", "max", "adaptive"],
+        "native": "adaptive",
+        "default": "high",
+        "adaptive": true,
+        "note": "Thinks by default; Anthropic's own default effort is medium. Thinking off runs at high effort at most.",
+      },
+      "compat": { "anthropicAdaptiveThinking": true },
+      "thinkingOff": { "type": "disabled", "maxEffort": "high" },
+      "refusedParams": ["temperature", "top_p", "top_k"],
+      "refusedToolTypes": ["computer_20250124"],
+      "thinkingBinding": "prefix",
+      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
+      "releasedAt": "2026-10-07",
+      "tagline": "Fastest, cheapest Claude, for high-volume and subagent work",
+      "description": "Claude Haiku 5.5 (7 Oct 2026): Anthropic's cheapest, fastest and most capable small model, built for high-volume, latency-sensitive work such as classification, routing, extraction, summaries, compaction and subagent tasks. Adaptive thinking with effort, a 1M-token context and 128K output. $0.10/$0.50 per 1M tokens with $0.01 cache reads for prompts up to 100K tokens; a prompt over 100K tokens bills five times that, $0.50/$2.50. Sonnet 5.5 and Opus 5.5 remain the better choice for complex agentic coding.",
+      "docs": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
       // The model page, "Reliable knowledge cutoff": Jun 2026.
       "knowledgeCutoff": "2026-06",
     },

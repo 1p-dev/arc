@@ -76,9 +76,13 @@ function betas(headers: Record<string, string | null> | undefined): string[] {
  * the request carried the binding beta.
  */
 function legacyPatch(provider: string, id: string, thinkingLevel: string | undefined, payload: Payload): boolean {
+  // A row that says `thinkingBinding: "prefix"` binds as the field says, which is how a model the stopgap's id list
+  // never named (Claude Haiku 5.5) gets the same request.
+  const bindsThinking = (modelId: string) =>
+    bindsThinkingToPrefixStopgap(modelId) || curatedRequestShape(provider, modelId)?.thinkingBinding === "prefix";
   const spec = curatedAnthropicAdaptiveThinking(provider, id) ? curatedEffortSpec(provider, id) : undefined;
   if (!spec || !spec.levels.includes("adaptive")) {
-    if (!bindsThinkingToPrefixStopgap(id)) {
+    if (!bindsThinking(id)) {
       return false;
     }
     const thinking = payload.thinking as { type?: unknown; display?: unknown } | undefined;
@@ -92,7 +96,7 @@ function legacyPatch(provider: string, id: string, thinkingLevel: string | undef
     return true;
   }
   const level = clampEffortLevel((thinkingLevel ?? spec.default) as EffortLevel, spec);
-  const binds = level !== "off" && level !== "minimal" && bindsThinkingToPrefixStopgap(id);
+  const binds = level !== "off" && level !== "minimal" && bindsThinking(id);
   const setEffort = (effort: EffortLevel | undefined) => {
     const existing =
       payload.output_config && typeof payload.output_config === "object" && !Array.isArray(payload.output_config)
