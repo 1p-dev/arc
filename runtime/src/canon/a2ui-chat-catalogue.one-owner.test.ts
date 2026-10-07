@@ -68,13 +68,15 @@ const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mjs", ".js", ".mts"]);
  */
 const KNOWN_RESTATEMENTS = [
   {
-    // The engine adapter stamps the version itself because the UI alias onto
-    // the canon module is not wired yet; once it is, this imports A2UI_VERSION.
-    root: "ui",
-    file: "components/ui-cards/host/engine.ts",
+    // The ajv envelope falls back to a literal (`card.version ?? "v0.9.1"`);
+    // `A2UI_VERSION` is one import away in the same package.
+    root: "runtime",
+    file: "ui-cards/validate.ts",
     rule: "the version string written out",
-    owner: "cards-spike / renderer",
+    owner: "cards-doors",
   },
+  // `ui/src/components/ui-cards/host/engine.ts` was pinned here for its
+  // `A2UI_VERSION` literal and imports the canon now (2026-10-08).
 ] as const;
 
 function isKnown(root: "runtime" | "ui", offence: string): boolean {

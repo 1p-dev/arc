@@ -369,6 +369,21 @@ describe("rule: enums enforced", () => {
     expect(refused(card({ id: "root", component: "Badge", label: "x", tone: "purple" }))[0].path).toBe("/components/0/tone");
   });
 
+  it("takes a bound Badge tone (the status pill moves through ui_update), a literal still from TONES, and no call", () => {
+    // Coordinator ruling, 2026-10-08. The templates bind it under relative and absolute paths.
+    expect(stored(card({ id: "root", component: "Badge", label: { path: "/state/label" }, tone: { path: "/state/tone" } }), "root").tone).toEqual({ path: "/state/tone" });
+    expect(stored(card({ id: "root", component: "Badge", label: "x", tone: { path: "badge/tone" } }), "root").tone).toEqual({ path: "badge/tone" });
+    expect(COMPONENTS.Badge.props.tone).toMatchObject({ kind: "enum", bindable: true, enum: TONES });
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "/__vault/x" } }))[0].path).toBe("/components/0/tone/path");
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "" } }))[0].path).toBe("/components/0/tone/path");
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { call: "formatString", args: { value: "info" } } }))[0].path).toBe("/components/0/tone");
+    expect(refused(card({ id: "root", component: "Badge", label: "x", tone: { path: "/t", extra: 1 } }))[0].path).toBe("/components/0/tone");
+    // The control: an enum prop the spec does not mark bindable still refuses a binding.
+    expect(COMPONENTS.Text.props.tone.bindable).toBeUndefined();
+    expect(refused(card(text("root", "x", { tone: { path: "/tone" } })))[0].path).toBe("/components/0/tone");
+    expect(refused(card({ id: "root", component: "Icon", name: { path: "/icon" } }))[0].path).toBe("/components/0/name");
+  });
+
   it("refuses the obscured text field with the VaultField hint", () => {
     const errors = refused(card({ id: "root", component: "TextField", label: "Password", variant: "obscured" }));
     expect(errors[0].hint).toContain("VaultField");

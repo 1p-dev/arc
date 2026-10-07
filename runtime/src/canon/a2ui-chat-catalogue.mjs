@@ -463,7 +463,16 @@ export const COMPONENTS = Object.freeze({
   }),
   // ── Easy's own ─────────────────────────────────────────────────────────
   Badge: Object.freeze({
-    props: Object.freeze({ ...COMMON_PROPS, label: requiredLabel, tone, busy: p("boolean", { bindable: true }), icon }),
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: requiredLabel,
+      // Bindable (coordinator ruling, 2026-10-08): the status card's live pill
+      // moves from Running to Done through ui_update, and each finding, place
+      // or event carries its own pill colour from the data.
+      tone: p("enum", { enum: TONES, bindable: true }),
+      busy: p("boolean", { bindable: true }),
+      icon,
+    }),
     children: "none",
   }),
   ChoiceCards: Object.freeze({
@@ -1535,6 +1544,14 @@ function checkProps(component, spec, ctx, actions, generated) {
         break;
       }
       case "enum": {
+        if (propSpec.bindable && isBinding(value)) {
+          // A bound enum prop (Badge.tone: the status card's live pill moves
+          // through ui_update on the data). The literal rule still holds for a
+          // literal; a function call is not taken, since its result could not
+          // be held to the enum here.
+          checked = checkPath(value.path, at + pointer("path"), ctx, false) ? { path: value.path } : undefined;
+          break;
+        }
         if (!propSpec.enum.includes(value)) {
           if (name === "TextField" && key === "variant" && value === "obscured") {
             ctx.fail(at, "obscured text fields are not available", "a secret belongs in a VaultField, whose value binds under /__vault/");

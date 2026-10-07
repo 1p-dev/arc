@@ -83,7 +83,11 @@ export interface PropSpec {
   readonly enum?: readonly string[];
   /** Characters for a string, items for a list. */
   readonly max?: number;
-  /** A `{ path }` binding may stand in for the literal. */
+  /**
+   * A `{ path }` binding may stand in for the literal. For an `enum` prop only
+   * a binding may (Badge.tone), never a function call; a literal must still be
+   * one of `enum`.
+   */
   readonly bindable?: boolean;
 }
 
