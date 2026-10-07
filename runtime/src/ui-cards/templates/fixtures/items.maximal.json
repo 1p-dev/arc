@@ -122,12 +122,7 @@
           },
           "action": {
             "event": {
-              "name": "choose",
-              "context": {
-                "selection": {
-                  "path": "/selection"
-                }
-              }
+              "name": "choose"
             }
           }
         }

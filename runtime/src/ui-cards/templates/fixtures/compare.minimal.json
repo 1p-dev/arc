@@ -29,11 +29,11 @@
           "id": "root",
           "component": "Column",
           "children": [
-            "options"
+            "columns"
           ]
         },
         {
-          "id": "option-name",
+          "id": "column-name",
           "component": "Text",
           "text": {
             "path": "title"
@@ -41,32 +41,32 @@
           "variant": "h4"
         },
         {
-          "id": "option-facts",
+          "id": "column-facts",
           "component": "FactList",
           "facts": {
             "path": "facts"
           }
         },
         {
-          "id": "option",
+          "id": "column",
           "component": "Column",
           "children": [
-            "option-name",
-            "option-facts"
+            "column-name",
+            "column-facts"
           ]
         },
         {
-          "id": "options",
+          "id": "columns",
           "component": "Grid",
           "children": {
-            "componentId": "option",
-            "path": "/options"
+            "componentId": "column",
+            "path": "/columns"
           }
         }
       ]
     },
     "data": {
-      "options": [
+      "columns": [
         {
           "value": "Plan A",
           "title": "Plan A",

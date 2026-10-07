@@ -72,12 +72,7 @@
           "label": "Approve",
           "action": {
             "event": {
-              "name": "approve",
-              "context": {
-                "keep": {
-                  "path": "/keep"
-                }
-              }
+              "name": "approve"
             }
           },
           "variant": "primary"

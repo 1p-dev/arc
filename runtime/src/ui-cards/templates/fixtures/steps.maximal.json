@@ -45,65 +45,16 @@
           "variant": "h3"
         },
         {
-          "id": "step-check",
-          "component": "CheckBox",
-          "label": {
-            "path": "label"
+          "id": "steps",
+          "component": "ChoicePicker",
+          "options": {
+            "path": "/steps"
           },
           "value": {
-            "path": "done"
-          }
-        },
-        {
-          "id": "step-text",
-          "component": "Text",
-          "text": {
-            "path": "text"
-          }
-        },
-        {
-          "id": "step-meta",
-          "component": "Text",
-          "text": {
-            "path": "meta"
+            "path": "/done"
           },
-          "variant": "caption"
-        },
-        {
-          "id": "step-image",
-          "component": "Image",
-          "url": {
-            "path": "image"
-          },
-          "description": {
-            "path": "alt"
-          },
-          "variant": "mediumFeature"
-        },
-        {
-          "id": "step-main",
-          "component": "Column",
-          "children": [
-            "step-check",
-            "step-text",
-            "step-meta",
-            "step-image"
-          ]
-        },
-        {
-          "id": "step",
-          "component": "Row",
-          "children": [
-            "step-main"
-          ]
-        },
-        {
-          "id": "steps",
-          "component": "List",
-          "children": {
-            "componentId": "step",
-            "path": "/steps"
-          }
+          "variant": "multipleSelection",
+          "displayStyle": "checkbox"
         },
         {
           "id": "submit",
@@ -111,12 +62,7 @@
           "label": "Done",
           "action": {
             "event": {
-              "name": "submit",
-              "context": {
-                "steps": {
-                  "path": "/steps"
-                }
-              }
+              "name": "submit"
             }
           },
           "variant": "primary"
@@ -127,27 +73,20 @@
       "title": "Before the movers come",
       "steps": [
         {
-          "number": "1",
           "label": "Defrost the freezer",
-          "text": "Leave the door open on towels.",
-          "meta": "Overnight",
-          "done": false
+          "value": "1",
+          "description": "Leave the door open on towels. · Overnight"
         },
         {
-          "number": "2",
           "label": "Photograph the meter readings",
-          "image": {
-            "workspace": "move/meters.jpg"
-          },
-          "alt": "Photograph the meter readings",
-          "done": false
+          "value": "2"
         },
         {
-          "number": "3",
           "label": "Pack a box of first-night things.",
-          "done": false
+          "value": "3"
         }
-      ]
+      ],
+      "done": []
     },
     "finalActions": [
       "submit"

@@ -72,12 +72,7 @@
           "label": "Send times",
           "action": {
             "event": {
-              "name": "choose",
-              "context": {
-                "selection": {
-                  "path": "/selection"
-                }
-              }
+              "name": "choose"
             }
           },
           "variant": "primary"

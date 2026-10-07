@@ -69,8 +69,9 @@
           "children": [
             "title",
             "description",
-            "options",
-            "verdict-block"
+            "columns",
+            "verdict-block",
+            "choices"
           ]
         },
         {
@@ -89,7 +90,7 @@
           }
         },
         {
-          "id": "option-image",
+          "id": "column-image",
           "component": "Image",
           "url": {
             "path": "image"
@@ -100,7 +101,7 @@
           "variant": "mediumFeature"
         },
         {
-          "id": "option-name",
+          "id": "column-name",
           "component": "Text",
           "text": {
             "path": "title"
@@ -108,7 +109,7 @@
           "variant": "h4"
         },
         {
-          "id": "option-price",
+          "id": "column-price",
           "component": "Text",
           "text": {
             "path": "price"
@@ -116,45 +117,28 @@
           "variant": "h5"
         },
         {
-          "id": "option-facts",
+          "id": "column-facts",
           "component": "FactList",
           "facts": {
             "path": "facts"
           }
         },
         {
-          "id": "option-choose",
-          "component": "Button",
-          "label": "Choose",
-          "action": {
-            "event": {
-              "name": "choose",
-              "context": {
-                "value": {
-                  "path": "value"
-                }
-              }
-            }
-          },
-          "variant": "primary"
-        },
-        {
-          "id": "option",
+          "id": "column",
           "component": "Column",
           "children": [
-            "option-image",
-            "option-name",
-            "option-price",
-            "option-facts",
-            "option-choose"
+            "column-image",
+            "column-name",
+            "column-price",
+            "column-facts"
           ]
         },
         {
-          "id": "options",
+          "id": "columns",
           "component": "Grid",
           "children": {
-            "componentId": "option",
-            "path": "/options"
+            "componentId": "column",
+            "path": "/columns"
           }
         },
         {
@@ -179,13 +163,30 @@
             "verdict-label",
             "verdict"
           ]
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "action": {
+            "event": {
+              "name": "choose"
+            }
+          },
+          "chooseLabel": "Choose"
         }
       ]
     },
     "data": {
       "title": "Your shortlist",
       "description": "On-the-road prices from the makers' sites today.",
-      "options": [
+      "columns": [
         {
           "value": "kestrel",
           "title": "Kestrel EV",
@@ -252,7 +253,28 @@
         }
       ],
       "verdict": "The Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town.",
-      "verdictLabel": "Verdict"
+      "verdictLabel": "Verdict",
+      "options": [
+        {
+          "value": "kestrel",
+          "title": "Kestrel EV",
+          "image": "https://images.example.com/cars/kestrel.jpg",
+          "imageAlt": "Kestrel EV",
+          "price": "£31,400"
+        },
+        {
+          "value": "arden",
+          "title": "Arden Hybrid",
+          "image": "https://images.example.com/cars/arden.jpg",
+          "imageAlt": "Arden Hybrid",
+          "price": "£28,950"
+        },
+        {
+          "value": "vela",
+          "title": "Vela Sport",
+          "price": "£36,200"
+        }
+      ]
     },
     "finalActions": [
       "choose"

@@ -35,12 +35,7 @@
           "columns": 2,
           "action": {
             "event": {
-              "name": "choose",
-              "context": {
-                "selection": {
-                  "path": "/selection"
-                }
-              }
+              "name": "choose"
             }
           },
           "chooseLabel": "Book"

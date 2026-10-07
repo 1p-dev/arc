@@ -79,12 +79,7 @@
           "variant": "mutuallyExclusive",
           "action": {
             "event": {
-              "name": "choose",
-              "context": {
-                "selection": {
-                  "path": "/selection"
-                }
-              }
+              "name": "choose"
             }
           },
           "chooseLabel": "Book a table"

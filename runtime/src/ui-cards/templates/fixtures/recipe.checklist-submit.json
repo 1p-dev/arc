@@ -91,53 +91,16 @@
           "variant": "overline"
         },
         {
-          "id": "step-check",
-          "component": "CheckBox",
-          "label": {
-            "path": "label"
+          "id": "steps",
+          "component": "ChoicePicker",
+          "options": {
+            "path": "/steps"
           },
           "value": {
-            "path": "done"
-          }
-        },
-        {
-          "id": "step-text",
-          "component": "Text",
-          "text": {
-            "path": "text"
-          }
-        },
-        {
-          "id": "step-meta",
-          "component": "Text",
-          "text": {
-            "path": "meta"
+            "path": "/done"
           },
-          "variant": "caption"
-        },
-        {
-          "id": "step-main",
-          "component": "Column",
-          "children": [
-            "step-check",
-            "step-text",
-            "step-meta"
-          ]
-        },
-        {
-          "id": "step",
-          "component": "Row",
-          "children": [
-            "step-main"
-          ]
-        },
-        {
-          "id": "steps",
-          "component": "List",
-          "children": {
-            "componentId": "step",
-            "path": "/steps"
-          }
+          "variant": "multipleSelection",
+          "displayStyle": "checkbox"
         },
         {
           "id": "submit",
@@ -145,12 +108,7 @@
           "label": "Cooked",
           "action": {
             "event": {
-              "name": "submit",
-              "context": {
-                "steps": {
-                  "path": "/steps"
-                }
-              }
+              "name": "submit"
             }
           },
           "variant": "primary"
@@ -180,23 +138,21 @@
       "methodLabel": "Method",
       "steps": [
         {
-          "number": "1",
           "label": "Whisk",
-          "text": "Whisk everything smooth.",
-          "done": false
+          "value": "1",
+          "description": "Whisk everything smooth."
         },
         {
-          "number": "2",
           "label": "Rest",
-          "meta": "30 min",
-          "done": false
+          "value": "2",
+          "description": "30 min"
         },
         {
-          "number": "3",
           "label": "Fry",
-          "done": false
+          "value": "3"
         }
-      ]
+      ],
+      "done": []
     },
     "finalActions": [
       "submit"

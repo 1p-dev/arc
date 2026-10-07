@@ -100,12 +100,7 @@
           "label": "Buy this one",
           "action": {
             "event": {
-              "name": "choose",
-              "context": {
-                "value": {
-                  "path": "/item/value"
-                }
-              }
+              "name": "choose"
             }
           },
           "variant": "primary"
