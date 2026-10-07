@@ -67,16 +67,10 @@ const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mjs", ".js", ".mts"]);
  * without the owning lane named and a reason.
  */
 const KNOWN_RESTATEMENTS = [
-  {
-    // The ajv envelope falls back to a literal (`card.version ?? "v0.9.1"`);
-    // `A2UI_VERSION` is one import away in the same package.
-    root: "runtime",
-    file: "ui-cards/validate.ts",
-    rule: "the version string written out",
-    owner: "cards-doors",
-  },
   // `ui/src/components/ui-cards/host/engine.ts` was pinned here for its
-  // `A2UI_VERSION` literal and imports the canon now (2026-10-08).
+  // `A2UI_VERSION` literal and imports the canon now (2026-10-08); so was
+  // `runtime/src/ui-cards/validate.ts`, whose ajv envelope read the version
+  // from the canon from the doors wiring series on (2026-10-08).
 ] as const;
 
 function isKnown(root: "runtime" | "ui", offence: string): boolean {
