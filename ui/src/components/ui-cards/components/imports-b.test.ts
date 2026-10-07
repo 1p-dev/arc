@@ -27,6 +27,7 @@ const LANE_FILES = [
   "SortableList.tsx",
   "Stepper.tsx",
   "VaultField.tsx",
+  "contract.ts",
   "form-context-b.ts",
   "props-b.ts",
   "shared-b.tsx",

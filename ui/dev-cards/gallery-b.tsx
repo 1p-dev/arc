@@ -118,7 +118,7 @@ function ChoiceScene() {
       <Card title="Several, with min 2 and max 3" sub="multipleSelection">
         <ChoiceCards {...host("slots")} label="Delivery slots" variant="multipleSelection" min={2} max={3} options={MANY.slice(0, 6)} action={{ event: { name: "slots" } }} chooseLabel="Confirm slots" />
       </Card>
-      <Card title="Twelve options, four columns, compact, read-only" sub="readOnly dims nothing and locks everything">
+      <Card title="Twelve options, four columns, compact, read-only" sub="readOnly locks the group and dims what was not picked">
         <ChoiceCards {...host("twelve", { density: "compact", readOnly: true })} label="Slots" options={MANY} columns={4} value="t4" />
       </Card>
     </Turn>
