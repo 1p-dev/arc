@@ -84,6 +84,8 @@ const TestVoice = lazyWithRetry(() => import("./pages/TestVoice"));
 const WorkspaceSelector = lazyWithRetry(() => import("./pages/WorkspaceSelector"));
 const WorkspaceFiles = lazyWithRetry(() => import("./pages/WorkspaceFiles"));
 const DebugSessions = lazyWithRetry(() => import("./pages/DebugSessions"));
+// Slice-0 spike of the agent cards engine (planning/ui-cards/lanes/spike.md): a dev route, removed with the spike.
+const CardsSpike = lazyWithRetry(() => import("./components/ui-cards/spike/SpikePage"));
 const CronJobs = lazyWithRetry(() => import("./pages/CronJobs"));
 const FlowRuns = lazyWithRetry(() => import("./pages/FlowRuns"));
 const FlowRunDetail = lazyWithRetry(() => import("./pages/FlowRunDetail"));
@@ -211,6 +213,7 @@ const appRoutes = (
       <Route path="/manage/memories/:slug" element={<Memories />} />
       <Route path="/manage/memories/:slug/:tab" element={<Memories />} />
       <Route path="/debug/sessions" element={<DebugSessions />} />
+      <Route path="/debug/cards-spike" element={<CardsSpike />} />
       <Route path="/automations" element={<AutomationsHub />} />
       {/* Hub views are routed, so each tab is a real URL. */}
       <Route path="/automations/:view" element={<AutomationsHub />} />
