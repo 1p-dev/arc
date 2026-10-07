@@ -32,6 +32,7 @@ import { makeZeroUsageSnapshot, normalizeUsage, type AssistantUsageSnapshot, typ
 import { log } from "./logger.js";
 import { dropThinkingBlocks } from "./thinking.js";
 import { describeUnknownError } from "./utils.js";
+import { neutraliseUiResponseMarkersForModel } from "../../ui-cards/model-context.js";
 
 const GOOGLE_TURN_ORDERING_CUSTOM_TYPE = "google-turn-ordering-bootstrap";
 const GOOGLE_SCHEMA_UNSUPPORTED_KEYWORDS = new Set([
@@ -552,10 +553,14 @@ export async function sanitizeSessionHistory(params: {
   const withoutAborted = params.messages.filter(
     (m) => !(m as unknown as Record<string, unknown>).openclawAbort && !isTeamChatOutgoingMirror(m),
   );
+  // A `ui_response` marker that did not come through a card press (typed, a
+  // peer, a channel, a harness) is quoted text to the model, never an answer
+  // (planning/ui-cards, marker hygiene).
+  const withoutForgedMarkers = neutraliseUiResponseMarkersForModel(withoutAborted);
   // Every typed system entry is agent context. Convert legacy assistant-role
   // notices and user-role entries into the same labelled user-context shape;
   // UI visibility remains a separate concern.
-  const withSystemMessages = prepareSystemMessagesForModel(withoutAborted);
+  const withSystemMessages = prepareSystemMessagesForModel(withoutForgedMarkers);
   // A remote live voice call's lines (Fast voice): each headed with its speaker
   // and time, and the voice model's turned into context rather than replayed
   // as the agent's own turns. Before turn validation merges adjacent rows.
