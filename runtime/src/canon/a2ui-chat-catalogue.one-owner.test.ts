@@ -68,14 +68,6 @@ const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mjs", ".js", ".mts"]);
  */
 const KNOWN_RESTATEMENTS = [
   {
-    // Written before the canon module existed; `LIMITS` is importable from
-    // `../../../canon/a2ui-chat-catalogue.mjs` and the copy should go.
-    root: "runtime",
-    file: "ui-cards/templates/testing/s1-limits.ts",
-    rule: "a limit restated as a number",
-    owner: "cards-templates",
-  },
-  {
     // The engine adapter stamps the version itself because the UI alias onto
     // the canon module is not wired yet; once it is, this imports A2UI_VERSION.
     root: "ui",

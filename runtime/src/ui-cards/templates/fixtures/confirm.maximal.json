@@ -30,7 +30,7 @@
           "text": {
             "path": "/title"
           },
-          "usageHint": "h3"
+          "variant": "h3"
         },
         {
           "id": "body",
@@ -42,20 +42,20 @@
         {
           "id": "message",
           "component": "TextField",
-          "textFieldType": "longText",
+          "label": "Reply",
+          "variant": "longText",
           "value": {
             "path": "/message"
-          },
-          "label": "Reply"
+          }
         },
         {
           "id": "actions",
           "component": "Row",
-          "distribution": "end",
           "children": [
             "cancel",
             "confirm"
-          ]
+          ],
+          "justify": "end"
         },
         {
           "id": "cancel",

@@ -1,0 +1,87 @@
+{
+  "input": {
+    "name": "confirm",
+    "data": {
+      "title": "Send this reply?",
+      "message": "Hi Ana,\n\nTuesday at 10 works for me."
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "message",
+            "actions"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "message",
+          "component": "TextField",
+          "label": "Message",
+          "variant": "longText",
+          "value": {
+            "path": "/message"
+          }
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "cancel",
+            "confirm"
+          ],
+          "justify": "end"
+        },
+        {
+          "id": "cancel",
+          "component": "Button",
+          "label": {
+            "path": "/cancelLabel"
+          },
+          "action": {
+            "event": {
+              "name": "cancel"
+            }
+          }
+        },
+        {
+          "id": "confirm",
+          "component": "Button",
+          "label": {
+            "path": "/confirmLabel"
+          },
+          "action": {
+            "event": {
+              "name": "confirm"
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Send this reply?",
+      "message": "Hi Ana,\n\nTuesday at 10 works for me.",
+      "confirmLabel": "Confirm",
+      "cancelLabel": "Cancel"
+    },
+    "finalActions": [
+      "confirm",
+      "cancel"
+    ],
+    "wait": true,
+    "title": "Send this reply?"
+  }
+}

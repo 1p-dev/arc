@@ -23,16 +23,16 @@
           "text": {
             "path": "/title"
           },
-          "usageHint": "h3"
+          "variant": "h3"
         },
         {
           "id": "actions",
           "component": "Row",
-          "distribution": "end",
           "children": [
             "cancel",
             "confirm"
-          ]
+          ],
+          "justify": "end"
         },
         {
           "id": "cancel",

@@ -35,11 +35,16 @@
         {
           "id": "root",
           "component": "FormFlow",
+          "action": {
+            "event": {
+              "name": "submit"
+            }
+          },
           "children": [
             "field-0"
           ],
           "submitLabel": "Submit",
-          "skippable": true,
+          "allowSkip": true,
           "autoSubmit": true
         },
         {
@@ -49,21 +54,21 @@
           "required": true,
           "options": [
             {
-              "value": "admin",
               "label": "Admin (admin@example.com)",
+              "value": "admin",
               "description": "Change the admin account password"
             },
             {
-              "value": "dev",
               "label": "Developer (dev@example.com)",
+              "value": "dev",
               "description": "Change the developer account password"
             },
             {
-              "value": "both",
-              "label": "Both accounts"
+              "label": "Both accounts",
+              "value": "both"
             }
           ],
-          "multiple": false,
+          "variant": "mutuallyExclusive",
           "value": {
             "path": "/answers/account"
           }

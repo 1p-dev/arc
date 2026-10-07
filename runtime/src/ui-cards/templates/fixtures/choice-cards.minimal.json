@@ -34,11 +34,15 @@
           "value": {
             "path": "/selection"
           },
-          "choose": true,
+          "action": {
+            "event": {
+              "name": "choose"
+            }
+          },
           "chooseLabel": {
             "path": "/chooseLabel"
           },
-          "multiple": false
+          "variant": "mutuallyExclusive"
         }
       ]
     },

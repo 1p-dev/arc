@@ -21,11 +21,16 @@
         {
           "id": "root",
           "component": "FormFlow",
+          "action": {
+            "event": {
+              "name": "submit"
+            }
+          },
           "children": [
             "field-0"
           ],
           "submitLabel": "Submit",
-          "skippable": true
+          "allowSkip": true
         },
         {
           "id": "field-0",
@@ -34,7 +39,7 @@
           "description": "The address you want to connect.",
           "required": true,
           "placeholder": "address",
-          "textFieldType": "shortText",
+          "variant": "shortText",
           "value": {
             "path": "/answers/address"
           }

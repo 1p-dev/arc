@@ -29,11 +29,16 @@
         {
           "id": "root",
           "component": "FormFlow",
+          "action": {
+            "event": {
+              "name": "submit"
+            }
+          },
           "children": [
             "field-0"
           ],
           "submitLabel": "Submit",
-          "skippable": true
+          "allowSkip": true
         },
         {
           "id": "field-0",
@@ -41,15 +46,15 @@
           "label": "Region",
           "options": [
             {
-              "value": "eu",
-              "label": "Europe"
+              "label": "Europe",
+              "value": "eu"
             },
             {
-              "value": "us",
-              "label": "United States"
+              "label": "United States",
+              "value": "us"
             }
           ],
-          "multiple": false,
+          "variant": "mutuallyExclusive",
           "allowCustom": true,
           "value": {
             "path": "/answers/region"
