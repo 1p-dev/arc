@@ -1,0 +1,141 @@
+{
+  "input": {
+    "name": "detail",
+    "data": {
+      "name": "Kindle Paperwhite",
+      "offers": [
+        {
+          "name": "Maker's store",
+          "price": 149.99,
+          "priceCurrency": "GBP",
+          "url": "https://www.example.com/kindle"
+        },
+        {
+          "name": "Refurbished",
+          "price": "£109"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "name",
+            "offers-label",
+            "offer-list"
+          ]
+        },
+        {
+          "id": "name",
+          "component": "Text",
+          "text": {
+            "path": "/name"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "offers-label",
+          "component": "Text",
+          "text": {
+            "path": "/offersLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "offer-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "offer-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "offer-links",
+          "component": "Row",
+          "children": {
+            "componentId": "offer-link",
+            "path": "links"
+          }
+        },
+        {
+          "id": "offer-main",
+          "component": "Column",
+          "children": [
+            "offer-title",
+            "offer-links"
+          ]
+        },
+        {
+          "id": "offer-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "offer-side",
+          "component": "Column",
+          "children": [
+            "offer-price"
+          ]
+        },
+        {
+          "id": "offer-row",
+          "component": "Row",
+          "children": [
+            "offer-main",
+            "offer-side"
+          ]
+        },
+        {
+          "id": "offer-list",
+          "component": "List",
+          "children": {
+            "componentId": "offer-row",
+            "path": "/offers"
+          }
+        }
+      ]
+    },
+    "data": {
+      "name": "Kindle Paperwhite",
+      "offersLabel": "Where to buy",
+      "offers": [
+        {
+          "value": "Maker's store",
+          "title": "Maker's store",
+          "price": "£149.99",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.example.com/kindle"
+            }
+          ]
+        },
+        {
+          "value": "Refurbished",
+          "title": "Refurbished",
+          "price": "£109"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

@@ -1,0 +1,126 @@
+{
+  "input": {
+    "name": "hotels",
+    "data": {
+      "title": "Three nights in Munich",
+      "description": "Fri 17 to Mon 20 Oct, 1 room.",
+      "nights": 3,
+      "hotels": [
+        {
+          "id": "lindenhof",
+          "name": "The Lindenhof",
+          "image": "https://images.example.com/rooms/lindenhof.jpg",
+          "alt": "A bright double room",
+          "address": "Altstadt, 0.3 mi from Marienplatz",
+          "ratingValue": 4.6,
+          "reviewCount": 1890,
+          "totalPrice": 612,
+          "nightlyPrice": 204,
+          "priceCurrency": "GBP",
+          "badge": {
+            "text": "Free cancellation",
+            "tone": "success"
+          }
+        },
+        {
+          "id": "isarblick",
+          "name": "Hotel Isarblick",
+          "address": "Au-Haidhausen, riverside",
+          "ratingValue": 4.4,
+          "totalPrice": "£489",
+          "nightlyPrice": "£163",
+          "badge": {
+            "text": "Breakfast included",
+            "tone": "info"
+          }
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "choices"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "columns": 2,
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Book"
+        }
+      ]
+    },
+    "data": {
+      "title": "Three nights in Munich",
+      "description": "Fri 17 to Mon 20 Oct, 1 room.",
+      "nights": 3,
+      "options": [
+        {
+          "value": "lindenhof",
+          "title": "The Lindenhof",
+          "description": "Altstadt, 0.3 mi from Marienplatz",
+          "image": "https://images.example.com/rooms/lindenhof.jpg",
+          "imageAlt": "A bright double room",
+          "price": "£612",
+          "meta": "4.6 ★ (1,890) · total · £204 a night",
+          "badge": "Free cancellation",
+          "tone": "success"
+        },
+        {
+          "value": "isarblick",
+          "title": "Hotel Isarblick",
+          "description": "Au-Haidhausen, riverside",
+          "price": "£489",
+          "meta": "4.4 ★ · total · £163 a night",
+          "badge": "Breakfast included",
+          "tone": "info"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "Three nights in Munich"
+  }
+}

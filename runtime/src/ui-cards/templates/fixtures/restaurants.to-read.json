@@ -1,0 +1,172 @@
+{
+  "input": {
+    "name": "restaurants",
+    "data": {
+      "restaurants": [
+        {
+          "name": "Ember & Rye",
+          "servesCuisine": "Modern British",
+          "priceRange": "££",
+          "ratingValue": 4.7,
+          "reviewCount": 812,
+          "openingHours": "Mon to Sat 12:00 to 23:00",
+          "hasMap": "https://maps.example.com/?q=ember",
+          "telephone": "020 7946 0001"
+        },
+        {
+          "name": "Harbour Noodle Bar",
+          "servesCuisine": "Japanese",
+          "priceRange": "£",
+          "badge": {
+            "text": "Closes soon",
+            "tone": "warning"
+          }
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "places"
+          ]
+        },
+        {
+          "id": "place-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "place-line",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "place-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "place-hours",
+          "component": "Text",
+          "text": {
+            "path": "details"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-phone",
+          "component": "Text",
+          "text": {
+            "path": "phone"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "place-links",
+          "component": "Row",
+          "children": {
+            "componentId": "place-link",
+            "path": "links"
+          }
+        },
+        {
+          "id": "place-details",
+          "component": "Column",
+          "children": [
+            "place-hours",
+            "place-phone",
+            "place-links"
+          ]
+        },
+        {
+          "id": "place-more",
+          "component": "Disclosure",
+          "summary": {
+            "path": "/detailsLabel"
+          },
+          "child": "place-details"
+        },
+        {
+          "id": "place-main",
+          "component": "Column",
+          "children": [
+            "place-name",
+            "place-line",
+            "place-badge",
+            "place-more"
+          ]
+        },
+        {
+          "id": "place",
+          "component": "Row",
+          "children": [
+            "place-main"
+          ]
+        },
+        {
+          "id": "places",
+          "component": "List",
+          "children": {
+            "componentId": "place",
+            "path": "/restaurants"
+          }
+        }
+      ]
+    },
+    "data": {
+      "restaurants": [
+        {
+          "value": "Ember & Rye",
+          "title": "Ember & Rye",
+          "description": "Modern British · ££ · 4.7 ★ (812)",
+          "links": [
+            {
+              "label": "Map",
+              "href": "https://maps.example.com/?q=ember"
+            }
+          ],
+          "details": "Mon to Sat 12:00 to 23:00",
+          "phone": "020 7946 0001"
+        },
+        {
+          "value": "Harbour Noodle Bar",
+          "title": "Harbour Noodle Bar",
+          "description": "Japanese · £",
+          "badge": {
+            "label": "Closes soon",
+            "tone": "warning"
+          }
+        }
+      ],
+      "detailsLabel": "Details"
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "input": {
+    "name": "places",
+    "data": {
+      "places": [
+        {
+          "name": "Hyde Park"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "places"
+          ]
+        },
+        {
+          "id": "place-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "place-main",
+          "component": "Column",
+          "children": [
+            "place-name"
+          ]
+        },
+        {
+          "id": "place",
+          "component": "Row",
+          "children": [
+            "place-main"
+          ]
+        },
+        {
+          "id": "places",
+          "component": "List",
+          "children": {
+            "componentId": "place",
+            "path": "/places"
+          }
+        }
+      ]
+    },
+    "data": {
+      "places": [
+        {
+          "value": "Hyde Park",
+          "title": "Hyde Park"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

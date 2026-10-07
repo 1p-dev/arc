@@ -1,0 +1,172 @@
+{
+  "input": {
+    "name": "stats",
+    "data": {
+      "title": "This week at the bakery",
+      "stats": [
+        {
+          "name": "Revenue",
+          "value": 12480,
+          "unit": "GBP",
+          "change": "+8.2%",
+          "changeLabel": "vs last week"
+        },
+        {
+          "name": "Orders",
+          "value": 1236,
+          "change": 41,
+          "changeLabel": "vs last week"
+        },
+        {
+          "name": "Waste",
+          "value": "3.1%",
+          "change": -0.4,
+          "good": "down",
+          "changeLabel": "vs last week"
+        },
+        {
+          "name": "Refunds",
+          "value": 6,
+          "change": 2,
+          "good": "down",
+          "description": "Two late deliveries on Saturday."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "stats"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "stat-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "stat-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "stat-change-badge",
+          "component": "Badge",
+          "label": {
+            "path": "change/label"
+          },
+          "tone": {
+            "path": "change/tone"
+          }
+        },
+        {
+          "id": "stat-change-label",
+          "component": "Text",
+          "text": {
+            "path": "changeLabel"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "stat-change",
+          "component": "Row",
+          "children": [
+            "stat-change-badge",
+            "stat-change-label"
+          ]
+        },
+        {
+          "id": "stat-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "stat",
+          "component": "Column",
+          "children": [
+            "stat-label",
+            "stat-value",
+            "stat-change",
+            "stat-description"
+          ]
+        },
+        {
+          "id": "stats",
+          "component": "Grid",
+          "children": {
+            "componentId": "stat",
+            "path": "/stats"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "This week at the bakery",
+      "stats": [
+        {
+          "label": "Revenue",
+          "value": "12,480 GBP",
+          "change": {
+            "label": "+8.2%",
+            "tone": "success"
+          },
+          "changeLabel": "vs last week"
+        },
+        {
+          "label": "Orders",
+          "value": "1,236",
+          "change": {
+            "label": "+41",
+            "tone": "success"
+          },
+          "changeLabel": "vs last week"
+        },
+        {
+          "label": "Waste",
+          "value": "3.1%",
+          "change": {
+            "label": "-0.4",
+            "tone": "success"
+          },
+          "changeLabel": "vs last week"
+        },
+        {
+          "label": "Refunds",
+          "value": "6",
+          "change": {
+            "label": "+2",
+            "tone": "danger"
+          },
+          "description": "Two late deliveries on Saturday."
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "This week at the bakery"
+  }
+}

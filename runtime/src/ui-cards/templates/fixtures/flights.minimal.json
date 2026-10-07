@@ -1,0 +1,68 @@
+{
+  "input": {
+    "name": "flights",
+    "data": {
+      "flights": [
+        {
+          "departureTime": "07:15",
+          "arrivalTime": "10:05",
+          "departureAirport": "LHR",
+          "arrivalAirport": "MUC",
+          "price": 142,
+          "priceCurrency": "GBP"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "choices"
+          ]
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "columns": 1,
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Book"
+        }
+      ]
+    },
+    "data": {
+      "options": [
+        {
+          "value": "07:15 LHR → MUC",
+          "title": "07:15 → 10:05",
+          "description": "LHR → MUC",
+          "price": "£142"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

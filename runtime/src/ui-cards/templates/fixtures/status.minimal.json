@@ -1,0 +1,46 @@
+{
+  "input": {
+    "name": "status",
+    "data": {
+      "state": {
+        "label": "Queued"
+      }
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "state"
+          ]
+        },
+        {
+          "id": "state",
+          "component": "Badge",
+          "label": {
+            "path": "/state/label"
+          },
+          "tone": {
+            "path": "/state/tone"
+          },
+          "busy": {
+            "path": "/state/busy"
+          }
+        }
+      ]
+    },
+    "data": {
+      "state": {
+        "label": "Queued",
+        "tone": "info",
+        "busy": false
+      }
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

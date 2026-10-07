@@ -1,0 +1,66 @@
+{
+  "input": {
+    "name": "people",
+    "data": {
+      "people": [
+        {
+          "name": "Priya Shah"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "people"
+          ]
+        },
+        {
+          "id": "person-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "person-main",
+          "component": "Column",
+          "children": [
+            "person-name"
+          ]
+        },
+        {
+          "id": "person",
+          "component": "Row",
+          "children": [
+            "person-main"
+          ]
+        },
+        {
+          "id": "people",
+          "component": "List",
+          "children": {
+            "componentId": "person",
+            "path": "/people"
+          }
+        }
+      ]
+    },
+    "data": {
+      "people": [
+        {
+          "value": "Priya Shah",
+          "title": "Priya Shah"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

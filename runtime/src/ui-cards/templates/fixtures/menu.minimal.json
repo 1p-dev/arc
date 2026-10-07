@@ -1,0 +1,115 @@
+{
+  "input": {
+    "name": "menu",
+    "data": {
+      "sections": [
+        {
+          "name": "Mains",
+          "items": [
+            {
+              "name": "Lamb shoulder"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "sections"
+          ]
+        },
+        {
+          "id": "dish-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "dish-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          }
+        },
+        {
+          "id": "dish-head",
+          "component": "Row",
+          "children": [
+            "dish-name",
+            "dish-price"
+          ],
+          "justify": "spaceBetween"
+        },
+        {
+          "id": "dish-main",
+          "component": "Column",
+          "children": [
+            "dish-head"
+          ]
+        },
+        {
+          "id": "dish",
+          "component": "Row",
+          "children": [
+            "dish-main"
+          ]
+        },
+        {
+          "id": "section-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "section-dishes",
+          "component": "List",
+          "children": {
+            "componentId": "dish",
+            "path": "items"
+          }
+        },
+        {
+          "id": "section",
+          "component": "Column",
+          "children": [
+            "section-name",
+            "section-dishes"
+          ]
+        },
+        {
+          "id": "sections",
+          "component": "List",
+          "children": {
+            "componentId": "section",
+            "path": "/sections"
+          }
+        }
+      ]
+    },
+    "data": {
+      "sections": [
+        {
+          "name": "Mains",
+          "items": [
+            {
+              "title": "Lamb shoulder"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

@@ -1,0 +1,238 @@
+{
+  "input": {
+    "name": "recipe",
+    "data": {
+      "title": "Cardamom buns",
+      "description": "Soft, sticky and better the same day.",
+      "image": "https://images.example.com/food/buns.jpg",
+      "alt": "Knotted buns on a tray",
+      "recipeYield": "12 buns",
+      "prepTime": "30 min",
+      "cookTime": "15 min",
+      "totalTime": "2 h 45 min",
+      "ingredients": [
+        "500 g strong white flour",
+        "7 g dried yeast",
+        "2 tsp ground cardamom",
+        "75 g butter, soft"
+      ],
+      "steps": [
+        {
+          "name": "Make the dough",
+          "text": "Mix, then knead for 10 minutes until smooth.",
+          "duration": "10 min"
+        },
+        {
+          "name": "Prove",
+          "text": "Cover and leave somewhere warm until doubled.",
+          "duration": "1 h 30 min"
+        },
+        {
+          "text": "Shape into knots, prove again for 30 minutes, then bake at 200 °C."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "image",
+            "facts",
+            "ingredients-label",
+            "ingredients",
+            "method-label",
+            "steps"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "image",
+          "component": "Image",
+          "url": {
+            "path": "/image"
+          },
+          "description": {
+            "path": "/alt"
+          },
+          "variant": "largeFeature"
+        },
+        {
+          "id": "facts",
+          "component": "FactList",
+          "facts": {
+            "path": "/facts"
+          }
+        },
+        {
+          "id": "ingredients-label",
+          "component": "Text",
+          "text": {
+            "path": "/ingredientsLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "ingredient",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "ingredients",
+          "component": "List",
+          "children": {
+            "componentId": "ingredient",
+            "path": "/ingredients"
+          }
+        },
+        {
+          "id": "method-label",
+          "component": "Text",
+          "text": {
+            "path": "/methodLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "step-name",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-text",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "step-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "step-number",
+          "component": "Text",
+          "text": {
+            "path": "number"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-main",
+          "component": "Column",
+          "children": [
+            "step-name",
+            "step-text",
+            "step-meta"
+          ]
+        },
+        {
+          "id": "step",
+          "component": "Row",
+          "children": [
+            "step-number",
+            "step-main"
+          ]
+        },
+        {
+          "id": "steps",
+          "component": "List",
+          "children": {
+            "componentId": "step",
+            "path": "/steps"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Cardamom buns",
+      "description": "Soft, sticky and better the same day.",
+      "image": "https://images.example.com/food/buns.jpg",
+      "alt": "Knotted buns on a tray",
+      "facts": [
+        {
+          "label": "Serves",
+          "value": "12 buns"
+        },
+        {
+          "label": "Prep",
+          "value": "30 min"
+        },
+        {
+          "label": "Cook",
+          "value": "15 min"
+        },
+        {
+          "label": "Total",
+          "value": "2 h 45 min"
+        }
+      ],
+      "ingredientsLabel": "Ingredients",
+      "ingredients": [
+        {
+          "text": "500 g strong white flour"
+        },
+        {
+          "text": "7 g dried yeast"
+        },
+        {
+          "text": "2 tsp ground cardamom"
+        },
+        {
+          "text": "75 g butter, soft"
+        }
+      ],
+      "methodLabel": "Method",
+      "steps": [
+        {
+          "number": "1",
+          "label": "Make the dough",
+          "text": "Mix, then knead for 10 minutes until smooth.",
+          "meta": "10 min"
+        },
+        {
+          "number": "2",
+          "label": "Prove",
+          "text": "Cover and leave somewhere warm until doubled.",
+          "meta": "1 h 30 min"
+        },
+        {
+          "number": "3",
+          "label": "Shape into knots, prove again for 30 minutes, then bake at 200 °C."
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Cardamom buns"
+  }
+}

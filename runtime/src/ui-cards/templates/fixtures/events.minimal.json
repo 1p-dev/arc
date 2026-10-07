@@ -1,0 +1,77 @@
+{
+  "input": {
+    "name": "events",
+    "data": {
+      "events": [
+        {
+          "name": "Harbourside market",
+          "startDate": "Sat 18 Oct, 10:00"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "event-list"
+          ]
+        },
+        {
+          "id": "event-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "event-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "event-main",
+          "component": "Column",
+          "children": [
+            "event-title",
+            "event-meta"
+          ]
+        },
+        {
+          "id": "event-row",
+          "component": "Row",
+          "children": [
+            "event-main"
+          ]
+        },
+        {
+          "id": "event-list",
+          "component": "List",
+          "children": {
+            "componentId": "event-row",
+            "path": "/events"
+          }
+        }
+      ]
+    },
+    "data": {
+      "events": [
+        {
+          "value": "Harbourside market",
+          "title": "Harbourside market",
+          "meta": "Sat 18 Oct, 10:00"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

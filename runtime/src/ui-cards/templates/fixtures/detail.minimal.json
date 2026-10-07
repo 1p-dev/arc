@@ -1,0 +1,35 @@
+{
+  "input": {
+    "name": "detail",
+    "data": {
+      "name": "Kindle Paperwhite"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "name"
+          ]
+        },
+        {
+          "id": "name",
+          "component": "Text",
+          "text": {
+            "path": "/name"
+          },
+          "variant": "h3"
+        }
+      ]
+    },
+    "data": {
+      "name": "Kindle Paperwhite"
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

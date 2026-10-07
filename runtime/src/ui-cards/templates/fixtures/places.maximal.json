@@ -1,0 +1,217 @@
+{
+  "input": {
+    "name": "places",
+    "data": {
+      "title": "Museums near you",
+      "places": [
+        {
+          "id": "tate",
+          "name": "Tate Modern",
+          "image": "https://images.example.com/places/tate.jpg",
+          "category": "Art museum",
+          "priceRange": "Free",
+          "ratingValue": 4.6,
+          "reviewCount": 98000,
+          "address": "Bankside",
+          "distance": "0.6 mi",
+          "openingHours": "Every day 10:00 to 18:00",
+          "badge": "Open now",
+          "telephone": "020 7946 0888",
+          "url": "https://www.example.com/tate",
+          "hasMap": "https://maps.example.com/?q=tate+modern"
+        },
+        {
+          "id": "design",
+          "name": "Design Museum",
+          "category": "Design museum",
+          "ratingValue": 4.5,
+          "distance": "2.8 mi"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "places"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "place-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "place-line",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "place-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "place-hours",
+          "component": "Text",
+          "text": {
+            "path": "details"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-phone",
+          "component": "Text",
+          "text": {
+            "path": "phone"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "place-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "place-links",
+          "component": "Row",
+          "children": {
+            "componentId": "place-link",
+            "path": "links"
+          }
+        },
+        {
+          "id": "place-details",
+          "component": "Column",
+          "children": [
+            "place-hours",
+            "place-phone",
+            "place-links"
+          ]
+        },
+        {
+          "id": "place-more",
+          "component": "Disclosure",
+          "summary": {
+            "path": "/detailsLabel"
+          },
+          "child": "place-details"
+        },
+        {
+          "id": "place-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "place-main",
+          "component": "Column",
+          "children": [
+            "place-name",
+            "place-line",
+            "place-meta",
+            "place-badge",
+            "place-more"
+          ]
+        },
+        {
+          "id": "place",
+          "component": "Row",
+          "children": [
+            "place-image",
+            "place-main"
+          ]
+        },
+        {
+          "id": "places",
+          "component": "List",
+          "children": {
+            "componentId": "place",
+            "path": "/places"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Museums near you",
+      "places": [
+        {
+          "value": "tate",
+          "title": "Tate Modern",
+          "description": "Art museum · Free · 4.6 ★ (98,000)",
+          "meta": "0.6 mi · Bankside",
+          "badge": {
+            "label": "Open now",
+            "tone": "success"
+          },
+          "image": "https://images.example.com/places/tate.jpg",
+          "alt": "Tate Modern",
+          "links": [
+            {
+              "label": "Map",
+              "href": "https://maps.example.com/?q=tate+modern"
+            },
+            {
+              "label": "Website",
+              "href": "https://www.example.com/tate"
+            }
+          ],
+          "details": "Every day 10:00 to 18:00",
+          "phone": "020 7946 0888"
+        },
+        {
+          "value": "design",
+          "title": "Design Museum",
+          "description": "Design museum · 4.5 ★",
+          "meta": "2.8 mi"
+        }
+      ],
+      "detailsLabel": "Details"
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Museums near you"
+  }
+}

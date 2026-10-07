@@ -1,0 +1,137 @@
+{
+  "input": {
+    "name": "steps",
+    "data": {
+      "title": "Change a bike tyre",
+      "steps": [
+        {
+          "name": "Release the brake",
+          "text": "Squeeze the calliper and lift the cable.",
+          "image": "https://images.example.com/bike/brake.jpg"
+        },
+        {
+          "name": "Lever off the tyre",
+          "duration": "2 min"
+        },
+        {
+          "text": "Seat the new tube and pump to 60 psi."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "steps"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "step-name",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-text",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "step-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "step-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "step-number",
+          "component": "Text",
+          "text": {
+            "path": "number"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-main",
+          "component": "Column",
+          "children": [
+            "step-name",
+            "step-text",
+            "step-meta",
+            "step-image"
+          ]
+        },
+        {
+          "id": "step",
+          "component": "Row",
+          "children": [
+            "step-number",
+            "step-main"
+          ]
+        },
+        {
+          "id": "steps",
+          "component": "List",
+          "children": {
+            "componentId": "step",
+            "path": "/steps"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Change a bike tyre",
+      "steps": [
+        {
+          "number": "1",
+          "label": "Release the brake",
+          "text": "Squeeze the calliper and lift the cable.",
+          "image": "https://images.example.com/bike/brake.jpg",
+          "alt": "Release the brake"
+        },
+        {
+          "number": "2",
+          "label": "Lever off the tyre",
+          "meta": "2 min"
+        },
+        {
+          "number": "3",
+          "label": "Seat the new tube and pump to 60 psi."
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Change a bike tyre"
+  }
+}

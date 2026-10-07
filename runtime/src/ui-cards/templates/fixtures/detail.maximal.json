@@ -1,0 +1,349 @@
+{
+  "input": {
+    "name": "detail",
+    "data": {
+      "name": "Sony WH-1000XM6",
+      "description": "Over-ear noise-cancelling headphones with a folding design.",
+      "image": "https://images.example.com/audio/xm6.jpg",
+      "alt": "Black over-ear headphones on a desk",
+      "ratingValue": 4.7,
+      "reviewCount": 2140,
+      "price": 399,
+      "priceCurrency": "GBP",
+      "facts": [
+        {
+          "label": "Battery",
+          "value": "30 hours"
+        },
+        {
+          "label": "Weight",
+          "value": "254 g"
+        },
+        {
+          "label": "Codecs",
+          "value": "AAC, LDAC"
+        }
+      ],
+      "verdict": "The quietest pair you can buy; wait for a sale if the price stings.",
+      "pros": [
+        "Best-in-class noise cancelling",
+        "Folds flat again"
+      ],
+      "cons": [
+        "Pricey",
+        "No aptX"
+      ],
+      "offers": [
+        {
+          "id": "maker",
+          "name": "Sony store",
+          "price": 399,
+          "priceCurrency": "GBP",
+          "meta": "Free delivery",
+          "url": "https://www.example.com/sony"
+        },
+        {
+          "id": "outlet",
+          "name": "Outlet",
+          "price": "£349",
+          "meta": "Refurbished, 1-year warranty"
+        }
+      ],
+      "sources": [
+        {
+          "name": "Maker's spec sheet",
+          "url": "https://www.example.com/sony/specs"
+        }
+      ],
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "image",
+            "name",
+            "summary",
+            "description",
+            "facts",
+            "verdict-block",
+            "pros-cons",
+            "offers-label",
+            "choices",
+            "sources-block"
+          ]
+        },
+        {
+          "id": "image",
+          "component": "Image",
+          "url": {
+            "path": "/image"
+          },
+          "description": {
+            "path": "/alt"
+          },
+          "variant": "largeFeature"
+        },
+        {
+          "id": "name",
+          "component": "Text",
+          "text": {
+            "path": "/name"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "summary",
+          "component": "Text",
+          "text": {
+            "path": "/summary"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "facts",
+          "component": "FactList",
+          "facts": {
+            "path": "/facts"
+          }
+        },
+        {
+          "id": "verdict-label",
+          "component": "Text",
+          "text": {
+            "path": "/verdictLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "verdict",
+          "component": "Text",
+          "text": {
+            "path": "/verdict"
+          }
+        },
+        {
+          "id": "verdict-block",
+          "component": "Column",
+          "children": [
+            "verdict-label",
+            "verdict"
+          ]
+        },
+        {
+          "id": "pros-point",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "pros-label",
+          "component": "Text",
+          "text": {
+            "path": "/prosLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "pros-list",
+          "component": "List",
+          "children": {
+            "componentId": "pros-point",
+            "path": "/pros"
+          }
+        },
+        {
+          "id": "pros-block",
+          "component": "Column",
+          "children": [
+            "pros-label",
+            "pros-list"
+          ]
+        },
+        {
+          "id": "cons-point",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "cons-label",
+          "component": "Text",
+          "text": {
+            "path": "/consLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "cons-list",
+          "component": "List",
+          "children": {
+            "componentId": "cons-point",
+            "path": "/cons"
+          }
+        },
+        {
+          "id": "cons-block",
+          "component": "Column",
+          "children": [
+            "cons-label",
+            "cons-list"
+          ]
+        },
+        {
+          "id": "pros-cons",
+          "component": "Row",
+          "children": [
+            "pros-block",
+            "cons-block"
+          ]
+        },
+        {
+          "id": "offers-label",
+          "component": "Text",
+          "text": {
+            "path": "/offersLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Choose"
+        },
+        {
+          "id": "source",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "sources-label",
+          "component": "Text",
+          "text": {
+            "path": "/sourcesLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "sources",
+          "component": "List",
+          "children": {
+            "componentId": "source",
+            "path": "/sources"
+          }
+        },
+        {
+          "id": "sources-block",
+          "component": "Column",
+          "children": [
+            "sources-label",
+            "sources"
+          ]
+        }
+      ]
+    },
+    "data": {
+      "name": "Sony WH-1000XM6",
+      "image": "https://images.example.com/audio/xm6.jpg",
+      "alt": "Black over-ear headphones on a desk",
+      "summary": "4.7 ★ (2,140) · £399",
+      "description": "Over-ear noise-cancelling headphones with a folding design.",
+      "facts": [
+        {
+          "label": "Battery",
+          "value": "30 hours"
+        },
+        {
+          "label": "Weight",
+          "value": "254 g"
+        },
+        {
+          "label": "Codecs",
+          "value": "AAC, LDAC"
+        }
+      ],
+      "verdict": "The quietest pair you can buy; wait for a sale if the price stings.",
+      "verdictLabel": "Verdict",
+      "pros": [
+        {
+          "text": "Best-in-class noise cancelling"
+        },
+        {
+          "text": "Folds flat again"
+        }
+      ],
+      "prosLabel": "Pros",
+      "cons": [
+        {
+          "text": "Pricey"
+        },
+        {
+          "text": "No aptX"
+        }
+      ],
+      "consLabel": "Cons",
+      "offersLabel": "Where to buy",
+      "options": [
+        {
+          "value": "maker",
+          "title": "Sony store",
+          "price": "£399",
+          "meta": "Free delivery"
+        },
+        {
+          "value": "outlet",
+          "title": "Outlet",
+          "price": "£349",
+          "meta": "Refurbished, 1-year warranty"
+        }
+      ],
+      "sources": [
+        {
+          "label": "Maker's spec sheet",
+          "href": "https://www.example.com/sony/specs"
+        }
+      ],
+      "sourcesLabel": "Sources"
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

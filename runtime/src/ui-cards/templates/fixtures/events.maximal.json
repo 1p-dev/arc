@@ -1,0 +1,106 @@
+{
+  "input": {
+    "name": "events",
+    "data": {
+      "title": "This weekend in Bristol",
+      "events": [
+        {
+          "id": "jazz",
+          "name": "Late-night jazz at the Old Vic",
+          "startDate": "Fri 17 Oct, 21:00",
+          "endDate": "23:30",
+          "location": "Bristol Old Vic",
+          "description": "A trio from Lisbon, with a late bar.",
+          "image": "https://images.example.com/events/jazz.jpg",
+          "price": 18,
+          "priceCurrency": "GBP",
+          "url": "https://tickets.example.com/jazz",
+          "badge": {
+            "text": "Few left",
+            "tone": "warning"
+          }
+        },
+        {
+          "id": "market",
+          "name": "Harbourside market",
+          "startDate": "Sat 18 Oct, 10:00",
+          "location": "Harbourside",
+          "price": "Free"
+        }
+      ],
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "choices"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Choose"
+        }
+      ]
+    },
+    "data": {
+      "title": "This weekend in Bristol",
+      "options": [
+        {
+          "value": "jazz",
+          "title": "Late-night jazz at the Old Vic",
+          "description": "A trio from Lisbon, with a late bar.",
+          "image": "https://images.example.com/events/jazz.jpg",
+          "imageAlt": "Late-night jazz at the Old Vic",
+          "price": "£18",
+          "meta": "Fri 17 Oct, 21:00 – 23:30 · Bristol Old Vic",
+          "badge": "Few left",
+          "tone": "warning"
+        },
+        {
+          "value": "market",
+          "title": "Harbourside market",
+          "price": "Free",
+          "meta": "Sat 18 Oct, 10:00 · Harbourside"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "This weekend in Bristol"
+  }
+}

@@ -1,0 +1,182 @@
+{
+  "input": {
+    "name": "flights",
+    "data": {
+      "title": "London to Munich, Fri 17 Oct",
+      "description": "1 adult, economy.",
+      "flights": [
+        {
+          "id": "nw-0715",
+          "airline": "Northwind",
+          "flightNumber": "NW 412",
+          "departureTime": "07:15",
+          "arrivalTime": "10:05",
+          "departureAirport": "LHR",
+          "arrivalAirport": "MUC",
+          "duration": "1h 50m",
+          "stops": 0,
+          "price": 142,
+          "priceCurrency": "GBP",
+          "priceNote": "return £263",
+          "fare": "Light, cabin bag only",
+          "details": [
+            {
+              "label": "Bags",
+              "value": "1 cabin bag up to 8 kg"
+            },
+            {
+              "label": "Changes",
+              "value": "Not permitted"
+            }
+          ]
+        },
+        {
+          "id": "sk-0940",
+          "airline": "Skylark",
+          "departureTime": "09:40",
+          "arrivalTime": "14:55",
+          "departureAirport": "LGW",
+          "arrivalAirport": "MUC",
+          "duration": "4h 15m",
+          "stops": "1 stop in AMS",
+          "price": "£98"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "choices",
+            "rules"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "columns": 1,
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Book"
+        },
+        {
+          "id": "rule-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "rule-facts",
+          "component": "FactList",
+          "facts": {
+            "path": "facts"
+          }
+        },
+        {
+          "id": "rule-set",
+          "component": "Column",
+          "children": [
+            "rule-title",
+            "rule-facts"
+          ]
+        },
+        {
+          "id": "rule-sets",
+          "component": "List",
+          "children": {
+            "componentId": "rule-set",
+            "path": "/rules"
+          }
+        },
+        {
+          "id": "rules",
+          "component": "Disclosure",
+          "summary": {
+            "path": "/detailsLabel"
+          },
+          "child": "rule-sets"
+        }
+      ]
+    },
+    "data": {
+      "title": "London to Munich, Fri 17 Oct",
+      "description": "1 adult, economy.",
+      "options": [
+        {
+          "value": "nw-0715",
+          "title": "07:15 → 10:05",
+          "description": "LHR → MUC · 1h 50m · Direct · Light, cabin bag only",
+          "price": "£142",
+          "meta": "Northwind · NW 412 · return £263"
+        },
+        {
+          "value": "sk-0940",
+          "title": "09:40 → 14:55",
+          "description": "LGW → MUC · 4h 15m · 1 stop in AMS",
+          "price": "£98",
+          "meta": "Skylark"
+        }
+      ],
+      "detailsLabel": "Fare rules",
+      "rules": [
+        {
+          "title": "07:15 LHR → MUC",
+          "facts": [
+            {
+              "label": "Bags",
+              "value": "1 cabin bag up to 8 kg"
+            },
+            {
+              "label": "Changes",
+              "value": "Not permitted"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "London to Munich, Fri 17 Oct"
+  }
+}

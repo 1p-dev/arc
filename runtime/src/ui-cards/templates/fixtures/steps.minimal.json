@@ -1,0 +1,75 @@
+{
+  "input": {
+    "name": "steps",
+    "data": {
+      "steps": [
+        {
+          "text": "Turn it off and on again."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "steps"
+          ]
+        },
+        {
+          "id": "step-name",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-number",
+          "component": "Text",
+          "text": {
+            "path": "number"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-main",
+          "component": "Column",
+          "children": [
+            "step-name"
+          ]
+        },
+        {
+          "id": "step",
+          "component": "Row",
+          "children": [
+            "step-number",
+            "step-main"
+          ]
+        },
+        {
+          "id": "steps",
+          "component": "List",
+          "children": {
+            "componentId": "step",
+            "path": "/steps"
+          }
+        }
+      ]
+    },
+    "data": {
+      "steps": [
+        {
+          "number": "1",
+          "label": "Turn it off and on again."
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

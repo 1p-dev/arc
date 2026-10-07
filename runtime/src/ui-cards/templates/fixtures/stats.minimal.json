@@ -1,0 +1,69 @@
+{
+  "input": {
+    "name": "stats",
+    "data": {
+      "stats": [
+        {
+          "name": "Revenue",
+          "value": 12480
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "stats"
+          ]
+        },
+        {
+          "id": "stat-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "stat-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "stat",
+          "component": "Column",
+          "children": [
+            "stat-label",
+            "stat-value"
+          ]
+        },
+        {
+          "id": "stats",
+          "component": "Grid",
+          "children": {
+            "componentId": "stat",
+            "path": "/stats"
+          }
+        }
+      ]
+    },
+    "data": {
+      "stats": [
+        {
+          "label": "Revenue",
+          "value": "12,480"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

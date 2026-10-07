@@ -1,0 +1,186 @@
+{
+  "input": {
+    "name": "items",
+    "data": {
+      "title": "Three e-bikes under £2,000",
+      "description": "All fold, all have hydraulic brakes.",
+      "items": [
+        {
+          "id": "brompton",
+          "name": "Brompton Electric C Line",
+          "description": "Folds in 20 seconds; 30 to 45 miles a charge.",
+          "image": "https://images.example.com/bikes/brompton.jpg",
+          "alt": "A folded green Brompton",
+          "price": 1995,
+          "priceCurrency": "GBP",
+          "ratingValue": 4.6,
+          "reviewCount": 812,
+          "meta": "16 kg",
+          "badge": {
+            "text": "Best for trains",
+            "tone": "success"
+          },
+          "url": "https://www.example.com/brompton"
+        },
+        {
+          "id": "tern",
+          "name": "Tern Vektron Q9",
+          "image": "https://images.example.com/bikes/tern.jpg",
+          "price": 1899,
+          "priceCurrency": "GBP",
+          "ratingValue": 4.4,
+          "meta": "22 kg"
+        },
+        {
+          "id": "fiido",
+          "name": "Fiido X",
+          "image": {
+            "workspace": "research/bikes/fiido.jpg"
+          },
+          "price": "£1,299",
+          "meta": "17.5 kg",
+          "badge": "Cheapest"
+        }
+      ],
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "deck"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "deck-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "deck-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "deck-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "deck-card",
+          "component": "Column",
+          "children": [
+            "deck-image",
+            "deck-title",
+            "deck-meta"
+          ]
+        },
+        {
+          "id": "deck",
+          "component": "CardStack",
+          "children": {
+            "componentId": "deck-card",
+            "path": "/items"
+          },
+          "choose": true,
+          "value": {
+            "path": "/selection"
+          },
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Three e-bikes under £2,000",
+      "description": "All fold, all have hydraulic brakes.",
+      "items": [
+        {
+          "value": "brompton",
+          "title": "Brompton Electric C Line",
+          "description": "Folds in 20 seconds; 30 to 45 miles a charge.",
+          "meta": "£1,995 · 16 kg · 4.6 ★ (812)",
+          "badge": {
+            "label": "Best for trains",
+            "tone": "success"
+          },
+          "image": "https://images.example.com/bikes/brompton.jpg",
+          "alt": "A folded green Brompton",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.example.com/brompton"
+            }
+          ]
+        },
+        {
+          "value": "tern",
+          "title": "Tern Vektron Q9",
+          "meta": "£1,899 · 22 kg · 4.4 ★",
+          "image": "https://images.example.com/bikes/tern.jpg",
+          "alt": "Tern Vektron Q9"
+        },
+        {
+          "value": "fiido",
+          "title": "Fiido X",
+          "meta": "£1,299 · 17.5 kg",
+          "badge": {
+            "label": "Cheapest",
+            "tone": "neutral"
+          },
+          "image": {
+            "workspace": "research/bikes/fiido.jpg"
+          },
+          "alt": "Fiido X"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "Three e-bikes under £2,000"
+  }
+}

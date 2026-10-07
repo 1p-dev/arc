@@ -1,0 +1,109 @@
+{
+  "input": {
+    "name": "people",
+    "data": {
+      "title": "Who can review the contract",
+      "people": [
+        {
+          "id": "priya",
+          "name": "Priya Shah",
+          "image": "https://images.example.com/people/priya.jpg",
+          "jobTitle": "Commercial lawyer",
+          "worksFor": "Shah & Co",
+          "description": "Reviewed our last two supplier contracts.",
+          "email": "priya@example.com",
+          "telephone": "020 7946 0000",
+          "url": "https://www.example.com/shah",
+          "badge": {
+            "text": "Available this week",
+            "tone": "success"
+          }
+        },
+        {
+          "id": "legal-agent",
+          "name": "Lex",
+          "image": {
+            "avatar": "lex"
+          },
+          "jobTitle": "Legal agent",
+          "worksFor": "Easy"
+        }
+      ],
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "choices"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Choose"
+        }
+      ]
+    },
+    "data": {
+      "title": "Who can review the contract",
+      "options": [
+        {
+          "value": "priya",
+          "title": "Priya Shah",
+          "description": "Reviewed our last two supplier contracts.",
+          "image": "https://images.example.com/people/priya.jpg",
+          "imageAlt": "Priya Shah",
+          "meta": "Commercial lawyer · Shah & Co · 020 7946 0000",
+          "badge": "Available this week",
+          "tone": "success"
+        },
+        {
+          "value": "legal-agent",
+          "title": "Lex",
+          "image": {
+            "avatar": "lex"
+          },
+          "imageAlt": "Lex",
+          "meta": "Legal agent · Easy"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "Who can review the contract"
+  }
+}

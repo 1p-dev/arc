@@ -1,0 +1,81 @@
+{
+  "input": {
+    "name": "places",
+    "data": {
+      "places": [
+        {
+          "id": "tate",
+          "name": "Tate Modern",
+          "category": "Art museum",
+          "distance": "0.6 mi",
+          "badge": "Open now"
+        },
+        {
+          "id": "design",
+          "name": "Design Museum",
+          "category": "Design museum",
+          "distance": "2.8 mi"
+        }
+      ],
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "choices"
+          ]
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Choose"
+        }
+      ]
+    },
+    "data": {
+      "options": [
+        {
+          "value": "tate",
+          "title": "Tate Modern",
+          "description": "Art museum",
+          "meta": "0.6 mi",
+          "badge": "Open now",
+          "tone": "success"
+        },
+        {
+          "value": "design",
+          "title": "Design Museum",
+          "description": "Design museum",
+          "meta": "2.8 mi"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

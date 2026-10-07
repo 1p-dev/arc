@@ -1,0 +1,124 @@
+{
+  "input": {
+    "name": "restaurants",
+    "data": {
+      "title": "Dinner near Borough",
+      "description": "Tonight, 4 people, walking distance.",
+      "restaurants": [
+        {
+          "id": "ember",
+          "name": "Ember & Rye",
+          "image": "https://images.example.com/food/ember.jpg",
+          "alt": "Charred leeks on a plate",
+          "servesCuisine": "Modern British",
+          "priceRange": "££",
+          "ratingValue": 4.7,
+          "reviewCount": 812,
+          "distance": "0.4 mi",
+          "openingHours": "Mon to Sat 12:00 to 23:00, Sun 12:00 to 21:00",
+          "badge": {
+            "text": "Open until 23:00",
+            "tone": "success"
+          },
+          "hasMap": "https://maps.example.com/?q=ember"
+        },
+        {
+          "id": "saffron",
+          "name": "Little Saffron",
+          "servesCuisine": "Persian",
+          "priceRange": "££",
+          "ratingValue": 4.6,
+          "reviewCount": 1264,
+          "distance": "0.7 mi",
+          "badge": {
+            "text": "Closes soon",
+            "tone": "warning"
+          }
+        }
+      ],
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "choices"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Book a table"
+        }
+      ]
+    },
+    "data": {
+      "title": "Dinner near Borough",
+      "description": "Tonight, 4 people, walking distance.",
+      "options": [
+        {
+          "value": "ember",
+          "title": "Ember & Rye",
+          "description": "Modern British · ££ · 4.7 ★ (812)",
+          "image": "https://images.example.com/food/ember.jpg",
+          "imageAlt": "Charred leeks on a plate",
+          "meta": "0.4 mi",
+          "badge": "Open until 23:00",
+          "tone": "success"
+        },
+        {
+          "value": "saffron",
+          "title": "Little Saffron",
+          "description": "Persian · ££ · 4.6 ★ (1,264)",
+          "meta": "0.7 mi",
+          "badge": "Closes soon",
+          "tone": "warning"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "Dinner near Borough"
+  }
+}

@@ -1,0 +1,168 @@
+{
+  "input": {
+    "name": "results",
+    "data": {
+      "title": "Site audit",
+      "mode": "findings",
+      "results": [
+        {
+          "title": "Images without alt text",
+          "severity": "high",
+          "location": "index.html:42",
+          "description": "Seven product images have no alt text."
+        },
+        {
+          "title": "Slow first paint",
+          "severity": "medium",
+          "location": "Home page",
+          "url": "https://www.example.com/report#paint"
+        },
+        {
+          "title": "Missing favicon",
+          "severity": "low"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "finding-list"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "finding-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "finding-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "finding-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "finding-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "finding-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "finding-links",
+          "component": "Row",
+          "children": {
+            "componentId": "finding-link",
+            "path": "links"
+          }
+        },
+        {
+          "id": "finding-main",
+          "component": "Column",
+          "children": [
+            "finding-title",
+            "finding-description",
+            "finding-meta",
+            "finding-badge",
+            "finding-links"
+          ]
+        },
+        {
+          "id": "finding-row",
+          "component": "Row",
+          "children": [
+            "finding-main"
+          ]
+        },
+        {
+          "id": "finding-list",
+          "component": "List",
+          "children": {
+            "componentId": "finding-row",
+            "path": "/results"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Site audit",
+      "results": [
+        {
+          "value": "Images without alt text",
+          "title": "Images without alt text",
+          "description": "Seven product images have no alt text.",
+          "meta": "index.html:42",
+          "badge": {
+            "label": "High",
+            "tone": "danger"
+          }
+        },
+        {
+          "value": "Slow first paint",
+          "title": "Slow first paint",
+          "meta": "Home page",
+          "badge": {
+            "label": "Medium",
+            "tone": "warning"
+          },
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.example.com/report#paint"
+            }
+          ]
+        },
+        {
+          "value": "Missing favicon",
+          "title": "Missing favicon",
+          "badge": {
+            "label": "Low",
+            "tone": "info"
+          }
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Site audit"
+  }
+}

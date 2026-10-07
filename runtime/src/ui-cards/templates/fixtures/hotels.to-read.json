@@ -1,0 +1,127 @@
+{
+  "input": {
+    "name": "hotels",
+    "data": {
+      "hotels": [
+        {
+          "name": "The Lindenhof",
+          "address": "Altstadt",
+          "totalPrice": 612,
+          "nightlyPrice": 204,
+          "priceCurrency": "EUR",
+          "ratingValue": 4.6,
+          "url": "https://www.example.com/lindenhof"
+        }
+      ],
+      "choose": false,
+      "labels": {
+        "total": "gesamt",
+        "perNight": "pro Nacht"
+      }
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "hotels"
+          ]
+        },
+        {
+          "id": "hotel-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "hotel-address",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "hotel-total",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "hotel-nightly",
+          "component": "Text",
+          "text": {
+            "path": "priceNote"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "hotel-rating",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "hotel-link",
+          "component": "Link",
+          "href": {
+            "path": "links/0/href"
+          },
+          "label": {
+            "path": "links/0/label"
+          }
+        },
+        {
+          "id": "hotel",
+          "component": "Column",
+          "children": [
+            "hotel-name",
+            "hotel-address",
+            "hotel-total",
+            "hotel-nightly",
+            "hotel-rating",
+            "hotel-link"
+          ]
+        },
+        {
+          "id": "hotels",
+          "component": "Grid",
+          "children": {
+            "componentId": "hotel",
+            "path": "/hotels"
+          }
+        }
+      ]
+    },
+    "data": {
+      "hotels": [
+        {
+          "value": "The Lindenhof",
+          "title": "The Lindenhof",
+          "description": "Altstadt",
+          "meta": "4.6 ★",
+          "price": "€612",
+          "priceNote": "gesamt · €204 pro Nacht",
+          "links": [
+            {
+              "label": "Open",
+              "href": "https://www.example.com/lindenhof"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

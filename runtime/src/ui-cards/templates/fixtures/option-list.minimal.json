@@ -1,0 +1,76 @@
+{
+  "input": {
+    "name": "option-list",
+    "data": {
+      "options": [
+        {
+          "value": "s",
+          "label": "Small"
+        },
+        {
+          "value": "m",
+          "label": "Medium"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "options",
+            "choose"
+          ]
+        },
+        {
+          "id": "options",
+          "component": "ChoicePicker",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive"
+        },
+        {
+          "id": "choose",
+          "component": "Button",
+          "label": "Choose",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "variant": "primary"
+        }
+      ]
+    },
+    "data": {
+      "options": [
+        {
+          "value": "s",
+          "label": "Small"
+        },
+        {
+          "value": "m",
+          "label": "Medium"
+        }
+      ],
+      "selection": []
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

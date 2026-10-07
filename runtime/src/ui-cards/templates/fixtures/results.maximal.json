@@ -1,0 +1,153 @@
+{
+  "input": {
+    "name": "results",
+    "data": {
+      "title": "Car marketplaces in Germany",
+      "results": [
+        {
+          "title": "mobile.de: Germany's largest car market",
+          "url": "https://www.mobile.de/",
+          "description": "Dealer and private listings, with a price rating on each car.",
+          "siteName": "mobile.de",
+          "published": "2 days ago",
+          "thumbnail": {
+            "src": "https://images.example.com/thumbs/mobile.jpg"
+          }
+        },
+        {
+          "title": "AutoScout24: new and used cars",
+          "url": "https://www.autoscout24.de/",
+          "description": "Search across Europe, filter by country.",
+          "siteName": "autoscout24.de",
+          "logo": {
+            "src": "https://images.example.com/logos/as24.png"
+          }
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "result-list"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "result-title",
+          "component": "Link",
+          "href": {
+            "path": "links/0/href"
+          },
+          "label": {
+            "path": "title"
+          }
+        },
+        {
+          "id": "result-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "result-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "result-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "smallFeature"
+        },
+        {
+          "id": "result-main",
+          "component": "Column",
+          "children": [
+            "result-title",
+            "result-meta",
+            "result-description"
+          ]
+        },
+        {
+          "id": "result-row",
+          "component": "Row",
+          "children": [
+            "result-image",
+            "result-main"
+          ]
+        },
+        {
+          "id": "result-list",
+          "component": "List",
+          "children": {
+            "componentId": "result-row",
+            "path": "/results"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Car marketplaces in Germany",
+      "results": [
+        {
+          "value": "mobile.de: Germany's largest car market",
+          "title": "mobile.de: Germany's largest car market",
+          "description": "Dealer and private listings, with a price rating on each car.",
+          "meta": "mobile.de · 2 days ago",
+          "image": {
+            "src": "https://images.example.com/thumbs/mobile.jpg"
+          },
+          "alt": "mobile.de: Germany's largest car market",
+          "links": [
+            {
+              "label": "mobile.de: Germany's largest car market",
+              "href": "https://www.mobile.de/"
+            }
+          ]
+        },
+        {
+          "value": "AutoScout24: new and used cars",
+          "title": "AutoScout24: new and used cars",
+          "description": "Search across Europe, filter by country.",
+          "meta": "autoscout24.de",
+          "image": {
+            "src": "https://images.example.com/logos/as24.png"
+          },
+          "alt": "AutoScout24: new and used cars",
+          "links": [
+            {
+              "label": "AutoScout24: new and used cars",
+              "href": "https://www.autoscout24.de/"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Car marketplaces in Germany"
+  }
+}

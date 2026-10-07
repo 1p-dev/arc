@@ -1,0 +1,213 @@
+{
+  "input": {
+    "name": "status",
+    "data": {
+      "title": "Site move",
+      "state": {
+        "label": "Running",
+        "tone": "info",
+        "busy": true
+      },
+      "steps": [
+        "Read the old site",
+        "Copy the photos",
+        "Rebuild the menu pages",
+        "Check every link"
+      ],
+      "current": 1,
+      "stats": [
+        {
+          "name": "Photos",
+          "value": 630,
+          "note": "of 1,240"
+        },
+        {
+          "name": "Pages",
+          "value": 0,
+          "note": "of 86"
+        },
+        {
+          "name": "Broken",
+          "value": 3,
+          "badge": {
+            "text": "Fixing",
+            "tone": "warning"
+          }
+        }
+      ],
+      "note": "About 6 min left."
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "state",
+            "progress",
+            "stats",
+            "note"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "state",
+          "component": "Badge",
+          "label": {
+            "path": "/state/label"
+          },
+          "tone": {
+            "path": "/state/tone"
+          },
+          "busy": {
+            "path": "/state/busy"
+          }
+        },
+        {
+          "id": "progress",
+          "component": "Stepper",
+          "steps": {
+            "path": "/steps"
+          },
+          "current": {
+            "path": "/current"
+          }
+        },
+        {
+          "id": "stat-note",
+          "component": "Text",
+          "text": {
+            "path": "note"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "stat-badge",
+          "component": "Badge",
+          "label": {
+            "path": "badge/label"
+          },
+          "tone": {
+            "path": "badge/tone"
+          }
+        },
+        {
+          "id": "stat-slot",
+          "component": "Row",
+          "children": [
+            "stat-note",
+            "stat-badge"
+          ]
+        },
+        {
+          "id": "stat-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "stat-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "stat",
+          "component": "Column",
+          "children": [
+            "stat-label",
+            "stat-value",
+            "stat-slot"
+          ]
+        },
+        {
+          "id": "stats",
+          "component": "Grid",
+          "children": {
+            "componentId": "stat",
+            "path": "/stats"
+          }
+        },
+        {
+          "id": "note",
+          "component": "Text",
+          "text": {
+            "path": "/note"
+          },
+          "variant": "caption"
+        }
+      ]
+    },
+    "data": {
+      "title": "Site move",
+      "state": {
+        "label": "Running",
+        "tone": "info",
+        "busy": true
+      },
+      "steps": [
+        {
+          "label": "Read the old site"
+        },
+        {
+          "label": "Copy the photos"
+        },
+        {
+          "label": "Rebuild the menu pages"
+        },
+        {
+          "label": "Check every link"
+        }
+      ],
+      "current": 1,
+      "stats": [
+        {
+          "label": "Photos",
+          "value": "630",
+          "note": "of 1,240",
+          "badge": {
+            "label": "",
+            "tone": "warning"
+          }
+        },
+        {
+          "label": "Pages",
+          "value": "0",
+          "note": "of 86",
+          "badge": {
+            "label": "",
+            "tone": "warning"
+          }
+        },
+        {
+          "label": "Broken",
+          "value": "3",
+          "note": "",
+          "badge": {
+            "label": "Fixing",
+            "tone": "warning"
+          }
+        }
+      ],
+      "note": "About 6 min left."
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "Site move"
+  }
+}

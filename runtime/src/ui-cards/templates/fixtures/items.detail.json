@@ -1,0 +1,146 @@
+{
+  "input": {
+    "name": "items",
+    "data": {
+      "items": [
+        {
+          "name": "Brompton Electric C Line",
+          "image": "https://images.example.com/bikes/brompton.jpg",
+          "description": "Folds in 20 seconds.",
+          "price": 1995,
+          "priceCurrency": "GBP",
+          "facts": [
+            {
+              "label": "Weight",
+              "value": "16 kg"
+            },
+            {
+              "label": "Range",
+              "value": "30 to 45 mi"
+            }
+          ],
+          "url": "https://www.example.com/brompton"
+        }
+      ],
+      "choose": true,
+      "chooseLabel": "Buy this one"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "item-image",
+            "item-title",
+            "item-price",
+            "item-description",
+            "item-facts",
+            "item-link",
+            "item-choose"
+          ]
+        },
+        {
+          "id": "item-image",
+          "component": "Image",
+          "url": {
+            "path": "/item/image"
+          },
+          "description": {
+            "path": "/item/alt"
+          },
+          "variant": "largeFeature"
+        },
+        {
+          "id": "item-title",
+          "component": "Text",
+          "text": {
+            "path": "/item/title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "item-price",
+          "component": "Text",
+          "text": {
+            "path": "/item/price"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "item-description",
+          "component": "Text",
+          "text": {
+            "path": "/item/description"
+          }
+        },
+        {
+          "id": "item-facts",
+          "component": "FactList",
+          "facts": {
+            "path": "/item/facts"
+          }
+        },
+        {
+          "id": "item-link",
+          "component": "Link",
+          "href": {
+            "path": "/item/links/0/href"
+          },
+          "label": {
+            "path": "/item/links/0/label"
+          }
+        },
+        {
+          "id": "item-choose",
+          "component": "Button",
+          "label": "Buy this one",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "value": {
+                  "path": "/item/value"
+                }
+              }
+            }
+          },
+          "variant": "primary"
+        }
+      ]
+    },
+    "data": {
+      "item": {
+        "value": "Brompton Electric C Line",
+        "title": "Brompton Electric C Line",
+        "description": "Folds in 20 seconds.",
+        "price": "£1,995",
+        "image": "https://images.example.com/bikes/brompton.jpg",
+        "alt": "Brompton Electric C Line",
+        "links": [
+          {
+            "label": "Open",
+            "href": "https://www.example.com/brompton"
+          }
+        ],
+        "facts": [
+          {
+            "label": "Weight",
+            "value": "16 kg"
+          },
+          {
+            "label": "Range",
+            "value": "30 to 45 mi"
+          }
+        ]
+      }
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

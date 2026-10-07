@@ -1,0 +1,95 @@
+{
+  "input": {
+    "name": "compare",
+    "data": {
+      "options": [
+        {
+          "name": "Plan A"
+        },
+        {
+          "name": "Plan B"
+        }
+      ],
+      "attributes": [
+        {
+          "name": "Price",
+          "values": [
+            "£10",
+            "£15"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "options"
+          ]
+        },
+        {
+          "id": "option-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "option-facts",
+          "component": "FactList",
+          "facts": {
+            "path": "facts"
+          }
+        },
+        {
+          "id": "option",
+          "component": "Column",
+          "children": [
+            "option-name",
+            "option-facts"
+          ]
+        },
+        {
+          "id": "options",
+          "component": "Grid",
+          "children": {
+            "componentId": "option",
+            "path": "/options"
+          }
+        }
+      ]
+    },
+    "data": {
+      "options": [
+        {
+          "value": "Plan A",
+          "title": "Plan A",
+          "facts": [
+            {
+              "label": "Price",
+              "value": "£10"
+            }
+          ]
+        },
+        {
+          "value": "Plan B",
+          "title": "Plan B",
+          "facts": [
+            {
+              "label": "Price",
+              "value": "£15"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

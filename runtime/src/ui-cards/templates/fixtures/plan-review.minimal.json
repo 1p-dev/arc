@@ -1,0 +1,120 @@
+{
+  "input": {
+    "name": "plan-review",
+    "data": {
+      "weeks": [
+        {
+          "name": "Week 1",
+          "ideas": [
+            {
+              "name": "Lunchbox flapjacks"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "weeks",
+            "actions"
+          ]
+        },
+        {
+          "id": "week-0-ideas",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/weeks/0/options"
+          },
+          "value": {
+            "path": "/keep/Week 1"
+          },
+          "variant": "multipleSelection"
+        },
+        {
+          "id": "week-0",
+          "component": "Column",
+          "children": [
+            "week-0-ideas"
+          ]
+        },
+        {
+          "id": "weeks",
+          "component": "Tabs",
+          "tabs": [
+            {
+              "title": {
+                "path": "/weeks/0/name"
+              },
+              "child": "week-0"
+            }
+          ]
+        },
+        {
+          "id": "revise",
+          "component": "Button",
+          "label": "Suggest changes",
+          "action": {
+            "event": {
+              "name": "revise"
+            }
+          }
+        },
+        {
+          "id": "approve",
+          "component": "Button",
+          "label": "Approve",
+          "action": {
+            "event": {
+              "name": "approve",
+              "context": {
+                "keep": {
+                  "path": "/keep"
+                }
+              }
+            }
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "revise",
+            "approve"
+          ],
+          "justify": "end"
+        }
+      ]
+    },
+    "data": {
+      "weeks": [
+        {
+          "name": "Week 1",
+          "options": [
+            {
+              "value": "Lunchbox flapjacks",
+              "title": "Lunchbox flapjacks"
+            }
+          ]
+        }
+      ],
+      "keep": {
+        "Week 1": [
+          "Lunchbox flapjacks"
+        ]
+      }
+    },
+    "finalActions": [
+      "approve",
+      "revise"
+    ],
+    "wait": true
+  }
+}

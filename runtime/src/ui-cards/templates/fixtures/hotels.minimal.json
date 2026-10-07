@@ -1,0 +1,65 @@
+{
+  "input": {
+    "name": "hotels",
+    "data": {
+      "hotels": [
+        {
+          "name": "The Lindenhof",
+          "totalPrice": 612,
+          "priceCurrency": "GBP"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "choices"
+          ]
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "mutuallyExclusive",
+          "columns": 2,
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Book"
+        }
+      ]
+    },
+    "data": {
+      "options": [
+        {
+          "value": "The Lindenhof",
+          "title": "The Lindenhof",
+          "price": "£612",
+          "meta": "total"
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

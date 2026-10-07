@@ -1,0 +1,332 @@
+{
+  "input": {
+    "name": "plan-review",
+    "data": {
+      "title": "Autopilot",
+      "description": "Next week's ideas are ready for you.",
+      "steps": [
+        "Theme",
+        "Ideas",
+        "Review posts"
+      ],
+      "current": 2,
+      "weeks": [
+        {
+          "id": "w39",
+          "name": "This week",
+          "headline": "Back to school bakes",
+          "status": {
+            "text": "Scheduled",
+            "tone": "success"
+          },
+          "ideas": [
+            {
+              "id": "flapjacks",
+              "name": "Lunchbox flapjacks",
+              "description": "A five-ingredient bake for busy mornings.",
+              "meta": "Tip, Mon 8:00"
+            }
+          ]
+        },
+        {
+          "id": "w40",
+          "name": "Next week",
+          "headline": "Autumn on the counter",
+          "status": {
+            "text": "Ready for you",
+            "tone": "info"
+          },
+          "ideas": [
+            {
+              "id": "flat-white",
+              "name": "How we pour a flat white",
+              "meta": "Tip, Tue 8:00"
+            },
+            {
+              "id": "buns",
+              "name": "Cardamom bun bake",
+              "meta": "Behind the scenes, Wed 10:30",
+              "image": "https://images.example.com/food/buns.jpg"
+            },
+            {
+              "id": "galette",
+              "name": "Berry galette is back",
+              "meta": "Announcement, Fri 15:00",
+              "badge": "New"
+            }
+          ],
+          "keep": [
+            "flat-white",
+            "buns"
+          ]
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "progress",
+            "weeks",
+            "actions"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "progress",
+          "component": "Stepper",
+          "steps": {
+            "path": "/steps"
+          },
+          "current": {
+            "path": "/current"
+          }
+        },
+        {
+          "id": "week-0-headline",
+          "component": "Text",
+          "text": {
+            "path": "/weeks/0/headline"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "week-0-status",
+          "component": "Badge",
+          "label": {
+            "path": "/weeks/0/status/label"
+          },
+          "tone": {
+            "path": "/weeks/0/status/tone"
+          }
+        },
+        {
+          "id": "week-0-head",
+          "component": "Row",
+          "children": [
+            "week-0-headline",
+            "week-0-status"
+          ],
+          "justify": "spaceBetween"
+        },
+        {
+          "id": "week-0-ideas",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/weeks/0/options"
+          },
+          "value": {
+            "path": "/keep/w39"
+          },
+          "variant": "multipleSelection"
+        },
+        {
+          "id": "week-0",
+          "component": "Column",
+          "children": [
+            "week-0-head",
+            "week-0-ideas"
+          ]
+        },
+        {
+          "id": "week-1-headline",
+          "component": "Text",
+          "text": {
+            "path": "/weeks/1/headline"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "week-1-status",
+          "component": "Badge",
+          "label": {
+            "path": "/weeks/1/status/label"
+          },
+          "tone": {
+            "path": "/weeks/1/status/tone"
+          }
+        },
+        {
+          "id": "week-1-head",
+          "component": "Row",
+          "children": [
+            "week-1-headline",
+            "week-1-status"
+          ],
+          "justify": "spaceBetween"
+        },
+        {
+          "id": "week-1-ideas",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/weeks/1/options"
+          },
+          "value": {
+            "path": "/keep/w40"
+          },
+          "variant": "multipleSelection"
+        },
+        {
+          "id": "week-1",
+          "component": "Column",
+          "children": [
+            "week-1-head",
+            "week-1-ideas"
+          ]
+        },
+        {
+          "id": "weeks",
+          "component": "Tabs",
+          "tabs": [
+            {
+              "title": {
+                "path": "/weeks/0/name"
+              },
+              "child": "week-0"
+            },
+            {
+              "title": {
+                "path": "/weeks/1/name"
+              },
+              "child": "week-1"
+            }
+          ]
+        },
+        {
+          "id": "revise",
+          "component": "Button",
+          "label": "Suggest changes",
+          "action": {
+            "event": {
+              "name": "revise"
+            }
+          }
+        },
+        {
+          "id": "approve",
+          "component": "Button",
+          "label": "Approve",
+          "action": {
+            "event": {
+              "name": "approve",
+              "context": {
+                "keep": {
+                  "path": "/keep"
+                }
+              }
+            }
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "revise",
+            "approve"
+          ],
+          "justify": "end"
+        }
+      ]
+    },
+    "data": {
+      "title": "Autopilot",
+      "description": "Next week's ideas are ready for you.",
+      "steps": [
+        {
+          "label": "Theme"
+        },
+        {
+          "label": "Ideas"
+        },
+        {
+          "label": "Review posts"
+        }
+      ],
+      "current": 2,
+      "weeks": [
+        {
+          "name": "This week",
+          "options": [
+            {
+              "value": "flapjacks",
+              "title": "Lunchbox flapjacks",
+              "description": "A five-ingredient bake for busy mornings.",
+              "meta": "Tip, Mon 8:00"
+            }
+          ],
+          "headline": "Back to school bakes",
+          "status": {
+            "label": "Scheduled",
+            "tone": "success"
+          }
+        },
+        {
+          "name": "Next week",
+          "options": [
+            {
+              "value": "flat-white",
+              "title": "How we pour a flat white",
+              "meta": "Tip, Tue 8:00"
+            },
+            {
+              "value": "buns",
+              "title": "Cardamom bun bake",
+              "image": "https://images.example.com/food/buns.jpg",
+              "imageAlt": "Cardamom bun bake",
+              "meta": "Behind the scenes, Wed 10:30"
+            },
+            {
+              "value": "galette",
+              "title": "Berry galette is back",
+              "meta": "Announcement, Fri 15:00",
+              "badge": "New",
+              "tone": "neutral"
+            }
+          ],
+          "headline": "Autumn on the counter",
+          "status": {
+            "label": "Ready for you",
+            "tone": "info"
+          }
+        }
+      ],
+      "keep": {
+        "w39": [
+          "flapjacks"
+        ],
+        "w40": [
+          "flat-white",
+          "buns"
+        ]
+      }
+    },
+    "finalActions": [
+      "approve",
+      "revise"
+    ],
+    "wait": true,
+    "title": "Autopilot"
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "input": {
+    "name": "items",
+    "data": {
+      "items": [
+        {
+          "name": "Fiido X"
+        },
+        {
+          "name": "Tern Vektron"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "item-list"
+          ]
+        },
+        {
+          "id": "item-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "item-main",
+          "component": "Column",
+          "children": [
+            "item-title"
+          ]
+        },
+        {
+          "id": "item-row",
+          "component": "Row",
+          "children": [
+            "item-main"
+          ]
+        },
+        {
+          "id": "item-list",
+          "component": "List",
+          "children": {
+            "componentId": "item-row",
+            "path": "/items"
+          }
+        }
+      ]
+    },
+    "data": {
+      "items": [
+        {
+          "value": "Fiido X",
+          "title": "Fiido X"
+        },
+        {
+          "value": "Tern Vektron",
+          "title": "Tern Vektron"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

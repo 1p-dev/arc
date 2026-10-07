@@ -1,0 +1,112 @@
+{
+  "input": {
+    "name": "option-list",
+    "data": {
+      "title": "When should I call?",
+      "description": "All times are UK time.",
+      "options": [
+        {
+          "value": "mon-0930",
+          "label": "Monday 09:30"
+        },
+        {
+          "value": "mon-1400",
+          "label": "Monday 14:00"
+        },
+        {
+          "value": "tue-1100",
+          "label": "Tuesday 11:00"
+        }
+      ],
+      "multiple": true,
+      "min": 1,
+      "max": 2,
+      "chooseLabel": "Send times"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "options",
+            "choose"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "options",
+          "component": "ChoicePicker",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "multipleSelection",
+          "min": 1,
+          "max": 2
+        },
+        {
+          "id": "choose",
+          "component": "Button",
+          "label": "Send times",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "variant": "primary"
+        }
+      ]
+    },
+    "data": {
+      "title": "When should I call?",
+      "description": "All times are UK time.",
+      "options": [
+        {
+          "value": "mon-0930",
+          "label": "Monday 09:30"
+        },
+        {
+          "value": "mon-1400",
+          "label": "Monday 14:00"
+        },
+        {
+          "value": "tue-1100",
+          "label": "Tuesday 11:00"
+        }
+      ],
+      "selection": []
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "When should I call?"
+  }
+}

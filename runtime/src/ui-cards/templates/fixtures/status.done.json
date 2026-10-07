@@ -1,0 +1,76 @@
+{
+  "input": {
+    "name": "status",
+    "data": {
+      "state": {
+        "label": "Done",
+        "tone": "success"
+      },
+      "steps": [
+        "Read",
+        "Copy",
+        "Check"
+      ],
+      "current": 3
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "state",
+            "progress"
+          ]
+        },
+        {
+          "id": "state",
+          "component": "Badge",
+          "label": {
+            "path": "/state/label"
+          },
+          "tone": {
+            "path": "/state/tone"
+          },
+          "busy": {
+            "path": "/state/busy"
+          }
+        },
+        {
+          "id": "progress",
+          "component": "Stepper",
+          "steps": {
+            "path": "/steps"
+          },
+          "current": {
+            "path": "/current"
+          }
+        }
+      ]
+    },
+    "data": {
+      "state": {
+        "label": "Done",
+        "tone": "success",
+        "busy": false
+      },
+      "steps": [
+        {
+          "label": "Read"
+        },
+        {
+          "label": "Copy"
+        },
+        {
+          "label": "Check"
+        }
+      ],
+      "current": 3
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

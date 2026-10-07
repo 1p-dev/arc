@@ -1,0 +1,143 @@
+{
+  "input": {
+    "name": "people",
+    "data": {
+      "people": [
+        {
+          "name": "Priya Shah",
+          "jobTitle": "Commercial lawyer",
+          "worksFor": "Shah & Co",
+          "email": "priya@example.com",
+          "telephone": "020 7946 0000"
+        },
+        {
+          "name": "Lex",
+          "image": {
+            "avatar": "lex"
+          },
+          "jobTitle": "Legal agent"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "people"
+          ]
+        },
+        {
+          "id": "person-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "person-role",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "person-phone",
+          "component": "Text",
+          "text": {
+            "path": "phone"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "person-link",
+          "component": "Link",
+          "href": {
+            "path": "href"
+          },
+          "label": {
+            "path": "label"
+          }
+        },
+        {
+          "id": "person-links",
+          "component": "Row",
+          "children": {
+            "componentId": "person-link",
+            "path": "links"
+          }
+        },
+        {
+          "id": "person-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "avatar"
+        },
+        {
+          "id": "person-main",
+          "component": "Column",
+          "children": [
+            "person-name",
+            "person-role",
+            "person-phone",
+            "person-links"
+          ]
+        },
+        {
+          "id": "person",
+          "component": "Row",
+          "children": [
+            "person-image",
+            "person-main"
+          ]
+        },
+        {
+          "id": "people",
+          "component": "List",
+          "children": {
+            "componentId": "person",
+            "path": "/people"
+          }
+        }
+      ]
+    },
+    "data": {
+      "people": [
+        {
+          "value": "Priya Shah",
+          "title": "Priya Shah",
+          "meta": "Commercial lawyer · Shah & Co",
+          "links": [
+            {
+              "label": "priya@example.com",
+              "href": "mailto:priya@example.com"
+            }
+          ],
+          "phone": "020 7946 0000"
+        },
+        {
+          "value": "Lex",
+          "title": "Lex",
+          "meta": "Legal agent",
+          "image": {
+            "avatar": "lex"
+          },
+          "alt": "Lex"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

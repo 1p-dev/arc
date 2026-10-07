@@ -1,0 +1,271 @@
+{
+  "input": {
+    "name": "schedule",
+    "data": {
+      "title": "Three days in Lisbon",
+      "weeks": [
+        {
+          "name": "Week 1",
+          "days": [
+            {
+              "name": "Fri 17 Oct",
+              "items": [
+                {
+                  "time": "10:00",
+                  "name": "Alfama walk",
+                  "location": "Miradouro de Santa Luzia",
+                  "duration": "2 h"
+                },
+                {
+                  "time": "13:00",
+                  "name": "Lunch",
+                  "description": "Grilled sardines; book ahead on Fridays."
+                }
+              ]
+            },
+            {
+              "name": "Sat 18 Oct",
+              "items": [
+                {
+                  "time": "All day",
+                  "name": "Sintra",
+                  "location": "Pena Palace"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Week 2",
+          "days": [
+            {
+              "name": "Mon 20 Oct",
+              "items": [
+                {
+                  "time": "09:00",
+                  "name": "Flight home"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "approve": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "weeks",
+            "actions"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "entry-time",
+          "component": "Text",
+          "text": {
+            "path": "time"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "entry-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "entry-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "entry-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "entry-main",
+          "component": "Column",
+          "children": [
+            "entry-name",
+            "entry-meta",
+            "entry-description"
+          ]
+        },
+        {
+          "id": "entry",
+          "component": "Row",
+          "children": [
+            "entry-time",
+            "entry-main"
+          ]
+        },
+        {
+          "id": "day-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "day-entries",
+          "component": "List",
+          "children": {
+            "componentId": "entry",
+            "path": "items"
+          }
+        },
+        {
+          "id": "day",
+          "component": "Column",
+          "children": [
+            "day-name",
+            "day-entries"
+          ]
+        },
+        {
+          "id": "week-0",
+          "component": "List",
+          "children": {
+            "componentId": "day",
+            "path": "/weeks/0/days"
+          }
+        },
+        {
+          "id": "week-1",
+          "component": "List",
+          "children": {
+            "componentId": "day",
+            "path": "/weeks/1/days"
+          }
+        },
+        {
+          "id": "weeks",
+          "component": "Tabs",
+          "tabs": [
+            {
+              "title": {
+                "path": "/weeks/0/name"
+              },
+              "child": "week-0"
+            },
+            {
+              "title": {
+                "path": "/weeks/1/name"
+              },
+              "child": "week-1"
+            }
+          ]
+        },
+        {
+          "id": "revise",
+          "component": "Button",
+          "label": "Suggest changes",
+          "action": {
+            "event": {
+              "name": "revise"
+            }
+          }
+        },
+        {
+          "id": "approve",
+          "component": "Button",
+          "label": "Approve",
+          "action": {
+            "event": {
+              "name": "approve"
+            }
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "revise",
+            "approve"
+          ],
+          "justify": "end"
+        }
+      ]
+    },
+    "data": {
+      "title": "Three days in Lisbon",
+      "weeks": [
+        {
+          "name": "Week 1",
+          "days": [
+            {
+              "name": "Fri 17 Oct",
+              "items": [
+                {
+                  "name": "Alfama walk",
+                  "time": "10:00",
+                  "meta": "Miradouro de Santa Luzia · 2 h"
+                },
+                {
+                  "name": "Lunch",
+                  "time": "13:00",
+                  "description": "Grilled sardines; book ahead on Fridays."
+                }
+              ]
+            },
+            {
+              "name": "Sat 18 Oct",
+              "items": [
+                {
+                  "name": "Sintra",
+                  "time": "All day",
+                  "meta": "Pena Palace"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Week 2",
+          "days": [
+            {
+              "name": "Mon 20 Oct",
+              "items": [
+                {
+                  "name": "Flight home",
+                  "time": "09:00"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [
+      "approve",
+      "revise"
+    ],
+    "wait": true,
+    "title": "Three days in Lisbon"
+  }
+}

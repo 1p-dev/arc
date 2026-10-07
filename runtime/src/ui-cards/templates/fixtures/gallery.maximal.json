@@ -1,0 +1,110 @@
+{
+  "input": {
+    "name": "gallery",
+    "data": {
+      "title": "The kitchen, before and after",
+      "images": [
+        {
+          "image": {
+            "workspace": "projects/kitchen/before.jpg"
+          },
+          "alt": "The old kitchen with green tiles",
+          "caption": "Before"
+        },
+        {
+          "image": {
+            "workspace": "projects/kitchen/after.jpg"
+          },
+          "caption": "After: oak worktops, white walls"
+        },
+        {
+          "image": "https://images.example.com/kitchen/detail.jpg"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "pictures"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "picture",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "caption",
+          "component": "Text",
+          "text": {
+            "path": "caption"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "picture-cell",
+          "component": "Column",
+          "children": [
+            "picture",
+            "caption"
+          ]
+        },
+        {
+          "id": "pictures",
+          "component": "Grid",
+          "children": {
+            "componentId": "picture-cell",
+            "path": "/images"
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "The kitchen, before and after",
+      "images": [
+        {
+          "image": {
+            "workspace": "projects/kitchen/before.jpg"
+          },
+          "alt": "The old kitchen with green tiles",
+          "caption": "Before"
+        },
+        {
+          "image": {
+            "workspace": "projects/kitchen/after.jpg"
+          },
+          "alt": "After: oak worktops, white walls",
+          "caption": "After: oak worktops, white walls"
+        },
+        {
+          "image": "https://images.example.com/kitchen/detail.jpg",
+          "alt": "3 of 3"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false,
+    "title": "The kitchen, before and after"
+  }
+}

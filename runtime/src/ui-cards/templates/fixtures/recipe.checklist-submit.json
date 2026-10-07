@@ -1,0 +1,207 @@
+{
+  "input": {
+    "name": "recipe",
+    "data": {
+      "title": "Pancakes",
+      "recipeYield": "8 pancakes",
+      "ingredients": [
+        "100 g flour",
+        "2 eggs",
+        "300 ml milk"
+      ],
+      "steps": [
+        {
+          "name": "Whisk",
+          "text": "Whisk everything smooth."
+        },
+        {
+          "name": "Rest",
+          "duration": "30 min"
+        },
+        {
+          "name": "Fry"
+        }
+      ],
+      "checklist": true,
+      "submit": true,
+      "submitLabel": "Cooked"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "facts",
+            "ingredients-label",
+            "ingredients",
+            "method-label",
+            "steps",
+            "submit"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "facts",
+          "component": "FactList",
+          "facts": {
+            "path": "/facts"
+          }
+        },
+        {
+          "id": "ingredients-label",
+          "component": "Text",
+          "text": {
+            "path": "/ingredientsLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "ingredient",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "ingredients",
+          "component": "List",
+          "children": {
+            "componentId": "ingredient",
+            "path": "/ingredients"
+          }
+        },
+        {
+          "id": "method-label",
+          "component": "Text",
+          "text": {
+            "path": "/methodLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "step-check",
+          "component": "CheckBox",
+          "label": {
+            "path": "label"
+          },
+          "value": {
+            "path": "done"
+          }
+        },
+        {
+          "id": "step-text",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "step-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "step-main",
+          "component": "Column",
+          "children": [
+            "step-check",
+            "step-text",
+            "step-meta"
+          ]
+        },
+        {
+          "id": "step",
+          "component": "Row",
+          "children": [
+            "step-main"
+          ]
+        },
+        {
+          "id": "steps",
+          "component": "List",
+          "children": {
+            "componentId": "step",
+            "path": "/steps"
+          }
+        },
+        {
+          "id": "submit",
+          "component": "Button",
+          "label": "Cooked",
+          "action": {
+            "event": {
+              "name": "submit",
+              "context": {
+                "steps": {
+                  "path": "/steps"
+                }
+              }
+            }
+          },
+          "variant": "primary"
+        }
+      ]
+    },
+    "data": {
+      "title": "Pancakes",
+      "facts": [
+        {
+          "label": "Serves",
+          "value": "8 pancakes"
+        }
+      ],
+      "ingredientsLabel": "Ingredients",
+      "ingredients": [
+        {
+          "text": "100 g flour"
+        },
+        {
+          "text": "2 eggs"
+        },
+        {
+          "text": "300 ml milk"
+        }
+      ],
+      "methodLabel": "Method",
+      "steps": [
+        {
+          "number": "1",
+          "label": "Whisk",
+          "text": "Whisk everything smooth.",
+          "done": false
+        },
+        {
+          "number": "2",
+          "label": "Rest",
+          "meta": "30 min",
+          "done": false
+        },
+        {
+          "number": "3",
+          "label": "Fry",
+          "done": false
+        }
+      ]
+    },
+    "finalActions": [
+      "submit"
+    ],
+    "wait": true,
+    "title": "Pancakes"
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "input": {
+    "name": "results",
+    "data": {
+      "results": [
+        {
+          "title": "A2UI v0.9 specification"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "result-list"
+          ]
+        },
+        {
+          "id": "result-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "result-main",
+          "component": "Column",
+          "children": [
+            "result-title"
+          ]
+        },
+        {
+          "id": "result-row",
+          "component": "Row",
+          "children": [
+            "result-main"
+          ]
+        },
+        {
+          "id": "result-list",
+          "component": "List",
+          "children": {
+            "componentId": "result-row",
+            "path": "/results"
+          }
+        }
+      ]
+    },
+    "data": {
+      "results": [
+        {
+          "value": "A2UI v0.9 specification",
+          "title": "A2UI v0.9 specification"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

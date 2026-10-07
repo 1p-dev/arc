@@ -1,0 +1,58 @@
+{
+  "input": {
+    "name": "gallery",
+    "data": {
+      "images": [
+        {
+          "image": "https://images.example.com/kitchen/after.jpg",
+          "caption": "After"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "picture",
+            "caption"
+          ]
+        },
+        {
+          "id": "picture",
+          "component": "Image",
+          "url": {
+            "path": "/images/0/image"
+          },
+          "description": {
+            "path": "/images/0/alt"
+          },
+          "variant": "largeFeature"
+        },
+        {
+          "id": "caption",
+          "component": "Text",
+          "text": {
+            "path": "/images/0/caption"
+          },
+          "variant": "caption"
+        }
+      ]
+    },
+    "data": {
+      "images": [
+        {
+          "image": "https://images.example.com/kitchen/after.jpg",
+          "alt": "After",
+          "caption": "After"
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

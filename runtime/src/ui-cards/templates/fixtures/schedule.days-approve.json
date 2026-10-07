@@ -1,0 +1,197 @@
+{
+  "input": {
+    "name": "schedule",
+    "data": {
+      "title": "Workout week",
+      "days": [
+        {
+          "name": "Mon",
+          "items": [
+            {
+              "time": "07:00",
+              "name": "Run",
+              "duration": "30 min"
+            }
+          ]
+        },
+        {
+          "name": "Wed",
+          "items": [
+            {
+              "time": "18:00",
+              "name": "Strength",
+              "location": "Gym"
+            }
+          ]
+        }
+      ],
+      "approve": true,
+      "approveLabel": "Start the plan"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "days",
+            "actions"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "entry-time",
+          "component": "Text",
+          "text": {
+            "path": "time"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "entry-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "entry-meta",
+          "component": "Text",
+          "text": {
+            "path": "meta"
+          },
+          "variant": "caption"
+        },
+        {
+          "id": "entry-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "entry-main",
+          "component": "Column",
+          "children": [
+            "entry-name",
+            "entry-meta",
+            "entry-description"
+          ]
+        },
+        {
+          "id": "entry",
+          "component": "Row",
+          "children": [
+            "entry-time",
+            "entry-main"
+          ]
+        },
+        {
+          "id": "day-name",
+          "component": "Text",
+          "text": {
+            "path": "name"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "day-entries",
+          "component": "List",
+          "children": {
+            "componentId": "entry",
+            "path": "items"
+          }
+        },
+        {
+          "id": "day",
+          "component": "Column",
+          "children": [
+            "day-name",
+            "day-entries"
+          ]
+        },
+        {
+          "id": "days",
+          "component": "List",
+          "children": {
+            "componentId": "day",
+            "path": "/days"
+          }
+        },
+        {
+          "id": "revise",
+          "component": "Button",
+          "label": "Suggest changes",
+          "action": {
+            "event": {
+              "name": "revise"
+            }
+          }
+        },
+        {
+          "id": "approve",
+          "component": "Button",
+          "label": "Start the plan",
+          "action": {
+            "event": {
+              "name": "approve"
+            }
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "actions",
+          "component": "Row",
+          "children": [
+            "revise",
+            "approve"
+          ],
+          "justify": "end"
+        }
+      ]
+    },
+    "data": {
+      "title": "Workout week",
+      "days": [
+        {
+          "name": "Mon",
+          "items": [
+            {
+              "name": "Run",
+              "time": "07:00",
+              "meta": "30 min"
+            }
+          ]
+        },
+        {
+          "name": "Wed",
+          "items": [
+            {
+              "name": "Strength",
+              "time": "18:00",
+              "meta": "Gym"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [
+      "approve",
+      "revise"
+    ],
+    "wait": true,
+    "title": "Workout week"
+  }
+}

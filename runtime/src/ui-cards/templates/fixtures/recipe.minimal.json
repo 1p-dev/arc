@@ -1,0 +1,119 @@
+{
+  "input": {
+    "name": "recipe",
+    "data": {
+      "ingredients": [
+        "2 eggs"
+      ],
+      "steps": [
+        {
+          "text": "Boil for 7 minutes."
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "ingredients-label",
+            "ingredients",
+            "method-label",
+            "steps"
+          ]
+        },
+        {
+          "id": "ingredients-label",
+          "component": "Text",
+          "text": {
+            "path": "/ingredientsLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "ingredient",
+          "component": "Text",
+          "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "ingredients",
+          "component": "List",
+          "children": {
+            "componentId": "ingredient",
+            "path": "/ingredients"
+          }
+        },
+        {
+          "id": "method-label",
+          "component": "Text",
+          "text": {
+            "path": "/methodLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "step-name",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-number",
+          "component": "Text",
+          "text": {
+            "path": "number"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "step-main",
+          "component": "Column",
+          "children": [
+            "step-name"
+          ]
+        },
+        {
+          "id": "step",
+          "component": "Row",
+          "children": [
+            "step-number",
+            "step-main"
+          ]
+        },
+        {
+          "id": "steps",
+          "component": "List",
+          "children": {
+            "componentId": "step",
+            "path": "/steps"
+          }
+        }
+      ]
+    },
+    "data": {
+      "ingredientsLabel": "Ingredients",
+      "ingredients": [
+        {
+          "text": "2 eggs"
+        }
+      ],
+      "methodLabel": "Method",
+      "steps": [
+        {
+          "number": "1",
+          "label": "Boil for 7 minutes."
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

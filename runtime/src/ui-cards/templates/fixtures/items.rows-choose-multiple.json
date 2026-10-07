@@ -1,0 +1,105 @@
+{
+  "input": {
+    "name": "items",
+    "data": {
+      "items": [
+        {
+          "id": "idea-0",
+          "name": "Flat white tips",
+          "description": "Three steps to silky milk."
+        },
+        {
+          "id": "idea-1",
+          "name": "Cardamom buns",
+          "description": "Knots and proofing."
+        },
+        {
+          "id": "idea-2",
+          "name": "Berry galette",
+          "description": "Back for the weekend."
+        },
+        {
+          "id": "idea-3",
+          "name": "Sourdough drop",
+          "description": "Saturday 9:00."
+        },
+        {
+          "id": "idea-4",
+          "name": "Meet the early shift",
+          "description": "Who lights the ovens."
+        }
+      ],
+      "choose": true,
+      "multiple": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "choices"
+          ]
+        },
+        {
+          "id": "choices",
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "variant": "multipleSelection",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "selection": {
+                  "path": "/selection"
+                }
+              }
+            }
+          },
+          "chooseLabel": "Choose"
+        }
+      ]
+    },
+    "data": {
+      "options": [
+        {
+          "value": "idea-0",
+          "title": "Flat white tips",
+          "description": "Three steps to silky milk."
+        },
+        {
+          "value": "idea-1",
+          "title": "Cardamom buns",
+          "description": "Knots and proofing."
+        },
+        {
+          "value": "idea-2",
+          "title": "Berry galette",
+          "description": "Back for the weekend."
+        },
+        {
+          "value": "idea-3",
+          "title": "Sourdough drop",
+          "description": "Saturday 9:00."
+        },
+        {
+          "value": "idea-4",
+          "title": "Meet the early shift",
+          "description": "Who lights the ovens."
+        }
+      ]
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

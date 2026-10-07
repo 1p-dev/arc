@@ -1,0 +1,172 @@
+{
+  "input": {
+    "name": "flights",
+    "data": {
+      "choose": false,
+      "flights": [
+        {
+          "departureTime": "07:15",
+          "arrivalTime": "10:05",
+          "departureAirport": "LHR",
+          "arrivalAirport": "MUC",
+          "stops": 0,
+          "price": 142,
+          "priceCurrency": "GBP",
+          "details": [
+            {
+              "label": "Bags",
+              "value": "Cabin only"
+            }
+          ]
+        },
+        {
+          "departureTime": "09:40",
+          "arrivalTime": "14:55",
+          "departureAirport": "LGW",
+          "arrivalAirport": "MUC",
+          "stops": 2,
+          "price": 98,
+          "priceCurrency": "GBP"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "flight-list",
+            "rules"
+          ]
+        },
+        {
+          "id": "flight-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "flight-description",
+          "component": "Text",
+          "text": {
+            "path": "description"
+          }
+        },
+        {
+          "id": "flight-main",
+          "component": "Column",
+          "children": [
+            "flight-title",
+            "flight-description"
+          ]
+        },
+        {
+          "id": "flight-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "flight-side",
+          "component": "Column",
+          "children": [
+            "flight-price"
+          ]
+        },
+        {
+          "id": "flight-row",
+          "component": "Row",
+          "children": [
+            "flight-main",
+            "flight-side"
+          ]
+        },
+        {
+          "id": "flight-list",
+          "component": "List",
+          "children": {
+            "componentId": "flight-row",
+            "path": "/flights"
+          }
+        },
+        {
+          "id": "rule-title",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "rule-facts",
+          "component": "FactList",
+          "facts": {
+            "path": "facts"
+          }
+        },
+        {
+          "id": "rule-set",
+          "component": "Column",
+          "children": [
+            "rule-title",
+            "rule-facts"
+          ]
+        },
+        {
+          "id": "rule-sets",
+          "component": "List",
+          "children": {
+            "componentId": "rule-set",
+            "path": "/rules"
+          }
+        },
+        {
+          "id": "rules",
+          "component": "Disclosure",
+          "summary": {
+            "path": "/detailsLabel"
+          },
+          "child": "rule-sets"
+        }
+      ]
+    },
+    "data": {
+      "flights": [
+        {
+          "value": "07:15 LHR → MUC",
+          "title": "07:15 → 10:05",
+          "description": "LHR → MUC · Direct",
+          "price": "£142"
+        },
+        {
+          "value": "09:40 LGW → MUC",
+          "title": "09:40 → 14:55",
+          "description": "LGW → MUC · 2 stops",
+          "price": "£98"
+        }
+      ],
+      "detailsLabel": "Fare rules",
+      "rules": [
+        {
+          "title": "07:15 LHR → MUC",
+          "facts": [
+            {
+              "label": "Bags",
+              "value": "Cabin only"
+            }
+          ]
+        }
+      ]
+    },
+    "finalActions": [],
+    "wait": false
+  }
+}

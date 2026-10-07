@@ -1,0 +1,263 @@
+{
+  "input": {
+    "name": "compare",
+    "data": {
+      "title": "Your shortlist",
+      "description": "On-the-road prices from the makers' sites today.",
+      "options": [
+        {
+          "id": "kestrel",
+          "name": "Kestrel EV",
+          "image": "https://images.example.com/cars/kestrel.jpg",
+          "price": 31400,
+          "priceCurrency": "GBP"
+        },
+        {
+          "id": "arden",
+          "name": "Arden Hybrid",
+          "image": "https://images.example.com/cars/arden.jpg",
+          "price": 28950,
+          "priceCurrency": "GBP"
+        },
+        {
+          "id": "vela",
+          "name": "Vela Sport",
+          "price": 36200,
+          "priceCurrency": "GBP"
+        }
+      ],
+      "attributes": [
+        {
+          "name": "Range",
+          "values": [
+            "312 mi",
+            "640 mi",
+            "280 mi"
+          ],
+          "best": 1
+        },
+        {
+          "name": "0 to 62 mph",
+          "values": [
+            "6.9 s",
+            "8.4 s",
+            "5.2 s"
+          ],
+          "best": 2
+        },
+        {
+          "name": "Boot",
+          "values": [
+            "470 L",
+            "510 L",
+            "395 L"
+          ],
+          "best": 1
+        }
+      ],
+      "verdict": "The Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town.",
+      "choose": true
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": "Column",
+          "children": [
+            "title",
+            "description",
+            "options",
+            "verdict-block"
+          ]
+        },
+        {
+          "id": "title",
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "variant": "h3"
+        },
+        {
+          "id": "description",
+          "component": "Text",
+          "text": {
+            "path": "/description"
+          }
+        },
+        {
+          "id": "option-image",
+          "component": "Image",
+          "url": {
+            "path": "image"
+          },
+          "description": {
+            "path": "alt"
+          },
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "option-name",
+          "component": "Text",
+          "text": {
+            "path": "title"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "option-price",
+          "component": "Text",
+          "text": {
+            "path": "price"
+          },
+          "variant": "h5"
+        },
+        {
+          "id": "option-facts",
+          "component": "FactList",
+          "facts": {
+            "path": "facts"
+          }
+        },
+        {
+          "id": "option-choose",
+          "component": "Button",
+          "label": "Choose",
+          "action": {
+            "event": {
+              "name": "choose",
+              "context": {
+                "value": {
+                  "path": "value"
+                }
+              }
+            }
+          },
+          "variant": "primary"
+        },
+        {
+          "id": "option",
+          "component": "Column",
+          "children": [
+            "option-image",
+            "option-name",
+            "option-price",
+            "option-facts",
+            "option-choose"
+          ]
+        },
+        {
+          "id": "options",
+          "component": "Grid",
+          "children": {
+            "componentId": "option",
+            "path": "/options"
+          }
+        },
+        {
+          "id": "verdict-label",
+          "component": "Text",
+          "text": {
+            "path": "/verdictLabel"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "verdict",
+          "component": "Text",
+          "text": {
+            "path": "/verdict"
+          }
+        },
+        {
+          "id": "verdict-block",
+          "component": "Column",
+          "children": [
+            "verdict-label",
+            "verdict"
+          ]
+        }
+      ]
+    },
+    "data": {
+      "title": "Your shortlist",
+      "description": "On-the-road prices from the makers' sites today.",
+      "options": [
+        {
+          "value": "kestrel",
+          "title": "Kestrel EV",
+          "image": "https://images.example.com/cars/kestrel.jpg",
+          "alt": "Kestrel EV",
+          "price": "£31,400",
+          "facts": [
+            {
+              "label": "Range",
+              "value": "312 mi"
+            },
+            {
+              "label": "0 to 62 mph",
+              "value": "6.9 s"
+            },
+            {
+              "label": "Boot",
+              "value": "470 L"
+            }
+          ]
+        },
+        {
+          "value": "arden",
+          "title": "Arden Hybrid",
+          "image": "https://images.example.com/cars/arden.jpg",
+          "alt": "Arden Hybrid",
+          "price": "£28,950",
+          "facts": [
+            {
+              "label": "Range",
+              "value": "640 mi",
+              "tone": "success"
+            },
+            {
+              "label": "0 to 62 mph",
+              "value": "8.4 s"
+            },
+            {
+              "label": "Boot",
+              "value": "510 L",
+              "tone": "success"
+            }
+          ]
+        },
+        {
+          "value": "vela",
+          "title": "Vela Sport",
+          "price": "£36,200",
+          "facts": [
+            {
+              "label": "Range",
+              "value": "280 mi"
+            },
+            {
+              "label": "0 to 62 mph",
+              "value": "5.2 s",
+              "tone": "success"
+            },
+            {
+              "label": "Boot",
+              "value": "395 L"
+            }
+          ]
+        }
+      ],
+      "verdict": "The Arden Hybrid wins on price, range and boot. Pick the Kestrel if you mostly drive in town.",
+      "verdictLabel": "Verdict"
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "Your shortlist"
+  }
+}
