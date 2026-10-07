@@ -120,6 +120,7 @@ import {
 } from "./agent-wait-dedupe.js";
 import { normalizeRpcAttachmentsToChatAttachments } from "./attachment-normalize.js";
 import type { GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 
 function resolveSenderIsOwnerFromClient(client: GatewayRequestHandlerOptions["client"]): boolean {
   const scopes = Array.isArray(client?.connect?.scopes) ? client.connect.scopes : [];
@@ -225,6 +226,8 @@ function dispatchAgentRunFromGateway(params: {
   idempotencyKey: string;
   respond: GatewayRequestHandlerOptions["respond"];
   context: GatewayRequestHandlerOptions["context"];
+  /** The turn was completed without reaching the agent (superseded). */
+  onDropped?: () => void;
 }) {
   // Register an AbortController so chat.abort can stop agent RPC runs
   // (mirrors what chat.send does for its own runs).
@@ -243,6 +246,7 @@ function dispatchAgentRunFromGateway(params: {
   params.ingressOpts.abortSignal = abortController.signal;
 
   const completeWithoutDispatch = (summary: string) => {
+    params.onDropped?.();
     params.context.chatAbortControllers.delete(params.runId);
     clearAcceptPending({
       sessionKey: params.ingressOpts.sessionKey || "",
@@ -408,8 +412,20 @@ export function isAgentIdDerivedFromAcpSessionKey(
 }
 
 export const agentHandlers: GatewayRequestHandlers = {
-  agent: async ({ params, respond, context, client, isWebchatConnect }) => {
+  agent: async ({ params, respond: respondToClient, context, client, isWebchatConnect }) => {
     const p = params;
+    // A CARD PRESS holds the card's answer lock from the moment it is accepted
+    // (planning/ui-cards, seam S5). Every refusal this handler answers after
+    // that point, and the dispatch's own failure answer, gives the lock back,
+    // so a press that never reached the agent is not an answer lost: the
+    // operator presses again. One wrapper rather than forty call sites.
+    let uiPress: UiResponseAcceptance | null = null;
+    const respond: typeof respondToClient = (...args) => {
+      if (!args[0]) {
+        uiPress?.release();
+      }
+      respondToClient(...args);
+    };
     if (!validateAgentParams(p)) {
       respond(
         false,
@@ -476,6 +492,8 @@ export const agentHandlers: GatewayRequestHandlers = {
       label?: string;
       inputProvenance?: InputProvenance;
       teamChat?: TeamChatRunContext;
+      /** A card press (planning/ui-cards, seam S5): the normal parameters plus this. */
+      uiResponse?: unknown;
     };
     if (request.inputSystemEntry && request.inputSystemEntries) {
       respond(
@@ -620,7 +638,25 @@ export const agentHandlers: GatewayRequestHandlers = {
         }
       }
     }
-    const inlineUserTurnRejection = inputSystemEntry ? null : getInlineUserTurnRejection(request.message);
+    if (request.uiResponse !== undefined) {
+      // The press is the operator speaking, so it is an operator turn through
+      // this door, with the text composed by the server and directive parsing
+      // off (set at the dispatch below). The checks and the lock are the
+      // acceptor's; a refusal names its reason for the UI.
+      const accepted = acceptUiResponseAtDoor({
+        uiResponse: request.uiResponse,
+        sessionKey: typeof request.sessionKey === "string" ? request.sessionKey.trim() : "",
+        client,
+        idempotencyKey: request.idempotencyKey,
+      });
+      if (!accepted.ok) {
+        respond(false, undefined, uiResponseRefusalError(accepted));
+        return;
+      }
+      uiPress = accepted;
+    }
+    const requestMessage = uiPress ? uiPress.message : request.message;
+    const inlineUserTurnRejection = inputSystemEntry ? null : getInlineUserTurnRejection(requestMessage);
     const cfg = loadConfig();
     const idem = request.idempotencyKey;
     const chatUiClient = isChatUiClient(client?.connect?.client);
@@ -677,7 +713,7 @@ export const agentHandlers: GatewayRequestHandlers = {
       return;
     }
     const rawAttachments = inlineUserTurnRejection ? [] : normalizeRpcAttachmentsToChatAttachments(request.attachments);
-    let message = (request.message ?? "").trim();
+    let message = (requestMessage ?? "").trim();
     let normalizedAttachments = rawAttachments;
     let images: Array<{ type: "image"; data: string; mimeType: string }> = [];
     const requestedBestEffortDeliver =
@@ -1663,8 +1699,9 @@ export const agentHandlers: GatewayRequestHandlers = {
         }),
         senderIsOwner,
         ownerAuthoritySource: ownerAuthority.source,
-        // Nor an inline directive: a remote peer's `/model x` is words too.
-        ...(textMayCommand ? {} : { parseInlineDirectives: false }),
+        // Nor an inline directive: a remote peer's `/model x` is words too,
+        // and so is anything inside a card press's values.
+        ...(textMayCommand && !uiPress ? {} : { parseInlineDirectives: false }),
         allowModelOverride,
         allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,
         // Agent RPC runs execute inside the runtime and must use its pinned
@@ -1675,6 +1712,10 @@ export const agentHandlers: GatewayRequestHandlers = {
       idempotencyKey: idem,
       respond,
       context,
+      // A press whose turn is completed without a dispatch never reached the
+      // agent: the card goes back to open. A dispatch that fails answers
+      // false, which the wrapper above already turns into a release.
+      ...(uiPress ? { onDropped: () => uiPress?.release() } : {}),
     });
   },
   "agent.identity.get": ({ params, respond }) => {

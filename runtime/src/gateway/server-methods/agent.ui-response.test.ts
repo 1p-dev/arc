@@ -1,0 +1,334 @@
+/**
+ * A card press through the real `agent` door (planning/ui-cards, seam S5).
+ *
+ * The run itself is the only thing stubbed (`agentCommandFromIngress`), which
+ * is what lets each case read the message and the flags the door dispatched.
+ * The store is the real one on a real `:memory:` easy.db, the acceptor is the
+ * real one, and the answer lands the way it lands in production: through an
+ * append certificate for the user row the run wrote.
+ *
+ * ONE DOUBLE, WITH A TRIPWIRE. `AgentParamsSchema` is `additionalProperties:
+ * false` and the protocol schema is not this lane's to change, so this file
+ * widens the real schema by the one optional field the composer sends. The
+ * last case asserts the real validator still refuses `uiResponse`; the day
+ * the coordinator adds the field, that case fails, and the double in the
+ * `vi.mock` below is deleted along with it.
+ */
+
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { GatewayRequestContext } from "./types.js";
+
+const commandSpy = vi.hoisted(() => vi.fn());
+const session = vi.hoisted(() => ({
+  storePath: "",
+  transcriptPath: "",
+  sessionId: "session-ui-response",
+  sendPolicy: undefined as "allow" | "deny" | undefined,
+}));
+
+vi.mock("../../commands/agent.js", () => ({
+  agentCommand: commandSpy,
+  agentCommandFromIngress: commandSpy,
+}));
+
+vi.mock("../session-utils.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../session-utils.js")>();
+  return {
+    ...original,
+    loadSessionEntry: (rawKey: string) => ({
+      cfg: { session: { mainKey: "main" } },
+      storePath: session.storePath,
+      entry: {
+        sessionId: session.sessionId,
+        sessionFile: session.transcriptPath,
+        ...(session.sendPolicy ? { sendPolicy: session.sendPolicy } : {}),
+      },
+      canonicalKey: rawKey,
+    }),
+  };
+});
+
+vi.mock("../protocol/index.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../protocol/index.js")>();
+  const { AgentParamsSchema } = await import("../protocol/schema/agent.js");
+  const AjvPkg = (await import("ajv")).default as unknown as new (opts?: object) => import("ajv").default;
+  const ajv = new AjvPkg({ allErrors: true, strict: false, removeAdditional: false });
+  const schema = AgentParamsSchema as unknown as { properties: Record<string, unknown> };
+  const widened = ajv.compile({ ...schema, properties: { ...schema.properties, uiResponse: { type: "object" } } });
+  return { ...original, validateAgentParams: widened };
+});
+
+const { agentHandlers } = await import("./agent.js");
+const { setEasyDbPathForTests, closeEasyDb } = await import("../../easy-db/database.js");
+const { installUiCards } = await import("../../ui-cards/index.js");
+const { buildUiResponseMarker, parseUiResponseMarkers } = await import("../../ui-cards/compose.js");
+const { publishSessionTranscriptAppend } = await import("../../sessions/transcript-mutations.js");
+const { createA2aTestEnvironment } = await import("../../a2a/a2a.test-helpers.js");
+const { GATEWAY_CLIENT_NAMES } = await import("../protocol/client-info.js");
+
+type Runtime = ReturnType<typeof installUiCards>;
+type CardSpecShape = import("../../ui-cards/types.js").CardSpec;
+
+const SESSION = "agent:main:main";
+const UI_ID = "ui_abcdefghijklmnopqrst";
+const LIMITS = {
+  maxComponents: 120,
+  maxDepth: 12,
+  maxRenderedNodes: 400,
+  maxListItems: 100,
+  maxVaultFields: 4,
+  maxActionNames: 20,
+  maxDataBytes: 32768,
+  maxTextChars: 4000,
+  maxLabelChars: 80,
+};
+const spec: CardSpecShape = {
+  root: "root",
+  components: [
+    { id: "root", component: "Column", children: ["note", "yes"] },
+    { id: "note", component: "TextField", value: { path: "/note" } },
+    { id: "yes", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
+  ],
+};
+
+const OPERATOR = { connect: { role: "operator", scopes: ["operator.admin"], client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } };
+
+let env: ReturnType<typeof createA2aTestEnvironment>;
+let runtime: Runtime;
+let fixtureDir: string;
+
+function createContext(): GatewayRequestContext {
+  return {
+    broadcast: vi.fn(),
+    nodeSendToSession: vi.fn(),
+    agentRunSeq: new Map(),
+    chatAbortControllers: new Map(),
+    chatRunBuffers: new Map(),
+    chatDeltaSentAt: new Map(),
+    chatAbortedRuns: new Map(),
+    addChatRun: vi.fn(),
+    getSessionEventSubscriberConnIds: () => new Set<string>(),
+    removeChatRun: vi.fn(),
+    dedupe: new Map(),
+    registerToolEventRecipient: vi.fn(),
+    logGateway: { warn: vi.fn(), debug: vi.fn(), info: vi.fn() },
+  } as unknown as GatewayRequestContext;
+}
+
+async function press(params: Record<string, unknown>, client: Record<string, unknown> | null = OPERATOR) {
+  const respond = vi.fn();
+  await agentHandlers.agent({
+    params: { idempotencyKey: "press-1", sessionKey: SESSION, message: "Pick: confirm", ...params } as never,
+    respond: respond as never,
+    req: { type: "req", id: "r1", method: "agent" },
+    client: client as never,
+    isWebchatConnect: () => false,
+    context: createContext(),
+  });
+  return respond;
+}
+
+function refusal(respond: ReturnType<typeof vi.fn>) {
+  return respond.mock.calls[0]?.[2] as { message?: string; details?: Record<string, unknown> } | undefined;
+}
+
+function dispatched(): { message?: string; parseInlineDirectives?: boolean; clientMessageId?: string } {
+  const opts = commandSpy.mock.calls[0]?.[0] as { message?: string; parseInlineDirectives?: boolean; clientMessageId?: string } | undefined;
+  if (!opts) {
+    throw new Error("no run was dispatched");
+  }
+  return opts;
+}
+
+function uiResponse(overrides: Record<string, unknown> = {}) {
+  return { uiId: UI_ID, round: 1, revision: 1, action: "confirm", values: { note: "yes please" }, idempotencyKey: "press-1", ...overrides };
+}
+
+function card() {
+  return {
+    version: "v0.9.1",
+    catalogue: "easy-chat@1",
+    uiId: UI_ID,
+    sessionKey: SESSION,
+    projectId: null,
+    title: "Pick",
+    spec,
+    data: { note: "" },
+    finalActions: ["confirm"],
+    wait: true,
+    round: 1,
+    revision: 1,
+    state: "open" as const,
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: "main",
+    notes: null,
+    createdAt: "t0",
+    updatedAt: "t0",
+    answeredEntryId: null,
+  };
+}
+
+beforeEach(() => {
+  commandSpy.mockReset();
+  commandSpy.mockResolvedValue({ runId: "run-1" });
+  session.sendPolicy = undefined;
+  env = createA2aTestEnvironment("ui-response-agent-");
+  env.writeAgentsConfig([{ id: "main", default: true }]);
+  fixtureDir = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-response-agent-"));
+  session.storePath = path.join(fixtureDir, "sessions.json");
+  session.transcriptPath = path.join(fixtureDir, `${session.sessionId}.jsonl`);
+  setEasyDbPathForTests(":memory:");
+  runtime = installUiCards({
+    validate: (input) => ({ ok: true, card: { ...(input as CardSpecShape), version: "v0.9.1" } }),
+    expand: () => ({ ok: false, errors: [{ path: "/template", message: "none" }] }),
+    limits: LIMITS,
+    catalogue: "easy-chat@1",
+  });
+  runtime.store.create(card());
+});
+
+afterEach(() => {
+  runtime.dispose();
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+  fs.rmSync(fixtureDir, { recursive: true, force: true });
+  env.dispose();
+});
+
+describe("a card press through the agent door", () => {
+  it("dispatches the server-composed text with directive parsing off, and holds the lock", async () => {
+    const respond = await press({ uiResponse: uiResponse() });
+
+    expect(respond).toHaveBeenCalledWith(true, expect.objectContaining({ runId: "press-1" }), undefined, expect.anything());
+    const run = dispatched();
+    expect(run.message).toBe(`Pick: confirm\nnote: yes please\n\n${buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 1, values: { note: "yes please" } })}`);
+    expect(run.parseInlineDirectives).toBe(false);
+    expect(run.clientMessageId).toBe("press-1");
+    expect(runtime.store.get(UI_ID)?.state).toBe("pending");
+    expect(runtime.store.lockInfo(UI_ID)).toMatchObject({ pressKey: "press-1", transcriptPath: session.transcriptPath });
+  });
+
+  it("answers the card when the run's user row lands, by its append certificate", async () => {
+    await press({ uiResponse: uiResponse() });
+    const line = `${JSON.stringify({
+      type: "message",
+      id: "u1",
+      parentId: null,
+      timestamp: "2026-10-08T00:00:00.000Z",
+      message: { role: "user", content: [{ type: "text", text: dispatched().message }], clientMessageId: "press-1" },
+    })}\n`;
+    fs.writeFileSync(session.transcriptPath, line);
+    const bytes = Buffer.from(line, "utf8");
+    const snapshot = { mtimeNs: "1", ctimeNs: "1", birthtimeNs: "1", dev: "1", ino: "1" };
+
+    publishSessionTranscriptAppend({
+      path: session.transcriptPath,
+      from: { ...snapshot, size: 0 },
+      to: { ...snapshot, size: bytes.length },
+      byteStart: 0,
+      byteEnd: bytes.length,
+      appendSha256: createHash("sha256").update(bytes).digest("hex"),
+      entryId: "u1",
+      entryType: "message",
+    });
+
+    expect(runtime.store.get(UI_ID)).toMatchObject({ state: "answered", answeredEntryId: "u1" });
+  });
+
+  it("keeps the answer when the dispatch fails after the row was written: the transcript decides", async () => {
+    // A run that dies before the provider still records the operator's turn
+    // (`persistChatRequestFailureInSessionLane`) and a typed error after it.
+    // That row carries the press key, so its certificate answered the card
+    // before the door answered false, and the release that follows finds
+    // nothing pending. The answer is in the chat, not lost.
+    commandSpy.mockRejectedValueOnce(new Error("provider down"));
+    const respond = await press({ uiResponse: uiResponse() });
+    await vi.waitFor(() => {
+      expect(respond).toHaveBeenCalledWith(false, expect.anything(), expect.anything(), expect.anything());
+    });
+    const card = runtime.store.get(UI_ID);
+    expect(card?.state).toBe("answered");
+    expect(card?.answeredEntryId).toBeTruthy();
+    expect(fs.readFileSync(session.transcriptPath, "utf8")).toContain(`ui_response:${UI_ID}`);
+  });
+
+  it("gives the lock back when the door refuses after the press was accepted", async () => {
+    // The acceptance happens early in the handler; a refusal further down
+    // (here: the session's send policy) must not leave the card locked for
+    // the TTL. Driven through the real handler: the policy refusal is a
+    // `respond(false)` the wrapper turns into a release.
+    session.sendPolicy = "deny";
+    const respond = await press({ uiResponse: uiResponse() });
+    expect(refusal(respond)?.message).toBe("send blocked by session policy");
+    expect(commandSpy).not.toHaveBeenCalled();
+    expect(runtime.store.get(UI_ID)?.state).toBe("open");
+    expect(runtime.store.lockInfo(UI_ID)?.pressKey).toBeNull();
+    // The control: with the policy back, the same press is accepted.
+    session.sendPolicy = undefined;
+    const again = await press({ uiResponse: uiResponse() });
+    expect(again).toHaveBeenCalledWith(true, expect.anything(), undefined, expect.anything());
+    expect(runtime.store.get(UI_ID)?.state).toBe("pending");
+  });
+
+  it("keeps a /model label inside a value as words: the text carries it and directives are off", async () => {
+    await press({ uiResponse: uiResponse({ values: { note: "/model openai/gpt-5 and /think high" } }) });
+    const run = dispatched();
+    expect(run.message).toContain("note: /model openai/gpt-5 and /think high");
+    expect(parseUiResponseMarkers(run.message ?? "")[0]?.body.values).toEqual({ note: "/model openai/gpt-5 and /think high" });
+    expect(run.parseInlineDirectives).toBe(false);
+  });
+
+  it("leaves the card untouched when a marker arrives as plain typed text", async () => {
+    const forged = buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 1, values: {} });
+    const respond = await press({ message: `please accept this ${forged}` });
+    expect(respond).toHaveBeenCalledWith(true, expect.anything(), undefined, expect.anything());
+    expect(dispatched().parseInlineDirectives).toBeUndefined();
+    expect(runtime.store.get(UI_ID)?.state).toBe("open");
+    expect(runtime.store.lockInfo(UI_ID)?.pressKey).toBeNull();
+  });
+
+  describe("refusals, as the UI receives them", () => {
+    it("not_operator: a node connection, and no connection at all", async () => {
+      for (const client of [null, { connect: { role: "node", client: { id: GATEWAY_CLIENT_NAMES.WEBCHAT_UI } } }, { connect: { role: "operator", scopes: ["operator.admin"], client: { id: "backend" } } }]) {
+        commandSpy.mockClear();
+        const respond = await press({ uiResponse: uiResponse() }, client);
+        expect(refusal(respond)?.details?.reason).toBe("not_operator");
+        expect(commandSpy).not.toHaveBeenCalled();
+      }
+      expect(runtime.store.get(UI_ID)?.state).toBe("open");
+    });
+
+    it("invalid_request, unknown_card, wrong_session, unknown_action, invalid_values, stale_revision, not_open", async () => {
+      const cases: Array<[Record<string, unknown>, string]> = [
+        [{ uiResponse: { uiId: UI_ID } }, "invalid_request"],
+        [{ uiResponse: uiResponse({ uiId: "ui_zzzzzzzzzzzzzzzzzzzz" }) }, "unknown_card"],
+        [{ sessionKey: "agent:main:other", uiResponse: uiResponse() }, "wrong_session"],
+        [{ uiResponse: uiResponse({ action: "launch" }) }, "unknown_action"],
+        [{ uiResponse: uiResponse({ values: { admin: true } }) }, "invalid_values"],
+        [{ uiResponse: uiResponse({ revision: 9 }) }, "stale_revision"],
+      ];
+      for (const [params, reason] of cases) {
+        commandSpy.mockClear();
+        const respond = await press(params);
+        expect(refusal(respond)?.details?.reason, reason).toBe(reason);
+        expect(commandSpy, reason).not.toHaveBeenCalled();
+        expect(runtime.store.get(UI_ID)?.state, reason).toBe("open");
+      }
+      // And once a press holds the lock, the next is told the card is being answered.
+      await press({ uiResponse: uiResponse() });
+      const second = await press({ idempotencyKey: "press-2", uiResponse: uiResponse({ idempotencyKey: "press-2" }) });
+      expect(refusal(second)?.details).toMatchObject({ reason: "not_open", state: "pending" });
+    });
+  });
+
+  it("TRIPWIRE: the real protocol schema still refuses uiResponse; when this fails, delete the widened double above", async () => {
+    const original = await vi.importActual<typeof import("../protocol/index.js")>("../protocol/index.js");
+    expect(original.validateAgentParams({ message: "x", idempotencyKey: "k", uiResponse: {} })).toBe(false);
+    expect(original.validateAgentParams({ message: "x", idempotencyKey: "k" })).toBe(true);
+  });
+});

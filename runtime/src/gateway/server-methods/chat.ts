@@ -124,6 +124,7 @@ import {
 } from "./chat-transcript-append.js";
 import { rejectReservedEngramSessionMutation } from "./reserved-engram-session.js";
 import type { GatewayRequestContext, GatewayRequestHandlerOptions, GatewayRequestHandlers } from "./types.js";
+import { acceptUiResponseAtDoor, type UiResponseAcceptance, uiResponseRefusalError } from "../../ui-cards/index.js";
 
 type AbortOrigin = "rpc" | "stop-command";
 
@@ -1161,7 +1162,21 @@ export const chatHandlers: GatewayRequestHandlers = {
       });
     }
   },
-  "chat.send": async ({ params, respond, context, client }) => {
+  "chat.send": async ({ params, respond: respondToClient, context, client }) => {
+    // A CARD PRESS holds the card's answer lock from the moment it is accepted
+    // (planning/ui-cards, seam S5). A refusal answered after that point gives
+    // the lock back through this wrapper; the paths that drop the turn after
+    // the acknowledgement call `dropPress` themselves.
+    let uiPress: UiResponseAcceptance | null = null;
+    const respond: typeof respondToClient = (...args) => {
+      if (!args[0]) {
+        uiPress?.release();
+      }
+      respondToClient(...args);
+    };
+    const dropPress = () => {
+      uiPress?.release();
+    };
     // G1 patch (turn-timing): anchor the turn before any handler work so the
     // runtime-side prep (validation, attachments, session load) is measurable.
     markGatewayEntry((params as { sessionKey?: string })?.sessionKey);
@@ -1198,6 +1213,8 @@ export const chatHandlers: GatewayRequestHandlers = {
       systemInputProvenance?: InputProvenance;
       systemProvenanceReceipt?: string;
       idempotencyKey: string;
+      /** A card press (planning/ui-cards, seam S5): the normal parameters plus this. */
+      uiResponse?: unknown;
     };
     if ((p.systemInputProvenance || p.systemProvenanceReceipt) && !isAcpBridgeClient(client)) {
       respond(
@@ -1396,7 +1413,25 @@ export const chatHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, "send blocked by session policy"));
       return;
     }
-    const inlineUserTurnRejection = getInlineUserTurnRejection(p.message);
+    if (p.uiResponse !== undefined) {
+      // The press is the operator speaking, so it takes this door like typed
+      // text and steers or queues exactly as typed text does. The text is the
+      // server's, and the turn runs with command authority off so nothing in
+      // a value is read as a directive (`CommandAuthorized` below).
+      const accepted = acceptUiResponseAtDoor({
+        uiResponse: p.uiResponse,
+        sessionKey: rawSessionKey,
+        client,
+        idempotencyKey: p.idempotencyKey,
+      });
+      if (!accepted.ok) {
+        respond(false, undefined, uiResponseRefusalError(accepted));
+        return;
+      }
+      uiPress = accepted;
+    }
+    const typedMessage = uiPress ? uiPress.message : p.message;
+    const inlineUserTurnRejection = getInlineUserTurnRejection(typedMessage);
     if (inlineUserTurnRejection) {
       let rejectionSessionEntry = entry;
       if (!rejectionSessionEntry?.sessionId && storePath) {
@@ -1450,7 +1485,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       );
       return;
     }
-    const sanitizedMessageResult = sanitizeChatSendMessageInput(p.message);
+    const sanitizedMessageResult = sanitizeChatSendMessageInput(typedMessage);
     if (!sanitizedMessageResult.ok) {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, sanitizedMessageResult.error));
       return;
@@ -1803,7 +1838,9 @@ export const chatHandlers: GatewayRequestHandlers = {
         AccountId: accountId,
         MessageThreadId: messageThreadId,
         ChatType: "direct",
-        CommandAuthorized: true,
+        // A card press carries the operator's answer, never a command or an
+        // inline directive: a `/model x` typed into a field is words.
+        CommandAuthorized: !uiPress,
         MessageSid: clientRunId,
         ClientMessageId: clientMessageId,
         SenderId: clientInfo?.id,
@@ -2008,6 +2045,9 @@ export const chatHandlers: GatewayRequestHandlers = {
             // client to revert the row to queued and pause, so the user can
             // resume it deliberately.
             onLost: (reason) => {
+              if (reason === "aborted") {
+                dropPress();
+              }
               const state = reason === "aborted" ? "paused" : "steered";
               traceChat("chat.steer.lost", {
                 sessionKey,
@@ -2178,6 +2218,8 @@ export const chatHandlers: GatewayRequestHandlers = {
           // to a terminal cancel without a UI that asked for one; there is no
           // UI consumer here by operator decision (2026-08-20).
           if (err instanceof CommandLaneWithdrawnError || err instanceof CommandLaneClearedError) {
+            // The turn is held, not written: the press on it goes back to open.
+            dropPress();
             broadcastSteerState("paused");
             return;
           }
@@ -2199,6 +2241,8 @@ export const chatHandlers: GatewayRequestHandlers = {
                 },
               });
             }
+            // Removed or paused, the row was never written: the press goes back to open.
+            dropPress();
             broadcastSteerState(err.disposition);
             return;
           }
@@ -2222,6 +2266,10 @@ export const chatHandlers: GatewayRequestHandlers = {
           // writing its user row. Correlate against ordinary and mid-turn rows,
           // then persist one typed system error before the terminal live frame.
           await persistServerOwnedFailure(err);
+          // AFTER the persistence: a press whose row that write carried is
+          // answered by it (the watcher saw the certificate), and the release
+          // finds nothing pending. Only a press whose row never landed reopens.
+          dropPress();
           broadcastChatError({
             context,
             runId: clientRunId,
@@ -2255,6 +2303,7 @@ export const chatHandlers: GatewayRequestHandlers = {
       // and typed system error before signalling terminal failure.
       context.chatAbortControllers.delete(clientRunId);
       await persistServerOwnedFailure(err);
+      dropPress();
       broadcastChatError({
         context,
         runId: clientRunId,
