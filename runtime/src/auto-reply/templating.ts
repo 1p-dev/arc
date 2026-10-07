@@ -4,6 +4,7 @@ import type { MediaUnderstandingDecision, MediaUnderstandingOutput } from "../me
 import type { InputProvenance } from "../sessions/input-provenance.js";
 import type { InternalMessageChannel } from "../utils/message-channel.js";
 import type { CommandArgs } from "./commands-registry.types.js";
+import type { UiResponseStamp } from "../ui-cards/stamp.js";
 
 /** Valid message channels for routing. */
 export type OriginatingChannelType = ChannelId | InternalMessageChannel;
@@ -58,6 +59,8 @@ export type MsgContext = {
   MessageSid?: string;
   /** Browser-generated per-message delivery identity. Never place it in Body. */
   ClientMessageId?: string;
+  /** A card press (planning/ui-cards): recorded on the user entry, never in Body. */
+  UiResponse?: UiResponseStamp;
   /** Provider-specific full message id when MessageSid is a shortened alias. */
   MessageSidFull?: string;
   MessageSids?: string[];

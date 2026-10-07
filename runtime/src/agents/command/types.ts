@@ -7,6 +7,7 @@ import type { EnqueueCommandOptions } from "../../process/command-queue.js";
 import type { InputProvenance } from "../../sessions/input-provenance.js";
 import type { InputSystemEntry } from "../../sessions/system-entry.js";
 import type { TeamChatRunContext } from "../../sessions/team-chat.js";
+import type { UiResponseStamp } from "../../ui-cards/stamp.js";
 
 /** Image content block for Claude API multimodal messages. */
 export type ImageContent = {
@@ -146,6 +147,8 @@ export type AgentCommandOpts = {
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity persisted as per-message metadata, never message text. */
   clientMessageId?: string;
+  /** A card press, persisted as per-message metadata beside it (planning/ui-cards, seam S5). */
+  uiResponse?: UiResponseStamp;
   /** True when the inbound user turn used the provider's native Reply action. */
   replyToMessage?: boolean;
   inputProvenance?: InputProvenance;

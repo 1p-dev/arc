@@ -2,6 +2,7 @@ import { normalizeClientMessageId } from "./client-message-id.js";
 import { normalizeInputProvenance, type InputProvenance } from "./input-provenance.js";
 import { readReplyToMessageFlag } from "./reply-to-message.js";
 import { normalizeTeamChatRecord, type TeamChatRecord } from "./team-chat.js";
+import { normalizeUiResponseStamp, type UiResponseStamp } from "../ui-cards/stamp.js";
 
 /** Transcript record kinds that occupy one positional chat-history sequence slot. */
 export type TranscriptSeqEntryKind = "message" | "compaction" | "model_change" | "thinking_change";
@@ -72,6 +73,11 @@ export function readMidTurnInputProvenance(entry: unknown): InputProvenance | un
 
 export function readMidTurnReplyToMessageFlag(entry: unknown): boolean {
   return readReplyToMessageFlag(readMidTurnDetails(entry));
+}
+
+/** The card press a drained mid-turn steer carried, if it was one (planning/ui-cards). */
+export function readMidTurnUiResponse(entry: unknown): UiResponseStamp | undefined {
+  return normalizeUiResponseStamp(readMidTurnDetails(entry)?.uiResponse);
 }
 
 /**

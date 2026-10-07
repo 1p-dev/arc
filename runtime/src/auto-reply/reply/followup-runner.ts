@@ -324,6 +324,7 @@ export function createFollowupRunner(params: {
                 extraSystemPrompt: queued.run.extraSystemPrompt,
                 ownerNumbers: queued.run.ownerNumbers,
                 clientMessageId: queued.run.clientMessageId,
+                uiResponse: queued.run.uiResponse,
                 onQueued: queued.deferredDispatch?.onQueued,
                 replyToMessage: queued.run.replyToMessage,
                 enforceFinalTag: queued.run.enforceFinalTag,

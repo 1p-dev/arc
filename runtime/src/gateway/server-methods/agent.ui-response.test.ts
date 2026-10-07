@@ -7,12 +7,9 @@
  * real one, and the answer lands the way it lands in production: through an
  * append certificate for the user row the run wrote.
  *
- * ONE DOUBLE, WITH A TRIPWIRE. `AgentParamsSchema` is `additionalProperties:
- * false` and the protocol schema is not this lane's to change, so this file
- * widens the real schema by the one optional field the composer sends. The
- * last case asserts the real validator still refuses `uiResponse`; the day
- * the coordinator adds the field, that case fails, and the double in the
- * `vi.mock` below is deleted along with it.
+ * The protocol schema carries `uiResponse` (`protocol/schema/primitives.ts`),
+ * so a malformed press is refused by the real validator before the acceptor
+ * sees it; the acceptor's own `invalid_request` is defence in depth.
  */
 
 import { createHash } from "node:crypto";
@@ -50,16 +47,6 @@ vi.mock("../session-utils.js", async (importOriginal) => {
       canonicalKey: rawKey,
     }),
   };
-});
-
-vi.mock("../protocol/index.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../protocol/index.js")>();
-  const { AgentParamsSchema } = await import("../protocol/schema/agent.js");
-  const AjvPkg = (await import("ajv")).default as unknown as new (opts?: object) => import("ajv").default;
-  const ajv = new AjvPkg({ allErrors: true, strict: false, removeAdditional: false });
-  const schema = AgentParamsSchema as unknown as { properties: Record<string, unknown> };
-  const widened = ajv.compile({ ...schema, properties: { ...schema.properties, uiResponse: { type: "object" } } });
-  return { ...original, validateAgentParams: widened };
 });
 
 const { agentHandlers } = await import("./agent.js");
@@ -303,9 +290,15 @@ describe("a card press through the agent door", () => {
       expect(runtime.store.get(UI_ID)?.state).toBe("open");
     });
 
-    it("invalid_request, unknown_card, wrong_session, unknown_action, invalid_values, stale_revision, not_open", async () => {
+    it("a malformed press is refused by the protocol schema before the acceptor", async () => {
+      const respond = await press({ uiResponse: { uiId: UI_ID } });
+      expect(refusal(respond)?.message).toContain("invalid agent params");
+      expect(commandSpy).not.toHaveBeenCalled();
+      expect(runtime.store.get(UI_ID)?.state).toBe("open");
+    });
+
+    it("unknown_card, wrong_session, unknown_action, invalid_values, stale_revision, not_open", async () => {
       const cases: Array<[Record<string, unknown>, string]> = [
-        [{ uiResponse: { uiId: UI_ID } }, "invalid_request"],
         [{ uiResponse: uiResponse({ uiId: "ui_zzzzzzzzzzzzzzzzzzzz" }) }, "unknown_card"],
         [{ sessionKey: "agent:main:other", uiResponse: uiResponse() }, "wrong_session"],
         [{ uiResponse: uiResponse({ action: "launch" }) }, "unknown_action"],
@@ -324,11 +317,5 @@ describe("a card press through the agent door", () => {
       const second = await press({ idempotencyKey: "press-2", uiResponse: uiResponse({ idempotencyKey: "press-2" }) });
       expect(refusal(second)?.details).toMatchObject({ reason: "not_open", state: "pending" });
     });
-  });
-
-  it("TRIPWIRE: the real protocol schema still refuses uiResponse; when this fails, delete the widened double above", async () => {
-    const original = await vi.importActual<typeof import("../protocol/index.js")>("../protocol/index.js");
-    expect(original.validateAgentParams({ message: "x", idempotencyKey: "k", uiResponse: {} })).toBe(false);
-    expect(original.validateAgentParams({ message: "x", idempotencyKey: "k" })).toBe(true);
   });
 });

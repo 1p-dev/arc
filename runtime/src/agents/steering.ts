@@ -35,6 +35,7 @@ import {
 } from "./pi-embedded-runner/runs.js";
 import { armSteerForNextRun } from "./steering-armed.js";
 import { type MidTurnSteerLostReason, registerPendingMidTurnSteer } from "./steering-pending.js";
+import type { UiResponseStamp } from "../ui-cards/stamp.js";
 
 /**
  * First-class mid-turn steering: inject text into an ACTIVE embedded run at
@@ -307,6 +308,8 @@ export function steerIntoActiveRun(
     source?: MidTurnSteerSource;
     steerId?: string;
     clientMessageId?: string;
+    /** A card press (planning/ui-cards), recorded in the steer's details beside the client message id. */
+    uiResponse?: UiResponseStamp;
     replyToMessage?: boolean;
     onRejected?: (reason: MidTurnSteerRejectReason) => void;
     /** The batch reached pi's steering queue for a live run. */
@@ -349,6 +352,7 @@ export function steerIntoActiveRun(
       source,
       ...(displayText ? { displayText } : {}),
       ...(opts?.clientMessageId ? { clientMessageId: opts.clientMessageId } : {}),
+      ...(opts?.uiResponse ? { uiResponse: opts.uiResponse } : {}),
       ...(opts?.replyToMessage === true ? { replyToMessage: true } : {}),
       ...(opts?.inputProvenance ? { inputProvenance: opts.inputProvenance } : {}),
       ...(opts?.teamChat ? { teamChat: opts.teamChat } : {}),

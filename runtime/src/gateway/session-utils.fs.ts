@@ -23,6 +23,7 @@ import {
   readMidTurnClientMessageId,
   readMidTurnInputProvenance,
   readMidTurnReplyToMessageFlag,
+  readMidTurnUiResponse,
   readMidTurnTeamChatRecord,
 } from "../sessions/transcript-records.js";
 import { stripReasoningTagsFromText } from "../shared/text/reasoning-tags.js";
@@ -30,6 +31,7 @@ import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { hasToolCall } from "../utils/transcript-tools.js";
 import { stripEnvelope } from "./chat-sanitize.js";
 import type { SessionPreviewItem } from "./session-utils.types.js";
+import { readUiResponseStamp } from "../ui-cards/stamp.js";
 
 type SessionTitleFields = {
   firstUserMessage: string | null;
@@ -93,15 +95,18 @@ export function attachEasyTranscriptMeta(message: unknown, meta: Record<string, 
       : {};
   const clientMessageId = readClientMessageId(record);
   const replyToMessage = readReplyToMessageFlag(record);
+  const uiResponse = readUiResponseStamp(record);
   const projected = { ...record };
   delete projected.clientMessageId;
   delete projected.replyToMessage;
+  delete projected.uiResponse;
   return {
     ...projected,
     __openclaw: {
       ...existing,
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(replyToMessage ? { replyToMessage: true } : {}),
+      ...(uiResponse ? { uiResponse } : {}),
       ...meta,
     },
   };
@@ -249,6 +254,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
     const clientMessageId = readMidTurnClientMessageId(parsed);
     const replyToMessage = readMidTurnReplyToMessageFlag(parsed);
     const inputProvenance = readMidTurnInputProvenance(parsed);
+    const uiResponse = readMidTurnUiResponse(parsed);
     const teamChat = readMidTurnTeamChatRecord(parsed);
     const timestamp =
       typeof rawTimestamp === "number"
@@ -267,6 +273,7 @@ function processTranscriptLine(line: string, st: TranscriptParseState): void {
         seq: st.messageSeq,
         ...(clientMessageId ? { clientMessageId } : {}),
         ...(replyToMessage ? { replyToMessage: true } : {}),
+        ...(uiResponse ? { uiResponse } : {}),
       },
     });
     return;

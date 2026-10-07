@@ -54,10 +54,12 @@ import {
   readMidTurnClientMessageId,
   readMidTurnInputProvenance,
   readMidTurnReplyToMessageFlag,
+  readMidTurnUiResponse,
   readMidTurnTeamChatRecord,
   type TranscriptSeqEntryKind,
 } from "../sessions/transcript-records.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import { readUiResponseStamp } from "../ui-cards/stamp.js";
 import {
   CHAT_HISTORY_MAX_SINGLE_MESSAGE_BYTES,
   buildOversizedChatHistoryPlaceholder,
@@ -2262,15 +2264,18 @@ function attachEasyMeta(message: unknown, meta: Record<string, unknown>): unknow
       : {};
   const clientMessageId = readClientMessageId(rec);
   const replyToMessage = readReplyToMessageFlag(rec);
+  const uiResponse = readUiResponseStamp(rec);
   const projected = { ...rec };
   delete projected.clientMessageId;
   delete projected.replyToMessage;
+  delete projected.uiResponse;
   return {
     ...projected,
     __openclaw: {
       ...existing,
       ...(clientMessageId ? { clientMessageId } : {}),
       ...(replyToMessage ? { replyToMessage: true } : {}),
+      ...(uiResponse ? { uiResponse } : {}),
       ...meta,
     },
   };
@@ -2406,6 +2411,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
     const clientMessageId = readMidTurnClientMessageId(parsed);
     const replyToMessage = readMidTurnReplyToMessageFlag(parsed);
     const inputProvenance = readMidTurnInputProvenance(parsed);
+    const uiResponse = readMidTurnUiResponse(parsed);
     const teamChat = readMidTurnTeamChatRecord(parsed);
     return {
       role: "user",
@@ -2418,6 +2424,7 @@ function reconstruct(text: string, seq: number, kind: OffsetItemKind, opts?: { t
         seq,
         ...(clientMessageId ? { clientMessageId } : {}),
         ...(replyToMessage ? { replyToMessage: true } : {}),
+        ...(uiResponse ? { uiResponse } : {}),
       },
     };
   }

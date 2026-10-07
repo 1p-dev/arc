@@ -18,6 +18,7 @@ import {
   type TeamChatRunContext,
 } from "../sessions/team-chat.js";
 import { installSessionToolResultGuard } from "./session-tool-result-guard.js";
+import { applyUiResponseStampToUserMessage, type UiResponseStamp } from "../ui-cards/stamp.js";
 
 const log = createSubsystemLogger("engram-completion-settlement");
 
@@ -38,6 +39,8 @@ export function guardSessionManager(
     agentId?: string;
     sessionKey?: string;
     clientMessageId?: string;
+    /** A card press: persisted on the user message as `uiResponse`, read on the wire as `__openclaw.uiResponse`. */
+    uiResponse?: UiResponseStamp;
     replyToMessage?: boolean;
     inputProvenance?: InputProvenance;
     teamChat?: TeamChatRunContext;
@@ -102,7 +105,10 @@ export function guardSessionManager(
         stripTeamChatModelEnvelopeFromAssistantMessage(
           applyInputProvenanceToUserMessage(
             applyReplyToMessageFlag(
-              applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+              applyUiResponseStampToUserMessage(
+                applyClientMessageIdToUserMessage(message, opts?.clientMessageId),
+                opts?.uiResponse,
+              ),
               opts?.replyToMessage,
             ),
             opts?.inputProvenance,

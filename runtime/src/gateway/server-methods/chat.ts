@@ -1843,6 +1843,8 @@ export const chatHandlers: GatewayRequestHandlers = {
         CommandAuthorized: !uiPress,
         MessageSid: clientRunId,
         ClientMessageId: clientMessageId,
+        // The press, as the user entry records it (`__openclaw.uiResponse`).
+        ...(uiPress ? { UiResponse: uiPress.stamp } : {}),
         SenderId: clientInfo?.id,
         SenderName: clientInfo?.displayName,
         SenderUsername: clientInfo?.displayName,

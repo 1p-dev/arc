@@ -2486,6 +2486,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         agentId: sessionAgentId,
         sessionKey: params.sessionKey,
         clientMessageId: params.clientMessageId,
+        uiResponse: params.uiResponse,
         replyToMessage: params.replyToMessage,
         inputProvenance: params.inputProvenance,
         teamChat: params.teamChat,

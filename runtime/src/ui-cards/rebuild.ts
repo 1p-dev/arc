@@ -2,6 +2,7 @@ import { normalizeInputProvenance } from "../sessions/input-provenance.js";
 import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
 import { type CardBuildDeps, createCardBuilder, planCardUpdate } from "./build.js";
 import { parseUiResponseMarkers } from "./compose.js";
+import { readUiResponseStamp, type UiResponseStamp } from "./stamp.js";
 import { type CardRecord, DISMISS_ACTION } from "./types.js";
 
 /**
@@ -125,17 +126,26 @@ export function rebuildSessionCards(params: {
   const shows = new Map<string, { args: Record<string, unknown> }>();
   const updates = new Map<string, { uiId: string; args: Record<string, unknown> }>();
 
-  const answer = (text: string, entryId: string, at: string): void => {
+  const settle = (press: UiResponseStamp, entryId: string, at: string): void => {
+    const card = cards.get(press.uiId);
+    if (!card || card.state !== "open" || press.round !== card.round || press.revision !== card.revision) {
+      return;
+    }
+    if (press.action === DISMISS_ACTION) {
+      cards.set(card.uiId, { ...card, state: "closed", updatedAt: at });
+    } else if (card.finalActions.includes(press.action)) {
+      cards.set(card.uiId, { ...card, state: "answered", answeredEntryId: entryId, updatedAt: at });
+    }
+  };
+  // The metadata the door stamped is the first word; the marker in the text
+  // is the second, for rows written before the stamp existed. Both agree on a
+  // press, so the card settles once.
+  const answer = (text: string, entryId: string, at: string, stamp?: UiResponseStamp): void => {
+    if (stamp) {
+      settle(stamp, entryId, at);
+    }
     for (const marker of parseUiResponseMarkers(text)) {
-      const card = cards.get(marker.uiId);
-      if (!card || card.state !== "open" || marker.body.round !== card.round || marker.body.revision !== card.revision) {
-        continue;
-      }
-      if (marker.body.action === DISMISS_ACTION) {
-        cards.set(card.uiId, { ...card, state: "closed", updatedAt: at });
-      } else if (card.finalActions.includes(marker.body.action)) {
-        cards.set(card.uiId, { ...card, state: "answered", answeredEntryId: entryId, updatedAt: at });
-      }
+      settle({ uiId: marker.uiId, ...marker.body }, entryId, at);
     }
   };
 
@@ -143,7 +153,7 @@ export function rebuildSessionCards(params: {
     if (entry.type === "custom_message" && entry.customType === MID_TURN_MESSAGE_CUSTOM_TYPE) {
       const details = isPlainObject(entry.details) ? entry.details : {};
       const display = typeof details.displayText === "string" ? details.displayText : textOf(entry.content);
-      answer(display, entry.id, entry.timestamp);
+      answer(display, entry.id, entry.timestamp, readUiResponseStamp({ uiResponse: details.uiResponse }));
       continue;
     }
     if (entry.type !== "message" || !isPlainObject(entry.message)) {
@@ -200,7 +210,7 @@ export function rebuildSessionCards(params: {
       continue;
     }
     if (message.role === "user" && operatorWroteIt(message)) {
-      answer(textOf(message.content), entry.id, entry.timestamp);
+      answer(textOf(message.content), entry.id, entry.timestamp, readUiResponseStamp(message));
     }
   }
   return [...cards.values()];

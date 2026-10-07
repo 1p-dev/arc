@@ -1702,6 +1702,8 @@ export const agentHandlers: GatewayRequestHandlers = {
         // Nor an inline directive: a remote peer's `/model x` is words too,
         // and so is anything inside a card press's values.
         ...(textMayCommand && !uiPress ? {} : { parseInlineDirectives: false }),
+        // The press, as the user entry records it (`__openclaw.uiResponse`).
+        ...(uiPress ? { uiResponse: uiPress.stamp } : {}),
         allowModelOverride,
         allowPassthroughSession: runtimeAgentId === FALLBACK_AGENT_ID,
         // Agent RPC runs execute inside the runtime and must use its pinned

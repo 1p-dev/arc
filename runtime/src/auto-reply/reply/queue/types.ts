@@ -9,6 +9,7 @@ import type { InputProvenance } from "../../../sessions/input-provenance.js";
 import type { InboundSystemEntry } from "../../../sessions/system-entry.js";
 import type { OriginatingChannelType } from "../../templating.js";
 import type { ElevatedLevel, ReasoningLevel, ThinkLevel, VerboseLevel } from "../directives.js";
+import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 
 export type QueueMode = "steer" | "followup" | "collect" | "steer-backlog" | "interrupt" | "queue";
 
@@ -153,6 +154,8 @@ export type FollowupRun = {
     blockReplyBreak: "text_end" | "message_end";
     ownerNumbers?: string[];
     clientMessageId?: string;
+    /** A card press (planning/ui-cards), carried to the user entry with the client message id. */
+    uiResponse?: UiResponseStamp;
     replyToMessage?: boolean;
     inputProvenance?: InputProvenance;
     extraSystemPrompt?: string;

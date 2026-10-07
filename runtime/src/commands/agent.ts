@@ -194,6 +194,7 @@ import {
 } from "./agent/session-store.js";
 import { resolveSession } from "./agent/session.js";
 import type { AgentCommandIngressOpts, AgentCommandOpts } from "./agent/types.js";
+import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 
 type PersistSessionEntryParams = {
   sessionStore: Record<string, SessionEntry>;
@@ -349,6 +350,7 @@ async function persistExternalTurnTranscript(params: {
   threadId?: string | number;
   sessionCwd: string;
   clientMessageId?: AgentCommandOpts["clientMessageId"];
+  uiResponse?: AgentCommandOpts["uiResponse"];
   inputProvenance?: AgentCommandOpts["inputProvenance"];
   teamChat?: AgentCommandOpts["teamChat"];
   assistantProvider?: string;
@@ -388,6 +390,7 @@ async function persistExternalTurnTranscript(params: {
     agentId: params.sessionAgentId,
     sessionKey: params.sessionKey,
     clientMessageId: params.clientMessageId,
+    uiResponse: params.uiResponse,
     inputProvenance: params.inputProvenance,
     teamChat: params.teamChat,
   });
@@ -402,13 +405,16 @@ async function persistExternalTurnTranscript(params: {
 
   if (promptText) {
     sessionManager.appendMessage(
-      applyClientMessageIdToUserMessage(
-        {
-          role: "user",
-          content: promptText,
-          timestamp: Date.now(),
-        },
-        params.clientMessageId,
+      applyUiResponseStampToUserMessage(
+        applyClientMessageIdToUserMessage(
+          {
+            role: "user",
+            content: promptText,
+            timestamp: Date.now(),
+          },
+          params.clientMessageId,
+        ),
+        params.uiResponse,
       ),
     );
   }
@@ -637,6 +643,7 @@ function runAgentAttempt(params: {
           threadId: params.opts.threadId,
           sessionCwd: params.workspaceDir,
           clientMessageId: params.opts.clientMessageId,
+          uiResponse: params.opts.uiResponse,
           inputProvenance: params.opts.inputProvenance,
           teamChat: params.opts.teamChat,
           assistantProvider: params.providerOverride,
@@ -756,6 +763,7 @@ function runAgentAttempt(params: {
     deferAttemptTimeoutLifecycle: true,
     extraSystemPrompt: params.opts.extraSystemPrompt,
     clientMessageId: params.opts.clientMessageId,
+    uiResponse: params.opts.uiResponse,
     inputProvenance: params.opts.inputProvenance,
     teamChat: params.opts.teamChat,
     streamParams: params.opts.streamParams,
@@ -1363,6 +1371,7 @@ async function agentCommandInternalAdmitted(
             message: opts.message ?? body,
             images: opts.images,
             clientMessageId: opts.clientMessageId,
+            uiResponse: opts.uiResponse,
             inputProvenance: opts.inputProvenance,
             teamChat: opts.teamChat,
             idempotencyKey: runId,
@@ -1397,6 +1406,7 @@ async function agentCommandInternalAdmitted(
           threadId: opts.threadId,
           sessionCwd: resolveAcpSessionCwd(acpResolution.meta) ?? workspaceDir,
           clientMessageId: opts.clientMessageId,
+          uiResponse: opts.uiResponse,
           inputProvenance: opts.inputProvenance,
           teamChat: opts.teamChat,
           expectedSessionId,
@@ -2109,6 +2119,7 @@ async function agentCommandInternalAdmitted(
         message: body,
         images: opts.images,
         clientMessageId: opts.clientMessageId,
+        uiResponse: opts.uiResponse,
         inputProvenance: opts.inputProvenance,
         teamChat: opts.teamChat,
         idempotencyKey: runId,

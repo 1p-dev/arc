@@ -1652,6 +1652,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                   onAgentEvent: trackedOnAgentEvent,
                   extraSystemPrompt: params.extraSystemPrompt,
                   clientMessageId: params.clientMessageId,
+                  uiResponse: params.uiResponse,
                   replyToMessage: params.replyToMessage,
                   inputProvenance: params.inputProvenance,
                   inboundSystemContext: params.inboundSystemContext,

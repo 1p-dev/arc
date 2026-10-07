@@ -1,6 +1,7 @@
 import { composeUiResponseText } from "./compose.js";
 import { isUiId } from "./ids.js";
 import { collectDeclaredActions, collectDeclaredFields, readDataPath } from "./spec-fields.js";
+import type { UiResponseStamp } from "./stamp.js";
 import type { UiInstancesStore } from "./store.js";
 import { type CardLimits, type CardRecord, DISMISS_ACTION, type UiResponse } from "./types.js";
 
@@ -58,6 +59,8 @@ export type UiResponseAcceptance = {
   /** The user text to send in place of the typed message. */
   message: string;
   marker: string;
+  /** What the user entry carries as `__openclaw.uiResponse`: the press, by card, round, revision and action. */
+  stamp: UiResponseStamp;
   /** A final action took the lock; a non-final one did not. */
   final: boolean;
   dismissed: boolean;
@@ -302,6 +305,7 @@ export function createUiResponseAcceptor(params: {
       values,
     });
     const pressKey = response.idempotencyKey;
+    const stamp: UiResponseStamp = { uiId: card.uiId, round: card.round, revision: card.revision, action: response.action };
 
     if (isDismiss) {
       const closed = store.transition(card.uiId, "open", "closed", {
@@ -318,6 +322,7 @@ export function createUiResponseAcceptor(params: {
         card: closed,
         message: composed.text,
         marker: composed.marker,
+        stamp,
         final: false,
         dismissed: true,
         release: () => {
@@ -336,6 +341,7 @@ export function createUiResponseAcceptor(params: {
         card,
         message: composed.text,
         marker: composed.marker,
+        stamp,
         final: false,
         dismissed: false,
         release: () => {},
@@ -358,6 +364,7 @@ export function createUiResponseAcceptor(params: {
       card: pending,
       message: composed.text,
       marker: composed.marker,
+      stamp,
       final: true,
       dismissed: false,
       release: () => {

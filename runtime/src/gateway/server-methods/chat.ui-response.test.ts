@@ -3,9 +3,6 @@
  * S5), the transport a mid-run press takes: the reply pipeline is stubbed
  * (`dispatchInboundMessage`), which is what lets each case read the context
  * the door built. The store and the acceptor are the real ones.
- *
- * The same widened-validator double and tripwire as the agent door's test:
- * `ChatSendParamsSchema` is `additionalProperties: false` and not this lane's.
  */
 
 import fs from "node:fs";
@@ -70,16 +67,6 @@ vi.mock("../../auto-reply/dispatch.js", () => ({
     },
   ),
 }));
-
-vi.mock("../protocol/index.js", async (importOriginal) => {
-  const original = await importOriginal<typeof import("../protocol/index.js")>();
-  const { ChatSendParamsSchema } = await import("../protocol/schema/logs-chat.js");
-  const AjvPkg = (await import("ajv")).default as unknown as new (opts?: object) => import("ajv").default;
-  const ajv = new AjvPkg({ allErrors: true, strict: false, removeAdditional: false });
-  const schema = ChatSendParamsSchema as unknown as { properties: Record<string, unknown> };
-  const widened = ajv.compile({ ...schema, properties: { ...schema.properties, uiResponse: { type: "object" } } });
-  return { ...original, validateChatSendParams: widened };
-});
 
 const { chatHandlers } = await import("./chat.js");
 const { closeEasyDb, setEasyDbPathForTests } = await import("../../easy-db/database.js");
@@ -280,11 +267,5 @@ describe("a card press through chat.send", () => {
     expect(refusal(node)?.details?.reason).toBe("not_operator");
     expect(state.contexts).toEqual([]);
     expect(runtime.store.get(UI_ID)?.state).toBe("open");
-  });
-
-  it("TRIPWIRE: the real protocol schema still refuses uiResponse; when this fails, delete the widened double above", async () => {
-    const original = await vi.importActual<typeof import("../protocol/index.js")>("../protocol/index.js");
-    expect(original.validateChatSendParams({ sessionKey: SESSION, message: "x", idempotencyKey: "k", uiResponse: {} })).toBe(false);
-    expect(original.validateChatSendParams({ sessionKey: SESSION, message: "x", idempotencyKey: "k" })).toBe(true);
   });
 });

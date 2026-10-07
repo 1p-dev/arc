@@ -15,6 +15,7 @@ import type { BlockReplyChunking, ToolResultFormat } from "../../pi-embedded-sub
 import type { SessionOwnerAuthoritySource } from "../../session-owner-authority.js";
 import type { SkillSnapshot } from "../../skills.js";
 import type { EmbeddedRunOrigin } from "../runs.js";
+import type { UiResponseStamp } from "../../../ui-cards/stamp.js";
 
 // Simplified tool definition for client-provided tools (OpenResponses hosted tools)
 export type ClientToolDefinition = {
@@ -131,6 +132,8 @@ export type RunEmbeddedPiAgentParams = {
   suppressAssistantDisplay?: boolean;
   /** Browser-generated identity attached only to the persisted user-message copy. */
   clientMessageId?: string;
+  /** A card press, attached only to the persisted user-message copy (planning/ui-cards). */
+  uiResponse?: UiResponseStamp;
   /** Provider-native Reply marker attached only to the persisted user-message copy. */
   replyToMessage?: boolean;
   /**
