@@ -17,6 +17,8 @@ React/TypeScript front-end for the Easy platform.
 
 ## Design Rules
 
+The full design contract is the `router-design` family in `dev-skills/` (tokens, surfaces, motion, components, responsive, performance, accessibility). The rules below are the short version.
+
 ### shadcn/ui only
 
 All UI components **must** come from [shadcn/ui](https://ui.shadcn.com/). Do not introduce any other component library (e.g. Material UI, Ant Design, Chakra, Mantine, or hand-rolled equivalents). If a component you need is not yet installed, add it from shadcn/ui using the CLI (`npx shadcn@latest add <component>`).
@@ -28,9 +30,9 @@ Rationale: the project already has 50+ shadcn components installed in `src/compo
 Before building new UI, look at what already exists. Match the patterns, spacing, colours, and layout conventions that are already in place. Specifically:
 
 - **Colour palette**: use the CSS variables defined in `src/index.css` (`--background`, `--foreground`, `--primary`, `--secondary`, `--muted`, `--accent`, `--destructive`, etc.). Never hard-code hex/rgb values.
-- **Typography**: follow the type scale below. The font is the system `ui-sans-serif` stack -- do not add Google Fonts or other external fonts.
+- **Typography**: follow the type scale below. The site wears Inter (Google Fonts) with the system sans stack as fallback; the Easy Rider panel wears the OS face. Add no other fonts.
 - **Spacing & sizing**: follow the existing Tailwind spacing scale. Look at sibling components for reference.
-- **Border radius**: the design uses `rounded-lg` / the custom `--radius` variable (0.625rem). Keep it consistent.
+- **Border radius**: `--radius` is 16px (`--radius-lg`), with 8px for inputs and chips, 12px for inner cards and menus, 24px for large sheets; nested radii are concentric. See `dev-skills/ui-tokens`.
 - **Layout**: the app uses a sidebar + main content layout (`src/components/Layout.tsx`, `src/components/Sidebar.tsx`). New pages slot into this layout via React Router.
 - **Responsive**: mobile-first with Tailwind breakpoints. The desktop sidebar collapses; mobile opens that same sidebar from the header's vertical-dots button or an inset rightward edge swipe, and a leftward swipe closes it. Keep the backdrop transparent with a gentle drawer-edge shadow. The drawer omits New chat and Dashboard because Chat, Home, Automation and Settings already live in the bottom bar. Check `use-mobile.tsx` for the breakpoint hook.
 - **Dark mode**: all new UI must work in both light and dark themes. Use the semantic CSS variables, not raw colours.
@@ -51,14 +53,14 @@ The project uses a fixed type scale. Do not introduce arbitrary font sizes outsi
 
 The CSS variables `--font-size-sidebar` and `--font-size-body` are defined in `src/index.css` `:root` for use outside Tailwind contexts. The body element defaults to `--font-size-body` (16px).
 
-The font family is configured in `tailwind.config.ts` under `theme.extend.fontFamily.sans` and applied globally via `font-sans` on `body`. It resolves to the OS native sans-serif (San Francisco on Mac, Segoe UI on Windows, Roboto on Linux).
+The font family is configured in `tailwind.config.ts` under `theme.extend.fontFamily.sans` and applied globally via `font-sans` on `body`: Inter first, then the OS native sans-serif.
 
 ### Do not over-style
 
 - Prefer composing existing shadcn components over creating custom styled elements.
 - Do not add CSS-in-JS libraries, styled-components, or inline style objects.
 - Keep custom CSS to a minimum -- Tailwind utility classes should cover nearly everything.
-- Do not add animations or transitions beyond what shadcn and Tailwind Animate already provide.
+- Motion follows `dev-skills/ui-motion`: Motion (`motion/react`) for shared elements, presence, measured size changes and gestures, CSS transitions for simple states, and nothing that runs while the page is idle.
 
 ### When adding new components
 
