@@ -8,9 +8,10 @@ import {
 import basicCatalog from "../canon/a2ui/basic_catalog.json" with { type: "json" };
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
+import { registerQuickListTemplateSource } from "../agents/prompt/ui-cards-section.js";
 import { getSessionProjectId } from "../projects/store.js";
 import { installUiCards, type UiCardsRuntime } from "./index.js";
-import { expandTemplate } from "./templates/index.js";
+import { expandTemplate, listTemplates } from "./templates/index.js";
 
 /**
  * The boot call (planning/ui-cards, seams S1 to S6 wired together): the
@@ -19,15 +20,30 @@ import { expandTemplate } from "./templates/index.js";
  * filed under. Called once from `installEasyRegistrations`, after the
  * migrations and before the first run. Everything the install needs is
  * named here and nowhere else, so the one-owner sweep has one call to read.
+ *
+ * The same call hands the prompt builder the template list
+ * (`registerQuickListTemplateSource`), so every agent that holds `ui_show`
+ * carries the quick list (planning/ui-cards/AGENT-TEACHING.md, the nano
+ * layer). `listTemplates` takes no argument and is assignable as it is.
  */
 export function installUiCardsAtBoot(): UiCardsRuntime {
-  return installUiCards({
+  const runtime = installUiCards({
     validate: validateCardStructure,
     validateDataModel,
-    expand: expandTemplate,
+    // The expander's context carries the canon's LIMITS as the canon types
+    // them; the cards runtime takes the same object as plain numbers so a
+    // test can shrink a cap. One object, two readings.
+    expand: (name, data, ctx) => expandTemplate(name, data, { ...ctx, limits: LIMITS }),
     limits: LIMITS,
     catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
     schemas: { serverToClient, commonTypes, catalog: basicCatalog },
     resolveProjectId: (sessionKey) => getSessionProjectId(sessionKey),
   });
+  registerQuickListTemplateSource(listTemplates);
+  const dispose = runtime.dispose;
+  runtime.dispose = () => {
+    registerQuickListTemplateSource(null);
+    dispose();
+  };
+  return runtime;
 }

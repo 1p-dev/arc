@@ -5,9 +5,17 @@
  * waits; a card the catalogue refuses is a located error).
  */
 
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildUiCardsSection, resetQuickListTemplateSourceForTests } from "../agents/prompt/ui-cards-section.js";
 import { TOOLS_COMMUNICATION } from "../agents/tools/policy/agent-tool-groups.js";
 import { SANDBOX_BUILTINS } from "../agents/tools/policy/agent-groups-access.js";
+import { resolveStorePath } from "../config/sessions/paths.js";
+import { SessionStore } from "../config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
+import type { SessionEntry } from "../config/sessions/types.js";
 import { closeEasyDb, setEasyDbPathForTests } from "../easy-db/database.js";
 import { installUiCardsAtBoot } from "./boot.js";
 import { getUiCardsRuntime, uiShowToolFactory, uiUpdateToolFactory, type UiCardsRuntime } from "./index.js";
@@ -61,6 +69,37 @@ describe("installUiCardsAtBoot", () => {
     ) as { error?: string; errors?: Array<{ path: string }> };
     expect(out.error).toBe("ui_invalid");
     expect(out.errors?.[0]?.path).toMatch(/^\/components\/0/);
+  });
+
+  it("hands the prompt builder the template list, so an agent holding ui_show carries the quick list", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "easy-ui-cards-boot-"));
+    setSessionsDbPathForTests(path.join(root, "sessions.db"));
+    try {
+      const storePath = resolveStorePath(undefined, { agentId: "main" });
+      const tools = { forceLoaded: [{ name: "read" }], hinted: [{ name: "ui_show" }], discoverable: [] };
+      const build = async (sessionKey: string) => {
+        await SessionStore.upsert(storePath, sessionKey, { sessionId: `${sessionKey}-id`, updatedAt: 1 } as SessionEntry);
+        return buildUiCardsSection({ agentId: "main", sessionKey, sandboxed: false, tools });
+      };
+      // The control: with no source registered, the section carries no template.
+      resetQuickListTemplateSourceForTests();
+      const before = await build("agent:main:aa:before");
+      expect(before).not.toContain("confirm");
+
+      runtime = installUiCardsAtBoot();
+      const after = await build("agent:main:aa:after");
+      expect(after).toContain("confirm");
+      expect(after).toContain("choice-cards");
+
+      // Disposing detaches the source again, as a test's teardown needs.
+      runtime.dispose();
+      runtime = null;
+      expect(await build("agent:main:aa:gone")).not.toContain("confirm");
+    } finally {
+      closeSessionsDb();
+      setSessionsDbPathForTests(null);
+      fs.rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("is in the communication group and never in the sandbox floor", () => {

@@ -29,6 +29,7 @@ const LIMITS: CardLimits = {
   maxDataBytes: 32768,
   maxTextChars: 4000,
   maxLabelChars: 80,
+  maxFieldLabelChars: 80,
 };
 const SESSION = "agent:main:main";
 

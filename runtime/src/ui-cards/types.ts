@@ -116,6 +116,7 @@ export type CardLimits = {
   maxDataBytes: number;
   maxTextChars: number;
   maxLabelChars: number;
+  maxFieldLabelChars: number;
 };
 
 /**
