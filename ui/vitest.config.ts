@@ -13,6 +13,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      "@canon": path.resolve(__dirname, "../runtime/src/canon"),
     },
   },
 });

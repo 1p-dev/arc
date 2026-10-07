@@ -21,6 +21,7 @@
 import { createContext, memo, useCallback, useContext, useMemo, useSyncExternalStore, type FC, type ReactNode } from "react";
 import type { z } from "zod";
 import type { CaptureSecret, ComponentProps, Density, OpenLink, UiEvent } from "../components/contract";
+import { isAllowedLinkHref, isAllowedMediaUrl } from "./canon";
 import {
   createResolver,
   isNode,
@@ -37,12 +38,17 @@ import {
 /** A catalogue entry the binding can draw: the engine's api plus the component and what its props refer to. */
 export type View<S extends z.ZodTypeAny = z.ZodTypeAny> = ViewApi & {
   schema: S;
+  /** The component that draws it; absent until its lane merges, and the node draws a diagnostic meanwhile. */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  view: FC<ComponentProps<any>>;
+  view: FC<ComponentProps<any>> | undefined;
   /** Props that reference other components, and how (from the catalogue's `child` and `children` kinds). */
   refs: ReadonlyMap<string, "single" | "list">;
   /** Props that carry an action. */
   actions: ReadonlySet<string>;
+  /** Props held to a list of names (icons, tones, variants): a resolved value outside it is dropped at draw time. */
+  enums: ReadonlyMap<string, readonly string[]>;
+  /** Props holding a URL the canon checks when literal; a bound one is checked here before it is drawn. */
+  urls: ReadonlyMap<string, "link" | "media">;
 };
 
 /** What the host lends every component (DESIGN.md 3). */
@@ -95,6 +101,28 @@ function declaredAction(raw: unknown): { event: UiEvent } | undefined {
   return isEvent(event) ? { event } : undefined;
 }
 
+/**
+ * Defence in depth at draw time: a value outside its enum (an icon name the
+ * canon never allowed), a bound href that is not https or mailto, or a bound
+ * picture or sound that is not https, is dropped before the view sees it. The
+ * canon refuses the literal forms at validation; this is for what arrives
+ * through the data model.
+ */
+function sanitise(impl: View, props: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...props };
+  for (const [name, allowed] of impl.enums) {
+    const value = out[name];
+    if (value !== undefined && !(typeof value === "string" && allowed.includes(value))) out[name] = undefined;
+  }
+  for (const [name, kind] of impl.urls) {
+    const value = out[name];
+    if (value === undefined) continue;
+    const allowed = kind === "link" ? isAllowedLinkHref(value) : isAllowedMediaUrl(value);
+    if (!allowed) out[name] = undefined;
+  }
+  return out;
+}
+
 const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   const surface = useContext(SurfaceContext);
   const host = useContext(HostContext);
@@ -118,11 +146,18 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
     return <div data-ui-cards="pending" aria-busy="true" />;
   }
   const impl = node.impl as View | undefined;
-  if (!impl?.view) return null;
+  if (!impl) return null;
+  if (!impl.view) {
+    return (
+      <div role="note" data-ui-cards="unavailable">
+        {impl.name} is not available yet.
+      </div>
+    );
+  }
   const Impl = impl.view;
 
   const declared = surface ? rawProperties(surface, node.componentId) : undefined;
-  const rendered: Record<string, unknown> = { ...props };
+  const rendered: Record<string, unknown> = sanitise(impl, props);
   let children: ReactNode;
   for (const [name] of impl.refs) {
     const drawn = renderChild(props[name]);

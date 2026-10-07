@@ -4,15 +4,15 @@
  */
 import type { ComponentProps } from "./contract";
 
-export type RowProps = { alignment?: string; distribution?: string };
+export type RowProps = { justify?: string; align?: string };
 
-export default function Row({ children, distribution }: ComponentProps<RowProps>) {
+export default function Row({ children, justify }: ComponentProps<RowProps>) {
   return (
     <div
       data-view="Row"
-      data-distribution={distribution}
+      data-justify={justify}
       className="flex min-w-0 flex-row flex-wrap gap-2"
-      style={distribution === "end" ? { justifyContent: "flex-end" } : undefined}
+      style={justify === "end" ? { justifyContent: "flex-end" } : undefined}
     >
       {children}
     </div>

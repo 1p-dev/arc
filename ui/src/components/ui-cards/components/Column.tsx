@@ -4,7 +4,7 @@
  */
 import type { ComponentProps } from "./contract";
 
-export type ColumnProps = { alignment?: string; distribution?: string };
+export type ColumnProps = { justify?: string; align?: string };
 
 export default function Column({ children }: ComponentProps<ColumnProps>) {
   return (

@@ -24,7 +24,8 @@
 
     "paths": {
       "@/*": ["./src/*"],
-      "@flowdown/*": ["../runtime/src/flowdown/lib/*"]
+      "@flowdown/*": ["../runtime/src/flowdown/lib/*"],
+      "@canon/*": ["../runtime/src/canon/*"]
     }
   },
   "include": [
@@ -33,6 +34,7 @@
     "../runtime/src/flowdown/lib/parser.ts",
     "../runtime/src/flowdown/lib/visualGraph.ts",
     "../runtime/src/flowdown/lib/diffFlow.ts",
-    "../flowdown/runtime/js/entry-point-schema.d.mts"
+    "../flowdown/runtime/js/entry-point-schema.d.mts",
+    "../runtime/src/canon/a2ui-chat-catalogue.d.mts"
   ]
 }

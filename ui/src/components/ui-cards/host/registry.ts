@@ -1,15 +1,17 @@
 /**
- * The merged view registry: the catalogue's prop kinds (BUILD.md S1) joined
- * to the React components (S8) into the entries the engine draws with.
+ * The merged view registry: the canon's catalogue (BUILD.md S1, through
+ * ./canon) joined to the React components (S8) into the entries the engine
+ * draws with.
  *
  * The engine needs, per component, which props are dynamic (resolve `{ path }`
  * bindings), which carry an action, which refer to other components and how.
- * That is the canon's `COMPONENTS` record (`runtime/src/canon/a2ui-chat-catalogue.mjs`,
- * `{ props: Record<name, PropSpec>, children }`), and the table below is its shape
- * for the five placeholders only. Until the canon lane merges there is nothing
- * to import; at merge the coordinator points `CATALOGUE` at the canon (one owner
- * per fact: a relative import of the zero-dependency module, or a UI copy pinned
- * by a parity test) and the components lanes' registries at `COMPONENTS`.
+ * That is the canon's `COMPONENTS` record, kind by kind: a value prop with
+ * `bindable: true` becomes the engine's Dynamic def of its type, a literal-only
+ * one stays static, `binding` becomes `DynamicValue`, `child` and `children`
+ * become component references, `action` an action. Every catalogue component
+ * gets an engine entry whether or not a view has merged for it yet, so the
+ * generated schema is the whole catalogue (registry.test.ts pins the parity)
+ * and a card naming an unmerged component draws a diagnostic, not an unknown.
  */
 import type { FC } from "react";
 import { z } from "zod";
@@ -20,70 +22,24 @@ import Row from "../components/Row";
 import Text from "../components/Text";
 import TextField from "../components/TextField";
 import type { View } from "./binding";
+import { COMPONENTS, ICONS, type ComponentSpec, type PropSpec } from "./canon";
 import { prop } from "./engine";
 
-export type PropKind = "string" | "number" | "boolean" | "enum" | "binding" | "child" | "children" | "action" | "checks" | "object";
-export type PropSpec = { kind: PropKind; required?: boolean; enum?: string[]; max?: number; bindable?: boolean };
-export type CatalogueComponent = { props: Record<string, PropSpec>; children: "none" | "single" | "list" };
-export type Catalogue = Record<string, CatalogueComponent>;
+export type Catalogue = Readonly<Record<string, ComponentSpec>>;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type AnyComponent = FC<ComponentProps<any>>;
-
-/** The five placeholders' entries, in the canon's shape. Replaced by the canon's `COMPONENTS` at merge. */
-export const PLACEHOLDER_CATALOGUE: Catalogue = {
-  Text: {
-    props: { text: { kind: "string", required: true, max: 4000 }, usageHint: { kind: "string", bindable: false } },
-    children: "none",
-  },
-  Column: {
-    props: {
-      children: { kind: "children", required: true },
-      alignment: { kind: "string", bindable: false },
-      distribution: { kind: "string", bindable: false },
-    },
-    children: "list",
-  },
-  Row: {
-    props: {
-      children: { kind: "children", required: true },
-      alignment: { kind: "string", bindable: false },
-      distribution: { kind: "string", bindable: false },
-    },
-    children: "list",
-  },
-  Button: {
-    props: {
-      label: { kind: "string", max: 80 },
-      variant: { kind: "string", bindable: false },
-      action: { kind: "action", required: true },
-      child: { kind: "child" },
-    },
-    children: "single",
-  },
-  TextField: {
-    props: {
-      label: { kind: "string", required: true, max: 80 },
-      value: { kind: "string" },
-      placeholder: { kind: "string" },
-      description: { kind: "string" },
-      required: { kind: "boolean", bindable: false },
-      textFieldType: { kind: "string", bindable: false },
-    },
-    children: "none",
-  },
-};
 
 // IMPORT SLOT (coordinator, at the components merge): the placeholders go and
 // the two lanes' registries come in their place:
 //   import { registryA } from "../components/registry-a";
 //   import { registryB } from "../components/registry-b";
-//   export const COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...registryB };
-export const COMPONENTS: Record<string, AnyComponent> = { Text, Column, Row, Button, TextField };
+//   export const VIEW_COMPONENTS: Record<string, AnyComponent> = { ...registryA, ...registryB };
+export const VIEW_COMPONENTS: Record<string, AnyComponent> = { Text, Column, Row, Button, TextField };
 
-/** One prop's engine schema from its canon spec. `bindable: false` makes a value prop static. */
+/** One prop's engine schema from its canon spec. Only `bindable: true` admits a `{ path }` binding. */
 function schemaFor(spec: PropSpec): z.ZodTypeAny {
-  const bindable = spec.bindable !== false;
+  const bindable = spec.bindable === true;
   switch (spec.kind) {
     case "string":
       return bindable ? prop.string() : z.string();
@@ -92,7 +48,7 @@ function schemaFor(spec: PropSpec): z.ZodTypeAny {
     case "boolean":
       return bindable ? prop.boolean() : z.boolean();
     case "enum":
-      return spec.enum && spec.enum.length > 0 ? prop.oneOf(spec.enum as [string, ...string[]]) : z.string();
+      return spec.enum && spec.enum.length > 0 ? prop.oneOf(spec.enum as unknown as [string, ...string[]]) : z.string();
     case "binding":
       return prop.binding();
     case "child":
@@ -104,27 +60,44 @@ function schemaFor(spec: PropSpec): z.ZodTypeAny {
     case "checks":
       return z.array(z.unknown());
     case "object":
-      return z.record(z.string(), z.unknown());
+      return bindable ? prop.value() : z.union([z.record(z.string(), z.unknown()), z.array(z.unknown())]);
   }
 }
 
-/** Joins a catalogue to its components: an entry per component that has both. */
+/** Props whose value is a URL the renderer re-checks at draw time (defence in depth over the canon's literal check). */
+const URL_PROPS: Readonly<Record<string, Readonly<Record<string, "link" | "media">>>> = {
+  Link: { href: "link" },
+  Image: { url: "media" },
+  AudioPlayer: { url: "media" },
+};
+
+/** Joins the catalogue to the components: an entry per catalogue component, with a view where one has merged. */
 export function buildViews(catalogue: Catalogue, components: Record<string, AnyComponent>): View[] {
-  return Object.entries(components).map(([name, component]) => {
-    const entry = catalogue[name];
-    if (!entry) throw new Error(`ui-cards: no catalogue entry for the component "${name}"`);
+  for (const name of Object.keys(components)) {
+    if (!catalogue[name]) throw new Error(`ui-cards: no catalogue entry for the component "${name}"`);
+  }
+  return Object.entries(catalogue).map(([name, entry]) => {
     const shape: Record<string, z.ZodTypeAny> = {};
     const refs = new Map<string, "single" | "list">();
     const actions = new Set<string>();
+    const enums = new Map<string, readonly string[]>();
+    const urls = new Map<string, "link" | "media">(Object.entries(URL_PROPS[name] ?? {}));
     for (const [propName, spec] of Object.entries(entry.props)) {
-      const schema = schemaFor(spec);
-      shape[propName] = spec.required ? schema : schema.optional();
+      // Every prop optional and unknown props admitted: the schema tells the
+      // engine how to bind each prop, and the canon's validator, which runs
+      // before a card is stored, is what refuses a missing or unknown one. A
+      // stored card is drawn as it is, never refused twice.
+      shape[propName] = schemaFor(spec).optional();
       if (spec.kind === "child") refs.set(propName, "single");
       if (spec.kind === "children") refs.set(propName, "list");
       if (spec.kind === "action") actions.add(propName);
+      if (spec.kind === "enum" && spec.enum) enums.set(propName, spec.enum);
     }
-    return { name, schema: z.object(shape).strict(), view: component, refs, actions };
+    return { name, schema: z.object(shape).passthrough(), view: components[name], refs, actions, enums, urls };
   });
 }
 
-export const VIEWS: View[] = buildViews(PLACEHOLDER_CATALOGUE, COMPONENTS);
+export const VIEWS: View[] = buildViews(COMPONENTS, VIEW_COMPONENTS);
+
+/** The icon names a card may draw, for the few views that take one (re-checked at draw time by the binding). */
+export const ICON_NAMES: ReadonlySet<string> = new Set(ICONS);

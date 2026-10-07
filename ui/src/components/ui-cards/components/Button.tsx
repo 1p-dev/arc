@@ -7,15 +7,16 @@
 import type { ReactNode } from "react";
 import type { ActionProp, ComponentProps } from "./contract";
 
-export type ButtonProps = { label?: string; variant?: string; action?: ActionProp; child?: ReactNode };
+export type ButtonProps = { label?: string; variant?: string; action?: ActionProp; child?: ReactNode; busy?: boolean };
 
-export default function Button({ label, variant, action, child, readOnly, onAction }: ComponentProps<ButtonProps>) {
+export default function Button({ label, variant, action, child, busy, readOnly, onAction }: ComponentProps<ButtonProps>) {
   return (
     <button
       type="button"
       data-view="Button"
       data-variant={variant ?? "default"}
-      disabled={readOnly}
+      disabled={readOnly || busy === true}
+      aria-busy={busy === true || undefined}
       onClick={() => {
         if (!readOnly && action?.event) onAction(action.event);
       }}

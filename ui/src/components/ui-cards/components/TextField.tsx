@@ -8,10 +8,10 @@ import type { ComponentProps } from "./contract";
 export type TextFieldProps = {
   label?: string;
   value?: string;
+  variant?: string;
   placeholder?: string;
   description?: string;
   required?: boolean;
-  textFieldType?: string;
 };
 
 export default function TextField({

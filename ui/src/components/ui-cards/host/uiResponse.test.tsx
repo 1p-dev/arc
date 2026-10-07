@@ -1,16 +1,10 @@
 /** @vitest-environment jsdom */
-// Gate 6, browser side: a card press can ride the existing chat send call
-// without changing its shape for text. The real `useChatSync` sends through
-// `gateway.request("agent", params)`; this pins what those params are today
-// (the control) and that the envelope composes onto exactly those params, so
-// the runtime (doors lane) can read `params.uiResponse` beside `message`.
-//
-// The hook itself has no door for the envelope yet: `sendMessage` takes text,
-// an extra system prompt, attachments, display text and options, and
-// `sendImmediate` spreads `extraSystemPrompt`, `attachments` and
-// `sessionOverrides` only. The one-field change that opens the door lives in
-// `ui/src/hooks/useChatSync.ts` (outside this lane's ownership) and is spelled
-// out in planning/ui-cards/lanes/spike.md.
+// Gate 6, browser side: a card press rides the existing chat send call without
+// changing its shape for text. The real `useChatSync` sends through
+// `gateway.request("agent", params)`; this pins what those params are for text
+// (the control), that the envelope composes onto exactly those params, and,
+// with the hook's `uiResponse` option (the spike's change, applied by the
+// renderer lane), that a press reaches the request beside the text parameters.
 import type { ReactNode } from "react";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -137,6 +131,26 @@ describe("gate 6: the envelope beside the chat send", () => {
     expect(Object.keys(pressParams).sort()).toEqual([...Object.keys(textParams), "uiResponse"].sort());
     // The text parameters are the same values the hook produced, by identity.
     for (const key of Object.keys(textParams)) expect(pressParams[key]).toBe(textParams[key]);
+  });
+
+  it("wiring: a press through the real hook reaches the agent request with the envelope beside the text parameters", async () => {
+    const gateway = new FakeGateway();
+    const { result } = renderHook(() => useChatSync(SESSION_KEY, { agentId: "wanda" }), { wrapper: wrapperFor(gateway) });
+    await waitFor(() => expect(result.current.isLoadingHistory).toBe(false));
+
+    await act(async () => {
+      await result.current.sendMessage("Confirm", undefined, undefined, "Confirm", { uiResponse: envelope });
+    });
+
+    const sends = gateway.calls("agent");
+    expect(sends).toHaveLength(1);
+    expect(sends[0]).toEqual({
+      message: "Confirm",
+      agentId: "wanda",
+      sessionKey: SESSION_KEY,
+      idempotencyKey: expect.any(String),
+      uiResponse: envelope,
+    });
   });
 
   it("leaves a text send untouched when there is no envelope: the same object comes back", () => {

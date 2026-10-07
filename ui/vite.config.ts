@@ -198,6 +198,8 @@ export default defineConfig(({ mode }) => ({
     alias: {
       "@": path.resolve(__dirname, "./src"),
       "@flowdown": path.resolve(__dirname, "../runtime/src/flowdown/lib"),
+      // The chat card catalogue (runtime/src/canon/a2ui-chat-catalogue.mjs, zero imports): the renderer draws from the same file the validator checks.
+      "@canon": path.resolve(__dirname, "../runtime/src/canon"),
       events: path.resolve(__dirname, "./src/shims/events.ts"),
       "lodash/cloneDeep": path.resolve(__dirname, "./src/shims/lodash-cloneDeep.ts"),
     },

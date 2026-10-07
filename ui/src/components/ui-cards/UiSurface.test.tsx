@@ -1,0 +1,188 @@
+/** @vitest-environment jsdom */
+// The surface over the templates lane's fixtures (runtime/src/ui-cards/templates/fixtures,
+// `expected` is a flat-shape CardSpec plus data): every accepted fixture draws
+// through the real engine and the merged registry without an engine error, the
+// confirm cards draw completely with the placeholders and dispatch a press
+// with its context, the host's bindings reach the views, a new revision
+// rebuilds the surface while the same revision keeps what was typed, and the
+// draw-time guards drop what the canon would not allow.
+import fs from "node:fs";
+import path from "node:path";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import UiSurface from "./UiSurface";
+import type { ComponentProps } from "./components/contract";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION, COMPONENTS } from "./host/canon";
+import type { CardRecord, CardSpec } from "./host/cardRecord";
+import { VIEWS, VIEW_COMPONENTS, buildViews } from "./host/registry";
+
+const FIXTURES = path.resolve(__dirname, "../../../../runtime/src/ui-cards/templates/fixtures");
+
+type Expected = { ok: true; spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean; title?: string };
+
+function loadFixtures(): Array<{ file: string; expected: Expected }> {
+  return fs
+    .readdirSync(FIXTURES)
+    .filter((file) => file.endsWith(".json"))
+    .sort()
+    .map((file) => ({ file, expected: (JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8")) as { expected: Expected | { ok: false } }).expected }))
+    .filter((entry): entry is { file: string; expected: Expected } => entry.expected.ok === true);
+}
+
+let serial = 0;
+function card(spec: CardSpec, data: Record<string, unknown>, extra: Partial<CardRecord> = {}): CardRecord {
+  serial += 1;
+  return {
+    version: A2UI_VERSION,
+    catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+    uiId: `ui_fixture${serial}`,
+    sessionKey: "agent:main:aa:test",
+    projectId: null,
+    title: "A card",
+    spec,
+    data,
+    finalActions: ["confirm"],
+    wait: true,
+    round: 1,
+    revision: 1,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: null,
+    notes: null,
+    createdAt: "2026-10-07T00:00:00.000Z",
+    updatedAt: "2026-10-07T00:00:00.000Z",
+    answeredEntryId: null,
+    ...extra,
+  };
+}
+
+const fixtures = loadFixtures();
+const confirmMinimal = fixtures.find((f) => f.file === "confirm.minimal.json")!;
+const confirmMaximal = fixtures.find((f) => f.file === "confirm.maximal.json")!;
+
+describe("UiSurface over the templates lane's fixtures", () => {
+  it("reads real fixtures, accepted and flat", () => {
+    expect(fixtures.length).toBeGreaterThanOrEqual(10);
+    for (const { file, expected } of fixtures) {
+      for (const component of expected.spec.components) {
+        expect(typeof component.component, `${file}: ${component.id}`).toBe("string");
+      }
+      expect(expected.spec.components.some((c) => c.id === "root"), file).toBe(true);
+    }
+  });
+
+  it.each(fixtures.map((f) => [f.file, f.expected] as const))(
+    "draws %s through the engine with no engine error and no unknown component",
+    (file, expected) => {
+      const onAction = vi.fn();
+      const { container, unmount } = render(<UiSurface card={card(expected.spec, expected.data)} onAction={onAction} />);
+      expect(container.querySelector('[data-ui-cards="diagnostics"]'), file).toBeNull();
+      expect(container.querySelector('[data-ui-cards="unknown"]'), file).toBeNull();
+      // A component whose lane has not merged draws its diagnostic, never
+      // nothing; a container's note stands in for its children's.
+      const unavailable = [...container.querySelectorAll('[data-ui-cards="unavailable"]')].map((el) => el.textContent ?? "");
+      const unmerged = new Set(expected.spec.components.map((c) => c.component).filter((name) => !(name in VIEW_COMPONENTS)));
+      for (const line of unavailable) {
+        expect(line, file).toMatch(/is not available yet\.$/);
+        expect(unmerged.has(line.replace(/ is not available yet\.$/, "")), `${file}: ${line}`).toBe(true);
+      }
+      if (unmerged.size > 0) expect(unavailable.length, file).toBeGreaterThan(0);
+      else expect(unavailable, file).toEqual([]);
+      unmount();
+    },
+  );
+
+  it("draws the minimal confirm card completely with the placeholders, and a press dispatches its action", async () => {
+    const onAction = vi.fn();
+    const record = card(confirmMinimal.expected.spec, confirmMinimal.expected.data);
+    render(<UiSurface card={record} onAction={onAction} readOnly={false} />);
+    expect(screen.getByText("Delete the draft?")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    });
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction).toHaveBeenCalledWith({ name: "confirm", context: {} });
+  });
+
+  it("locks the views by default: readOnly is true unless the host opts out", () => {
+    const record = card(confirmMinimal.expected.spec, confirmMinimal.expected.data);
+    const { rerender } = render(<UiSurface card={record} onAction={() => {}} />);
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
+    rerender(<UiSurface card={record} onAction={() => {}} readOnly={false} />);
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
+  });
+
+  it("keeps what was typed across a refetch of the same revision, and rebuilds on a new one", () => {
+    const record = card(confirmMaximal.expected.spec, confirmMaximal.expected.data);
+    const { rerender, container } = render(<UiSurface card={record} onAction={() => {}} readOnly={false} />);
+    const field = container.querySelector('[data-view="TextField"] input') as HTMLInputElement;
+    expect(field).not.toBeNull();
+    act(() => {
+      fireEvent.change(field, { target: { value: "typed by hand" } });
+    });
+    expect(field.value).toBe("typed by hand");
+
+    rerender(<UiSurface card={{ ...record }} onAction={() => {}} readOnly={false} />);
+    expect((container.querySelector('[data-view="TextField"] input') as HTMLInputElement).value).toBe("typed by hand");
+
+    rerender(<UiSurface card={{ ...record, revision: 2 }} onAction={() => {}} readOnly={false} />);
+    expect((container.querySelector('[data-view="TextField"] input') as HTMLInputElement).value).not.toBe("typed by hand");
+  });
+
+  it("draws an unknown component as a local diagnostic and lists the engine's report, without throwing", () => {
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["t", "odd"] },
+        { id: "t", component: "Text", text: "still here" },
+        { id: "odd", component: "Nope", text: "x" },
+      ],
+    };
+    const { container } = render(<UiSurface card={card(spec, {})} onAction={() => {}} />);
+    expect(screen.getByText("still here")).toBeInTheDocument();
+    expect(container.querySelector('[data-ui-cards="unknown"]')).toHaveTextContent("Unknown component: Nope");
+    expect(container.querySelector('[data-ui-cards="diagnostics"]')).toHaveTextContent("UNKNOWN_COMPONENT_TYPE");
+  });
+
+  it("drops a bound href or icon the canon would not allow before the view sees it, and opens only allowed links", async () => {
+    const Link = ({ href, icon, openLink }: ComponentProps<{ href?: string; icon?: string }>) => (
+      <button type="button" data-view="Link" data-href={href ?? ""} data-icon={icon ?? ""} onClick={() => openLink?.(href ?? "javascript:alert(1)")}>
+        link
+      </button>
+    );
+    const views = buildViews(COMPONENTS, { ...VIEW_COMPONENTS, Link });
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["bad", "good"] },
+        { id: "bad", component: "Link", href: { path: "/evil" }, icon: "not-an-icon" },
+        { id: "good", component: "Link", href: { path: "/fine" }, icon: "check" },
+      ],
+    };
+    const openLink = vi.fn();
+    const { container } = render(
+      <UiSurface
+        card={card(spec, { evil: "javascript:alert(1)", fine: "https://example.com/page" })}
+        onAction={() => {}}
+        openLink={openLink}
+        views={views}
+        readOnly={false}
+      />,
+    );
+    const [bad, good] = [...container.querySelectorAll('[data-view="Link"]')] as HTMLElement[];
+    expect(bad).toHaveAttribute("data-href", "");
+    expect(bad).toHaveAttribute("data-icon", "");
+    expect(good).toHaveAttribute("data-href", "https://example.com/page");
+    expect(good).toHaveAttribute("data-icon", "check");
+    await act(async () => {
+      fireEvent.click(within(bad).getByRole("button"));
+      fireEvent.click(within(good).getByRole("button"));
+    });
+    expect(openLink).toHaveBeenCalledTimes(1);
+    expect(openLink).toHaveBeenCalledWith("https://example.com/page");
+  });
+
+  it("uses the merged registry by default", () => {
+    expect(VIEWS.filter((view) => view.view).map((view) => view.name).sort()).toEqual(Object.keys(VIEW_COMPONENTS).sort());
+  });
+});

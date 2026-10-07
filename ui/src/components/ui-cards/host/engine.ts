@@ -53,8 +53,9 @@ import {
 import { effect, getValue, peekValue, type Signal } from "@a2ui/web_core/reactivity";
 import type { A2uiErrorPayload, ActionPayload, SurfaceModel } from "@a2ui/web_core/state";
 import { z } from "zod";
+import { A2UI_VERSION } from "./canon";
 
-export const A2UI_VERSION = "v0.9.1";
+export { A2UI_VERSION };
 
 /** A v0.9.1 component as the engine reads it: flat, `component` names the type. */
 export type WireComponent = { id: string; component: string; [prop: string]: unknown };
@@ -119,6 +120,9 @@ export const prop = {
    * validator is what refuses a literal here.
    */
   binding: (text?: string) => z.union([dataBinding, functionCall]).describe(ref("DynamicValue", text)),
+  /** A literal object or list, a `{ path }` binding or a function call: the canon's bindable `object` props. */
+  value: (text?: string) =>
+    z.union([z.record(z.string(), z.unknown()), z.array(z.unknown()), dataBinding, functionCall]).describe(ref("DynamicValue", text)),
   /** A static choice; never bound. */
   oneOf: <const T extends readonly [string, ...string[]]>(values: T, text?: string) =>
     text ? z.enum(values).describe(text) : z.enum(values),

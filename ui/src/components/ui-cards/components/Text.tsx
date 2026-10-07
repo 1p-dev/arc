@@ -4,11 +4,11 @@
  */
 import type { ComponentProps } from "./contract";
 
-export type TextProps = { text?: string; usageHint?: string };
+export type TextProps = { text?: string; variant?: string; tone?: string; maxLines?: number };
 
-export default function Text({ text, usageHint }: ComponentProps<TextProps>) {
+export default function Text({ text, variant, tone }: ComponentProps<TextProps>) {
   return (
-    <p data-view="Text" data-usage-hint={usageHint} className="m-0 text-sm [overflow-wrap:anywhere]">
+    <p data-view="Text" data-variant={variant} data-tone={tone} className="m-0 text-sm [overflow-wrap:anywhere]">
       {typeof text === "string" ? text : ""}
     </p>
   );

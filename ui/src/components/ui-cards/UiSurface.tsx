@@ -17,6 +17,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
 import { cardMessages, type CardRecord } from "./host/cardRecord";
+import { isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
 import { VIEWS } from "./host/registry";
 
@@ -69,6 +70,12 @@ export default function UiSurface({
   const onActionRef = useRef(onAction);
   onActionRef.current = onAction;
   const dispatch = useRef((event: UiEvent) => onActionRef.current(event)).current;
+  // A link opens only where the canon allows (https, mailto), whatever a binding resolved to.
+  const openLinkRef = useRef(openLink);
+  openLinkRef.current = openLink;
+  const guardedOpenLink = useRef<OpenLink>((href) => {
+    if (isAllowedLinkHref(href)) openLinkRef.current?.(href);
+  }).current;
 
   const key = `${card.uiId}@${card.revision}`;
   const [mounted, setMounted] = useState(() => mountCard(card, views, dispatch));
@@ -91,7 +98,7 @@ export default function UiSurface({
 
   return (
     <div data-ui-cards="surface" data-ui-id={card.uiId} data-density={density} className="min-w-0">
-      <HostProvider value={{ onAction: dispatch, readOnly, density, live, captureSecret, openLink }}>
+      <HostProvider value={{ onAction: dispatch, readOnly, density, live, captureSecret, openLink: guardedOpenLink }}>
         {surface ? <SurfaceView surface={surface} /> : null}
       </HostProvider>
       {diagnostics.length > 0 ? (

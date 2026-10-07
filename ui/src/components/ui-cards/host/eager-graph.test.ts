@@ -1,7 +1,9 @@
-// The engine chunk stays out of the entry and the chat page (DESIGN.md 3): no
-// first-party ui-cards file and no `@a2ui/web_core` subpath in either closure,
-// while the spike page's own closure does carry them, so the absence is not an
-// accident of the files not being built.
+// The cards chunk stays out of the entry and the chat page (DESIGN.md 3): the
+// chat eager graph carries the mount under ui-cards/chat/ and nothing else of
+// ui-cards, and no `@a2ui/web_core` subpath, while the chunk's own closure
+// (host/cards-chunk.ts, the dynamic import the mount makes) carries the engine,
+// the surface and the views, so the absence is not an accident of the files
+// not being built.
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
@@ -12,8 +14,11 @@ type EagerGraph = { entry: Closure; routes: Record<string, Closure>; lazy: strin
 
 const uiRoot = path.resolve(__dirname, "../../../..");
 const HOME = "src/pages/Index.tsx";
-const SPIKE = "src/components/ui-cards/spike/SpikePage.tsx";
+const CHUNK = "src/components/ui-cards/host/cards-chunk.ts";
 const ENGINE = "src/components/ui-cards/host/engine.ts";
+const SURFACE = "src/components/ui-cards/UiSurface.tsx";
+const MOUNT = "src/components/ui-cards/chat/UiCardEntry.tsx";
+const REGISTRATION = "src/components/assistant-ui/thread/AssistantMessage.tsx";
 
 function eagerGraph(routes: string[]): EagerGraph {
   const args = [path.join(uiRoot, "scripts", "eager-graph.mjs"), ...routes.flatMap((route) => ["--route", route])];
@@ -30,17 +35,23 @@ function sourceFiles(dir: string): string[] {
 }
 
 const isCards = (file: string) => file.startsWith("src/components/ui-cards/");
+/** The mount and its helpers are the only ui-cards files a page may load eagerly. */
+const isMount = (file: string) => file.startsWith("src/components/ui-cards/chat/");
 const isEngine = (name: string) => name.startsWith("@a2ui/");
 
-describe("the engine chunk and the eager graph", () => {
-  const graph = eagerGraph([HOME, SPIKE]);
+describe("the cards chunk and the eager graph", () => {
+  const graph = eagerGraph([HOME, CHUNK]);
 
-  it("finds the spike page and the adapter in the build, so the checks below cannot pass by missing them", () => {
-    expect(graph.lazy).toContain(SPIKE);
+  it("finds the chunk, the surface, the views and the adapter in the build, so the checks below cannot pass by missing them", () => {
+    expect(graph.lazy).toContain(CHUNK);
     expect(graph.lazy).toContain(ENGINE);
-    const spike = graph.routes[SPIKE];
-    expect(spike.files).toContain(ENGINE);
-    expect(spike.packages.filter(isEngine)).toEqual([
+    expect(graph.lazy).toContain(SURFACE);
+    const chunk = graph.routes[CHUNK];
+    expect(chunk.files).toContain(ENGINE);
+    expect(chunk.files).toContain(SURFACE);
+    expect(chunk.files).toContain("src/components/ui-cards/host/registry.ts");
+    expect(chunk.files).toContain("src/components/ui-cards/components/Button.tsx");
+    expect(chunk.packages.filter(isEngine)).toEqual([
       "@a2ui/web_core/catalog",
       "@a2ui/web_core/processing",
       "@a2ui/web_core/reactivity",
@@ -49,13 +60,15 @@ describe("the engine chunk and the eager graph", () => {
   });
 
   it("keeps the engine out of the entry", () => {
-    expect(graph.entry.files.filter(isCards)).toEqual([]);
+    expect(graph.entry.files.filter((file) => isCards(file) && !isMount(file))).toEqual([]);
     expect(graph.entry.packages.filter(isEngine)).toEqual([]);
   });
 
-  it("keeps the engine off the home and chat page", () => {
+  it("mounts the card in the chat page through the mount alone, with no engine, surface or view beside it", () => {
     const home = graph.routes[HOME];
-    expect(home.files.filter(isCards)).toEqual([]);
+    expect(home.files).toContain(REGISTRATION);
+    expect(home.files).toContain(MOUNT);
+    expect(home.files.filter((file) => isCards(file) && !isMount(file))).toEqual([]);
     expect(home.packages.filter(isEngine)).toEqual([]);
   });
 
@@ -65,5 +78,13 @@ describe("the engine chunk and the eager graph", () => {
       .map((file) => path.relative(uiRoot, file))
       .sort();
     expect(importers).toEqual([ENGINE]);
+  });
+
+  it("imports the canon catalogue from host/canon.ts and nowhere else in ui/src", () => {
+    const importers = sourceFiles(path.join(uiRoot, "src"))
+      .filter((file) => /["']@canon\//.test(fs.readFileSync(file, "utf8")))
+      .map((file) => path.relative(uiRoot, file))
+      .sort();
+    expect(importers).toEqual(["src/components/ui-cards/host/canon.ts"]);
   });
 });

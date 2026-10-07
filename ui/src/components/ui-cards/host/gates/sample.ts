@@ -4,10 +4,11 @@
  * the flat v0.9.1 wire shape and the S2 record around it.
  */
 import type { CardRecord } from "../cardRecord";
+import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../canon";
 
 export const SAMPLE_CARD: CardRecord = {
-  version: "v0.9.1",
-  catalogue: "easy-chat@1",
+  version: A2UI_VERSION,
+  catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
   uiId: "ui_gatesamplecard000000",
   sessionKey: "agent:main:aa:gate",
   projectId: null,
@@ -15,12 +16,12 @@ export const SAMPLE_CARD: CardRecord = {
   spec: {
     components: [
       { id: "root", component: "Column", children: ["title", "name", "echo", "items", "actions"] },
-      { id: "title", component: "Text", text: "Five views, one surface", usageHint: "h3" },
+      { id: "title", component: "Text", text: "Five views, one surface", variant: "h3" },
       { id: "name", component: "TextField", label: "Your name", value: { path: "/name" } },
       { id: "echo", component: "Text", text: { path: "/name" } },
       { id: "items", component: "Column", children: { componentId: "item", path: "/items" } },
       { id: "item", component: "Text", text: { path: "label" } },
-      { id: "actions", component: "Row", distribution: "end", children: ["dismiss", "confirm"] },
+      { id: "actions", component: "Row", justify: "end", children: ["dismiss", "confirm"] },
       { id: "dismiss", component: "Button", label: "Cancel", action: { event: { name: "dismiss" } } },
       {
         id: "confirm",
