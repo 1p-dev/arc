@@ -22,6 +22,7 @@ import { apiKeysHandlers } from "./server-methods/api-keys.js";
 import { browserHandlers } from "./server-methods/browser.js";
 import { channelPairingHandlers } from "./server-methods/channel-pairing.js";
 import { channelsHandlers } from "./server-methods/channels.js";
+import { uiCardsHandlers } from "../ui-cards/index.js";
 import { chatAppendHandlers } from "./server-methods/chat-append.js";
 import { chatHistoryPageHandlers } from "./server-methods/chat-history-page.js";
 import { chatMutationHandlers } from "./server-methods/chat-mutations.js";
@@ -176,6 +177,8 @@ export const coreGatewayHandlers: GatewayRequestHandlers = {
   ...channelPairingHandlers,
   ...chatAppendHandlers,
   ...chatHandlers,
+  // UI cards (planning/ui-cards, seam S6): the two read RPCs.
+  ...uiCardsHandlers,
   ...chatHistoryPageHandlers,
   ...inboxHandlers,
   ...chatMutationHandlers,

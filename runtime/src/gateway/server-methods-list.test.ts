@@ -514,6 +514,8 @@ const ADVERTISED = [
   "tts.providers",
   "tts.setProvider",
   "tts.status",
+  "ui.cards.get",
+  "ui.cards.list",
   "ui.prefs.get",
   "ui.prefs.set",
   "update.clear",
