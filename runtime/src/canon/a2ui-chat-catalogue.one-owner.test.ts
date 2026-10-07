@@ -66,12 +66,13 @@ const SOURCE_EXTENSIONS = new Set([".ts", ".tsx", ".mjs", ".js", ".mts"]);
  * the canon instead, the entry fails and is removed. Nothing is added here
  * without the owning lane named and a reason.
  */
-const KNOWN_RESTATEMENTS = [
+type KnownRestatement = { root: "runtime" | "ui"; file: string; rule: string; owner: string };
+const KNOWN_RESTATEMENTS: readonly KnownRestatement[] = [
   // `ui/src/components/ui-cards/host/engine.ts` was pinned here for its
   // `A2UI_VERSION` literal and imports the canon now (2026-10-08); so was
   // `runtime/src/ui-cards/validate.ts`, whose ajv envelope read the version
   // from the canon from the doors wiring series on (2026-10-08).
-] as const;
+];
 
 function isKnown(root: "runtime" | "ui", offence: string): boolean {
   return KNOWN_RESTATEMENTS.some((known) => known.root === root && offence.startsWith(`${known.file}: ${known.rule} --`));
