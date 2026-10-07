@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "78ae15a166f3d67db7dce8a06d3640cc11a8951f7e91cf8a683c7d25f558da06",
-      "url": "venice.78ae15a166f3d67d.json"
+      "sha256": "60f6234503e4a5cadef4b75a8c68b8e20da1b339eaafb7acd9cff3da0a8e4818",
+      "url": "venice.60f6234503e4a5ca.json"
     },
     {
       "id": "xiaomi",
@@ -4687,10 +4687,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1000000,
       "maxTokens": 128000,
       "cost": {
-        "input": 3.75,
-        "output": 18.75,
-        "cacheRead": 0.375,
-        "cacheWrite": 4.6875
+        "input": 2.5,
+        "output": 12.5,
+        "cacheRead": 0.125,
+        "cacheWrite": 3.125
       },
       "grades": {
         "power": 7,
@@ -4717,7 +4717,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding and agent work, through Venice",
-      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3.75/$18.75 per 1M tokens, $0.375 cache reads, $4.69 cache writes.",
+      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.125 cache reads, $3.125 cache writes.",
       "docs": "https://venice.ai/models/claude-sonnet-5-5",
       "knowledgeCutoff": "2026-06"
     },
@@ -4734,10 +4734,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "contextWindow": 1000000,
       "maxTokens": 64000,
       "cost": {
-        "input": 3,
-        "output": 15,
-        "cacheRead": 0.3,
-        "cacheWrite": 3.75
+        "input": 2.5,
+        "output": 12.5,
+        "cacheRead": 0.25,
+        "cacheWrite": 3.125
       },
       "grades": {
         "power": 6,
@@ -4762,7 +4762,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       },
       "releasedAt": "2026-06-30",
       "tagline": "Near-Opus Claude at Sonnet price, through Venice",
-      "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3/$15 per 1M tokens, $0.30 cache reads, $3.75 cache writes.",
+      "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads, $3.125 cache writes.",
       "docs": "https://venice.ai/models/claude-sonnet-5",
       "knowledgeCutoff": "2026-01"
     },

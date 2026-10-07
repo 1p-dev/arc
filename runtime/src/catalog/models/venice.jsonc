@@ -130,9 +130,8 @@
       // (platform.claude.com/docs/en/models/overview)
       "knowledgeCutoff": "2026-06",
     },
-    // Anonymized: proxied to Anthropic. Venice's price is 1.875x Anthropic's own $2/$10, and above its own Sonnet 5's
-    // $3/$15 on the same list, so Sonnet 5 stays beside it as the cheaper tier and nothing is superseded to it
-    // (https://api.venice.ai/api/v1/models, read 2026-09-28). It refuses a forced tool choice on Anthropic's API
+    // Anonymized: proxied to Anthropic. Venice's price is 1.25x Anthropic's own list, with Sonnet 5's $2.50 / $12.50
+    // input and output and half its cache read (https://api.venice.ai/api/v1/models, read 2026-10-07). It refuses a forced tool choice on Anthropic's API
     // (anthropic.jsonc), which Venice proxies to.
     {
       "id": "claude-sonnet-5-5",
@@ -144,8 +143,10 @@
       // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 128000.
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      // https://api.venice.ai/api/v1/models: $3.75 in, $18.75 out, $0.375 cache read, $4.6875 cache write.
-      "cost": { "input": 3.75, "output": 18.75, "cacheRead": 0.375, "cacheWrite": 4.6875 },
+      // https://api.venice.ai/api/v1/models, read 2026-10-07: $2.50 in, $12.50 out, $0.125 cache read, $3.125 cache
+      // write. Venice repriced its Sonnet rows after the 2026-09-28 read ($3.75 / $18.75 / $0.375 / $4.6875), and
+      // Anthropic's cut of Sonnet 5.5's cache reads to $0.10 that day shows here as 1.25x.
+      "cost": { "input": 2.5, "output": 12.5, "cacheRead": 0.125, "cacheWrite": 3.125 },
       // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
       // Sonnet 5's 6 plus one; speed 5 at low, at least Sonnet 5's 5 on this provider, as the maker reports 5.5
       // faster.
@@ -163,7 +164,7 @@
       // Claude Sonnet 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding and agent work, through Venice",
-      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3.75/$18.75 per 1M tokens, $0.375 cache reads, $4.69 cache writes.",
+      "description": "Claude Sonnet 5.5 on Venice: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.125 cache reads, $3.125 cache writes.",
       "docs": "https://venice.ai/models/claude-sonnet-5-5",
       // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
@@ -179,8 +180,9 @@
       // https://api.venice.ai/api/v1/models: availableContextTokens 1000000, maxCompletionTokens 64000.
       "contextWindow": 1000000,
       "maxTokens": 64000,
-      // https://api.venice.ai/api/v1/models: $3 in, $15 out, $0.30 cache read, $3.75 cache write.
-      "cost": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+      // https://api.venice.ai/api/v1/models, read 2026-10-07: $2.50 in, $12.50 out, $0.25 cache read, $3.125 cache
+      // write (repriced after the 2026-09-28 read: $3 / $15 / $0.30 / $3.75).
+      "cost": { "input": 2.5, "output": 12.5, "cacheRead": 0.25, "cacheWrite": 3.125 },
       // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 6, Claude Sonnet 5 high (adaptive) index 31.7;
       // speed 5 at low, 9.63 s for 500 tokens on Anthropic.
       "grades": { "power": 6, "speed": 5 },
@@ -196,7 +198,7 @@
       // Claude Sonnet 5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-06-30",
       "tagline": "Near-Opus Claude at Sonnet price, through Venice",
-      "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $3/$15 per 1M tokens, $0.30 cache reads, $3.75 cache writes.",
+      "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads, $3.125 cache writes.",
       "docs": "https://venice.ai/models/claude-sonnet-5",
       // Anthropic's models overview, "Reliable knowledge cutoff": Jan 2026
       // (platform.claude.com/docs/en/models/overview)
@@ -433,7 +435,7 @@
     // $0.24, $6, with a 1M context.
     "claude-opus-4-5": "claude-opus-5-5",
     "claude-opus-4-6": "claude-opus-5-5",
-    // Claude Sonnet 4.5 ($3.75/$18.75, 198K) and 4.6 ($3.60/$18, 1M). Sonnet 5 is $3/$15 with a 1M context.
+    // Claude Sonnet 4.5 ($3.75/$18.75, 198K) and 4.6 ($3.60/$18, 1M). Sonnet 5 is $2.50/$12.50 with a 1M context (read 2026-10-07; it was $3/$15 on 2026-09-24).
     "claude-sonnet-4-5": "claude-sonnet-5",
     "claude-sonnet-4-6": "claude-sonnet-5",
     // GPT-5.4: $3.13/$18.80, $0.313 cache read, no write price. GPT-6 Sol is $2.50/$12.50, $0.25 read; its $3.125
