@@ -1,0 +1,184 @@
+/**
+ * Types for the Easy chat card catalogue. The implementation is plain `.mjs`
+ * because the UI bundles it, the runtime imports it and the skill generator
+ * runs it under node; this declaration is what lets each of them consume the
+ * same file with types, the way `flowdown/entry-point-schema.d.mts` does.
+ */
+
+export const A2UI_VERSION: "v0.9.1";
+export const CATALOGUE_ID: "easy-chat";
+export const CATALOGUE_VERSION: 1;
+
+export interface Limits {
+  readonly maxComponents: 120;
+  readonly maxDepth: 12;
+  readonly maxRenderedNodes: 400;
+  readonly maxListItems: 100;
+  readonly maxVaultFields: 4;
+  readonly maxActionNames: 20;
+  readonly maxDataBytes: 32768;
+  readonly maxTextChars: 4000;
+  readonly maxLabelChars: 80;
+  /** An input component's label (the question it asks); buttons, badges, options and tabs use maxLabelChars. */
+  readonly maxFieldLabelChars: 400;
+}
+export const LIMITS: Limits;
+
+export type Tone = "neutral" | "brand" | "success" | "warning" | "danger" | "info";
+export const TONES: readonly Tone[];
+
+/** The 49 lucide icon names a card may draw. */
+export const ICONS: readonly string[];
+/** Lucide names kept for Easy's own chrome; a card naming one is refused. */
+export const RESERVED_ICONS: readonly string[];
+/** The pure functions the engine registers. */
+export const FUNCTIONS: readonly string[];
+
+export const ID_PATTERN: RegExp;
+export const ACTION_NAME_PATTERN: RegExp;
+/** `ui_response`, `dismiss`, and `__*` for any name starting with two underscores. */
+export const RESERVED_ACTIONS: readonly ["ui_response", "dismiss", "__*"];
+export const VAULT_PATH_PATTERN: RegExp;
+export const LINK_PROTOCOLS: readonly ["https:", "mailto:"];
+export const MEDIA_PROTOCOLS: readonly ["https:"];
+
+export type PropKind =
+  | "string"
+  | "number"
+  | "boolean"
+  | "enum"
+  | "binding"
+  | "child"
+  | "children"
+  | "action"
+  | "checks"
+  | "object";
+
+export interface PropSpec {
+  readonly kind: PropKind;
+  readonly required?: boolean;
+  readonly enum?: readonly string[];
+  /** Characters for a string, items for a list. */
+  readonly max?: number;
+  /** A `{ path }` binding may stand in for the literal. */
+  readonly bindable?: boolean;
+}
+
+export type ChildrenArity = "none" | "single" | "list";
+
+export interface ComponentSpec {
+  readonly props: Readonly<Record<string, PropSpec>>;
+  readonly children: ChildrenArity;
+}
+
+export type ComponentName =
+  | "Text"
+  | "Icon"
+  | "Row"
+  | "Column"
+  | "List"
+  | "Card"
+  | "Divider"
+  | "Button"
+  | "TextField"
+  | "CheckBox"
+  | "ChoicePicker"
+  | "Slider"
+  | "DateTimeInput"
+  | "Badge"
+  | "ChoiceCards"
+  | "Stepper"
+  | "Grid"
+  | "FactList"
+  | "Link"
+  | "ConfirmField"
+  | "KeyValueField"
+  | "VaultField"
+  | "FormFlow"
+  | "Disclosure"
+  | "SortableList"
+  | "CardStack"
+  | "Tabs"
+  | "Image"
+  | "AudioPlayer"
+  | "Segmented";
+
+export const COMPONENTS: Readonly<Record<ComponentName, ComponentSpec>>;
+export const COMPONENT_NAMES: readonly ComponentName[];
+
+/** A `{ path }` binding into the data model. */
+export interface DataBinding {
+  path: string;
+}
+
+/** A call to one of FUNCTIONS. */
+export interface FunctionCall {
+  call: string;
+  args?: Record<string, unknown>;
+  returnType?: "string" | "number" | "boolean" | "array" | "object" | "any" | "void";
+}
+
+export interface CardAction {
+  event: { name: string; context?: Record<string, unknown> };
+}
+
+export interface CheckRule {
+  condition: boolean | DataBinding | FunctionCall;
+  message: string;
+}
+
+/** A child list: ids, or a template drawn once per item of the list at `path`. */
+export type ChildList = string[] | { componentId: string; path: string };
+
+/**
+ * One component in the official A2UI v0.9.1 flat form: `id`, the component
+ * name under `component`, and the props beside them.
+ */
+export interface A2UIComponent {
+  id: string;
+  component: ComponentName | string;
+  [prop: string]: unknown;
+}
+
+export interface CardSpec {
+  version?: string;
+  root?: "root";
+  components: A2UIComponent[];
+  /** Checked with `validateDataModel` when present; not part of the stored spec. */
+  data?: Record<string, unknown>;
+}
+
+export interface CardError {
+  /** A JSON pointer into the input as the caller sent it. */
+  path: string;
+  message: string;
+  hint?: string;
+}
+
+export type CardValidation =
+  | { ok: true; card: CardSpec & { version: "v0.9.1"; root: "root" } }
+  | { ok: false; errors: CardError[] };
+
+/**
+ * Validate a card and return it normalised (shorthand compiled, dropped props
+ * gone, version set), or at most eight located errors. Never throws.
+ */
+export function validateCardStructure(input: unknown): CardValidation;
+
+/**
+ * Check a data model: a plain JSON object within `maxDataBytes`, with no
+ * `__vault` key and no prototype key anywhere.
+ */
+export function validateDataModel(data: unknown): { ok: true } | { ok: false; errors: CardError[] };
+
+/**
+ * Nodes drawn once templates are expanded against `data`, each template
+ * component counted once per bound item (at most `maxListItems`). Counting
+ * stops once the total passes `maxRenderedNodes`.
+ */
+export function countRenderedNodes(card: unknown, data: unknown): number;
+
+/** `https:` or `mailto:`. The renderer asks this before opening a bound href. */
+export function isAllowedLinkHref(value: unknown): boolean;
+/** `https:` only, and never an SVG. */
+export function isAllowedMediaUrl(value: unknown): boolean;

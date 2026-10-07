@@ -1,0 +1,1938 @@
+// ---------------------------------------------------------------------------
+// The Easy chat card catalogue: what an agent may put in a card, and the one
+// structural check every card passes before it is stored or drawn.
+//
+// A card is A2UI v0.9.1 (planning/ui-cards/DESIGN.md section 2): a flat list of
+// components joined by id references, with exactly one component called
+// `root`. This module owns the facts three parties must agree on and none of
+// them may restate:
+//
+//   - the runtime's `ui_show` tool, which refuses an invalid card with the
+//     located errors this file produces, and stores the normalised one;
+//   - the UI renderer, which draws only the components, props, icons and tones
+//     listed here, through an alias onto this same file;
+//   - the generated `ui-cards` skill, built from this file so that what agents
+//     are taught cannot drift from what the renderer draws.
+//
+// ZERO IMPORTS, ON PURPOSE. The UI bundles it, the runtime imports it, and the
+// skill generator runs it under plain node, so it must load anywhere with no
+// resolver, no `node:` module and no package. Types live in the `.d.mts`
+// beside it, the way `flowdown/entry-point-schema.mjs` is consumed.
+//
+// WHAT THE OFFICIAL v0.9.1 DEFINITIONS SETTLE. The vendored schemas under
+// `./a2ui/` (see `a2ui/SOURCE.md`) define a component as a FLAT object:
+// `{ "id": "x", "component": "Text", "text": "..." }`, the props beside the id
+// and the type name as the string value of `component`. The nested spelling
+// `{ "id": "x", "component": { "Text": { "text": "..." } } }` is the v0.8 form,
+// and it is what the first draft of seam S1 described; the spike proved the
+// flat shape against the engine's v0.9 processor and the coordinator ruled on
+// it (2026-10-07). This module stores and returns the flat form, because that
+// is what the vendored schemas validate and what the engine renders, and it
+// refuses the nested spelling the way it refuses the rest of the v0.8 form
+// (`surfaceUpdate`, `beginRendering`, `explicitList`): with a hint naming the
+// v0.9.1 shape, because the model fluency study (MODEL-FLUENCY.md) found that
+// leakage is the commonest failure and a silent fix would hide it.
+//
+// WHAT THE ENGINE CANNOT EXPRESS AND THIS FILE THEREFORE OWNS. A2UI has no
+// way to say "this prop must be bound and never literal". `VaultField.value`
+// is that prop (kind `binding`, under `/__vault/<name>` only), and the rule is
+// enforced here and by the renderer reading this file, never by the schema.
+//
+// WHAT IS DROPPED OR FIXED SILENTLY, AND WHY (STANDARDS-RESEARCH.md):
+//   - `theme`, anywhere: Easy draws cards in its own style.
+//   - `validationRegexp` and any check that calls `regex`: ReDoS in every
+//     published renderer (A2UI #2292). The `regex` function is not registered.
+//   - `openUrl` and every `functionCall` action: CVE-2026-10032 (stored XSS
+//     through `javascript:` URLs). Links go through the `Link` component,
+//     whose `href` takes `https:` and `mailto:` only.
+//   - a `TextField` with `variant: "obscured"` is REFUSED, not fixed: a secret
+//     typed into a plain field would reach the model. `VaultField` exists for
+//     that, and its value can only ever be a `/__vault/<name>` binding.
+//   - the Button `label` / `icon` / `iconEnd` shorthand is compiled into the
+//     standard `child` form, an icon-only button gets an accessibility label
+//     from its icon, the bare `{call, args, message}` check spelling the
+//     protocol document itself uses is lifted into `{condition, message}`,
+//     a function call's `returnType` is filled from the function, and the
+//     version string is set. The tool contract calls these auto-fixable slips.
+//
+// Errors are located: `path` is a JSON pointer into the INPUT as the caller
+// sent it, `message` says what is wrong, `hint` says what to write instead,
+// with a nearest-match suggestion for an unknown component, prop or icon. At
+// most eight come back, because a model fixes a short list and ignores a long
+// one. The function never throws for any input: a card is untrusted model
+// output, and a validator that throws on a structure bomb is a validator that
+// takes the tool down.
+// ---------------------------------------------------------------------------
+
+export const A2UI_VERSION = "v0.9.1";
+export const CATALOGUE_ID = "easy-chat";
+export const CATALOGUE_VERSION = 1;
+
+/** The caps every card is held to. Owned here; nothing else states a number. */
+export const LIMITS = Object.freeze({
+  maxComponents: 120,
+  maxDepth: 12,
+  maxRenderedNodes: 400,
+  maxListItems: 100,
+  maxVaultFields: 4,
+  maxActionNames: 20,
+  maxDataBytes: 32768,
+  maxTextChars: 4000,
+  maxLabelChars: 80,
+  // A form field's label is a question ("Which of these should I book for
+  // you, and should I use the company card?"), and today's user_prompt puts
+  // no cap on it; buttons, badges, options and tabs stay at maxLabelChars.
+  maxFieldLabelChars: 400,
+});
+
+/** The tone vocabulary shared by Text, Badge, Button, Icon-bearing facts and options. */
+export const TONES = Object.freeze(["neutral", "brand", "success", "warning", "danger", "info"]);
+
+/**
+ * The 49 icons an agent may name, as lucide icon names (the renderer draws
+ * them through `lucide-react`; `a2ui-chat-catalogue.test.ts` pins each one to
+ * an icon the installed package ships). Navigation, actions, status and the
+ * domains the built-in templates cover. Nothing here is Easy chrome.
+ */
+export const ICONS = Object.freeze([
+  // Navigation
+  "arrow-left",
+  "arrow-right",
+  "arrow-up",
+  "arrow-down",
+  "chevron-left",
+  "chevron-right",
+  "chevron-down",
+  "external-link",
+  // Actions
+  "check",
+  "x",
+  "plus",
+  "minus",
+  "search",
+  "refresh-cw",
+  "copy",
+  "download",
+  "share-2",
+  "send",
+  "trash-2",
+  "pencil",
+  "settings",
+  "filter",
+  // Status and feedback
+  "info",
+  "circle-alert",
+  "triangle-alert",
+  "circle-check",
+  "clock",
+  "bell",
+  "star",
+  "heart",
+  "sparkles",
+  "thumbs-up",
+  "thumbs-down",
+  "flag",
+  // Things the templates show
+  "calendar",
+  "map-pin",
+  "mail",
+  "phone",
+  "user",
+  "users",
+  "home",
+  "globe",
+  "file-text",
+  "image",
+  "tag",
+  "shopping-cart",
+  "plane",
+  "bed",
+  "utensils",
+]);
+
+/**
+ * Icons reserved for Easy's own chrome: the vault badge on a VaultField, the
+ * lock on an answered card, payment and security marks. A card that could
+ * draw them could imitate the chrome that tells a user a field is safe, so a
+ * card never may. Lucide names, like ICONS, and pinned to the package the
+ * same way.
+ */
+export const RESERVED_ICONS = Object.freeze([
+  "lock",
+  "lock-open",
+  "lock-keyhole",
+  "lock-keyhole-open",
+  "unlock",
+  "key",
+  "key-round",
+  "key-square",
+  "shield",
+  "shield-check",
+  "shield-alert",
+  "shield-ban",
+  "shield-off",
+  "shield-x",
+  "shield-question",
+  "shield-ellipsis",
+  "shield-plus",
+  "shield-minus",
+  "shield-half",
+  "credit-card",
+  "wallet",
+  "wallet-cards",
+  "wallet-minimal",
+  "banknote",
+]);
+
+/**
+ * The pure functions the engine registers, by name: the v0.9.1 basic
+ * catalogue's set minus `regex` (ReDoS, A2UI #2292) and `openUrl`
+ * (CVE-2026-10032). Every one is a pure function of its arguments, which is
+ * why a call in a bound property (run with no user gesture, A2UI #2296) is
+ * harmless here.
+ */
+export const FUNCTIONS = Object.freeze([
+  "required",
+  "length",
+  "numeric",
+  "email",
+  "formatString",
+  "formatNumber",
+  "formatCurrency",
+  "formatDate",
+  "pluralize",
+  "and",
+  "or",
+  "not",
+]);
+
+/** What each registered function returns. Filled into a call that omits `returnType`. */
+const FUNCTION_RETURN_TYPES = Object.freeze({
+  required: "boolean",
+  length: "boolean",
+  numeric: "boolean",
+  email: "boolean",
+  and: "boolean",
+  or: "boolean",
+  not: "boolean",
+  formatString: "string",
+  formatNumber: "string",
+  formatCurrency: "string",
+  formatDate: "string",
+  pluralize: "string",
+});
+
+/** A component id: a letter, then letters, digits, underscore or hyphen, at most 64 characters. */
+export const ID_PATTERN = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+
+/** An action name: a lowercase letter, then letters, digits, underscore or hyphen, at most 40 characters. */
+export const ACTION_NAME_PATTERN = /^[a-z][A-Za-z0-9_-]{0,39}$/;
+
+/**
+ * Action names a card may not declare: `ui_response` is the marker the answer
+ * path writes, `dismiss` is the close-without-answer every card already has,
+ * and `__*` (any name starting with two underscores) is kept for the platform.
+ */
+export const RESERVED_ACTIONS = Object.freeze(["ui_response", "dismiss", "__*"]);
+
+/**
+ * Where a VaultField's value must bind: `/__vault/<name>`, where `<name>` is a
+ * vault credential name in the grammar `vault/user-prompt-credentials.ts`
+ * enforces (`USER_PROMPT_CREDENTIAL_NAME_RE`: alphanumeric first, then
+ * letters, digits, dot, dash, underscore, at most 128). This file cannot
+ * import that module, so `a2ui-chat-catalogue.test.ts` pins the two together.
+ */
+export const VAULT_PATH_PATTERN = /^\/__vault\/[a-z0-9][a-z0-9._-]{0,127}$/i;
+
+/** The protocols a Link may open, and the only ones a picture or a sound may load from. */
+export const LINK_PROTOCOLS = Object.freeze(["https:", "mailto:"]);
+export const MEDIA_PROTOCOLS = Object.freeze(["https:"]);
+
+const RETURN_TYPES = Object.freeze(["string", "number", "boolean", "array", "object", "any", "void"]);
+const MAX_ERRORS = 8;
+const MAX_PATH_CHARS = 256;
+const MAX_EXPRESSION_DEPTH = 12;
+const MAX_CONTEXT_KEYS = 32;
+const MAX_TABS = 8;
+const MAX_STEPS = 20;
+const MAX_CHOICE_CARDS = 12;
+const MAX_SEGMENTS = 8;
+const DATA_MAX_DEPTH = 32;
+/** 64 (ID_PATTERN) minus the longest generated suffix, `__content`. */
+const MAX_SHORTHAND_BUTTON_ID = 55;
+
+/** The keys that reach `Object.prototype` when a plain object is merged. Never accepted anywhere. */
+const PROTOTYPE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+/** The v0.8 envelope keys, each with the v0.9.1 form a model should write instead. */
+const V08_KEYS = Object.freeze({
+  surfaceUpdate: 'v0.9.1 has no surfaceUpdate: send { "components": [ { "id": "root", "component": "Column", ... } ] }',
+  beginRendering: "v0.9.1 has no beginRendering: the component with id root is rendered as soon as it is defined",
+  explicitList: 'v0.9.1 children are a plain array of ids or a template: "children": ["a", "b"] or { "componentId": "row", "path": "/items" }',
+  componentProperties: 'v0.9.1 components are flat: { "id": "x", "component": "Text", "text": "..." }',
+  componentUpdate: 'v0.9.1 has no componentUpdate: send { "components": [ ... ] }',
+  dataModelUpdate: 'v0.9.1 has no dataModelUpdate: pass the data model as "data"',
+});
+
+// ── The catalogue ──────────────────────────────────────────────────────────
+
+/** @param {string} kind @param {Record<string, unknown>} [more] */
+function p(kind, more) {
+  return Object.freeze({ kind, ...more });
+}
+
+const accessibility = p("object");
+const weight = p("number");
+const checks = p("checks");
+const tone = p("enum", { enum: TONES });
+const label = p("string", { bindable: true, max: LIMITS.maxLabelChars });
+const requiredLabel = p("string", { required: true, bindable: true, max: LIMITS.maxLabelChars });
+/** An input component's label: the question it asks, held to maxFieldLabelChars. */
+const fieldLabel = p("string", { bindable: true, max: LIMITS.maxFieldLabelChars });
+const requiredFieldLabel = p("string", { required: true, bindable: true, max: LIMITS.maxFieldLabelChars });
+const icon = p("enum", { enum: ICONS });
+const childList = p("children", { required: true });
+const singleChild = p("child", { required: true });
+const justify = p("enum", { enum: ["start", "center", "end", "spaceBetween", "spaceAround", "spaceEvenly", "stretch"] });
+const align = p("enum", { enum: ["start", "center", "end", "stretch"] });
+
+/** Props every component carries, from `common_types.json` and the basic catalogue's common block. */
+const COMMON_PROPS = Object.freeze({ accessibility, weight });
+
+/**
+ * The 30 components: the 13 standard ones Easy keeps (with its changes), the
+ * 10 of its own, and the 7 added after the demo reviews. For each prop: its
+ * kind, whether it is required, whether a `{ "path": ... }` binding may stand
+ * in for the literal, its enum, and its cap (characters for a string, items
+ * for a list). A standard prop keeps its standard name and enum.
+ */
+export const COMPONENTS = Object.freeze({
+  // ── Standard, with Easy's changes ─────────────────────────────────────
+  Text: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      text: p("string", { required: true, bindable: true, max: LIMITS.maxTextChars }),
+      // `overline` is Easy's: the small label above a title. Heading sizes are
+      // capped by the renderer so a card never shouts in a chat.
+      variant: p("enum", { enum: ["h1", "h2", "h3", "h4", "h5", "caption", "body", "overline"] }),
+      tone,
+      maxLines: p("number"),
+    }),
+    children: "none",
+  }),
+  Icon: Object.freeze({
+    // A literal name only: a bound name cannot be held to the allow-list here,
+    // and the allow-list is the point.
+    props: Object.freeze({ ...COMMON_PROPS, name: p("enum", { required: true, enum: ICONS }) }),
+    children: "none",
+  }),
+  Row: Object.freeze({
+    props: Object.freeze({ ...COMMON_PROPS, children: childList, justify, align }),
+    children: "list",
+  }),
+  Column: Object.freeze({
+    props: Object.freeze({ ...COMMON_PROPS, children: childList, justify, align }),
+    children: "list",
+  }),
+  List: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      children: childList,
+      direction: p("enum", { enum: ["vertical", "horizontal"] }),
+      align,
+    }),
+    children: "list",
+  }),
+  Card: Object.freeze({
+    props: Object.freeze({ ...COMMON_PROPS, child: singleChild }),
+    children: "single",
+  }),
+  Divider: Object.freeze({
+    props: Object.freeze({ ...COMMON_PROPS, axis: p("enum", { enum: ["horizontal", "vertical"] }) }),
+    children: "none",
+  }),
+  Button: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      // `child` is required in the stored form; the shorthand below supplies it.
+      child: p("child"),
+      action: p("action", { required: true }),
+      variant: p("enum", { enum: ["default", "primary", "borderless"] }),
+      checks,
+      tone,
+      busy: p("boolean", { bindable: true }),
+      // The shorthand, compiled away before storage.
+      label,
+      icon,
+      iconEnd: icon,
+    }),
+    children: "single",
+  }),
+  TextField: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: requiredFieldLabel,
+      value: p("string", { bindable: true, max: LIMITS.maxTextChars }),
+      // `obscured` is gone: secrets go in a VaultField.
+      variant: p("enum", { enum: ["shortText", "longText", "number"] }),
+      checks,
+    }),
+    children: "none",
+  }),
+  CheckBox: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: requiredFieldLabel,
+      value: p("boolean", { required: true, bindable: true }),
+      checks,
+    }),
+    children: "none",
+  }),
+  ChoicePicker: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: fieldLabel,
+      options: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
+      value: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
+      variant: p("enum", { enum: ["multipleSelection", "mutuallyExclusive"] }),
+      displayStyle: p("enum", { enum: ["checkbox", "chips"] }),
+      filterable: p("boolean"),
+      allowCustom: p("boolean"),
+      min: p("number"),
+      max: p("number"),
+      checks,
+    }),
+    children: "none",
+  }),
+  Slider: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: fieldLabel,
+      min: p("number"),
+      max: p("number", { required: true }),
+      value: p("number", { required: true, bindable: true }),
+      checks,
+    }),
+    children: "none",
+  }),
+  DateTimeInput: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: fieldLabel,
+      value: p("string", { required: true, bindable: true, max: LIMITS.maxLabelChars }),
+      enableDate: p("boolean"),
+      enableTime: p("boolean"),
+      // Any string: the official schema's overlapping `oneOf` of date formats
+      // fails a strict validator for every literal date, so the renderer
+      // parses these and this check only holds them to being strings.
+      min: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      max: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      checks,
+    }),
+    children: "none",
+  }),
+  // ── Easy's own ─────────────────────────────────────────────────────────
+  Badge: Object.freeze({
+    props: Object.freeze({ ...COMMON_PROPS, label: requiredLabel, tone, busy: p("boolean", { bindable: true }), icon }),
+    children: "none",
+  }),
+  ChoiceCards: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: fieldLabel,
+      options: p("object", { required: true, bindable: true, max: MAX_CHOICE_CARDS }),
+      value: p("object", { bindable: true, max: MAX_CHOICE_CARDS }),
+      variant: p("enum", { enum: ["multipleSelection", "mutuallyExclusive"] }),
+      columns: p("number"),
+      readOnly: p("boolean", { bindable: true }),
+      // When present the selection footer carries this as its primary action
+      // and the event context carries the selection (DECISIONS 28).
+      action: p("action"),
+    }),
+    children: "none",
+  }),
+  Stepper: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      steps: p("object", { required: true, bindable: true, max: MAX_STEPS }),
+      current: p("number", { bindable: true }),
+    }),
+    children: "none",
+  }),
+  Grid: Object.freeze({
+    // Columns are container-driven; `columns` is the most the container may use.
+    props: Object.freeze({ ...COMMON_PROPS, children: childList, columns: p("number") }),
+    children: "list",
+  }),
+  FactList: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      facts: p("object", { required: true, bindable: true, max: LIMITS.maxListItems }),
+      columns: p("number"),
+    }),
+    children: "none",
+  }),
+  Link: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      // A literal href is checked here; a bound one is checked by the renderer
+      // with `isAllowedLinkHref` before it is opened. Opened on click, never on render.
+      href: p("string", { required: true, bindable: true, max: 2048 }),
+      label,
+      icon,
+    }),
+    children: "none",
+  }),
+  ConfirmField: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: requiredFieldLabel,
+      value: p("boolean", { bindable: true }),
+      description: p("string", { bindable: true, max: LIMITS.maxTextChars }),
+      confirmLabel: label,
+      denyLabel: label,
+      checks,
+    }),
+    children: "none",
+  }),
+  KeyValueField: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: requiredFieldLabel,
+      value: p("object", { bindable: true, max: LIMITS.maxListItems }),
+      keys: p("object", { max: LIMITS.maxListItems }),
+      allowCustomKeys: p("boolean"),
+      description: p("string", { bindable: true, max: LIMITS.maxTextChars }),
+      checks,
+    }),
+    children: "none",
+  }),
+  VaultField: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: requiredFieldLabel,
+      value: p("binding", { required: true }),
+      kind: p("enum", {
+        enum: ["secret-text", "secure-note", "api-key", "private-key", "certificate", "password", "oauth-bundle", "credential-bundle"],
+      }),
+      description: p("string", { bindable: true, max: LIMITS.maxTextChars }),
+      required: p("boolean"),
+    }),
+    children: "none",
+  }),
+  FormFlow: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      children: childList,
+      action: p("action", { required: true }),
+      submitLabel: label,
+      skipLabel: label,
+      allowSkip: p("boolean"),
+    }),
+    children: "list",
+  }),
+  // ── Added after the demo reviews ───────────────────────────────────────
+  Disclosure: Object.freeze({
+    props: Object.freeze({ ...COMMON_PROPS, summary: requiredLabel, child: singleChild, open: p("boolean", { bindable: true }) }),
+    children: "single",
+  }),
+  SortableList: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      children: childList,
+      value: p("object", { bindable: true, max: LIMITS.maxListItems }),
+      readOnly: p("boolean", { bindable: true }),
+      label: fieldLabel,
+    }),
+    children: "list",
+  }),
+  CardStack: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      children: childList,
+      choose: p("boolean", { bindable: true }),
+      value: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      action: p("action"),
+      label: fieldLabel,
+    }),
+    children: "list",
+  }),
+  Tabs: Object.freeze({
+    props: Object.freeze({ ...COMMON_PROPS, tabs: p("object", { required: true, max: MAX_TABS }) }),
+    children: "list",
+  }),
+  Image: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      url: p("string", { required: true, bindable: true, max: 2048 }),
+      description: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+      fit: p("enum", { enum: ["contain", "cover", "fill", "none", "scaleDown"] }),
+      variant: p("enum", { enum: ["icon", "avatar", "smallFeature", "mediumFeature", "largeFeature", "header"] }),
+    }),
+    children: "none",
+  }),
+  AudioPlayer: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      url: p("string", { required: true, bindable: true, max: 2048 }),
+      description: p("string", { bindable: true, max: LIMITS.maxLabelChars }),
+    }),
+    children: "none",
+  }),
+  Segmented: Object.freeze({
+    props: Object.freeze({
+      ...COMMON_PROPS,
+      label: fieldLabel,
+      options: p("object", { required: true, bindable: true, max: MAX_SEGMENTS }),
+      value: p("string", { required: true, bindable: true, max: LIMITS.maxLabelChars }),
+      checks,
+    }),
+    children: "none",
+  }),
+});
+
+export const COMPONENT_NAMES = Object.freeze(Object.keys(COMPONENTS));
+
+// ── Small helpers ──────────────────────────────────────────────────────────
+
+function isPlainObject(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === null || proto === Object.prototype;
+}
+
+function isBinding(value) {
+  return isPlainObject(value) && Object.keys(value).length === 1 && typeof value.path === "string";
+}
+
+function isCall(value) {
+  return isPlainObject(value) && typeof value.call === "string";
+}
+
+/** RFC 6901 pointer from segments. */
+function pointer(...segments) {
+  return segments.map((s) => "/" + String(s).replace(/~/g, "~0").replace(/\//g, "~1")).join("");
+}
+
+/** Control characters other than tab, newline and carriage return. */
+// eslint-disable-next-line no-control-regex
+const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
+
+function hasControlChars(text) {
+  return CONTROL_CHARS.test(text);
+}
+
+function fold(name) {
+  return String(name).toLowerCase().replace(/[-_\s]/g, "");
+}
+
+/** Bounded Levenshtein distance, bailing out above `limit`. */
+function distance(a, b, limit) {
+  if (Math.abs(a.length - b.length) > limit) {
+    return limit + 1;
+  }
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i += 1) {
+    const current = [i];
+    let rowMin = i;
+    for (let j = 1; j <= b.length; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      current[j] = Math.min(previous[j] + 1, current[j - 1] + 1, previous[j - 1] + cost);
+      rowMin = Math.min(rowMin, current[j]);
+    }
+    if (rowMin > limit) {
+      return limit + 1;
+    }
+    previous = current;
+  }
+  return previous[b.length];
+}
+
+/** The closest name in `candidates` to `name`, or null when nothing is close. */
+function nearest(name, candidates) {
+  const target = fold(name);
+  if (!target) {
+    return null;
+  }
+  let best = null;
+  let bestDistance = Infinity;
+  for (const candidate of candidates) {
+    const folded = fold(candidate);
+    if (folded === target) {
+      return candidate;
+    }
+    const limit = Math.max(2, Math.floor(target.length / 3));
+    const d = distance(target, folded, limit);
+    if (d < bestDistance && d <= limit) {
+      bestDistance = d;
+      best = candidate;
+    }
+  }
+  return best;
+}
+
+/**
+ * The basic catalogue's icon names, for a model that copied them: each maps to
+ * the lucide name Easy draws. Used for hints only, never accepted silently.
+ */
+const ICON_HINTS = Object.freeze({
+  arrowBack: "arrow-left",
+  arrowForward: "arrow-right",
+  close: "x",
+  add: "plus",
+  delete: "trash-2",
+  edit: "pencil",
+  error: "circle-alert",
+  warning: "triangle-alert",
+  favorite: "heart",
+  favoriteOff: "heart",
+  locationOn: "map-pin",
+  person: "user",
+  accountCircle: "user",
+  event: "calendar",
+  calendarToday: "calendar",
+  shoppingCart: "shopping-cart",
+  refresh: "refresh-cw",
+  share: "share-2",
+  notifications: "bell",
+  help: "info",
+  photo: "image",
+  attachFile: "file-text",
+  call: "phone",
+});
+
+function iconHint(name) {
+  if (typeof name !== "string") {
+    return null;
+  }
+  if (Object.prototype.hasOwnProperty.call(ICON_HINTS, name)) {
+    return ICON_HINTS[name];
+  }
+  const closest = nearest(name, [...ICONS, ...Object.keys(ICON_HINTS)]);
+  if (closest === null) {
+    return null;
+  }
+  return Object.prototype.hasOwnProperty.call(ICON_HINTS, closest) ? ICON_HINTS[closest] : closest;
+}
+
+function isReservedActionName(name) {
+  return name === "ui_response" || name === "dismiss" || name.startsWith("__");
+}
+
+/** Does `value` parse as a URL whose protocol is one of `protocols`? Whitespace and case tricks are refused by the parser itself. */
+function hasAllowedProtocol(value, protocols) {
+  if (typeof value !== "string" || value.length === 0 || hasControlChars(value)) {
+    return false;
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  // A bare scheme (`mailto:`) parses; it opens nothing and is refused.
+  return protocols.includes(url.protocol) && url.href.length > url.protocol.length;
+}
+
+/** True when a literal `href` may be opened: `https:` or `mailto:`, nothing else. */
+export function isAllowedLinkHref(value) {
+  return hasAllowedProtocol(value, LINK_PROTOCOLS);
+}
+
+/** True when a literal picture or sound URL may be loaded: `https:` only, and never an SVG. */
+export function isAllowedMediaUrl(value) {
+  if (!hasAllowedProtocol(value, MEDIA_PROTOCOLS)) {
+    return false;
+  }
+  const pathname = new URL(value).pathname.toLowerCase();
+  return !pathname.endsWith(".svg") && !pathname.endsWith(".svgz");
+}
+
+// ── The validator ──────────────────────────────────────────────────────────
+
+/**
+ * Per-run state. `errors` grows without bound during the run and is cut to
+ * MAX_ERRORS at the end, so the order of the passes is the order of the
+ * errors a model sees: shape first, then names, then props, then the graph.
+ */
+function makeContext() {
+  return {
+    errors: [],
+    fail(path, message, hint) {
+      if (this.errors.length < MAX_ERRORS * 4) {
+        this.errors.push(hint ? { path, message, hint } : { path, message });
+      }
+    },
+  };
+}
+
+/**
+ * Turn one input component into `{ at, propAt, id, name, raw }`: the flat
+ * v0.9.1 spelling only. The v0.8 nesting under the type name is refused with
+ * the flat form spelled out, like the rest of the v0.8 leakage. Returns null
+ * after recording the error when the entry is not a component at all.
+ */
+function readComponent(entry, index, ctx) {
+  const at = pointer("components", index);
+  if (!isPlainObject(entry)) {
+    ctx.fail(at, "a component must be an object", '{ "id": "root", "component": "Column", "children": [] }');
+    return null;
+  }
+  const name = entry.component;
+  if (isPlainObject(name)) {
+    const keys = Object.keys(name);
+    const guess = keys.length === 1 && COMPONENT_NAMES.includes(keys[0]) ? keys[0] : "Text";
+    const id = typeof entry.id === "string" && ID_PATTERN.test(entry.id) ? entry.id : "x";
+    ctx.fail(
+      at + pointer("component"),
+      "component nested under its name is the A2UI v0.8 form; cards are v0.9.1",
+      `write the props beside the id: { "id": "${id}", "component": "${guess}", ... }`,
+    );
+    return null;
+  }
+  if (typeof name !== "string") {
+    ctx.fail(at + pointer("component"), "component must be a string naming a catalogue component", `one of ${COMPONENT_NAMES.join(", ")}`);
+    return null;
+  }
+  return { at, propAt: (prop) => at + pointer(prop), id: entry.id, name, raw: entry };
+}
+
+/** A string literal, bounded and free of control characters. */
+function checkString(value, at, max, ctx) {
+  if (typeof value !== "string") {
+    ctx.fail(at, "expected a string");
+    return false;
+  }
+  if (value.length > max) {
+    ctx.fail(at, `at most ${max} characters (got ${value.length})`);
+    return false;
+  }
+  if (hasControlChars(value)) {
+    ctx.fail(at, "control characters are not allowed");
+    return false;
+  }
+  return true;
+}
+
+/** A data-model path: a JSON pointer, bounded, and never into the vault unless the caller is a VaultField. */
+function checkPath(path, at, ctx, vaultAllowed) {
+  if (typeof path !== "string" || path.length === 0) {
+    ctx.fail(at, 'a binding is { "path": "/some/path" }');
+    return false;
+  }
+  if (path.length > MAX_PATH_CHARS || hasControlChars(path)) {
+    ctx.fail(at, `a path is at most ${MAX_PATH_CHARS} characters with no control characters`);
+    return false;
+  }
+  if (!vaultAllowed && /(^|\/)__vault(\/|$)/.test(path)) {
+    ctx.fail(at, "only a VaultField may bind under /__vault", "put the secret in a VaultField; nothing else may read or write that part of the data model");
+    return false;
+  }
+  for (const segment of path.split("/")) {
+    if (PROTOTYPE_KEYS.has(segment)) {
+      ctx.fail(at, `a path may not pass through ${segment}`);
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * A dynamic value: a literal of `expected` ("string" | "number" | "boolean" |
+ * "any"), a binding, or a call to a registered function returning it.
+ * Returns the normalised value (calls get their returnType filled) or
+ * undefined after recording an error.
+ */
+function checkDynamic(value, expected, at, ctx, depth = 0, options = {}) {
+  if (isBinding(value)) {
+    return checkPath(value.path, at + pointer("path"), ctx, options.vaultAllowed === true) ? { path: value.path } : undefined;
+  }
+  if (isCall(value)) {
+    return checkCall(value, expected, at, ctx, depth);
+  }
+  if (expected === "string") {
+    return checkString(value, at, options.max ?? LIMITS.maxTextChars, ctx) ? value : undefined;
+  }
+  if (expected === "number") {
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+      ctx.fail(at, "expected a number");
+      return undefined;
+    }
+    return value;
+  }
+  if (expected === "boolean") {
+    if (typeof value !== "boolean") {
+      ctx.fail(at, "expected true or false");
+      return undefined;
+    }
+    return value;
+  }
+  // "any": a JSON scalar or a flat array of them.
+  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    if (typeof value === "string" && !checkString(value, at, LIMITS.maxTextChars, ctx)) {
+      return undefined;
+    }
+    return value;
+  }
+  if (Array.isArray(value)) {
+    if (depth > MAX_EXPRESSION_DEPTH) {
+      ctx.fail(at, `values nest at most ${MAX_EXPRESSION_DEPTH} deep`);
+      return undefined;
+    }
+    if (value.length > LIMITS.maxListItems) {
+      ctx.fail(at, `at most ${LIMITS.maxListItems} items`);
+      return undefined;
+    }
+    const out = [];
+    for (const [i, item] of value.entries()) {
+      if (isPlainObject(item) && !isBinding(item) && !isCall(item)) {
+        ctx.fail(at + pointer(i), "a context value may be a literal, a binding or a function call, not an object");
+        return undefined;
+      }
+      const checked = checkDynamic(item, "any", at + pointer(i), ctx, depth + 1);
+      if (checked === undefined) {
+        return undefined;
+      }
+      out.push(checked);
+    }
+    return out;
+  }
+  ctx.fail(at, "expected a literal, a binding or a function call");
+  return undefined;
+}
+
+/** A `{ call, args, returnType }` function call against FUNCTIONS. */
+function checkCall(value, expected, at, ctx, depth) {
+  if (depth > MAX_EXPRESSION_DEPTH) {
+    ctx.fail(at, `function calls nest at most ${MAX_EXPRESSION_DEPTH} deep`);
+    return undefined;
+  }
+  const { call } = value;
+  if (!FUNCTIONS.includes(call)) {
+    const hint =
+      call === "regex"
+        ? "regex is not available (it is unsafe in every published renderer); use length, numeric, email or required"
+        : call === "openUrl"
+          ? "openUrl is not available; use a Link component"
+          : `one of ${FUNCTIONS.join(", ")}`;
+    ctx.fail(at + pointer("call"), `unknown function "${call}"`, hint);
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "call" && key !== "args" && key !== "returnType") {
+      ctx.fail(at + pointer(key), `a function call has call, args and returnType, not ${key}`);
+      return undefined;
+    }
+  }
+  const returnType = FUNCTION_RETURN_TYPES[call];
+  if (value.returnType !== undefined && value.returnType !== returnType) {
+    if (!RETURN_TYPES.includes(value.returnType)) {
+      ctx.fail(at + pointer("returnType"), `returnType must be one of ${RETURN_TYPES.join(", ")}`);
+    } else {
+      ctx.fail(at + pointer("returnType"), `${call} returns ${returnType}, not ${value.returnType}`);
+    }
+    return undefined;
+  }
+  if (expected !== "any" && expected !== returnType) {
+    ctx.fail(at, `${call} returns ${returnType}; this property takes ${expected}`);
+    return undefined;
+  }
+  const args = value.args === undefined ? {} : value.args;
+  if (!isPlainObject(args)) {
+    ctx.fail(at + pointer("args"), "args must be an object");
+    return undefined;
+  }
+  const out = {};
+  for (const key of Object.keys(args)) {
+    if (PROTOTYPE_KEYS.has(key)) {
+      ctx.fail(at + pointer("args", key), `${key} is not an argument name`);
+      return undefined;
+    }
+    const argument = args[key];
+    const argAt = at + pointer("args", key);
+    if (isPlainObject(argument) && !isBinding(argument) && !isCall(argument)) {
+      // A literal object argument, allowed by the schema (configuration).
+      out[key] = argument;
+      continue;
+    }
+    const checked = checkDynamic(argument, "any", argAt, ctx, depth + 1);
+    if (checked === undefined) {
+      return undefined;
+    }
+    out[key] = checked;
+  }
+  return { call, args: out, returnType };
+}
+
+/** Does this call tree use `regex` anywhere? Such a check is dropped rather than refused. */
+function callsRegex(value, depth = 0) {
+  if (depth > MAX_EXPRESSION_DEPTH || !isPlainObject(value)) {
+    return false;
+  }
+  if (value.call === "regex") {
+    return true;
+  }
+  const args = value.args;
+  if (!isPlainObject(args)) {
+    return false;
+  }
+  return Object.values(args).some((argument) =>
+    Array.isArray(argument) ? argument.some((item) => callsRegex(item, depth + 1)) : callsRegex(argument, depth + 1),
+  );
+}
+
+/**
+ * The `checks` list: `{ condition, message }` items, with the protocol
+ * document's own bare `{ call, args, message }` spelling lifted into that
+ * shape. Returns the normalised list or undefined.
+ */
+function checkChecks(value, at, ctx) {
+  if (!Array.isArray(value)) {
+    ctx.fail(at, "checks must be an array", '[{ "condition": { "call": "required", "args": { "value": { "path": "/form/email" } } }, "message": "Email is required" }]');
+    return undefined;
+  }
+  if (value.length > LIMITS.maxListItems) {
+    ctx.fail(at, `at most ${LIMITS.maxListItems} checks`);
+    return undefined;
+  }
+  const out = [];
+  for (const [i, item] of value.entries()) {
+    const itemAt = at + pointer(i);
+    if (!isPlainObject(item)) {
+      ctx.fail(itemAt, "a check is { condition, message }");
+      return undefined;
+    }
+    let condition = item.condition;
+    let extra = Object.keys(item).filter((key) => key !== "condition" && key !== "message");
+    if (condition === undefined && typeof item.call === "string") {
+      condition = { call: item.call, args: item.args, returnType: item.returnType };
+      extra = extra.filter((key) => key !== "call" && key !== "args" && key !== "returnType");
+    }
+    if (extra.length > 0) {
+      ctx.fail(itemAt + pointer(extra[0]), `a check is { condition, message }, not ${extra[0]}`);
+      return undefined;
+    }
+    if (condition === undefined) {
+      ctx.fail(itemAt + pointer("condition"), "a check needs a condition", '{ "condition": { "call": "required", "args": { "value": { "path": "..." } } }, "message": "..." }');
+      return undefined;
+    }
+    if (typeof item.message !== "string" || item.message.length === 0) {
+      ctx.fail(itemAt + pointer("message"), "a check needs a message to show when it fails");
+      return undefined;
+    }
+    if (!checkString(item.message, itemAt + pointer("message"), LIMITS.maxLabelChars * 2, ctx)) {
+      return undefined;
+    }
+    if (callsRegex(condition)) {
+      continue; // dropped, see the header
+    }
+    const checked = checkDynamic(condition, "boolean", itemAt + pointer("condition"), ctx);
+    if (checked === undefined) {
+      return undefined;
+    }
+    out.push({ condition: checked, message: item.message });
+  }
+  return out;
+}
+
+/** An action: `{ event: { name, context? } }`. Local `functionCall` actions are refused. Returns the normalised action. */
+function checkAction(value, at, ctx, actions) {
+  if (!isPlainObject(value)) {
+    ctx.fail(at, "an action is { event: { name, context? } }", '{ "event": { "name": "approve" } }');
+    return undefined;
+  }
+  if (value.functionCall !== undefined) {
+    ctx.fail(at + pointer("functionCall"), "local function-call actions are not available", "an action is an event the agent receives; for a link use a Link component");
+    return undefined;
+  }
+  for (const key of Object.keys(value)) {
+    if (key !== "event") {
+      ctx.fail(at + pointer(key), `an action is { event: { name, context? } }, not ${key}`);
+      return undefined;
+    }
+  }
+  const event = value.event;
+  if (!isPlainObject(event) || typeof event.name !== "string") {
+    ctx.fail(at + pointer("event"), "an event needs a name", '{ "event": { "name": "approve" } }');
+    return undefined;
+  }
+  for (const key of Object.keys(event)) {
+    if (key !== "name" && key !== "context") {
+      ctx.fail(at + pointer("event", key), `an event has name and context, not ${key}`);
+      return undefined;
+    }
+  }
+  const nameAt = at + pointer("event", "name");
+  if (hasControlChars(event.name) || event.name.length > 80) {
+    ctx.fail(nameAt, "an action name is a short word");
+    return undefined;
+  }
+  if (isReservedActionName(event.name)) {
+    ctx.fail(nameAt, `"${event.name}" is reserved`, `reserved: ${RESERVED_ACTIONS.join(", ")}; pick another name`);
+    return undefined;
+  }
+  if (!ACTION_NAME_PATTERN.test(event.name)) {
+    ctx.fail(nameAt, `action name "${event.name}" does not match ${ACTION_NAME_PATTERN}`, "a lowercase letter, then letters, digits, _ or -, at most 40 characters");
+    return undefined;
+  }
+  const out = { event: { name: event.name } };
+  if (event.context !== undefined) {
+    if (!isPlainObject(event.context)) {
+      ctx.fail(at + pointer("event", "context"), "context must be an object of values");
+      return undefined;
+    }
+    const keys = Object.keys(event.context);
+    if (keys.length > MAX_CONTEXT_KEYS) {
+      ctx.fail(at + pointer("event", "context"), `at most ${MAX_CONTEXT_KEYS} context keys`);
+      return undefined;
+    }
+    const context = {};
+    for (const key of keys) {
+      const keyAt = at + pointer("event", "context", key);
+      if (PROTOTYPE_KEYS.has(key) || !ID_PATTERN.test(key)) {
+        ctx.fail(keyAt, "a context key is a short identifier");
+        return undefined;
+      }
+      const entry = event.context[key];
+      if (isPlainObject(entry) && !isBinding(entry) && !isCall(entry)) {
+        ctx.fail(keyAt, "a context value may be a literal, a binding or a function call, not an object");
+        return undefined;
+      }
+      const checked = checkDynamic(entry, "any", keyAt, ctx);
+      if (checked === undefined) {
+        return undefined;
+      }
+      context[key] = checked;
+    }
+    out.event.context = context;
+  }
+  actions.add(event.name);
+  return out;
+}
+
+/** A child reference: a string id. Resolution happens in the graph pass. */
+function checkChild(value, at, ctx) {
+  if (typeof value !== "string" || !ID_PATTERN.test(value)) {
+    ctx.fail(at, "a child is the id of another component", '"child": "body_column"');
+    return undefined;
+  }
+  return value;
+}
+
+/** A child list: an array of ids or a `{ componentId, path }` template. */
+function checkChildren(value, at, ctx) {
+  if (Array.isArray(value)) {
+    if (value.length > LIMITS.maxComponents) {
+      ctx.fail(at, `at most ${LIMITS.maxComponents} children`);
+      return undefined;
+    }
+    const out = [];
+    for (const [i, item] of value.entries()) {
+      const child = checkChild(item, at + pointer(i), ctx);
+      if (child === undefined) {
+        return undefined;
+      }
+      out.push(child);
+    }
+    return out;
+  }
+  if (isPlainObject(value)) {
+    for (const key of Object.keys(value)) {
+      if (key !== "componentId" && key !== "path") {
+        ctx.fail(at + pointer(key), "a template is { componentId, path }", '"children": { "componentId": "item_row", "path": "/items" }');
+        return undefined;
+      }
+    }
+    const componentId = checkChild(value.componentId, at + pointer("componentId"), ctx);
+    if (componentId === undefined) {
+      return undefined;
+    }
+    if (!checkPath(value.path, at + pointer("path"), ctx, false)) {
+      return undefined;
+    }
+    return { componentId, path: value.path };
+  }
+  ctx.fail(at, "children must be an array of ids or a template", '"children": ["a", "b"] or { "componentId": "row", "path": "/items" }');
+  return undefined;
+}
+
+/** Shared shape of an `{ label, value }` option list, bounded by `max`. */
+function checkOptionList(value, at, ctx, max, minItems) {
+  if (!Array.isArray(value)) {
+    ctx.fail(at, "options must be an array of { label, value }", '[{ "label": "Email", "value": "email" }]');
+    return undefined;
+  }
+  if (value.length < minItems || value.length > max) {
+    ctx.fail(at, `between ${minItems} and ${max} options (got ${value.length})`);
+    return undefined;
+  }
+  const out = [];
+  for (const [i, item] of value.entries()) {
+    const itemAt = at + pointer(i);
+    if (!isPlainObject(item)) {
+      ctx.fail(itemAt, "an option is { label, value }");
+      return undefined;
+    }
+    for (const key of Object.keys(item)) {
+      if (key !== "label" && key !== "value") {
+        ctx.fail(itemAt + pointer(key), `an option is { label, value }, not ${key}`);
+        return undefined;
+      }
+    }
+    const label = checkDynamic(item.label, "string", itemAt + pointer("label"), ctx, 0, { max: LIMITS.maxLabelChars });
+    if (label === undefined) {
+      return undefined;
+    }
+    if (!checkString(item.value, itemAt + pointer("value"), LIMITS.maxLabelChars, ctx)) {
+      return undefined;
+    }
+    out.push({ label, value: item.value });
+  }
+  return out;
+}
+
+/** A list of string values, bounded. */
+function checkStringList(value, at, ctx, max) {
+  if (!Array.isArray(value)) {
+    ctx.fail(at, "expected an array of strings");
+    return undefined;
+  }
+  if (value.length > max) {
+    ctx.fail(at, `at most ${max} items`);
+    return undefined;
+  }
+  for (const [i, item] of value.entries()) {
+    if (!checkString(item, at + pointer(i), LIMITS.maxLabelChars, ctx)) {
+      return undefined;
+    }
+  }
+  return [...value];
+}
+
+/** One record of named fields with their expected kinds; unknown keys refused. */
+function checkRecord(value, at, ctx, fields, what) {
+  if (!isPlainObject(value)) {
+    ctx.fail(at, `${what} is an object`);
+    return undefined;
+  }
+  const out = {};
+  for (const key of Object.keys(value)) {
+    if (!Object.prototype.hasOwnProperty.call(fields, key)) {
+      const hint = nearest(key, Object.keys(fields));
+      ctx.fail(at + pointer(key), `${what} has no ${key}`, hint ? `did you mean ${hint}?` : `one of ${Object.keys(fields).join(", ")}`);
+      return undefined;
+    }
+  }
+  for (const [key, field] of Object.entries(fields)) {
+    const present = value[key] !== undefined;
+    if (!present) {
+      if (field.required) {
+        ctx.fail(at + pointer(key), `${what} needs ${key}`);
+        return undefined;
+      }
+      continue;
+    }
+    const fieldAt = at + pointer(key);
+    let checked;
+    if (field.kind === "enum") {
+      if (!field.enum.includes(value[key])) {
+        const hint = typeof value[key] === "string" ? nearest(value[key], field.enum) : null;
+        ctx.fail(fieldAt, `${key} must be one of ${field.enum.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+        return undefined;
+      }
+      checked = value[key];
+    } else if (field.kind === "url") {
+      checked = checkDynamic(value[key], "string", fieldAt, ctx, 0, { max: 2048 });
+      if (checked !== undefined && typeof checked === "string" && !isAllowedMediaUrl(checked)) {
+        ctx.fail(fieldAt, "a picture loads from https: only, and never an SVG");
+        return undefined;
+      }
+    } else if (field.kind === "child") {
+      checked = checkChild(value[key], fieldAt, ctx);
+    } else {
+      checked = checkDynamic(value[key], field.kind, fieldAt, ctx, 0, { max: field.max ?? LIMITS.maxLabelChars });
+    }
+    if (checked === undefined) {
+      return undefined;
+    }
+    out[key] = checked;
+  }
+  return out;
+}
+
+/** A bounded list of records. */
+function checkRecordList(value, at, ctx, fields, what, max, minItems = 0) {
+  if (!Array.isArray(value)) {
+    ctx.fail(at, `expected an array of ${what} objects`);
+    return undefined;
+  }
+  if (value.length < minItems || value.length > max) {
+    ctx.fail(at, `between ${minItems} and ${max} items (got ${value.length})`);
+    return undefined;
+  }
+  const out = [];
+  for (const [i, item] of value.entries()) {
+    const checked = checkRecord(item, at + pointer(i), ctx, fields, what);
+    if (checked === undefined) {
+      return undefined;
+    }
+    out.push(checked);
+  }
+  return out;
+}
+
+const CHOICE_CARD_FIELDS = Object.freeze({
+  value: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  title: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  description: p("string", { max: LIMITS.maxTextChars }),
+  image: p("url"),
+  imageAlt: p("string", { max: LIMITS.maxLabelChars }),
+  badge: p("string", { max: LIMITS.maxLabelChars }),
+  tone: p("enum", { enum: TONES }),
+  price: p("string", { max: LIMITS.maxLabelChars }),
+  meta: p("string", { max: LIMITS.maxLabelChars }),
+  icon: p("enum", { enum: ICONS }),
+});
+
+const STEP_FIELDS = Object.freeze({
+  label: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  state: p("enum", { enum: ["todo", "current", "done", "error"] }),
+  description: p("string", { max: LIMITS.maxLabelChars * 2 }),
+});
+
+const FACT_FIELDS = Object.freeze({
+  label: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  value: p("any", { required: true }),
+  icon: p("enum", { enum: ICONS }),
+  tone: p("enum", { enum: TONES }),
+});
+
+const TAB_FIELDS = Object.freeze({
+  title: p("string", { required: true, max: LIMITS.maxLabelChars }),
+  child: p("child", { required: true }),
+});
+
+/**
+ * The structured ("object") props, each with its own shape. A `{ path }`
+ * binding stands in for any of them that the spec marks bindable; the
+ * literal shapes are what this table checks.
+ */
+const OBJECT_SHAPES = Object.freeze({
+  "ChoicePicker.options": (value, at, ctx) => checkOptionList(value, at, ctx, LIMITS.maxListItems, 1),
+  "ChoicePicker.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
+  "ChoiceCards.options": (value, at, ctx) => checkRecordList(value, at, ctx, CHOICE_CARD_FIELDS, "a choice card", MAX_CHOICE_CARDS, 1),
+  "ChoiceCards.value": (value, at, ctx) =>
+    typeof value === "string" ? (checkString(value, at, LIMITS.maxLabelChars, ctx) ? value : undefined) : checkStringList(value, at, ctx, MAX_CHOICE_CARDS),
+  "Stepper.steps": (value, at, ctx) => checkRecordList(value, at, ctx, STEP_FIELDS, "a step", MAX_STEPS, 1),
+  "FactList.facts": (value, at, ctx) => checkRecordList(value, at, ctx, FACT_FIELDS, "a fact", LIMITS.maxListItems, 1),
+  "Tabs.tabs": (value, at, ctx) => checkRecordList(value, at, ctx, TAB_FIELDS, "a tab", MAX_TABS, 1),
+  "KeyValueField.value": (value, at, ctx) => {
+    if (!isPlainObject(value)) {
+      ctx.fail(at, "a key-value value is an object of strings", '{ "host": "example.com" }');
+      return undefined;
+    }
+    const keys = Object.keys(value);
+    if (keys.length > LIMITS.maxListItems) {
+      ctx.fail(at, `at most ${LIMITS.maxListItems} entries`);
+      return undefined;
+    }
+    const out = {};
+    for (const key of keys) {
+      if (PROTOTYPE_KEYS.has(key) || !checkString(key, at, LIMITS.maxLabelChars, ctx) || !checkString(value[key], at + pointer(key), LIMITS.maxTextChars, ctx)) {
+        return undefined;
+      }
+      out[key] = value[key];
+    }
+    return out;
+  },
+  "KeyValueField.keys": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
+  "SortableList.value": (value, at, ctx) => checkStringList(value, at, ctx, LIMITS.maxListItems),
+  "Segmented.options": (value, at, ctx) => checkOptionList(value, at, ctx, MAX_SEGMENTS, 2),
+  accessibility: (value, at, ctx) =>
+    checkRecord(value, at, ctx, { label: p("string", { max: LIMITS.maxLabelChars }), description: p("string", { max: LIMITS.maxTextChars }) }, "accessibility"),
+});
+
+/** Props dropped without a word, with the reason in the header. */
+const DROPPED_PROPS = new Set(["theme", "validationRegexp", "regex"]);
+
+/**
+ * Validate and normalise one component's props against its spec. Returns the
+ * normalised flat component or undefined (errors recorded). The Button
+ * shorthand is compiled here; the components it generates are appended to
+ * `generated`.
+ */
+function checkProps(component, spec, ctx, actions, generated) {
+  const { raw, propAt, name } = component;
+  const out = { id: component.id, component: name };
+  let failed = false;
+
+  for (const key of Object.keys(raw)) {
+    if (key === "id" || key === "component" || DROPPED_PROPS.has(key)) {
+      continue;
+    }
+    if (PROTOTYPE_KEYS.has(key)) {
+      ctx.fail(propAt(key), `${key} is not a property`);
+      failed = true;
+      continue;
+    }
+    const propSpec = spec.props[key];
+    if (!propSpec) {
+      const hint = nearest(key, Object.keys(spec.props));
+      ctx.fail(
+        propAt(key),
+        `${name} has no property ${key}`,
+        hint ? `did you mean ${hint}?` : `${name} takes ${Object.keys(spec.props).join(", ")}`,
+      );
+      failed = true;
+      continue;
+    }
+    const value = raw[key];
+    if (value === undefined) {
+      continue;
+    }
+    const at = propAt(key);
+    let checked;
+    switch (propSpec.kind) {
+      case "string":
+      case "number":
+      case "boolean": {
+        if (!propSpec.bindable && (isBinding(value) || isCall(value))) {
+          ctx.fail(at, `${key} takes a literal ${propSpec.kind}, not a binding`);
+          failed = true;
+          continue;
+        }
+        checked = checkDynamic(value, propSpec.kind, at, ctx, 0, { max: propSpec.max });
+        break;
+      }
+      case "enum": {
+        if (!propSpec.enum.includes(value)) {
+          if (name === "TextField" && key === "variant" && value === "obscured") {
+            ctx.fail(at, "obscured text fields are not available", "a secret belongs in a VaultField, whose value binds under /__vault/");
+          } else if (key === "icon" || key === "iconEnd" || key === "name") {
+            const reserved = typeof value === "string" && RESERVED_ICONS.includes(value);
+            const hint = reserved ? "that icon is reserved for Easy's own chrome; pick another" : iconHint(value);
+            ctx.fail(at, reserved ? `icon "${value}" is reserved` : `unknown icon "${String(value)}"`, reserved ? hint : hint ? `did you mean ${hint}?` : "one of the catalogue icons");
+          } else {
+            const hint = typeof value === "string" ? nearest(value, propSpec.enum) : null;
+            ctx.fail(at, `${key} must be one of ${propSpec.enum.join(", ")}`, hint ? `did you mean ${hint}?` : undefined);
+          }
+          failed = true;
+          continue;
+        }
+        checked = value;
+        break;
+      }
+      case "binding": {
+        if (!isBinding(value)) {
+          ctx.fail(at, `${key} must be a binding`, name === "VaultField" ? '{ "path": "/__vault/stripe-api-key" }' : '{ "path": "/..." }');
+          failed = true;
+          continue;
+        }
+        if (name === "VaultField") {
+          if (!VAULT_PATH_PATTERN.test(value.path)) {
+            ctx.fail(at + pointer("path"), "a VaultField value binds under /__vault/<name>", "<name>: letters, digits, dot, dash or underscore, alphanumeric first, at most 128");
+            failed = true;
+            continue;
+          }
+          checked = { path: value.path };
+        } else {
+          checked = checkPath(value.path, at + pointer("path"), ctx, false) ? { path: value.path } : undefined;
+        }
+        break;
+      }
+      case "child": {
+        checked = checkChild(value, at, ctx);
+        break;
+      }
+      case "children": {
+        checked = checkChildren(value, at, ctx);
+        break;
+      }
+      case "action": {
+        checked = checkAction(value, at, ctx, actions);
+        break;
+      }
+      case "checks": {
+        checked = checkChecks(value, at, ctx);
+        break;
+      }
+      case "object": {
+        if (isBinding(value)) {
+          if (!propSpec.bindable) {
+            ctx.fail(at, `${key} takes a literal value, not a binding`);
+            failed = true;
+            continue;
+          }
+          checked = checkPath(value.path, at + pointer("path"), ctx, false) ? { path: value.path } : undefined;
+          break;
+        }
+        const shape = OBJECT_SHAPES[`${name}.${key}`] ?? OBJECT_SHAPES[key];
+        checked = shape ? shape(value, at, ctx) : undefined;
+        if (!shape) {
+          ctx.fail(at, `${key} has no known shape`);
+        }
+        break;
+      }
+      default: {
+        ctx.fail(at, `${key} has an unknown kind`);
+      }
+    }
+    if (checked === undefined) {
+      failed = true;
+      continue;
+    }
+    out[key] = checked;
+  }
+
+  // Literal link and media URLs.
+  if (!failed && name === "Link" && typeof out.href === "string" && !isAllowedLinkHref(out.href)) {
+    ctx.fail(propAt("href"), "a link opens https: or mailto: only", `allowed: ${LINK_PROTOCOLS.join(", ")}`);
+    failed = true;
+  }
+  if (!failed && (name === "Image" || name === "AudioPlayer") && typeof out.url === "string" && !isAllowedMediaUrl(out.url)) {
+    ctx.fail(propAt("url"), `${name === "Image" ? "a picture" : "a sound"} loads from https: only, and never an SVG`);
+    failed = true;
+  }
+
+  // The Button shorthand, compiled into the standard child form.
+  if (!failed && name === "Button") {
+    const hasShorthand = out.label !== undefined || out.icon !== undefined || out.iconEnd !== undefined;
+    if (out.child !== undefined && hasShorthand) {
+      ctx.fail(propAt("child"), "a Button takes either child or the label/icon shorthand, not both");
+      failed = true;
+    } else if (out.child === undefined && !hasShorthand) {
+      ctx.fail(propAt("child"), "a Button needs a child, or a label and/or icon", '{ "id": "ok", "component": "Button", "label": "Approve", "action": { "event": { "name": "approve" } } }');
+      failed = true;
+    } else if (hasShorthand && component.id.length > MAX_SHORTHAND_BUTTON_ID) {
+      // The compiled parts are `<id>__content` and friends, and they must fit ID_PATTERN too.
+      ctx.fail(propAt("id"), `a Button using the label/icon shorthand needs an id of at most ${MAX_SHORTHAND_BUTTON_ID} characters`);
+      failed = true;
+    } else if (hasShorthand) {
+      const parts = [];
+      const base = `${component.id}__`;
+      if (out.icon !== undefined) {
+        parts.push({ id: `${base}icon`, component: "Icon", name: out.icon });
+      }
+      if (out.label !== undefined) {
+        parts.push({ id: `${base}label`, component: "Text", text: out.label });
+      }
+      if (out.iconEnd !== undefined) {
+        parts.push({ id: `${base}iconEnd`, component: "Icon", name: out.iconEnd });
+      }
+      if (parts.length === 1) {
+        out.child = parts[0].id;
+      } else {
+        const row = { id: `${base}content`, component: "Row", children: parts.map((part) => part.id), align: "center" };
+        parts.push(row);
+        out.child = row.id;
+      }
+      generated.push(...parts);
+      if (out.label === undefined) {
+        // Icon-only: the accessibility label comes from the icon name.
+        const iconName = out.icon ?? out.iconEnd;
+        const spoken = iconName.replace(/-\d+$/, "").replace(/-/g, " ");
+        out.accessibility = { ...out.accessibility, label: out.accessibility?.label ?? spoken.charAt(0).toUpperCase() + spoken.slice(1) };
+      }
+      delete out.label;
+      delete out.icon;
+      delete out.iconEnd;
+    }
+  }
+
+  // Required props, after the shorthand has had its chance to supply `child`.
+  for (const [key, propSpec] of Object.entries(spec.props)) {
+    if (propSpec.required && out[key] === undefined && raw[key] === undefined) {
+      ctx.fail(propAt(key), `${name} needs ${key}`);
+      failed = true;
+    }
+  }
+
+  return failed ? undefined : out;
+}
+
+/** The ids a stored component references, with the input pointer of each reference. */
+function childReferences(component) {
+  const refs = [];
+  const base = pointer("components", component.index);
+  if (typeof component.child === "string") {
+    refs.push({ id: component.child, at: base + pointer("child") });
+  }
+  if (Array.isArray(component.children)) {
+    component.children.forEach((id, i) => refs.push({ id, at: base + pointer("children", i) }));
+  } else if (isPlainObject(component.children)) {
+    refs.push({ id: component.children.componentId, at: base + pointer("children", "componentId"), template: true });
+  }
+  if (Array.isArray(component.tabs)) {
+    component.tabs.forEach((tab, i) => refs.push({ id: tab.child, at: base + pointer("tabs", i, "child") }));
+  }
+  return refs;
+}
+
+/**
+ * Validate a card and return it normalised, or the located errors.
+ *
+ * `input` is `{ components, root?, data? }`. `components` is the flat A2UI
+ * list; `root` may only be "root"; `data` is the data model, checked with
+ * `validateDataModel` when present. A v0.9.1 `updateComponents` envelope is
+ * unwrapped. The result's `card` is `{ version, root, components }`, with the
+ * shorthand compiled, dropped props gone, calls normalised and the generated
+ * components appended.
+ */
+export function validateCardStructure(input) {
+  const ctx = makeContext();
+  let card;
+  try {
+    card = validate(input, ctx);
+  } catch (error) {
+    // A validator that throws on model output takes the tool down with it.
+    ctx.fail("", `the card could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    card = undefined;
+  }
+  if (ctx.errors.length > 0 || card === undefined) {
+    return { ok: false, errors: ctx.errors.slice(0, MAX_ERRORS) };
+  }
+  return { ok: true, card };
+}
+
+function validate(input, ctx) {
+  if (!isPlainObject(input)) {
+    ctx.fail("", "a card is an object with a components array", '{ "components": [ { "id": "root", "component": "Column", "children": [] } ] }');
+    return undefined;
+  }
+  let components = input.components;
+  if (components === undefined && isPlainObject(input.updateComponents) && Array.isArray(input.updateComponents.components)) {
+    components = input.updateComponents.components;
+  }
+  for (const [key, hint] of Object.entries(V08_KEYS)) {
+    if (input[key] !== undefined) {
+      ctx.fail(pointer(key), `${key} is the A2UI v0.8 form; cards are v0.9.1`, hint);
+    }
+  }
+  for (const key of Object.keys(input)) {
+    if (
+      ["components", "root", "data", "version", "theme", "updateComponents", "surfaceId", "catalogId"].includes(key) ||
+      Object.prototype.hasOwnProperty.call(V08_KEYS, key)
+    ) {
+      continue;
+    }
+    ctx.fail(pointer(key), `a card has no ${key}`, "a card is { components, root?, data? }");
+  }
+  if (input.root !== undefined && input.root !== "root") {
+    ctx.fail(pointer("root"), 'root is always "root"', "the root component is the one whose id is root");
+  }
+  if (!Array.isArray(components) || components.length === 0) {
+    ctx.fail(pointer("components"), "components must be a non-empty array");
+    return undefined;
+  }
+  if (components.length > LIMITS.maxComponents) {
+    ctx.fail(pointer("components"), `at most ${LIMITS.maxComponents} components (got ${components.length})`, "put repeated items in the data model and draw them with one template");
+    return undefined;
+  }
+  if (input.data !== undefined) {
+    const data = validateDataModel(input.data);
+    if (!data.ok) {
+      for (const error of data.errors) {
+        ctx.fail(error.path, error.message, error.hint);
+      }
+    }
+  }
+
+  // Pass A: shape, names, ids.
+  const read = [];
+  const seen = new Map();
+  for (const [index, entry] of components.entries()) {
+    const component = readComponent(entry, index, ctx);
+    if (!component) {
+      continue;
+    }
+    const idAt = component.propAt("id");
+    if (typeof component.id !== "string" || !ID_PATTERN.test(component.id)) {
+      ctx.fail(idAt, "an id is a letter, then letters, digits, _ or -, at most 64 characters", component.id === undefined ? "every component needs an id" : undefined);
+      continue;
+    }
+    if (seen.has(component.id)) {
+      ctx.fail(idAt, `duplicate id "${component.id}" (also at ${seen.get(component.id)})`);
+      continue;
+    }
+    seen.set(component.id, idAt);
+    if (!Object.prototype.hasOwnProperty.call(COMPONENTS, component.name)) {
+      const hint = nearest(component.name, COMPONENT_NAMES);
+      ctx.fail(
+        component.at + pointer("component"),
+        `unknown component "${component.name}"`,
+        hint ? `did you mean ${hint}?` : `one of ${COMPONENT_NAMES.join(", ")}`,
+      );
+      continue;
+    }
+    read.push({ ...component, index });
+  }
+  if (!seen.has("root")) {
+    ctx.fail(pointer("components"), 'exactly one component must have the id "root"', "the root is the component everything else hangs off");
+  }
+
+  // Pass B: props.
+  const actions = new Set();
+  const generated = [];
+  const stored = [];
+  for (const component of read) {
+    const out = checkProps(component, COMPONENTS[component.name], ctx, actions, generated);
+    if (out) {
+      stored.push({ ...out, index: component.index });
+    }
+  }
+  if (ctx.errors.length > 0) {
+    return undefined;
+  }
+  for (const part of generated) {
+    if (seen.has(part.id)) {
+      ctx.fail(pointer("components"), `the id "${part.id}" is taken by a compiled button part`, "ids ending in __label, __icon, __iconEnd or __content are generated");
+      return undefined;
+    }
+    seen.set(part.id, "generated");
+  }
+  const all = [...stored, ...generated.map((part) => ({ ...part, index: -1 }))];
+  if (all.length > LIMITS.maxComponents) {
+    ctx.fail(pointer("components"), `at most ${LIMITS.maxComponents} stored components (${all.length} after compiling button shorthand)`);
+    return undefined;
+  }
+  if (actions.size > LIMITS.maxActionNames) {
+    ctx.fail(pointer("components"), `at most ${LIMITS.maxActionNames} distinct action names (got ${actions.size})`);
+  }
+
+  // Pass C: the graph.
+  const byId = new Map(all.map((component) => [component.id, component]));
+  const parents = new Map();
+  for (const component of all) {
+    for (const ref of childReferences(component)) {
+      const target = byId.get(ref.id);
+      if (!target) {
+        ctx.fail(ref.at, `no component has the id "${ref.id}"`, nearest(ref.id, [...byId.keys()]) ? `did you mean ${nearest(ref.id, [...byId.keys()])}?` : undefined);
+        continue;
+      }
+      if (!parents.has(ref.id)) {
+        parents.set(ref.id, []);
+      }
+      parents.get(ref.id).push(component.id);
+    }
+  }
+  if (ctx.errors.length > 0) {
+    return undefined;
+  }
+  // Cycles and depth, from every node so an unreachable loop is still caught.
+  const state = new Map();
+  let cycleReported = false;
+  const walk = (id, depth, trail) => {
+    const component = byId.get(id);
+    if (!component) {
+      return 0;
+    }
+    if (state.get(id) === "open") {
+      if (!cycleReported) {
+        cycleReported = true;
+        ctx.fail(pointer("components", Math.max(0, component.index)), `component "${id}" contains itself (${[...trail, id].join(" > ")})`, "a component may appear once in a tree; copy it under a new id");
+      }
+      return 0;
+    }
+    if (state.get(id) === "done") {
+      return state.get(`${id}:depth`);
+    }
+    state.set(id, "open");
+    let deepest = 0;
+    for (const ref of childReferences(component)) {
+      deepest = Math.max(deepest, walk(ref.id, depth + 1, [...trail, id]));
+    }
+    state.set(id, "done");
+    state.set(`${id}:depth`, deepest + 1);
+    return deepest + 1;
+  };
+  const rootDepth = walk("root", 1, []);
+  for (const component of all) {
+    walk(component.id, 1, []);
+  }
+  if (rootDepth > LIMITS.maxDepth) {
+    ctx.fail(pointer("components"), `the tree is ${rootDepth} deep; at most ${LIMITS.maxDepth}`, "flatten the layout: fewer nested Rows and Columns");
+  }
+
+  // Vault fields: inside a FormFlow, at most four.
+  const vaultFields = all.filter((component) => component.component === "VaultField");
+  if (vaultFields.length > LIMITS.maxVaultFields) {
+    ctx.fail(pointer("components"), `at most ${LIMITS.maxVaultFields} vault fields (got ${vaultFields.length})`);
+  }
+  for (const field of vaultFields) {
+    if (!hasAncestor(field.id, "FormFlow", byId, parents)) {
+      ctx.fail(pointer("components", field.index), `VaultField "${field.id}" must sit inside a FormFlow`, "a FormFlow owns the submit that stages the secret");
+    }
+  }
+  if (ctx.errors.length > 0) {
+    return undefined;
+  }
+
+  return {
+    version: A2UI_VERSION,
+    root: "root",
+    components: all.map((component) => {
+      const copy = { ...component };
+      delete copy.index;
+      return copy;
+    }),
+  };
+}
+
+function hasAncestor(id, name, byId, parents, depth = 0) {
+  if (depth > LIMITS.maxDepth) {
+    return false;
+  }
+  for (const parentId of parents.get(id) ?? []) {
+    const parent = byId.get(parentId);
+    if (parent && (parent.component === name || hasAncestor(parentId, name, byId, parents, depth + 1))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// ── The data model ─────────────────────────────────────────────────────────
+
+/**
+ * Check a data model: a plain JSON object of at most `maxDataBytes`, with no
+ * `__vault` key anywhere (a card may not seed what only the vault writes) and
+ * no key that reaches `Object.prototype` when patched in.
+ */
+export function validateDataModel(data) {
+  const errors = [];
+  const fail = (path, message, hint) => {
+    if (errors.length < MAX_ERRORS) {
+      errors.push(hint ? { path, message, hint } : { path, message });
+    }
+  };
+  if (!isPlainObject(data)) {
+    fail(pointer("data"), "the data model is a plain object");
+    return { ok: false, errors };
+  }
+  let bytes;
+  try {
+    bytes = new TextEncoder().encode(JSON.stringify(data)).length;
+  } catch {
+    fail(pointer("data"), "the data model must be plain JSON");
+    return { ok: false, errors };
+  }
+  if (bytes > LIMITS.maxDataBytes) {
+    fail(pointer("data"), `the data model is ${bytes} bytes; at most ${LIMITS.maxDataBytes}`);
+  }
+  const walk = (value, at, depth) => {
+    if (errors.length >= MAX_ERRORS) {
+      return;
+    }
+    if (depth > DATA_MAX_DEPTH) {
+      fail(at, `data nests at most ${DATA_MAX_DEPTH} deep`);
+      return;
+    }
+    if (Array.isArray(value)) {
+      value.forEach((item, i) => walk(item, at + pointer(i), depth + 1));
+      return;
+    }
+    if (value !== null && typeof value === "object") {
+      if (!isPlainObject(value)) {
+        fail(at, "the data model holds plain objects only");
+        return;
+      }
+      for (const key of Object.keys(value)) {
+        if (key === "__vault") {
+          fail(at + pointer(key), "the data model may not seed __vault", "only a VaultField capture writes there");
+          continue;
+        }
+        if (PROTOTYPE_KEYS.has(key)) {
+          fail(at + pointer(key), `${key} is not a data key`);
+          continue;
+        }
+        walk(value[key], at + pointer(key), depth + 1);
+      }
+    }
+  };
+  walk(data, pointer("data"), 0);
+  return errors.length > 0 ? { ok: false, errors } : { ok: true };
+}
+
+// ── Rendered node count ────────────────────────────────────────────────────
+
+/** Resolve a JSON pointer against `data`, relative pointers against `scope`. */
+function resolvePath(path, data, scope) {
+  const absolute = path.startsWith("/") ? path : `${scope}/${path}`;
+  let current = data;
+  for (const rawSegment of absolute.split("/").slice(1)) {
+    if (rawSegment === "" && absolute === "/") {
+      return data;
+    }
+    const segment = rawSegment.replace(/~1/g, "/").replace(/~0/g, "~");
+    if (current === null || typeof current !== "object") {
+      return undefined;
+    }
+    if (Array.isArray(current)) {
+      const index = Number(segment);
+      current = Number.isInteger(index) && index >= 0 ? current[index] : undefined;
+    } else {
+      current = Object.prototype.hasOwnProperty.call(current, segment) ? current[segment] : undefined;
+    }
+  }
+  return current;
+}
+
+/**
+ * How many nodes a card draws once its templates are expanded against
+ * `data`: each component once, and a template's component once per item of
+ * the bound list (at most `maxListItems` of them), nested templates
+ * multiplying. Counting stops as soon as the total passes
+ * `maxRenderedNodes`, so a bomb costs no more than the cap; a result above
+ * the cap means "too many", not an exact figure.
+ */
+export function countRenderedNodes(card, data) {
+  const components = isPlainObject(card) && Array.isArray(card.components) ? card.components : [];
+  const byId = new Map();
+  for (const component of components) {
+    if (isPlainObject(component) && typeof component.id === "string") {
+      byId.set(component.id, component);
+    }
+  }
+  const model = isPlainObject(data) ? data : {};
+  let total = 0;
+  const over = () => total > LIMITS.maxRenderedNodes;
+  const count = (id, scope, depth, trail) => {
+    const component = byId.get(id);
+    if (!component || depth > LIMITS.maxDepth || trail.has(id) || over()) {
+      return;
+    }
+    total += 1;
+    const next = new Set(trail);
+    next.add(id);
+    if (typeof component.child === "string") {
+      count(component.child, scope, depth + 1, next);
+    }
+    if (Array.isArray(component.children)) {
+      for (const child of component.children) {
+        if (typeof child === "string") {
+          count(child, scope, depth + 1, next);
+        }
+      }
+    } else if (isPlainObject(component.children) && typeof component.children.componentId === "string" && typeof component.children.path === "string") {
+      const list = resolvePath(component.children.path, model, scope);
+      if (Array.isArray(list)) {
+        const listPath = component.children.path.startsWith("/") ? component.children.path : `${scope}/${component.children.path}`;
+        const items = Math.min(list.length, LIMITS.maxListItems);
+        for (let i = 0; i < items && !over(); i += 1) {
+          count(component.children.componentId, `${listPath}/${i}`, depth + 1, next);
+        }
+      }
+    }
+    if (Array.isArray(component.tabs)) {
+      for (const tab of component.tabs) {
+        if (isPlainObject(tab) && typeof tab.child === "string") {
+          count(tab.child, scope, depth + 1, next);
+        }
+      }
+    }
+  };
+  count("root", "", 1, new Set());
+  return total;
+}
