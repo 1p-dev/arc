@@ -7,6 +7,7 @@ import {
 import { VaultLeaseStore } from "./leases.js";
 import { isPlatformManagedVaultItem } from "./managed-items.js";
 import { authorizeVaultAction, authorizeVaultCapability, vaultPrincipalMatches } from "./policy.js";
+import { isUserPromptCapturedVaultItem } from "./provenance.js";
 import type { VaultItemReference } from "./references.js";
 import {
   buildVaultMetadataSearchIndex,
@@ -267,12 +268,37 @@ function isOperatorContext(context: VaultAuthorizationContext): boolean {
   return context.principalType === "operator" || context.operator === true;
 }
 
-function initialOwnerActions(kind: VaultItemKind): VaultAction[] {
-  return ["discover", "use", ...(kind === "secure-note" ? (["read"] as const) : []), "manage", "share", "delete"];
+/**
+ * May this item's material enter model context through a `read` grant?
+ *
+ * Only a secure-note, and never one captured through a user_prompt secret
+ * field: the user typed it there so the agent would not see it. Every read
+ * decision in the service (the read itself, the access check, granting and
+ * requesting read, the initial owner and project grants) asks this one
+ * question, so a captured note cannot be made readable by any route.
+ */
+export function isModelReadableVaultItem(metadata: VaultItemMetadata): boolean {
+  return metadata.kind === "secure-note" && !isUserPromptCapturedVaultItem(metadata);
 }
 
-function initialRecipientActions(kind: VaultItemKind): VaultAction[] {
-  return ["discover", "use", ...(kind === "secure-note" ? (["read"] as const) : [])];
+/** Why a read is refused: the kind is use-only, or the item was captured write-only. */
+function readDenialReason(metadata: VaultItemMetadata): "kind_use_only" | "captured_write_only" {
+  return metadata.kind === "secure-note" ? "captured_write_only" : "kind_use_only";
+}
+
+function initialOwnerActions(metadata: VaultItemMetadata): VaultAction[] {
+  return [
+    "discover",
+    "use",
+    ...(isModelReadableVaultItem(metadata) ? (["read"] as const) : []),
+    "manage",
+    "share",
+    "delete",
+  ];
+}
+
+function initialRecipientActions(metadata: VaultItemMetadata): VaultAction[] {
+  return ["discover", "use", ...(isModelReadableVaultItem(metadata) ? (["read"] as const) : [])];
 }
 
 function samePolicy(left: VaultUsePolicy, right: VaultUsePolicy): boolean {
@@ -500,7 +526,7 @@ export class VaultService {
         principalType: "agent",
         principalId: creator.principalId,
         projectId: creator.projectId ?? created.projectId,
-        actions: initialOwnerActions(created.metadata.kind),
+        actions: initialOwnerActions(created.metadata),
         createdBy: contextActor,
       });
     }
@@ -510,7 +536,7 @@ export class VaultService {
         principalType: "project",
         principalId: created.projectId,
         projectId: created.projectId,
-        actions: initialRecipientActions(created.metadata.kind),
+        actions: initialRecipientActions(created.metadata),
         createdBy: contextActor,
       });
     }
@@ -689,14 +715,14 @@ export class VaultService {
     const actions = [...new Set(input.actions)];
     if (
       effect === "allow" &&
-      item.metadata.kind === "secure-note" &&
+      isModelReadableVaultItem(item.metadata) &&
       actions.some((action) => action === "manage" || action === "share" || action === "delete") &&
       !actions.includes("read")
     ) {
       actions.push("read");
     }
-    if (effect === "allow" && actions.includes("read") && item.metadata.kind !== "secure-note") {
-      throw new Error("Only secure-note items may receive a read grant");
+    if (effect === "allow" && actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
+      throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");
     }
     // `null` is the operator-only explicit global scope (every project,
     // including future ones). A missing projectId keeps the old default:
@@ -840,8 +866,8 @@ export class VaultService {
     if (input.actions.length === 0) {
       throw new Error("Vault access request requires an action");
     }
-    if (input.actions.includes("read") && item.metadata.kind !== "secure-note") {
-      throw new Error("Only secure-note items may receive a read grant");
+    if (input.actions.includes("read") && !isModelReadableVaultItem(item.metadata)) {
+      throw new Error("Only secure-note items that were not captured through user_prompt may receive a read grant");
     }
     const effect = input.effect ?? "allow";
     const existing = grants.find(
@@ -1634,8 +1660,8 @@ export class VaultService {
   ): Promise<VaultGetResult> {
     this.#requireAgentSurface(context);
     const item = await this.#itemOrDeny(input.itemId, context, `get_${input.mode}`);
-    if (input.mode === "read" && item.metadata.kind !== "secure-note") {
-      this.#deny(context, "get_read", item.id, "kind_use_only");
+    if (input.mode === "read" && !isModelReadableVaultItem(item.metadata)) {
+      this.#deny(context, "get_read", item.id, readDenialReason(item.metadata));
     }
     const grants = this.#store.listGrants(item.id);
     if (!authorizeVaultAction(grants, input.mode, context)) {
@@ -1675,8 +1701,8 @@ export class VaultService {
   ): Promise<VaultAccessCheckResult> {
     this.#requireAgentSurface(context);
     const item = await this.#itemOrDeny(input.itemId, context, `access_check_${input.mode}`);
-    if (input.mode === "read" && item.metadata.kind !== "secure-note") {
-      this.#deny(context, "access_check_read", item.id, "kind_use_only");
+    if (input.mode === "read" && !isModelReadableVaultItem(item.metadata)) {
+      this.#deny(context, "access_check_read", item.id, readDenialReason(item.metadata));
     }
     const grants = this.#store.listGrants(item.id);
     if (!authorizeVaultAction(grants, "discover", context)) {
@@ -2033,6 +2059,10 @@ export class VaultService {
    * change is a delete and a create by the owner. The operator keeps the
    * authority because the connection flows turn a credential bundle into an
    * OAuth bundle in place and back, under the same item id that config refers to.
+   *
+   * The user_prompt capture marker is for life, for everyone: it is what makes
+   * a captured item write-only for the model, and an edit that dropped it
+   * would make the note readable by the next grant.
    */
   #requireMetadataTransition(
     context: VaultAuthorizationContext,
@@ -2042,6 +2072,9 @@ export class VaultService {
   ): void {
     if (next.kind !== current.metadata.kind && !isOperatorContext(context)) {
       this.#deny(context, action, current.id, "kind_change_denied");
+    }
+    if (isUserPromptCapturedVaultItem(current.metadata) && !isUserPromptCapturedVaultItem(next)) {
+      this.#deny(context, action, current.id, "capture_marker_required");
     }
   }
 

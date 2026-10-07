@@ -315,14 +315,9 @@ export async function saveUserPromptVaultCredential(
           principalType: "agent",
           principalId: agentId,
           projectId,
-          actions: [
-            "discover",
-            "use",
-            ...(item.metadata.kind === "secure-note" ? (["read"] as const) : []),
-            "manage",
-            "share",
-            "delete",
-          ],
+          // Never read: the user typed the value into a secret field so the
+          // agent would not see it, whatever kind the prompt named.
+          actions: ["discover", "use", "manage", "share", "delete"],
         });
       }
       grantedToAgent = true;

@@ -33,6 +33,30 @@ export function listVaultProvenanceSources(provenance: VaultItemProvenance | und
   return [...unique.values()];
 }
 
+/** The provenance source type a browser capture for a user_prompt secret field writes. */
+export const USER_PROMPT_CAPTURE_SOURCE_TYPE = "user-prompt";
+
+/**
+ * Was this item's material typed into a user_prompt secret field?
+ *
+ * The user chose that field precisely so the agent never sees the value, so
+ * such an item is write-only for the model whatever kind the prompt named; the
+ * service refuses every model read on it and never issues a read grant for it.
+ * The marker is the provenance the capture wrote, and the service keeps it on
+ * the item for life (`#requireMetadataTransition`), so a later metadata edit
+ * cannot turn a captured note into a readable one.
+ */
+export function isUserPromptCapturedVaultItem(metadata: VaultItemMetadata): boolean {
+  const provenance = metadata.provenance;
+  if (!provenance) {
+    return false;
+  }
+  return (
+    provenance.sourceType.trim() === USER_PROMPT_CAPTURE_SOURCE_TYPE ||
+    listVaultProvenanceSources(provenance).some((source) => source.sourceType === USER_PROMPT_CAPTURE_SOURCE_TYPE)
+  );
+}
+
 export function hasVaultProvenanceSource(metadata: VaultItemMetadata, sourceId: string, sourceType?: string): boolean {
   const normalizedId = sourceId.trim();
   const normalizedType = sourceType?.trim();
