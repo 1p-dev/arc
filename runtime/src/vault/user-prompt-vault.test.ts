@@ -17,7 +17,11 @@ import { StaticVaultKeyProvider } from "./key-provider.js";
 import { VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
-import { saveUserPromptVaultCredential, VaultCredentialNameOwnedError } from "./user-prompt-vault.js";
+import {
+  saveUserPromptVaultCredential,
+  VaultCredentialKindChangeError,
+  VaultCredentialNameOwnedError,
+} from "./user-prompt-vault.js";
 
 const PLACEHOLDER = "not-a-real-secret-0000";
 
@@ -195,5 +199,71 @@ describe("weakness 1: name takeover", () => {
     expect(message).toContain('"named"');
     expect(message).toContain("worker-a");
     expect(message).not.toContain(PLACEHOLDER);
+  });
+});
+
+describe("weakness 2: kind change on replace", () => {
+  it("refuses a re-capture that names a different kind, and the item keeps its kind", async () => {
+    const first = await capture({
+      name: "typed",
+      value: `${PLACEHOLDER}-one`,
+      agentId: "worker-a",
+      projectId: "project-a",
+      kind: "api-key",
+    });
+    expect(first.item.metadata.kind).toBe("api-key");
+
+    await expect(
+      capture({
+        name: "typed",
+        value: `${PLACEHOLDER}-two`,
+        agentId: "worker-a",
+        projectId: "project-a",
+        kind: "secure-note",
+      }),
+    ).rejects.toBeInstanceOf(VaultCredentialKindChangeError);
+
+    const after = await service.getManagedItem(operator, first.item.id);
+    expect(after.metadata.kind).toBe("api-key");
+    expect(after.currentVersion).toBe(1);
+  });
+
+  it("keeps the kind when a re-capture names none (control: the capture route omits it unless the prompt set it)", async () => {
+    await capture({ name: "pw", value: `${PLACEHOLDER}-one`, agentId: "worker-a", projectId: "p", kind: "password" });
+    const rotated = await capture({ name: "pw", value: `${PLACEHOLDER}-two`, agentId: "worker-a", projectId: "p" });
+
+    expect(rotated.rotated).toBe(true);
+    expect(rotated.item.metadata.kind).toBe("password");
+  });
+
+  it("rotates when a re-capture repeats the kind (control)", async () => {
+    await capture({ name: "same", value: `${PLACEHOLDER}-one`, agentId: "worker-a", projectId: "p", kind: "password" });
+    const rotated = await capture({
+      name: "same",
+      value: `${PLACEHOLDER}-two`,
+      agentId: "worker-a",
+      projectId: "p",
+      kind: "password",
+    });
+
+    expect(rotated.rotated).toBe(true);
+    expect(rotated.item.currentVersion).toBe(2);
+    expect(rotated.item.metadata.kind).toBe("password");
+  });
+
+  it("uses the caller's default kind only for a new item (generate asks for api-key, the capture route for secret-text)", async () => {
+    const created = await saveUserPromptVaultCredential(
+      { name: "defaulted", value: PLACEHOLDER, agentId: "worker-a", projectId: "p", defaultKind: "api-key" },
+      { service, context: { ...operator, projectId: "p" } },
+    );
+    expect(created.item.metadata.kind).toBe("api-key");
+
+    const noted = await capture({ name: "note", value: PLACEHOLDER, agentId: "worker-a", projectId: "p", kind: "secure-note" });
+    const rotated = await saveUserPromptVaultCredential(
+      { name: "note", value: `${PLACEHOLDER}-two`, agentId: "worker-a", projectId: "p", defaultKind: "api-key" },
+      { service, context: { ...operator, projectId: "p" } },
+    );
+    expect(rotated.item.id).toBe(noted.item.id);
+    expect(rotated.item.metadata.kind).toBe("secure-note");
   });
 });

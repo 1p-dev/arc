@@ -187,6 +187,41 @@ describe("secure vault agent tools", () => {
     ]);
   });
 
+  // Vault hardening (DECISIONS 39): a rotation never changes the kind. The
+  // tool used to default a missing kind to api-key on every call, so a repeat
+  // of a secure-note name silently turned the note into a use-only key.
+  it("keeps a generated item's kind across a rotation and refuses an explicit change", async () => {
+    const worker = requireTool(createOcVaultTool(context("worker-a")));
+    const created = payload(
+      (await worker.execute("mk-note", {
+        action: "generate",
+        name: "rotating-note",
+        kind: "secure-note",
+      })) as ToolResult,
+    );
+    expect(created).toMatchObject({ ok: true, status: "created" });
+
+    const rotated = payload(
+      (await worker.execute("rotate-note", { action: "generate", name: "rotating-note" })) as ToolResult,
+    );
+    expect(rotated).toMatchObject({ ok: true, status: "rotated" });
+    expect(rotated.ref.id).toBe(created.ref.id);
+
+    const changed = payload(
+      (await worker.execute("retype-note", {
+        action: "generate",
+        name: "rotating-note",
+        kind: "api-key",
+      })) as ToolResult,
+    );
+    expect(changed).toMatchObject({ ok: false, error: "invalid_request", reason: "kind_change" });
+
+    const found = payload(
+      (await worker.execute("find-note", { action: "search", query: "rotating-note" })) as ToolResult,
+    );
+    expect(found.items).toEqual([expect.objectContaining({ ref: created.ref, kind: "secure-note" })]);
+  });
+
   it("stores exactly the revealed value", async () => {
     const worker = requireTool(createOcVaultTool(context("worker-a")));
     const generated = payload(

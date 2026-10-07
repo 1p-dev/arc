@@ -220,6 +220,26 @@ describe("vault capture persistence", () => {
     });
   });
 
+  // Vault hardening (DECISIONS 39): the route used to default a missing kind to
+  // secret-text on every capture, so a re-capture of a password or note under
+  // the same name asked the vault to change its kind. The kind now travels only
+  // when the prompt set it; the vault keeps an existing item's kind otherwise.
+  it("passes the kind only when the prompt set one, so a re-capture keeps the item's kind", async () => {
+    for (const [persist, kind] of [
+      [{ name: "hosting-password" }, undefined],
+      [{ name: "hosting-password", kind: "password" }, "password"],
+    ] as const) {
+      mocks.saveUserPromptVaultCredential.mockClear();
+      mocks.vaultCaptureStoreConsume.mockReturnValue(captureIntent({ ...persist }));
+
+      const response = await putCapture("nonce-kind", Buffer.from("a-real-password"));
+
+      expect(response.statusCode).toBe(200);
+      const [input] = mocks.saveUserPromptVaultCredential.mock.calls[0] as [Record<string, unknown>];
+      expect(input.kind).toBe(kind);
+    }
+  });
+
   it("never gives a captured secret an expiry, whether or not the prompt asked to persist it", async () => {
     for (const persist of [undefined, { name: "hosting-password" }]) {
       mocks.saveUserPromptVaultCredential.mockClear();
