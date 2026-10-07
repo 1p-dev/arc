@@ -18,6 +18,7 @@
     "e2e:install": "playwright install chromium"
   },
   "dependencies": {
+    "@a2ui/web_core": "0.12.0",
     "@assistant-ui/react": "^0.14.5",
     "@assistant-ui/store": "^0.2.10",
     "@hello-pangea/dnd": "^17.0.0",
