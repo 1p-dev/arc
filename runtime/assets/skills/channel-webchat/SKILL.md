@@ -54,6 +54,8 @@ Four routes into the composer: **paperclip**, **drag-and-drop**, **paste**, or d
 
 **Conversation TODOs** — `todo` tool calls render as a read-only checklist card. The agent owns all changes through the tool; do not echo the full Markdown checklist beside the card unless the user asks for it.
 
+**Cards**: when you hold `ui_show`, show options, results, items with pictures or prices, a form or progress as an interactive card instead of writing them out; load the `ui-cards` skill to build one from components.
+
 **Inline audio**: make `audio_say` the first response action and wait for it to succeed before writing reply text. Its result appears automatically at the tool call's position; never construct or paste an `<audio>` tag or predict its `workspace://` path. After success, put the exact spoken wording in ordinary reply text. The user sees the tool activity and compact speaker button first, followed by the transcript. The speaker plays or pauses the clip, with a rotating border while it plays. An adjacent disclosure opens the full timeline, speed, and volume controls inline. The player itself has no title or caption. `oc_tts` attaches audio for messaging channels and does not render here.
 
 **Sandboxed iframes** — HTML iframes render inline; for full-page interactive previews use the preview pane, not an inline iframe.
