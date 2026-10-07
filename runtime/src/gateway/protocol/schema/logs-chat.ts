@@ -1,5 +1,5 @@
 import { Type } from "@sinclair/typebox";
-import { ChatSendSessionKeyString, InputProvenanceSchema, NonEmptyString } from "./primitives.js";
+import { ChatSendSessionKeyString, InputProvenanceSchema, NonEmptyString, UiResponseSchema } from "./primitives.js";
 
 export const LogsTailParamsSchema = Type.Object(
   {
@@ -125,6 +125,8 @@ export const ChatSendParamsSchema = Type.Object(
     systemInputProvenance: Type.Optional(InputProvenanceSchema),
     systemProvenanceReceipt: Type.Optional(Type.String()),
     idempotencyKey: NonEmptyString,
+    /** A card press (planning/ui-cards, seam S5): the normal parameters plus this. */
+    uiResponse: Type.Optional(UiResponseSchema),
   },
   { additionalProperties: false },
 );

@@ -1,6 +1,6 @@
 import { Type, type Static } from "@sinclair/typebox";
 import { SYSTEM_ENTRY_TYPE_VALUES, SYSTEM_SEVERITY_VALUES } from "../../../sessions/system-entry.js";
-import { InputProvenanceSchema, NonEmptyString, SessionLabelString, TeamChatRunContextSchema } from "./primitives.js";
+import { InputProvenanceSchema, NonEmptyString, SessionLabelString, TeamChatRunContextSchema, UiResponseSchema } from "./primitives.js";
 
 export const AgentInternalEventSchema = Type.Object(
   {
@@ -177,6 +177,8 @@ export const AgentParamsSchema = Type.Object(
     teamChat: Type.Optional(TeamChatRunContextSchema),
     idempotencyKey: NonEmptyString,
     label: Type.Optional(SessionLabelString),
+    /** A card press (planning/ui-cards, seam S5): the normal parameters plus this. */
+    uiResponse: Type.Optional(UiResponseSchema),
   },
   { additionalProperties: false },
 );

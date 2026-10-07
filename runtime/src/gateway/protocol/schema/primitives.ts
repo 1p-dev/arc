@@ -208,3 +208,21 @@ export const SecretRefSchema = Type.Union([
 ]);
 
 export const SecretInputSchema = Type.Union([Type.String(), SecretRefSchema]);
+
+/**
+ * A card press beside the normal text parameters of `agent` and `chat.send`
+ * (planning/ui-cards, seam S5). The runtime overrides `idempotencyKey` with
+ * the request's own, so it is optional on the wire; the acceptor in
+ * `ui-cards/accept.ts` does the precise checks (card, session, action, values).
+ */
+export const UiResponseSchema = Type.Object(
+  {
+    uiId: NonEmptyString,
+    round: Type.Integer({ minimum: 1 }),
+    revision: Type.Integer({ minimum: 1 }),
+    action: NonEmptyString,
+    values: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+    idempotencyKey: Type.Optional(NonEmptyString),
+  },
+  { additionalProperties: false },
+);
