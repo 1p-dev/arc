@@ -136,6 +136,7 @@ import type {
   RespondFn,
 } from "./types.js";
 import { assertValidParams } from "./validation.js";
+import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 
 const sessionGroupLog = createSubsystemLogger("session-group");
 
@@ -2241,6 +2242,9 @@ export const sessionsHandlers: GatewayRequestHandlers = {
       respond(false, undefined, errorShape(ErrorCodes.INVALID_REQUEST, `Cannot delete the main session (${mainKey}).`));
       return;
     }
+    // UI cards (planning/ui-cards): the chat's cards no longer match a
+    // transcript that is about to go; they rebuild from it on the next read.
+    markUiCardsSessionStale(target.canonicalKey);
 
     const purgeTranscript = p.purgeTranscript === true;
     const forceTrashGeneration = p.forceTrashGeneration === true;

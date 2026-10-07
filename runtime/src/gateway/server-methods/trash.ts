@@ -29,6 +29,7 @@ import {
 import { loadSessionGroup } from "../session-utils.js";
 import { readSessionKeyParam } from "./session-key-param.js";
 import type { GatewayRequestHandlers } from "./types.js";
+import { markUiCardsSessionStale } from "../../ui-cards/index.js";
 
 /** The authoritative session group, the same loader the plugin runtime handle exposed. */
 function loadAuthoritativeSessionGroup(params: { sessionKey: string }) {
@@ -378,6 +379,9 @@ export const trashHandlers: GatewayRequestHandlers = {
         for (const restoredKey of sessionKeys) {
           const indexed = sessionIndexGet(restoredKey);
           await refreshAuthoritativeSessionTitleCache(restoredKey, indexed?.agentId);
+          // UI cards (planning/ui-cards): a restored chat's cards rebuild from
+          // the restored transcript on the next read.
+          markUiCardsSessionStale(restoredKey);
         }
         emitSessionIndexUpdated("*", {
           action: "restore_bulk",
