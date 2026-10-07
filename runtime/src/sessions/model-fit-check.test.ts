@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import type { SessionEntry } from "../config/sessions.js";
 import {
   assertSessionFitsCandidateModel,
@@ -32,12 +32,19 @@ function entry(inputTokens?: number, measuredOn: { provider: string; model: stri
   };
 }
 
-/** The first Anthropic row on `tokenizerFamily` other than `not`, as a session records a model. */
+// Claude-shaped rows on the two Anthropic tokenizer generations, from the fixture: no shipped row is on the older one any
+// more (test/fixtures/models/easy-fixture-l22.jsonc).
+useFixtureCatalogue();
+
+/** A fixture row on `tokenizerFamily` other than `not`, as a session records a model. */
 function anthropicRowOn(tokenizerFamily: string, not?: string): { provider: string; model: string } {
-  const { provider, id } = realCatalogue.where(
-    `an Anthropic row on the ${tokenizerFamily} tokenizer${not ? ` other than ${not}` : ""}`,
-    (row) => row.provider === "anthropic" && row.tokenizerFamily === tokenizerFamily && row.id !== not,
-  );
+  const name =
+    tokenizerFamily === "anthropic-pre-4.7"
+      ? "pre-47-small"
+      : not === fixtureModel("post-47-wide").id
+        ? "post-47-second"
+        : "post-47-wide";
+  const { provider, id } = fixtureModel(name);
   return { provider, model: id };
 }
 

@@ -1,12 +1,23 @@
 import { describe, expect, it } from "vitest";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { resolveCompactorSourceTrust } from "./compaction-source-trust.js";
 
-const HAIKU = { provider: "anthropic", id: "claude-haiku-4-5-20251001" };
-const SONNET_5 = { provider: "anthropic", id: "claude-sonnet-5" };
+// The fixture's two Claude-shaped rows: one on the older Anthropic tokenizer with a small window, one on the newer
+// tokenizer with a wide one (test/fixtures/models/easy-fixture-l22.jsonc).
+const PRE_47_SMALL = (() => {
+  const { provider, id } = fixtureModel("pre-47-small");
+  return { provider, id };
+})();
+const POST_47_WIDE = (() => {
+  const { provider, id } = fixtureModel("post-47-wide");
+  return { provider, id };
+})();
 
 describe("resolveCompactorSourceTrust", () => {
+  useFixtureCatalogue();
+
   it("trusts the same model", () => {
-    expect(resolveCompactorSourceTrust({ previous: HAIKU, compactor: HAIKU })).toMatchObject({
+    expect(resolveCompactorSourceTrust({ previous: PRE_47_SMALL, compactor: PRE_47_SMALL })).toMatchObject({
       trusted: true,
       reason: "same_family_and_window",
     });
@@ -16,14 +27,14 @@ describe("resolveCompactorSourceTrust", () => {
   // change is in the wrong currency afterwards, so the earlier fit proves
   // nothing and the compactor has to check its own work.
   it("distrusts a tokeniser family change", () => {
-    expect(resolveCompactorSourceTrust({ previous: HAIKU, compactor: SONNET_5 })).toMatchObject({
+    expect(resolveCompactorSourceTrust({ previous: PRE_47_SMALL, compactor: POST_47_WIDE })).toMatchObject({
       trusted: false,
       reason: "tokenizer_family_changed",
     });
   });
 
   it("distrusts a move to a smaller window in the same family", () => {
-    const wide = { provider: "anthropic", id: "claude-haiku-4-5-20251001" };
+    const wide = PRE_47_SMALL;
     const result = resolveCompactorSourceTrust({
       previous: { ...wide },
       compactor: { ...wide },
@@ -37,11 +48,11 @@ describe("resolveCompactorSourceTrust", () => {
   // halving, where distrusting degrades every compaction on a session that
   // predates measurement provenance.
   it("trusts when no previous model was recorded", () => {
-    expect(resolveCompactorSourceTrust({ compactor: HAIKU })).toMatchObject({
+    expect(resolveCompactorSourceTrust({ compactor: PRE_47_SMALL })).toMatchObject({
       trusted: true,
       reason: "no_previous_model",
     });
-    expect(resolveCompactorSourceTrust({ previous: { provider: "", id: "" }, compactor: HAIKU })).toMatchObject({
+    expect(resolveCompactorSourceTrust({ previous: { provider: "", id: "" }, compactor: PRE_47_SMALL })).toMatchObject({
       trusted: true,
       reason: "no_previous_model",
     });

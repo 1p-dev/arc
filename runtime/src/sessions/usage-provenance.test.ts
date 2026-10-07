@@ -3,7 +3,7 @@
 // the resolver refuses to validate an unstamped number against a target model.
 
 import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { deriveSessionTokenUsageSnapshot } from "../agents/usage.js";
 import {
   copySessionTokenUsage,
@@ -16,35 +16,28 @@ import { admissionTokens, resolveThreadSize } from "./thread-size.js";
 
 type ModelRef = { provider: string; model: string };
 
-/** The first Anthropic row matching `predicate`, as the provider and model a session records. */
-function anthropicRow(description: string, predicate: (tokenizerFamily: string | undefined, id: string) => boolean) {
-  const { provider, id } = realCatalogue.where(
-    description,
-    (row) => row.provider === "anthropic" && predicate(row.tokenizerFamily, row.id),
-  );
+// Claude-shaped rows on the two Anthropic tokenizer generations, from the fixture: no shipped row is on the older one any
+// more (test/fixtures/models/easy-fixture-l22.jsonc).
+useFixtureCatalogue();
+
+function modelOf(name: string): ModelRef {
+  const { provider, id } = fixtureModel(name);
   return { provider, model: id };
 }
 
-/** The model a session was measured on: an Anthropic row on the 4.7+ tokenizer. */
+/** The model a session was measured on: a row on the 4.7+ tokenizer. */
 function measuredOnModel(): ModelRef {
-  return anthropicRow("an Anthropic row on the anthropic-4.7+ tokenizer", (family) => family === "anthropic-4.7+");
+  return modelOf("post-47-wide");
 }
 
-/** Another Anthropic model on the same tokenizer as `measuredOnModel()`. */
+/** Another model on the same tokenizer as `measuredOnModel()`. */
 function sameFamilyModel(): ModelRef {
-  const measuredOn = measuredOnModel();
-  return anthropicRow(
-    "a second Anthropic row on the anthropic-4.7+ tokenizer",
-    (family, id) => family === "anthropic-4.7+" && id !== measuredOn.model,
-  );
+  return modelOf("post-47-second");
 }
 
-/** An Anthropic model from before the 4.7 tokenizer change. */
+/** A model from before the 4.7 tokenizer change. */
 function otherFamilyModel(): ModelRef {
-  return anthropicRow(
-    "an Anthropic row on the anthropic-pre-4.7 tokenizer",
-    (family) => family === "anthropic-pre-4.7",
-  );
+  return modelOf("pre-47-small");
 }
 
 function snapshotMeasuredOnModel() {

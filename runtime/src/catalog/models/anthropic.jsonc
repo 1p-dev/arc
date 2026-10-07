@@ -1,5 +1,5 @@
 // Anthropic. Opus 5.5 is published at $4/$20 input/output with a 1M-token context. Sonnet 5.5 is $2/$10. Sonnet 4.6
-// and Haiku 4.5 use their published values. Fable 5.1 (Mythos-class, the tier above Opus) is published at $10/$50 in/out.
+// and Haiku 5.5 use their published values. Fable 5.1 (Mythos-class, the tier above Opus) is published at $10/$50 in/out.
 // Cache reads are 0.1x input EXCEPT Opus 5.5 ($0.20, 0.05x), Sonnet 5.5 ($0.10, 0.05x: cut from $0.20 on 7 Oct 2026,
 // https://platform.claude.com/docs/en/about-claude/pricing and https://www.anthropic.com/claude-haiku-5-5, read
 // 2026-10-07) and Fable 5.1, whose reads Anthropic cut to $0.25 (0.025x) at its 1 Sep 2026 release. Every curated Anthropic model uses the one-hour cache policy
@@ -255,13 +255,15 @@
     //   produced them (`thinkingBinding`).
     // - The safety classifiers can decline a request (stop_reason "refusal"), with no server-side fallback.
     //
-    // An API-key row for now, and Haiku 4.5 stays the current row on this provider (see `superseded`).
     // NO compat.supportsDeferredToolUniverse, as for Haiku 4.5: Anthropic's tool-search table lists Haiku 5.5, but that
     // is server-side tool search, and nobody has sent it client-side tool_reference blocks.
     {
       "id": "claude-haiku-5-5",
       "name": "Claude Haiku 5.5",
       "family": "claude-haiku-5.5",
+      // The acpx Claude adapter and the Claude CLI both call the Haiku tier `haiku`; it moved here from Haiku 4.5 with
+      // the tier.
+      "harnessNames": { "claude": "haiku", "claude-cli": "haiku" },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": ["text", "image", "document"],
@@ -313,52 +315,6 @@
       // The model page, "Reliable knowledge cutoff": Jun 2026.
       "knowledgeCutoff": "2026-06",
     },
-    // NO compat.supportsDeferredToolUniverse, deliberately: Haiku rejects client-side tool_reference blocks, which is
-    // also why pi's own defaultSupportsToolReferences excludes it. It keeps today's path.
-    {
-      "id": "claude-haiku-4-5-20251001",
-      "name": "Claude Haiku 4.5",
-      "family": "claude-haiku-4.5",
-      "harnessNames": { "claude": "haiku", "claude-cli": "haiku" },
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": ["text", "image", "document"],
-      "contextWindow": 200000,
-      "maxTokens": 64000,
-      "cost": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 2 },
-      // Grades from Artificial Analysis (v4.3.2, 2026-09-24): power 3, Claude Haiku 4.5 reasoning (no effort label)
-      // index 16.9; speed 3 at minimal, 24.15 s for 500 tokens on Anthropic; powerOff 3, the non-reasoning index; +1
-      // speed: AA times Haiku 4.5's thinking only at one unlabelled budget (24.15 s); the pick runs it at minimal, a
-      // smaller budget.
-      "grades": { "power": 3, "speed": 3, "powerOff": 3 },
-      "tokenizerFamily": "anthropic-pre-4.7",
-      // The reference non-agentic row: cheap and fast for plain chat and raw passthrough completions (Fold etc.), but
-      // weak in tool-heavy agent loops and deep reasoning -- so NOT agentic. Pickers warn; the implicit routing
-      // default skips it.
-      "capabilities": {
-        "agentic": "limited",
-        "tool-use": "limited",
-        "reasoning": "limited",
-        "chat": "native",
-        "passthrough": "native",
-      },
-      // Legacy budget_tokens thinking only (1024+): no adaptive mode, no output_config.effort (both unsupported on
-      // Haiku 4.5).
-      "effort": {
-        "levels": ["off", "minimal", "low", "medium", "high"],
-        "native": "off",
-        "default": "high",
-        "note": "Budget-based thinking only.",
-      },
-      "params": { "cache_control": { "type": "ephemeral", "ttl": "1h" } },
-      "releasedAt": "2025-10-15",
-      "tagline": "Fastest, cheapest Claude; near-frontier quality",
-      "description": "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work.",
-      "docs": "https://platform.claude.com/docs/en/models/haiku-4-5/overview",
-      // Anthropic's models overview, "Reliable knowledge cutoff": Feb 2025
-      // (platform.claude.com/docs/en/models/overview)
-      "knowledgeCutoff": "2025-02",
-    },
   ],
   "superseded": {
     // Opus line -> Opus 5.5 (Opus 5 and 4.8 dropped 2026-09-22).
@@ -389,11 +345,20 @@
     "sonnet-4.6": "claude-sonnet-5-5",
     "claude-sonnet-4-0": "claude-sonnet-5-5",
     "claude-sonnet-4-1": "claude-sonnet-5-5",
-    // Haiku 3.5, withdrawn 2026-02-19; Anthropic names claude-haiku-4-5-20251001 as the replacement
+    // Haiku 4.5 -> Haiku 5.5 (2026-10-07): $1/$5 down to $0.10/$0.50 (a prompt over 100K tokens bills $0.50/$2.50, still
+    // below Haiku 4.5's rate even after the newer tokeniser's roughly 30% more tokens), one-hour cache writes $2 down to
+    // $0.20, cache reads $0.10 down to $0.01, and the newer model: adaptive thinking with effort, a 1M context against
+    // 200K and 128K output against 64K, text and images in, tools, and thinking can still be switched off. Priority Tier
+    // is not available on 5.5 and no row here uses it. The bare id Anthropic documents as the alias follows the dated
+    // one.
+    "claude-haiku-4-5-20251001": "claude-haiku-5-5",
+    "claude-haiku-4-5": "claude-haiku-5-5",
+    // Haiku 3.5, withdrawn 2026-02-19; Anthropic named claude-haiku-4-5-20251001 as the replacement
     // (platform.claude.com/docs/en/about-claude/model-deprecations); $0.80/$4 -> $1/$5. A withdrawn model has no row
-    // to keep, so its ids go to the named same-tier replacement whatever the price.
-    "haiku-3.5": "claude-haiku-4-5-20251001",
-    "claude-haiku-3-5": "claude-haiku-4-5-20251001",
+    // to keep, so its ids go to the named same-tier replacement whatever the price. That replacement is itself
+    // superseded now, so they go one step on, to Haiku 5.5.
+    "haiku-3.5": "claude-haiku-5-5",
+    "claude-haiku-3-5": "claude-haiku-5-5",
   },
   "removed": [],
   // Paused rows, kept here in FULL so they come back cleanly. They are not current rows, so they are neither

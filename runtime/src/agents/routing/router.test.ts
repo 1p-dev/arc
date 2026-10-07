@@ -45,7 +45,13 @@ import {
 const SONNET = "anthropic/claude-test-sonnet";
 const GPT = "openai/gpt-test-4";
 const CODEX_GPT = "openai-codex/gpt-test-4";
-const HAIKU = "anthropic/claude-haiku-4-5-20251001";
+// Anthropic's cheap, plain-chat row, found by what it is (not agentic, native chat), never by id.
+const CHEAP_ANTHROPIC = realCatalogue.where(
+  "an anthropic row that is cheap chat only",
+  (row) =>
+    row.provider === "anthropic" && row.capabilities?.agentic === "limited" && row.capabilities?.chat === "native",
+);
+const HAIKU = `anthropic/${CHEAP_ANTHROPIC.id}`;
 
 function freshStore(): void {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "model-router-test-"));
@@ -103,7 +109,7 @@ describe("routing store", () => {
     await setSessionRoute(ctx.sessionId, { models: [HAIKU] });
     const sessionRoute = resolveRoute({ cfg: {}, context: ctx });
     expect(sessionRoute.source).toBe("session");
-    expect(sessionRoute.primary?.model).toBe("claude-haiku-4-5-20251001");
+    expect(sessionRoute.primary?.model).toBe(CHEAP_ANTHROPIC.id);
 
     activateRoute({ sessionKey: ctx.sessionId, use: { models: [SONNET] }, owner: "voice" });
     expect(resolveRoute({ cfg: {}, context: ctx }).source).toBe("activation");
@@ -283,7 +289,7 @@ describe("routing store", () => {
       },
     });
     expect(titler.matchedRuleId).toBe("chat-titles");
-    expect(titler.primary?.model).toBe("claude-haiku-4-5-20251001");
+    expect(titler.primary?.model).toBe(CHEAP_ANTHROPIC.id);
 
     // A DIFFERENT passthrough run (provider connectivity probe) must NOT
     // match -- scope, not agent, is the discriminator.
@@ -1350,7 +1356,7 @@ describe("legacy migration", () => {
     writeRoutingTable({ default: { models: [HAIKU] } });
     expect(migrateLegacyRoutingIntoStore(legacyCfg)).toBe(false);
     const route = resolveRoute({ cfg: legacyCfg, context: {} });
-    expect(route.primary?.model).toBe("claude-haiku-4-5-20251001");
+    expect(route.primary?.model).toBe(CHEAP_ANTHROPIC.id);
   });
 
   it("never overwrites an operator-configured provider order", () => {

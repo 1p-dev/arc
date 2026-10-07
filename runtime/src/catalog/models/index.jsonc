@@ -183,12 +183,6 @@
       "evidence": "maker-reported",
       "reference": "anthropic/claude-haiku-5-5",
     },
-    "claude-haiku-4.5": {
-      "name": "Claude Haiku 4.5",
-      "grades": { "overall": 3, "reasoning": 3, "coding": 4, "agent": 4 },
-      "evidence": "independent",
-      "reference": "anthropic/claude-haiku-4-5-20251001",
-    },
     "claude-sonnet-4.6": {
       "name": "Claude Sonnet 4.6",
       "grades": { "overall": 6, "reasoning": 4, "coding": 5, "agent": 5 },

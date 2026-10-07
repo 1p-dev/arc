@@ -23,20 +23,18 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../../test/helpers/models.js";
+import { fixtureModel, realCatalogue } from "../../../test/helpers/models.js";
 import type { TeamChatRecord } from "../../sessions/team-chat.js";
 import { estimateTokensFromChars } from "../../sessions/tokenizer-calibration.js";
 import { annotateIncomingTeamChatMessagesForModel } from "./team-chat-model-context.js";
 
 // The estimator's seeded families, read from the rows that name them, found by
-// role: Anthropic's recommended row (the 4.7+ tokenizer, the densest), an
-// Anthropic row on its other tokenizer, and OpenAI's recommended row.
+// role: Anthropic's recommended row (the 4.7+ tokenizer, the densest), the
+// fixture's Anthropic row on its other tokenizer, and OpenAI's recommended row.
 const ANTHROPIC_RECOMMENDED_FAMILY = realCatalogue.recommended("anthropic").row.tokenizerFamily ?? "";
-const ANTHROPIC_OTHER_FAMILY =
-  realCatalogue.where(
-    "an anthropic row on its other tokenizer family",
-    (row) => row.provider === "anthropic" && row.tokenizerFamily !== ANTHROPIC_RECOMMENDED_FAMILY,
-  ).row.tokenizerFamily ?? "";
+// No shipped Anthropic row is on the older tokenizer any more (Claude Haiku 4.5 was the last), so the fixture's row on it
+// stands in (test/fixtures/models/easy-fixture-l22.jsonc).
+const ANTHROPIC_OTHER_FAMILY = fixtureModel("pre-47-small").row.tokenizerFamily ?? "";
 const OPENAI_FAMILY = realCatalogue.recommended("openai").row.tokenizerFamily ?? "";
 
 type Message = Record<string, unknown>;

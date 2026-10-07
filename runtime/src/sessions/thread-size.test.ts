@@ -1,27 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { type ModelHandle, realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, type ModelHandle, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { curatedTokenizerFamily } from "../catalog/curated-models.js";
 import { admissionTokens, describeThreadSize, type ModelRef, resolveThreadSize } from "./thread-size.js";
 
 // The rows are found by what these cases need: two Anthropic rows that share a
 // tokenizer family, and one on Anthropic's other family. (Anthropic ships two
 // tokenizers, split at Opus 4.7; a measurement on one side is invalid on the other.)
-const anthropicRows = realCatalogue.all().filter((model) => model.provider === "anthropic");
-const SHARED = realCatalogue.where(
-  "an anthropic row that shares its tokenizer family with another",
-  (row) =>
-    row.provider === "anthropic" &&
-    anthropicRows.some((other) => other.id !== row.id && other.row.tokenizerFamily === row.tokenizerFamily),
-);
-const SHARED_SIBLING = realCatalogue.where(
-  "a second anthropic row in that tokenizer family",
-  (row) => row.provider === "anthropic" && row.id !== SHARED.id && row.tokenizerFamily === SHARED.row.tokenizerFamily,
-);
-const OTHER_FAMILY = realCatalogue.where(
-  "an anthropic row on the other tokenizer family",
-  (row) => row.provider === "anthropic" && row.tokenizerFamily !== SHARED.row.tokenizerFamily,
-);
-const OPENAI = realCatalogue.recommended("openai");
+// Claude-shaped rows on the two Anthropic tokenizer generations, and a row from another vendor, all from the fixture: no
+// shipped row is on the older Anthropic tokenizer any more (test/fixtures/models/easy-fixture-l22.jsonc).
+useFixtureCatalogue();
+const SHARED = fixtureModel("post-47-wide");
+const SHARED_SIBLING = fixtureModel("post-47-second");
+const OTHER_FAMILY = fixtureModel("pre-47-small");
+const OPENAI = fixtureModel("other-vendor");
 const ref = (model: ModelHandle): ModelRef => ({ provider: model.provider, model: model.id });
 const MEASURED_ON = ref(SHARED);
 const SAME_FAMILY_TARGET = ref(SHARED_SIBLING);

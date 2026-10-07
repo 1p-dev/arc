@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { realCatalogue } from "../../test/helpers/models.js";
+import { fixtureModel, realCatalogue, useFixtureCatalogue } from "../../test/helpers/models.js";
 import { resolveCompactionCharsPerToken } from "./compaction.js";
 
 type ModelArg = Parameters<typeof resolveCompactionCharsPerToken>[0];
@@ -14,14 +14,8 @@ function anthropicRowOn(tokenizerFamily: string): ModelArg {
 }
 
 describe("resolveCompactionCharsPerToken", () => {
-  it("charges the two Anthropic tokenizer generations differently", () => {
-    const pre = resolveCompactionCharsPerToken(anthropicRowOn("anthropic-pre-4.7"));
-    const post = resolveCompactionCharsPerToken(anthropicRowOn("anthropic-4.7+"));
-    expect(pre).toBe(4.2);
-    expect(post).toBe(2.9);
-    // The whole point: the old single constant sat between these two and was
-    // wrong in opposite directions for each.
-    expect(pre).toBeGreaterThan(post);
+  it("charges the newer Anthropic tokenizer at 2.9 characters per token", () => {
+    expect(resolveCompactionCharsPerToken(anthropicRowOn("anthropic-4.7+"))).toBe(2.9);
   });
 
   it("falls back to the legacy ratio only for a genuinely unknown model", () => {
@@ -44,5 +38,19 @@ describe("resolveCompactionCharsPerToken", () => {
       );
       expect(resolveCompactionCharsPerToken({ provider, id } as ModelArg)).toBeCloseTo(4.0, 10);
     }
+  });
+});
+
+// No shipped row is on the older Anthropic tokenizer any more (Claude Haiku 4.5 was the last), so the older generation is
+// read from the fixture's row on it (test/fixtures/models/easy-fixture-l22.jsonc).
+describe("resolveCompactionCharsPerToken on the older Anthropic tokenizer", () => {
+  useFixtureCatalogue();
+
+  it("charges the older Anthropic tokenizer at 4.2 characters per token, more than the newer one's 2.9", () => {
+    const { provider, id } = fixtureModel("pre-47-small");
+    const pre = resolveCompactionCharsPerToken({ provider, id } as ModelArg);
+    expect(pre).toBe(4.2);
+    // The whole point: the old single constant sat between 4.2 and 2.9 and was wrong in opposite directions for each.
+    expect(pre).toBeGreaterThan(2.9);
   });
 });

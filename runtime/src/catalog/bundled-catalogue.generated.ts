@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "dd31902d47c4ee5c2998c530c3be3f7d7817b57c118b52b45534e2d1bbbb098f",
-      "url": "anthropic.dd31902d47c4ee5c.json"
+      "sha256": "e565f6004b913c7cf6a822f8b2fff05bfe263385517e036928006f94c43475ba",
+      "url": "anthropic.e565f6004b913c7c.json"
     },
     {
       "id": "openai",
@@ -289,17 +289,6 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
       },
       "evidence": "maker-reported",
       "reference": "anthropic/claude-haiku-5-5"
-    },
-    "claude-haiku-4.5": {
-      "name": "Claude Haiku 4.5",
-      "grades": {
-        "overall": 3,
-        "reasoning": 3,
-        "coding": 4,
-        "agent": 4
-      },
-      "evidence": "independent",
-      "reference": "anthropic/claude-haiku-4-5-20251001"
     },
     "claude-sonnet-4.6": {
       "name": "Claude Sonnet 4.6",
@@ -1167,6 +1156,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "id": "claude-haiku-5-5",
       "name": "Claude Haiku 5.5",
       "family": "claude-haiku-5.5",
+      "harnessNames": {
+        "claude": "haiku",
+        "claude-cli": "haiku"
+      },
       "api": "anthropic-messages",
       "reasoning": true,
       "input": [
@@ -1239,67 +1232,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "description": "Claude Haiku 5.5 (7 Oct 2026): Anthropic's cheapest, fastest and most capable small model, built for high-volume, latency-sensitive work such as classification, routing, extraction, summaries, compaction and subagent tasks. Adaptive thinking with effort, a 1M-token context and 128K output. $0.10/$0.50 per 1M tokens with $0.01 cache reads for prompts up to 100K tokens; a prompt over 100K tokens bills five times that, $0.50/$2.50. Sonnet 5.5 and Opus 5.5 remain the better choice for complex agentic coding.",
       "docs": "https://platform.claude.com/docs/en/models/haiku-5-5/overview",
       "knowledgeCutoff": "2026-06"
-    },
-    {
-      "id": "claude-haiku-4-5-20251001",
-      "name": "Claude Haiku 4.5",
-      "family": "claude-haiku-4.5",
-      "harnessNames": {
-        "claude": "haiku",
-        "claude-cli": "haiku"
-      },
-      "api": "anthropic-messages",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image",
-        "document"
-      ],
-      "contextWindow": 200000,
-      "maxTokens": 64000,
-      "cost": {
-        "input": 1,
-        "output": 5,
-        "cacheRead": 0.1,
-        "cacheWrite": 2
-      },
-      "grades": {
-        "power": 3,
-        "speed": 3,
-        "powerOff": 3,
-        "cost": 6
-      },
-      "tokenizerFamily": "anthropic-pre-4.7",
-      "capabilities": {
-        "agentic": "limited",
-        "tool-use": "limited",
-        "reasoning": "limited",
-        "chat": "native",
-        "passthrough": "native"
-      },
-      "effort": {
-        "levels": [
-          "off",
-          "minimal",
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "off",
-        "default": "high",
-        "note": "Budget-based thinking only."
-      },
-      "params": {
-        "cache_control": {
-          "type": "ephemeral",
-          "ttl": "1h"
-        }
-      },
-      "releasedAt": "2025-10-15",
-      "tagline": "Fastest, cheapest Claude; near-frontier quality",
-      "description": "Haiku 4.5 (15 Oct 2025): around 4-5x faster than Sonnet 4.5 at a fraction of the cost, while reaching about 90% of Sonnet 4.5's agentic-coding quality. 200k-token context, priced $1/$5. Ideal for high-volume, latency-sensitive work.",
-      "docs": "https://platform.claude.com/docs/en/models/haiku-4-5/overview",
-      "knowledgeCutoff": "2025-02"
     }
   ],
   "superseded": {
@@ -1324,8 +1256,10 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
     "sonnet-4.6": "claude-sonnet-5-5",
     "claude-sonnet-4-0": "claude-sonnet-5-5",
     "claude-sonnet-4-1": "claude-sonnet-5-5",
-    "haiku-3.5": "claude-haiku-4-5-20251001",
-    "claude-haiku-3-5": "claude-haiku-4-5-20251001"
+    "claude-haiku-4-5-20251001": "claude-haiku-5-5",
+    "claude-haiku-4-5": "claude-haiku-5-5",
+    "haiku-3.5": "claude-haiku-5-5",
+    "claude-haiku-3-5": "claude-haiku-5-5"
   },
   "removed": [],
   "disabled": [

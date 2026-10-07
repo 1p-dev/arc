@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { realCatalogue } from "../../test/helpers/models.js";
 import { CURATED, curatedModelGrades, recommendedModelForProvider, toModelEntry } from "../catalog/curated-models.js";
 import type { EasyConfig } from "../config/config.js";
 import { resetLogger, setLoggerOverride } from "../logging/logger.js";
@@ -130,15 +131,25 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
   // bundled-extension augmentation were removed when those hooks moved out.
 
   it("overlays curated config fields onto models that also exist in the discovery registry", async () => {
-    // Haiku case: pi's bundled registry knows the id (no curated metadata),
+    // Cheap-row case: pi's bundled registry knows the id (no curated metadata),
     // and the curated injector writes a config row for the SAME id carrying
     // capabilities + display metadata. The discovered entry keeps the slot,
     // but the curated fields must survive onto it.
+    // The row is found by what it is (a cheap anthropic chat row that is not agentic), never by id.
+    const cheap = realCatalogue.where(
+      "an anthropic row that is cheap chat only, with a tagline and a release date",
+      (row) =>
+        row.provider === "anthropic" &&
+        row.capabilities?.agentic === "limited" &&
+        row.capabilities?.chat === "native" &&
+        row.tagline !== undefined &&
+        row.releasedAt !== undefined,
+    ).row;
     mockPiDiscoveryModels([
       {
-        id: "claude-haiku-4-5-20251001",
+        id: cheap.id,
         provider: "anthropic",
-        name: "Claude Haiku 4.5",
+        name: cheap.name,
         reasoning: true,
         contextWindow: 200000,
         input: ["text", "image"],
@@ -154,12 +165,12 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
               api: "anthropic-messages",
               models: [
                 {
-                  id: "claude-haiku-4-5-20251001",
-                  name: "Claude Haiku 4.5",
+                  id: cheap.id,
+                  name: cheap.name,
                   capabilities: { reasoning: "limited", chat: "native" },
-                  tagline: "Fastest, cheapest Claude",
+                  tagline: cheap.tagline,
                   description: "Cheap and fast for plain chat.",
-                  releasedAt: "2025-10-15",
+                  releasedAt: cheap.releasedAt,
                   // applyModelDefaults synthesises this when cost is omitted;
                   // it must not replace the curated real price.
                   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -171,12 +182,12 @@ describe("loadModelCatalog", { timeout: 600_000 }, () => {
       } as unknown as EasyConfig,
     });
 
-    const haiku = result.filter((m) => m.provider === "anthropic" && m.id === "claude-haiku-4-5-20251001");
+    const haiku = result.filter((m) => m.provider === "anthropic" && m.id === cheap.id);
     expect(haiku).toHaveLength(1);
     expect(haiku[0]?.capabilities).toEqual({ reasoning: "limited", chat: "native" });
-    expect(haiku[0]?.tagline).toBe("Fastest, cheapest Claude");
-    expect(haiku[0]?.releasedAt).toBe("2025-10-15");
-    const curatedHaiku = CURATED.anthropic.find((model) => model.id === "claude-haiku-4-5-20251001");
+    expect(haiku[0]?.tagline).toBe(cheap.tagline);
+    expect(haiku[0]?.releasedAt).toBe(cheap.releasedAt);
+    const curatedHaiku = CURATED.anthropic.find((model) => model.id === cheap.id);
     expect(haiku[0]?.api).toBe(curatedHaiku?.api);
     expect(haiku[0]?.cost).toEqual(curatedHaiku?.cost);
   });
