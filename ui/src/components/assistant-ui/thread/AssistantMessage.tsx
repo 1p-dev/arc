@@ -51,6 +51,7 @@ import {
   OutboardAvatarsContext,
 } from "./contexts";
 import { ClawConsole, UserPromptCardWrapper } from "./activity";
+import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";
 import {
   extractAudioParts,
@@ -80,6 +81,8 @@ type Segment =
   | { kind: "media"; key: string; parts: UserContentPart[] }
   | { kind: "todo"; key: string; renderKey: string; result: unknown; isRunning: boolean }
   | { kind: "user-prompt"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
+  /** An agent card (`ui_show`), drawn by the ui-cards mount (planning/ui-cards/BUILD.md S7). */
+  | { kind: "ui-card"; key: string; toolCallId?: string; args: Record<string, unknown>; result: unknown; isRunning: boolean }
   | { kind: "console"; key: string; command: string; result: unknown; isRunning: boolean }
   | { kind: "team-reply"; key: string; sessionKey: string; reply: string }
   /** A link, code or address the connections tool handed the person to copy. */
@@ -131,6 +134,7 @@ function useMessageSegments(message: MessageState) {
   let mediaIndex = 0;
   let todoIndex = 0;
   let promptIndex = 0;
+  let cardIndex = 0;
   let dividerIndex = 0;
   const audioSourceOccurrences = new Map<string, number>();
   const mediaSegmentKey = makeMediaKeyer();
@@ -204,6 +208,17 @@ function useMessageSegments(message: MessageState) {
         isRunning: part.result === undefined && !part.isError && isRunning,
       });
       promptIndex += 1;
+    } else if (part.type === "tool-call" && part.toolName === "ui_show") {
+      // An agent card gets its own segment, mounted like user_prompt's form.
+      push({
+        kind: "ui-card",
+        key: `ui-card:${part.toolCallId ?? cardIndex}`,
+        toolCallId: part.toolCallId,
+        args: (part.args ?? {}) as Record<string, unknown>,
+        result: part.result,
+        isRunning: part.result === undefined && !part.isError && isRunning,
+      });
+      cardIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "todo") {
       push({
         kind: "todo",
@@ -558,6 +573,16 @@ export const AssistantMessage = memo(function AssistantMessage() {
           result={seg.result}
           isRunning={seg.isRunning}
           agentId={agentName}
+        />
+      );
+    }
+    if (seg.kind === "ui-card") {
+      return (
+        <UiCardEntry
+          args={seg.args}
+          toolCallId={seg.toolCallId}
+          result={seg.result}
+          isRunning={seg.isRunning}
         />
       );
     }

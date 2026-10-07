@@ -1,33 +1,43 @@
 /** @vitest-environment jsdom */
-// The binding over the engine's node layer, through the real engine: bindings
-// resolve and follow the data model, template children expand per item, a press
-// dispatches with its resolved context, a field writes back through its binding,
-// and an unknown component is reported, never thrown.
+// The binding over the engine's node layer, drawing S8 components through the
+// real engine: bindings resolve and follow the data model, template children
+// expand per item, a press reaches the host with its context resolved, an
+// input writes back through `onChange`, an undeclared event reaches the host
+// as the component sent it, the host's bindings reach every component, and an
+// unknown component is reported, never thrown.
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { z } from "zod";
-import { SurfaceView, defineView } from "./binding";
-import { A2UI_VERSION, Engine, prop, type A2uiMessage, type UiAction, type UiError, type WireComponent } from "./engine";
+import type { ComponentProps, UiEvent } from "../components/contract";
+import { HostProvider, SurfaceView, type HostBindings } from "./binding";
+import { A2UI_VERSION, Engine, type A2uiMessage, type UiAction, type UiError, type WireComponent } from "./engine";
+import { buildViews, type Catalogue } from "./registry";
 
-const Text = defineView("Text", z.object({ text: prop.string() }).strict(), ({ props }) => (
-  <p data-view="Text">{typeof props.text === "string" ? props.text : ""}</p>
-));
-const Column = defineView("Column", z.object({ children: prop.children() }).strict(), ({ props, renderChild }) => (
-  <div data-view="Column">{renderChild(props.children)}</div>
-));
-const Button = defineView(
-  "Button",
-  z.object({ child: prop.child(), action: prop.action() }).strict(),
-  ({ props, renderChild }) => (
-    <button type="button" onClick={() => props.action?.()}>
-      {renderChild(props.child)}
-    </button>
-  ),
+const catalogue: Catalogue = {
+  Text: { props: { text: { kind: "string", required: true, bindable: true } }, children: "none" },
+  Column: { props: { children: { kind: "children", required: true } }, children: "list" },
+  Button: { props: { child: { kind: "child" }, label: { kind: "string", bindable: true }, action: { kind: "action", required: true } }, children: "single" },
+  Field: { props: { value: { kind: "string", bindable: true } }, children: "none" },
+  Probe: { props: {}, children: "none" },
+};
+
+const Text = ({ text }: ComponentProps<{ text?: string }>) => <p data-view="Text">{typeof text === "string" ? text : ""}</p>;
+const Column = ({ children }: ComponentProps<Record<string, never>>) => <div data-view="Column">{children}</div>;
+const Button = ({ child, label, action, onAction }: ComponentProps<{ child?: React.ReactNode; label?: string; action?: { event: UiEvent } }>) => (
+  <button type="button" onClick={() => action && onAction(action.event)}>
+    {label ?? child}
+  </button>
 );
-const Field = defineView("Field", z.object({ value: prop.string() }).strict(), ({ props, set }) => (
-  <input aria-label="field" value={typeof props.value === "string" ? props.value : ""} onChange={(e) => set("value", e.target.value)} />
-));
+const Field = ({ value, onChange, readOnly }: ComponentProps<{ value?: string }>) => (
+  <input aria-label="field" value={typeof value === "string" ? value : ""} readOnly={readOnly} onChange={(e) => onChange?.(e.target.value)} />
+);
+/** Reports what the host lent it, and sends an event the card never declared. */
+const Probe = ({ id, readOnly, density, live, onAction }: ComponentProps<Record<string, never>>) => (
+  <button type="button" data-view="Probe" data-id={id} data-read-only={readOnly} data-density={density} data-live={live} onClick={() => onAction({ name: "synthesised", context: { from: id } })}>
+    probe
+  </button>
+);
 
+const views = buildViews(catalogue, { Text, Column, Button, Field, Probe });
 const SURFACE = "s";
 
 function messages(components: WireComponent[], data: Record<string, unknown>): A2uiMessage[] {
@@ -38,14 +48,22 @@ function messages(components: WireComponent[], data: Record<string, unknown>): A
   ];
 }
 
-function mount(components: WireComponent[], data: Record<string, unknown>) {
+function mount(components: WireComponent[], data: Record<string, unknown>, host?: Partial<HostBindings>) {
   const onAction = vi.fn<(action: UiAction) => void>();
   const onError = vi.fn<(error: UiError) => void>();
-  const engine = new Engine({ catalogueId: "easy-chat", views: [Text, Column, Button, Field], onAction, onError });
+  const hostAction = vi.fn<(event: UiEvent) => void>();
+  const engine = new Engine({ catalogueId: "easy-chat", views, onAction, onError });
   const result = engine.process(messages(components, data));
   const surface = engine.surface(SURFACE);
-  const view = surface ? render(<SurfaceView surface={surface} />) : undefined;
-  return { engine, result, surface, view, onAction, onError };
+  const bindings: HostBindings = { onAction: hostAction, readOnly: false, density: "comfortable", live: true, ...host };
+  const view = surface
+    ? render(
+        <HostProvider value={bindings}>
+          <SurfaceView surface={surface} />
+        </HostProvider>,
+      )
+    : undefined;
+  return { engine, result, surface, view, onAction, onError, hostAction };
 }
 
 const setData = (engine: Engine, path: string, value: unknown) =>
@@ -85,8 +103,8 @@ describe("the binding over the node layer", () => {
     expect(screen.queryByText("three")).toBeNull();
   });
 
-  it("dispatches a press with its context resolved against the data model", async () => {
-    const { onAction } = mount(
+  it("hands a component the action the card declared, and a press reaches the engine with its context resolved", async () => {
+    const { onAction, hostAction } = mount(
       [
         { id: "root", component: "Column", children: ["ok"] },
         {
@@ -99,6 +117,8 @@ describe("the binding over the node layer", () => {
       ],
       { name: "Ada" },
     );
+    // The single child reference arrived rendered under its own prop name.
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     });
@@ -109,9 +129,26 @@ describe("the binding over the node layer", () => {
       surfaceId: SURFACE,
       sourceComponentId: "ok",
     });
+    // A declared event goes through the engine, never straight to the host.
+    expect(hostAction).not.toHaveBeenCalled();
   });
 
-  it("writes a field's value back through its binding, and a sibling bound to the same path follows", () => {
+  it("hands an event the card did not declare to the host as the component sent it", async () => {
+    const { onAction, hostAction } = mount(
+      [
+        { id: "root", component: "Column", children: ["p"] },
+        { id: "p", component: "Probe" },
+      ],
+      {},
+    );
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "probe" }));
+    });
+    expect(hostAction).toHaveBeenCalledWith({ name: "synthesised", context: { from: "p" } });
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("writes a field's value back through onChange, and a sibling bound to the same path follows", () => {
     const { surface } = mount(
       [
         { id: "root", component: "Column", children: ["field", "echo"] },
@@ -126,6 +163,39 @@ describe("the binding over the node layer", () => {
     expect(surface?.dataModel.get("/name")).toBe("Grace");
     expect(screen.getByText("Grace")).toBeInTheDocument();
     expect((screen.getByLabelText("field") as HTMLInputElement).value).toBe("Grace");
+  });
+
+  it("gives a literal value no onChange: the field draws read-only and the data model stays untouched", () => {
+    const { surface } = mount(
+      [
+        { id: "root", component: "Column", children: ["field"] },
+        { id: "field", component: "Field", value: "fixed" },
+      ],
+      { name: "Ada" },
+    );
+    const field = screen.getByLabelText("field") as HTMLInputElement;
+    expect(field.value).toBe("fixed");
+    act(() => {
+      fireEvent.change(field, { target: { value: "Grace" } });
+    });
+    expect(field.value).toBe("fixed");
+    expect(surface?.dataModel.get("/name")).toBe("Ada");
+  });
+
+  it("lends every component the host's bindings and the component id", () => {
+    mount(
+      [
+        { id: "root", component: "Column", children: ["p"] },
+        { id: "p", component: "Probe" },
+      ],
+      {},
+      { readOnly: true, density: "compact", live: false },
+    );
+    const probe = screen.getByRole("button", { name: "probe" });
+    expect(probe).toHaveAttribute("data-id", "p");
+    expect(probe).toHaveAttribute("data-read-only", "true");
+    expect(probe).toHaveAttribute("data-density", "compact");
+    expect(probe).toHaveAttribute("data-live", "false");
   });
 
   it("reports a referenced unknown component by name, draws a diagnostic in its place and keeps its siblings", () => {
@@ -170,7 +240,7 @@ describe("the binding over the node layer", () => {
   });
 
   it("shows nothing, and throws nothing, for a surface whose root has not arrived", () => {
-    const engine = new Engine({ catalogueId: "easy-chat", views: [Text], onAction: () => {} });
+    const engine = new Engine({ catalogueId: "easy-chat", views, onAction: () => {} });
     engine.process([{ version: A2UI_VERSION, createSurface: { surfaceId: SURFACE, catalogId: "easy-chat" } }]);
     render(<SurfaceView surface={engine.surface(SURFACE)!} />);
     expect(screen.getByText("Nothing to show yet.")).toBeInTheDocument();

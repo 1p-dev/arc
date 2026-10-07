@@ -247,3 +247,7 @@ export const describeSchema = scrapeSchemaBehavior;
 
 /** Which props of a component schema reference children, and how. */
 export const refFields = extractRefFields;
+
+/** A component's properties as the card declared them, before resolution: the action events a view shows (S8). */
+export const rawProperties = (surface: EngineSurface, componentId: string): Record<string, unknown> | undefined =>
+  surface.componentsModel.componentsMap.get(componentId)?.properties;

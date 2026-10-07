@@ -1,7 +1,7 @@
 // Serves a built `ui/dist` the way the runtime serves the Control UI, for the
 // CSP and 320 px gates, when no runtime can run in the lane:
 //
-//   node --experimental-strip-types ui/src/components/ui-cards/spike/gates/serve-dist.mjs [port] [ui/dist]
+//   node --experimental-strip-types ui/src/components/ui-cards/host/gates/serve-dist.mjs [port] [ui/dist]
 //
 // The headers are the runtime's own: `Content-Security-Policy` from
 // `buildControlUiCspHeader` (with the inline-script hashes of index.html, as
@@ -10,11 +10,11 @@
 // sibling for assets when the client accepts it. Two extra routes exist for
 // the gates only:
 //
-//   /cards-spike.html    index.html plus a `#spike` mount and a boot module, so
-//                        the spike surface renders without a gateway behind
-//                        the app's connection gates. Everything that is not
-//                        the spike is hidden by one style rule.
-//   /cards-spike-boot.js imports the built SpikePage chunk and mounts it.
+//   /cards-gate.html     index.html plus a `#gate` mount and a boot module, so
+//                        the sample card renders on the real surface without a
+//                        gateway behind the app's connection gates. Everything
+//                        that is not the gate is hidden by one style rule.
+//   /cards-gate-boot.js  imports the built cards chunk and mounts the sample.
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
@@ -37,8 +37,8 @@ const types = {
   ".txt": "text/plain; charset=utf-8",
 };
 
-const spikeChunk = fs.readdirSync(path.join(dist, "assets")).find((f) => /^SpikePage-[^.]+\.js$/.test(f));
-if (!spikeChunk) throw new Error("no SpikePage chunk in dist/assets; build first");
+const cardsChunk = fs.readdirSync(path.join(dist, "assets")).find((f) => /^cards-chunk-[^.]+\.js$/.test(f));
+if (!cardsChunk) throw new Error("no cards-chunk-*.js in dist/assets; build first");
 
 function baseHeaders(res) {
   res.setHeader("X-Frame-Options", "DENY");
@@ -74,18 +74,18 @@ const indexHtml = () => fs.readFileSync(path.join(dist, "index.html"), "utf8");
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
-  if (url.pathname === "/cards-spike-boot.js") {
+  if (url.pathname === "/cards-gate-boot.js") {
     baseHeaders(res);
     res.setHeader("Content-Security-Policy", buildControlUiCspHeader());
     res.setHeader("Content-Type", types[".js"]);
     res.setHeader("Cache-Control", "no-cache");
-    res.end(`import("/assets/${spikeChunk}").then((m) => m.mountSpikePage(document.getElementById("spike")));\n`);
+    res.end(`import("/assets/${cardsChunk}").then((m) => m.mountGateSurface(document.getElementById("gate")));\n`);
     return;
   }
-  if (url.pathname === "/cards-spike.html") {
+  if (url.pathname === "/cards-gate.html") {
     const extra =
-      '<style>body > :not(#spike) { display: none !important; }</style>' +
-      '<div id="spike"></div><script type="module" src="/cards-spike-boot.js"></script>';
+      '<style>body > :not(#gate) { display: none !important; }</style>' +
+      '<div id="gate"></div><script type="module" src="/cards-gate-boot.js"></script>';
     sendHtml(res, indexHtml().replace("</body>", `${extra}</body>`));
     return;
   }
@@ -106,5 +106,5 @@ const server = http.createServer((req, res) => {
 });
 
 server.listen(port, "127.0.0.1", () => {
-  console.log(JSON.stringify({ listening: `http://127.0.0.1:${port}`, dist, spikeChunk, csp: buildControlUiCspHeader() }));
+  console.log(JSON.stringify({ listening: `http://127.0.0.1:${port}`, dist, cardsChunk, csp: buildControlUiCspHeader() }));
 });

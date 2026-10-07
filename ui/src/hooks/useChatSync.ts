@@ -58,6 +58,8 @@ import { hydrateMediaPathBlocks, rebuildManifestRowContent } from "@/lib/chat-at
 import { chatDebug } from "@/lib/chat-debug";
 import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { toGatewayAttachment } from "@/lib/gateway-attachment";
+import type { UiResponseEnvelope } from "@/components/ui-cards/host/uiResponse";
+import { pressRefusalReason, reportPressOutcome } from "@/components/ui-cards/chat/pressOutcomes";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import {
   CHAT_QUEUE_STORAGE_VERSION,
@@ -228,6 +230,8 @@ interface PendingSend extends PendingQueueItemBase {
    *  /model command turn, no second round-trip. Open key/value bag; validated
    *  runtime-side. Only set on the first message of a new chat. */
   sessionOverrides?: Record<string, unknown>;
+  /** A card press: the envelope the runtime reads beside the message (planning/ui-cards/BUILD.md S5). */
+  uiResponse?: UiResponseEnvelope;
   /** Durable runtime session-input receipt for a workspace-reference voice turn. */
   serverDeliveryId?: string;
   /** Fresh transport identity after a terminal server-delivery failure. */
@@ -317,6 +321,8 @@ interface StoredPendingSend {
   displayText?: string;
   suppressPreview?: boolean;
   sessionOverrides?: Record<string, unknown>;
+  /** A card press: the envelope the runtime reads beside the message (planning/ui-cards/BUILD.md S5). */
+  uiResponse?: UiResponseEnvelope;
   serverDeliveryId?: string;
   serverAttemptId?: string;
 }
@@ -350,6 +356,8 @@ export interface SendMessageOptions {
   suppressPreview?: boolean;
   /** Session-mode overrides forwarded to the `agent` RPC (see PendingSend). */
   sessionOverrides?: Record<string, unknown>;
+  /** A card press: the envelope the runtime reads beside the message (planning/ui-cards/BUILD.md S5). */
+  uiResponse?: UiResponseEnvelope;
   /** Fail before accepting a media hand-off unless its small outbox reference
    *  has been synchronously persisted. */
   requireDurableOutbox?: boolean;
@@ -2339,6 +2347,7 @@ function serializePendingQueueItem(pending: PendingQueueItem): StoredPendingQueu
     displayText: pending.displayText,
     suppressPreview: pending.suppressPreview,
     sessionOverrides: pending.sessionOverrides,
+    uiResponse: pending.uiResponse,
     serverDeliveryId: pending.serverDeliveryId,
     serverAttemptId: pending.serverAttemptId,
     // Deliberately do not persist status, interruption semantics, or
@@ -2379,6 +2388,7 @@ function deserializePendingQueueItem(
     displayText: stored.displayText,
     suppressPreview: stored.suppressPreview,
     sessionOverrides: stored.sessionOverrides,
+    uiResponse: stored.uiResponse,
     serverDeliveryId: stored.serverDeliveryId,
     serverAttemptId: stored.serverAttemptId,
     status: stored.serverDeliveryId ? "delivering" : undefined,
@@ -5741,6 +5751,7 @@ export function useChatSync(
         message: pending.text,
         idempotencyKey: pending.id,
         ...(attachments?.length ? { attachments } : {}),
+        ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
       });
       if (!res.ok) {
         if (handleInlineUserTurnRejection(pending, res)) {
@@ -5952,6 +5963,7 @@ export function useChatSync(
         sessionKey: pending.sessionKey,
         message: pending.text,
         idempotencyKey: pending.id,
+        ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
       });
       if (!res.ok) {
         restoreUnpersistedSend(pending, res.error, stringifyRunError(res.error, "") || undefined);
@@ -6172,11 +6184,20 @@ export function useChatSync(
         ...(pending.extraSystemPrompt ? { extraSystemPrompt: pending.extraSystemPrompt } : {}),
         ...(gatewayAttachments?.length ? { attachments: gatewayAttachments } : {}),
         ...(pending.sessionOverrides ? { sessionOverrides: pending.sessionOverrides } : {}),
+        ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
         idempotencyKey: pending.id,
       });
 
       if (!res.ok) {
         settleFailedSend();
+        if (pending.uiResponse) {
+          // A refused card press is final (planning/ui-cards/BUILD.md S5): the
+          // card shows the reason and the person presses again. Nothing is
+          // parked in Delivery, where a retry could only be refused again.
+          syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
+          reportPressOutcome(pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error) });
+          return;
+        }
         if (handleInlineUserTurnRejection(pending, res)) {
           return;
         }
@@ -6190,6 +6211,7 @@ export function useChatSync(
 
       const payload = res.payload as { runId?: string } | undefined;
       activeRunIdRef.current = payload?.runId ?? null;
+      if (pending.uiResponse) reportPressOutcome(pending.uiResponse.idempotencyKey, { ok: true });
       chatDebug.log(
         "ui",
         "send-response",
@@ -6400,6 +6422,7 @@ export function useChatSync(
             // anything carrying inline content. The runtime needs these to
             // decode a steered voice note into text on arrival.
             ...(pending.attachments?.length ? { attachments: pending.attachments } : {}),
+            ...(pending.uiResponse ? { uiResponse: pending.uiResponse } : {}),
             idempotencyKey: pending.id,
           });
           return { pending, response };
@@ -6421,6 +6444,12 @@ export function useChatSync(
         }
         const res = outcome.response;
         if (!res.ok) {
+          if (outcome.pending.uiResponse) {
+            // A refused card press is final (planning/ui-cards/BUILD.md S5); see sendImmediate.
+            syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== outcome.pending.id));
+            reportPressOutcome(outcome.pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error) });
+            continue;
+          }
           if (handleInlineUserTurnRejection(outcome.pending, res)) {
             continue;
           }
@@ -6442,6 +6471,7 @@ export function useChatSync(
           });
           continue;
         }
+        if (outcome.pending.uiResponse) reportPressOutcome(outcome.pending.uiResponse.idempotencyKey, { ok: true });
         chatDebug.log(
           "ui",
           "steer-response",
@@ -6712,6 +6742,7 @@ export function useChatSync(
       displayText,
       suppressPreview: options?.suppressPreview,
       sessionOverrides: options?.sessionOverrides,
+      uiResponse: options?.uiResponse,
       preview,
       previewPlacement: showInTimeline ? "timeline" : undefined,
       previewAfterSeq,

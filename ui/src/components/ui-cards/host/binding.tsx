@@ -1,24 +1,30 @@
 /**
- * A minimal React binding over the engine's node layer.
+ * The React binding over the engine's node layer, drawing S8 components.
  *
  * Adapted from `@a2ui/react` 0.12.0, `src/v0_9/A2uiSurface.tsx` (Copyright Google LLC,
  * Apache License 2.0, http://www.apache.org/licenses/LICENSE-2.0). What is kept:
  * the resolver-per-surface subscription through `useSyncExternalStore`, the
  * per-node props subscription and the placeholder states. What is dropped: the
  * `GenericBinder` render path, the child index that maps ids back to nodes, the
- * markdown context and the styled basic catalogue. A view here receives resolved
- * props and the child nodes themselves; it never looks a child up by id.
+ * markdown context and the styled basic catalogue.
  *
- * Props arrive from the resolver already resolved: a `ResolvedBinding` for every
- * dynamic value (unwrapped here, with `set` for a writable path), a closure for
- * every action, a node or a list of nodes for every child reference. Nested
- * objects are passed through as they are; none of the spike views need them.
+ * A node's props arrive from the resolver already resolved: a `ResolvedBinding`
+ * for every dynamic value (unwrapped here; its setter becomes `onChange` when
+ * the prop is `value`), a closure for every action, a node or a list of nodes
+ * for every child reference. The component then receives the S8 shape
+ * (components/contract.ts): resolved values, rendered children, an action prop
+ * as the `{ event }` the card declared, and `onAction(event)`, which runs the
+ * engine's closure for that event (the context resolved against the data
+ * model at press time) or, for an event the card did not declare, hands it to
+ * the host as it is.
  */
 import { createContext, memo, useCallback, useContext, useMemo, useSyncExternalStore, type FC, type ReactNode } from "react";
 import type { z } from "zod";
+import type { CaptureSecret, ComponentProps, Density, OpenLink, UiEvent } from "../components/contract";
 import {
   createResolver,
   isNode,
+  rawProperties,
   readSignal,
   unwrapBinding,
   watchSignal,
@@ -28,37 +34,29 @@ import {
   type ViewApi,
 } from "./engine";
 
-/** Whether any member of the union `T` declares the key `K` (ui/ compiles without strict null checks, so zod infers every key optional). */
-type HasKey<T, K extends string> = T extends unknown ? (K extends keyof T ? true : false) : never;
-/** Drops the `{ path }` and `{ call }` wire forms from a dynamic prop's type. */
-type DropDynamic<T> = T extends unknown ? (true extends HasKey<T, "path"> | HasKey<T, "call"> ? never : T) : never;
-
-/** A prop as a view sees it: actions are closures, child lists are nodes, bindings are values. */
-type Resolve<T> = true extends HasKey<NonNullable<T>, "event">
-  ? (() => void) | Extract<T, undefined>
-  : true extends HasKey<NonNullable<T>, "componentId">
-    ? EngineNode[] | Extract<T, undefined>
-    : DropDynamic<T>;
-
-export type Resolved<T> = { [K in keyof T]: Resolve<T[K]> };
-
-export type ViewProps<P> = {
-  props: P;
-  /** Writes a value back to the data model through the prop's binding; a no-op for a literal. */
-  set: (name: keyof P & string, value: unknown) => void;
-  node: EngineNode;
-  /** Renders a child node, a list of child nodes, or nothing. */
-  renderChild: (child: unknown) => ReactNode;
-};
-
+/** A catalogue entry the binding can draw: the engine's api plus the component and what its props refer to. */
 export type View<S extends z.ZodTypeAny = z.ZodTypeAny> = ViewApi & {
   schema: S;
-  view: FC<ViewProps<Resolved<z.infer<S>>>>;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  view: FC<ComponentProps<any>>;
+  /** Props that reference other components, and how (from the catalogue's `child` and `children` kinds). */
+  refs: ReadonlyMap<string, "single" | "list">;
+  /** Props that carry an action. */
+  actions: ReadonlySet<string>;
 };
 
-export function defineView<S extends z.ZodTypeAny>(name: string, schema: S, view: FC<ViewProps<Resolved<z.infer<S>>>>): View<S> {
-  return { name, schema, view };
-}
+/** What the host lends every component (DESIGN.md 3). */
+export type HostBindings = {
+  onAction: (event: UiEvent) => void;
+  readOnly: boolean;
+  density: Density;
+  live: boolean;
+  captureSecret?: CaptureSecret;
+  openLink?: OpenLink;
+};
+
+const HostContext = createContext<HostBindings>({ onAction: () => {}, readOnly: true, density: "comfortable", live: false });
+export const HostProvider = HostContext.Provider;
 
 const SurfaceContext = createContext<EngineSurface | null>(null);
 
@@ -72,7 +70,8 @@ function useSignalValue<T>(signal: Signal<T>): T {
   return useSyncExternalStore(subscribe, getSnapshot);
 }
 
-function toViewProps(raw: Record<string, unknown>) {
+/** Resolved props with their bindings unwrapped, and the setters of the writable ones. */
+function splitProps(raw: Record<string, unknown>) {
   const props: Record<string, unknown> = {};
   const setters = new Map<string, (value: unknown) => void>();
   for (const [key, value] of Object.entries(raw)) {
@@ -84,13 +83,23 @@ function toViewProps(raw: Record<string, unknown>) {
       props[key] = value;
     }
   }
-  const set = (name: string, value: unknown) => setters.get(name)?.(value);
-  return { props, set };
+  return { props, setters };
+}
+
+const isEvent = (value: unknown): value is UiEvent =>
+  typeof value === "object" && value !== null && typeof (value as { name?: unknown }).name === "string";
+
+/** The `{ event }` a card declared on an action prop, or nothing when the prop is absent or malformed. */
+function declaredAction(raw: unknown): { event: UiEvent } | undefined {
+  const event = (raw as { event?: unknown } | undefined)?.event;
+  return isEvent(event) ? { event } : undefined;
 }
 
 const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
+  const surface = useContext(SurfaceContext);
+  const host = useContext(HostContext);
   const resolved = useSignalValue(node.props);
-  const { props, set } = useMemo(() => toViewProps(resolved), [resolved]);
+  const { props, setters } = useMemo(() => splitProps(resolved), [resolved]);
   const renderChild = useCallback((child: unknown): ReactNode => {
     if (Array.isArray(child)) {
       return child.map((item) => (isNode(item) ? <NodeView key={item.instanceId} node={item} /> : null));
@@ -111,7 +120,45 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   const impl = node.impl as View | undefined;
   if (!impl?.view) return null;
   const Impl = impl.view;
-  return <Impl props={props as never} set={set as never} node={node} renderChild={renderChild} />;
+
+  const declared = surface ? rawProperties(surface, node.componentId) : undefined;
+  const rendered: Record<string, unknown> = { ...props };
+  let children: ReactNode;
+  for (const [name] of impl.refs) {
+    const drawn = renderChild(props[name]);
+    if (name === "children") children = drawn;
+    else rendered[name] = drawn;
+  }
+  const closures = new Map<string, () => void>();
+  for (const name of impl.actions) {
+    const closure = props[name];
+    const action = declaredAction(declared?.[name]);
+    rendered[name] = action;
+    if (action && typeof closure === "function") closures.set(action.event.name, closure as () => void);
+  }
+  const onAction = (event: UiEvent) => {
+    const closure = closures.get(event.name);
+    if (closure) closure();
+    else host.onAction(event);
+  };
+  const setValue = setters.get("value");
+  const onChange = setValue ? (value: unknown) => setValue(value) : undefined;
+
+  return (
+    <Impl
+      {...rendered}
+      id={node.componentId}
+      onAction={onAction}
+      onChange={onChange}
+      readOnly={host.readOnly}
+      density={host.density}
+      live={host.live}
+      captureSecret={host.captureSecret /* secret-scan-ok */}
+      openLink={host.openLink}
+    >
+      {children}
+    </Impl>
+  );
 });
 
 /** Renders one surface: a resolver is created on mount and disposed on unmount. */
