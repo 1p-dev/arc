@@ -1,3 +1,4 @@
+import { VAULT_PATH_PATTERN } from "../canon/a2ui-chat-catalogue.mjs";
 import type { CardSpec } from "./types.js";
 
 /**
@@ -22,8 +23,6 @@ export type DeclaredField = {
   /** The values the field may take, when the component lists them. */
   options?: string[];
 };
-
-export const VAULT_PATH_PREFIX = "/__vault/";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -89,7 +88,8 @@ export function collectDeclaredFields(spec: CardSpec, data: Record<string, unkno
         continue;
       }
       const path = readBinding(value);
-      if (!path || path.startsWith(VAULT_PATH_PREFIX)) {
+      // A vault path is a capture, never a value a press carries (the canon owns the pattern).
+      if (!path || VAULT_PATH_PATTERN.test(path)) {
         continue;
       }
       const key = pathKey(path);

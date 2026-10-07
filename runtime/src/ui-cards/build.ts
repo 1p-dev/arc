@@ -1,6 +1,6 @@
 import { collectDeclaredActions, readDataPath } from "./spec-fields.js";
 import type { CardLimits, CardRecord, CardSpec, CardState, ExpandTemplate, LocatedError, ValidateCardStructure } from "./types.js";
-import { type A2uiSchemas, type CardValidator, createCardValidator, VAULT_DATA_KEY } from "./validate.js";
+import { type A2uiSchemas, type CardValidator, createCardValidator, type ValidateDataModel, VAULT_DATA_KEY } from "./validate.js";
 
 /**
  * The pure half of `ui_show` and `ui_update`: the same arguments produce the
@@ -15,6 +15,8 @@ export type ShowArgs = Record<string, unknown>;
 
 export type CardBuildDeps = {
   validate: ValidateCardStructure;
+  /** The catalogue's data model rules (seam S1, additive); the validator restates them when absent. */
+  validateDataModel?: ValidateDataModel;
   expand: ExpandTemplate;
   limits: CardLimits;
   catalogue: string;
@@ -53,6 +55,7 @@ export function createCardBuilder(deps: CardBuildDeps): {
   const validator = createCardValidator({
     validateCardStructure: deps.validate,
     limits: deps.limits,
+    ...(deps.validateDataModel ? { validateDataModel: deps.validateDataModel } : {}),
     ...(deps.schemas ? { schemas: deps.schemas } : {}),
   });
 
@@ -99,7 +102,11 @@ export function createCardBuilder(deps: CardBuildDeps): {
 
     if (hasTemplate) {
       const name = (args.template as string).trim();
-      const expanded = deps.expand(name, data, { limits: deps.limits, sessionKey: ctx.sessionKey, agentId: ctx.agentId, projectId });
+      // The tool's `title` is the card's heading, and so is a template's own
+      // `title` field: the agent says it once. Every built-in template admits
+      // `title` in its data; the data's own value wins when both are given.
+      const templateData = Object.prototype.hasOwnProperty.call(data, "title") ? data : { title, ...data };
+      const expanded = deps.expand(name, templateData, { limits: deps.limits, sessionKey: ctx.sessionKey, agentId: ctx.agentId, projectId });
       if (!expanded.ok) {
         // The expander locates errors in its own data (`/body`); the agent
         // passed that data as `data`, so it is told `/data/body`. An error on
@@ -114,6 +121,8 @@ export function createCardBuilder(deps: CardBuildDeps): {
       model = expanded.data;
       finalActions = requestedFinal ?? expanded.finalActions;
       wait = wait ?? expanded.wait;
+      // `args` is what the agent passed; the rebuild replays the tool call's
+      // own arguments and seeds the title again the same way.
       template = { name, version: expanded.version ?? 1, args: data };
       resolvedTitle = title || expanded.title || title;
     } else {

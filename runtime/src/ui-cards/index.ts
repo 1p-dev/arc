@@ -10,7 +10,7 @@ import type { GatewayClient } from "../gateway/server-methods/types.js";
 import { isChatUiClient } from "../utils/message-channel.js";
 import { type AcceptUiResponseResult, createUiResponseAcceptor, type UiResponseAcceptor, type UiResponseRefusal } from "./accept.js";
 import type { CardBuildDeps } from "./build.js";
-import { neutraliseForgedUiResponseMarkers } from "./compose.js";
+import { setAcceptedPressKeyLookup } from "./press-keys.js";
 import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
 import { createUiCardsHandlers } from "./rpc.js";
 import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
@@ -18,6 +18,7 @@ import type { CardRecord } from "./types.js";
 import { ensureUiCardsTranscriptWatch } from "./watch.js";
 
 export type { AcceptUiResponseResult, UiResponseAcceptance, UiResponseRefusal, UiResponseRefusalReason } from "./accept.js";
+export { neutraliseUiResponseMarkersForModel } from "./model-context.js";
 export type { CardRecord, CardSpec, CardState, UiResponse } from "./types.js";
 
 /**
@@ -108,6 +109,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
   const store = createUiInstancesStore({ db, now });
   const deps: CardBuildDeps = {
     validate: params.validate,
+    ...(params.validateDataModel ? { validateDataModel: params.validateDataModel } : {}),
     expand: params.expand,
     limits: params.limits,
     catalogue: params.catalogue,
@@ -129,6 +131,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
     return rebuildSessionCards({ entries, sessionKey, agentId, deps });
   };
   const stopWatch = ensureUiCardsTranscriptWatch(store);
+  setAcceptedPressKeyLookup((key) => store.hasPressKey(key));
   const runtime: UiCardsRuntime = {
     store,
     accept: createUiResponseAcceptor({ store, now, limits: params.limits }),
@@ -138,6 +141,7 @@ export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
       stopWatch();
       if (current === runtime) {
         current = null;
+        setAcceptedPressKeyLookup(null);
       }
     },
   };
@@ -213,11 +217,27 @@ export function uiResponseRefusalError(refusal: UiResponseRefusal) {
 }
 
 /**
- * Marker hygiene where history becomes model context: a `ui_response` marker
- * on a user message that was not a press this runtime accepted is escaped.
- * Before the install, every marker is treated as unverified.
+ * A session whose transcript was deleted, trashed or restored no longer
+ * matches its rows: mark them stale so the next read rebuilds. The mutation
+ * stream covers rewind, reset and truncation; delete and restore publish no
+ * mutation, so their handlers call this. A no-op before the install.
  */
-export function neutraliseUiResponseMarkersForModel<T extends { role?: unknown; content?: unknown }>(messages: T[]): T[] {
-  const store = current?.store;
-  return neutraliseForgedUiResponseMarkers(messages, (key) => (store ? store.hasPressKey(key) : false));
+export function markUiCardsSessionStale(sessionKey: string): number {
+  try {
+    return current?.store.markStaleBySession(sessionKey) ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * The per-run tool factories the core registrar binds (`core-tools-install.ts`):
+ * nothing before the boot install, the installed runtime's tools after it.
+ */
+export function uiShowToolFactory(ctx: UiToolContext): UiTool | null {
+  return current?.tools.uiShow(ctx) ?? null;
+}
+
+export function uiUpdateToolFactory(ctx: UiToolContext): UiTool | null {
+  return current?.tools.uiUpdate(ctx) ?? null;
 }

@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import type { ErrorObject, ValidateFunction } from "ajv";
+import { A2UI_VERSION } from "../canon/a2ui-chat-catalogue.mjs";
 import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 
 /**
@@ -252,7 +253,7 @@ export function createCardValidator(params: {
           return take(errors);
         }
         if (check.envelope) {
-          const message = { version: card.version ?? "v0.9.1", updateComponents: { surfaceId: SURFACE_ID, components: card.components } };
+          const message = { version: card.version ?? A2UI_VERSION, updateComponents: { surfaceId: SURFACE_ID, components: card.components } };
           if (!check.envelope(message)) {
             const leaf = (check.envelope.errors ?? []).filter((error) => error.keyword !== "oneOf" && error.keyword !== "anyOf");
             // The envelope is a oneOf over message kinds; its own summary line

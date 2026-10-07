@@ -182,6 +182,7 @@ import { installSilentExitReminderHook } from "./silent-exit-reminder.js";
 import { registerSpawnNoopGuard } from "./spawn-noop-guard.js";
 import { ensureToolsDenied, registerToolDenyHook } from "./tool-deny.js";
 import { installUnattendedPromiseGuard } from "./unattended-promise-guard.js";
+import { installUiCardsAtBoot } from "../../ui-cards/boot.js";
 import { registerWebhookIngressRoute } from "./webhooks/webhookIngress.js";
 import { registerWebhookVerbs } from "./webhooks/webhookVerbs.js";
 
@@ -407,6 +408,11 @@ export function installEasyRegistrations({ cfg, log }: EasyRegistrationsInput): 
     warn: (message: string) => api.logger?.warn?.(message),
   });
   installFlowRuntimeCredentialExecutor();
+  // UI cards (planning/ui-cards): the store over easy.db, the acceptor the
+  // doors call, the per-run tool factories and the answer watcher, wired to
+  // the catalogue, the expander and the vendored schemas. After the
+  // migrations (the table is in place) and before the first run.
+  bootTimeSync("ui-cards:install", () => installUiCardsAtBoot());
   registerFlowRuntimeGateway(api);
   registerFlowTriggerGateway(api);
   registerFlowProviderGateway(api);
