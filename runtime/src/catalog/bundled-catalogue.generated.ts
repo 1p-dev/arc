@@ -11,7 +11,7 @@
 
 export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
   "schemaVersion": 1,
-  "revision": 179,
+  "revision": 180,
   "news": "## New models and providers\\n\\n### New models\\n\\nNewest first:\\n\\n- **Claude Sonnet 5.5**, on Anthropic, Anthropic on Vertex, OpenRouter, Venice and Vercel AI Gateway.\\n- **Eleven v4 and Eleven v4 Turbo**, on ElevenLabs: its most expressive speech models, in 85 languages, with v4 Turbo the low-latency one for spoken replies. Live calls keep Eleven Flash v2.5 for now.\\n- **Claude Opus 5.5**, on Anthropic, Anthropic on Vertex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway.\\n- **GPT-6 Sol and GPT-6 Luna**, on OpenAI, OpenAI Codex, GitHub Copilot, OpenCode Zen, OpenRouter, Venice and Vercel AI Gateway, and Luna on OpenCode Go too.\\n- **MiMo V2.6 Pro and MiMo V2.6 Flash**, on Xiaomi MiMo and OpenCode Go.\\n- **Grok 4.7**, on xAI, GitHub Copilot and OpenRouter.\\n- **Doubao Seed 2.1 Pro, Seed 2.1 Lite and Seed Evolving**, on the Volcengine Coding Plan.\\n- **Qwen3.8 Max and Qwen3.8 Flash**, on Alibaba Model Studio and OpenCode Go.\\n- **Nemotron 3.5 Lightning** and **Nemotron 3 Nano Omni**, on NVIDIA.\\n- **Qwen3.7 Plus and Qwen3.7 Flash**, on Alibaba Model Studio.\\n- **Mistral Medium 3.5 and Mistral Small 4**, on Mistral.\\n- **Venice Uncensored 1.2**, on Venice, and **MiniMax M2.7**, on MiniMax.\\n- For voice and embeddings: **GPT Realtime 2.1** and **GPT Transcribe** on OpenAI, **Grok TTS** and **Grok Voice Transcribe 2.0** on xAI, **Voxtral Mini Transcribe 2** on Mistral, **Gemini Embedding 2** on Google and **Voyage 4** on Voyage.\\n\\n### New providers\\n\\n- **Easy Provider** transcribes your voice notes, included with Easy and on from the start. It only transcribes voice.\\n- Connect the rest under Admin, Models, Providers, Add provider, More providers: OpenCode Zen and OpenCode Go, Vercel AI Gateway, Venice, Together AI, Chutes, Synthetic, Hugging Face, DeepSeek, Mistral, MiniMax, Xiaomi MiMo, Alibaba Model Studio, the Volcengine Coding Plan, the Qianfan Token Plan and NVIDIA.\\n\\n### Replaced models\\n\\nA saved choice moves to the new model on its own:\\n\\n- Claude Sonnet 5 moves to Claude Sonnet 5.5, except on GitHub Copilot, Venice and OpenCode Zen, where Sonnet 5 stays.\\n- Eleven v3 moves to Eleven v4, which now narrates. Voices cloned before Eleven v4 may need retraining in ElevenLabs to sound their best.\\n- Claude Opus 5 and Claude Opus 4.8 move to Claude Opus 5.5.\\n- GPT-5.5 and the GPT-5.6 models move to GPT-6 Sol and GPT-6 Luna, and GPT-5.5 Pro to GPT-6 Astra.\\n- Grok 4.6 and Grok 4.5 move to Grok 4.7.\\n- Gemini 3.7, 3.6 and 3.5 Flash move to Gemini 3.8 Flash.\\n- GLM 5.2 and GLM 5.1 move to GLM 5.3, and DeepSeek V4 Flash to DeepSeek V4.1 Flash.\\n- GPT Image 1 moves to GPT Image 2.\\n- GPT-4o mini Transcribe, GPT-4o Transcribe and Whisper move to GPT Transcribe, on OpenAI.\\n\\n### New model pages\\n\\nUnder Admin, Models: **Voice Models**, **Embedding Models** and **Judgement Models**, a **Vision** tab in Image Models, and a **Web Search** tab in Agent Models.",
   "newsHistory": [],
   "providers": [
@@ -22,8 +22,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "anthropic",
-      "sha256": "6ec79ceece9e31fcb11502abd55a40f0d66168413c6483ed959edcf00cbb5745",
-      "url": "anthropic.6ec79ceece9e31fc.json"
+      "sha256": "16936a7954c02bcb107e8398ea44f06f7c608f6f270e39d0b4b454fce0da5827",
+      "url": "anthropic.16936a7954c02bcb.json"
     },
     {
       "id": "openai",
@@ -127,13 +127,13 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "openrouter",
-      "sha256": "5f7b7558107379131e6ea8586b068b1c59b5c0f5dd4390cdf95e48551c9e242a",
-      "url": "openrouter.5f7b755810737913.json"
+      "sha256": "f3173d5fbd14e50950fa9a1d0a70ea2084e3af6ac8061ef74d76dc3733eef8f2",
+      "url": "openrouter.f3173d5fbd14e509.json"
     },
     {
       "id": "anthropic-vertex",
-      "sha256": "28756a5c02a599ab9f5553e598091de79ab569bc960b91a3ce555a21f215af74",
-      "url": "anthropic-vertex.28756a5c02a599ab.json"
+      "sha256": "bcb231b7f9b6e8f8d4a4e941440716cc647665bb2ddbf3a2e1df76bc3138e522",
+      "url": "anthropic-vertex.bcb231b7f9b6e8f8.json"
     },
     {
       "id": "volcengine-plan",
@@ -1103,7 +1103,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "cost": {
         "input": 2,
         "output": 10,
-        "cacheRead": 0.2,
+        "cacheRead": 0.1,
         "cacheWrite": 4
       },
       "grades": {
@@ -1151,7 +1151,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding, documents and agent work",
-      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half Sonnet 5's $0.20 since 7 Oct 2026).",
       "docs": "https://platform.claude.com/docs/en/models/sonnet-5-5/overview",
       "knowledgeCutoff": "2026-06"
     },
@@ -7460,7 +7460,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "cost": {
         "input": 2,
         "output": 10,
-        "cacheRead": 0.2,
+        "cacheRead": 0.1,
         "cacheWrite": 2.5
       },
       "grades": {
@@ -7488,7 +7488,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding and agent work, through OpenRouter",
-      "description": "Claude Sonnet 5.5 through OpenRouter: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "description": "Claude Sonnet 5.5 through OpenRouter: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-sonnet-5.5",
       "knowledgeCutoff": "2026-06"
     },
@@ -8254,7 +8254,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "cost": {
         "input": 2,
         "output": 10,
-        "cacheRead": 0.2,
+        "cacheRead": 0.1,
         "cacheWrite": 4
       },
       "grades": {
@@ -8301,7 +8301,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "forcedToolChoice": false,
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding, documents and agent work",
-      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half Sonnet 5's $0.20 since 7 Oct 2026).",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5-5",
       "knowledgeCutoff": "2026-06"
     },

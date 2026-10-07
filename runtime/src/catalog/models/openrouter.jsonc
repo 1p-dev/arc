@@ -104,8 +104,9 @@
       "input": ["text", "image"],
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      // $2/$10; cache reads $0.20; five-minute cache writes $2.50: Sonnet 5's prices.
-      "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
+      // $2/$10; cache reads $0.10; five-minute cache writes $2.50 (https://openrouter.ai/api/v1/models, read
+      // 2026-10-07: input_cache_read 0.0000001; it was $0.20, Sonnet 5's price, on 2026-09-28).
+      "cost": { "input": 2, "output": 10, "cacheRead": 0.1, "cacheWrite": 2.5 },
       // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
       // Sonnet 5's 6 plus one; speed 5 at low, at least Sonnet 5's 5 on this provider, as the maker reports 5.5
       // faster.
@@ -122,7 +123,7 @@
       // Claude Sonnet 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding and agent work, through OpenRouter",
-      "description": "Claude Sonnet 5.5 through OpenRouter: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.20 cache reads, $2.50 cache writes.",
+      "description": "Claude Sonnet 5.5 through OpenRouter: Anthropic's successor to Sonnet 5, strongest at well-scoped everyday coding and document work and over 30% faster than Sonnet 5, with a 1M-token context, 128K output and vision, at Anthropic's own price. $2/$10 per 1M tokens, $0.10 cache reads, $2.50 cache writes.",
       "docs": "https://openrouter.ai/anthropic/claude-sonnet-5.5",
       // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
@@ -502,7 +503,8 @@
     // router: pins move, not drop.
     "auto": "anthropic/claude-opus-5.5",
     // Claude Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same $2/$10, $0.20 cache reads and $2.50 cache writes on
-    // OpenRouter (https://openrouter.ai/api/v1/models, read 2026-09-28), and the newer model.
+    // OpenRouter (https://openrouter.ai/api/v1/models, read 2026-09-28; Sonnet 5.5's reads fell to $0.10 on
+    // 2026-10-07), and the newer model.
     "anthropic/claude-sonnet-5": "anthropic/claude-sonnet-5.5",
   },
   "removed": [],

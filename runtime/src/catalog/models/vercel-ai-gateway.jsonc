@@ -169,7 +169,9 @@
       "input": ["text", "image"],
       "contextWindow": 1000000,
       "maxTokens": 128000,
-      // $2/$10; cache reads $0.20; five-minute cache writes $2.50: Sonnet 5's prices.
+      // $2/$10; cache reads $0.20; five-minute cache writes $2.50: Sonnet 5's prices. Re-read 2026-10-07
+      // (https://ai-gateway.vercel.sh/v1/models): Vercel still lists input_cache_read 0.0000002 for Sonnet 5.5, although
+      // Anthropic cut its own reads to $0.10 that day, so the row keeps $0.20 until Vercel's list moves.
       "cost": { "input": 2, "output": 10, "cacheRead": 0.2, "cacheWrite": 2.5 },
       // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
       // Sonnet 5's 6 plus one; speed 5 at low, at least Sonnet 5's 5 on this provider, as the maker reports 5.5

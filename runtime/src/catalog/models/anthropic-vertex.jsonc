@@ -162,8 +162,8 @@
     // 2026-09-28): Claude Sonnet 5.5, model id claude-sonnet-5-5, GA, released 28 Sep 2026; 1,000,000 / 128,000
     // tokens; text, image and PDF in; retirement not sooner than 28 Sep 2027. It adds `between_tools` as its lowest
     // thinking setting and does not support {"type": "disabled"}. Global $2 / $10, one-hour cache write $4, cache hit
-    // $0.20 (https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing, read 2026-09-28): Sonnet
-    // 5's prices.
+    // $0.10 (https://cloud.google.com/gemini-enterprise-agent-platform/generative-ai/pricing, read 2026-10-07; it was
+    // $0.20, Sonnet 5's price, when first read on 2026-09-28; Anthropic cut Sonnet 5.5's reads on 2026-10-07).
     {
       "id": "claude-sonnet-5-5",
       "name": "Claude Sonnet 5.5",
@@ -176,7 +176,7 @@
       "cost": {
         "input": 2,
         "output": 10,
-        "cacheRead": 0.2,
+        "cacheRead": 0.1,
         "cacheWrite": 4,
       },
       // Grades: an estimate until an Artificial Analysis API read (anthropic.jsonc gives the evidence): power 7,
@@ -213,7 +213,7 @@
       "forcedToolChoice": false,
       "releasedAt": "2026-09-28",
       "tagline": "Fast Claude for everyday coding, documents and agent work",
-      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.20 cache reads, the same as Sonnet 5.",
+      "description": "Claude Sonnet 5.5 (28 Sep 2026): Anthropic's successor to Sonnet 5, strongest at well-scoped everyday work: building features, fixing bugs and making polished documents, slides and spreadsheets. Anthropic reports it runs over 30% faster than Sonnet 5 and costs up to 30% less per task. Adaptive thinking on by default, a 1M-token context and 128K output. $2/$10 per 1M tokens with $0.10 cache reads (half Sonnet 5's $0.20 since 7 Oct 2026).",
       "docs": "https://docs.cloud.google.com/gemini-enterprise-agent-platform/models/partner-models/claude/sonnet-5-5",
       // Anthropic's model page, "Reliable knowledge cutoff": Jun 2026
       // (platform.claude.com/docs/en/models/sonnet-5-5/overview)
@@ -277,8 +277,8 @@
   // claude-sonnet-4-6) and every older Claude a Vertex pin may name, including Vertex's @-dated spellings from
   // Anthropic's table.
   "superseded": {
-    // Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same global $2 / $10, $0.20 cache hit and $4 one-hour cache write, and
-    // the newer model. Every Sonnet id that pointed at Sonnet 5 now points at Sonnet 5.5, one step.
+    // Sonnet 5 -> Sonnet 5.5 (2026-09-28): the same global $2 / $10, $0.20 cache hit (Sonnet 5.5's fell to $0.10 on
+    // 2026-10-07) and $4 one-hour cache write, and the newer model. Every Sonnet id that pointed at Sonnet 5 now points at Sonnet 5.5, one step.
     "claude-sonnet-5": "claude-sonnet-5-5",
     "claude-opus-4": "claude-opus-5-5",
     "claude-opus-4-1": "claude-opus-5-5",
