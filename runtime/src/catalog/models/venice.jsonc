@@ -121,6 +121,12 @@
         "default": "high",
         "note": "Always thinks; effort is reasoning_effort low, medium or high.",
       },
+      // Anthropic refuses a FORCED tool choice on Opus 5.5 (anthropic.jsonc), and Venice's list names this row Claude
+      // Opus 5.5, with Anthropic's description, 1M context and 128K output, "privacy": "anonymized" (a proxy), and
+      // function calling (https://api.venice.ai/api/v1/models, read 2026-10-08). Venice says nothing of tool_choice, so
+      // this rests on the row being Anthropic's model, as the Sonnet 5.5 row below does; a forced choice is sent as auto,
+      // which is safe if Venice would have passed it. A live probe is pending.
+      "forcedToolChoice": false,
       // Claude Opus 5.5's public release, as anthropic.jsonc records it.
       "releasedAt": "2026-09-22",
       "tagline": "Anthropic's flagship Claude, through Venice",

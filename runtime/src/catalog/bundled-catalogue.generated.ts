@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "ce72d779eaa1c4ee56d97a26f97c808e036e97a5105750539e35314ae80c2e27",
-      "url": "venice.ce72d779eaa1c4ee.json"
+      "sha256": "c02c776012b3b7335d87c10d4420821a57612ac67ad17d0945fd921b5fe118b2",
+      "url": "venice.c02c776012b3b733.json"
     },
     {
       "id": "xiaomi",
@@ -4687,6 +4687,7 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
         "default": "high",
         "note": "Always thinks; effort is reasoning_effort low, medium or high."
       },
+      "forcedToolChoice": false,
       "releasedAt": "2026-09-22",
       "tagline": "Anthropic's flagship Claude, through Venice",
       "description": "Claude Opus 5.5 on Venice: Anthropic's flagship for long-running agentic coding and knowledge work, with a 1M-token context, 128K output and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $4.80/$24 per 1M tokens, $0.24 cache reads, $6 cache writes.",
