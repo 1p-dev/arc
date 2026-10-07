@@ -1,0 +1,135 @@
+{
+  "type": "search",
+  "query": {
+    "original": "brave browser",
+    "show_strict_warning": false,
+    "is_navigational": false,
+    "is_news_breaking": false,
+    "spellcheck_off": true,
+    "country": "us",
+    "bad_results": false,
+    "should_fallback": false,
+    "postal_code": "",
+    "city": "",
+    "header_country": "",
+    "more_results_available": true,
+    "state": ""
+  },
+  "mixed": {
+    "type": "mixed",
+    "main": [
+      { "type": "web", "index": 0, "all": false },
+      { "type": "web", "index": 1, "all": false },
+      { "type": "web", "index": 2, "all": false },
+      { "type": "web", "index": 3, "all": false }
+    ],
+    "top": [],
+    "side": []
+  },
+  "web": {
+    "type": "search",
+    "family_friendly": true,
+    "results": [
+      {
+        "title": "Brave (web browser) - Wikipedia",
+        "url": "https://en.wikipedia.org/wiki/Brave_(web_browser)",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "<strong>Brave</strong> is a free and open-source web <strong>browser</strong> developed by Brave Software, Inc. based on the Chromium web browser.",
+        "page_age": "2026-09-30T11:02:41",
+        "profile": {
+          "name": "Wikipedia",
+          "url": "https://en.wikipedia.org/wiki/Brave_(web_browser)",
+          "long_name": "en.wikipedia.org",
+          "img": "https://imgs.search.brave.com/OOe1G-rkghUvMSIkzHlWxBsg55ivv6q0TvyxL4GEl7A/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNjQwNGZhZWY0/ZTQ1YWUzYzQ3MDUw/MmMzMGY3NTQ0ZjNj/NDUwMDk5ZTI3MWRk/NWYyNTM4N2UwOTE0/NTI3ZDQzNy9lbi53/aWtpcGVkaWEub3Jn/Lw"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "en.wikipedia.org",
+          "hostname": "en.wikipedia.org",
+          "favicon": "https://imgs.search.brave.com/OOe1G-rkghUvMSIkzHlWxBsg55ivv6q0TvyxL4GEl7A/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvNjQwNGZhZWY0/ZTQ1YWUzYzQ3MDUw/MmMzMGY3NTQ0ZjNj/NDUwMDk5ZTI3MWRk/NWYyNTM4N2UwOTE0/NTI3ZDQzNy9lbi53/aWtpcGVkaWEub3Jn/Lw",
+          "path": "› wiki  › Brave_(web_browser)"
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/HFelgdm6HlJHOj5ZSxWCgGgsKeFsas_xLvwfVYTKFqM/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly91cGxv/YWQud2lraW1lZGlh/Lm9yZy93aWtpcGVk/aWEvY29tbW9ucy90/aHVtYi8wLzBjL0Jy/YXZlX2xvZ29fMjAy/Mi5zdmcvMTIwMHB4/LUJyYXZlX2xvZ29f/MjAyMi5zdmcucG5n",
+          "original": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/0c/Brave_logo_2022.svg/1200px-Brave_logo_2022.svg.png",
+          "logo": false
+        },
+        "age": "1 week ago"
+      },
+      {
+        "title": "Brave Browser: Private, Secure & Fast",
+        "url": "https://brave.com/",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "The <strong>Brave browser</strong> is a fast, private and secure web browser for PC, Mac and mobile.",
+        "profile": {
+          "name": "Brave",
+          "url": "https://brave.com/",
+          "long_name": "brave.com",
+          "img": "https://imgs.search.brave.com/BP8M4CTJIgzcyml0OnZU8lODr2VU6rgSACmX7uTZhPw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYTNmMWI3ZjBj/MmM3YTdhNWExYzRk/OGI5ZTBmMmEzYjRj/NWQ2ZTdmODA5MWEy/YjNjNGQ1ZTZmNzA4/MTkyYTNiNC9icmF2/ZS5jb20v"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "brave.com",
+          "hostname": "brave.com",
+          "favicon": "https://imgs.search.brave.com/BP8M4CTJIgzcyml0OnZU8lODr2VU6rgSACmX7uTZhPw/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvYTNmMWI3ZjBj/MmM3YTdhNWExYzRk/OGI5ZTBmMmEzYjRj/NWQ2ZTdmODA5MWEy/YjNjNGQ1ZTZmNzA4/MTkyYTNiNC9icmF2/ZS5jb20v",
+          "path": ""
+        },
+        "thumbnail": {
+          "src": "https://imgs.search.brave.com/2JqfmPRMPQ2DWvhor0HbKX8QqC1tPdoTRLdx43feX8s/rs:fit:200:200:1:0/g:ce/aHR0cHM6Ly9icmF2/ZS5jb20vc3RhdGlj/LWFzc2V0cy9pbWFn/ZXMvb3B0aW1pemVk/L2JyYXZlLWJyb3dz/ZXIvaW1hZ2VzL29n/LWltYWdlLnBuZw",
+          "original": "https://brave.com/static-assets/images/optimized/brave-browser/images/og-image.png",
+          "logo": false
+        }
+      },
+      {
+        "title": "GitHub - brave/brave-browser: Brave browser for Android, iOS, Linux, macOS, Windows.",
+        "url": "https://github.com/brave/brave-browser",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "Brave browser for Android, iOS, Linux, macOS, Windows. Contribute to brave/brave-browser development by creating an account on GitHub.",
+        "profile": {
+          "name": "GitHub",
+          "url": "https://github.com/brave/brave-browser",
+          "long_name": "github.com",
+          "img": "https://imgs.search.brave.com/KVL3-T_SBj6AsvnOSDGJH80gmZsPuvwQE0qYB92tNLA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMGY5ZThkN2M2/YjVhNDkzODI3MTYw/NTFmMmUzZDRjNWI2/YTc5ODgxNzI2MzU0/ZjRlM2QyYzFiMGE5/OTg4Nzc2Ni9naXRo/dWIuY29tLw"
+        },
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false,
+        "meta_url": {
+          "scheme": "https",
+          "netloc": "github.com",
+          "hostname": "github.com",
+          "favicon": "https://imgs.search.brave.com/KVL3-T_SBj6AsvnOSDGJH80gmZsPuvwQE0qYB92tNLA/rs:fit:32:32:1:0/g:ce/aHR0cDovL2Zhdmlj/b25zLnNlYXJjaC5i/cmF2ZS5jb20vaWNv/bnMvMGY5ZThkN2M2/YjVhNDkzODI3MTYw/NTFmMmUzZDRjNWI2/YTc5ODgxNzI2MzU0/ZjRlM2QyYzFiMGE5/OTg4Nzc2Ni9naXRo/dWIuY29tLw",
+          "path": "› brave  › brave-browser"
+        },
+        "age": "3 days ago"
+      },
+      {
+        "title": "Example Domain",
+        "url": "https://example.com/",
+        "is_source_local": false,
+        "is_source_both": false,
+        "description": "This domain is for use in illustrative examples in documents.",
+        "language": "en",
+        "family_friendly": true,
+        "type": "search_result",
+        "subtype": "generic",
+        "is_live": false
+      }
+    ]
+  }
+}
