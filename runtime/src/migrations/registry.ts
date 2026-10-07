@@ -9,6 +9,7 @@ import { migration as xaiSetupDefaultApi } from "./2026-09-25-xai-setup-default-
 import { migration as agentSkillReferences } from "./2026-09-30-agent-skill-references.js";
 import { migration as memoryLegacyInboxAdmission } from "./2026-09-30-memory-legacy-inbox-admission.js";
 import { migration as memorySpaceWorkspaceGapResume } from "./2026-09-30-memory-space-workspace-gap-resume.js";
+import { migration as uiInstances } from "./2026-10-07-ui-instances.js";
 import type { EasyMigration } from "./types.js";
 
 /**
@@ -33,4 +34,5 @@ export const EASY_MIGRATIONS: readonly EasyMigration[] = [
   agentSkillReferences,
   memorySpaceWorkspaceGapResume,
   memoryLegacyInboxAdmission,
+  uiInstances,
 ];

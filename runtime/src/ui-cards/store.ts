@@ -1,0 +1,411 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { CardRecord, CardState } from "./types.js";
+
+/**
+ * The `ui_instances` table (seam S2): one row per card shown in a chat.
+ *
+ * A CACHE AND A LOCK, never the truth. The transcript holds the `ui_show` tool
+ * call (its arguments and its result) and the user entry that answered it; a
+ * row here can always be rebuilt from those (`rebuild.ts`), and is marked
+ * stale when the transcript is rewritten (`watch.ts`). What the row adds is
+ * the two-phase answer lock: `open -> pending` is one conditional UPDATE, so
+ * of two presses on one card exactly one wins and the other is refused.
+ *
+ * The DDL has one owner, this module. The boot-time migration
+ * (`migrations/2026-10-07-ui-instances.ts`) and the store's own open both run
+ * it; `CREATE ... IF NOT EXISTS` makes the second a no-op.
+ *
+ * Fail-open like the sibling stores (`agents/providers/store.ts`): a store that
+ * cannot be opened reads as empty and refuses writes with a named error. A
+ * card that cannot be stored is a tool error the agent sees, never a crash.
+ */
+
+export const UI_INSTANCES_TABLE = "ui_instances";
+
+/**
+ * Every column, in table order. `verify` of the migration reads this list, and
+ * a column added to the DDL without being added here fails that verification
+ * on every boot, which is the point.
+ */
+export const UI_INSTANCES_COLUMNS = [
+  "ui_id",
+  "version",
+  "catalogue",
+  "session_key",
+  "project_id",
+  "title",
+  "summary",
+  "spec_json",
+  "data_json",
+  "template_json",
+  "final_actions_json",
+  "wait",
+  "round",
+  "revision",
+  "state",
+  "allowed_senders_json",
+  "chat_pending",
+  "owner_agent_id",
+  "notes",
+  "created_at",
+  "updated_at",
+  "answered_entry_id",
+  // Lock bookkeeping, not part of the record the UI reads.
+  "transcript_path",
+  "press_key",
+  "pending_since",
+  "stale",
+] as const;
+
+export const UI_INSTANCES_DDL = `
+  CREATE TABLE IF NOT EXISTS ${UI_INSTANCES_TABLE} (
+    ui_id TEXT PRIMARY KEY,
+    version TEXT NOT NULL,
+    catalogue TEXT NOT NULL,
+    session_key TEXT NOT NULL,
+    project_id TEXT,
+    title TEXT NOT NULL,
+    summary TEXT,
+    spec_json TEXT NOT NULL,
+    data_json TEXT NOT NULL,
+    template_json TEXT,
+    final_actions_json TEXT NOT NULL,
+    wait INTEGER NOT NULL DEFAULT 0,
+    round INTEGER NOT NULL DEFAULT 1,
+    revision INTEGER NOT NULL DEFAULT 1,
+    state TEXT NOT NULL CHECK (state IN ('open', 'pending', 'answered', 'closed')),
+    allowed_senders_json TEXT,
+    chat_pending INTEGER NOT NULL DEFAULT 0,
+    owner_agent_id TEXT,
+    notes TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    answered_entry_id TEXT,
+    transcript_path TEXT,
+    press_key TEXT,
+    pending_since TEXT,
+    stale INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_ui_instances_session
+    ON ${UI_INSTANCES_TABLE}(session_key, created_at);
+  CREATE INDEX IF NOT EXISTS idx_ui_instances_pending
+    ON ${UI_INSTANCES_TABLE}(transcript_path)
+    WHERE state = 'pending';
+`;
+
+export function ensureUiInstancesTable(db: DatabaseSync): void {
+  db.exec(UI_INSTANCES_DDL);
+}
+
+/** Does the table exist with every column this module reads? Answered from the schema, never a marker. */
+export function uiInstancesTableMatches(db: DatabaseSync): boolean {
+  const rows = db.prepare(`PRAGMA table_info(${UI_INSTANCES_TABLE})`).all() as Array<{ name: string }>;
+  if (rows.length === 0) {
+    return false;
+  }
+  const present = new Set(rows.map((row) => row.name));
+  return UI_INSTANCES_COLUMNS.every((column) => present.has(column));
+}
+
+type Row = {
+  ui_id: string;
+  version: string;
+  catalogue: string;
+  session_key: string;
+  project_id: string | null;
+  title: string;
+  summary: string | null;
+  spec_json: string;
+  data_json: string;
+  template_json: string | null;
+  final_actions_json: string;
+  wait: number;
+  round: number;
+  revision: number;
+  state: CardState;
+  allowed_senders_json: string | null;
+  chat_pending: number;
+  owner_agent_id: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  answered_entry_id: string | null;
+  transcript_path: string | null;
+  press_key: string | null;
+  pending_since: string | null;
+  stale: number;
+};
+
+/** The lock's bookkeeping beside a record, for the watcher and the reconciler. */
+export type CardLockInfo = {
+  transcriptPath: string | null;
+  pressKey: string | null;
+  pendingSince: string | null;
+  stale: boolean;
+};
+
+export type CardTransitionPatch = Partial<
+  Pick<CardRecord, "round" | "revision" | "data" | "spec" | "answeredEntryId" | "title" | "summary">
+> &
+  Partial<Pick<CardLockInfo, "transcriptPath" | "pressKey" | "pendingSince">> & {
+    /** Only move when the row's revision is this one; a stale press loses. */
+    expectRevision?: number;
+  };
+
+export type UiInstancesStore = {
+  create(record: CardRecord, lock?: Partial<CardLockInfo>): CardRecord;
+  get(uiId: string): CardRecord | null;
+  lockInfo(uiId: string): CardLockInfo | null;
+  listBySession(sessionKey: string): CardRecord[];
+  /**
+   * Move a card from one state to another in ONE statement, so two presses
+   * racing for `open -> pending` cannot both win. Returns the row after the
+   * move, or null when the row was not in `from` (or not at `expectRevision`).
+   */
+  transition(uiId: string, from: CardState | readonly CardState[], to: CardState, patch?: CardTransitionPatch): CardRecord | null;
+  /** The pending presses on one transcript, for the append watcher. */
+  pendingByTranscript(transcriptPath: string): Array<{ uiId: string; pressKey: string; pendingSince: string }>;
+  /** Every pending press, for the stale-pending sweep. */
+  listPending(): Array<{ uiId: string; pressKey: string | null; pendingSince: string | null }>;
+  /** Was this client message id a press this store accepted? For the marker neutraliser. */
+  hasPressKey(pressKey: string): boolean;
+  /** Mark a transcript's rows for rebuild on next read. Returns how many. */
+  markStaleByTranscript(transcriptPath: string): number;
+  markStaleBySession(sessionKey: string): number;
+  /** Replace a session's rows with a rebuilt set, in one transaction. */
+  replaceSession(sessionKey: string, records: readonly CardRecord[]): void;
+  /** Whether any row of this session is stale, so a reader knows to rebuild. */
+  sessionIsStale(sessionKey: string): boolean;
+  deleteBySession(sessionKey: string): number;
+};
+
+function parseJson<T>(text: string | null, fallback: T): T {
+  if (text === null || text === undefined) {
+    return fallback;
+  }
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+function rowToRecord(row: Row): CardRecord {
+  const template = parseJson<CardRecord["template"] | null>(row.template_json, null);
+  const summary = row.summary;
+  return {
+    version: row.version,
+    catalogue: row.catalogue,
+    uiId: row.ui_id,
+    sessionKey: row.session_key,
+    projectId: row.project_id,
+    title: row.title,
+    ...(summary !== null ? { summary } : {}),
+    spec: parseJson(row.spec_json, { components: [] }),
+    data: parseJson(row.data_json, {}),
+    ...(template ? { template } : {}),
+    finalActions: parseJson<string[]>(row.final_actions_json, []),
+    wait: row.wait === 1,
+    round: row.round,
+    revision: row.revision,
+    state: row.state,
+    allowedSenders: parseJson<string[] | null>(row.allowed_senders_json, null),
+    chatPending: row.chat_pending === 1,
+    ownerAgentId: row.owner_agent_id,
+    notes: row.notes,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    answeredEntryId: row.answered_entry_id,
+  };
+}
+
+function rowToLock(row: Row): CardLockInfo {
+  return {
+    transcriptPath: row.transcript_path,
+    pressKey: row.press_key,
+    pendingSince: row.pending_since,
+    stale: row.stale === 1,
+  };
+}
+
+const STATES: ReadonlySet<CardState> = new Set<CardState>(["open", "pending", "answered", "closed"]);
+
+export function createUiInstancesStore(params: { db: DatabaseSync; now: () => number }): UiInstancesStore {
+  const { db, now } = params;
+  ensureUiInstancesTable(db);
+
+  const insert = db.prepare(
+    `INSERT INTO ${UI_INSTANCES_TABLE} (
+       ui_id, version, catalogue, session_key, project_id, title, summary, spec_json, data_json,
+       template_json, final_actions_json, wait, round, revision, state, allowed_senders_json,
+       chat_pending, owner_agent_id, notes, created_at, updated_at, answered_entry_id,
+       transcript_path, press_key, pending_since, stale
+     ) VALUES (
+       ?, ?, ?, ?, ?, ?, ?, ?, ?,
+       ?, ?, ?, ?, ?, ?, ?,
+       ?, ?, ?, ?, ?, ?,
+       ?, ?, ?, ?
+     )`,
+  );
+  const selectOne = db.prepare(`SELECT * FROM ${UI_INSTANCES_TABLE} WHERE ui_id = ?`);
+  const selectSession = db.prepare(
+    `SELECT * FROM ${UI_INSTANCES_TABLE} WHERE session_key = ? ORDER BY created_at ASC, ui_id ASC`,
+  );
+  const selectPendingByPath = db.prepare(
+    `SELECT ui_id, press_key, pending_since FROM ${UI_INSTANCES_TABLE}
+      WHERE state = 'pending' AND transcript_path = ? AND press_key IS NOT NULL`,
+  );
+  const selectPending = db.prepare(
+    `SELECT ui_id, press_key, pending_since FROM ${UI_INSTANCES_TABLE} WHERE state = 'pending'`,
+  );
+  const selectPressKey = db.prepare(`SELECT 1 AS present FROM ${UI_INSTANCES_TABLE} WHERE press_key = ? LIMIT 1`);
+  const staleByPath = db.prepare(`UPDATE ${UI_INSTANCES_TABLE} SET stale = 1 WHERE transcript_path = ?`);
+  const staleBySession = db.prepare(`UPDATE ${UI_INSTANCES_TABLE} SET stale = 1 WHERE session_key = ?`);
+  const anyStale = db.prepare(
+    `SELECT 1 AS present FROM ${UI_INSTANCES_TABLE} WHERE session_key = ? AND stale = 1 LIMIT 1`,
+  );
+  const deleteSession = db.prepare(`DELETE FROM ${UI_INSTANCES_TABLE} WHERE session_key = ?`);
+
+  const insertRecord = (record: CardRecord, lock: Partial<CardLockInfo> = {}): void => {
+    insert.run(
+      record.uiId,
+      record.version,
+      record.catalogue,
+      record.sessionKey,
+      record.projectId,
+      record.title,
+      record.summary ?? null,
+      JSON.stringify(record.spec),
+      JSON.stringify(record.data),
+      record.template ? JSON.stringify(record.template) : null,
+      JSON.stringify(record.finalActions),
+      record.wait ? 1 : 0,
+      record.round,
+      record.revision,
+      record.state,
+      record.allowedSenders ? JSON.stringify(record.allowedSenders) : null,
+      record.chatPending ? 1 : 0,
+      record.ownerAgentId,
+      record.notes,
+      record.createdAt,
+      record.updatedAt,
+      record.answeredEntryId,
+      lock.transcriptPath ?? null,
+      lock.pressKey ?? null,
+      lock.pendingSince ?? null,
+      lock.stale ? 1 : 0,
+    );
+  };
+
+  const get = (uiId: string): CardRecord | null => {
+    const row = selectOne.get(uiId) as Row | undefined;
+    return row ? rowToRecord(row) : null;
+  };
+
+  return {
+    create(record, lock) {
+      insertRecord(record, lock);
+      return get(record.uiId) as CardRecord;
+    },
+    get,
+    lockInfo(uiId) {
+      const row = selectOne.get(uiId) as Row | undefined;
+      return row ? rowToLock(row) : null;
+    },
+    listBySession(sessionKey) {
+      return (selectSession.all(sessionKey) as Row[]).map(rowToRecord);
+    },
+    transition(uiId, from, to, patch = {}) {
+      const fromStates = (Array.isArray(from) ? from : [from]) as CardState[];
+      for (const state of [...fromStates, to]) {
+        if (!STATES.has(state)) {
+          throw new Error(`ui_instances: unknown state ${String(state)}`);
+        }
+      }
+      const sets: string[] = ["state = ?", "updated_at = ?"];
+      const values: unknown[] = [to, new Date(now()).toISOString()];
+      const columnFor: Record<string, (value: unknown) => [string, unknown]> = {
+        round: (v) => ["round", v],
+        revision: (v) => ["revision", v],
+        data: (v) => ["data_json", JSON.stringify(v)],
+        spec: (v) => ["spec_json", JSON.stringify(v)],
+        answeredEntryId: (v) => ["answered_entry_id", v],
+        title: (v) => ["title", v],
+        summary: (v) => ["summary", v ?? null],
+        transcriptPath: (v) => ["transcript_path", v],
+        pressKey: (v) => ["press_key", v],
+        pendingSince: (v) => ["pending_since", v],
+      };
+      for (const [key, value] of Object.entries(patch)) {
+        if (key === "expectRevision" || value === undefined) {
+          continue;
+        }
+        const map = columnFor[key];
+        if (!map) {
+          throw new Error(`ui_instances: cannot patch ${key}`);
+        }
+        const [column, bound] = map(value);
+        sets.push(`${column} = ?`);
+        values.push(bound);
+      }
+      const placeholders = fromStates.map(() => "?").join(", ");
+      values.push(uiId, ...fromStates);
+      let where = `ui_id = ? AND state IN (${placeholders})`;
+      if (patch.expectRevision !== undefined) {
+        where += " AND revision = ?";
+        values.push(patch.expectRevision);
+      }
+      const result = db.prepare(`UPDATE ${UI_INSTANCES_TABLE} SET ${sets.join(", ")} WHERE ${where}`).run(...(values as never[]));
+      if (Number(result.changes) !== 1) {
+        return null;
+      }
+      return get(uiId);
+    },
+    pendingByTranscript(transcriptPath) {
+      return (selectPendingByPath.all(transcriptPath) as Array<{ ui_id: string; press_key: string; pending_since: string }>).map(
+        (row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }),
+      );
+    },
+    listPending() {
+      return (selectPending.all() as Array<{ ui_id: string; press_key: string | null; pending_since: string | null }>).map(
+        (row) => ({ uiId: row.ui_id, pressKey: row.press_key, pendingSince: row.pending_since }),
+      );
+    },
+    hasPressKey(pressKey) {
+      return Boolean(selectPressKey.get(pressKey));
+    },
+    markStaleByTranscript(transcriptPath) {
+      return Number(staleByPath.run(transcriptPath).changes);
+    },
+    markStaleBySession(sessionKey) {
+      return Number(staleBySession.run(sessionKey).changes);
+    },
+    sessionIsStale(sessionKey) {
+      return Boolean(anyStale.get(sessionKey));
+    },
+    replaceSession(sessionKey, records) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        // Keep the transcript path the rows already carried: a rebuilt row has
+        // no press in flight, but the watcher still needs the path to mark it
+        // stale on the next rewrite.
+        const previousPath = (
+          db
+            .prepare(`SELECT transcript_path FROM ${UI_INSTANCES_TABLE} WHERE session_key = ? AND transcript_path IS NOT NULL LIMIT 1`)
+            .get(sessionKey) as { transcript_path: string } | undefined
+        )?.transcript_path;
+        deleteSession.run(sessionKey);
+        for (const record of records) {
+          insertRecord(record, { transcriptPath: previousPath ?? null });
+        }
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+    },
+    deleteBySession(sessionKey) {
+      return Number(deleteSession.run(sessionKey).changes);
+    },
+  };
+}
