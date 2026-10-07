@@ -1,0 +1,309 @@
+{
+  "input": {
+    "name": "choice-cards",
+    "data": {
+      "title": "Which hotel?",
+      "prompt": "All twelve are within a short walk of the venue.",
+      "options": [
+        {
+          "value": "opt-0",
+          "title": "Option 0",
+          "description": "A 2-star stay with breakfast included.",
+          "image": "https://example.test/hotels/0.jpg",
+          "alt": "The front of hotel 0",
+          "price": "$120 total",
+          "meta": "0.3 km from the venue"
+        },
+        {
+          "value": "opt-1",
+          "title": "Option 1",
+          "description": "A 3-star stay with breakfast included.",
+          "image": "https://example.test/hotels/1.jpg",
+          "alt": "The front of hotel 1",
+          "price": "$135 total",
+          "meta": "0.6 km from the venue"
+        },
+        {
+          "value": "opt-2",
+          "title": "Option 2",
+          "description": "A 4-star stay with breakfast included.",
+          "image": "https://example.test/hotels/2.jpg",
+          "alt": "The front of hotel 2",
+          "price": "$150 total",
+          "meta": "0.8999999999999999 km from the venue"
+        },
+        {
+          "value": "opt-3",
+          "title": "Option 3",
+          "description": "A 5-star stay with breakfast included.",
+          "image": "https://example.test/hotels/3.jpg",
+          "alt": "The front of hotel 3",
+          "price": "$165 total",
+          "meta": "1.2 km from the venue"
+        },
+        {
+          "value": "opt-4",
+          "title": "Option 4",
+          "description": "A 6-star stay with breakfast included.",
+          "image": "https://example.test/hotels/4.jpg",
+          "alt": "The front of hotel 4",
+          "price": "$180 total",
+          "meta": "1.5 km from the venue"
+        },
+        {
+          "value": "opt-5",
+          "title": "Option 5",
+          "description": "A 7-star stay with breakfast included.",
+          "image": "https://example.test/hotels/5.jpg",
+          "alt": "The front of hotel 5",
+          "price": "$195 total",
+          "meta": "1.7999999999999998 km from the venue"
+        },
+        {
+          "value": "opt-6",
+          "title": "Option 6",
+          "description": "A 8-star stay with breakfast included.",
+          "image": "https://example.test/hotels/6.jpg",
+          "alt": "The front of hotel 6",
+          "price": "$210 total",
+          "meta": "2.1 km from the venue"
+        },
+        {
+          "value": "opt-7",
+          "title": "Option 7",
+          "description": "A 9-star stay with breakfast included.",
+          "image": "https://example.test/hotels/7.jpg",
+          "alt": "The front of hotel 7",
+          "price": "$225 total",
+          "meta": "2.4 km from the venue"
+        },
+        {
+          "value": "opt-8",
+          "title": "Option 8",
+          "description": "A 10-star stay with breakfast included.",
+          "image": "https://example.test/hotels/8.jpg",
+          "alt": "The front of hotel 8",
+          "price": "$240 total",
+          "meta": "2.6999999999999997 km from the venue"
+        },
+        {
+          "value": "opt-9",
+          "title": "Option 9",
+          "description": "A 11-star stay with breakfast included.",
+          "image": "https://example.test/hotels/9.jpg",
+          "alt": "The front of hotel 9",
+          "price": "$255 total",
+          "meta": "3 km from the venue"
+        },
+        {
+          "value": "opt-10",
+          "title": "Option 10",
+          "description": "A 12-star stay with breakfast included.",
+          "image": "https://example.test/hotels/10.jpg",
+          "alt": "The front of hotel 10",
+          "price": "$270 total",
+          "meta": "3.3 km from the venue"
+        },
+        {
+          "value": "opt-11",
+          "title": "Option 11",
+          "description": "A 13-star stay with breakfast included.",
+          "image": "https://example.test/hotels/11.jpg",
+          "alt": "The front of hotel 11",
+          "price": "$285 total",
+          "meta": "3.5999999999999996 km from the venue"
+        }
+      ],
+      "multiple": true,
+      "min": 1,
+      "max": 3,
+      "columns": 3,
+      "chooseLabel": "Shortlist"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": {
+            "Column": {
+              "children": [
+                "title",
+                "prompt",
+                "choices"
+              ]
+            }
+          }
+        },
+        {
+          "id": "title",
+          "component": {
+            "Text": {
+              "text": {
+                "path": "/title"
+              },
+              "usageHint": "h3"
+            }
+          }
+        },
+        {
+          "id": "prompt",
+          "component": {
+            "Text": {
+              "text": {
+                "path": "/prompt"
+              }
+            }
+          }
+        },
+        {
+          "id": "choices",
+          "component": {
+            "ChoiceCards": {
+              "options": {
+                "path": "/options"
+              },
+              "value": {
+                "path": "/selection"
+              },
+              "choose": true,
+              "chooseLabel": {
+                "path": "/chooseLabel"
+              },
+              "multiple": true,
+              "min": 1,
+              "max": 3,
+              "columns": 3
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Which hotel?",
+      "prompt": "All twelve are within a short walk of the venue.",
+      "options": [
+        {
+          "value": "opt-0",
+          "title": "Option 0",
+          "description": "A 2-star stay with breakfast included.",
+          "image": "https://example.test/hotels/0.jpg",
+          "alt": "The front of hotel 0",
+          "price": "$120 total",
+          "meta": "0.3 km from the venue"
+        },
+        {
+          "value": "opt-1",
+          "title": "Option 1",
+          "description": "A 3-star stay with breakfast included.",
+          "image": "https://example.test/hotels/1.jpg",
+          "alt": "The front of hotel 1",
+          "price": "$135 total",
+          "meta": "0.6 km from the venue"
+        },
+        {
+          "value": "opt-2",
+          "title": "Option 2",
+          "description": "A 4-star stay with breakfast included.",
+          "image": "https://example.test/hotels/2.jpg",
+          "alt": "The front of hotel 2",
+          "price": "$150 total",
+          "meta": "0.8999999999999999 km from the venue"
+        },
+        {
+          "value": "opt-3",
+          "title": "Option 3",
+          "description": "A 5-star stay with breakfast included.",
+          "image": "https://example.test/hotels/3.jpg",
+          "alt": "The front of hotel 3",
+          "price": "$165 total",
+          "meta": "1.2 km from the venue"
+        },
+        {
+          "value": "opt-4",
+          "title": "Option 4",
+          "description": "A 6-star stay with breakfast included.",
+          "image": "https://example.test/hotels/4.jpg",
+          "alt": "The front of hotel 4",
+          "price": "$180 total",
+          "meta": "1.5 km from the venue"
+        },
+        {
+          "value": "opt-5",
+          "title": "Option 5",
+          "description": "A 7-star stay with breakfast included.",
+          "image": "https://example.test/hotels/5.jpg",
+          "alt": "The front of hotel 5",
+          "price": "$195 total",
+          "meta": "1.7999999999999998 km from the venue"
+        },
+        {
+          "value": "opt-6",
+          "title": "Option 6",
+          "description": "A 8-star stay with breakfast included.",
+          "image": "https://example.test/hotels/6.jpg",
+          "alt": "The front of hotel 6",
+          "price": "$210 total",
+          "meta": "2.1 km from the venue"
+        },
+        {
+          "value": "opt-7",
+          "title": "Option 7",
+          "description": "A 9-star stay with breakfast included.",
+          "image": "https://example.test/hotels/7.jpg",
+          "alt": "The front of hotel 7",
+          "price": "$225 total",
+          "meta": "2.4 km from the venue"
+        },
+        {
+          "value": "opt-8",
+          "title": "Option 8",
+          "description": "A 10-star stay with breakfast included.",
+          "image": "https://example.test/hotels/8.jpg",
+          "alt": "The front of hotel 8",
+          "price": "$240 total",
+          "meta": "2.6999999999999997 km from the venue"
+        },
+        {
+          "value": "opt-9",
+          "title": "Option 9",
+          "description": "A 11-star stay with breakfast included.",
+          "image": "https://example.test/hotels/9.jpg",
+          "alt": "The front of hotel 9",
+          "price": "$255 total",
+          "meta": "3 km from the venue"
+        },
+        {
+          "value": "opt-10",
+          "title": "Option 10",
+          "description": "A 12-star stay with breakfast included.",
+          "image": "https://example.test/hotels/10.jpg",
+          "alt": "The front of hotel 10",
+          "price": "$270 total",
+          "meta": "3.3 km from the venue"
+        },
+        {
+          "value": "opt-11",
+          "title": "Option 11",
+          "description": "A 13-star stay with breakfast included.",
+          "image": "https://example.test/hotels/11.jpg",
+          "alt": "The front of hotel 11",
+          "price": "$285 total",
+          "meta": "3.5999999999999996 km from the venue"
+        }
+      ],
+      "multiple": true,
+      "min": 1,
+      "max": 3,
+      "columns": 3,
+      "chooseLabel": "Shortlist"
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true,
+    "title": "Which hotel?"
+  }
+}

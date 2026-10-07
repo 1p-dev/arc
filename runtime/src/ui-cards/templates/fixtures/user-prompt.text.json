@@ -1,0 +1,73 @@
+{
+  "input": {
+    "name": "user-prompt",
+    "data": {
+      "fields": [
+        {
+          "type": "text",
+          "id": "address",
+          "label": "Your Gmail address",
+          "description": "The address you want to connect.",
+          "placeholder": "address",
+          "required": true
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": {
+            "FormFlow": {
+              "children": [
+                "field-0"
+              ],
+              "submitLabel": "Submit",
+              "skippable": true
+            }
+          }
+        },
+        {
+          "id": "field-0",
+          "component": {
+            "TextField": {
+              "label": "Your Gmail address",
+              "description": "The address you want to connect.",
+              "required": true,
+              "placeholder": "address",
+              "textFieldType": "shortText",
+              "value": {
+                "path": "/answers/address"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "fields": [
+        {
+          "type": "text",
+          "id": "address",
+          "label": "Your Gmail address",
+          "description": "The address you want to connect.",
+          "placeholder": "address",
+          "required": true
+        }
+      ],
+      "skippable": true,
+      "submitLabel": "Submit",
+      "answers": {
+        "address": ""
+      }
+    },
+    "finalActions": [
+      "submit",
+      "skip"
+    ],
+    "wait": true
+  }
+}

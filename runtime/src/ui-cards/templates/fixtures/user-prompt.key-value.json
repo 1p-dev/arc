@@ -1,0 +1,81 @@
+{
+  "input": {
+    "name": "user-prompt",
+    "data": {
+      "fields": [
+        {
+          "type": "key-value",
+          "id": "env_vars",
+          "label": "Environment variables",
+          "keys": [
+            "REGION",
+            "LOG_LEVEL",
+            "FEATURE_FLAG"
+          ],
+          "allowCustomKeys": true
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": {
+            "FormFlow": {
+              "children": [
+                "field-0"
+              ],
+              "submitLabel": "Submit",
+              "skippable": true
+            }
+          }
+        },
+        {
+          "id": "field-0",
+          "component": {
+            "KeyValueField": {
+              "label": "Environment variables",
+              "keys": [
+                "REGION",
+                "LOG_LEVEL",
+                "FEATURE_FLAG"
+              ],
+              "allowCustomKeys": true,
+              "value": {
+                "path": "/answers/env_vars"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "fields": [
+        {
+          "type": "key-value",
+          "id": "env_vars",
+          "label": "Environment variables",
+          "keys": [
+            "REGION",
+            "LOG_LEVEL",
+            "FEATURE_FLAG"
+          ],
+          "allowCustomKeys": true
+        }
+      ],
+      "skippable": true,
+      "submitLabel": "Submit",
+      "answers": {
+        "env_vars": {}
+      }
+    },
+    "finalActions": [
+      "submit",
+      "skip"
+    ],
+    "wait": true
+  }
+}

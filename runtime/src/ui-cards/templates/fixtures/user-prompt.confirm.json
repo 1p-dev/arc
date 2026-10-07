@@ -1,0 +1,70 @@
+{
+  "input": {
+    "name": "user-prompt",
+    "data": {
+      "fields": [
+        {
+          "type": "confirm",
+          "id": "deploy",
+          "label": "Deploy to production?",
+          "confirmLabel": "Deploy",
+          "denyLabel": "Cancel"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": {
+            "FormFlow": {
+              "children": [
+                "field-0"
+              ],
+              "submitLabel": "Submit",
+              "skippable": true,
+              "autoSubmit": true
+            }
+          }
+        },
+        {
+          "id": "field-0",
+          "component": {
+            "ConfirmField": {
+              "label": "Deploy to production?",
+              "confirmLabel": "Deploy",
+              "denyLabel": "Cancel",
+              "value": {
+                "path": "/answers/deploy"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "fields": [
+        {
+          "type": "confirm",
+          "id": "deploy",
+          "label": "Deploy to production?",
+          "confirmLabel": "Deploy",
+          "denyLabel": "Cancel"
+        }
+      ],
+      "skippable": true,
+      "submitLabel": "Submit",
+      "answers": {
+        "deploy": null
+      }
+    },
+    "finalActions": [
+      "submit",
+      "skip"
+    ],
+    "wait": true
+  }
+}

@@ -1,0 +1,70 @@
+{
+  "input": {
+    "name": "choice-cards",
+    "data": {
+      "options": [
+        {
+          "value": "opt-0",
+          "title": "Option 0"
+        },
+        {
+          "value": "opt-1",
+          "title": "Option 1"
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": {
+            "Column": {
+              "children": [
+                "choices"
+              ]
+            }
+          }
+        },
+        {
+          "id": "choices",
+          "component": {
+            "ChoiceCards": {
+              "options": {
+                "path": "/options"
+              },
+              "value": {
+                "path": "/selection"
+              },
+              "choose": true,
+              "chooseLabel": {
+                "path": "/chooseLabel"
+              },
+              "multiple": false
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "options": [
+        {
+          "value": "opt-0",
+          "title": "Option 0"
+        },
+        {
+          "value": "opt-1",
+          "title": "Option 1"
+        }
+      ],
+      "multiple": false,
+      "chooseLabel": "Choose"
+    },
+    "finalActions": [
+      "choose"
+    ],
+    "wait": true
+  }
+}

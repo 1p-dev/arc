@@ -1,0 +1,99 @@
+{
+  "input": {
+    "name": "user-prompt",
+    "data": {
+      "fields": [
+        {
+          "type": "choice",
+          "id": "region",
+          "label": "Region",
+          "options": [
+            {
+              "value": "eu",
+              "label": "Europe"
+            },
+            {
+              "value": "us",
+              "label": "United States"
+            }
+          ],
+          "default": "eu",
+          "allowCustom": true
+        }
+      ]
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": {
+            "FormFlow": {
+              "children": [
+                "field-0"
+              ],
+              "submitLabel": "Submit",
+              "skippable": true
+            }
+          }
+        },
+        {
+          "id": "field-0",
+          "component": {
+            "ChoicePicker": {
+              "label": "Region",
+              "options": [
+                {
+                  "value": "eu",
+                  "label": "Europe"
+                },
+                {
+                  "value": "us",
+                  "label": "United States"
+                }
+              ],
+              "multiple": false,
+              "allowCustom": true,
+              "value": {
+                "path": "/answers/region"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "fields": [
+        {
+          "type": "choice",
+          "id": "region",
+          "label": "Region",
+          "options": [
+            {
+              "value": "eu",
+              "label": "Europe"
+            },
+            {
+              "value": "us",
+              "label": "United States"
+            }
+          ],
+          "default": "eu",
+          "allowCustom": true
+        }
+      ],
+      "skippable": true,
+      "submitLabel": "Submit",
+      "answers": {
+        "region": "eu"
+      }
+    },
+    "finalActions": [
+      "submit",
+      "skip"
+    ],
+    "wait": true
+  }
+}

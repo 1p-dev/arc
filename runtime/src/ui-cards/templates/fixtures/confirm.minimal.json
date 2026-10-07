@@ -1,0 +1,90 @@
+{
+  "input": {
+    "name": "confirm",
+    "data": {
+      "title": "Delete the draft?"
+    }
+  },
+  "expected": {
+    "ok": true,
+    "spec": {
+      "components": [
+        {
+          "id": "root",
+          "component": {
+            "Column": {
+              "children": [
+                "title",
+                "actions"
+              ]
+            }
+          }
+        },
+        {
+          "id": "title",
+          "component": {
+            "Text": {
+              "text": {
+                "path": "/title"
+              },
+              "usageHint": "h3"
+            }
+          }
+        },
+        {
+          "id": "actions",
+          "component": {
+            "Row": {
+              "distribution": "end",
+              "children": [
+                "cancel",
+                "confirm"
+              ]
+            }
+          }
+        },
+        {
+          "id": "cancel",
+          "component": {
+            "Button": {
+              "label": {
+                "path": "/cancelLabel"
+              },
+              "action": {
+                "event": {
+                  "name": "cancel"
+                }
+              }
+            }
+          }
+        },
+        {
+          "id": "confirm",
+          "component": {
+            "Button": {
+              "label": {
+                "path": "/confirmLabel"
+              },
+              "action": {
+                "event": {
+                  "name": "confirm"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "data": {
+      "title": "Delete the draft?",
+      "confirmLabel": "Confirm",
+      "cancelLabel": "Cancel"
+    },
+    "finalActions": [
+      "confirm",
+      "cancel"
+    ],
+    "wait": true,
+    "title": "Delete the draft?"
+  }
+}
