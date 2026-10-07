@@ -23,6 +23,7 @@ import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.
 import {
   saveAgentImportedVaultCredential,
   saveUserPromptVaultCredential,
+  VaultCredentialKindChangeError,
   VaultCredentialNameOwnedError,
 } from "../../vault/user-prompt-vault.js";
 import { getVoiceBotPublicUrl, setAgentVoiceConfig } from "../../voice/config.js";
@@ -1816,6 +1817,9 @@ function captureRefusal(error: unknown): { status: number; error: string } | und
   if (error instanceof VaultCredentialNameOwnedError) {
     return { status: 409, error: "name_owned" };
   }
+  if (error instanceof VaultCredentialKindChangeError) {
+    return { status: 409, error: "kind_change" };
+  }
   return undefined;
 }
 
@@ -2028,7 +2032,10 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
             fieldId: capture.intent.fieldId,
             title: persistent?.title ?? capture.intent.fieldLabel,
             description: persistent?.description,
-            kind: persistent?.kind ?? "secret-text",
+            // Only when the prompt named one: the vault keeps an existing item's
+            // kind and gives a new one secret-text, and a default named here
+            // would read as a request to retype the item on every re-save.
+            kind: persistent?.kind,
             tags: persistent?.tags,
             aliases: persistent?.aliases,
             // A captured secret never expires on its own. `persist` decides the

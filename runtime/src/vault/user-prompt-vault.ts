@@ -29,7 +29,10 @@ export interface SaveUserPromptVaultCredentialInput {
   fieldId?: string;
   title?: string;
   description?: string;
+  /** An explicit kind. On a rotation it must equal the item's kind; a change is refused. */
   kind?: string;
+  /** The kind a NEW item takes when none is named; never applied to an existing item. */
+  defaultKind?: VaultItemKind;
   tags?: string[];
   aliases?: string[];
   exposure?: VaultItemExposure;
@@ -68,6 +71,27 @@ export class VaultCredentialNameOwnedError extends Error {
     this.name = "VaultCredentialNameOwnedError";
     this.credentialName = name;
     this.owner = owner;
+  }
+}
+
+/**
+ * A rotation asked for a different kind. The kind decides how consumers treat
+ * an item (a secure-note is model-readable, a credential is use-only), so it is
+ * fixed at first capture; a kind change is a delete and a create by the owner.
+ */
+export class VaultCredentialKindChangeError extends Error {
+  readonly credentialName: string;
+  readonly currentKind: VaultItemKind;
+  readonly requestedKind: string;
+
+  constructor(name: string, currentKind: VaultItemKind, requestedKind: string) {
+    super(
+      `Credential name "${name}" is a ${currentKind} and a rotation keeps its kind; ${requestedKind} was asked for. Delete it and save the new item under its own name, or rotate it as a ${currentKind}.`,
+    );
+    this.name = "VaultCredentialKindChangeError";
+    this.credentialName = name;
+    this.currentKind = currentKind;
+    this.requestedKind = requestedKind;
   }
 }
 
@@ -237,8 +261,11 @@ export async function saveUserPromptVaultCredential(
     assertNameOwnership(existing, captureOwner(agentId, projectId), name, projectId);
   }
   const existingMetadata = existing?.metadata;
+  if (existingMetadata && input.kind !== undefined && input.kind !== existingMetadata.kind) {
+    throw new VaultCredentialKindChangeError(name, existingMetadata.kind, input.kind);
+  }
   const metadata: VaultItemMetadata = {
-    kind: (input.kind as VaultItemKind | undefined) ?? existingMetadata?.kind ?? "secret-text",
+    kind: existingMetadata?.kind ?? (input.kind as VaultItemKind | undefined) ?? input.defaultKind ?? "secret-text",
     exposure: input.exposure ?? existingMetadata?.exposure ?? "secure-only",
     title: normalizedOptionalText(input.title) ?? existingMetadata?.title ?? name,
     description: normalizedOptionalText(input.description) ?? existingMetadata?.description,

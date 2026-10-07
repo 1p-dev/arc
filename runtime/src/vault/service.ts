@@ -571,6 +571,7 @@ export class VaultService {
   ): Promise<VaultStoredItem> {
     const current = await this.#itemOrDeny(itemId, context, "replace");
     this.#requireManagement(context, "manage", this.#store.listGrants(current.id), current.id);
+    this.#requireMetadataTransition(context, "replace", current, input.metadata);
     const item = await this.#store.replaceItem(current.id, input);
     this.#indexItem(item);
     this.#leases.invalidateItem(current.id);
@@ -1470,6 +1471,7 @@ export class VaultService {
     const current = await this.#itemOrDeny(itemId, context, "metadata_update");
     const canonicalItemId = current.id;
     this.#requireManagement(context, "manage", this.#store.listGrants(canonicalItemId), canonicalItemId);
+    this.#requireMetadataTransition(context, "metadata_update", current, metadata);
     const material = await this.#store.getMaterial(canonicalItemId);
     let item: VaultStoredItem;
     try {
@@ -2020,6 +2022,26 @@ export class VaultService {
   ): void {
     if (!authorizeVaultAction(grants, action, context)) {
       this.#deny(context, action, itemId, "policy_denied");
+    }
+  }
+
+  /**
+   * What a replace or a metadata update may change about an item it keeps.
+   *
+   * The kind decides how every consumer treats the item (model-readable note or
+   * use-only credential), so `manage` does not include retyping it: a kind
+   * change is a delete and a create by the owner. The operator keeps the
+   * authority because the connection flows turn a credential bundle into an
+   * OAuth bundle in place and back, under the same item id that config refers to.
+   */
+  #requireMetadataTransition(
+    context: VaultAuthorizationContext,
+    action: string,
+    current: VaultStoredItem,
+    next: VaultItemMetadata,
+  ): void {
+    if (next.kind !== current.metadata.kind && !isOperatorContext(context)) {
+      this.#deny(context, action, current.id, "kind_change_denied");
     }
   }
 

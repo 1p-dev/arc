@@ -32,6 +32,7 @@ import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.
 import {
   saveAgentImportedVaultCredential,
   type SavedUserPromptVaultCredential,
+  VaultCredentialKindChangeError,
 } from "../../vault/user-prompt-vault.js";
 import { createSensitiveToolResultDetails } from "../sensitive-tool-result.js";
 import {
@@ -343,7 +344,8 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
               value,
               agentId,
               projectId,
-              kind: kind ?? "api-key",
+              kind,
+              defaultKind: "api-key",
               title: text(raw.title),
               description: text(raw.description),
               tags: ["agent-generated", ...(tags ?? [])],
@@ -352,6 +354,9 @@ export function createOcVaultTool(context: VaultToolContext, dependencies: OcVau
           } catch (error) {
             if (error instanceof InvalidCredentialNameError) {
               return errorResult("invalid_request", { message: error.message });
+            }
+            if (error instanceof VaultCredentialKindChangeError) {
+              return errorResult("invalid_request", { reason: "kind_change", message: error.message });
             }
             throw error;
           }
