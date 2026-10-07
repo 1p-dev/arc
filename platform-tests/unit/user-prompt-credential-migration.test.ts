@@ -217,7 +217,7 @@ describe("legacy user_prompt credential migration", () => {
         },
         { service },
       ),
-    ).rejects.toThrow(/ownership does not match/u);
+    ).rejects.toThrow(/is owned by agent .+ in project project-a/u);
   });
 
   it("recovers a lone atomic-write temp file but requires review for case collisions", async () => {
