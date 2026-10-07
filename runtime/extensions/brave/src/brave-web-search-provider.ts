@@ -101,6 +101,12 @@ type BraveSearchResult = {
   url?: string;
   description?: string;
   age?: string;
+  /** `{ src, original }`: `src` is Brave's resized copy of the page's picture on imgs.search.brave.com. */
+  thumbnail?: unknown;
+  /** `{ favicon, ... }`: the site's icon, through the same proxy. */
+  meta_url?: unknown;
+  /** `{ img, ... }`: the same icon, where `meta_url` has none. */
+  profile?: unknown;
 };
 
 type BraveSearchResponse = {
@@ -188,6 +194,30 @@ function normalizeBraveLanguageParams(params: { search_lang?: string; ui_lang?: 
   }
 
   return { search_lang, ui_lang };
+}
+
+function readField(value: unknown, key: string): unknown {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)[key]
+    : undefined;
+}
+
+/**
+ * A card media handle (seam S10 of planning/ui-cards/BUILD.md) for a picture
+ * Brave sent, or nothing: an https address only. It is an address for tool
+ * chaining, like `url`, so it is never wrapped as untrusted content; the
+ * card's own check runs again when an agent puts it in a card.
+ */
+function braveMediaHandle(value: unknown): { src: string } | undefined {
+  if (typeof value !== "string") {
+    return undefined;
+  }
+  const src = value.trim();
+  try {
+    return new URL(src).protocol === "https:" ? { src } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function mapBraveLlmContextResults(
@@ -312,12 +342,21 @@ async function runBraveWebSearch(params: {
         const description = entry.description ?? "";
         const title = entry.title ?? "";
         const url = entry.url ?? "";
+        // Brave's resized thumbnail and the site's icon, both served from
+        // imgs.search.brave.com, so a card shows them without the site seeing
+        // the load. Added last and only when sent: a result without them is
+        // byte for byte what it was.
+        const thumbnail = braveMediaHandle(readField(entry.thumbnail, "src"));
+        const logo =
+          braveMediaHandle(readField(entry.meta_url, "favicon")) ?? braveMediaHandle(readField(entry.profile, "img"));
         return {
           title: title ? wrapWebContent(title, "web_search") : "",
           url,
           description: description ? wrapWebContent(description, "web_search") : "",
           published: entry.age || undefined,
           siteName: resolveSiteName(url) || undefined,
+          ...(thumbnail ? { thumbnail } : {}),
+          ...(logo ? { logo } : {}),
         };
       });
     },
