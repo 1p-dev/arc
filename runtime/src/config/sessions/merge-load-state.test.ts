@@ -50,6 +50,17 @@ describe("mergeSessionEntryPreservingLoadState", () => {
     expect(mergeSessionEntryPreservingLoadState(existing, snapshot).todos).toEqual(todos);
   });
 
+  it("keeps the live card quick list pin when a stale snapshot carries an older one, or none", () => {
+    const live = { text: "- confirm: a yes or no", sessionId: "s1", compactionCount: 1, projectId: "p1" };
+    const older = { text: "- confirm: a yes or no\n- choice-cards: pick one", sessionId: "s1", compactionCount: 0, projectId: "p1" };
+    const existing = { sessionId: "s1", updatedAt: 2, uiQuickList: live } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(existing, { sessionId: "s1", updatedAt: 1, uiQuickList: older } as SessionEntry).uiQuickList).toEqual(live);
+    expect(mergeSessionEntryPreservingLoadState(existing, { sessionId: "s1", updatedAt: 1 } as SessionEntry).uiQuickList).toEqual(live);
+    // A live row without a pin stays without one: the snapshot's pin is the older write.
+    const unpinned = { sessionId: "s1", updatedAt: 2 } as SessionEntry;
+    expect(mergeSessionEntryPreservingLoadState(unpinned, { sessionId: "s1", updatedAt: 1, uiQuickList: older } as SessionEntry).uiQuickList).toBeUndefined();
+  });
+
   it("lets the snapshot's NON-load fields win (updatedAt, sessionFile, ...)", () => {
     const existing = { sessionId: "s1", updatedAt: 1, loadedTools: ["a"] } as SessionEntry;
     const snapshot = {

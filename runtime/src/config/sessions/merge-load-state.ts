@@ -44,6 +44,10 @@ const LIVE_ROW_OWNS = [
   "loadedSkills",
   "conversationModes",
   "todos",
+  // The rendered card quick list and its stamp (planning/ui-cards): pinned by
+  // the prompt builder through the partial-update path, so an end-of-run full
+  // snapshot must not put an older pin back.
+  "uiQuickList",
 ] as const satisfies readonly (keyof SessionEntry)[];
 
 export function mergeSessionEntryPreservingLoadState(
