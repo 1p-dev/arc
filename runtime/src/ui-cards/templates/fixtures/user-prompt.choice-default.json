@@ -17,8 +17,7 @@
               "label": "United States"
             }
           ],
-          "default": "eu",
-          "allowCustom": true
+          "default": "eu"
         }
       ]
     }
@@ -55,7 +54,6 @@
                 }
               ],
               "multiple": false,
-              "allowCustom": true,
               "value": {
                 "path": "/answers/region"
               }
@@ -80,8 +78,7 @@
               "label": "United States"
             }
           ],
-          "default": "eu",
-          "allowCustom": true
+          "default": "eu"
         }
       ],
       "skippable": true,
