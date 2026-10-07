@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { pressRefusalReason, reportPressOutcome, subscribePressOutcome } from "./pressOutcomes";
+import { pressRefusalCode, pressRefusalReason, reportPressOutcome, subscribePressOutcome } from "./pressOutcomes";
 
 describe("press outcomes by idempotency key", () => {
   it("delivers to the subscriber of that key only, and not after it unsubscribed", () => {
@@ -17,11 +17,13 @@ describe("press outcomes by idempotency key", () => {
     expect(() => reportPressOutcome("nobody", { ok: true })).not.toThrow();
   });
 
-  it("reads the server's reason from the shapes an error takes, with one sentence when there is none", () => {
-    expect(pressRefusalReason("This card was already answered.")).toBe("This card was already answered.");
-    expect(pressRefusalReason({ message: "Stale revision." })).toBe("Stale revision.");
-    expect(pressRefusalReason({ reason: "closed", message: "ignored" })).toBe("closed");
+  it("reads the door's sentence and reason code, with one sentence of ours when the error carries none", () => {
+    const refusal = { code: "INVALID_REQUEST", message: "This card belongs to another chat.", details: { reason: "wrong_session", uiId: "ui_x" } };
+    expect(pressRefusalReason(refusal)).toBe("This card belongs to another chat.");
+    expect(pressRefusalCode(refusal)).toBe("wrong_session");
+    expect(pressRefusalReason("plain words")).toBe("plain words");
     expect(pressRefusalReason({ code: 42 })).toBe("The card did not accept this answer. Try again.");
     expect(pressRefusalReason(undefined)).toBe("The card did not accept this answer. Try again.");
+    expect(pressRefusalCode({ message: "x" })).toBeUndefined();
   });
 });

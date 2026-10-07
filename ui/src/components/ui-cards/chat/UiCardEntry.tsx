@@ -1,15 +1,19 @@
 /**
  * The chat mount for a `ui_show` tool call (planning/ui-cards/DESIGN.md 5,
- * BUILD.md S5 to S7), registered beside `UserPromptCardWrapper` in
- * `AssistantMessage.tsx`'s segments. It reads the card id from the tool
- * result, fetches the record with `ui.cards.get`, and draws the surface from
- * the lazy chunk. The transcript is the truth: a user row that names the card
- * (an answer, a reopen, a dismiss) makes the mount re-read the record, so a
- * reload or a second tab shows the same state with nothing stored locally.
- * Only the chat whose session owns the card may answer; everywhere else the
- * card is read-only.
+ * BUILD.md S5 to S7, DECISIONS 41), registered beside `UserPromptCardWrapper`
+ * in `AssistantMessage.tsx`'s segments. It reads the card id from the tool
+ * result, reads the record once per card per page (chat/cardRecords.ts), and
+ * draws the surface from the lazy chunk inside a frame whose height is
+ * reserved before the record arrives. The transcript is the truth: a user row
+ * about the card (an answer, a reopen, a dismiss) makes the mount read the
+ * record again, so a reload or a second tab shows the same state with
+ * nothing stored locally, and a streaming reply, a new entry or a parent
+ * re-render never remounts or re-reads the card. Only the chat whose session
+ * owns the card may answer; everywhere else the card is read-only. A card
+ * new to the person enters with one short move; one already in the
+ * transcript at load is drawn at rest.
  */
-import { Suspense, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Suspense, memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/store";
 import { useChatComposer } from "@/components/assistant-ui/AgentRuntimeProvider";
 import { CompactLayoutContext } from "@/components/assistant-ui/thread/contexts";
@@ -17,8 +21,10 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useGateway } from "@/gateway/hooks";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import type { UiEvent } from "../components/contract";
-import type { CardRecord } from "../host/cardRecord";
 import type { UiResponseEnvelope } from "../host/uiResponse";
+import { arrivedAfterLoad } from "./arrival";
+import { CardEntrance } from "./CardEntrance";
+import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
 import { pressPreviewText } from "./preview";
 import { countCardRows } from "./transcript";
@@ -31,6 +37,8 @@ export type UiCardEntryProps = {
   toolCallId?: string;
   result: unknown;
   isRunning: boolean;
+  /** When the reply carrying the call began: a reply begun after the chat loaded is new to the person. */
+  createdAt?: Date;
 };
 
 /** The `uiId` from a `ui_show` result (BUILD.md S3), as history or the live run hands it over. */
@@ -47,71 +55,57 @@ export function readUiId(result: unknown): string | null {
   return typeof uiId === "string" && uiId.startsWith("ui_") ? uiId : null;
 }
 
-/** The record out of a `ui.cards.get` payload: the record itself, or wrapped as `{ card }` (BUILD.md S6). */
-export function readCardRecord(payload: unknown): CardRecord | null {
-  const candidate = (payload as { card?: unknown } | null)?.card ?? payload;
-  const record = candidate as Partial<CardRecord> | null;
-  if (!record || typeof record !== "object") return null;
-  if (typeof record.uiId !== "string" || typeof record.sessionKey !== "string") return null;
-  if (!record.spec || !Array.isArray(record.spec.components)) return null;
-  return record as CardRecord;
-}
-
 function nonEmpty(context: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   return context && Object.keys(context).length > 0 ? context : undefined;
 }
 
+const NO_CARD: CardLoad = { status: "loading" };
+const noop = () => {};
+
+/** The surface frame: components-a's `styles/cards.css` tokens replace these classes at the merge. */
+const FRAME_CLASS = "my-2 rounded-2xl bg-card p-3 shadow-sm";
+
+/** Holds the card's place before the record arrives, and while the chunk loads: the same frame, a sensible height. */
+function Skeleton() {
+  return <div data-ui-cards="skeleton" aria-busy="true" className="min-h-24" />;
+}
+
 type Press = { key: string; revision: number; action: string; preview: string; refusal?: string };
 
-export function UiCardEntry({ result, isRunning }: UiCardEntryProps) {
+export const UiCardEntry = memo(function UiCardEntry({ result, isRunning, createdAt }: UiCardEntryProps) {
   const gateway = useGateway();
   const { sessionKey, sendMessage } = useChatComposer();
   const squeezed = useContext(CompactLayoutContext);
   const uiId = readUiId(result);
+  // Decided once, when the mount first draws: a card new to the person moves in, one from history sits still.
+  const [entrance] = useState(() => arrivedAfterLoad(createdAt));
 
-  const [record, setRecord] = useState<CardRecord | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const load = useSyncExternalStore(
+    useCallback((listener: () => void) => (uiId ? subscribeCardRecord(uiId, listener) : noop), [uiId]),
+    useCallback(() => (uiId ? readCardLoad(uiId) : NO_CARD), [uiId]),
+  );
+  // The transcript drives the record: the rows about this card are a count,
+  // so a streaming reply or a new entry elsewhere changes nothing here.
+  const cardRows = useAuiState((s) => countCardRows(s.thread.messages as never, uiId));
+  useEffect(() => {
+    if (uiId) ensureCardRecord(gateway, uiId, sessionKey, cardRows);
+  }, [gateway, uiId, sessionKey, cardRows]);
+  const refresh = useCallback(() => {
+    if (uiId) refreshCardRecord(gateway, uiId, sessionKey);
+  }, [gateway, uiId, sessionKey]);
+
+  const [press, setPress] = useState<Press | null>(null);
+  const unsubscribe = useRef<(() => void) | null>(null);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      unsubscribe.current?.();
     };
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!uiId) return;
-    try {
-      const res = await gateway.request("ui.cards.get", { uiId });
-      if (!alive.current) return;
-      const next = res.ok ? readCardRecord(res.payload) : null;
-      if (next) {
-        setRecord(next);
-        setLoadError(null);
-      } else {
-        setLoadError(res.ok ? "This card's record could not be read." : "This card could not be loaded.");
-      }
-    } catch {
-      if (alive.current) setLoadError("This card could not be loaded.");
-    }
-  }, [gateway, uiId]);
-
-  // The transcript drives the record: every row about this card, and the end
-  // of a turn (a `ui_update` lands inside one), re-reads it.
-  const cardRows = useAuiState((s) => countCardRows(s.thread.messages as never, uiId));
-  const threadRunning = useAuiState((s) => s.thread.isRunning);
-  useEffect(() => {
-    void refresh();
-  }, [refresh, cardRows]);
-  const wasRunning = useRef(threadRunning);
-  useEffect(() => {
-    if (wasRunning.current && !threadRunning) void refresh();
-    wasRunning.current = threadRunning;
-  }, [threadRunning, refresh]);
-
-  const [press, setPress] = useState<Press | null>(null);
-  const unsubscribe = useRef<(() => void) | null>(null);
-  useEffect(() => () => unsubscribe.current?.(), []);
+  const record = load.status === "ready" ? load.record : null;
 
   const send = useCallback(
     (event: UiEvent) => {
@@ -125,7 +119,7 @@ export function UiCardEntry({ result, isRunning }: UiCardEntryProps) {
         ...(values ? { values } : {}),
         idempotencyKey: crypto.randomUUID(),
       };
-      const preview = pressPreviewText(event.name, values);
+      const preview = pressPreviewText(record.title, event.name, values);
       unsubscribe.current?.();
       unsubscribe.current = subscribePressOutcome(envelope.idempotencyKey, (outcome) => {
         if (!alive.current) return;
@@ -133,7 +127,8 @@ export function UiCardEntry({ result, isRunning }: UiCardEntryProps) {
           const { reason } = outcome;
           setPress((current) => (current?.key === envelope.idempotencyKey ? { ...current, refusal: reason } : current));
         }
-        void refresh();
+        // Accepted or refused, the card moved or was found to have moved (not_open): read it again.
+        refresh();
       });
       setPress({ key: envelope.idempotencyKey, revision: record.revision, action: event.name, preview });
       void sendMessage(preview, undefined, undefined, preview, { uiResponse: envelope });
@@ -149,61 +144,69 @@ export function UiCardEntry({ result, isRunning }: UiCardEntryProps) {
   }
 
   if (!uiId) {
-    return isRunning ? <div data-ui-cards="mount" aria-busy="true" className="my-2 text-xs text-muted-foreground" /> : null;
-  }
-  if (!record) {
-    return loadError ? (
-      <div role="note" data-ui-cards="mount-error" className="my-2 text-xs text-muted-foreground">
-        {loadError}
+    return isRunning ? (
+      <div data-ui-cards="mount" data-state="running" className={FRAME_CLASS}>
+        <Skeleton />
       </div>
-    ) : (
-      <div data-ui-cards="mount" aria-busy="true" className="my-2" />
+    ) : null;
+  }
+  if (load.status === "missing") return null;
+  if (load.status === "error") {
+    return (
+      <div role="note" data-ui-cards="mount-error" className="my-2 text-xs text-muted-foreground">
+        {load.message}
+      </div>
     );
   }
 
-  const owner = record.sessionKey === sessionKey;
-  const settled = record.state === "answered" || record.state === "closed";
+  const owner = record ? record.sessionKey === sessionKey : false;
+  const settled = record ? record.state === "answered" || record.state === "closed" : false;
   const sending = activePress !== null && !activePress.refusal;
-  const readOnly = !owner || settled || record.state === "pending" || sending;
+  const readOnly = !record || !owner || settled || record.state === "pending" || sending;
   const density = squeezed ? "compact" : "comfortable";
 
   return (
-    <div data-ui-cards="mount" data-ui-id={uiId} data-state={record.state} data-read-only={readOnly} className="my-2">
-      <ErrorBoundary
-        label="ui-card"
-        fallback={
-          <div role="note" data-ui-cards="mount-error" className="text-xs text-muted-foreground">
-            This card could not be drawn.
-          </div>
-        }
-      >
-        <Suspense fallback={<div aria-busy="true" />}>
-          <LazyUiSurface card={record} onAction={send} readOnly={readOnly} density={density} live />
-          {activePress?.refusal ? (
-            <p role="status" data-ui-cards="refusal" className="mt-2 text-xs text-destructive">
-              {activePress.refusal}
-            </p>
-          ) : null}
-          {sending ? (
-            <p role="status" data-ui-cards="sending" className="mt-2 text-xs text-muted-foreground">
-              {activePress!.preview}
-            </p>
-          ) : null}
-          {settled ? (
-            <div className="mt-2">
-              <LazyAnsweredTag
-                id="answered"
-                text={record.state === "closed" ? "Closed" : "Answered"}
-                reopenable={record.state === "answered"}
-                onAction={send}
-                readOnly={!owner || sending}
-                density={density}
-                live
-              />
+    <div data-ui-cards="mount" data-ui-id={uiId} data-state={record?.state ?? "loading"} data-read-only={readOnly} className={FRAME_CLASS}>
+      {record ? (
+        <ErrorBoundary
+          label="ui-card"
+          fallback={
+            <div role="note" data-ui-cards="mount-error" className="text-xs text-muted-foreground">
+              This card could not be drawn.
             </div>
-          ) : null}
-        </Suspense>
-      </ErrorBoundary>
+          }
+        >
+          <Suspense fallback={<Skeleton />}>
+            <CardEntrance animate={entrance}>
+              <LazyUiSurface card={record} onAction={send} readOnly={readOnly} density={density} live />
+              {/* One line of fixed height under the surface: the card locks, refuses or answers in place, with no reflow below it. */}
+              <div data-ui-cards="footer" className="mt-2 min-h-6 text-xs">
+                {activePress?.refusal ? (
+                  <p role="status" data-ui-cards="refusal" className="m-0 truncate text-destructive">
+                    {activePress.refusal}
+                  </p>
+                ) : sending ? (
+                  <p role="status" data-ui-cards="sending" className="m-0 truncate text-muted-foreground">
+                    {activePress!.preview.split("\n")[0]}
+                  </p>
+                ) : settled ? (
+                  <LazyAnsweredTag
+                    id="answered"
+                    text={record.state === "closed" ? "Closed" : "Answered"}
+                    reopenable={record.state === "answered"}
+                    onAction={send}
+                    readOnly={!owner}
+                    density={density}
+                    live
+                  />
+                ) : null}
+              </div>
+            </CardEntrance>
+          </Suspense>
+        </ErrorBoundary>
+      ) : (
+        <Skeleton />
+      )}
     </div>
   );
-}
+});

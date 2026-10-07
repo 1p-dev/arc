@@ -9,7 +9,21 @@
  * key, which the card chose, and the card listens for it. Nothing is imported:
  * this file sits in the entry graph beside the hook.
  */
-export type PressOutcome = { ok: true } | { ok: false; reason: string };
+/** The door's refusal reasons (runtime/src/ui-cards/accept.ts), as `error.details.reason`. */
+export type PressRefusalCode =
+  | "unavailable"
+  | "invalid_request"
+  | "not_operator"
+  | "unknown_card"
+  | "wrong_session"
+  | "unknown_action"
+  | "invalid_values"
+  | "stale_round"
+  | "stale_revision"
+  | "not_open"
+  | "rate_limited";
+
+export type PressOutcome = { ok: true } | { ok: false; reason: string; code?: PressRefusalCode };
 
 const listeners = new Map<string, Set<(outcome: PressOutcome) => void>>();
 
@@ -30,14 +44,18 @@ export function reportPressOutcome(idempotencyKey: string, outcome: PressOutcome
   for (const listener of listeners.get(idempotencyKey) ?? []) listener(outcome);
 }
 
-/** The server's reason as the card shows it, or one sentence when the error carries none. */
+/** The server's sentence as the card shows it, or one of ours when the error carries none. */
 export function pressRefusalReason(error: unknown): string {
   if (typeof error === "string" && error.trim()) return error;
   if (error && typeof error === "object") {
-    const e = error as { message?: unknown; reason?: unknown; hint?: unknown };
-    for (const candidate of [e.reason, e.message, e.hint]) {
-      if (typeof candidate === "string" && candidate.trim()) return candidate;
-    }
+    const e = error as { message?: unknown };
+    if (typeof e.message === "string" && e.message.trim()) return e.message;
   }
   return "The card did not accept this answer. Try again.";
+}
+
+/** The door's reason code, when the error carries one. */
+export function pressRefusalCode(error: unknown): PressRefusalCode | undefined {
+  const reason = (error as { details?: { reason?: unknown } } | null)?.details?.reason;
+  return typeof reason === "string" ? (reason as PressRefusalCode) : undefined;
 }

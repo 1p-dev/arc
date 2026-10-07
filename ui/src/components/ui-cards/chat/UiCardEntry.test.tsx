@@ -1,11 +1,14 @@
 /** @vitest-environment jsdom */
 // The chat mount end to end against a fake gateway and the real `useChatSync`:
-// the record is fetched by the `uiId` in the tool result, answered state comes
-// from the record and follows the transcript (a row about the card makes the
-// mount re-read it), a press sends the S5 envelope through the real
-// `sendMessage` to `gateway.request("agent", ...)`, a refused press shows the
-// server's reason and reopens the inputs, only the owning chat may answer,
-// and the reopen cross and a dismiss travel the same path.
+// the record is read once by the `uiId` in the tool result and shared by the
+// page, answered state comes from the record and follows the transcript (a
+// row about the card makes the mount read it again; a streaming reply, a new
+// entry or a parent re-render changes nothing), a press sends the S5 envelope
+// through the real `sendMessage` to `gateway.request("agent", ...)` beside the
+// runtime's own readable lines, a refused press shows the door's sentence and
+// reopens the inputs, only the owning chat may answer, the reopen cross and a
+// dismiss travel the same path, and a card new to the person moves in while
+// one from history, or any card under reduced motion, sits still.
 import { useSyncExternalStore, type ReactNode } from "react";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,8 +16,10 @@ import { GatewayContext } from "@/gateway/store";
 import { useChatSync } from "@/hooks/useChatSync";
 import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
+import { CHAT_LOADED_AT } from "./arrival";
+import { readCardRecord, resetCardRecordsForTest } from "./cardRecords";
 import { UI_RESPONSE_MARKER } from "./transcript";
-import { UiCardEntry, readCardRecord, readUiId } from "./UiCardEntry";
+import { UiCardEntry, readUiId } from "./UiCardEntry";
 
 const mocks = vi.hoisted(() => ({ toastError: vi.fn() }));
 vi.mock("sonner", () => ({ toast: { error: mocks.toastError } }));
@@ -96,6 +101,7 @@ class FakeGateway {
   serverInfo = null;
   features: { methods: string[]; events: string[] } | null = { methods: ["chat.history.page", "ui.cards.get"], events: [] };
   card: CardRecord | null = record();
+  cardsGetFails = false;
   agentResponse: RpcResponse = { ok: true, payload: { runId: "run-1" } };
   private subs = new Map<string, Set<(payload: unknown) => void>>();
 
@@ -110,7 +116,7 @@ class FakeGateway {
       return { ok: true, payload: { status: null, activeRunId: null, sessionActivity: { state: "idle", active: false } } };
     }
     if (method === "agent") return this.agentResponse;
-    if (method === "ui.cards.get") return this.card ? { ok: true, payload: this.card } : { ok: false, error: { message: "no such card" } };
+    if (method === "ui.cards.get") return this.cardsGetFails ? { ok: false, error: { message: "boom" } } : { ok: true, payload: { card: this.card } };
     return { ok: true, payload: {} };
   });
 
@@ -141,23 +147,35 @@ function Harness({ children }: { children: ReactNode }) {
   return sync.isLoadingHistory ? null : <>{children}</>;
 }
 
-function mount(gateway: FakeGateway, result: unknown = JSON.stringify({ uiId: UI_ID, status: "waiting" })) {
-  return render(
+const OLD = new Date(CHAT_LOADED_AT - 60_000);
+const NEW = new Date(CHAT_LOADED_AT + 60_000);
+
+function tree(gateway: FakeGateway, result: unknown, createdAt: Date, args: Record<string, unknown> = { template: "confirm" }) {
+  return (
     <GatewayContext.Provider value={gateway as never}>
       <Harness>
-        <UiCardEntry args={{ template: "confirm" }} toolCallId="call-1" result={result} isRunning={false} />
+        <UiCardEntry args={args} toolCallId="call-1" result={result} isRunning={false} createdAt={createdAt} />
       </Harness>
-    </GatewayContext.Provider>,
+    </GatewayContext.Provider>
   );
 }
+
+function mount(gateway: FakeGateway, result: unknown = JSON.stringify({ uiId: UI_ID, status: "waiting" }), createdAt: Date = OLD) {
+  return render(tree(gateway, result, createdAt));
+}
+
+const PREVIEW = "Delete the draft?: confirm\nname: Ada";
 
 const confirmButton = () => screen.findByRole("button", { name: "Confirm" });
 const answerRow = (uiId = UI_ID) => ({ role: "user", content: `Confirmed.\n\n${UI_RESPONSE_MARKER}${uiId} {"action":"confirm"} -->` });
 
+const matchMedia = window.matchMedia;
 beforeEach(() => {
   window.localStorage.clear();
   mocks.toastError.mockReset();
   composer.current = null;
+  resetCardRecordsForTest();
+  window.matchMedia = matchMedia;
   aui.set({ messages: [], isRunning: false });
 });
 afterEach(cleanup);
@@ -172,9 +190,10 @@ describe("reading the tool result and the record", () => {
     expect(readUiId(undefined)).toBeNull();
   });
 
-  it("accepts the record bare or wrapped as { card }, and refuses anything without the S2 essentials", () => {
-    expect(readCardRecord(record())?.uiId).toBe(UI_ID);
+  it("accepts the record as the RPC wraps it, { card }, or bare, and refuses anything without the S2 essentials", () => {
     expect(readCardRecord({ card: record() })?.uiId).toBe(UI_ID);
+    expect(readCardRecord(record())?.uiId).toBe(UI_ID);
+    expect(readCardRecord({ card: null })).toBeNull();
     expect(readCardRecord({ uiId: UI_ID })).toBeNull();
     expect(readCardRecord(null)).toBeNull();
   });
@@ -186,8 +205,9 @@ describe("the chat mount", () => {
     mount(gateway);
     expect(await confirmButton()).toBeEnabled();
     expect(screen.getByText("Delete the draft?")).toBeInTheDocument();
-    expect(gateway.calls("ui.cards.get")).toEqual([{ uiId: UI_ID }]);
+    expect(gateway.calls("ui.cards.get")).toEqual([{ uiId: UI_ID, sessionKey: SESSION_KEY }]);
     expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-read-only", "false");
+    expect(document.querySelector('[data-entrance]')).toHaveAttribute("data-entrance", "rest");
   });
 
   it("draws read-only in a chat that does not own the card", async () => {
@@ -208,7 +228,7 @@ describe("the chat mount", () => {
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
     const sent = gateway.calls("agent")[0];
     expect(sent).toEqual({
-      message: "Confirm: Ada",
+      message: PREVIEW,
       agentId: "wanda",
       sessionKey: SESSION_KEY,
       idempotencyKey: expect.any(String),
@@ -217,7 +237,7 @@ describe("the chat mount", () => {
     // The envelope's key is the card's, distinct from the send's.
     expect((sent.uiResponse as { idempotencyKey: string }).idempotencyKey).not.toBe(sent.idempotencyKey);
     expect(screen.getByRole("button", { name: "Confirm" })).toBeDisabled();
-    expect(screen.getByText("Confirm: Ada")).toBeInTheDocument();
+    expect(screen.getByText("Delete the draft?: confirm")).toHaveAttribute("data-ui-cards", "sending");
     expect(mocks.toastError).not.toHaveBeenCalled();
   });
 
@@ -230,12 +250,15 @@ describe("the chat mount", () => {
     });
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
     expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "dismiss", idempotencyKey: expect.any(String) });
-    expect(gateway.calls("agent")[0].message).toBe("Dismiss");
+    expect(gateway.calls("agent")[0].message).toBe("Delete the draft?: dismiss");
   });
 
   it("shows the server's reason for a refused press, reopens the inputs and parks nothing for retry", async () => {
     const gateway = new FakeGateway();
-    gateway.agentResponse = { ok: false, error: { message: "This card was answered in another tab." } };
+    gateway.agentResponse = {
+      ok: false,
+      error: { code: "INVALID_REQUEST", message: "This card was answered in another tab.", details: { reason: "not_open", state: "answered", uiId: UI_ID } },
+    };
     mount(gateway);
     const button = await confirmButton();
     await act(async () => {
@@ -245,6 +268,8 @@ describe("the chat mount", () => {
     expect(screen.getByRole("button", { name: "Confirm" })).toBeEnabled();
     expect(gateway.calls("agent")).toHaveLength(1);
     expect(mocks.toastError).not.toHaveBeenCalled();
+    // not_open: the card is read again rather than retried.
+    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(2));
     // Pressing again is a fresh press: a new envelope, the refusal gone.
     await act(async () => {
       screen.getByRole("button", { name: "Confirm" }).click();
@@ -272,22 +297,57 @@ describe("the chat mount", () => {
     expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-state", "answered");
   });
 
-  it("ignores rows about other cards, and re-reads the record when a turn ends", async () => {
+  it("reads the record once: rows about other cards, a turn ending and 200 streamed tokens change nothing and remount nothing", async () => {
     const gateway = new FakeGateway();
-    mount(gateway);
-    await confirmButton();
+    const { rerender } = mount(gateway);
+    const surface = await screen.findByText("Delete the draft?");
+    const mountNode = document.querySelector('[data-ui-cards="mount"]');
     act(() => {
       aui.set({ messages: [answerRow("ui_someothercard000000")] });
     });
-    await act(async () => {});
-    expect(gateway.calls("ui.cards.get")).toHaveLength(1);
     act(() => {
       aui.set({ isRunning: true });
     });
+    let text = "";
+    for (let token = 0; token < 200; token += 1) {
+      text += ` token${token}`;
+      const streaming = { role: "assistant", content: [{ type: "text", text }] };
+      act(() => {
+        aui.set({ messages: [answerRow("ui_someothercard000000"), streaming] });
+      });
+    }
     act(() => {
       aui.set({ isRunning: false });
     });
-    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(2));
+    // A parent re-render with fresh props is not a new card either.
+    rerender(tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD, { template: "confirm", again: true }));
+    await act(async () => {});
+    expect(gateway.calls("ui.cards.get")).toHaveLength(1);
+    expect(screen.getByText("Delete the draft?")).toBe(surface);
+    expect(document.querySelector('[data-ui-cards="mount"]')).toBe(mountNode);
+  });
+
+  it("moves in a card whose reply began after the chat loaded, and sits still under reduced motion", async () => {
+    const gateway = new FakeGateway();
+    mount(gateway, undefined, NEW);
+    await screen.findByText("Delete the draft?");
+    expect(document.querySelector('[data-entrance]')).toHaveAttribute("data-entrance", "move");
+    cleanup();
+
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as never;
+    resetCardRecordsForTest();
+    mount(gateway, undefined, NEW);
+    await screen.findByText("Delete the draft?");
+    expect(document.querySelector('[data-entrance]')).toHaveAttribute("data-entrance", "rest");
   });
 
   it("reload parity: an answered record draws locked with the tag, and the cross sends a reopen without values", async () => {
@@ -310,13 +370,14 @@ describe("the chat mount", () => {
     expect(await screen.findByText("Answered")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
     cleanup();
+    resetCardRecordsForTest();
     gateway.card = record({ state: "closed" });
     mount(gateway);
     expect(await screen.findByText("Closed")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
   });
 
-  it("draws a busy placeholder while the call runs, nothing for a refused call, and a note when the record cannot be loaded", async () => {
+  it("holds the card's place while the call runs, draws nothing for a refused call or a card the runtime no longer knows, and a note when the read fails", async () => {
     const gateway = new FakeGateway();
     const { unmount } = render(
       <GatewayContext.Provider value={gateway as never}>
@@ -325,7 +386,7 @@ describe("the chat mount", () => {
         </Harness>
       </GatewayContext.Provider>,
     );
-    await waitFor(() => expect(document.querySelector('[data-ui-cards="mount"][aria-busy="true"]')).not.toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-ui-cards="mount"] [data-ui-cards="skeleton"]')).not.toBeNull());
     expect(gateway.calls("ui.cards.get")).toHaveLength(0);
     unmount();
 
@@ -335,6 +396,14 @@ describe("the chat mount", () => {
     cleanup();
 
     gateway.card = null;
+    mount(gateway);
+    await waitFor(() => expect(gateway.calls("ui.cards.get")).toHaveLength(1));
+    await act(async () => {});
+    expect(document.querySelector('[data-ui-cards="mount"]')).toBeNull();
+    cleanup();
+
+    resetCardRecordsForTest();
+    gateway.cardsGetFails = true;
     mount(gateway);
     expect(await screen.findByText("This card could not be loaded.")).toHaveAttribute("role", "note");
   });

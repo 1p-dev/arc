@@ -100,10 +100,30 @@ const narrowShot = path.join(outDir, "cards-gate-320x640.png");
 const layout = await exerciseSurface(narrow, narrowShot);
 const narrowRecord = await finish(narrow);
 
-// Page 3: the same at desktop width, for the eye.
+// Page 3: the same at desktop width, for the eye, then a card added after
+// load: its entrance is sampled three times (opacity and transform of the
+// moving element) with a screenshot at each sample (DECISIONS 41).
 const wide = await openPage(`${base}/cards-gate.html`, { width: 1024, height: 768 });
 const wideShot = path.join(outDir, "cards-gate-1024x768.png");
 const wideLayout = await exerciseSurface(wide, wideShot);
+const sampleEntrance = () =>
+  wide.page.evaluate(() => {
+    const el = document.querySelector('[data-gate="second"] [data-entrance]');
+    if (!el) return null;
+    const style = getComputedStyle(el);
+    return { entrance: el.getAttribute("data-entrance"), opacity: Number(style.opacity), transform: style.transform, t: performance.now() };
+  });
+const entrance = [];
+const t0 = await wide.page.evaluate(() => performance.now());
+await wide.page.click('[data-gate="add-card"]');
+for (const [index, wait] of [[1, 0], [2, 100], [3, 220]]) {
+  if (wait) await wide.page.waitForTimeout(wait);
+  const sample = await sampleEntrance();
+  await wide.page.screenshot({ path: path.join(outDir, `cards-gate-entrance-${index}.png`), fullPage: false });
+  entrance.push({ ...sample, sinceClickMs: sample ? Math.round(sample.t - t0) : null });
+}
+await wide.page.waitForTimeout(400);
+const settled = await sampleEntrance();
 const wideRecord = await finish(wide);
 
 await browser.close();
@@ -115,6 +135,7 @@ const report = {
   shell: { cspViolations: shellRecord.cspViolations, cspConsole: shellRecord.cspConsole, pageErrors: shellRecord.pageErrors, consoleCount: shellRecord.console.length },
   surface: { cspViolations: narrowRecord.cspViolations, cspConsole: narrowRecord.cspConsole, pageErrors: narrowRecord.pageErrors, consoleErrors: narrowRecord.console.filter((m) => m.type === "error"), layout, screenshot: narrowShot },
   desktop: { pageErrors: wideRecord.pageErrors, logLines: wideLayout.logLines, screenshot: wideShot },
+  entrance: { samples: entrance, settled, moved: settled?.entrance === "move" && settled.opacity === 1 && (settled.transform === "none" || /matrix\(1, 0, 0, 1, 0, 0\)/.test(settled.transform)) },
   gate3: { violations: violations.length, cspConsoleMessages: cspConsole.length, pass: violations.length === 0 && cspConsole.length === 0 },
   gate4: {
     viewport: "320x640",
@@ -125,4 +146,4 @@ const report = {
 };
 report.gate4.pass = report.gate4.noHorizontalScroll && report.gate4.complete;
 console.log(JSON.stringify(report, null, 2));
-process.exitCode = report.gate3.pass && report.gate4.pass ? 0 : 1;
+process.exitCode = report.gate3.pass && report.gate4.pass && report.entrance.moved ? 0 : 1;

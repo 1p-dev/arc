@@ -1,48 +1,33 @@
 /**
- * The line the composer shows for a press until the runtime's composed row
- * arrives: the action, and the values it carried. The runtime writes the
- * durable text itself (BUILD.md S5); this is the browser's preview only.
+ * The line the composer shows for a press until the runtime's row arrives:
+ * the readable lines the runtime composes (runtime/src/ui-cards/compose.ts),
+ * `title: action` then one `key: value` line per value, with no English
+ * framing, so the preview and the durable row read the same. The runtime
+ * writes the durable text itself (BUILD.md S5); this is the browser's preview.
  */
-const PREVIEW_MAX_CHARS = 200;
+const PREVIEW_MAX_CHARS = 600;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+function escapeReadable(value: string): string {
+  return value
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/\r?\n/g, " ")
+    .replace(/</g, "&lt;");
 }
 
-function leaf(value: unknown): string | null {
-  if (typeof value === "string") return value.trim() || null;
+function readableValue(value: unknown): string {
+  if (typeof value === "string") return escapeReadable(value);
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  if (Array.isArray(value)) {
-    const parts = value.map(leaf).filter((part): part is string => part !== null);
-    return parts.length ? parts.join(", ") : null;
-  }
-  return null;
+  if (value === null || value === undefined) return "";
+  if (Array.isArray(value)) return value.map((item) => readableValue(item)).join(", ");
+  // A vault reference names a secret; the preview never shows where it went.
+  if ((value as { source?: unknown }).source === "vault") return "secret";
+  return escapeReadable(JSON.stringify(value));
 }
 
-/** `[key, text]` for every leaf, depth first; a vault reference shows as a secret, never its id. */
-function leaves(values: Record<string, unknown>, out: Array<[string, string]>): void {
-  for (const [key, value] of Object.entries(values)) {
-    if (isRecord(value)) {
-      if (value.source === "vault") out.push([key, "secret"]);
-      else leaves(value, out);
-      continue;
-    }
-    const text = leaf(value);
-    if (text !== null) out.push([key, text]);
-  }
-}
-
-export function actionLabel(action: string): string {
-  const words = action.replace(/[-_]+/g, " ").trim();
-  return words ? words.charAt(0).toUpperCase() + words.slice(1) : "Answer";
-}
-
-export function pressPreviewText(action: string, values?: Record<string, unknown>): string {
-  const label = actionLabel(action);
-  const pairs: Array<[string, string]> = [];
-  if (values) leaves(values, pairs);
-  if (pairs.length === 0) return label;
-  const summary = pairs.length === 1 ? pairs[0]![1] : pairs.map(([key, text]) => `${key}: ${text}`).join(", ");
-  const line = `${label}: ${summary}`;
-  return line.length > PREVIEW_MAX_CHARS ? `${line.slice(0, PREVIEW_MAX_CHARS - 1)}…` : line;
+export function pressPreviewText(title: string, action: string, values?: Record<string, unknown>): string {
+  const lines = [`${escapeReadable(title)}: ${escapeReadable(action)}`];
+  for (const [key, value] of Object.entries(values ?? {})) lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
+  const text = lines.join("\n");
+  return text.length > PREVIEW_MAX_CHARS ? `${text.slice(0, PREVIEW_MAX_CHARS - 1)}…` : text;
 }

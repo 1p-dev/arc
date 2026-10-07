@@ -8,7 +8,7 @@
 // draw-time guards drop what the canon would not allow.
 import fs from "node:fs";
 import path from "node:path";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import UiSurface from "./UiSurface";
 import type { ComponentProps } from "./components/contract";
@@ -145,9 +145,35 @@ describe("UiSurface over the templates lane's fixtures", () => {
     expect(container.querySelector('[data-ui-cards="diagnostics"]')).toHaveTextContent("UNKNOWN_COMPONENT_TYPE");
   });
 
-  it("drops a bound href or icon the canon would not allow before the view sees it, and opens only allowed links", async () => {
-    const Link = ({ href, icon, openLink }: ComponentProps<{ href?: string; icon?: string }>) => (
-      <button type="button" data-view="Link" data-href={href ?? ""} data-icon={icon ?? ""} onClick={() => openLink?.(href ?? "javascript:alert(1)")}>
+  it("leaves the record's data untouched by typing: a rebuild from the same record starts from what the runtime sent", () => {
+    const data = { ...confirmMaximal.expected.data };
+    const record = card(confirmMaximal.expected.spec, data);
+    const { container } = render(<UiSurface card={record} onAction={() => {}} readOnly={false} />);
+    const field = container.querySelector('[data-view="TextField"] input') as HTMLInputElement;
+    act(() => {
+      fireEvent.change(field, { target: { value: "typed by hand" } });
+    });
+    expect(field.value).toBe("typed by hand");
+    expect(record.data).toEqual(data);
+  });
+
+  it("refuses a literal the canon would refuse (an icon outside the list) in the engine, with a diagnostic and no surface", () => {
+    const Link = ({ href, icon }: ComponentProps<{ href?: string; icon?: string }>) => <span data-view="Link" data-href={href ?? ""} data-icon={icon ?? ""} />;
+    const views = buildViews(COMPONENTS, { ...VIEW_COMPONENTS, Link });
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["l"] },
+        { id: "l", component: "Link", href: "https://example.com", icon: "not-an-icon" },
+      ],
+    };
+    const { container } = render(<UiSurface card={card(spec, {})} onAction={() => {}} views={views} />);
+    expect(container.querySelector('[data-view="Link"]')).toBeNull();
+    expect(container.querySelector('[data-ui-cards="diagnostics"]')).toHaveTextContent(/VALIDATION_ERROR.*icon/);
+  });
+
+  it("drops a bound href the canon would not allow before the view sees it, and opens only allowed links", async () => {
+    const Link = ({ href, openLink }: ComponentProps<{ href?: string }>) => (
+      <button type="button" data-view="Link" data-href={href ?? ""} onClick={() => openLink?.(href ?? "javascript:alert(1)")}>
         link
       </button>
     );
@@ -155,7 +181,7 @@ describe("UiSurface over the templates lane's fixtures", () => {
     const spec: CardSpec = {
       components: [
         { id: "root", component: "Column", children: ["bad", "good"] },
-        { id: "bad", component: "Link", href: { path: "/evil" }, icon: "not-an-icon" },
+        { id: "bad", component: "Link", href: { path: "/evil" }, icon: "check" },
         { id: "good", component: "Link", href: { path: "/fine" }, icon: "check" },
       ],
     };
@@ -169,14 +195,14 @@ describe("UiSurface over the templates lane's fixtures", () => {
         readOnly={false}
       />,
     );
-    const [bad, good] = [...container.querySelectorAll('[data-view="Link"]')] as HTMLElement[];
+    const links = [...container.querySelectorAll('[data-view="Link"]')] as HTMLElement[];
+    expect(links).toHaveLength(2);
+    const [bad, good] = links;
     expect(bad).toHaveAttribute("data-href", "");
-    expect(bad).toHaveAttribute("data-icon", "");
     expect(good).toHaveAttribute("data-href", "https://example.com/page");
-    expect(good).toHaveAttribute("data-icon", "check");
     await act(async () => {
-      fireEvent.click(within(bad).getByRole("button"));
-      fireEvent.click(within(good).getByRole("button"));
+      fireEvent.click(bad);
+      fireEvent.click(good);
     });
     expect(openLink).toHaveBeenCalledTimes(1);
     expect(openLink).toHaveBeenCalledWith("https://example.com/page");

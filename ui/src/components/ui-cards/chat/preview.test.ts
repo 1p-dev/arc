@@ -1,24 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { actionLabel, pressPreviewText } from "./preview";
+import { pressPreviewText } from "./preview";
 
-describe("the composer's preview line for a press", () => {
-  it("names the action alone when it carries no values", () => {
-    expect(pressPreviewText("confirm")).toBe("Confirm");
-    expect(pressPreviewText("confirm", {})).toBe("Confirm");
-    expect(pressPreviewText("book-hotel")).toBe("Book hotel");
-    expect(actionLabel("")).toBe("Answer");
+describe("the composer's preview for a press, the runtime's readable lines", () => {
+  it("writes the title and the action, then one line per value", () => {
+    expect(pressPreviewText("Delete the draft?", "confirm")).toBe("Delete the draft?: confirm");
+    expect(pressPreviewText("Choose a plan", "choose", { plan: "pro", seats: 5 })).toBe("Choose a plan: choose\nplan: pro\nseats: 5");
   });
 
-  it("shows one value bare and several as key and value", () => {
-    expect(pressPreviewText("choose", { choice: "Hotel A" })).toBe("Choose: Hotel A");
-    expect(pressPreviewText("submit", { answers: { name: "Ada", role: "dev" } })).toBe("Submit: name: Ada, role: dev");
-    expect(pressPreviewText("submit", { tags: ["a", "b"], on: true, n: 3 })).toBe("Submit: tags: a, b, on: true, n: 3");
+  it("folds newlines, escapes a < and joins a list, as the runtime does", () => {
+    expect(pressPreviewText("T", "a", { note: "one\ntwo <b>", tags: ["x", "y"], on: true })).toBe("T: a\nnote: one two &lt;b>\ntags: x, y\non: true");
   });
 
-  it("never shows a vault reference's id, and caps the line", () => {
-    expect(pressPreviewText("submit", { key: { source: "vault", id: "vault-12345" } })).toBe("Submit: secret");
-    const long = pressPreviewText("submit", { text: "x".repeat(500) });
-    expect(long.length).toBe(200);
+  it("never shows a vault reference's id, and caps the text", () => {
+    expect(pressPreviewText("T", "a", { key: { source: "vault", id: "vault-12345" } })).toBe("T: a\nkey: secret");
+    const long = pressPreviewText("T", "a", { text: "x".repeat(2000) });
+    expect(long.length).toBe(600);
     expect(long.endsWith("…")).toBe(true);
   });
 });

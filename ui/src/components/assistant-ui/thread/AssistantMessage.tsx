@@ -583,6 +583,7 @@ export const AssistantMessage = memo(function AssistantMessage() {
           toolCallId={seg.toolCallId}
           result={seg.result}
           isRunning={seg.isRunning}
+          createdAt={message.createdAt}
         />
       );
     }

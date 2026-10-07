@@ -59,7 +59,7 @@ import { chatDebug } from "@/lib/chat-debug";
 import { unwrapToolsLoadCall } from "@/lib/tools-loaded";
 import { toGatewayAttachment } from "@/lib/gateway-attachment";
 import type { UiResponseEnvelope } from "@/components/ui-cards/host/uiResponse";
-import { pressRefusalReason, reportPressOutcome } from "@/components/ui-cards/chat/pressOutcomes";
+import { pressRefusalCode, pressRefusalReason, reportPressOutcome } from "@/components/ui-cards/chat/pressOutcomes";
 import { getVoiceMediaStore } from "@/lib/voice-media-store";
 import {
   CHAT_QUEUE_STORAGE_VERSION,
@@ -6195,7 +6195,7 @@ export function useChatSync(
           // card shows the reason and the person presses again. Nothing is
           // parked in Delivery, where a retry could only be refused again.
           syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== pending.id));
-          reportPressOutcome(pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error) });
+          reportPressOutcome(pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error), code: pressRefusalCode(res.error) });
           return;
         }
         if (handleInlineUserTurnRejection(pending, res)) {
@@ -6447,7 +6447,7 @@ export function useChatSync(
           if (outcome.pending.uiResponse) {
             // A refused card press is final (planning/ui-cards/BUILD.md S5); see sendImmediate.
             syncPendingSends(pendingSendsRef.current.filter((candidate) => candidate.id !== outcome.pending.id));
-            reportPressOutcome(outcome.pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error) });
+            reportPressOutcome(outcome.pending.uiResponse.idempotencyKey, { ok: false, reason: pressRefusalReason(res.error), code: pressRefusalCode(res.error) });
             continue;
           }
           if (handleInlineUserTurnRejection(outcome.pending, res)) {

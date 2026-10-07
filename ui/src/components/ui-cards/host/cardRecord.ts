@@ -35,11 +35,16 @@ export type CardRecord = {
   answeredEntryId: string | null;
 };
 
-/** The three messages that put a card on its own surface: the surface id is the card's. */
+/**
+ * The three messages that put a card on its own surface: the surface id is the
+ * card's. The data model is a copy: the engine writes a person's typing into
+ * the object it is given, and the record is shared (the page's cache, every
+ * mount of the card) and must read as the runtime sent it.
+ */
 export function cardMessages(card: Pick<CardRecord, "uiId" | "catalogue" | "spec" | "data">): A2uiMessage[] {
   return [
     { version: A2UI_VERSION, createSurface: { surfaceId: card.uiId, catalogId: card.catalogue } },
     { version: A2UI_VERSION, updateComponents: { surfaceId: card.uiId, components: card.spec.components } },
-    { version: A2UI_VERSION, updateDataModel: { surfaceId: card.uiId, path: "/", value: card.data } },
+    { version: A2UI_VERSION, updateDataModel: { surfaceId: card.uiId, path: "/", value: structuredClone(card.data) } },
   ];
 }
