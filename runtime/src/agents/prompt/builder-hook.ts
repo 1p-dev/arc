@@ -67,6 +67,7 @@ import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
 import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
+import { buildUiCardsSection } from "./ui-cards-section.js";
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
 const getConfigPath = resolveEasyConfigPath;
@@ -426,6 +427,13 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       ? ""
       : [buildHintedToolsSection(toolsVisibility.hinted), buildToolsetsSection()].filter(Boolean).join("\n\n");
 
+    // Cards: the nano layer and this session's frozen quick list, for an agent
+    // that holds `ui_show`; empty, with nothing read, for every other agent and
+    // every sandboxed one. Pinned per session, so it is standing context
+    // (ui-cards-section.ts). It rides every return path below except the
+    // custom base text, which carries no tools or skills either.
+    const uiCardsSection = await buildUiCardsSection({ agentId, sessionKey, sandboxed, tools: toolsVisibility });
+
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.
     const skillsDir = resolveEasyManagedSkillsDir();
@@ -636,6 +644,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         forgeSessionDirective,
         flowEditorDirective,
         toolsPrompt, // ## Available Tools (hinted tier)
+        uiCardsSection, // ## Cards, for ui_show holders only
         // One run of file blocks: the instruction scopes end with AGENTS.md
         // and the bootstrap block opens with ROLE.md, so they join through the
         // file separator like the files inside each of them.
@@ -704,6 +713,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
         customPrepend,
         updatesDirective,
         toolsPrompt,
+        uiCardsSection,
         promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
         systemPathSections.agentSpecific,
         preloadDirective,
@@ -746,6 +756,7 @@ export function installPromptBuilderHook(api: EasyPluginApi): void {
       sandboxed ? "" : promptFileRun(roleSpecificSkillsPrompt),
       customPrepend,
       updatesDirective,
+      uiCardsSection,
       promptFileRun(instructionsBlock), // ALL-AGENTS.md -> PROJECT-AGENTS.md -> AGENTS.md
       systemPathSections.agentSpecific,
       preloadDirective,
