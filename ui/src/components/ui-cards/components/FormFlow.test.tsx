@@ -1,0 +1,163 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+
+import ConfirmField from "./ConfirmField";
+import FormFlow from "./FormFlow";
+import KeyValueField from "./KeyValueField";
+import { host } from "./test-host-b";
+
+const submit = { event: { name: "submit", context: { form: "stripe" } } };
+
+describe("FormFlow", () => {
+  it("keeps the footer in the third grid row across steps; only the body is measured", () => {
+    const h = host("f");
+    const { container } = render(
+      <FormFlow {...h} action={submit} title="Connect Stripe">
+        <div>Step one</div>
+        <div>Step two</div>
+        <div>Step three</div>
+      </FormFlow>,
+    );
+    const grid = container.querySelector(".uicb-form") as HTMLElement;
+    expect(grid.children).toHaveLength(3);
+    const footer = grid.children[2];
+    const body = grid.children[1];
+    expect(body.classList.contains("uicb-measured")).toBe(true);
+    expect(footer.classList.contains("uicb-form-foot")).toBe(true);
+    expect((footer as HTMLElement).style.height).toBe("");
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText("Step 2 of 3")).toBeInTheDocument();
+    expect(grid.children[2]).toBe(footer);
+    expect(grid.children[1]).toBe(body);
+    expect(grid.children).toHaveLength(3);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+    expect(grid.children[2]).toBe(footer);
+  });
+
+  it("submit flushes the fields and emits every field's value in the action context", () => {
+    const h = host("f");
+    render(
+      <FormFlow {...h} action={submit} submitLabel="Connect">
+        <div>
+          <ConfirmField {...host("ok")} label="Use the company card?" />
+          <KeyValueField {...host("env")} label="Settings" keys={["HOST"]} />
+        </div>
+      </FormFlow>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "HOST" }), { target: { value: "example.com" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    expect(h.onAction).toHaveBeenCalledTimes(1);
+    expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: true, env: { HOST: "example.com" } } } });
+  });
+
+  it("renders a field's failing checks and holds the submit while one fails", () => {
+    const h = host("f");
+    const { rerender } = render(
+      <FormFlow {...h} action={submit}>
+        <ConfirmField {...host("ok")} label="Sure?" value={true} checks={[{ ok: false, message: "Tick the box first" }, { ok: true, message: "Fine" }]} />
+      </FormFlow>,
+    );
+    expect(screen.getByText("Tick the box first")).toBeInTheDocument();
+    expect(screen.queryByText("Fine")).toBeNull();
+    const button = screen.getByRole("button", { name: "Submit" });
+    expect(button).toBeDisabled();
+    rerender(
+      <FormFlow {...h} action={submit}>
+        <ConfirmField {...host("ok")} label="Sure?" value={true} checks={[{ ok: true, message: "Tick the box first" }]} />
+      </FormFlow>,
+    );
+    expect(screen.queryByText("Tick the box first")).toBeNull();
+    expect(button).toBeEnabled();
+  });
+
+  it("a required field with no value holds the submit until it is filled", () => {
+    const h = host("f");
+    render(
+      <FormFlow {...h} action={submit}>
+        <ConfirmField {...host("ok")} label="Sure?" required />
+      </FormFlow>,
+    );
+    const button = screen.getByRole("button", { name: "Submit" });
+    expect(button).toBeDisabled();
+    fireEvent.click(screen.getByRole("radio", { name: "No" }));
+    expect(button).toBeEnabled();
+    fireEvent.click(button);
+    expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: false } } });
+  });
+
+  it("keyboard parity with UserPromptCard: Enter pages then submits, Escape skips, arrows page outside a text input", async () => {
+    const h = host("f");
+    render(
+      <FormFlow {...h} action={submit} allowSkip>
+        <div>
+          <input aria-label="Account" />
+        </div>
+        <div>
+          <p tabIndex={0}>Review</p>
+        </div>
+      </FormFlow>,
+    );
+    const form = screen.getByRole("form");
+    const input = screen.getByRole("textbox", { name: "Account" });
+    fireEvent.keyDown(input, { key: "ArrowRight" });
+    expect(form).toHaveAttribute("data-step", "0");
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(form).toHaveAttribute("data-step", "1");
+    const review = screen.getByText("Review");
+    fireEvent.keyDown(review, { key: "ArrowLeft" });
+    expect(form).toHaveAttribute("data-step", "0");
+    await waitFor(() => expect(screen.getAllByRole("textbox", { name: "Account" })).toHaveLength(1));
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Account" }), { key: "ArrowRight" });
+    expect(form).toHaveAttribute("data-step", "0");
+    fireEvent.keyDown(form, { key: "ArrowRight" });
+    expect(form).toHaveAttribute("data-step", "1");
+    await waitFor(() => expect(screen.getAllByText("Review")).toHaveLength(1));
+    fireEvent.keyDown(screen.getByText("Review"), { key: "Enter" });
+    expect(h.onAction).toHaveBeenLastCalledWith({ name: "submit", context: { form: "stripe", values: {} } });
+    fireEvent.keyDown(form, { key: "Escape" });
+    expect(h.onAction).toHaveBeenLastCalledWith({ name: "submit", context: { form: "stripe", skipped: true } });
+  });
+
+  it("Enter on a button inside the form leaves the button to act", () => {
+    const h = host("f");
+    const inner = vi.fn();
+    render(
+      <FormFlow {...h} action={submit}>
+        <button type="button" onClick={inner}>
+          Inner
+        </button>
+      </FormFlow>,
+    );
+    fireEvent.keyDown(screen.getByRole("button", { name: "Inner" }), { key: "Enter" });
+    expect(h.onAction).not.toHaveBeenCalled();
+  });
+
+  it("autoSubmit submits on the one single-click field's pick", async () => {
+    const h = host("f");
+    render(
+      <FormFlow {...h} action={submit} autoSubmit>
+        <ConfirmField {...host("ok")} label="Go ahead?" />
+      </FormFlow>,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: "Yes" }));
+    await waitFor(() => expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: { ok: true } } }));
+  });
+
+  it("answered locks the form: fields disabled, the tag shown, no submit", () => {
+    const h = host("f");
+    render(
+      <FormFlow {...h} action={submit} answered="Connected">
+        <KeyValueField {...host("env")} label="Settings" keys={["HOST"]} />
+      </FormFlow>,
+    );
+    expect(screen.getByRole("textbox", { name: "HOST" })).toBeDisabled();
+    expect(screen.getByText("Connected")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("form"), { key: "Enter" });
+    expect(h.onAction).not.toHaveBeenCalled();
+  });
+});

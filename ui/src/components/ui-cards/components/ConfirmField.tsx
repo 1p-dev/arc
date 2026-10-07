@@ -1,37 +1,43 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { useFormField } from "./form-context-b";
-import type { ComponentProps } from "./props-b";
-import { Icon, useRovingGroup } from "./shared-b";
+import type { ComponentProps, ResolvedCheck } from "./props-b";
+import { failingChecks, FieldChecks, FieldHead, Icon, useRovingGroup } from "./shared-b";
 
 export type ConfirmFieldProps = {
   label: string;
-  help?: string;
+  description?: string;
+  required?: boolean;
   value?: boolean | null;
   onChange?: (value: boolean) => void;
   confirmLabel?: string;
   denyLabel?: string;
+  checks?: ResolvedCheck[];
 };
 
 /**
  * A yes-or-no question as two chips in one radio group: one tab stop, arrows
  * move, Enter or Space picks. The value is a boolean; the labels are the
- * agent's words ("Yes" and "No" by default).
+ * agent's words ("Yes" and "No" by default). A single-click field: an
+ * enclosing FormFlow with `autoSubmit` submits on the pick.
  */
 export default function ConfirmField(props: ComponentProps<ConfirmFieldProps>) {
-  const { id, label, help, confirmLabel = "Yes", denyLabel = "No", readOnly } = props;
-  const labelId = useId();
-  const helpId = useId();
+  const { id, label, description, required, confirmLabel = "Yes", denyLabel = "No", checks, readOnly } = props;
   const controlled = props.value !== undefined;
   const [inner, setInner] = useState<boolean | null>(null);
   const value = controlled ? (props.value ?? null) : inner;
-  const { locked: formLocked } = useFormField(id, { getValue: () => value });
+  const { locked: formLocked, changed } = useFormField(id, {
+    getValue: () => value,
+    blocking: () => (required && value == null) || failingChecks(checks),
+    instant: true,
+  });
   const locked = readOnly || formLocked;
   const pick = (key: string) => {
     if (locked) return;
     const next = key === "yes";
     if (!controlled) setInner(next);
     props.onChange?.(next);
+    changed();
   };
   const selected = value === true ? "yes" : value === false ? "no" : null;
   const bind = useRovingGroup(["yes", "no"], selected, locked, pick);
@@ -47,18 +53,12 @@ export default function ConfirmField(props: ComponentProps<ConfirmFieldProps>) {
   };
   return (
     <div className="uicb-field">
-      <span className="uicb-label" id={labelId}>
-        {label}
-      </span>
-      <div className="uicb-chips" role="radiogroup" aria-labelledby={labelId} aria-describedby={help ? helpId : undefined}>
+      <FieldHead id={id} label={label} description={description} required={required} />
+      <div className="uicb-chips" role="radiogroup" aria-labelledby={`${id}-label`} aria-describedby={description ? `${id}-desc` : undefined} aria-required={required ? "true" : undefined}>
         {chip("yes", confirmLabel)}
         {chip("no", denyLabel)}
       </div>
-      {help ? (
-        <span className="uicb-help" id={helpId}>
-          {help}
-        </span>
-      ) : null}
+      <FieldChecks checks={checks} />
     </div>
   );
 }

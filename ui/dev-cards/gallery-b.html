@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Cards gallery B</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" />
+    <style>
+      /*
+       * Gallery-only copy of the demo's token values (planning/ui-cards/demo/easy-cards-v2.html).
+       * In the app these come from components-a's ui/src/components/ui-cards/styles/cards.css under
+       * the .ui-card root; the component files define none of them.
+       */
+      :root {
+        --bg: #f5f5f7; --fg: #0d0d12; --card: #ffffff; --surface: #ffffff; --muted: #f0f0f3; --muted-fg: #6b7280;
+        --primary: #232351; --primary-fg: #ffffff; --ring: #232351; --brand-icon: #5354d8;
+        --success: #10b981; --success-fg: #047857; --success-soft: rgb(16 185 129 / .12);
+        --warn: #f59e0b; --warn-fg: #b45309; --warn-soft: rgb(245 158 11 / .14);
+        --info: #3b82f6; --info-fg: #1d4ed8; --info-soft: rgb(59 130 246 / .12);
+        --danger: #ef4444; --danger-fg: #b91c1c; --danger-soft: rgb(239 68 68 / .12);
+        --violet-fg: #6d28d9; --violet-soft: rgb(139 92 246 / .13);
+        --scrim: rgb(9 10 20 / .55);
+        --sh-surface: 0 1px 6px rgb(0 0 0 / .04), 0 0 24px rgb(0 0 0 / .05);
+        --sh-raised: 0 2px 8px rgb(0 0 0 / .06), 0 0 32px rgb(0 0 0 / .08);
+        --sh-floating: 0 3px 16px rgb(0 0 0 / .1), 0 0 40px rgb(0 0 0 / .08);
+        --sh-inner: 0 1px 4px rgb(0 0 0 / .04), 0 0 16px rgb(0 0 0 / .04);
+        --sh-chip: 0 0 0 1px rgb(0 0 0 / .04);
+        --sh-input: inset 0 0 0 1px rgb(0 0 0 / .08);
+        --sel-ring: 0 0 0 1.5px color-mix(in srgb, var(--ring) 38%, transparent);
+        --hair: rgb(0 0 0 / .05); --hair-strong: rgb(0 0 0 / .1);
+        --radius: 17px; --radius-sm: 12px;
+        --font: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+        --display: "Newsreader", Georgia, serif;
+        --ease: cubic-bezier(.22, 1, .36, 1);
+      }
+      @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+        --bg: #101113; --fg: #f1efeb; --card: #1b1c1f; --surface: #1b1c1f; --muted: #26272b; --muted-fg: #9aa1ad;
+        --primary: #00aaff; --primary-fg: #0b0e13; --ring: #00aaff; --brand-icon: #38bdf8;
+        --success-fg: #34d399; --success-soft: rgb(16 185 129 / .16); --warn-fg: #fbbf24; --warn-soft: rgb(245 158 11 / .16);
+        --info-fg: #60a5fa; --info-soft: rgb(59 130 246 / .18); --danger-fg: #f87171; --danger-soft: rgb(239 68 68 / .16);
+        --violet-fg: #a78bfa; --violet-soft: rgb(139 92 246 / .2); --scrim: rgb(0 0 0 / .66);
+        --sh-surface: 0 0 0 1px rgb(255 255 255 / .06), 0 0 24px rgb(0 0 0 / .35);
+        --sh-raised: 0 0 0 1px rgb(255 255 255 / .09), 0 0 32px rgb(0 0 0 / .5);
+        --sh-floating: 0 0 0 1px rgb(255 255 255 / .1), 0 8px 32px rgb(0 0 0 / .55);
+        --sh-inner: 0 0 0 1px rgb(255 255 255 / .06); --sh-chip: 0 0 0 1px rgb(255 255 255 / .08); --sh-input: inset 0 0 0 1px rgb(255 255 255 / .1);
+        --hair: rgb(255 255 255 / .07); --hair-strong: rgb(255 255 255 / .14); color-scheme: dark;
+      } }
+      :root[data-theme="dark"] {
+        --bg: #101113; --fg: #f1efeb; --card: #1b1c1f; --surface: #1b1c1f; --muted: #26272b; --muted-fg: #9aa1ad;
+        --primary: #00aaff; --primary-fg: #0b0e13; --ring: #00aaff; --brand-icon: #38bdf8;
+        --success-fg: #34d399; --success-soft: rgb(16 185 129 / .16); --warn-fg: #fbbf24; --warn-soft: rgb(245 158 11 / .16);
+        --info-fg: #60a5fa; --info-soft: rgb(59 130 246 / .18); --danger-fg: #f87171; --danger-soft: rgb(239 68 68 / .16);
+        --violet-fg: #a78bfa; --violet-soft: rgb(139 92 246 / .2); --scrim: rgb(0 0 0 / .66);
+        --sh-surface: 0 0 0 1px rgb(255 255 255 / .06), 0 0 24px rgb(0 0 0 / .35);
+        --sh-raised: 0 0 0 1px rgb(255 255 255 / .09), 0 0 32px rgb(0 0 0 / .5);
+        --sh-floating: 0 0 0 1px rgb(255 255 255 / .1), 0 8px 32px rgb(0 0 0 / .55);
+        --sh-inner: 0 0 0 1px rgb(255 255 255 / .06); --sh-chip: 0 0 0 1px rgb(255 255 255 / .08); --sh-input: inset 0 0 0 1px rgb(255 255 255 / .1);
+        --hair: rgb(255 255 255 / .07); --hair-strong: rgb(255 255 255 / .14); color-scheme: dark;
+      }
+      *, *::before, *::after { box-sizing: border-box; corner-shape: squircle; }
+      body { margin: 0; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; padding: 0 16px 64px; }
+      button, input { font: inherit; color: inherit; }
+      :focus-visible { outline: 2px solid color-mix(in srgb, var(--ring) 35%, transparent); outline-offset: 2px; }
+      .wrap { max-width: 760px; margin: 0 auto; }
+      .intro { padding: 24px 0 4px; }
+      .intro h1 { font-family: var(--display); font-weight: 400; font-size: 30px; line-height: 1.15; margin: 0 0 6px; }
+      .intro p { color: var(--muted-fg); margin: 0; font-size: 13px; }
+      .turn { padding: 24px 0 4px; scroll-margin-top: 16px; }
+      .section-label { font-size: 11px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted-fg); margin-bottom: 12px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+      .section-label code { font-family: ui-monospace, Menlo, Consolas, monospace; text-transform: none; letter-spacing: 0; background: var(--muted); padding: 1px 6px; border-radius: 6px; color: var(--fg); }
+      .agent-line { margin: 0 0 12px; max-width: 64ch; }
+      .ui-card { background: var(--card); box-shadow: var(--sh-surface); border-radius: var(--radius); padding: 18px; position: relative; color: var(--fg); margin-bottom: 14px; }
+      .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 12px; min-height: 40px; }
+      .card-title { font-size: 15px; font-weight: 600; letter-spacing: -0.01em; margin: 0; }
+      .card-sub { color: var(--muted-fg); margin: 2px 0 0; font-size: 13px; }
+      .note { font-size: 11.5px; color: var(--muted-fg); margin: -6px 0 14px; }
+      .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+      .stat { background: var(--surface); box-shadow: var(--sh-inner); border-radius: 14px; padding: 12px; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+      .stat .v { font-size: 22px; font-weight: 650; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+      .media-row { display: flex; gap: 14px; flex-wrap: wrap; align-items: flex-start; }
+      .media-row > * { flex: 1 1 200px; min-width: 0; }
+      .rcard-title { font-weight: 600; font-size: 13.5px; line-height: 1.3; padding: 0 6px; }
+      .rcard-site { font-size: 12px; color: var(--muted-fg); padding: 0 6px; }
+      .rcard-detail { font-size: 12px; color: var(--muted-fg); line-height: 1.45; padding: 4px 6px 0; }
+      .sort-title { font-size: 14px; }
+      .sort-sub { display: block; color: var(--muted-fg); font-size: 12px; }
+      .theme { position: fixed; right: 12px; top: 12px; z-index: 5; display: flex; gap: 6px; }
+      .theme a { font-size: 11px; color: var(--muted-fg); background: var(--surface); box-shadow: var(--sh-chip); border-radius: 999px; padding: 3px 9px; text-decoration: none; }
+      @media (max-width: 640px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .intro h1 { font-size: 26px; } .theme { display: none; } }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="./gallery-b.tsx"></script>
+  </body>
+</html>

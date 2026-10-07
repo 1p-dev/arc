@@ -1,33 +1,38 @@
-import type { ReactNode } from "react";
+import type { ActionProp, ComponentProps, UiEvent } from "./contract";
 
 /*
- * The component contract of seam S8 (planning/ui-cards/BUILD.md), as the
- * components-b lane reads it. Components-a carries its own copy; the
- * coordinator unifies the two with the host's type at merge.
+ * What the components-b lane adds beside the renderer's contract.ts (seam S8):
+ * the card state the host passes from the record, the canon's tone vocabulary,
+ * a resolved check, and the helper that hands host props to a chrome child.
+ * Prop names and enums follow runtime/src/canon/a2ui-chat-catalogue.mjs.
  */
 
-/** What a pressed control emits: the catalogue's action event. */
-export type ActionEvent = { name: string; context?: Record<string, unknown> };
+export type { CaptureSecret, ComponentProps, Density, OpenLink, UiEvent } from "./contract";
 
-/** An action prop as the host hands it to a component: `{ event: { name, context } }`. */
-export type ActionRef = { event: ActionEvent };
+/** The contract's event, under the name this lane's drafts used. */
+export type ActionEvent = UiEvent;
+/** The contract's action prop, under the name this lane's drafts used. */
+export type ActionRef = ActionProp;
 
-export type Density = "comfortable" | "compact";
+/** The props every card component receives from the host, without the component's own. */
+export type HostProps = ComponentProps<object>;
 
-/** The props every card component receives from the host, on top of its own. */
-export type HostProps = {
-  id: string;
-  children?: ReactNode;
-  onAction: (event: ActionEvent) => void;
-  readOnly: boolean;
-  density: Density;
-  live: boolean;
+/**
+ * State the host passes from the card record, beside the catalogue props:
+ * `answered` once the transcript holds the answer (`true`, or the word the
+ * answered tag shows), `busy` while a press is in flight. Never stored in a
+ * card spec; the validator never sees them.
+ */
+export type CardState = {
+  answered?: boolean | string;
+  busy?: boolean;
 };
 
-export type ComponentProps<P> = P & HostProps;
+/** The canon's TONES. */
+export type Tone = "neutral" | "brand" | "success" | "warning" | "danger" | "info";
 
-/** The tones the chrome badges and checks use; the catalogue's TONES is the canon's. */
-export type Tone = "neutral" | "success" | "info" | "warning" | "danger" | "accent" | "outline";
+/** A check the host has already resolved from the catalogue's `{ condition, message }`. */
+export type ResolvedCheck = { ok: boolean; message: string };
 
 /** Derive the host props for a chrome child (an answered tag, a button) from its parent's. */
 export function childHost(props: HostProps, suffix: string): HostProps {
@@ -37,5 +42,7 @@ export function childHost(props: HostProps, suffix: string): HostProps {
     readOnly: props.readOnly,
     density: props.density,
     live: props.live,
+    captureSecret: props.captureSecret, // secret-scan-ok: the host service, not a value
+    openLink: props.openLink,
   };
 }

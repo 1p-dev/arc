@@ -1,0 +1,39 @@
+import type { ComponentType } from "react";
+
+import AnsweredTag from "./components/AnsweredTag";
+import AudioPlayer from "./components/AudioPlayer";
+import CardStack from "./components/CardStack";
+import ChoiceCards from "./components/ChoiceCards";
+import ConfirmField from "./components/ConfirmField";
+import FormFlow from "./components/FormFlow";
+import Image from "./components/Image";
+import KeyValueField from "./components/KeyValueField";
+import SortableList from "./components/SortableList";
+import Stepper from "./components/Stepper";
+import VaultField from "./components/VaultField";
+
+/*
+ * The components-b lane's registry (seam S8): catalogue name to component.
+ * The host merges it with registry-a. `AnsweredTag` is chrome rather than a
+ * catalogue component (the canon's COMPONENT_NAMES has no such entry); it is
+ * exported beside the registry for the host's answered state.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const registryB: Record<string, ComponentType<any>> = {
+  ChoiceCards,
+  Stepper,
+  ConfirmField,
+  KeyValueField,
+  VaultField,
+  FormFlow,
+  SortableList,
+  CardStack,
+  Image,
+  AudioPlayer,
+};
+
+export { AnsweredTag };
+export { Slot } from "./components/AnsweredTag";
+export { FormFlowContext, useFormField } from "./components/form-context-b";
+
+export default registryB;

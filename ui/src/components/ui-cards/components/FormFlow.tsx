@@ -1,58 +1,51 @@
-import { Children, type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import { Children, type KeyboardEvent, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import AnsweredTag from "./AnsweredTag";
 import Button from "./Button";
 import { type FormField, FormFlowContext, type FormFlowApi } from "./form-context-b";
-import { type ActionRef, childHost, type ComponentProps } from "./props-b";
-import { Icon, Measured, SPRING_STEP, useReduce } from "./shared-b";
-
-export type FormCheck = { ok: boolean; message: string };
+import { type ActionRef, type CardState, childHost, type ComponentProps } from "./props-b";
+import { Measured, SPRING_STEP, useReduce } from "./shared-b";
 
 export type FormFlowProps = {
+  /** The submit action; a skip emits the same action with `skipped: true` in its context. */
+  action: ActionRef;
   title?: string;
-  subtitle?: string;
-  /** The step names shown as "Step n of N · name"; each direct child is one step. */
-  steps?: string[];
-  /** Checks the host has already resolved from `{ condition, message }`; a failing one is shown inline and holds the submit. */
-  checks?: FormCheck[];
-  submit: ActionRef;
-  skip?: ActionRef;
+  description?: string;
   submitLabel?: string;
-  nextLabel?: string;
-  backLabel?: string;
   skipLabel?: string;
-  /** Bound field values the host already holds; merged under the registered fields' values on submit. */
+  allowSkip?: boolean;
+  /** With one step holding one single-click field (a confirm, one choice), the pick submits at once. */
+  autoSubmit?: boolean;
+  /** Bound values the host already holds; the registered fields' values are merged over them on submit. */
   values?: Record<string, unknown>;
-  answered?: boolean | string;
-  busy?: boolean;
-};
+} & CardState;
 
 const INTERACTIVE = new Set(["BUTTON", "A", "TEXTAREA", "SELECT"]);
 
 /**
  * A form in header, body and footer rows. Only the body animates height
  * (measured, whole pixels); steps slide 110% in the direction of travel and
- * crossfade; the footer's buttons never move. Submit flushes staged vault
- * captures, then emits every registered field's value. Keyboard: Enter moves
- * to the next step or submits, Escape skips when a skip action exists, and
- * Left or Right page outside a text input, as UserPromptCard does.
+ * crossfade; the footer's buttons never move. Each direct child is one step.
+ * Submit flushes staged vault captures, then emits every registered field's
+ * value. Keyboard parity with UserPromptCard: Enter moves to the next step or
+ * submits, Escape skips when skipping is allowed, Left and Right page outside
+ * a text input.
  */
 export default function FormFlow(props: ComponentProps<FormFlowProps>) {
-  const { id, title, subtitle, steps, checks, submit, skip, submitLabel, nextLabel, backLabel, skipLabel, answered, busy, readOnly, children } = props;
+  const { id, action, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, answered, busy, readOnly, children } = props;
   const reduce = useReduce();
-  const titleId = useId();
   const pages = Children.toArray(children);
   const n = Math.max(pages.length, 1);
   const [page, setPage] = useState(0);
   const [dir, setDir] = useState(1);
+  const [blockedIds, setBlockedIds] = useState<ReadonlySet<string>>(() => new Set());
   const current = Math.min(page, n - 1);
   const last = current === n - 1;
   const locked = readOnly || Boolean(answered);
-  const failing = (checks ?? []).filter((c) => c && !c.ok);
-  const canSubmit = !locked && !busy && failing.length === 0;
 
   const fields = useRef(new Map<string, FormField>());
+  const submitRef = useRef<() => void>(() => {});
   const api = useMemo<FormFlowApi>(
     () => ({
       locked,
@@ -60,11 +53,30 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
         fields.current.set(fieldId, field);
         return () => {
           if (fields.current.get(fieldId) === field) fields.current.delete(fieldId);
+          setBlockedIds((ids) => (ids.has(fieldId) ? new Set([...ids].filter((x) => x !== fieldId)) : ids));
         };
       },
+      setBlocking: (fieldId, blocking) => {
+        setBlockedIds((ids) => {
+          if (ids.has(fieldId) === blocking) return ids;
+          const next = new Set(ids);
+          if (blocking) next.add(fieldId);
+          else next.delete(fieldId);
+          return next;
+        });
+      },
+      changed: (fieldId) => {
+        const field = fields.current.get(fieldId);
+        if (autoSubmit && n === 1 && fields.current.size === 1 && field?.instant) {
+          // The field's own state commits first; the submit reads it after.
+          setTimeout(() => submitRef.current(), 0);
+        }
+      },
     }),
-    [locked],
+    [locked, autoSubmit, n],
   );
+
+  const canSubmit = !locked && !busy && blockedIds.size === 0;
 
   const go = (p: number) => {
     const next = Math.max(0, Math.min(p, n - 1));
@@ -73,7 +85,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     setPage(next);
   };
   const doSubmit = () => {
-    if (!canSubmit) return;
+    if (locked || busy || [...fields.current.values()].some((f) => f.blocking?.())) return;
     const values: Record<string, unknown> = { ...(props.values ?? {}) };
     for (const [fieldId, field] of fields.current) {
       field.flush?.();
@@ -82,11 +94,12 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
         if (v !== undefined) values[fieldId] = v;
       }
     }
-    props.onAction({ name: submit.event.name, context: { ...(submit.event.context ?? {}), values } });
+    props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), values } });
   };
+  submitRef.current = doSubmit;
   const doSkip = () => {
-    if (!skip || locked || busy) return;
-    props.onAction(skip.event);
+    if (!allowSkip || locked || busy) return;
+    props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), skipped: true } });
   };
   const advance = () => (last ? doSubmit() : go(current + 1));
 
@@ -97,10 +110,10 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     const role = t.getAttribute("role") ?? "";
     const inText = tag === "INPUT" || tag === "TEXTAREA" || t.isContentEditable;
     if (e.key === "Enter" && !e.shiftKey) {
-      if (INTERACTIVE.has(tag) || ["button", "radio", "checkbox", "link", "option"].includes(role) || (e.nativeEvent as unknown as { isComposing?: boolean }).isComposing) return;
+      if (INTERACTIVE.has(tag) || ["button", "radio", "checkbox", "link", "option", "slider"].includes(role) || (e.nativeEvent as unknown as { isComposing?: boolean }).isComposing) return;
       e.preventDefault();
       advance();
-    } else if (e.key === "Escape" && skip) {
+    } else if (e.key === "Escape" && allowSkip) {
       e.preventDefault();
       doSkip();
     } else if (e.key === "ArrowLeft" && n > 1 && current > 0 && !inText) {
@@ -117,13 +130,14 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
     center: { opacity: 1, x: 0 },
     exit: (d: number) => (reduce ? { opacity: 0 } : { opacity: 0, x: `${d > 0 ? "-" : ""}110%` }),
   };
-  const stepName = steps?.[current];
-  const sub = n > 1 ? `Step ${current + 1} of ${n}${stepName ? ` · ${stepName}` : ""}` : subtitle;
+  const sub = n > 1 ? `Step ${current + 1} of ${n}` : undefined;
+  const titleId = `${id}-title`;
 
   return (
     <FormFlowContext.Provider value={api}>
       <div className="uicb-form" role="form" aria-labelledby={title ? titleId : undefined} aria-label={title ? undefined : "Form"} onKeyDown={onKeyDown} data-step={current}>
         <div className="uicb-form-head-row">
+          {title || sub || description || answered ? (
           <div className="uicb-form-head">
             <div>
               {title ? (
@@ -132,10 +146,11 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
                 </p>
               ) : null}
               {sub ? <p className="uicb-form-sub">{sub}</p> : null}
-              {n > 1 && subtitle ? <p className="uicb-form-sub">{subtitle}</p> : null}
+              {description ? <p className="uicb-form-sub">{description}</p> : null}
             </div>
             {answered ? <AnsweredTag {...childHost(props, "answered")} label={typeof answered === "string" ? answered : undefined} /> : null}
           </div>
+          ) : null}
           {n > 1 ? (
             <div className="uicb-steps-dots" aria-hidden="true">
               {pages.map((_, i) => (
@@ -154,27 +169,19 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
               </motion.div>
             </AnimatePresence>
           </div>
-          <ul className="uicb-checks" aria-live="polite">
-            {failing.map((c, i) => (
-              <li key={`${i}:${c.message}`} className="uicb-check">
-                <Icon name="flag" size="sm" />
-                <span>{c.message}</span>
-              </li>
-            ))}
-          </ul>
         </Measured>
         <div className="uicb-form-foot">
           <div className="uicb-foot">
             <span className="uicb-foot-text">
-              {n > 1 ? <Button {...childHost(props, "back")} tone="ghost" icon="chevron-left" label={backLabel ?? "Back"} disabled={current === 0 || locked || busy} onClick={() => go(current - 1)} /> : null}
+              {n > 1 ? <Button {...childHost(props, "back")} variant="borderless" icon="chevron-left" label="Back" disabled={current === 0 || locked || busy} onClick={() => go(current - 1)} /> : null}
             </span>
             <span className="uicb-foot-actions">
-              {skip ? <Button {...childHost(props, "skip")} tone="ghost" label={skipLabel ?? "Skip"} disabled={locked || busy} onClick={doSkip} /> : null}
+              {allowSkip ? <Button {...childHost(props, "skip")} variant="borderless" label={skipLabel ?? "Skip"} disabled={locked || busy} onClick={doSkip} /> : null}
               <Button
                 {...childHost(props, "submit")}
-                tone="primary"
+                variant="primary"
                 iconEnd="arrow-right"
-                label={last ? (submitLabel ?? "Submit") : (nextLabel ?? "Continue")}
+                label={last ? (submitLabel ?? "Submit") : "Continue"}
                 busy={busy}
                 done={Boolean(answered)}
                 disabled={last ? !canSubmit : locked || busy}

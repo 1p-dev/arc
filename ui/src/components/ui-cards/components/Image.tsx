@@ -5,49 +5,54 @@ import { cn } from "@/lib/utils";
 import type { ComponentProps } from "./props-b";
 import { Icon, isSafeMediaUrl } from "./shared-b";
 
+export type ImageFit = "contain" | "cover" | "fill" | "none" | "scaleDown";
+export type ImageVariant = "icon" | "avatar" | "smallFeature" | "mediumFeature" | "largeFeature" | "header";
+
 export type ImageProps = {
   /** The resolved URL (the host turns a `{ src | workspace | avatar }` handle into one, seam S10). Only `https:` or a same-origin path is drawn; never an SVG. */
-  src: string;
-  /** Required: what the picture shows. */
-  alt: string;
-  /** The box the picture sits in, so nothing jumps while it loads: "16:9" (default), "4:3", "1:1", "3:2", "2:3" or a number. */
-  aspect?: string | number;
-  fit?: "cover" | "contain";
-  caption?: string;
+  url: string;
+  /** What the picture shows: the alt text (the validator fills it from the item title when missing). */
+  description?: string;
+  fit?: ImageFit;
+  /** The standard A2UI variants: a 24 px icon, a round 40 px avatar, and feature pictures at three widths plus a full-width header. */
+  variant?: ImageVariant;
 };
 
-const ASPECTS: Record<string, string> = { "16:9": "16 / 9", "4:3": "4 / 3", "1:1": "1 / 1", "3:2": "3 / 2", "2:3": "2 / 3", "21:9": "21 / 9" };
-
-function aspectValue(aspect: ImageProps["aspect"]): string {
-  if (typeof aspect === "number" && Number.isFinite(aspect) && aspect > 0) return String(aspect);
-  if (typeof aspect === "string" && ASPECTS[aspect]) return ASPECTS[aspect];
-  return ASPECTS["16:9"];
-}
+const FIT: Record<ImageFit, string> = { contain: "contain", cover: "cover", fill: "fill", none: "none", scaleDown: "scale-down" };
 
 /**
  * A picture in a card. The source must be `https:` (or a path on this
- * origin) and not an SVG; anything else draws the placeholder with the alt
- * text, so a card never breaks and never loads what it should not. The aspect
- * box is reserved before the bytes arrive; the image loads lazily.
+ * origin) and not an SVG; anything else draws the placeholder with the
+ * description, so a card never breaks and never loads what it should not.
+ * The variant's aspect box is reserved before the bytes arrive; the image
+ * loads lazily.
  */
-export default function Image({ src, alt, aspect, fit = "cover", caption }: ComponentProps<ImageProps>) {
+export default function Image({ url, description, fit = "cover", variant = "largeFeature" }: ComponentProps<ImageProps>) {
   const [failed, setFailed] = useState(false);
-  const safe = isSafeMediaUrl(src);
-  const text = typeof alt === "string" ? alt : "";
-  const style = { "--uicb-aspect": aspectValue(aspect) } as React.CSSProperties;
+  const safe = isSafeMediaUrl(url);
+  const text = typeof description === "string" ? description : "";
+  const v: ImageVariant = variant in VARIANTS ? variant : "largeFeature";
   return (
-    <figure className="uicb-figure">
-      <div className="uicb-img-box" style={style}>
+    <figure className={cn("uicb-figure", VARIANTS[v])}>
+      <div className="uicb-img-box">
         {safe && !failed ? (
-          <img className={cn("uicb-img", fit === "contain" && "uicb-img-contain")} src={src} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+          <img className="uicb-img" style={{ objectFit: (FIT[fit] ?? "cover") as React.CSSProperties["objectFit"] }} src={url} alt={text} loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
         ) : (
           <div className="uicb-img-placeholder" role="img" aria-label={text || "Image unavailable"}>
             <Icon name="image-off" />
-            {text ? <span>{text}</span> : null}
+            {text && v !== "icon" && v !== "avatar" ? <span>{text}</span> : null}
           </div>
         )}
       </div>
-      {caption ? <figcaption className="uicb-figcaption">{caption}</figcaption> : null}
     </figure>
   );
 }
+
+const VARIANTS: Record<ImageVariant, string> = {
+  icon: "uicb-figure-icon",
+  avatar: "uicb-figure-avatar uicb-round",
+  smallFeature: "uicb-figure-small",
+  mediumFeature: "uicb-figure-medium",
+  largeFeature: "uicb-figure-large",
+  header: "uicb-figure-header",
+};

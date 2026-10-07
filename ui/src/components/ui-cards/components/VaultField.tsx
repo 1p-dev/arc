@@ -1,22 +1,36 @@
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 
 import { useFormField } from "./form-context-b";
 import type { ComponentProps } from "./props-b";
-import { Icon, SuccessTick } from "./shared-b";
+import { FieldHead, Icon, SuccessTick } from "./shared-b";
+
+export type VaultItemKind = "secret-text" | "secure-note" | "api-key" | "private-key" | "certificate" | "password" | "oauth-bundle" | "credential-bundle";
+
+/** The canon's VaultPersist: the "Save permanently" offer. */
+export type VaultPersist = {
+  name: string;
+  title?: string;
+  description?: string;
+  kind?: VaultItemKind;
+  tags?: string[];
+  aliases?: string[];
+  /** The checkbox label; default "Save permanently". */
+  label?: string;
+  /** Whether the checkbox starts ticked. */
+  default?: boolean;
+};
 
 export type VaultFieldProps = {
   label: string;
-  /** The vault field name `captureSecret` receives; the component id when absent. */
-  name?: string;
-  help?: string;
-  /** When set, the user may tick "Save permanently as <persistName>"; the choice travels as the capture's third argument. */
-  persistName?: string;
+  /** The resolved `/__vault/<name>` binding: anything truthy means the vault already holds the capture (a reopened card). */
+  value?: unknown;
+  kind?: VaultItemKind;
+  description?: string;
+  required?: boolean;
   placeholder?: string;
-  /** The host says the secret is already in the vault (a reopened card). */
-  captured?: boolean;
-  /** Where the secret goes, straight from the browser: the host's capture, never the data model. */
-  captureSecret?: (fieldId: string, value: string, options?: { persistAs?: string }) => void;
+  disablePasswordManager?: boolean;
+  persist?: VaultPersist;
 };
 
 /**
@@ -24,20 +38,22 @@ export type VaultFieldProps = {
  * lock icon, the brand stripe, a masked input and the line that says the
  * agent never sees the value. The value lives only in the input element
  * (uncontrolled, so React never writes it into the DOM's attributes), and is
- * handed to `captureSecret` exactly once: on the enclosing FormFlow's submit,
- * or, outside a form, when the field loses focus. After the capture the input
- * is gone and the field shows "Stored in the vault". No network and no vault
- * logic live here.
+ * handed to the host's `captureSecret` (contract.ts) exactly once, as
+ * `{ name, value, persist? }` with the component id as the name: on the
+ * enclosing FormFlow's submit, or, outside a form, when the field loses focus.
+ * After the capture the input is gone and the field shows "Stored in the
+ * vault"; a capture the host refuses brings the input back with a line that
+ * says so. No network and no vault logic live here.
  */
 export default function VaultField(props: ComponentProps<VaultFieldProps>) {
-  const { id, label, help, persistName, placeholder, readOnly } = props;
-  const name = props.name ?? id;
-  const inputId = useId();
+  const { id, label, description, required, placeholder, disablePasswordManager, persist, readOnly } = props;
+  const inputId = `${id}-input`;
   const input = useRef<HTMLInputElement>(null);
   const [hasValue, setHasValue] = useState(false);
-  const [persist, setPersist] = useState(true);
+  const [tick, setTick] = useState(Boolean(persist?.default));
   const [stored, setStored] = useState(false);
-  const captured = Boolean(props.captured) || stored;
+  const [refused, setRefused] = useState(false);
+  const captured = Boolean(props.value) || stored;
 
   const flush = () => {
     const el = input.current;
@@ -47,29 +63,38 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
     el.value = "";
     setHasValue(false);
     setStored(true);
-    props.captureSecret?.(name, value, persistName ? { persistAs: persist ? persistName : undefined } : undefined);
+    setRefused(false);
+    const result = props.captureSecret?.({ name: id, value, ...(persist && tick ? { persist } : {}) });
+    if (result && typeof (result as Promise<unknown>).catch === "function") {
+      (result as Promise<unknown>).catch(() => {
+        setStored(false);
+        setRefused(true);
+      });
+    }
   };
-  const { inForm, locked: formLocked } = useFormField(id, { flush });
+  const { inForm, locked: formLocked, changed } = useFormField(id, {
+    flush,
+    blocking: () => Boolean(required) && !captured && !hasValue,
+  });
   const locked = readOnly || formLocked;
+  const savedAs = persist && tick ? ` as ${persist.name}` : "";
 
   return (
     <div className="uicb-field">
-      <label className="uicb-label" htmlFor={inputId}>
-        {label}
-      </label>
+      <FieldHead id={id} label={label} description={undefined} required={required} as="label" htmlFor={inputId} />
       <div className="uicb-vault">
         <div className="uicb-vault-head">
           <span className="uicb-vault-badge">
             <Icon name="lock" size="sm" />
             Easy Vault
           </span>
-          <span>{help ?? "Goes straight to the vault. The agent never sees it."}</span>
+          <span id={`${id}-desc`}>{description ?? "Goes straight to the vault. The agent never sees it."}</span>
         </div>
         <AnimatePresence mode="wait" initial={false}>
           {captured ? (
             <motion.div key="stored" className="uicb-vault-saved" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
               <SuccessTick />
-              Stored in the vault{persist && persistName ? ` as ${persistName}` : ""}
+              Stored in the vault{savedAs}
             </motion.div>
           ) : (
             <motion.div key="input" exit={{ opacity: 0 }}>
@@ -78,12 +103,20 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
                 ref={input}
                 className="uicb-input"
                 type="password"
-                autoComplete="off"
+                autoComplete={disablePasswordManager ? "off" : "new-password"}
                 autoCapitalize="off"
                 spellCheck={false}
+                data-1p-ignore={disablePasswordManager ? "true" : undefined}
+                data-lpignore={disablePasswordManager ? "true" : undefined}
+                data-bwignore={disablePasswordManager ? "true" : undefined}
                 placeholder={placeholder ?? "••••••••••••"}
                 disabled={locked}
-                onInput={(e) => setHasValue(Boolean((e.target as HTMLInputElement).value))}
+                aria-describedby={`${id}-desc`}
+                aria-required={required ? "true" : undefined}
+                onInput={(e) => {
+                  setHasValue(Boolean((e.target as HTMLInputElement).value));
+                  changed();
+                }}
                 onBlur={() => {
                   if (!inForm && hasValue) flush();
                 }}
@@ -91,11 +124,17 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
             </motion.div>
           )}
         </AnimatePresence>
-        {persistName && !captured ? (
+        {refused && !captured ? (
+          <span className="uicb-check" role="alert">
+            <Icon name="triangle-alert" size="sm" />
+            <span>The vault did not take it. Enter it again.</span>
+          </span>
+        ) : null}
+        {persist && !captured ? (
           <label className="uicb-check-row">
-            <input type="checkbox" checked={persist} disabled={locked} onChange={(e) => setPersist(e.target.checked)} />
+            <input type="checkbox" checked={tick} disabled={locked} onChange={(e) => setTick(e.target.checked)} />
             <span>
-              Save permanently as <code>{persistName}</code>
+              {persist.label ?? "Save permanently"} as <code>{persist.name}</code>
             </span>
           </label>
         ) : null}

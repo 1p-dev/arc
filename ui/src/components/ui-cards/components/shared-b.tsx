@@ -10,47 +10,78 @@ import {
 } from "react";
 import { animate, motion, useReducedMotion } from "framer-motion";
 import {
+  ArrowDown,
+  ArrowLeft,
   ArrowRight,
+  ArrowUp,
+  Bed,
+  Bell,
   Calendar,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleAlert,
+  CircleCheck,
   Clock,
+  Copy,
   CreditCard,
+  Download,
   ExternalLink,
-  Eye,
   FileText,
+  Filter,
   Flag,
-  Folder,
   Globe,
   GripVertical,
+  Heart,
+  Home,
+  Image as ImageIcon,
   ImageOff,
+  Info,
   Key,
-  Lightbulb,
   Lock,
   type LucideIcon,
   Mail,
+  MapPin,
+  Minus,
   Pause,
+  Pencil,
+  Phone,
+  Plane,
   Play,
   Plus,
   RefreshCw,
   Search,
+  Send,
   Settings,
+  Share2,
   Shield,
+  ShoppingCart,
   Sparkles,
   Star,
+  Tag,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
+  TriangleAlert,
   User,
+  Users,
+  Utensils,
+  VolumeX,
   X,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
+import type { ResolvedCheck } from "./props-b";
+
 import "./cards-b.css";
 
 /*
  * Chrome shared by the components-b lane: the timings the demo settled on,
- * the icons the chrome draws, the roving focus group, the measured box, the
- * spinner and the success tick. Nothing here is a catalogue component.
+ * the icons the chrome and the catalogue name, the roving focus group, the
+ * measured box, the spinner, the success tick and the field header. Nothing
+ * here is a catalogue component.
  */
 
 export const EASE = [0.22, 1, 0.36, 1] as const;
@@ -66,37 +97,68 @@ export function useReduce(): boolean {
 
 /* ---------- icons ---------- */
 
+/** The canon's 49 ICONS plus the reserved chrome icons this lane draws, by lucide name. */
 const ICONS: Record<string, LucideIcon> = {
+  "arrow-left": ArrowLeft,
   "arrow-right": ArrowRight,
-  calendar: Calendar,
-  check: Check,
+  "arrow-up": ArrowUp,
+  "arrow-down": ArrowDown,
   "chevron-left": ChevronLeft,
   "chevron-right": ChevronRight,
-  clock: Clock,
-  "credit-card": CreditCard,
+  "chevron-down": ChevronDown,
   "external-link": ExternalLink,
-  eye: Eye,
-  "file-text": FileText,
-  flag: Flag,
-  folder: Folder,
-  globe: Globe,
-  grip: GripVertical,
-  "image-off": ImageOff,
-  key: Key,
-  lightbulb: Lightbulb,
-  lock: Lock,
-  mail: Mail,
-  pause: Pause,
-  play: Play,
-  plus: Plus,
-  refresh: RefreshCw,
-  search: Search,
-  settings: Settings,
-  shield: Shield,
-  sparkles: Sparkles,
-  star: Star,
-  user: User,
+  check: Check,
   x: X,
+  plus: Plus,
+  minus: Minus,
+  search: Search,
+  "refresh-cw": RefreshCw,
+  copy: Copy,
+  download: Download,
+  "share-2": Share2,
+  send: Send,
+  "trash-2": Trash2,
+  pencil: Pencil,
+  settings: Settings,
+  filter: Filter,
+  info: Info,
+  "circle-alert": CircleAlert,
+  "triangle-alert": TriangleAlert,
+  "circle-check": CircleCheck,
+  clock: Clock,
+  bell: Bell,
+  star: Star,
+  heart: Heart,
+  sparkles: Sparkles,
+  "thumbs-up": ThumbsUp,
+  "thumbs-down": ThumbsDown,
+  flag: Flag,
+  calendar: Calendar,
+  "map-pin": MapPin,
+  mail: Mail,
+  phone: Phone,
+  user: User,
+  users: Users,
+  home: Home,
+  globe: Globe,
+  "file-text": FileText,
+  image: ImageIcon,
+  tag: Tag,
+  "shopping-cart": ShoppingCart,
+  plane: Plane,
+  bed: Bed,
+  utensils: Utensils,
+  // Reserved for chrome (RESERVED_ICONS): a card may not name these.
+  lock: Lock,
+  key: Key,
+  shield: Shield,
+  "credit-card": CreditCard,
+  // Chrome only.
+  "grip-vertical": GripVertical,
+  "image-off": ImageOff,
+  "volume-x": VolumeX,
+  play: Play,
+  pause: Pause,
 };
 
 /** A lucide icon by its kebab-case name, drawn as chrome (decorative, 16 px or 14 px). Unknown names draw nothing. */
@@ -125,6 +187,45 @@ export function SuccessTick() {
       <motion.path d="M20 6 9 17l-5-5" initial={reduce ? false : { pathLength: 0 }} animate={{ pathLength: 1 }} transition={{ duration: 0.25, ease: EASE }} />
     </svg>
   );
+}
+
+/* ---------- field chrome ---------- */
+
+/** A field's label line: the question, a muted "Required" when it must be filled, and the description under it. */
+export function FieldHead({ id, label, description, required, as = "span", htmlFor }: { id: string; label: string; description?: string; required?: boolean; as?: "span" | "label"; htmlFor?: string }) {
+  const Tag = as;
+  return (
+    <>
+      <Tag className="uicb-label" id={`${id}-label`} htmlFor={as === "label" ? htmlFor : undefined}>
+        {label}
+        {required ? <span className="uicb-required"> Required</span> : null}
+      </Tag>
+      {description ? (
+        <span className="uicb-help" id={`${id}-desc`}>
+          {description}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** The failing checks under a field, in a live region that exists before its text changes. */
+export function FieldChecks({ checks }: { checks?: ResolvedCheck[] }) {
+  const failing = (checks ?? []).filter((c) => c && !c.ok);
+  return (
+    <ul className="uicb-checks" aria-live="polite">
+      {failing.map((c, i) => (
+        <li key={`${i}:${c.message}`} className="uicb-check">
+          <Icon name="flag" size="sm" />
+          <span>{c.message}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function failingChecks(checks?: ResolvedCheck[]): boolean {
+  return (checks ?? []).some((c) => c && !c.ok);
 }
 
 /* ---------- one tab stop per group ---------- */
@@ -231,9 +332,10 @@ export function Measured({ children, dep, className }: { children: ReactNode; de
 /* ---------- media sources ---------- */
 
 /**
- * Whether a resolved media URL may be drawn: `https:` or a path on this
- * origin, never `http:`, `data:`, `javascript:` or an SVG (an SVG can carry
- * script). Shared by Image and AudioPlayer.
+ * Whether a resolved media URL may be drawn: `https:` (the canon's
+ * MEDIA_PROTOCOLS) or a path on this origin (what a workspace or avatar handle
+ * resolves to, seam S10), never `http:`, `data:`, `javascript:` or an SVG (an
+ * SVG can carry script). Shared by Image and AudioPlayer.
  */
 export function isSafeMediaUrl(src: unknown): src is string {
   if (typeof src !== "string" || !src.trim()) return false;
@@ -255,7 +357,7 @@ export function isSafeMediaUrl(src: unknown): src is string {
   return true;
 }
 
-/** Human-readable mm:ss for the audio player. */
+/** Human-readable m:ss for the audio player. */
 export function formatClock(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
   const m = Math.floor(seconds / 60);

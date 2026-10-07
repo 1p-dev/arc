@@ -5,9 +5,9 @@ import { formatClock, Icon, isSafeMediaUrl } from "./shared-b";
 
 export type AudioPlayerProps = {
   /** The resolved URL (seam S10). Only `https:` or a same-origin path plays. */
-  src: string;
+  url: string;
   /** What the clip is, read to screen readers and shown beside the control. */
-  title?: string;
+  description?: string;
 };
 
 /**
@@ -16,12 +16,12 @@ export type AudioPlayerProps = {
  * `components/chat/`, outside the card chunk's import boundary and tied to the
  * transcript's autoplay cache, so this is its card-sized sibling, not a wrap.
  */
-export default function AudioPlayer({ src, title }: ComponentProps<AudioPlayerProps>) {
+export default function AudioPlayer({ url, description }: ComponentProps<AudioPlayerProps>) {
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [time, setTime] = useState(0);
   const [duration, setDuration] = useState(0);
-  const safe = isSafeMediaUrl(src);
+  const safe = isSafeMediaUrl(url);
 
   useEffect(() => {
     const el = audio.current;
@@ -44,18 +44,18 @@ export default function AudioPlayer({ src, title }: ComponentProps<AudioPlayerPr
       el.removeEventListener("loadedmetadata", onMeta);
       el.removeEventListener("durationchange", onMeta);
     };
-  }, [src]);
+  }, [url]);
 
+  const subject = description || "audio";
   if (!safe) {
     return (
-      <span className="uicb-audio-unavailable" role="group" aria-label={title ? `${title} (unavailable)` : "Audio unavailable"}>
-        <Icon name="image-off" size="sm" />
+      <span className="uicb-audio-unavailable" role="group" aria-label={`${subject} (unavailable)`}>
+        <Icon name="volume-x" size="sm" />
         Audio unavailable
       </span>
     );
   }
 
-  const subject = title || "audio";
   const toggle = () => {
     const el = audio.current;
     if (!el) return;
@@ -74,11 +74,11 @@ export default function AudioPlayer({ src, title }: ComponentProps<AudioPlayerPr
   };
   return (
     <div className="uicb-audio" role="group" aria-label={subject}>
-      <audio ref={audio} src={src} preload="metadata" />
+      <audio ref={audio} src={url} preload="metadata" />
       <button type="button" className="uicb-audio-play" aria-label={`${playing ? "Pause" : "Play"} ${subject}`} aria-pressed={playing} onClick={toggle}>
         <Icon name={playing ? "pause" : "play"} />
       </button>
-      {title ? <span className="uicb-audio-title">{title}</span> : null}
+      {description ? <span className="uicb-audio-title">{description}</span> : null}
       <input
         type="range"
         className="uicb-audio-seek"
