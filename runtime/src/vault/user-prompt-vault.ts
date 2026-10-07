@@ -3,6 +3,7 @@ import { getVaultService } from "./runtime.js";
 import type { VaultService } from "./service.js";
 import {
   VAULT_ITEM_KINDS,
+  type VaultActorRef,
   type VaultAuthorizationContext,
   type VaultGrant,
   type VaultItemKind,
@@ -46,6 +47,84 @@ export interface SavedUserPromptVaultCredential {
   grantedToAgent: boolean;
   /** True when an existing same-source item was rotated in place (id retained). */
   rotated: boolean;
+}
+
+/**
+ * The name is already taken, and the capture does not prove it owns it.
+ *
+ * The first owner keeps the name: a capture rotates an existing item only when
+ * its principal is the item's recorded creator. A different agent, an agent
+ * that cannot hold vault items at all, or an operator capture against an
+ * agent's item is refused here rather than silently winning. The message
+ * names the owner (a principal, never material) so the UI and the agent can
+ * act on it: choose another name, or have the owner rotate.
+ */
+export class VaultCredentialNameOwnedError extends Error {
+  readonly credentialName: string;
+  readonly owner?: VaultActorRef;
+
+  constructor(name: string, owner: VaultActorRef | undefined, detail: string) {
+    super(`Credential name "${name}" ${detail}`);
+    this.name = "VaultCredentialNameOwnedError";
+    this.credentialName = name;
+    this.owner = owner;
+  }
+}
+
+/** Who a capture speaks as, for ownership: the recorded creator it must match. */
+type CaptureOwner =
+  | { principalType: "agent"; principalId: string; projectId?: string }
+  | { principalType: "operator" }
+  /** An agent that cannot hold vault items: it can create under the operator but never prove ownership. */
+  | { principalType: "none"; agentId: string };
+
+function captureOwner(agentId: string | undefined, projectId: string | undefined): CaptureOwner {
+  if (!agentId) {
+    return { principalType: "operator" };
+  }
+  if (canGrantAgent(agentId)) {
+    return { principalType: "agent", principalId: agentId, projectId };
+  }
+  return { principalType: "none", agentId };
+}
+
+function describeOwner(creator: VaultActorRef): string {
+  if (creator.principalType === "agent" && creator.principalId) {
+    return creator.projectId
+      ? `agent ${creator.principalId} in project ${creator.projectId}`
+      : `agent ${creator.principalId}`;
+  }
+  return "the operator";
+}
+
+function assertNameOwnership(
+  existing: VaultStoredItem,
+  owner: CaptureOwner,
+  name: string,
+  projectId: string | undefined,
+): void {
+  const creator = existing.creator;
+  if (owner.principalType === "none") {
+    throw new VaultCredentialNameOwnedError(
+      name,
+      creator,
+      `is already taken, and agent ${owner.agentId} cannot own vault items; choose another name.`,
+    );
+  }
+  const owned =
+    owner.principalType === "agent"
+      ? creator.principalType === "agent" &&
+        creator.principalId === owner.principalId &&
+        creator.projectId === owner.projectId &&
+        existing.projectId === projectId
+      : creator.principalType === "operator" && existing.projectId === projectId;
+  if (!owned) {
+    throw new VaultCredentialNameOwnedError(
+      name,
+      creator,
+      `is owned by ${describeOwner(creator)}; choose another name or have the owner rotate it.`,
+    );
+  }
 }
 
 function normalizedOptionalText(value: unknown): string | undefined {
@@ -153,15 +232,9 @@ export async function saveUserPromptVaultCredential(
   const context = dependencies.context ?? persistenceContext(projectId, source, agentId);
   const service = dependencies.service ?? (await getVaultService());
   const existing = await service.findImportedItem(context, sourceId);
-  if (
-    source === "agent-import" &&
-    existing &&
-    (existing.creator.principalType !== "agent" ||
-      existing.creator.principalId !== agentId ||
-      existing.creator.projectId !== projectId ||
-      existing.projectId !== projectId)
-  ) {
-    throw new Error("Agent vault import source ownership does not match.");
+  if (existing) {
+    // The first owner keeps the name, whichever route the capture came by.
+    assertNameOwnership(existing, captureOwner(agentId, projectId), name, projectId);
   }
   const existingMetadata = existing?.metadata;
   const metadata: VaultItemMetadata = {

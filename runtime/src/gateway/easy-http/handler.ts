@@ -20,7 +20,11 @@ import { getVaultService } from "../../vault/runtime.js";
 import { ttlForAgent, vaultInvalidate, vaultStore } from "../../vault/secret-transport.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultStoredItem } from "../../vault/types.js";
 import { InvalidCredentialNameError } from "../../vault/user-prompt-credentials.js";
-import { saveAgentImportedVaultCredential, saveUserPromptVaultCredential } from "../../vault/user-prompt-vault.js";
+import {
+  saveAgentImportedVaultCredential,
+  saveUserPromptVaultCredential,
+  VaultCredentialNameOwnedError,
+} from "../../vault/user-prompt-vault.js";
 import { getVoiceBotPublicUrl, setAgentVoiceConfig } from "../../voice/config.js";
 import { listVoiceCredentials, removeVoiceCredential, resolveVoiceCredentials } from "../../voice/credentials.js";
 import {
@@ -1803,6 +1807,18 @@ function captureIntentFromBody(body: Record<string, unknown>): VaultCaptureInten
   throw new Error("Vault capture operation is invalid");
 }
 
+/**
+ * A capture the vault refused on its own rules, as opposed to one it could not
+ * store. The status and code let the browser tell the user why (a name that is
+ * somebody else's) instead of showing a generic failure.
+ */
+function captureRefusal(error: unknown): { status: number; error: string } | undefined {
+  if (error instanceof VaultCredentialNameOwnedError) {
+    return { status: 409, error: "name_owned" };
+  }
+  return undefined;
+}
+
 function captureReceipt(captureId: string, item: VaultStoredItem): Record<string, unknown> {
   return {
     id: captureId,
@@ -2038,8 +2054,9 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      json(res, message === "body_too_large" ? 413 : 400, {
-        error: message === "body_too_large" ? "capture_too_large" : "capture_failed",
+      const refused = captureRefusal(error);
+      json(res, refused?.status ?? (message === "body_too_large" ? 413 : 400), {
+        error: refused?.error ?? (message === "body_too_large" ? "capture_too_large" : "capture_failed"),
         message,
       });
     } finally {
@@ -2154,8 +2171,10 @@ async function handleVault(req: IncomingMessage, res: ServerResponse, url: URL):
         });
         return;
       } catch (err: any) {
-        const code = err instanceof InvalidCredentialNameError ? 400 : 500;
-        const errorCode = err instanceof InvalidCredentialNameError ? "invalid_name" : "persist_failed";
+        const refused = captureRefusal(err);
+        const code = refused?.status ?? (err instanceof InvalidCredentialNameError ? 400 : 500);
+        const errorCode =
+          refused?.error ?? (err instanceof InvalidCredentialNameError ? "invalid_name" : "persist_failed");
         json(res, code, { error: errorCode, message: err?.message ?? String(err) });
         return;
       }
