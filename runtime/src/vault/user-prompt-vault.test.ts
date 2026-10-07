@@ -14,7 +14,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { invalidateSandboxCache } from "../agents/sandbox/sandboxed-agents.js";
 import { StaticVaultKeyProvider } from "./key-provider.js";
-import { VaultService } from "./service.js";
+import { VaultAccessDeniedError, VaultService } from "./service.js";
 import { VaultStore } from "./store.js";
 import type { VaultAuthorizationContext } from "./types.js";
 import {
@@ -94,6 +94,32 @@ function capture(input: {
     { fieldId: "secret-field", ...input },
     { service, context: { ...operator, projectId: input.projectId } },
   );
+}
+
+const worker = (overrides: Partial<VaultAuthorizationContext> = {}): VaultAuthorizationContext => ({
+  principalType: "agent",
+  principalId: "worker-a",
+  agentId: "worker-a",
+  projectId: "project-a",
+  sessionKey: "agent:worker-a:webchat:test",
+  runtimeIdentity: "uid:22001",
+  consumer: "oc_vault",
+  purpose: "test",
+  sandboxed: false,
+  passthrough: false,
+  ...overrides,
+});
+
+async function denial(promise: Promise<unknown>): Promise<string | undefined> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof VaultAccessDeniedError) {
+      return error.reason;
+    }
+    throw error;
+  }
+  return undefined;
 }
 
 async function agentGrant(itemId: string, agentId: string) {
@@ -265,5 +291,139 @@ describe("weakness 2: kind change on replace", () => {
     );
     expect(rotated.item.id).toBe(noted.item.id);
     expect(rotated.item.metadata.kind).toBe("secure-note");
+  });
+});
+
+describe("weakness 3: readable kinds", () => {
+  const NOTE = "captured-note-text-not-a-secret";
+
+  async function capturedNote(name = "captured-note") {
+    const saved = await capture({ name, value: NOTE, agentId: "worker-a", projectId: "project-a", kind: "secure-note" });
+    expect(saved.grantedToAgent).toBe(true);
+    return saved;
+  }
+
+  /** An old capture's grant row: the read the pre-fix code wrote for a secure-note. */
+  function strayReadGrant(itemId: string) {
+    store.addGrant({
+      itemId,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+      actions: ["read"],
+      createdBy: { principalType: "operator", principalId: "operator-ui" },
+    });
+  }
+
+  it("grants the owning agent no read on a captured secure-note", async () => {
+    const saved = await capturedNote();
+    const grant = await agentGrant(saved.item.id, "worker-a");
+    expect(grant?.actions).toEqual(["discover", "use", "manage", "share", "delete"]);
+    const grants = await service.listItemGrants(operator, saved.item.id);
+    expect(grants.every((entry) => !entry.actions.includes("read"))).toBe(true);
+  });
+
+  it("denies the agent read path on a captured secure-note even with a stray read grant row", async () => {
+    const saved = await capturedNote();
+    strayReadGrant(saved.item.id);
+
+    expect(await denial(service.getItem(worker(), { itemId: saved.item.id, mode: "read" }))).toBe(
+      "captured_write_only",
+    );
+    expect(await denial(service.checkItemAccess(worker(), { itemId: saved.item.id, mode: "read" }))).toBe(
+      "captured_write_only",
+    );
+  });
+
+  it("keeps an operator-created secure-note readable with an explicit read grant (control)", async () => {
+    const note = await service.createItem(operator, {
+      metadata: { kind: "secure-note", title: "Operator note", tags: [], aliases: [] },
+      material: Buffer.from(NOTE),
+    });
+    await service.grantItem(operator, {
+      itemId: note.id,
+      principalType: "agent",
+      principalId: "worker-a",
+      projectId: "project-a",
+      actions: ["discover", "read"],
+    });
+    const result = await service.getItem(worker(), { itemId: note.id, mode: "read" });
+    expect(result.mode).toBe("read");
+    expect(result.mode === "read" && result.value.toString("utf8")).toBe(NOTE);
+  });
+
+  it("refuses to grant or request read on a captured secure-note", async () => {
+    const saved = await capturedNote();
+    await expect(
+      service.grantItem(operator, {
+        itemId: saved.item.id,
+        principalType: "agent",
+        principalId: "worker-b",
+        projectId: "project-a",
+        actions: ["discover", "read"],
+      }),
+    ).rejects.toThrow("secure-note");
+    await expect(
+      service.requestAccess(worker({ agentId: "worker-b", principalId: "worker-b" }), {
+        itemId: saved.item.id,
+        actions: ["read"],
+      }),
+    ).rejects.toThrow("secure-note");
+    // Control: use can still be shared on the same item.
+    await expect(
+      service.grantItem(operator, {
+        itemId: saved.item.id,
+        principalType: "agent",
+        principalId: "worker-b",
+        projectId: "project-a",
+        actions: ["discover", "use"],
+      }),
+    ).resolves.toMatchObject({ actions: ["discover", "use"] });
+  });
+
+  describe("every read path, pinned for a captured secret", () => {
+    // The owner holds discover/use/manage/share/delete, plus the stray read row
+    // an old capture left behind: the strongest position an agent can be in.
+    for (const kind of ["secure-note", "api-key"] as const) {
+      it(`${kind}: the agent surfaces return references and metadata, never material`, async () => {
+        const saved = await capture({ name: `enum-${kind}`, value: NOTE, agentId: "worker-a", projectId: "project-a", kind });
+        strayReadGrant(saved.item.id);
+        const itemId = saved.item.id;
+        const sourceId = saved.item.metadata.provenance?.sourceId ?? "";
+        const expectedReadDenial = kind === "secure-note" ? "captured_write_only" : "kind_use_only";
+
+        // 1. getItem(read): the only agent read of material. Denied.
+        expect(await denial(service.getItem(worker(), { itemId, mode: "read" }))).toBe(expectedReadDenial);
+        // 2. checkItemAccess(read): denied the same way, before any grant is consulted.
+        expect(await denial(service.checkItemAccess(worker(), { itemId, mode: "read" }))).toBe(expectedReadDenial);
+        // 3. getItem(use): a one-use lease and metadata, no value.
+        const use = await service.getItem(worker(), { itemId, mode: "use" });
+        expect(use.mode).toBe("use");
+        expect(JSON.stringify(use)).not.toContain(NOTE);
+        // 4. consumeLease: material, but only to the runtime's exec/broker path that
+        //    minted the lease in this session; it is the sanctioned use path (control).
+        if (use.mode === "use") {
+          expect((await service.consumeLease(use.lease, worker())).toString("utf8")).toBe(NOTE);
+        }
+        // 5 and 6. The integration resolvers refuse an agent principal outright.
+        expect(await denial(service.resolveForIntegration(worker(), itemId))).toBe("integration_required");
+        expect(await denial(service.resolveImportedForIntegration(worker(), sourceId))).toBe("integration_required");
+        // 7. The migration recovery read needs management with no grants in play: operator only in practice.
+        expect(await denial(service.readImportedMaterialForRecovery(worker(), { sourceId, sourceType: "user-prompt" }))).toBe(
+          "policy_denied",
+        );
+        // 8. The validation read is operator only.
+        expect(await denial(service.readManagedMaterialForValidation(worker(), itemId))).toBe("operator_required");
+        // 9. The backup export is operator only.
+        expect(await denial(service.exportItemsForBackup(worker()).next())).toBe("operator_required");
+        // 10. The fingerprint lookup is not an agent oracle.
+        expect(await denial(service.findItemsWithMaterial(worker(), Buffer.from(NOTE)))).toBe("policy_denied");
+        // 11 and 12. Search and the managed view are metadata only.
+        const found = await service.search(worker(), { query: `enum-${kind}` });
+        expect(found.map((entry) => entry.id)).toEqual([itemId]);
+        expect(JSON.stringify(found)).not.toContain(NOTE);
+        expect(JSON.stringify(await service.getManagedItem(worker(), itemId))).not.toContain(NOTE);
+      });
+    }
   });
 });

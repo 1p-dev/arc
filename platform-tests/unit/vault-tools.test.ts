@@ -27,6 +27,7 @@ import type { askOperator } from "../../runtime/src/channels/operator/registry.j
 import { resolveToolVisibility } from "../../runtime/src/agents/tools/policy/turn-visibility.js";
 import { createVaultAgentContext, createVaultOperatorContext } from "../../runtime/src/vault/access.js";
 import { vaultClear, vaultInvalidate, vaultResolve, vaultStore } from "../../runtime/src/vault/secret-transport.js";
+import { saveUserPromptVaultCredential } from "../../runtime/src/vault/user-prompt-vault.js";
 
 type ToolResult = {
   content: Array<{ type: string; text: string }>;
@@ -220,6 +221,42 @@ describe("secure vault agent tools", () => {
       (await worker.execute("find-note", { action: "search", query: "rotating-note" })) as ToolResult,
     );
     expect(found.items).toEqual([expect.objectContaining({ ref: created.ref, kind: "secure-note" })]);
+  });
+
+  // Vault hardening (DECISIONS 39): a secret the user typed into a user_prompt
+  // field is never readable by the agent, whatever kind the prompt named. The
+  // owning agent holds every other action; read is refused by the service with
+  // a reason, and the operator's item view carries metadata only.
+  it("refuses oc_vault read on a user_prompt secure-note and shows the operator metadata only", async () => {
+    const noteText = "captured-note-text-not-a-secret";
+    const saved = await saveUserPromptVaultCredential(
+      {
+        name: "captured-note",
+        value: noteText,
+        agentId: "worker-a",
+        projectId: "project-a",
+        kind: "secure-note",
+      },
+      { service: await getVaultService() },
+    );
+    expect(saved.grantedToAgent).toBe(true);
+
+    const worker = requireTool(createOcVaultTool(context("worker-a")));
+    const read = payload(
+      (await worker.execute("read-captured", { action: "read", ref: saved.ref })) as ToolResult,
+    );
+    expect(read).toMatchObject({ ok: false, error: "access_denied", reason: "captured_write_only" });
+
+    const found = payload(
+      (await worker.execute("find-captured", { action: "search", query: "captured-note" })) as ToolResult,
+    );
+    expect(found.items).toEqual([expect.objectContaining({ ref: saved.ref, kind: "secure-note" })]);
+    expect(JSON.stringify(found)).not.toContain(noteText);
+
+    const manage = requireTool(createOcVaultManageTool(operatorContext()));
+    const item = (await manage.execute("item-captured", { action: "item", ref: saved.ref })) as ToolResult;
+    expect(payload(item)).toMatchObject({ ok: true, item: expect.objectContaining({ ref: saved.ref }) });
+    expect(JSON.stringify(item)).not.toContain(noteText);
   });
 
   it("stores exactly the revealed value", async () => {

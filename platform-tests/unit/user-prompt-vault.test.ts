@@ -220,7 +220,10 @@ describe("granting the saving agent", () => {
     expect(saved.item.metadata.provenance?.consumers).toEqual(["worker-a"]);
   });
 
-  it("adds read to the action list only for a secure-note", async () => {
+  // Vault hardening (DECISIONS 39): a secret typed into a user_prompt field is
+  // never model-readable, so a captured secure-note gets the same use-only
+  // grant as a credential. The read grant this case used to pin was the hole.
+  it("adds no read to the action list, not even for a secure-note", async () => {
     const saved = await saveUserPromptVaultCredential(
       {
         name: "agent-note",
@@ -236,7 +239,7 @@ describe("granting the saving agent", () => {
     const agentGrant = grants.find(
       (grant) => grant.principalType === "agent" && grant.principalId === "worker-a",
     );
-    expect(agentGrant?.actions).toEqual(["discover", "use", "read", "manage", "share", "delete"]);
+    expect(agentGrant?.actions).toEqual(["discover", "use", "manage", "share", "delete"]);
   });
 
   it("grants nothing to a sandboxed or passthrough agent", async () => {
