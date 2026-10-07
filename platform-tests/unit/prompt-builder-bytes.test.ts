@@ -382,6 +382,16 @@ import {
   resetOperatorCardFactsForTests,
 } from "../../runtime/src/infra/operator-card-facts.js";
 import { resetOperatorTimeZoneForTests } from "../../runtime/src/infra/operator-time-zone.js";
+import {
+  registerQuickListTemplateSource,
+  resetQuickListTemplateSourceForTests,
+} from "../../runtime/src/agents/prompt/ui-cards-section.js";
+import { resolveStorePath } from "../../runtime/src/config/sessions/paths.js";
+import { SessionStore } from "../../runtime/src/config/sessions/session-store.js";
+import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/config/sessions/sessions-db.js";
+import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
+import { closeEasyDb, setEasyDbPathForTests } from "../../runtime/src/easy-db/database.js";
+import { createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
 
 // ---------------------------------------------------------------------------
 // The fixture
@@ -2271,5 +2281,223 @@ describe("the Easy Rider standing line", () => {
     state.hostedTurn = undefined;
     const own = await installHandler().handler(TOLD_NOTHING, ctxFor("assistant", ASSISTANT_SESSION));
     expect(entryTexts(own)).toEqual([MAC_LINE, PC_LINE]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Cards (planning/ui-cards/lanes/prompt.md): the nano layer and the session's
+// quick list, for an agent that holds `ui_show`, frozen per session. The
+// template list is a fake of ten rows that changes between turns on purpose;
+// the session store (a temporary sessions.db) and the project store (an
+// in-memory easy.db) are the real ones.
+// ---------------------------------------------------------------------------
+
+describe("cards: the nano layer and the session's quick list", () => {
+  type Template = { name: string; version: number; useFor: string; dataShape: string };
+  const row = (name: string, useFor: string, dataShape: string): Template => ({ name, version: 1, useFor, dataShape });
+  const FAKE_TEN: Template[] = [
+    row("choice-cards", "2 to 12 options to pick from, with pictures or prices", "{options: [{id, title, description?, image?, price?}]}"),
+    row("form", "Several answers at once: text, choices, secrets", "{fields: [{name, label, type, options?, required?}]}"),
+    row("confirm", "A yes or no before an action, with an editable message", "{body, message?, confirmLabel?, cancelLabel?}"),
+    row("status", "Progress on a task: steps done, current step, what next", "{steps: [{label, state}], note?}"),
+    row("results", "Web results, sources or news, with links", "{items: [{title, url, snippet?, source?}]}"),
+    row("items", "Products, films, people or ideas, with pictures", "{items: [{name, image?, price?, description?}], choose?}"),
+    row("compare", "2 to 4 options side by side with a verdict", "{options: [{name, attributes}], verdict?}"),
+    row("places", "Places and restaurants with rating, hours and distance", "{places: [{name, address, ratingValue?, hours?}]}"),
+    row("schedule", "A plan by day or week: a trip, a workout, an agenda", "{days: [{label, items: [{time?, title}]}], approve?}"),
+    row("steps", "How-to steps, a recipe or a checklist to tick off", "{steps: [{title, detail?}], submit?}"),
+  ];
+  const HOTELS = row("hotels", "Hotels with the total for the stay", "{hotels: [{name, total, nightly?}]}");
+
+  // Spelled out: the expectation must not be able to move with the renderer.
+  const CARDS_NANO = [
+    "## Cards",
+    "",
+    "You can show things as well as tell them. When you have options to choose from, results, items with pictures or prices, a form to fill in, or progress to report, show a card with `ui_show` instead of writing it out.",
+    "Fill a template from the quick list below by name (`ui_show` with `template`, `data` and `title`). If none fits, load the `ui-cards` skill and build the card from components.",
+  ].join("\n");
+  const QUICK_TEN = [
+    "### Quick list",
+    "",
+    "| Template | Use for | Data |",
+    "| --- | --- | --- |",
+    "| `choice-cards` | 2 to 12 options to pick from, with pictures or prices | `{options: [{id, title, description?, image?, price?}]}` |",
+    "| `form` | Several answers at once: text, choices, secrets | `{fields: [{name, label, type, options?, required?}]}` |",
+    "| `confirm` | A yes or no before an action, with an editable message | `{body, message?, confirmLabel?, cancelLabel?}` |",
+    "| `status` | Progress on a task: steps done, current step, what next | `{steps: [{label, state}], note?}` |",
+    "| `results` | Web results, sources or news, with links | `{items: [{title, url, snippet?, source?}]}` |",
+    "| `items` | Products, films, people or ideas, with pictures | `{items: [{name, image?, price?, description?}], choose?}` |",
+    "| `compare` | 2 to 4 options side by side with a verdict | `{options: [{name, attributes}], verdict?}` |",
+    "| `places` | Places and restaurants with rating, hours and distance | `{places: [{name, address, ratingValue?, hours?}]}` |",
+    "| `schedule` | A plan by day or week: a trip, a workout, an agenda | `{days: [{label, items: [{time?, title}]}], approve?}` |",
+    "| `steps` | How-to steps, a recipe or a checklist to tick off | `{steps: [{title, detail?}], submit?}` |",
+  ].join("\n");
+  const CARDS = `${CARDS_NANO}\n\n${QUICK_TEN}`;
+  const CARDS_WITH_HOTELS = `${CARDS}\n\nAlso by name: \`hotels\`.`;
+
+  const COORD = "agent:coordinator:aa:cards";
+  let root: string;
+  let list: Template[];
+  let sourceCalls: number;
+
+  const seed = (agentId: string, sessionKey: string, sessionId: string) =>
+    SessionStore.upsert(resolveStorePath(undefined, { agentId }), sessionKey, { sessionId, updatedAt: 1 } as SessionEntry);
+  const patchEntry = (agentId: string, sessionKey: string, patch: Partial<SessionEntry>) =>
+    SessionStore.update(resolveStorePath(undefined, { agentId }), sessionKey, async () => patch);
+  const pinOf = (agentId: string, sessionKey: string) =>
+    (SessionStore.get(resolveStorePath(undefined, { agentId }), sessionKey) as Record<string, unknown> | undefined)?.uiQuickList;
+  // ui_show is force-loaded here, so the Available Tools table (the hinted
+  // tier) keeps its pinned bytes and the cards section is the only change.
+  const holdUiShow = () => state.toolTiers.forceLoaded.push({ name: "ui_show", description: "Show a card" });
+
+  /** The default agent's final context, as the first custom-mode pin spells it, with the cards section where it goes. */
+  const assistantFinal = (cards?: string) =>
+    [
+      ROLE_SKILLS,
+      "## Platform update pending\n\nLoad the `main-update` skill before anything else.",
+      "Prepend text.",
+      FORGE_DIRECTIVE,
+      FLOW_EDITOR_DIRECTIVE,
+      TOOLS_PROMPT,
+      cards,
+      [state.instructionsText, BOOTSTRAP_BLOCK].join(FILE_RULE),
+      agentWorkspaceSection(ASSISTANT_WS),
+      runtimeFooter({ name: "Helper", agent: "assistant", ws: ASSISTANT_WS, source: "webchat", channel: "webchat" }),
+      "Append text.",
+      [AGENT_SKILLS, PRIMARY_MEMORY].join(FILE_RULE),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+
+  beforeEach(async () => {
+    // The session store's path comes from the state dir: keep it off this
+    // machine's real one, where a legacy sessions.json would be migrated.
+    root = fs.mkdtempSync(nodePath.join(os.tmpdir(), "prompt-cards-"));
+    vi.stubEnv("EASY_STATE_DIR", root);
+    setSessionsDbPathForTests(nodePath.join(root, "sessions.db"));
+    setEasyDbPathForTests(":memory:");
+    list = structuredClone(FAKE_TEN);
+    sourceCalls = 0;
+    registerQuickListTemplateSource(() => {
+      sourceCalls += 1;
+      return structuredClone(list);
+    });
+    await seed("assistant", ASSISTANT_SESSION, "session-1");
+    await seed("coordinator", COORD, "coord-1");
+  });
+
+  afterEach(() => {
+    resetQuickListTemplateSourceForTests();
+    closeSessionsDb();
+    setSessionsDbPathForTests(null);
+    closeEasyDb();
+    setEasyDbPathForTests(null);
+    vi.unstubAllEnvs();
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("an agent that holds ui_show carries the nano layer and the quick list after the tools table, and nothing else moves", async () => {
+    fullFixture();
+    holdUiShow();
+    const { handler, warns } = installHandler();
+
+    const result = await handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(warns).toEqual([]);
+    // The shared prefix is every role's cache key: the section is not in it.
+    expect(result.systemPrompt).toBe([SHARED_SKILLS, SYSTEM_PATHS_SHARED].join("\n\n"));
+    expect(result.appendFinalSystemContext).toBe(assistantFinal(CARDS));
+    expect(result.appendTrailingModelContext).toBe(
+      tail("[Active surfaces: webchat, site-assist]", state.conversationMode, ...FULL_FIXTURE_INTERRUPTS, LOOP_WARNING),
+    );
+    expect(pinOf("assistant", ASSISTANT_SESSION)).toEqual(expect.objectContaining({ text: QUICK_TEN, sessionId: "session-1" }));
+  });
+
+  it("an agent without ui_show carries none of it: the pinned bytes, and nothing read or written", async () => {
+    fullFixture();
+    const result = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(result.systemPrompt).toBe([SHARED_SKILLS, SYSTEM_PATHS_SHARED].join("\n\n"));
+    expect(result.appendFinalSystemContext).toBe(assistantFinal());
+    expect(sourceCalls).toBe(0);
+    expect(pinOf("assistant", ASSISTANT_SESSION)).toBeUndefined();
+  });
+
+  it("a sandboxed agent that lists ui_show carries none of it: its bytes are the ones it has without the tool", async () => {
+    fullFixture();
+    state.skillsVisibility = { forceLoaded: [], hinted: [], discoverable: [] };
+    // The loop warning is consumed by the first build; the two builds compared
+    // here must differ in the tool alone.
+    state.notFoundWarning = null;
+    const session = "agent:jailbot:aa:cards";
+    const without = await installHandler().handler(LATER_TURN, ctxFor("jailbot", session));
+    holdUiShow();
+    const withTool = await installHandler().handler(LATER_TURN, ctxFor("jailbot", session));
+
+    expect(withTool.systemPrompt).toBe(without.systemPrompt);
+    expect(withTool.appendFinalSystemContext).toBe(without.appendFinalSystemContext);
+    expect(withTool.appendTrailingModelContext).toBe(without.appendTrailingModelContext);
+    expect(`${withTool.systemPrompt}\n${withTool.appendFinalSystemContext}`).not.toContain("## Cards");
+    expect(sourceCalls).toBe(0);
+    // Control: an ordinary agent with the same tiers does carry it.
+    const ordinary = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(ordinary.appendFinalSystemContext).toContain(CARDS);
+  });
+
+  it("later turns of the session render identical bytes after the template list changed", async () => {
+    fullFixture();
+    holdUiShow();
+    const first = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    list = [HOTELS, { ...FAKE_TEN[0], useFor: "Changed in the middle of the session" }, ...FAKE_TEN.slice(1)];
+    const second = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    const third = await installHandler().handler(FIRST_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+
+    expect(second.systemPrompt).toBe(first.systemPrompt);
+    expect(second.appendFinalSystemContext).toBe(first.appendFinalSystemContext);
+    expect(third.appendFinalSystemContext).toBe(first.appendFinalSystemContext);
+    expect(sourceCalls).toBe(1);
+  });
+
+  it("a compaction, a new session and a project move each take the current list, which then holds", async () => {
+    fullFixture();
+    holdUiShow();
+    const turn = async () =>
+      (await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION))).appendFinalSystemContext;
+    expect(await turn()).toBe(assistantFinal(CARDS));
+
+    list = [HOTELS, ...FAKE_TEN];
+    await patchEntry("assistant", ASSISTANT_SESSION, { compactionCount: 1 });
+    expect(await turn()).toBe(assistantFinal(CARDS_WITH_HOTELS));
+
+    list = structuredClone(FAKE_TEN);
+    expect(await turn()).toBe(assistantFinal(CARDS_WITH_HOTELS)); // held until the next boundary
+    await patchEntry("assistant", ASSISTANT_SESSION, { sessionId: "session-2" });
+    expect(await turn()).toBe(assistantFinal(CARDS));
+
+    list = [HOTELS, ...FAKE_TEN];
+    expect(await turn()).toBe(assistantFinal(CARDS));
+    setSessionProjectId(ASSISTANT_SESSION, createProject({ name: "Travel" }).id);
+    expect(await turn()).toBe(assistantFinal(CARDS_WITH_HOTELS));
+  });
+
+  it("rides the orchestration agent's return and both legacy returns, which are different arrays", async () => {
+    fullFixture();
+    holdUiShow();
+    // Custom builder, orchestration agent: after its tools table.
+    const coordinator = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD));
+    expect(coordinator.appendFinalSystemContext).toContain(`${TOOLS_PROMPT}\n\n${CARDS}\n\n`);
+
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "full" } });
+    // Legacy builder, ordinary agent: after its tools table.
+    const legacy = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(legacy.appendSystemContext).toContain(`${TOOLS_PROMPT}\n\n${CARDS}\n\n${state.instructionsText}`);
+    // Legacy builder, orchestration agent: after the prepend text.
+    const legacyCoordinator = await installHandler().handler(LATER_TURN, ctxFor("coordinator", COORD));
+    expect(legacyCoordinator.appendSystemContext).toContain(`Prepend text.\n\n${CARDS}\n\n${state.instructionsText}`);
+
+    // The custom base text carries no tools or skills, and no cards either.
+    state.promptConfig = () => promptConfig({ basePrompt: { mode: "custom", customText: "Custom base." } });
+    const custom = await installHandler().handler(LATER_TURN, ctxFor("assistant", ASSISTANT_SESSION));
+    expect(JSON.stringify(custom)).not.toContain("## Cards");
   });
 });
