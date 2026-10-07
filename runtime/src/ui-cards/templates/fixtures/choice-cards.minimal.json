@@ -20,31 +20,25 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "Column": {
-              "children": [
-                "choices"
-              ]
-            }
-          }
+          "component": "Column",
+          "children": [
+            "choices"
+          ]
         },
         {
           "id": "choices",
-          "component": {
-            "ChoiceCards": {
-              "options": {
-                "path": "/options"
-              },
-              "value": {
-                "path": "/selection"
-              },
-              "choose": true,
-              "chooseLabel": {
-                "path": "/chooseLabel"
-              },
-              "multiple": false
-            }
-          }
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "choose": true,
+          "chooseLabel": {
+            "path": "/chooseLabel"
+          },
+          "multiple": false
         }
       ]
     },

@@ -19,28 +19,22 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "FormFlow": {
-              "children": [
-                "field-0"
-              ],
-              "submitLabel": "Submit",
-              "skippable": true,
-              "autoSubmit": true
-            }
-          }
+          "component": "FormFlow",
+          "children": [
+            "field-0"
+          ],
+          "submitLabel": "Submit",
+          "skippable": true,
+          "autoSubmit": true
         },
         {
           "id": "field-0",
-          "component": {
-            "ConfirmField": {
-              "label": "Deploy to production?",
-              "confirmLabel": "Deploy",
-              "denyLabel": "Cancel",
-              "value": {
-                "path": "/answers/deploy"
-              }
-            }
+          "component": "ConfirmField",
+          "label": "Deploy to production?",
+          "confirmLabel": "Deploy",
+          "denyLabel": "Cancel",
+          "value": {
+            "path": "/answers/deploy"
           }
         }
       ]

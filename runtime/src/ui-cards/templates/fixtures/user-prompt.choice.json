@@ -34,44 +34,38 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "FormFlow": {
-              "children": [
-                "field-0"
-              ],
-              "submitLabel": "Submit",
-              "skippable": true,
-              "autoSubmit": true
-            }
-          }
+          "component": "FormFlow",
+          "children": [
+            "field-0"
+          ],
+          "submitLabel": "Submit",
+          "skippable": true,
+          "autoSubmit": true
         },
         {
           "id": "field-0",
-          "component": {
-            "ChoicePicker": {
-              "label": "Which account password do you want to change?",
-              "required": true,
-              "options": [
-                {
-                  "value": "admin",
-                  "label": "Admin (admin@example.com)",
-                  "description": "Change the admin account password"
-                },
-                {
-                  "value": "dev",
-                  "label": "Developer (dev@example.com)",
-                  "description": "Change the developer account password"
-                },
-                {
-                  "value": "both",
-                  "label": "Both accounts"
-                }
-              ],
-              "multiple": false,
-              "value": {
-                "path": "/answers/account"
-              }
+          "component": "ChoicePicker",
+          "label": "Which account password do you want to change?",
+          "required": true,
+          "options": [
+            {
+              "value": "admin",
+              "label": "Admin (admin@example.com)",
+              "description": "Change the admin account password"
+            },
+            {
+              "value": "dev",
+              "label": "Developer (dev@example.com)",
+              "description": "Change the developer account password"
+            },
+            {
+              "value": "both",
+              "label": "Both accounts"
             }
+          ],
+          "multiple": false,
+          "value": {
+            "path": "/answers/account"
           }
         }
       ]

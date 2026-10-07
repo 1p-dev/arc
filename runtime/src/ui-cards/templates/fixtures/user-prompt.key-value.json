@@ -23,31 +23,25 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "FormFlow": {
-              "children": [
-                "field-0"
-              ],
-              "submitLabel": "Submit",
-              "skippable": true
-            }
-          }
+          "component": "FormFlow",
+          "children": [
+            "field-0"
+          ],
+          "submitLabel": "Submit",
+          "skippable": true
         },
         {
           "id": "field-0",
-          "component": {
-            "KeyValueField": {
-              "label": "Environment variables",
-              "keys": [
-                "REGION",
-                "LOG_LEVEL",
-                "FEATURE_FLAG"
-              ],
-              "allowCustomKeys": true,
-              "value": {
-                "path": "/answers/env_vars"
-              }
-            }
+          "component": "KeyValueField",
+          "label": "Environment variables",
+          "keys": [
+            "REGION",
+            "LOG_LEVEL",
+            "FEATURE_FLAG"
+          ],
+          "allowCustomKeys": true,
+          "value": {
+            "path": "/answers/env_vars"
           }
         }
       ]

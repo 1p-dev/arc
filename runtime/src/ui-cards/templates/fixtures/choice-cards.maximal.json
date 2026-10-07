@@ -127,57 +127,45 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "Column": {
-              "children": [
-                "title",
-                "prompt",
-                "choices"
-              ]
-            }
-          }
+          "component": "Column",
+          "children": [
+            "title",
+            "prompt",
+            "choices"
+          ]
         },
         {
           "id": "title",
-          "component": {
-            "Text": {
-              "text": {
-                "path": "/title"
-              },
-              "usageHint": "h3"
-            }
-          }
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "usageHint": "h3"
         },
         {
           "id": "prompt",
-          "component": {
-            "Text": {
-              "text": {
-                "path": "/prompt"
-              }
-            }
+          "component": "Text",
+          "text": {
+            "path": "/prompt"
           }
         },
         {
           "id": "choices",
-          "component": {
-            "ChoiceCards": {
-              "options": {
-                "path": "/options"
-              },
-              "value": {
-                "path": "/selection"
-              },
-              "choose": true,
-              "chooseLabel": {
-                "path": "/chooseLabel"
-              },
-              "multiple": true,
-              "min": 1,
-              "max": 3,
-              "columns": 3
-            }
-          }
+          "component": "ChoiceCards",
+          "options": {
+            "path": "/options"
+          },
+          "value": {
+            "path": "/selection"
+          },
+          "choose": true,
+          "chooseLabel": {
+            "path": "/chooseLabel"
+          },
+          "multiple": true,
+          "min": 1,
+          "max": 3,
+          "columns": 3
         }
       ]
     },

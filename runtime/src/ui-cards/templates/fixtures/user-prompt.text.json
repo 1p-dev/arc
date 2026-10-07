@@ -20,29 +20,23 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "FormFlow": {
-              "children": [
-                "field-0"
-              ],
-              "submitLabel": "Submit",
-              "skippable": true
-            }
-          }
+          "component": "FormFlow",
+          "children": [
+            "field-0"
+          ],
+          "submitLabel": "Submit",
+          "skippable": true
         },
         {
           "id": "field-0",
-          "component": {
-            "TextField": {
-              "label": "Your Gmail address",
-              "description": "The address you want to connect.",
-              "required": true,
-              "placeholder": "address",
-              "textFieldType": "shortText",
-              "value": {
-                "path": "/answers/address"
-              }
-            }
+          "component": "TextField",
+          "label": "Your Gmail address",
+          "description": "The address you want to connect.",
+          "required": true,
+          "placeholder": "address",
+          "textFieldType": "shortText",
+          "value": {
+            "path": "/answers/address"
           }
         }
       ]

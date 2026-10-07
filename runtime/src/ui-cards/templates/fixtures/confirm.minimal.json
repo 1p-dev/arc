@@ -11,65 +11,50 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "Column": {
-              "children": [
-                "title",
-                "actions"
-              ]
-            }
-          }
+          "component": "Column",
+          "children": [
+            "title",
+            "actions"
+          ]
         },
         {
           "id": "title",
-          "component": {
-            "Text": {
-              "text": {
-                "path": "/title"
-              },
-              "usageHint": "h3"
-            }
-          }
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "usageHint": "h3"
         },
         {
           "id": "actions",
-          "component": {
-            "Row": {
-              "distribution": "end",
-              "children": [
-                "cancel",
-                "confirm"
-              ]
-            }
-          }
+          "component": "Row",
+          "distribution": "end",
+          "children": [
+            "cancel",
+            "confirm"
+          ]
         },
         {
           "id": "cancel",
-          "component": {
-            "Button": {
-              "label": {
-                "path": "/cancelLabel"
-              },
-              "action": {
-                "event": {
-                  "name": "cancel"
-                }
-              }
+          "component": "Button",
+          "label": {
+            "path": "/cancelLabel"
+          },
+          "action": {
+            "event": {
+              "name": "cancel"
             }
           }
         },
         {
           "id": "confirm",
-          "component": {
-            "Button": {
-              "label": {
-                "path": "/confirmLabel"
-              },
-              "action": {
-                "event": {
-                  "name": "confirm"
-                }
-              }
+          "component": "Button",
+          "label": {
+            "path": "/confirmLabel"
+          },
+          "action": {
+            "event": {
+              "name": "confirm"
             }
           }
         }

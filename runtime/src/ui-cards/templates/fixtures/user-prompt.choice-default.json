@@ -28,36 +28,30 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "FormFlow": {
-              "children": [
-                "field-0"
-              ],
-              "submitLabel": "Submit",
-              "skippable": true
-            }
-          }
+          "component": "FormFlow",
+          "children": [
+            "field-0"
+          ],
+          "submitLabel": "Submit",
+          "skippable": true
         },
         {
           "id": "field-0",
-          "component": {
-            "ChoicePicker": {
-              "label": "Region",
-              "options": [
-                {
-                  "value": "eu",
-                  "label": "Europe"
-                },
-                {
-                  "value": "us",
-                  "label": "United States"
-                }
-              ],
-              "multiple": false,
-              "value": {
-                "path": "/answers/region"
-              }
+          "component": "ChoicePicker",
+          "label": "Region",
+          "options": [
+            {
+              "value": "eu",
+              "label": "Europe"
+            },
+            {
+              "value": "us",
+              "label": "United States"
             }
+          ],
+          "multiple": false,
+          "value": {
+            "path": "/answers/region"
           }
         }
       ]

@@ -16,89 +16,68 @@
       "components": [
         {
           "id": "root",
-          "component": {
-            "Column": {
-              "children": [
-                "title",
-                "body",
-                "message",
-                "actions"
-              ]
-            }
-          }
+          "component": "Column",
+          "children": [
+            "title",
+            "body",
+            "message",
+            "actions"
+          ]
         },
         {
           "id": "title",
-          "component": {
-            "Text": {
-              "text": {
-                "path": "/title"
-              },
-              "usageHint": "h3"
-            }
-          }
+          "component": "Text",
+          "text": {
+            "path": "/title"
+          },
+          "usageHint": "h3"
         },
         {
           "id": "body",
-          "component": {
-            "Text": {
-              "text": {
-                "path": "/body"
-              }
-            }
+          "component": "Text",
+          "text": {
+            "path": "/body"
           }
         },
         {
           "id": "message",
-          "component": {
-            "TextField": {
-              "textFieldType": "longText",
-              "value": {
-                "path": "/message"
-              },
-              "label": "Reply"
-            }
-          }
+          "component": "TextField",
+          "textFieldType": "longText",
+          "value": {
+            "path": "/message"
+          },
+          "label": "Reply"
         },
         {
           "id": "actions",
-          "component": {
-            "Row": {
-              "distribution": "end",
-              "children": [
-                "cancel",
-                "confirm"
-              ]
-            }
-          }
+          "component": "Row",
+          "distribution": "end",
+          "children": [
+            "cancel",
+            "confirm"
+          ]
         },
         {
           "id": "cancel",
-          "component": {
-            "Button": {
-              "label": {
-                "path": "/cancelLabel"
-              },
-              "action": {
-                "event": {
-                  "name": "cancel"
-                }
-              }
+          "component": "Button",
+          "label": {
+            "path": "/cancelLabel"
+          },
+          "action": {
+            "event": {
+              "name": "cancel"
             }
           }
         },
         {
           "id": "confirm",
-          "component": {
-            "Button": {
-              "label": {
-                "path": "/confirmLabel"
-              },
-              "action": {
-                "event": {
-                  "name": "confirm"
-                }
-              }
+          "component": "Button",
+          "label": {
+            "path": "/confirmLabel"
+          },
+          "action": {
+            "event": {
+              "name": "confirm"
             }
           }
         }
