@@ -1,15 +1,128 @@
 /**
- * PLACEHOLDER until the components-a lane merges (planning/ui-cards/BUILD.md S8).
- * Unstyled: only the structure the host needs to prove the contract.
+ * Text: Markdown with HTML off, in one of the catalogue's variants. Headings
+ * are capped so a card never shouts in a chat; a link inside the text obeys
+ * the same `https:` and `mailto:` allow-list as the Link component, and an
+ * image inside the text is dropped (media goes through Image).
+ *
+ * The renderer is react-markdown with GFM and hard breaks, the same library
+ * and plugins the chat's `MarkdownText` is built on. `MarkdownText` itself is
+ * not used: it needs the gateway and the router (seam S8 forbids both inside
+ * a card) and it opens any href.
  */
-import type { ComponentProps } from "./contract";
+import { Fragment, memo, type ComponentPropsWithoutRef, type CSSProperties, type JSX, type ReactNode } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkBreaks from "remark-breaks";
+import remarkGfm from "remark-gfm";
+import { isAllowedLinkHref } from "./link-policy";
+import { toneOf, weightStyle, type ComponentProps, type Tone } from "./types";
 
-export type TextProps = { text?: string; variant?: string; tone?: string; maxLines?: number };
+export type TextVariant = "h1" | "h2" | "h3" | "h4" | "h5" | "caption" | "body" | "overline";
 
-export default function Text({ text, variant, tone }: ComponentProps<TextProps>) {
+export interface TextProps {
+  text: string;
+  variant?: TextVariant;
+  tone?: Tone;
+  maxLines?: number;
+}
+
+const VARIANTS: ReadonlySet<string> = new Set(["h1", "h2", "h3", "h4", "h5", "caption", "body", "overline"]);
+const HEADING_TAG: Record<string, keyof JSX.IntrinsicElements> = { h1: "h1", h2: "h2", h3: "h3", h4: "h4", h5: "h5" };
+
+function SafeAnchor({ href, children, ...rest }: ComponentPropsWithoutRef<"a">) {
+  if (!isAllowedLinkHref(href)) return <span>{children}</span>;
   return (
-    <p data-view="Text" data-variant={variant} data-tone={tone} className="m-0 text-sm [overflow-wrap:anywhere]">
-      {typeof text === "string" ? text : ""}
-    </p>
+    <a {...rest} href={href} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
   );
 }
+
+const Unwrap = ({ children }: { children?: ReactNode }) => <Fragment>{children}</Fragment>;
+
+/** Block Markdown: a heading written in the text is capped at the h2 size, and raw images are dropped. */
+const BLOCK_COMPONENTS: Components = {
+  a: SafeAnchor,
+  img: () => null,
+  h1: ({ children }) => (
+    <h2 className="uc-text" data-variant="h2">
+      {children}
+    </h2>
+  ),
+  h2: ({ children }) => (
+    <h3 className="uc-text" data-variant="h3">
+      {children}
+    </h3>
+  ),
+  h3: ({ children }) => (
+    <h4 className="uc-text" data-variant="h4">
+      {children}
+    </h4>
+  ),
+  h4: ({ children }) => (
+    <h5 className="uc-text" data-variant="h5">
+      {children}
+    </h5>
+  ),
+  h5: ({ children }) => (
+    <h5 className="uc-text" data-variant="h5">
+      {children}
+    </h5>
+  ),
+  h6: ({ children }) => (
+    <h5 className="uc-text" data-variant="h5">
+      {children}
+    </h5>
+  ),
+};
+
+/** Inline Markdown for headings, captions and overlines: paragraphs unwrapped, nothing block-level. */
+const INLINE_COMPONENTS: Components = { a: SafeAnchor, img: () => null, p: Unwrap };
+const INLINE_ELEMENTS = ["p", "strong", "em", "code", "a", "del", "br"];
+
+const PLUGINS = [remarkGfm, remarkBreaks];
+
+function Text({ text, variant, tone, maxLines, accessibility, weight, density: _density }: ComponentProps<TextProps>) {
+  const source = typeof text === "string" ? text : text == null ? "" : String(text);
+  const kind: TextVariant = typeof variant === "string" && VARIANTS.has(variant) ? (variant as TextVariant) : "body";
+  const lines = typeof maxLines === "number" && Number.isFinite(maxLines) && maxLines >= 1 ? Math.floor(maxLines) : undefined;
+  const style = {
+    ...weightStyle(weight),
+    ...(lines ? { "--uc-lines": String(lines) } : {}),
+  } as CSSProperties;
+  const shared = {
+    className: "uc-text",
+    "data-variant": kind,
+    "data-tone": toneOf(tone),
+    "data-clamp": lines ? "true" : undefined,
+    style,
+    "aria-label": accessibility?.label,
+  };
+  const Heading = HEADING_TAG[kind];
+  if (Heading) {
+    return (
+      <Heading {...shared}>
+        <ReactMarkdown remarkPlugins={PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+          {source}
+        </ReactMarkdown>
+      </Heading>
+    );
+  }
+  if (kind === "caption" || kind === "overline") {
+    return (
+      <p {...shared}>
+        <ReactMarkdown remarkPlugins={PLUGINS} components={INLINE_COMPONENTS} allowedElements={INLINE_ELEMENTS} unwrapDisallowed>
+          {source}
+        </ReactMarkdown>
+      </p>
+    );
+  }
+  return (
+    <div {...shared} className="uc-text uc-md">
+      <ReactMarkdown remarkPlugins={PLUGINS} components={BLOCK_COMPONENTS}>
+        {source}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
+export default memo(Text);

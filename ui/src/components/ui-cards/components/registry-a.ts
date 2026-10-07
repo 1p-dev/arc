@@ -1,0 +1,54 @@
+/**
+ * The components-a registry: the catalogue's name for each of the twenty
+ * primitive components, for the host to merge with registry-b (seam S8).
+ */
+import type { ComponentType } from "react";
+import Badge from "./Badge";
+import Button from "./Button";
+import Card from "./Card";
+import CheckBox from "./CheckBox";
+import ChoicePicker from "./ChoicePicker";
+import Column from "./Column";
+import DateTimeInput from "./DateTimeInput";
+import Disclosure from "./Disclosure";
+import Divider from "./Divider";
+import FactList from "./FactList";
+import Grid from "./Grid";
+import Icon from "./Icon";
+import Link from "./Link";
+import List from "./List";
+import Row from "./Row";
+import Segmented from "./Segmented";
+import Slider from "./Slider";
+import Tabs from "./Tabs";
+import Text from "./Text";
+import TextField from "./TextField";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export type CardComponent = ComponentType<any>;
+
+/** The name the host's import slot expects (`host/registry.ts`). */
+export const registryA: Readonly<Record<string, CardComponent>> = Object.freeze({
+  Text,
+  Icon,
+  Row,
+  Column,
+  List,
+  Card,
+  Divider,
+  Button,
+  TextField,
+  CheckBox,
+  ChoicePicker,
+  Slider,
+  DateTimeInput,
+  Badge,
+  Link,
+  Grid,
+  FactList,
+  Tabs,
+  Disclosure,
+  Segmented,
+});
+
+export default registryA;

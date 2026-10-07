@@ -1,0 +1,126 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import CheckBox from "./CheckBox";
+import DateTimeInput from "./DateTimeInput";
+import { toInputValue } from "./iso";
+import Slider from "./Slider";
+import TextField from "./TextField";
+import { host } from "./test-host";
+
+describe("TextField", () => {
+  it("is labelled by the question and reports every keystroke", () => {
+    const onChange = vi.fn();
+    render(<TextField {...host()} label="Account name" value="Crumb" onChange={onChange} />);
+    const input = screen.getByLabelText("Account name") as HTMLInputElement;
+    expect(input.tagName).toBe("INPUT");
+    expect(input.value).toBe("Crumb");
+    fireEvent.change(input, { target: { value: "Crumb & Kettle" } });
+    expect(onChange).toHaveBeenCalledWith("Crumb & Kettle");
+  });
+
+  it("describes itself with the description and marks required", () => {
+    render(<TextField {...host()} label="Email" description="We only use it for receipts" required />);
+    const input = screen.getByLabelText(/Email/);
+    expect(input).toHaveAttribute("aria-required", "true");
+    expect(input).toHaveAccessibleDescription("We only use it for receipts");
+  });
+
+  it("is a textarea for longText and a number input for number", () => {
+    render(
+      <>
+        <TextField {...host({ id: "a" })} label="Notes" variant="longText" />
+        <TextField {...host({ id: "b" })} label="Guests" variant="number" />
+      </>,
+    );
+    expect(screen.getByLabelText("Notes").tagName).toBe("TEXTAREA");
+    expect(screen.getByLabelText("Guests")).toHaveAttribute("type", "number");
+  });
+
+  it("is disabled when the card is read only", () => {
+    render(<TextField {...host({ readOnly: true })} label="Name" value="x" />);
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+  });
+
+  it("shows a failing check and marks the field invalid", () => {
+    render(<TextField {...host()} label="Name" checks={[{ ok: false, message: "Required" }]} />);
+    const input = screen.getByLabelText("Name");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("Required");
+  });
+});
+
+describe("CheckBox", () => {
+  it("is a checkbox named by its label that reports a boolean", () => {
+    const onChange = vi.fn();
+    render(<CheckBox {...host()} label="Save permanently" value={false} onChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: /Save permanently/ });
+    expect(box).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(box);
+    expect(onChange).toHaveBeenCalledWith(true);
+  });
+
+  it("is disabled when the card is read only", () => {
+    const onChange = vi.fn();
+    render(<CheckBox {...host({ readOnly: true })} label="Agree" value onChange={onChange} />);
+    const box = screen.getByRole("checkbox", { name: /Agree/ });
+    expect(box).toBeDisabled();
+    fireEvent.click(box);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("Slider", () => {
+  it("is a slider named by its label with the value exposed, and arrows change it", () => {
+    const onChange = vi.fn();
+    render(<Slider {...host()} label="Guests" min={1} max={10} value={4} onChange={onChange} />);
+    const slider = screen.getByRole("slider", { name: "Guests" });
+    expect(slider).toHaveAttribute("aria-valuenow", "4");
+    expect(slider).toHaveAttribute("aria-valuemin", "1");
+    expect(slider).toHaveAttribute("aria-valuemax", "10");
+    fireEvent.keyDown(slider, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenCalledWith(5);
+    expect(screen.getByText("4", { selector: ".uc-field-value" })).toBeInTheDocument();
+  });
+
+  it("ignores the keyboard when the card is read only", () => {
+    const onChange = vi.fn();
+    render(<Slider {...host({ readOnly: true })} label="Guests" max={10} value={4} onChange={onChange} />);
+    fireEvent.keyDown(screen.getByRole("slider", { name: "Guests" }), { key: "ArrowRight" });
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});
+
+describe("DateTimeInput", () => {
+  it("is a date input by default, a time input for time only, and both when both are enabled", () => {
+    render(
+      <>
+        <DateTimeInput {...host({ id: "a" })} label="Day" value="2026-10-17" />
+        <DateTimeInput {...host({ id: "b" })} label="At" value="2026-10-17T19:30:00Z" enableTime />
+        <DateTimeInput {...host({ id: "c" })} label="When" value="2026-10-17T19:30:00Z" enableDate enableTime />
+      </>,
+    );
+    expect(screen.getByLabelText("Day")).toHaveAttribute("type", "date");
+    expect((screen.getByLabelText("Day") as HTMLInputElement).value).toBe("2026-10-17");
+    expect(screen.getByLabelText("At")).toHaveAttribute("type", "time");
+    expect((screen.getByLabelText("At") as HTMLInputElement).value).toBe("19:30");
+    expect(screen.getByLabelText("When")).toHaveAttribute("type", "datetime-local");
+    expect((screen.getByLabelText("When") as HTMLInputElement).value).toBe("2026-10-17T19:30");
+  });
+
+  it("reports the chosen value and is disabled when read only", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<DateTimeInput {...host()} label="Day" value="" onChange={onChange} />);
+    fireEvent.change(screen.getByLabelText("Day"), { target: { value: "2026-10-20" } });
+    expect(onChange).toHaveBeenCalledWith("2026-10-20");
+    rerender(<DateTimeInput {...host({ readOnly: true })} label="Day" value="2026-10-20" onChange={onChange} />);
+    expect(screen.getByLabelText("Day")).toBeDisabled();
+  });
+
+  it("slices ISO strings to what each input kind accepts", () => {
+    expect(toInputValue("2026-10-17T19:30:00+02:00", "date")).toBe("2026-10-17");
+    expect(toInputValue("2026-10-17T19:30:00+02:00", "time")).toBe("19:30");
+    expect(toInputValue("2026-10-17", "datetime-local")).toBe("2026-10-17T00:00");
+    expect(toInputValue("19:30", "time")).toBe("19:30");
+    expect(toInputValue(42, "date")).toBe("");
+    expect(toInputValue("not a date", "date")).toBe("");
+  });
+});

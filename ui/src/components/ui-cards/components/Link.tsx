@@ -1,0 +1,52 @@
+/**
+ * Link: an `https:` or `mailto:` href opens in a new tab (or through the
+ * host's `openLink` when it provides one); any other href renders its label as
+ * plain text, with the address in the title so nothing is silently hidden.
+ * Opened on click, never on render.
+ */
+import type { MouseEvent } from "react";
+import { ExternalLink } from "lucide-react";
+import { iconFor } from "./icons";
+import { isAllowedLinkHref } from "./link-policy";
+import { weightStyle, type ComponentProps } from "./types";
+
+export interface LinkProps {
+  href: string;
+  label?: string;
+  icon?: string;
+}
+
+export default function Link({ href, label, icon, openLink, accessibility, weight }: ComponentProps<LinkProps>) {
+  const address = typeof href === "string" ? href.trim() : "";
+  const text = typeof label === "string" && label.length > 0 ? label : address;
+  const Glyph = typeof icon === "string" ? iconFor(icon) : null;
+  if (!isAllowedLinkHref(address)) {
+    return (
+      <span className="uc-link-text" style={weightStyle(weight)} title={address || undefined}>
+        {Glyph ? <Glyph className="uc-icon" aria-hidden="true" strokeWidth={2} /> : null}
+        {text}
+      </span>
+    );
+  }
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!openLink) return;
+    event.preventDefault();
+    openLink(address);
+  };
+  return (
+    <a
+      className="uc-link"
+      href={address}
+      target="_blank"
+      rel="noopener noreferrer"
+      onClick={onClick}
+      style={weightStyle(weight)}
+      aria-label={accessibility?.label}
+      title={accessibility?.description}
+    >
+      {Glyph ? <Glyph className="uc-icon" aria-hidden="true" strokeWidth={2} /> : null}
+      {text}
+      {!Glyph && address.startsWith("https:") ? <ExternalLink className="uc-icon" aria-hidden="true" strokeWidth={2} /> : null}
+    </a>
+  );
+}

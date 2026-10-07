@@ -1,0 +1,48 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import Link from "./Link";
+import { isAllowedLinkHref } from "./link-policy";
+import { host } from "./test-host";
+
+describe("Link", () => {
+  it("renders an https href as a link in a new tab with noopener", () => {
+    render(<Link {...host()} href="https://example.com/menu" label="Open site" />);
+    const link = screen.getByRole("link", { name: "Open site" });
+    expect(link).toHaveAttribute("href", "https://example.com/menu");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).toHaveAttribute("rel", "noopener noreferrer");
+  });
+
+  it("renders a mailto href as a link and falls back to the address as the label", () => {
+    render(<Link {...host()} href="mailto:hello@example.com" />);
+    expect(screen.getByRole("link", { name: "mailto:hello@example.com" })).toBeInTheDocument();
+  });
+
+  it.each(["javascript:alert(1)", "data:text/html,hi", "vbscript:x", "http://example.com", "ftp://x", "//evil", "example.com"])(
+    "renders %s as text, never as a link",
+    (href) => {
+      render(<Link {...host()} href={href} label="Click" />);
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(screen.getByText("Click").tagName).toBe("SPAN");
+    },
+  );
+
+  it("hands the navigation to the host's opener when it provides one", () => {
+    const openLink = vi.fn();
+    render(<Link {...host()} href="https://example.com/x" label="Go" openLink={openLink} />);
+    const link = screen.getByRole("link", { name: "Go" });
+    const event = fireEvent.click(link);
+    expect(openLink).toHaveBeenCalledWith("https://example.com/x");
+    expect(event).toBe(false);
+  });
+
+  it("holds the allow-list to https and mailto with a parsable URL", () => {
+    expect(isAllowedLinkHref("https://example.com")).toBe(true);
+    expect(isAllowedLinkHref("HTTPS://EXAMPLE.COM/a?b=c")).toBe(true);
+    expect(isAllowedLinkHref("mailto:a@b.c")).toBe(true);
+    expect(isAllowedLinkHref("https://")).toBe(false);
+    expect(isAllowedLinkHref("javascript:void(0)")).toBe(false);
+    expect(isAllowedLinkHref(" https://example.com ")).toBe(true);
+    expect(isAllowedLinkHref(42)).toBe(false);
+    expect(isAllowedLinkHref("https://" + "a".repeat(2048))).toBe(false);
+  });
+});

@@ -1,0 +1,20 @@
+/**
+ * The motion constants the card components share, as the demo set them
+ * (planning/ui-cards/MOTION-AND-SURFACES.md): one ease-out curve, critically
+ * damped springs, and reduced motion read from the user's setting so every
+ * move can become instant.
+ */
+import { useReducedMotion } from "framer-motion";
+
+export const EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
+
+/** A layout or content move: about 300 ms, no bounce. */
+export const SPRING = { type: "spring", visualDuration: 0.3, bounce: 0 } as const;
+
+/** The segmented thumb and the measured button: a touch quicker. */
+export const SPRING_QUICK = { type: "spring", visualDuration: 0.25, bounce: 0 } as const;
+
+/** Whether the user asked for reduced motion; false when the setting cannot be read. */
+export function useReduce(): boolean {
+  return useReducedMotion() === true;
+}

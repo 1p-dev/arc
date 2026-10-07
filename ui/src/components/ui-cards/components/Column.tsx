@@ -1,14 +1,31 @@
 /**
- * PLACEHOLDER until the components-a lane merges (planning/ui-cards/BUILD.md S8).
- * Unstyled: only the structure the host needs to prove the contract.
+ * Column: children top to bottom. `justify` runs along the column and `align`
+ * across it, the standard A2UI names mapped to flexbox.
  */
-import type { ComponentProps } from "./contract";
+import { ALIGN_CSS, JUSTIFY_CSS, alignOf, justifyOf, type Align, type Justify } from "./layout";
+import { weightStyle, type ComponentProps } from "./types";
 
-export type ColumnProps = { justify?: string; align?: string };
+export interface ColumnProps {
+  justify?: Justify;
+  align?: Align;
+}
 
-export default function Column({ children }: ComponentProps<ColumnProps>) {
+export default function Column({ children, justify, align, accessibility, weight, density }: ComponentProps<ColumnProps>) {
+  const j = justifyOf(justify);
+  const a = alignOf(align);
   return (
-    <div data-view="Column" className="flex min-w-0 flex-col gap-2">
+    <div
+      className="uc-column"
+      data-density={density}
+      data-justify={j}
+      style={{
+        ...weightStyle(weight),
+        justifyContent: j ? JUSTIFY_CSS[j] : undefined,
+        alignItems: a ? ALIGN_CSS[a] : undefined,
+      }}
+      aria-label={accessibility?.label}
+      role={accessibility?.label ? "group" : undefined}
+    >
       {children}
     </div>
   );

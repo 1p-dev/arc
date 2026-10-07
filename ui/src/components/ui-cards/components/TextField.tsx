@@ -1,51 +1,75 @@
 /**
- * PLACEHOLDER until the components-a lane merges (planning/ui-cards/BUILD.md S8).
- * Unstyled: only the structure the host needs to prove the contract.
+ * TextField: one line, several lines or a number, with the question as its
+ * label and the helper text under it. Built on the shadcn Input and Textarea,
+ * restyled to the inset hairline; `readOnly` disables it.
  */
-import { useId } from "react";
-import type { ComponentProps } from "./contract";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { FieldShell } from "./field";
+import { useFieldIds } from "./field-ids";
+import { useFormField } from "./form-context-b";
+import { failingChecks, weightStyle, type ComponentProps, type FieldProps } from "./types";
 
-export type TextFieldProps = {
-  label?: string;
-  value?: string;
-  variant?: string;
+export interface TextFieldProps extends FieldProps {
+  label: string;
   placeholder?: string;
-  description?: string;
-  required?: boolean;
-};
+  value?: string;
+  variant?: "shortText" | "longText" | "number";
+  onChange?: (value: string) => void;
+}
 
 export default function TextField({
+  id,
   label,
-  value,
-  placeholder,
   description,
   required,
-  readOnly,
+  placeholder,
+  value,
+  variant,
+  checks,
   onChange,
+  accessibility,
+  weight,
+  readOnly,
+  density,
 }: ComponentProps<TextFieldProps>) {
-  const id = useId();
-  const describedBy = description ? `${id}-description` : undefined;
+  const failing = failingChecks(checks);
+  const ids = useFieldIds(description, failing);
+  const text = typeof value === "string" ? value : value == null ? "" : String(value);
+  const form = useFormField(id, {
+    getValue: () => text,
+    blocking: () => (required === true && text.trim() === "") || failing.length > 0,
+  });
+  const locked = readOnly || form.locked;
+  const change = (next: string) => {
+    onChange?.(next);
+    form.changed();
+  };
+  const shared = {
+    id: ids.control,
+    className: "uc-input",
+    value: text,
+    placeholder: typeof placeholder === "string" ? placeholder : undefined,
+    disabled: locked,
+    "aria-required": required ? true : undefined,
+    "aria-invalid": failing.length > 0 ? true : undefined,
+    "aria-describedby": ids.describedBy,
+    "aria-label": accessibility?.label,
+  };
   return (
-    <div data-view="TextField" className="flex min-w-0 flex-col gap-1">
-      <label htmlFor={id} className="text-xs">
-        {typeof label === "string" ? label : ""}
-      </label>
-      <input
-        id={id}
-        type="text"
-        value={typeof value === "string" ? value : ""}
-        placeholder={typeof placeholder === "string" ? placeholder : undefined}
-        required={required === true}
-        readOnly={readOnly || !onChange}
-        aria-describedby={describedBy}
-        onChange={(event) => onChange?.(event.target.value)}
-        className="box-border w-full rounded-md border px-2 py-1 text-sm"
-      />
-      {description ? (
-        <p id={describedBy} className="m-0 text-xs text-muted-foreground">
-          {description}
-        </p>
-      ) : null}
-    </div>
+    <FieldShell ids={ids} label={label} description={description} required={required} failing={failing} density={density} as="label" className={undefined}>
+      <div style={weightStyle(weight)}>
+        {variant === "longText" ? (
+          <Textarea {...shared} rows={3} onChange={(event) => change(event.target.value)} />
+        ) : (
+          <Input
+            {...shared}
+            type={variant === "number" ? "number" : "text"}
+            inputMode={variant === "number" ? "decimal" : undefined}
+            onChange={(event) => change(event.target.value)}
+          />
+        )}
+      </div>
+    </FieldShell>
   );
 }
