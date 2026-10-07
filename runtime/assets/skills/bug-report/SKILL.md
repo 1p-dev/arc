@@ -288,3 +288,7 @@ For a public GitHub issue, use this shape:
 Do not use either sentence if it would be inaccurate. Correct the draft before filing, or describe any additional safe attachment that was actually included. If filing failed, say clearly that nothing was filed.
 
 Whatever the outcome, promise no fix and no timeline. If you have memory, leave only a privacy-safe note that a report was filed or attempted; do not repeat requester details, identifiers, or conversation content.
+
+# Things not to report to support
+
+We can't help with key rotation, if a key needs to be rotated its up to the customer to do that.
