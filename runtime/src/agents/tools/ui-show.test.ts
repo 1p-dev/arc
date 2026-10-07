@@ -1,0 +1,285 @@
+/**
+ * `ui_show` and `ui_update` through `createUiTools` with an injected
+ * validator and expander, over the real store on a real `:memory:` easy.db.
+ */
+
+import { DatabaseSync } from "node:sqlite";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { migrateEasyDb } from "../../easy-db/schema.js";
+import { migration } from "../../migrations/2026-10-07-ui-instances.js";
+import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
+import type { CardLimits, CardSpec, ExpandTemplate, LocatedError, ValidateCardStructure } from "../../ui-cards/types.js";
+import {
+  createUiTools,
+  UI_INVALID_HINT,
+  UI_SHOW_SHOWN_MESSAGE,
+  UI_SHOW_WAITING_MESSAGE,
+  UI_UNSUPPORTED_CHANNEL_MESSAGE,
+  type UiTool,
+} from "./ui-show.js";
+
+const T0 = Date.UTC(2026, 9, 7, 12, 0, 0);
+const LIMITS: CardLimits = {
+  maxComponents: 120,
+  maxDepth: 12,
+  maxRenderedNodes: 400,
+  maxListItems: 100,
+  maxVaultFields: 4,
+  maxActionNames: 20,
+  maxDataBytes: 32768,
+  maxTextChars: 4000,
+  maxLabelChars: 80,
+};
+const SESSION = "agent:main:main";
+
+const confirmSpec: CardSpec = {
+  root: "root",
+  components: [
+    { id: "root", component: "Column", children: ["body", "yes", "no"] },
+    { id: "body", component: "Text", text: { path: "/body" } },
+    { id: "yes", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
+    { id: "no", component: "Button", label: "Cancel", action: { event: { name: "cancel" } } },
+  ],
+};
+
+const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } });
+
+const expand: ExpandTemplate = (name, data) => {
+  if (name !== "confirm") {
+    return { ok: false, errors: [{ path: "/template", message: `unknown template "${name}"`, hint: "Try: confirm" }] };
+  }
+  if (typeof data.body !== "string") {
+    return { ok: false, errors: [{ path: "/body", message: "body is required" }] };
+  }
+  return { ok: true, spec: confirmSpec, data: { body: data.body }, finalActions: ["confirm", "cancel"], wait: true, version: 1 };
+};
+
+function result(output: Awaited<ReturnType<UiTool["execute"]>>): Record<string, unknown> {
+  return JSON.parse(output.content[0]?.text ?? "{}") as Record<string, unknown>;
+}
+
+let store: UiInstancesStore;
+let ids: string[];
+
+beforeEach(() => {
+  const db = new DatabaseSync(":memory:");
+  migrateEasyDb(db);
+  migration.run({ db, log: { info() {}, warn() {} } });
+  store = createUiInstancesStore({ db, now: () => T0 });
+  ids = ["ui_aaaaaaaaaaaaaaaaaaaa", "ui_bbbbbbbbbbbbbbbbbbbb"];
+});
+
+function tools(overrides: Partial<Parameters<typeof createUiTools>[0]> = {}) {
+  return createUiTools({
+    validate: passThrough,
+    expand,
+    store,
+    now: () => T0 + 1500,
+    limits: LIMITS,
+    catalogue: "easy-chat@1",
+    locateTranscript: () => "/tmp/main.jsonl",
+    resolveProjectId: () => "proj-1",
+    newId: () => ids.shift() ?? "ui_zzzzzzzzzzzzzzzzzzzz",
+    ...overrides,
+  });
+}
+
+describe("ui_show", () => {
+  it("expands a template, validates it, stores it open and tells the agent to wait", async () => {
+    const validate = vi.fn(passThrough);
+    const uiShow = tools({ validate }).uiShow({ sessionKey: SESSION, agentId: "main", messageChannel: "webchat" });
+
+    const out = result(await uiShow.execute("call-1", { template: "confirm", data: { body: "Send it?" }, title: "Send the report?" }));
+
+    expect(out).toEqual({
+      uiId: "ui_aaaaaaaaaaaaaaaaaaaa",
+      status: "waiting",
+      actions: [],
+      final: ["confirm", "cancel"],
+      message: UI_SHOW_WAITING_MESSAGE,
+    });
+    expect(validate).toHaveBeenCalledWith(confirmSpec);
+    expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).toEqual({
+      version: "v0.9.1",
+      catalogue: "easy-chat@1",
+      uiId: "ui_aaaaaaaaaaaaaaaaaaaa",
+      sessionKey: SESSION,
+      projectId: "proj-1",
+      title: "Send the report?",
+      spec: { ...confirmSpec, version: "v0.9.1" },
+      data: { body: "Send it?" },
+      template: { name: "confirm", version: 1, args: { body: "Send it?" } },
+      finalActions: ["confirm", "cancel"],
+      wait: true,
+      round: 1,
+      revision: 1,
+      state: "open",
+      allowedSenders: null,
+      chatPending: false,
+      ownerAgentId: "main",
+      notes: null,
+      createdAt: new Date(T0 + 1500).toISOString(),
+      updatedAt: new Date(T0 + 1500).toISOString(),
+      answeredEntryId: null,
+    });
+    expect(store.lockInfo("ui_aaaaaaaaaaaaaaaaaaaa")?.transcriptPath).toBe("/tmp/main.jsonl");
+  });
+
+  it("takes components, and a card with no final actions is a display card", async () => {
+    const uiShow = tools().uiShow({ sessionKey: SESSION });
+    const components = [
+      { id: "root", component: "Column", children: ["t", "more"] },
+      { id: "t", component: "Text", text: "Deploy finished" },
+      { id: "more", component: "Button", label: "Details", action: { event: { name: "details" } } },
+    ];
+
+    const out = result(await uiShow.execute("call-1", { components, title: "Deploy" }));
+
+    expect(out).toEqual({ uiId: "ui_aaaaaaaaaaaaaaaaaaaa", status: "shown", actions: ["details"], final: [], message: UI_SHOW_SHOWN_MESSAGE });
+    expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).toMatchObject({ wait: false, finalActions: [], data: {} });
+    expect(store.get("ui_aaaaaaaaaaaaaaaaaaaa")).not.toHaveProperty("template");
+  });
+
+  it("waits when components declare final actions, and lists the repeatable ones apart", async () => {
+    const uiShow = tools().uiShow({ sessionKey: SESSION });
+    const out = result(
+      await uiShow.execute("call-1", { components: confirmSpec.components, title: "Go?", finalActions: ["confirm"] }),
+    );
+    expect(out).toMatchObject({ status: "waiting", actions: ["cancel"], final: ["confirm"] });
+    // An explicit wait: false on a card with final actions is a display card all the same.
+    ids = ["ui_bbbbbbbbbbbbbbbbbbbb"];
+    const display = result(await uiShow.execute("call-2", { components: confirmSpec.components, title: "Go?", finalActions: ["confirm"], wait: false }));
+    expect(display).toMatchObject({ status: "shown" });
+  });
+
+  it("returns the validator's located errors, at most eight, with the hint", async () => {
+    const errors: LocatedError[] = Array.from({ length: 10 }, (_, i) => ({ path: `/components/${i}/component`, message: `unknown component Foo${i}`, hint: "Did you mean Text?" }));
+    const uiShow = tools({ validate: () => ({ ok: false, errors }) }).uiShow({ sessionKey: SESSION });
+
+    const out = result(await uiShow.execute("call-1", { components: [], title: "x" }));
+
+    expect(out.error).toBe("ui_invalid");
+    expect(out.hint).toBe(UI_INVALID_HINT);
+    expect(out.errors).toHaveLength(8);
+    expect((out.errors as LocatedError[])[0]).toEqual(errors[0]);
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("refuses the argument slips before touching the expander or the store", async () => {
+    const spy = vi.fn(expand);
+    const uiShow = tools({ expand: spy }).uiShow({ sessionKey: SESSION });
+
+    expect(result(await uiShow.execute("c", { title: "x" }))).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/template", message: "pass exactly one of template or components" }],
+    });
+    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", components: [] }))).toMatchObject({
+      errors: [{ path: "/components" }],
+    });
+    expect(result(await uiShow.execute("c", { template: "confirm", data: { body: "b" } }))).toMatchObject({ errors: [{ path: "/title", message: "title is required" }] });
+    expect(result(await uiShow.execute("c", { title: "x".repeat(81), template: "confirm" }))).toMatchObject({ errors: [{ path: "/title" }] });
+    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: "body" }))).toMatchObject({ errors: [{ path: "/data" }] });
+    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", finalActions: "confirm" }))).toMatchObject({ errors: [{ path: "/finalActions" }] });
+    expect(spy).not.toHaveBeenCalled();
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("locates an expander error under /data and an unknown template at /template", async () => {
+    const uiShow = tools().uiShow({ sessionKey: SESSION });
+    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: {} }))).toMatchObject({
+      errors: [{ path: "/data/body", message: "body is required" }],
+    });
+    expect(result(await uiShow.execute("c", { title: "x", template: "nope" }))).toMatchObject({
+      errors: [{ path: "/template", message: 'unknown template "nope"', hint: "Try: confirm" }],
+    });
+  });
+
+  it("refuses a final action the card never declared, naming the declared ones", async () => {
+    const uiShow = tools().uiShow({ sessionKey: SESSION });
+    const out = result(await uiShow.execute("c", { title: "x", components: confirmSpec.components, finalActions: ["confirm", "launch"] }));
+    expect(out).toMatchObject({
+      error: "ui_invalid",
+      errors: [{ path: "/finalActions/1", message: '"launch" is not an action of this card', hint: "Declared: confirm, cancel." }],
+    });
+  });
+
+  it("refuses to show a card on a channel that is not the web chat", async () => {
+    const uiShow = tools().uiShow({ sessionKey: SESSION, messageChannel: "telegram" });
+    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: { body: "b" } }))).toEqual({
+      error: "ui_unsupported_channel",
+      message: UI_UNSUPPORTED_CHANNEL_MESSAGE,
+    });
+    expect(store.listBySession(SESSION)).toEqual([]);
+  });
+
+  it("turns a store failure into a named tool error, not a crash", async () => {
+    const broken = { ...store, create: () => { throw new Error("no such table: ui_instances"); } };
+    const uiShow = tools({ store: broken }).uiShow({ sessionKey: SESSION });
+    expect(result(await uiShow.execute("c", { title: "x", template: "confirm", data: { body: "b" } }))).toEqual({
+      error: "ui_store_unavailable",
+      message: "The card could not be stored: no such table: ui_instances",
+    });
+  });
+});
+
+describe("ui_update", () => {
+  async function shown(): Promise<string> {
+    const uiShow = tools().uiShow({ sessionKey: SESSION });
+    const out = result(await uiShow.execute("c", { title: "Go?", template: "confirm", data: { body: "Send it?" } }));
+    return out.uiId as string;
+  }
+
+  it("patches the data model and bumps the revision", async () => {
+    const uiId = await shown();
+    const uiUpdate = tools().uiUpdate({ sessionKey: SESSION });
+    const out = result(
+      await uiUpdate.execute("u", {
+        uiId,
+        patches: [
+          { op: "set", path: "/body", value: "Send it now?" },
+          { op: "merge", path: "/meta", value: { urgent: true } },
+          { op: "set", path: "/meta/tags", value: ["a", "b"] },
+          { op: "delete", path: "/meta/tags/0" },
+        ],
+      }),
+    );
+    expect(out).toEqual({ uiId, state: "open", round: 1, revision: 2 });
+    expect(store.get(uiId)).toMatchObject({ data: { body: "Send it now?", meta: { urgent: true, tags: ["b"] } }, revision: 2 });
+  });
+
+  it("is owner-session only, and names an unknown card", async () => {
+    const uiId = await shown();
+    const other = tools().uiUpdate({ sessionKey: "agent:main:other" });
+    expect(result(await other.execute("u", { uiId, close: true }))).toEqual({ error: "ui_not_owner", message: "Only the chat that showed a card can change it." });
+    expect(store.get(uiId)?.state).toBe("open");
+    expect(result(await other.execute("u", { uiId: "ui_zzzzzzzzzzzzzzzzzzzz", close: true }))).toMatchObject({ error: "ui_unknown" });
+  });
+
+  it("closes, and resets an answered card into a new round", async () => {
+    const uiId = await shown();
+    const uiUpdate = tools().uiUpdate({ sessionKey: SESSION });
+    store.transition(uiId, "open", "answered", { answeredEntryId: "e1", pressKey: "p1" });
+
+    expect(result(await uiUpdate.execute("u", { uiId, reset: true }))).toEqual({ uiId, state: "open", round: 2, revision: 2 });
+    expect(store.get(uiId)).toMatchObject({ state: "open", round: 2, revision: 2, answeredEntryId: null });
+    expect(store.lockInfo(uiId)?.pressKey).toBeNull();
+
+    expect(result(await uiUpdate.execute("u", { uiId, close: true }))).toEqual({ uiId, state: "closed", round: 2, revision: 3 });
+    expect(result(await uiUpdate.execute("u", { uiId, close: true, reset: true }))).toMatchObject({ error: "ui_invalid", message: "close and reset are exclusive" });
+    expect(result(await uiUpdate.execute("u", { uiId }))).toMatchObject({ error: "ui_invalid" });
+  });
+
+  it("refuses a patch into __vault or an oversized model", async () => {
+    const uiId = await shown();
+    const uiUpdate = tools({ limits: { ...LIMITS, maxDataBytes: 64 } }).uiUpdate({ sessionKey: SESSION });
+    expect(result(await uiUpdate.execute("u", { uiId, patches: [{ op: "set", path: "/__vault/k", value: "s" }] }))).toMatchObject({
+      error: "ui_invalid",
+      message: "patches[0] may not touch __vault",
+    });
+    expect(result(await uiUpdate.execute("u", { uiId, patches: [{ op: "set", path: "/body", value: "x".repeat(100) }] }))).toMatchObject({
+      error: "ui_invalid",
+      message: expect.stringContaining("the limit is 64"),
+    });
+    expect(store.get(uiId)?.revision).toBe(1);
+  });
+});

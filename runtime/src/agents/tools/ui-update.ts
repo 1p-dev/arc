@@ -1,0 +1,77 @@
+import { planCardUpdate } from "../../ui-cards/build.js";
+import type { UiInstancesStore } from "../../ui-cards/store.js";
+import type { CardLimits } from "../../ui-cards/types.js";
+import { toolText, type UiTool, type UiToolContext } from "./ui-show.js";
+
+/**
+ * `ui_update { uiId, patches, close?, reset? }` (seam S3), owner session only.
+ *
+ * Patches change the data model by JSON pointer (`set`, `merge`, `delete`).
+ * Every change bumps the revision, so a press prepared against the old card
+ * is refused as stale and the operator presses again on what they now see.
+ * `reset` reopens an answered or closed card for another answer: the round
+ * moves on and the next answer is a revision. `close` closes it. The plan is
+ * `ui-cards/build.ts`'s, so the rebuild replays an update the same way.
+ */
+
+export const UiUpdateInput = {
+  type: "object",
+  required: ["uiId"],
+  properties: {
+    uiId: { type: "string", description: "The card's id from ui_show." },
+    patches: {
+      type: "array",
+      items: {
+        type: "object",
+        required: ["op", "path"],
+        properties: {
+          op: { type: "string", enum: ["set", "merge", "delete"] },
+          path: { type: "string", description: "A JSON pointer into the data model, e.g. /items/2/status." },
+          value: { description: "The new value for set, or the object to merge." },
+        },
+      },
+      description: "Changes to the data model, applied in order.",
+    },
+    close: { type: "boolean", description: "Close the card." },
+    reset: { type: "boolean", description: "Reopen the card for another answer." },
+  },
+} as const;
+
+export function createUiUpdateTool(
+  ctx: UiToolContext,
+  deps: { store: UiInstancesStore; limits: Pick<CardLimits, "maxDataBytes"> },
+): UiTool {
+  return {
+    name: "ui_update",
+    label: "Update Card",
+    description:
+      "Change a card you showed earlier: patch its data model, close it, or reset it for another answer. " +
+      "Every change makes the card a new revision.",
+    parameters: UiUpdateInput,
+    async execute(_id, params) {
+      const uiId = typeof params.uiId === "string" ? params.uiId.trim() : "";
+      const card = uiId ? deps.store.get(uiId) : null;
+      if (!card) {
+        return toolText({ error: "ui_unknown", message: "No card with that id." });
+      }
+      if (card.sessionKey !== (ctx.sessionKey ?? "")) {
+        return toolText({ error: "ui_not_owner", message: "Only the chat that showed a card can change it." });
+      }
+      const plan = planCardUpdate(card, params, deps.limits);
+      if (!plan.ok) {
+        return toolText({ error: "ui_invalid", message: plan.message });
+      }
+      const updated = deps.store.transition(card.uiId, card.state, plan.state, {
+        expectRevision: card.revision,
+        data: plan.data,
+        round: plan.round,
+        revision: plan.revision,
+        ...(plan.reset ? { pressKey: null, pendingSince: null, answeredEntryId: null } : {}),
+      });
+      if (!updated) {
+        return toolText({ error: "ui_conflict", message: "The card changed while this update ran. Read it and try again." });
+      }
+      return toolText({ uiId: updated.uiId, state: updated.state, round: updated.round, revision: updated.revision });
+    },
+  };
+}

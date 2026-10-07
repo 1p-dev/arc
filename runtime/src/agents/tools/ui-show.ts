@@ -1,0 +1,152 @@
+import { INTERNAL_MESSAGE_CHANNEL } from "../../utils/message-channel.js";
+import { type CardBuildDeps, createCardBuilder } from "../../ui-cards/build.js";
+import { newUiId } from "../../ui-cards/ids.js";
+import type { UiInstancesStore } from "../../ui-cards/store.js";
+import type { LocatedError } from "../../ui-cards/types.js";
+import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
+import { createUiUpdateTool } from "./ui-update.js";
+
+/**
+ * `ui_show` and `ui_update` (seam S3): the agent-facing card tools.
+ *
+ * `createUiTools` takes its collaborators as parameters and returns one
+ * factory per tool; the run's tool context (session, agent, channel) is
+ * applied by the registrar, exactly as the other per-run tools are built.
+ * Tests inject fakes of the catalogue validator and the expander; boot wires
+ * the real ones. The pure build lives in `ui-cards/build.ts`, which the
+ * transcript rebuild replays with the same arguments.
+ *
+ * The result tells the agent what happens next. A card that waits returns
+ * `waiting` and the message says to end the turn: the answer arrives as the
+ * next user message. A display card returns `shown` and the agent carries
+ * on. An invalid card returns `ui_invalid` with at most eight located errors
+ * and a hint, so the agent fixes it in the same turn.
+ */
+
+export const UI_SHOW_TOOL_NAME = "ui_show";
+export const UI_UPDATE_TOOL_NAME = "ui_update";
+
+export const UI_SHOW_WAITING_MESSAGE = "Card shown. The answer arrives as the next user message. End your turn now.";
+export const UI_SHOW_SHOWN_MESSAGE = "Card shown. Carry on.";
+export const UI_INVALID_HINT =
+  "Fix the listed paths and call ui_show again in this turn. Load the ui-cards skill for the component list and the rules.";
+export const UI_UNSUPPORTED_CHANNEL_MESSAGE =
+  "Cards show only in the web chat for now. Ask in words on this channel, or use user_prompt.";
+
+/** What the registrar hands a per-run tool factory, the part these tools read. */
+export type UiToolContext = {
+  sessionKey?: string;
+  agentId?: string;
+  messageChannel?: string;
+};
+
+export type UiToolsDeps = CardBuildDeps & {
+  store: UiInstancesStore;
+  now: () => number;
+  /** The session's transcript path, so the answer watcher can find the card. */
+  locateTranscript?: (sessionKey: string) => string | null;
+  /** Test seam: the id generator. */
+  newId?: () => string;
+};
+
+export type UiToolResult = { content: Array<{ type: "text"; text: string }> };
+
+export type UiTool = {
+  name: string;
+  label: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  execute: (id: string, params: Record<string, unknown>) => Promise<UiToolResult>;
+};
+
+export const UiShowInput = {
+  type: "object",
+  required: ["title"],
+  properties: {
+    title: { type: "string", description: "Card heading. Short: it names what the card is for." },
+    summary: { type: "string", description: "One line under the heading, optional." },
+    template: {
+      type: "string",
+      description: "A template name from the quick list (confirm, choice-cards, user-prompt, ...). Exactly one of template or components.",
+    },
+    data: {
+      type: "object",
+      description: "The data model: the template's input, or the values the components bind. A JSON object.",
+    },
+    components: {
+      type: "array",
+      items: { type: "object" },
+      description: "A2UI v0.9.1 components ({id, component: {Name: {...props}}}), one with id root. Exactly one of template or components.",
+    },
+    wait: {
+      type: "boolean",
+      description: "Wait for the operator's answer (default: true when the card has final actions). A display card sets false.",
+    },
+    finalActions: {
+      type: "array",
+      items: { type: "string" },
+      description: "The action names that answer the card once. Other actions are repeatable.",
+    },
+  },
+} as const;
+
+export function toolText(payload: unknown): UiToolResult {
+  return { content: [{ type: "text", text: JSON.stringify(payload) }] };
+}
+
+export function invalidResult(errors: LocatedError[]): UiToolResult {
+  return toolText({ error: "ui_invalid", errors: errors.slice(0, MAX_LOCATED_ERRORS), hint: UI_INVALID_HINT });
+}
+
+export function createUiTools(deps: UiToolsDeps): {
+  uiShow: (ctx: UiToolContext) => UiTool;
+  uiUpdate: (ctx: UiToolContext) => UiTool;
+} {
+  const builder = createCardBuilder(deps);
+  const newId = deps.newId ?? newUiId;
+
+  const uiShow = (ctx: UiToolContext): UiTool => ({
+    name: UI_SHOW_TOOL_NAME,
+    label: "Show Card",
+    description:
+      "Show the operator a card in the chat: options, choices, a form, results, a plan, progress. " +
+      "Pass a template with its data, or components you built. " +
+      "When the card waits for an answer, STOP after this call and end the turn: the answer arrives as the next user message. " +
+      "A display card returns at once and you carry on.",
+    parameters: UiShowInput,
+    async execute(_id, params) {
+      if (ctx.messageChannel && ctx.messageChannel !== INTERNAL_MESSAGE_CHANNEL) {
+        return toolText({ error: "ui_unsupported_channel", message: UI_UNSUPPORTED_CHANNEL_MESSAGE });
+      }
+      const sessionKey = ctx.sessionKey ?? "";
+      const built = builder.build(
+        params,
+        { sessionKey, agentId: ctx.agentId },
+        { uiId: newId(), at: new Date(deps.now()).toISOString() },
+      );
+      if (!built.ok) {
+        return invalidResult(built.errors);
+      }
+      const { record, declaredActions } = built;
+      try {
+        deps.store.create(record, { transcriptPath: deps.locateTranscript?.(sessionKey) ?? null });
+      } catch (error) {
+        return toolText({
+          error: "ui_store_unavailable",
+          message: `The card could not be stored: ${error instanceof Error ? error.message : String(error)}`,
+        });
+      }
+      return toolText({
+        uiId: record.uiId,
+        status: record.wait ? "waiting" : "shown",
+        actions: declaredActions.filter((action) => !record.finalActions.includes(action)),
+        final: record.finalActions,
+        message: record.wait ? UI_SHOW_WAITING_MESSAGE : UI_SHOW_SHOWN_MESSAGE,
+      });
+    },
+  });
+
+  const uiUpdate = (ctx: UiToolContext): UiTool => createUiUpdateTool(ctx, deps);
+
+  return { uiShow, uiUpdate };
+}
