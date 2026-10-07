@@ -202,17 +202,27 @@ function readField(value: unknown, key: string): unknown {
     : undefined;
 }
 
+/** The canon's cap on a card picture's address. */
+const MAX_MEDIA_URL_CHARS = 2_048;
+
 /**
  * A card media handle (seam S10 of planning/ui-cards/BUILD.md) for a picture
- * Brave sent, or nothing: an https address only. It is an address for tool
- * chaining, like `url`, so it is never wrapped as untrusted content; the
- * card's own check runs again when an agent puts it in a card.
+ * Brave sent, or nothing: an https address with no whitespace or control
+ * character in it (the URL parser drops tabs and newlines silently, so a
+ * protocol check alone would pass prose through), within the card cap. It is
+ * an address for tool chaining, like `url`, so it is never wrapped as
+ * untrusted content; the card's own check runs again when an agent puts it in
+ * a card.
  */
 function braveMediaHandle(value: unknown): { src: string } | undefined {
   if (typeof value !== "string") {
     return undefined;
   }
   const src = value.trim();
+  // eslint-disable-next-line no-control-regex -- refusing control characters is the point
+  if (!src || src.length > MAX_MEDIA_URL_CHARS || /[\s\u0000-\u001f\u007f]/.test(src)) {
+    return undefined;
+  }
   try {
     return new URL(src).protocol === "https:" ? { src } : undefined;
   } catch {

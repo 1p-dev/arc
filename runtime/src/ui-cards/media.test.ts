@@ -126,6 +126,10 @@ describe("checkMediaSource: web addresses", () => {
     "https://nas.lan/a.png",
     "https://box.home.arpa/a.png",
     "https://db.localdomain/a.png",
+    "https://wiki.corp/a.png",
+    "https://nas.home/a.png",
+    "https://portal.intranet/a.png",
+    "https://git.private/a.png",
   ])("refuses a name on a local network: %s", (value) => {
     expect(refusal(value)).toBe("the address names a machine on a local network, not a public site");
   });
@@ -575,6 +579,22 @@ describe("checkCardMedia", () => {
         },
       ],
     });
+  });
+
+  it("checks a value bound to a picture and a sound as both", () => {
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "Column", children: ["pic", "clip"] },
+        { id: "pic", component: "Image", url: { path: "/media" } },
+        { id: "clip", component: "AudioPlayer", url: { path: "/media" } },
+      ],
+    };
+    expect(checkCardMedia(spec, { media: { workspace: "voice/note.png" } })).toMatchObject({
+      ok: false,
+      errors: [{ path: "/data/media", message: expect.stringMatching(/^a sound from the workspace/) }],
+    });
+    // Control: a web address is both a picture and a sound.
+    expect(checkCardMedia(spec, { media: "https://cdn.example.org/clip" })).toEqual({ ok: true });
   });
 
   it("survives a card that refers to itself", () => {

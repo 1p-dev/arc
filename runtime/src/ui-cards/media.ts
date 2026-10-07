@@ -72,7 +72,19 @@ const WORKSPACE_EXTENSIONS: Readonly<Record<MediaKind, readonly string[]>> = Obj
 });
 
 /** Names that only mean something on a local network. A single label (`router`) is one too. */
-const LOCAL_SUFFIXES = Object.freeze(["localhost", "localdomain", "local", "internal", "lan", "home.arpa"]);
+const LOCAL_SUFFIXES = Object.freeze([
+  "localhost",
+  "localdomain",
+  "local",
+  "internal",
+  "lan",
+  "home.arpa",
+  // Never delegated, and used on private networks.
+  "corp",
+  "home",
+  "intranet",
+  "private",
+]);
 
 /** Whitespace, control, zero-width and direction characters: never in an address the browser loads. */
 // eslint-disable-next-line no-control-regex -- matching control characters is the point
@@ -468,8 +480,9 @@ function collectMediaSlots(spec: CardSpec, data: Record<string, unknown>): Media
   const slots: MediaSlot[] = [];
   const seen = new Set<string>();
   const addData = (pointer: string, kind: MediaKind, option?: string) => {
-    if (!seen.has(pointer)) {
-      seen.add(pointer);
+    // Once per place and kind: a value bound to a picture and a sound is both.
+    if (!seen.has(`${kind}:${pointer}`)) {
+      seen.add(`${kind}:${pointer}`);
       slots.push(option ? { in: "data", pointer, kind, option } : { in: "data", pointer, kind });
     }
   };

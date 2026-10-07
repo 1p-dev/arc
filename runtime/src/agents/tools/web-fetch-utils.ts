@@ -92,35 +92,110 @@ export function htmlToMarkdown(html: string): { text: string; title?: string } {
 const PREVIEW_IMAGE_KEYS = ["og:image:secure_url", "og:image:url", "og:image", "twitter:image", "twitter:image:src"];
 /** The head is at the top; a page that never closes it is read this far. */
 const PREVIEW_SCAN_CHARS = 512_000;
-const META_TAG = /<meta\b[^>]*>/gi;
-const META_ATTRIBUTE = /([^\s=/>]+)\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g;
+/** A real `<meta>` tag is short; a longer one is skipped unread. */
+const MAX_META_TAG_CHARS = 2_048;
+/** Candidates kept per tag name: the caller takes the first one it accepts. */
+const MAX_PREVIEW_CANDIDATES = 8;
+
+function isSpace(char: string | undefined): boolean {
+  return char === " " || char === "\t" || char === "\n" || char === "\r" || char === "\f";
+}
+
+/**
+ * The `property` (or `name`) and `content` of one `<meta>` tag's attribute
+ * text, read in one pass: each quoted value is closed with one `indexOf`, so
+ * an unclosed quote costs the rest of the tag once, never once per attribute.
+ */
+function readMetaTag(text: string): { key?: string; content?: string } {
+  let key: string | undefined;
+  let content: string | undefined;
+  let i = 0;
+  while (i < text.length) {
+    while (i < text.length && (isSpace(text[i]) || text[i] === "/")) {
+      i += 1;
+    }
+    const nameStart = i;
+    while (i < text.length && !isSpace(text[i]) && text[i] !== "=" && text[i] !== "/") {
+      i += 1;
+    }
+    const name = text.slice(nameStart, i).toLowerCase();
+    while (i < text.length && isSpace(text[i])) {
+      i += 1;
+    }
+    let value = "";
+    if (text[i] === "=") {
+      i += 1;
+      while (i < text.length && isSpace(text[i])) {
+        i += 1;
+      }
+      const quote = text[i];
+      if (quote === '"' || quote === "'") {
+        const close = text.indexOf(quote, i + 1);
+        value = text.slice(i + 1, close === -1 ? text.length : close);
+        i = close === -1 ? text.length : close + 1;
+      } else {
+        const valueStart = i;
+        while (i < text.length && !isSpace(text[i])) {
+          i += 1;
+        }
+        value = text.slice(valueStart, i);
+      }
+    }
+    if (!name) {
+      // A stray "=" or quote: step past it so the loop always moves on.
+      i = Math.max(i, nameStart + 1);
+      continue;
+    }
+    if ((name === "property" || name === "name") && key === undefined) {
+      key = value.trim().toLowerCase();
+    } else if (name === "content" && content === undefined) {
+      content = value;
+    }
+  }
+  return { key, content };
+}
 
 /**
  * The page's own preview pictures, best first, as absolute addresses
  * resolved against the page: `og:image` (its `secure_url` and `url` forms
  * first) and then `twitter:image`. Read from the `<meta>` tags of the raw
- * head. The page wrote them, so the caller checks each one before handing it
- * on.
+ * head in linear time whatever the page holds (a hostile head of unclosed
+ * tags or quotes used to cost the square of its length). The page wrote
+ * them, so the caller checks each one before handing it on.
  */
 export function extractPreviewImages(html: string, pageUrl: string): string[] {
   const headEnd = html.search(/<\/head\s*>/i);
   const head = html.slice(0, headEnd >= 0 ? Math.min(headEnd, PREVIEW_SCAN_CHARS) : PREVIEW_SCAN_CHARS);
+  const lower = head.toLowerCase();
   const byKey = new Map<string, string[]>();
-  for (const tag of head.matchAll(META_TAG)) {
-    let key: string | undefined;
-    let content: string | undefined;
-    for (const attribute of tag[0].slice("<meta".length).matchAll(META_ATTRIBUTE)) {
-      const name = attribute[1]?.toLowerCase();
-      const value = attribute[2] ?? attribute[3] ?? attribute[4] ?? "";
-      if ((name === "property" || name === "name") && key === undefined) {
-        key = value.trim().toLowerCase();
-      } else if (name === "content" && content === undefined) {
-        content = value;
+  let close = -1;
+  let at = lower.indexOf("<meta");
+  while (at !== -1) {
+    const after = lower[at + 5];
+    if (after !== undefined && !isSpace(after) && after !== "/" && after !== ">") {
+      // `<metadata>` and the like.
+      at = lower.indexOf("<meta", at + 5);
+      continue;
+    }
+    // Both searches only move forward, so the whole scan is linear. A tag
+    // runs to the first ">", as the HTML tokenizer reads it.
+    if (close < at) {
+      close = head.indexOf(">", at);
+    }
+    if (close === -1) {
+      break;
+    }
+    if (close - at <= MAX_META_TAG_CHARS) {
+      const { key, content } = readMetaTag(head.slice(at + 5, close));
+      if (key && content !== undefined && PREVIEW_IMAGE_KEYS.includes(key)) {
+        const kept = byKey.get(key) ?? [];
+        if (kept.length < MAX_PREVIEW_CANDIDATES) {
+          kept.push(content);
+          byKey.set(key, kept);
+        }
       }
     }
-    if (key && content !== undefined && PREVIEW_IMAGE_KEYS.includes(key)) {
-      byKey.set(key, [...(byKey.get(key) ?? []), content]);
-    }
+    at = lower.indexOf("<meta", close + 1);
   }
   const out: string[] = [];
   for (const key of PREVIEW_IMAGE_KEYS) {

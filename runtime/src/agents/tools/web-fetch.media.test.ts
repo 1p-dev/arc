@@ -20,6 +20,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as ssrf from "../../infra/net/ssrf.js";
 import { withFetchPreconnect } from "../../test-utils/fetch-mock.js";
+import { extractPreviewImages } from "./web-fetch-utils.js";
 import { makeFetchHeaders } from "./web-fetch.test-harness.js";
 import { createWebFetchTool } from "./web-tools.js";
 
@@ -251,5 +252,44 @@ describe("web_fetch preview picture: what is handed on", () => {
     expect(await fetchText('{"og:image":"https://cdn.example.org/a.png"}', "application/json")).not.toContain(
       '"preview"',
     );
+  });
+});
+
+describe("web_fetch preview picture: a hostile head costs linear time", () => {
+  const OG = '<meta property="og:image" content="https://cdn.example.org/real.jpg">';
+
+  /** Milliseconds for one extraction; a linear scan takes a few, a quadratic one seconds. */
+  function timed(html: string): { ms: number; found: string[] } {
+    const start = performance.now();
+    const found = extractPreviewImages(html, PAGE_URL);
+    return { ms: performance.now() - start, found };
+  }
+
+  it("does not rescan the head for every unclosed <meta", () => {
+    // 120 KB of starts with no closing bracket: each start used to scan to
+    // the end of the head.
+    const { ms, found } = timed(`<html><head>${"<meta ".repeat(20_000)}</head><body></body></html>`);
+    expect(found).toEqual([]);
+    expect(ms).toBeLessThan(500);
+  });
+
+  it("stays linear at the full scan length, with no </head> at all", () => {
+    expect(timed(`<html><head>${"<meta ".repeat(90_000)}`).ms).toBeLessThan(500);
+    // One tag past the length cap, with an unclosed quote inside.
+    expect(timed(`<head><meta content="${"a ".repeat(250_000)}"></head>`).ms).toBeLessThan(500);
+    // Many tags just under the cap, each full of unclosed quotes.
+    expect(timed(`<head>${`<meta ${'x="y '.repeat(300)}>`.repeat(250)}</head>`).ms).toBeLessThan(500);
+  });
+
+  it("still finds the picture beside the hostile shapes", () => {
+    // Control: the same shapes with a real tag before them, and after a
+    // closed tag that is too long to read.
+    expect(timed(`<head>${OG}${"<meta ".repeat(20_000)}</head>`).found).toEqual(["https://cdn.example.org/real.jpg"]);
+    expect(timed(`<head><meta content="${"a".repeat(3_000)}">${OG}</head>`).found).toEqual([
+      "https://cdn.example.org/real.jpg",
+    ]);
+    expect(timed(`<head>${`<meta ${'x="y '.repeat(300)}>`.repeat(3)}${OG}</head>`).found).toEqual([
+      "https://cdn.example.org/real.jpg",
+    ]);
   });
 });
