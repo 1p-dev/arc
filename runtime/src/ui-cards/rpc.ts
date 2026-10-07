@@ -1,6 +1,7 @@
 import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
 import type { GatewayRequestHandlers } from "../gateway/server-methods/types.js";
 import { settleStalePendingPresses } from "./accept.js";
+import { resolveCardsForReader } from "./media.js";
 import type { UiInstancesStore } from "./store.js";
 import type { CardRecord } from "./types.js";
 
@@ -38,7 +39,7 @@ export function createUiCardsHandlers(params: {
   };
 
   return {
-    [UI_CARDS_GET_METHOD]: ({ params: raw, respond }) => {
+    [UI_CARDS_GET_METHOD]: async ({ params: raw, respond, client }) => {
       const runtime = params.runtime();
       if (!runtime) {
         respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "UI cards are not installed on this runtime."));
@@ -60,9 +61,11 @@ export function createUiCardsHandlers(params: {
         refresh(runtime, sessionKey);
         card = runtime.store.get(uiId);
       }
-      respond(true, { card: card ?? null });
+      // Media handles become URLs for this reader only; the stored card is unchanged (seam S10).
+      const [readable] = card ? await resolveCardsForReader([card], { deviceId: client?.connect.device?.id }) : [];
+      respond(true, { card: readable ?? null });
     },
-    [UI_CARDS_LIST_METHOD]: ({ params: raw, respond }) => {
+    [UI_CARDS_LIST_METHOD]: async ({ params: raw, respond, client }) => {
       const runtime = params.runtime();
       if (!runtime) {
         respond(false, undefined, errorShape(ErrorCodes.UNAVAILABLE, "UI cards are not installed on this runtime."));
@@ -78,7 +81,10 @@ export function createUiCardsHandlers(params: {
       if (runtime.store.sessionIsStale(sessionKey)) {
         refresh(runtime, sessionKey);
       }
-      respond(true, { cards: runtime.store.listBySession(sessionKey) });
+      const cards = await resolveCardsForReader(runtime.store.listBySession(sessionKey), {
+        deviceId: client?.connect.device?.id,
+      });
+      respond(true, { cards });
     },
   };
 }

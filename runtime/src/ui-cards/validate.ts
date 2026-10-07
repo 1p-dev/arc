@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import type { ErrorObject, ValidateFunction } from "ajv";
 import { A2UI_VERSION } from "../canon/a2ui-chat-catalogue.mjs";
+import { checkCardMedia } from "./media.js";
 import type { CardLimits, CardSpec, LocatedError, ValidateCardStructure } from "./types.js";
 
 /**
@@ -268,6 +269,11 @@ export function createCardValidator(params: {
             return take(errors);
           }
         }
+      }
+      // Every picture and sound the card can draw (seam S10, the media lane's).
+      const media = checkCardMedia(card, dataModel);
+      if (!media.ok) {
+        return take(media.errors);
       }
       return { ok: true, card, data: dataModel };
     },
