@@ -1,0 +1,215 @@
+import type { CardRecord, UiResponseMarkerBody } from "./types.js";
+import { UI_ID_PATTERN } from "./ids.js";
+
+/**
+ * The user text a press becomes (seam S5), composed by the server and never
+ * by the browser: readable lines the operator and the agent both read, a
+ * blank line, then one HTML-comment marker the agent correlates by.
+ *
+ *   Choose a plan: choose
+ *   plan: pro
+ *   seats: 5
+ *
+ *   <!-- ui_response:ui_abc... {"action":"choose","round":1,"revision":1,"values":{"plan":"pro","seats":5}} -->
+ *
+ * The readable lines carry no English framing: the title, the action and the
+ * values are the operator's own words and data, so the text reads the same in
+ * every language. The marker body is the standard shape S5 fixes.
+ *
+ * Nothing in a value can break out: a `<` in the readable part is escaped so
+ * no second marker can be typed in through a field, newlines are folded so a
+ * value cannot start a line of its own, and `-->` inside the JSON is written
+ * as `-->` (the same JSON value) so the comment closes where the server
+ * closed it.
+ */
+
+export const UI_RESPONSE_MARKER_PREFIX = "<!-- ui_response:";
+
+/** One marker anywhere in a text: the id and the JSON body. */
+const MARKER_RE = /<!--\s*ui_response:(ui_[a-z2-7]{20})\s+(\{[\s\S]*?\})\s*-->/g;
+
+function escapeReadable(value: string): string {
+  return value
+    // oxlint-disable-next-line no-control-regex -- stripping control characters is the point.
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/\r?\n/g, " ")
+    .replace(/</g, "&lt;");
+}
+
+function readableValue(value: unknown): string {
+  if (typeof value === "string") {
+    return escapeReadable(value);
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  if (value === null || value === undefined) {
+    return "";
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => readableValue(item)).join(", ");
+  }
+  return escapeReadable(JSON.stringify(value));
+}
+
+function markerJson(body: UiResponseMarkerBody): string {
+  // Key order is fixed by construction, so the bytes are the same for the
+  // same answer whatever order the caller's object had.
+  const ordered: UiResponseMarkerBody = {
+    action: body.action,
+    round: body.round,
+    revision: body.revision,
+    values: body.values,
+  };
+  return JSON.stringify(ordered).replace(/-->/g, "--\\u003e");
+}
+
+export function buildUiResponseMarker(uiId: string, body: UiResponseMarkerBody): string {
+  return `${UI_RESPONSE_MARKER_PREFIX}${uiId} ${markerJson(body)} -->`;
+}
+
+export function composeUiResponseText(params: {
+  card: Pick<CardRecord, "uiId" | "title">;
+  action: string;
+  round: number;
+  revision: number;
+  values: Record<string, unknown>;
+}): { text: string; marker: string } {
+  const lines: string[] = [`${escapeReadable(params.card.title)}: ${escapeReadable(params.action)}`];
+  for (const [key, value] of Object.entries(params.values)) {
+    lines.push(`${escapeReadable(key)}: ${readableValue(value)}`);
+  }
+  const marker = buildUiResponseMarker(params.card.uiId, {
+    action: params.action,
+    round: params.round,
+    revision: params.revision,
+    values: params.values,
+  });
+  return { text: `${lines.join("\n")}\n\n${marker}`, marker };
+}
+
+export type ParsedUiResponseMarker = { uiId: string; body: UiResponseMarkerBody };
+
+/** Every well-formed marker in a text, in order. A malformed one is skipped. */
+export function parseUiResponseMarkers(text: string): ParsedUiResponseMarker[] {
+  const found: ParsedUiResponseMarker[] = [];
+  for (const match of text.matchAll(MARKER_RE)) {
+    const uiId = match[1];
+    if (!UI_ID_PATTERN.test(uiId)) {
+      continue;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(match[2]);
+    } catch {
+      continue;
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      continue;
+    }
+    const record = body as Record<string, unknown>;
+    if (
+      typeof record.action !== "string" ||
+      !Number.isInteger(record.round) ||
+      !Number.isInteger(record.revision) ||
+      !record.values ||
+      typeof record.values !== "object" ||
+      Array.isArray(record.values)
+    ) {
+      continue;
+    }
+    found.push({
+      uiId,
+      body: {
+        action: record.action,
+        round: record.round as number,
+        revision: record.revision as number,
+        values: record.values as Record<string, unknown>,
+      },
+    });
+  }
+  return found;
+}
+
+export function textCarriesUiResponseMarker(text: string): boolean {
+  return text.includes(UI_RESPONSE_MARKER_PREFIX);
+}
+
+/**
+ * Marker hygiene for model context: a `ui_response` marker that did not come
+ * through `acceptUiResponse` is escaped so the agent reads it as quoted text
+ * and never as an answer. The angle brackets of the comment are replaced; the
+ * body stays readable, so the agent still sees what was typed.
+ */
+export function escapeUiResponseMarkers(text: string): string {
+  return text.replace(MARKER_RE, (whole) => whole.replace(/^<!--/, "&lt;!--").replace(/-->$/, "--&gt;"));
+}
+
+type MessageLike = {
+  role?: unknown;
+  content?: unknown;
+  provenance?: unknown;
+  clientMessageId?: unknown;
+  __openclaw?: unknown;
+};
+
+/**
+ * Was this user message written by a card press? The press's row carries the
+ * press key the door stamped as `clientMessageId`, and the caller tells us
+ * which keys were presses (the store knows: `pressKey` on answered rows).
+ */
+export type PressKeyLookup = (clientMessageId: string) => boolean;
+
+function readMessageClientId(message: MessageLike): string | undefined {
+  const direct = message.clientMessageId;
+  if (typeof direct === "string" && direct.trim()) {
+    return direct.trim();
+  }
+  const wire = message.__openclaw;
+  if (wire && typeof wire === "object" && !Array.isArray(wire)) {
+    const nested = (wire as Record<string, unknown>).clientMessageId;
+    if (typeof nested === "string" && nested.trim()) {
+      return nested.trim();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Where history becomes model context: every user message whose text carries
+ * a `ui_response` marker but whose `clientMessageId` is not a press the store
+ * accepted gets its markers escaped. Messages without a marker are returned
+ * as the same object, so the caller's identity-based caches are untouched.
+ */
+export function neutraliseForgedUiResponseMarkers<T extends MessageLike>(messages: T[], isPressKey: PressKeyLookup): T[] {
+  return messages.map((message) => {
+    if (message.role !== "user") {
+      return message;
+    }
+    const clientId = readMessageClientId(message);
+    if (clientId && isPressKey(clientId)) {
+      return message;
+    }
+    if (typeof message.content === "string") {
+      return textCarriesUiResponseMarker(message.content)
+        ? { ...message, content: escapeUiResponseMarkers(message.content) }
+        : message;
+    }
+    if (!Array.isArray(message.content)) {
+      return message;
+    }
+    let changed = false;
+    const content = message.content.map((block: unknown) => {
+      if (!block || typeof block !== "object") {
+        return block;
+      }
+      const candidate = block as { type?: unknown; text?: unknown };
+      if (candidate.type === "text" && typeof candidate.text === "string" && textCarriesUiResponseMarker(candidate.text)) {
+        changed = true;
+        return { ...candidate, text: escapeUiResponseMarkers(candidate.text) };
+      }
+      return block;
+    });
+    return changed ? { ...message, content } : message;
+  });
+}

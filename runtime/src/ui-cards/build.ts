@@ -1,0 +1,294 @@
+import { collectDeclaredActions, readDataPath } from "./spec-fields.js";
+import type { CardLimits, CardRecord, CardSpec, CardState, ExpandTemplate, LocatedError, ValidateCardStructure } from "./types.js";
+import { type A2uiSchemas, type CardValidator, createCardValidator, VAULT_DATA_KEY } from "./validate.js";
+
+/**
+ * The pure half of `ui_show` and `ui_update`: the same arguments produce the
+ * same card whether the tool runs them live or the rebuild replays them from
+ * the transcript. The tools add the id, the clock and the store; the rebuild
+ * adds the id and the time the transcript recorded.
+ */
+
+export const MAX_UI_UPDATE_PATCHES = 50;
+
+export type ShowArgs = Record<string, unknown>;
+
+export type CardBuildDeps = {
+  validate: ValidateCardStructure;
+  expand: ExpandTemplate;
+  limits: CardLimits;
+  catalogue: string;
+  schemas?: A2uiSchemas;
+  resolveProjectId?: (sessionKey: string) => string | null;
+};
+
+export type CardBuildContext = {
+  sessionKey: string;
+  agentId?: string;
+};
+
+export type CardBuildResult =
+  | { ok: true; record: CardRecord; declaredActions: string[] }
+  | { ok: false; errors: LocatedError[] };
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function readStringList(value: unknown, path: string, errors: LocatedError[]): string[] | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (!Array.isArray(value) || !value.every((item) => typeof item === "string" && item.trim())) {
+    errors.push({ path, message: "must be a list of action names" });
+    return undefined;
+  }
+  return value.map((item: string) => item.trim());
+}
+
+export function createCardBuilder(deps: CardBuildDeps): {
+  validator: CardValidator;
+  build: (args: ShowArgs, ctx: CardBuildContext, identity: { uiId: string; at: string }) => CardBuildResult;
+} {
+  const validator = createCardValidator({
+    validateCardStructure: deps.validate,
+    limits: deps.limits,
+    ...(deps.schemas ? { schemas: deps.schemas } : {}),
+  });
+
+  const build = (args: ShowArgs, ctx: CardBuildContext, identity: { uiId: string; at: string }): CardBuildResult => {
+    const errors: LocatedError[] = [];
+    const title = typeof args.title === "string" ? args.title.trim() : "";
+    if (!title) {
+      errors.push({ path: "/title", message: "title is required" });
+    } else if (title.length > deps.limits.maxLabelChars) {
+      errors.push({ path: "/title", message: `title is ${title.length} characters; the limit is ${deps.limits.maxLabelChars}` });
+    }
+    const summary = typeof args.summary === "string" && args.summary.trim() ? args.summary.trim() : undefined;
+    if (summary && summary.length > deps.limits.maxTextChars) {
+      errors.push({ path: "/summary", message: `summary is ${summary.length} characters; the limit is ${deps.limits.maxTextChars}` });
+    }
+    const hasTemplate = typeof args.template === "string" && args.template.trim().length > 0;
+    const hasComponents = args.components !== undefined;
+    if (hasTemplate === hasComponents) {
+      errors.push({
+        path: hasTemplate ? "/components" : "/template",
+        message: "pass exactly one of template or components",
+        hint: "A template takes data; components are a card you built yourself.",
+      });
+    }
+    if (args.data !== undefined && !isPlainObject(args.data)) {
+      errors.push({ path: "/data", message: "data must be an object" });
+    }
+    if (args.wait !== undefined && typeof args.wait !== "boolean") {
+      errors.push({ path: "/wait", message: "wait must be true or false" });
+    }
+    const requestedFinal = readStringList(args.finalActions, "/finalActions", errors);
+    if (errors.length > 0) {
+      return { ok: false, errors };
+    }
+
+    const data = isPlainObject(args.data) ? args.data : {};
+    const projectId = deps.resolveProjectId?.(ctx.sessionKey) ?? null;
+    let spec: CardSpec;
+    let model: Record<string, unknown> = data;
+    let finalActions: string[] = requestedFinal ?? [];
+    let wait: boolean | undefined = typeof args.wait === "boolean" ? args.wait : undefined;
+    let template: CardRecord["template"] | undefined;
+    let resolvedTitle = title;
+
+    if (hasTemplate) {
+      const name = (args.template as string).trim();
+      const expanded = deps.expand(name, data, { limits: deps.limits, sessionKey: ctx.sessionKey, agentId: ctx.agentId, projectId });
+      if (!expanded.ok) {
+        // The expander locates errors in its own data (`/body`); the agent
+        // passed that data as `data`, so it is told `/data/body`. An error on
+        // the template itself, or one already under `/data`, is left alone.
+        const underData = (path: string): string =>
+          path === "/template" || path.startsWith("/template/") || path === "/data" || path.startsWith("/data/")
+            ? path
+            : `/data${path.startsWith("/") ? path : `/${path}`}`;
+        return { ok: false, errors: expanded.errors.map((error) => ({ ...error, path: underData(error.path) })) };
+      }
+      spec = expanded.spec;
+      model = expanded.data;
+      finalActions = requestedFinal ?? expanded.finalActions;
+      wait = wait ?? expanded.wait;
+      template = { name, version: expanded.version ?? 1, args: data };
+      resolvedTitle = title || expanded.title || title;
+    } else {
+      if (!Array.isArray(args.components)) {
+        return { ok: false, errors: [{ path: "/components", message: "components must be a list of components" }] };
+      }
+      spec = { components: args.components as CardSpec["components"], root: "root" };
+    }
+
+    const validated = validator.validate({ spec, data: model });
+    if (!validated.ok) {
+      return { ok: false, errors: validated.errors };
+    }
+    const declared = collectDeclaredActions(validated.card);
+    const undeclared = finalActions.filter((action) => !declared.has(action));
+    if (undeclared.length > 0) {
+      return {
+        ok: false,
+        errors: undeclared.map((action) => ({
+          path: `/finalActions/${finalActions.indexOf(action)}`,
+          message: `"${action}" is not an action of this card`,
+          hint: `Declared: ${[...declared].join(", ") || "none"}.`,
+        })),
+      };
+    }
+    const waits = wait ?? finalActions.length > 0;
+    const record: CardRecord = {
+      version: validated.card.version ?? "",
+      catalogue: deps.catalogue,
+      uiId: identity.uiId,
+      sessionKey: ctx.sessionKey,
+      projectId,
+      title: resolvedTitle,
+      ...(summary ? { summary } : {}),
+      spec: validated.card,
+      data: validated.data,
+      ...(template ? { template } : {}),
+      finalActions,
+      wait: waits,
+      round: 1,
+      revision: 1,
+      state: "open",
+      allowedSenders: null,
+      chatPending: false,
+      ownerAgentId: ctx.agentId ?? null,
+      notes: null,
+      createdAt: identity.at,
+      updatedAt: identity.at,
+      answeredEntryId: null,
+    };
+    return { ok: true, record, declaredActions: [...declared] };
+  };
+
+  return { validator, build };
+}
+
+export type DataPatch = { op: "set" | "merge" | "delete"; path: string; value?: unknown };
+
+export function readDataPatches(raw: unknown): { ok: true; patches: DataPatch[] } | { ok: false; message: string } {
+  if (raw === undefined) {
+    return { ok: true, patches: [] };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, message: "patches must be a list" };
+  }
+  if (raw.length > MAX_UI_UPDATE_PATCHES) {
+    return { ok: false, message: `at most ${MAX_UI_UPDATE_PATCHES} patches per call` };
+  }
+  const patches: DataPatch[] = [];
+  for (const [index, item] of raw.entries()) {
+    if (!isPlainObject(item) || typeof item.path !== "string" || !item.path.startsWith("/") || item.path.length < 2) {
+      return { ok: false, message: `patches[${index}] needs a JSON pointer path starting with /` };
+    }
+    if (item.op !== "set" && item.op !== "merge" && item.op !== "delete") {
+      return { ok: false, message: `patches[${index}].op must be set, merge or delete` };
+    }
+    if (item.op === "merge" && !isPlainObject(item.value)) {
+      return { ok: false, message: `patches[${index}] merge needs an object value` };
+    }
+    if (item.op === "set" && item.value === undefined) {
+      return { ok: false, message: `patches[${index}] set needs a value` };
+    }
+    if (item.path === `/${VAULT_DATA_KEY}` || item.path.startsWith(`/${VAULT_DATA_KEY}/`)) {
+      return { ok: false, message: `patches[${index}] may not touch ${VAULT_DATA_KEY}` };
+    }
+    patches.push({ op: item.op, path: item.path, value: item.value });
+  }
+  return { ok: true, patches };
+}
+
+/** Apply one patch to a copy of the model. Intermediate objects are created for set and merge. */
+export function applyDataPatch(model: Record<string, unknown>, patch: DataPatch): Record<string, unknown> {
+  const segments = patch.path.split("/").slice(1).map((segment) => segment.replace(/~1/g, "/").replace(/~0/g, "~"));
+  const next = structuredClone(model);
+  let cursor: Record<string, unknown> | unknown[] = next;
+  for (let i = 0; i < segments.length - 1; i += 1) {
+    const segment = segments[i];
+    const existing = Array.isArray(cursor) ? cursor[Number(segment)] : cursor[segment];
+    if (isPlainObject(existing) || Array.isArray(existing)) {
+      cursor = existing as Record<string, unknown>;
+      continue;
+    }
+    if (patch.op === "delete") {
+      return next;
+    }
+    const created: Record<string, unknown> = {};
+    if (Array.isArray(cursor)) {
+      cursor[Number(segment)] = created;
+    } else {
+      cursor[segment] = created;
+    }
+    cursor = created;
+  }
+  const last = segments[segments.length - 1];
+  if (patch.op === "delete") {
+    if (Array.isArray(cursor)) {
+      cursor.splice(Number(last), 1);
+    } else {
+      delete cursor[last];
+    }
+    return next;
+  }
+  const slot = cursor as Record<string | number, unknown>;
+  const key = Array.isArray(cursor) ? Number(last) : last;
+  if (patch.op === "set") {
+    slot[key] = structuredClone(patch.value);
+    return next;
+  }
+  const current = slot[key];
+  slot[key] = { ...(isPlainObject(current) ? current : {}), ...structuredClone(patch.value as Record<string, unknown>) };
+  return next;
+}
+
+export type UpdatePlan =
+  | { ok: true; data: Record<string, unknown>; state: CardState; round: number; revision: number; reset: boolean }
+  | { ok: false; message: string };
+
+/** What `ui_update`'s arguments do to a card, decided without touching the store. */
+export function planCardUpdate(
+  card: Pick<CardRecord, "data" | "state" | "round" | "revision">,
+  args: Record<string, unknown>,
+  limits: Pick<CardLimits, "maxDataBytes">,
+): UpdatePlan {
+  if (args.close === true && args.reset === true) {
+    return { ok: false, message: "close and reset are exclusive" };
+  }
+  const parsed = readDataPatches(args.patches);
+  if (!parsed.ok) {
+    return parsed;
+  }
+  if (parsed.patches.length === 0 && args.close !== true && args.reset !== true) {
+    return { ok: false, message: "nothing to do: pass patches, close or reset" };
+  }
+  let data = card.data;
+  for (const patch of parsed.patches) {
+    data = applyDataPatch(data, patch);
+  }
+  const bytes = Buffer.byteLength(JSON.stringify(data), "utf8");
+  if (bytes > limits.maxDataBytes) {
+    return { ok: false, message: `data would be ${bytes} bytes; the limit is ${limits.maxDataBytes}` };
+  }
+  if (readDataPath(data, `/${VAULT_DATA_KEY}`) !== undefined) {
+    return { ok: false, message: `the data model may not seed ${VAULT_DATA_KEY}` };
+  }
+  let state: CardState = card.state;
+  let round = card.round;
+  const reset = args.reset === true;
+  if (reset) {
+    if (card.state === "answered") {
+      round += 1;
+    }
+    state = "open";
+  }
+  if (args.close === true) {
+    state = "closed";
+  }
+  return { ok: true, data, state, round, revision: card.revision + 1, reset };
+}
