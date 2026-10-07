@@ -1,0 +1,207 @@
+import { normalizeInputProvenance } from "../sessions/input-provenance.js";
+import { MID_TURN_MESSAGE_CUSTOM_TYPE } from "../sessions/transcript-records.js";
+import { type CardBuildDeps, createCardBuilder, planCardUpdate } from "./build.js";
+import { parseUiResponseMarkers } from "./compose.js";
+import { type CardRecord, DISMISS_ACTION } from "./types.js";
+
+/**
+ * Rebuild a session's cards from its transcript (seam S2: the transcript is
+ * the truth, the table is a cache). Replays every `ui_show` tool call through
+ * the same builder the tool ran, every `ui_update` through the same plan, and
+ * every answering user entry through the same marker parser, in transcript
+ * order along the active branch. Deterministic: the same transcript gives the
+ * same rows, timestamps taken from the entries.
+ *
+ * Who may answer here: a user entry that the operator's own chat wrote
+ * (`external_user` on the webchat, or an old row with no provenance), and the
+ * drained copy of a mid-turn steer. A marker typed through any other door
+ * (a peer, a channel, a harness, the platform) never flips a card; the
+ * neutraliser in `compose.ts` escapes it for the model as well.
+ */
+
+export const UI_SHOW_TOOL = "ui_show";
+export const UI_UPDATE_TOOL = "ui_update";
+
+export type TranscriptEntry = {
+  type: string;
+  id: string;
+  parentId: string | null;
+  timestamp: string;
+  message?: Record<string, unknown>;
+  customType?: string;
+  content?: unknown;
+  details?: unknown;
+};
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+/** The entries on the current branch, root first: walk the parent chain back from the last entry. */
+export function activeBranch(entries: readonly TranscriptEntry[]): TranscriptEntry[] {
+  const byId = new Map<string, TranscriptEntry>();
+  for (const entry of entries) {
+    if (typeof entry.id === "string") {
+      byId.set(entry.id, entry);
+    }
+  }
+  let leaf: TranscriptEntry | undefined;
+  for (let i = entries.length - 1; i >= 0; i -= 1) {
+    if (typeof entries[i]?.id === "string") {
+      leaf = entries[i];
+      break;
+    }
+  }
+  const branch: TranscriptEntry[] = [];
+  const seen = new Set<string>();
+  let cursor: TranscriptEntry | undefined = leaf;
+  while (cursor && !seen.has(cursor.id)) {
+    seen.add(cursor.id);
+    branch.push(cursor);
+    cursor = cursor.parentId ? byId.get(cursor.parentId) : undefined;
+  }
+  return branch.toReversed();
+}
+
+function textOf(content: unknown): string {
+  if (typeof content === "string") {
+    return content;
+  }
+  if (!Array.isArray(content)) {
+    return "";
+  }
+  return content
+    .filter((block) => isPlainObject(block) && block.type === "text" && typeof block.text === "string")
+    .map((block) => (block as { text: string }).text)
+    .join("\n");
+}
+
+function operatorWroteIt(message: Record<string, unknown>): boolean {
+  const provenance = normalizeInputProvenance(message.provenance);
+  if (!provenance) {
+    return true;
+  }
+  return provenance.kind === "external_user" && (provenance.sourceChannel === undefined || provenance.sourceChannel === "webchat");
+}
+
+type ToolCallBlock = { id: string; name: string; args: Record<string, unknown> };
+
+function toolCalls(message: Record<string, unknown>): ToolCallBlock[] {
+  if (!Array.isArray(message.content)) {
+    return [];
+  }
+  const calls: ToolCallBlock[] = [];
+  for (const block of message.content) {
+    if (!isPlainObject(block) || block.type !== "toolCall" || typeof block.id !== "string" || typeof block.name !== "string") {
+      continue;
+    }
+    const raw = block.arguments ?? block.args ?? block.input;
+    calls.push({ id: block.id, name: block.name, args: isPlainObject(raw) ? raw : {} });
+  }
+  return calls;
+}
+
+function toolResultPayload(message: Record<string, unknown>): Record<string, unknown> | null {
+  const text = textOf(message.content);
+  if (!text.trim()) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(text) as unknown;
+    return isPlainObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+export function rebuildSessionCards(params: {
+  entries: readonly TranscriptEntry[];
+  sessionKey: string;
+  agentId?: string;
+  deps: CardBuildDeps;
+}): CardRecord[] {
+  const builder = createCardBuilder(params.deps);
+  const cards = new Map<string, CardRecord>();
+  const shows = new Map<string, { args: Record<string, unknown> }>();
+  const updates = new Map<string, { uiId: string; args: Record<string, unknown> }>();
+
+  const answer = (text: string, entryId: string, at: string): void => {
+    for (const marker of parseUiResponseMarkers(text)) {
+      const card = cards.get(marker.uiId);
+      if (!card || card.state !== "open" || marker.body.round !== card.round || marker.body.revision !== card.revision) {
+        continue;
+      }
+      if (marker.body.action === DISMISS_ACTION) {
+        cards.set(card.uiId, { ...card, state: "closed", updatedAt: at });
+      } else if (card.finalActions.includes(marker.body.action)) {
+        cards.set(card.uiId, { ...card, state: "answered", answeredEntryId: entryId, updatedAt: at });
+      }
+    }
+  };
+
+  for (const entry of activeBranch(params.entries)) {
+    if (entry.type === "custom_message" && entry.customType === MID_TURN_MESSAGE_CUSTOM_TYPE) {
+      const details = isPlainObject(entry.details) ? entry.details : {};
+      const display = typeof details.displayText === "string" ? details.displayText : textOf(entry.content);
+      answer(display, entry.id, entry.timestamp);
+      continue;
+    }
+    if (entry.type !== "message" || !isPlainObject(entry.message)) {
+      continue;
+    }
+    const message = entry.message;
+    if (message.role === "assistant") {
+      for (const call of toolCalls(message)) {
+        if (call.name === UI_SHOW_TOOL) {
+          shows.set(call.id, { args: call.args });
+        } else if (call.name === UI_UPDATE_TOOL && typeof call.args.uiId === "string") {
+          updates.set(call.id, { uiId: call.args.uiId, args: call.args });
+        }
+      }
+      continue;
+    }
+    if (message.role === "toolResult") {
+      const toolCallId = typeof message.toolCallId === "string" ? message.toolCallId : "";
+      const payload = toolResultPayload(message);
+      const show = shows.get(toolCallId);
+      if (show) {
+        shows.delete(toolCallId);
+        const uiId = payload && typeof payload.uiId === "string" ? payload.uiId : null;
+        if (!uiId || (payload && typeof payload.error === "string")) {
+          continue;
+        }
+        const built = builder.build(show.args, { sessionKey: params.sessionKey, agentId: params.agentId }, { uiId, at: entry.timestamp });
+        if (built.ok) {
+          cards.set(uiId, built.record);
+        }
+        continue;
+      }
+      const update = updates.get(toolCallId);
+      if (update) {
+        updates.delete(toolCallId);
+        const card = cards.get(update.uiId);
+        if (!card || !payload || typeof payload.error === "string") {
+          continue;
+        }
+        const plan = planCardUpdate(card, update.args, params.deps.limits);
+        if (!plan.ok) {
+          continue;
+        }
+        cards.set(card.uiId, {
+          ...card,
+          data: plan.data,
+          state: plan.state,
+          round: plan.round,
+          revision: plan.revision,
+          updatedAt: entry.timestamp,
+          ...(plan.reset ? { answeredEntryId: null } : {}),
+        });
+      }
+      continue;
+    }
+    if (message.role === "user" && operatorWroteIt(message)) {
+      answer(textOf(message.content), entry.id, entry.timestamp);
+    }
+  }
+  return [...cards.values()];
+}

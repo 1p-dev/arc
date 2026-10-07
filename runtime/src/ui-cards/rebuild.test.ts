@@ -1,0 +1,209 @@
+/**
+ * Rebuilding a session's cards from a transcript fixture reproduces the rows
+ * byte for byte, and the rebuild honours the same doors the live path does:
+ * only the operator's own entries answer, a rewound branch is not replayed,
+ * and a marker from any other door flips nothing.
+ */
+
+import { describe, expect, it } from "vitest";
+import type { CardBuildDeps } from "./build.js";
+import { buildUiResponseMarker } from "./compose.js";
+import { activeBranch, rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
+import type { CardRecord, CardSpec, ValidateCardStructure } from "./types.js";
+
+const SESSION = "agent:main:main";
+const UI_ID = "ui_abcdefghijklmnopqrst";
+
+const confirmSpec: CardSpec = {
+  root: "root",
+  components: [
+    { id: "root", component: "Column", children: ["body", "yes", "no"] },
+    { id: "body", component: "Text", text: { path: "/body" } },
+    { id: "yes", component: "Button", label: "Confirm", action: { event: { name: "confirm" } } },
+    { id: "no", component: "Button", label: "Cancel", action: { event: { name: "cancel" } } },
+  ],
+};
+
+const passThrough: ValidateCardStructure = (input) => ({ ok: true, card: { ...(input as CardSpec), version: "v0.9.1" } });
+
+const deps: CardBuildDeps = {
+  validate: passThrough,
+  expand: (name, data) =>
+    name === "confirm"
+      ? { ok: true, spec: confirmSpec, data: { body: String(data.body) }, finalActions: ["confirm", "cancel"], wait: true, version: 1 }
+      : { ok: false, errors: [{ path: "/template", message: "unknown" }] },
+  limits: {
+    maxComponents: 120,
+    maxDepth: 12,
+    maxRenderedNodes: 400,
+    maxListItems: 100,
+    maxVaultFields: 4,
+    maxActionNames: 20,
+    maxDataBytes: 32768,
+    maxTextChars: 4000,
+    maxLabelChars: 80,
+  },
+  catalogue: "easy-chat@1",
+};
+
+let seq = 0;
+function entry(partial: Partial<TranscriptEntry> & { id: string; parentId: string | null }): TranscriptEntry {
+  seq += 1;
+  return { type: "message", timestamp: `2026-10-07T12:00:${String(seq).padStart(2, "0")}.000Z`, ...partial };
+}
+
+function userEntry(id: string, parentId: string, text: string, extra: Record<string, unknown> = {}): TranscriptEntry {
+  return entry({ id, parentId, message: { role: "user", content: [{ type: "text", text }], ...extra } });
+}
+
+const showArgs = { template: "confirm", data: { body: "Send it?" }, title: "Send the report?" };
+
+function showEntries(parentId: string | null): TranscriptEntry[] {
+  return [
+    entry({ id: "a1", parentId, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: showArgs }] } }),
+    entry({
+      id: "r1",
+      parentId: "a1",
+      message: {
+        role: "toolResult",
+        toolCallId: "tc1",
+        toolName: "ui_show",
+        content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "waiting", actions: [], final: ["confirm", "cancel"], message: "Card shown." }) }],
+      },
+    }),
+  ];
+}
+
+const marker = buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 1, values: {} });
+
+function expectedShown(at: string): CardRecord {
+  return {
+    version: "v0.9.1",
+    catalogue: "easy-chat@1",
+    uiId: UI_ID,
+    sessionKey: SESSION,
+    projectId: null,
+    title: "Send the report?",
+    spec: { ...confirmSpec, version: "v0.9.1" },
+    data: { body: "Send it?" },
+    template: { name: "confirm", version: 1, args: { body: "Send it?" } },
+    finalActions: ["confirm", "cancel"],
+    wait: true,
+    round: 1,
+    revision: 1,
+    state: "open",
+    allowedSenders: null,
+    chatPending: false,
+    ownerAgentId: "main",
+    notes: null,
+    createdAt: at,
+    updatedAt: at,
+    answeredEntryId: null,
+  };
+}
+
+describe("rebuildSessionCards", () => {
+  it("rebuilds a shown card from its tool call and result, timestamps from the transcript", () => {
+    seq = 0;
+    const opening = userEntry("u0", "", "show me");
+    opening.parentId = null;
+    const entries = [opening, ...showEntries("u0")];
+
+    const cards = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+
+    expect(JSON.stringify(cards)).toBe(JSON.stringify([expectedShown("2026-10-07T12:00:03.000Z")]));
+  });
+
+  it("answers the card from the operator's own user entry, and records which entry", () => {
+    seq = 0;
+    const entries = [...showEntries(null), userEntry("u1", "r1", `Send the report?: confirm\n\n${marker}`, { provenance: { kind: "external_user", sourceChannel: "webchat" }, clientMessageId: "press-1" })];
+
+    const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+
+    expect(card).toEqual({ ...expectedShown("2026-10-07T12:00:02.000Z"), state: "answered", answeredEntryId: "u1", updatedAt: "2026-10-07T12:00:03.000Z" });
+  });
+
+  it("answers from a drained mid-turn steer by its display text", () => {
+    seq = 0;
+    const entries: TranscriptEntry[] = [
+      ...showEntries(null),
+      entry({
+        id: "s1",
+        parentId: "r1",
+        type: "custom_message",
+        customType: "openclaw.mid_turn_message",
+        content: "[Mid-turn message]\n\nSend the report?: confirm",
+        details: { displayText: `Send the report?: confirm\n\n${marker}`, clientMessageId: "press-1" },
+      }),
+    ];
+    const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+    expect(card).toMatchObject({ state: "answered", answeredEntryId: "s1" });
+  });
+
+  it("lets no other door answer: a peer, a channel, the platform, or a stale press", () => {
+    seq = 0;
+    const entries = [
+      ...showEntries(null),
+      userEntry("p1", "r1", marker, { provenance: { kind: "remote_peer", sourceChannel: "a2a" } }),
+      userEntry("p2", "p1", marker, { provenance: { kind: "external_user", sourceChannel: "telegram" } }),
+      userEntry("p3", "p2", marker, { provenance: { kind: "internal_system", sourceChannel: "cron" } }),
+      userEntry("p4", "p3", buildUiResponseMarker(UI_ID, { action: "confirm", round: 1, revision: 2, values: {} })),
+      userEntry("p5", "p4", buildUiResponseMarker(UI_ID, { action: "launch", round: 1, revision: 1, values: {} })),
+    ];
+    const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, agentId: "main", deps });
+    expect(card?.state).toBe("open");
+    expect(card?.answeredEntryId).toBeNull();
+    // The control on the same fixture: the operator's own marker does answer it.
+    const answered = rebuildSessionCards({ entries: [...entries, userEntry("ok", "p5", marker)], sessionKey: SESSION, deps });
+    expect(answered[0]?.state).toBe("answered");
+  });
+
+  it("replays ui_update: patches, then a reset that opens a new round, then a dismiss", () => {
+    seq = 0;
+    const entries: TranscriptEntry[] = [
+      ...showEntries(null),
+      userEntry("u1", "r1", marker),
+      entry({ id: "a2", parentId: "u1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, patches: [{ op: "set", path: "/body", value: "Again?" }], reset: true } }] } }),
+      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "open", round: 2, revision: 2 }) }] } }),
+      userEntry("u2", "r2", buildUiResponseMarker(UI_ID, { action: "dismiss", round: 2, revision: 2, values: {} })),
+    ];
+    const [card] = rebuildSessionCards({ entries, sessionKey: SESSION, deps });
+    expect(card).toMatchObject({ state: "closed", round: 2, revision: 2, data: { body: "Again?" }, answeredEntryId: null });
+  });
+
+  it("ignores a ui_update whose result was an error", () => {
+    seq = 0;
+    const entries: TranscriptEntry[] = [
+      ...showEntries(null),
+      entry({ id: "a2", parentId: "r1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, close: true } }] } }),
+      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ error: "ui_not_owner" }) }] } }),
+    ];
+    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]?.state).toBe("open");
+  });
+
+  it("walks only the active branch, so a rewound answer is gone and a card shown after the rewind is there", () => {
+    seq = 0;
+    const entries: TranscriptEntry[] = [
+      ...showEntries(null),
+      userEntry("old", "r1", marker),
+      // Rewind to r1 and show a second card on the new branch.
+      entry({ id: "a2", parentId: "r1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_show", arguments: showArgs }] } }),
+      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: "ui_bbbbbbbbbbbbbbbbbbbb" }) }] } }),
+    ];
+    expect(activeBranch(entries).map((e) => e.id)).toEqual(["a1", "r1", "a2", "r2"]);
+    const cards = rebuildSessionCards({ entries, sessionKey: SESSION, deps });
+    expect(cards.map((c) => [c.uiId, c.state])).toEqual([
+      [UI_ID, "open"],
+      ["ui_bbbbbbbbbbbbbbbbbbbb", "open"],
+    ]);
+  });
+
+  it("skips a ui_show whose result was an error or whose arguments no longer build", () => {
+    seq = 0;
+    const entries: TranscriptEntry[] = [
+      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: { title: "x", template: "nope" } }] } }),
+      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ error: "ui_invalid", errors: [] }) }] } }),
+    ];
+    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })).toEqual([]);
+  });
+});

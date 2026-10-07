@@ -213,6 +213,12 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // read-only operator clients from paging history even though they can read
     // it non-paged.
     "chat.history.page",
+    // UI cards (planning/ui-cards, seam S6): the card a tool result names and
+    // a chat's cards, rebuilt from the transcript when the table is behind.
+    // Reads, like chat.history: the press itself goes through `agent` and
+    // `chat.send`, which are WRITE below.
+    "ui.cards.get",
+    "ui.cards.list",
     "chat.reports.list",
     "config.get",
     "config.schema.lookup",

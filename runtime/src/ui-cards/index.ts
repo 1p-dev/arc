@@ -1,0 +1,223 @@
+import fs from "node:fs";
+import type { DatabaseSync } from "node:sqlite";
+import { resolveSessionAgentId } from "../agents/agent-scope.js";
+import { createUiTools, type UiToolContext, type UiTool } from "../agents/tools/ui-show.js";
+import { getEasyDb } from "../easy-db/database.js";
+import { ErrorCodes, errorShape } from "../gateway/protocol/index.js";
+import { resolveTranscriptPath } from "../gateway/server-methods/chat-transcript-append.js";
+import { loadSessionEntry } from "../gateway/session-utils.js";
+import type { GatewayClient } from "../gateway/server-methods/types.js";
+import { isChatUiClient } from "../utils/message-channel.js";
+import { type AcceptUiResponseResult, createUiResponseAcceptor, type UiResponseAcceptor, type UiResponseRefusal } from "./accept.js";
+import type { CardBuildDeps } from "./build.js";
+import { neutraliseForgedUiResponseMarkers } from "./compose.js";
+import { rebuildSessionCards, type TranscriptEntry } from "./rebuild.js";
+import { createUiCardsHandlers } from "./rpc.js";
+import { createUiInstancesStore, type UiInstancesStore } from "./store.js";
+import type { CardRecord } from "./types.js";
+import { ensureUiCardsTranscriptWatch } from "./watch.js";
+
+export type { AcceptUiResponseResult, UiResponseAcceptance, UiResponseRefusal, UiResponseRefusalReason } from "./accept.js";
+export type { CardRecord, CardSpec, CardState, UiResponse } from "./types.js";
+
+/**
+ * The wiring manifest for UI cards, stage 1 (lane cards-doors). Everything
+ * boot has to call is here, in one place:
+ *
+ * - `installUiCards({ validate, expand, limits, catalogue, schemas })` once,
+ *   after the migrations and before tools and RPCs: it opens the store over
+ *   easy.db, builds the tool factories and the acceptor, and subscribes the
+ *   answer watcher. The collaborators are the canon catalogue's (seam S1)
+ *   and the templates lane's (seam S4).
+ * - `uiCardsHandlers`: the two read RPCs, to spread into the core handlers.
+ * - the returned `tools.uiShow(ctx)` and `tools.uiUpdate(ctx)`, to register
+ *   as per-run tools in the communication group.
+ * - `neutraliseUiResponseMarkersForModel(messages)`, to call where history
+ *   becomes model context.
+ *
+ * The two doors (`agent`, `chat.send`) call `acceptUiResponseAtDoor`, which
+ * refuses by name until the install has happened.
+ */
+
+export type UiCardsInstall = Omit<CardBuildDeps, "resolveProjectId"> & {
+  resolveProjectId?: CardBuildDeps["resolveProjectId"];
+  now?: () => number;
+  /** Test seam: the database to open the store on. Defaults to easy.db. */
+  db?: DatabaseSync;
+};
+
+export type UiCardsRuntime = {
+  store: UiInstancesStore;
+  accept: UiResponseAcceptor;
+  tools: { uiShow: (ctx: UiToolContext) => UiTool; uiUpdate: (ctx: UiToolContext) => UiTool };
+  rebuild: (sessionKey: string) => CardRecord[] | null;
+  /** Unsubscribe the watcher and forget the install. Tests only. */
+  dispose: () => void;
+};
+
+let current: UiCardsRuntime | null = null;
+
+/** The session's transcript file, resolved the way the chat doors resolve it, or null. */
+export function locateSessionTranscript(sessionKey: string): string | null {
+  try {
+    const { cfg, storePath, entry, canonicalKey } = loadSessionEntry(sessionKey);
+    if (!entry?.sessionId) {
+      return null;
+    }
+    return resolveTranscriptPath({
+      sessionId: entry.sessionId,
+      storePath,
+      sessionFile: entry.sessionFile,
+      agentId: resolveSessionAgentId({ sessionKey: canonicalKey, config: cfg }),
+    });
+  } catch {
+    return null;
+  }
+}
+
+/** Every entry of a transcript file, in file order; a line that is not an entry is skipped. */
+export function readTranscriptEntries(transcriptPath: string): TranscriptEntry[] | null {
+  let text: string;
+  try {
+    text = fs.readFileSync(transcriptPath, "utf8");
+  } catch {
+    return null;
+  }
+  const entries: TranscriptEntry[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) {
+      continue;
+    }
+    try {
+      const parsed = JSON.parse(trimmed) as unknown;
+      if (parsed && typeof parsed === "object" && typeof (parsed as { id?: unknown }).id === "string") {
+        entries.push(parsed as TranscriptEntry);
+      }
+    } catch {
+      // A half-written tail line is not an entry.
+    }
+  }
+  return entries;
+}
+
+export function installUiCards(params: UiCardsInstall): UiCardsRuntime {
+  current?.dispose();
+  const now = params.now ?? (() => Date.now());
+  const db = params.db ?? getEasyDb();
+  const store = createUiInstancesStore({ db, now });
+  const deps: CardBuildDeps = {
+    validate: params.validate,
+    expand: params.expand,
+    limits: params.limits,
+    catalogue: params.catalogue,
+    ...(params.schemas ? { schemas: params.schemas } : {}),
+    ...(params.resolveProjectId ? { resolveProjectId: params.resolveProjectId } : {}),
+  };
+  const rebuild = (sessionKey: string): CardRecord[] | null => {
+    const path = locateSessionTranscript(sessionKey);
+    const entries = path ? readTranscriptEntries(path) : null;
+    if (!entries) {
+      return null;
+    }
+    let agentId: string | undefined;
+    try {
+      agentId = resolveSessionAgentId({ sessionKey });
+    } catch {
+      agentId = undefined;
+    }
+    return rebuildSessionCards({ entries, sessionKey, agentId, deps });
+  };
+  const stopWatch = ensureUiCardsTranscriptWatch(store);
+  const runtime: UiCardsRuntime = {
+    store,
+    accept: createUiResponseAcceptor({ store, now, limits: params.limits }),
+    tools: createUiTools({ ...deps, store, now, locateTranscript: locateSessionTranscript }),
+    rebuild,
+    dispose: () => {
+      stopWatch();
+      if (current === runtime) {
+        current = null;
+      }
+    },
+  };
+  current = runtime;
+  return runtime;
+}
+
+export function getUiCardsRuntime(): UiCardsRuntime | null {
+  return current;
+}
+
+/** The read RPCs, spread into the core handlers at boot. Safe to spread before the install: they refuse by name until then. */
+export const uiCardsHandlers = createUiCardsHandlers({ runtime: () => current, now: () => Date.now() });
+
+/**
+ * Is this connection the operator's own chat UI? Decided from facts the
+ * gateway established at connect, never from the request: the operator role
+ * and the chat client identity. A node, an API key, a peer's dispatch and
+ * the platform's own synthetic clients all answer no.
+ */
+export function isOperatorChatConnection(client: GatewayClient | null | undefined): boolean {
+  return client?.connect?.role === "operator" && isChatUiClient(client.connect.client);
+}
+
+/**
+ * What the `agent` door and the `chat.send` steer call when a request carries
+ * `uiResponse`. The press key is the request's own idempotency key, which the
+ * runtime stamps on the user row as `clientMessageId`: that is how the row is
+ * matched back to the card, so the composer's copy of the key is overridden
+ * rather than trusted.
+ */
+export function acceptUiResponseAtDoor(params: {
+  uiResponse: unknown;
+  sessionKey: string;
+  client: GatewayClient | null | undefined;
+  idempotencyKey: string;
+}): AcceptUiResponseResult {
+  if (!current) {
+    return {
+      ok: false,
+      reason: "unavailable",
+      message: "UI cards are not installed on this runtime.",
+      details: {},
+    };
+  }
+  let canonicalKey = params.sessionKey;
+  let transcriptPath: string | null = null;
+  if (params.sessionKey) {
+    try {
+      canonicalKey = loadSessionEntry(params.sessionKey).canonicalKey;
+    } catch {
+      canonicalKey = params.sessionKey;
+    }
+    transcriptPath = locateSessionTranscript(params.sessionKey);
+  }
+  const uiResponse =
+    params.uiResponse && typeof params.uiResponse === "object" && !Array.isArray(params.uiResponse)
+      ? { ...(params.uiResponse as Record<string, unknown>), idempotencyKey: params.idempotencyKey }
+      : params.uiResponse;
+  return current.accept({
+    uiResponse,
+    sessionKey: canonicalKey,
+    operatorConnection: isOperatorChatConnection(params.client),
+    transcriptPath,
+  });
+}
+
+/** The refusal as the UI receives it: INVALID_REQUEST with the reason in `details.reason`. */
+export function uiResponseRefusalError(refusal: UiResponseRefusal) {
+  return errorShape(ErrorCodes.INVALID_REQUEST, refusal.message, {
+    details: { reason: refusal.reason, ...refusal.details },
+  });
+}
+
+/**
+ * Marker hygiene where history becomes model context: a `ui_response` marker
+ * on a user message that was not a press this runtime accepted is escaped.
+ * Before the install, every marker is treated as unverified.
+ */
+export function neutraliseUiResponseMarkersForModel<T extends { role?: unknown; content?: unknown }>(messages: T[]): T[] {
+  const store = current?.store;
+  return neutraliseForgedUiResponseMarkers(messages, (key) => (store ? store.hasPressKey(key) : false));
+}
