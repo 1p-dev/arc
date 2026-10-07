@@ -77,8 +77,8 @@ export const BUNDLED_CATALOGUE_INDEX_BYTES = `{
     },
     {
       "id": "venice",
-      "sha256": "60f6234503e4a5cadef4b75a8c68b8e20da1b339eaafb7acd9cff3da0a8e4818",
-      "url": "venice.60f6234503e4a5ca.json"
+      "sha256": "ce72d779eaa1c4ee56d97a26f97c808e036e97a5105750539e35314ae80c2e27",
+      "url": "venice.ce72d779eaa1c4ee.json"
     },
     {
       "id": "xiaomi",
@@ -4722,51 +4722,6 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
       "knowledgeCutoff": "2026-06"
     },
     {
-      "id": "claude-sonnet-5",
-      "name": "Claude Sonnet 5",
-      "family": "claude-sonnet-5",
-      "api": "openai-completions",
-      "reasoning": true,
-      "input": [
-        "text",
-        "image"
-      ],
-      "contextWindow": 1000000,
-      "maxTokens": 64000,
-      "cost": {
-        "input": 2.5,
-        "output": 12.5,
-        "cacheRead": 0.25,
-        "cacheWrite": 3.125
-      },
-      "grades": {
-        "power": 6,
-        "speed": 5,
-        "cost": 8
-      },
-      "tokenizerFamily": "venice-anthropic-4.7+",
-      "capabilities": {
-        "agentic": "native",
-        "coding": "native",
-        "reasoning": "native"
-      },
-      "effort": {
-        "levels": [
-          "low",
-          "medium",
-          "high"
-        ],
-        "native": "medium",
-        "default": "high",
-        "note": "Effort is reasoning_effort low, medium or high."
-      },
-      "releasedAt": "2026-06-30",
-      "tagline": "Near-Opus Claude at Sonnet price, through Venice",
-      "description": "Claude Sonnet 5 on Venice: Anthropic's latest Sonnet, near Opus quality on coding and agentic work, with a 1M-token context and vision. Anonymized: Venice proxies it to Anthropic with identifying metadata stripped. $2.50/$12.50 per 1M tokens, $0.25 cache reads, $3.125 cache writes.",
-      "docs": "https://venice.ai/models/claude-sonnet-5",
-      "knowledgeCutoff": "2026-01"
-    },
-    {
       "id": "openai-gpt-6-sol",
       "name": "GPT-6 Sol",
       "family": "gpt-6-sol",
@@ -5070,8 +5025,9 @@ export const BUNDLED_CATALOGUE_PROVIDER_BYTES: Readonly<Record<string, string>> 
   "superseded": {
     "claude-opus-4-5": "claude-opus-5-5",
     "claude-opus-4-6": "claude-opus-5-5",
-    "claude-sonnet-4-5": "claude-sonnet-5",
-    "claude-sonnet-4-6": "claude-sonnet-5",
+    "claude-sonnet-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-5": "claude-sonnet-5-5",
+    "claude-sonnet-4-6": "claude-sonnet-5-5",
     "openai-gpt-54": "openai-gpt-6-sol",
     "openai-gpt-4o-2024-11-20": "openai-gpt-6-luna",
     "openai-gpt-4o-mini-2024-07-18": "openai-gpt-6-luna",
