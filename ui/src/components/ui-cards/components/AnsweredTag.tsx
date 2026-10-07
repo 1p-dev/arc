@@ -1,27 +1,51 @@
+/* eslint-disable react-refresh/only-export-components */
+import type { ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+
+import { cn } from "@/lib/utils";
+
+import type { ComponentProps } from "./props-b";
+import { Icon } from "./shared-b";
+
+export type AnsweredTagProps = {
+  /** The word the tag shows; "Answered" by default, "Booked" or "Connected" where the card knows better. */
+  label?: string;
+  /** Whether the small round x is drawn. It emits `reopen`; the card's next answer is a revision (DECISIONS 27). */
+  changeable?: boolean;
+};
+
 /**
- * PLACEHOLDER until the components-b lane merges (planning/ui-cards/BUILD.md S8).
- * The chat mount draws it under an answered card: the tag, and the small round
- * cross that reopens the card (DECISIONS 27) by sending `{ name: "reopen" }`
- * through `onAction`, the same path a press takes.
+ * The tag an answered card carries, with the small round x ("Change answer")
+ * that reopens it. The x is a real button with that accessible name; it is
+ * absent when the card is read-only.
  */
-import type { ComponentProps } from "./contract";
-
-export type AnsweredTagProps = { text?: string; reopenable?: boolean };
-
-export default function AnsweredTag({ text, reopenable, readOnly, onAction }: ComponentProps<AnsweredTagProps>) {
+export default function AnsweredTag({ label = "Answered", changeable = true, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
   return (
-    <div data-view="AnsweredTag" role="status" className="flex items-center gap-2 text-xs text-muted-foreground">
-      <span>{typeof text === "string" && text ? text : "Answered"}</span>
-      {reopenable && !readOnly ? (
-        <button
-          type="button"
-          aria-label="Change answer"
-          onClick={() => onAction({ name: "reopen" })}
-          className="h-5 w-5 rounded-full border text-[10px] leading-none"
-        >
-          ×
+    <span className="uicb-answered">
+      <Icon name="check" size="sm" />
+      {label}
+      {changeable && !readOnly ? (
+        <button type="button" className="uicb-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: "reopen" })}>
+          <Icon name="x" />
         </button>
       ) : null}
-    </div>
+    </span>
+  );
+}
+
+/**
+ * A reserved-height slot for a value that can change state (a caption that
+ * becomes a pill): the slot keeps its tallest state's height and the current
+ * content crossfades in place, so nothing below it moves.
+ */
+export function Slot({ k, children, align = "left", className }: { k: string | number; children: ReactNode; align?: "left" | "right"; className?: string }) {
+  return (
+    <span className={cn("uicb-slot", align === "right" && "uicb-slot-right", className)}>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={k} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.15 }}>
+          {children}
+        </motion.span>
+      </AnimatePresence>
+    </span>
   );
 }
