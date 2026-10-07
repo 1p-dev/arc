@@ -212,8 +212,8 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
       : { x: k * spread, y: Math.abs(k) * Math.abs(k) * 9, rotate: k * 6, scale: 1, zIndex: 10 + i };
   };
   const t = reduce ? { duration: 0 } : SPRING_DECK;
-  const shadow = "var(--sh-raised)";
-  const shadowLift = "var(--sh-floating)";
+  const shadow = "var(--uc-sh-raised)";
+  const shadowLift = "var(--uc-sh-floating)";
   const ord = orderFor(chosen);
   const chosenItem = items.find((it) => it.id === chosen);
   const titleId = `${id}-fan-title`;
@@ -233,10 +233,10 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
           <Button
             {...childHost(props, `${it.id}-choose`)}
             variant="primary"
-            size="sm"
             label="Choose"
             busy={busy && chosen === it.id}
-            onClick={() => pickCard(it)}
+            action={action ?? { event: { name: "choose" } }}
+            onAction={() => pickCard(it)}
           />
         </div>
       ) : null}
@@ -253,7 +253,7 @@ export default function CardStack(props: ComponentProps<CardStackProps>) {
               <motion.div
                 key={it.id}
                 className="uicb-rcard"
-                style={{ zIndex: i, borderRadius: 20, boxShadow: chosen === it.id ? `${shadow}, var(--sel-ring)` : shadow, visibility: open ? "hidden" : "visible" }}
+                style={{ zIndex: i, borderRadius: 20, boxShadow: chosen === it.id ? `${shadow}, var(--uc-sel-ring)` : shadow, visibility: open ? "hidden" : "visible" }}
                 initial={false}
                 animate={{ rotate: s.r, x: s.x, y: s.y }}
                 transition={t}

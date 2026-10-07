@@ -14,7 +14,7 @@ describe("VaultField", () => {
     const h = host("f");
     const { container } = render(
       <FormFlow {...h} action={{ event: { name: "connect" } }} submitLabel="Connect">
-        <VaultField {...host("stripe-key", { captureSecret })} label="Secret API key" persist={persist} />
+        <VaultField {...host("stripe-key", { captureSecret })} vaultName="stripe-api-key" label="Secret API key" persist={persist} />
       </FormFlow>,
     );
     const input = screen.getByLabelText("Secret API key") as HTMLInputElement;
@@ -27,7 +27,7 @@ describe("VaultField", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     expect(captureSecret).toHaveBeenCalledTimes(1);
-    expect(captureSecret).toHaveBeenCalledWith({ name: "stripe-key", value: SECRET, persist });
+    expect(captureSecret).toHaveBeenCalledWith({ name: "stripe-api-key", value: SECRET, persist });
     expect(container.innerHTML).not.toContain(SECRET);
     expect(await screen.findByRole("status")).toHaveTextContent("Stored in the vault as stripe-api-key");
     expect(container.querySelector("input[type=password]")).toBeNull();
@@ -40,7 +40,7 @@ describe("VaultField", () => {
 
   it("captures on blur outside a form, and passes no persist block when the box is unticked", async () => {
     const captureSecret = vi.fn(async () => ({ ok: true }));
-    render(<VaultField {...host("hook", { captureSecret })} label="Webhook secret" persist={{ name: "stripe-webhook" }} />);
+    render(<VaultField {...host("hook", { captureSecret })} vaultName="stripe-webhook-secret" label="Webhook secret" persist={{ name: "stripe-webhook" }} />);
     const input = screen.getByLabelText("Webhook secret") as HTMLInputElement;
     expect(screen.getByRole("checkbox")).not.toBeChecked();
     fireEvent.blur(input);
@@ -49,7 +49,7 @@ describe("VaultField", () => {
     fireEvent.input(input);
     fireEvent.blur(input);
     expect(captureSecret).toHaveBeenCalledTimes(1);
-    expect(captureSecret).toHaveBeenCalledWith({ name: "hook", value: SECRET });
+    expect(captureSecret).toHaveBeenCalledWith({ name: "stripe-webhook-secret", value: SECRET });
     expect(await screen.findByRole("status")).toHaveTextContent("Stored in the vault");
   });
 
@@ -57,13 +57,13 @@ describe("VaultField", () => {
     const h = host("f");
     const { rerender } = render(
       <FormFlow {...h} action={{ event: { name: "connect" } }}>
-        <VaultField {...host("k")} label="Key" required />
+        <VaultField {...host("k")} vaultName="k" label="Key" required />
       </FormFlow>,
     );
     expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
     rerender(
       <FormFlow {...h} action={{ event: { name: "connect" } }}>
-        <VaultField {...host("k")} label="Key" required value={{ captured: true }} />
+        <VaultField {...host("k")} vaultName="k" label="Key" required value={{ captured: true }} />
       </FormFlow>,
     );
     expect(await screen.findByRole("status")).toHaveTextContent("Stored in the vault");
@@ -74,7 +74,7 @@ describe("VaultField", () => {
     const captureSecret = vi.fn(async () => {
       throw new Error("vault unavailable");
     });
-    render(<VaultField {...host("k", { captureSecret })} label="Key" />);
+    render(<VaultField {...host("k", { captureSecret })} vaultName="k" label="Key" />);
     const input = screen.getByLabelText("Key") as HTMLInputElement;
     input.value = SECRET;
     fireEvent.input(input);
@@ -83,8 +83,20 @@ describe("VaultField", () => {
     expect(screen.getByLabelText("Key")).toBeInTheDocument();
   });
 
+  it("without a vault name the field is not wired: the input is disabled and nothing is captured", () => {
+    const captureSecret = vi.fn(async () => ({ ok: true }));
+    render(<VaultField {...host("k", { captureSecret })} label="Key" />);
+    const input = screen.getByLabelText("Key") as HTMLInputElement;
+    expect(input).toBeDisabled();
+    expect(screen.getByText("Not connected to the vault yet.")).toBeInTheDocument();
+    input.value = SECRET;
+    fireEvent.input(input);
+    fireEvent.blur(input);
+    expect(captureSecret).not.toHaveBeenCalled();
+  });
+
   it("disablePasswordManager turns autocomplete off and tags the input for the managers", () => {
-    render(<VaultField {...host("k")} label="Key" disablePasswordManager />);
+    render(<VaultField {...host("k")} vaultName="k" label="Key" disablePasswordManager />);
     const input = screen.getByLabelText("Key");
     expect(input).toHaveAttribute("autocomplete", "off");
     expect(input).toHaveAttribute("data-1p-ignore", "true");

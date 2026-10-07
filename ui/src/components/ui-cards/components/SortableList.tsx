@@ -84,7 +84,7 @@ export default function SortableList(props: ComponentProps<SortableListProps>) {
             className={cn("uicb-sort-item", locked && "uicb-sort-item-locked")}
             style={{ borderRadius: 12 }}
             dragListener={!locked}
-            whileDrag={reduce || locked ? {} : { boxShadow: "var(--sh-floating)", scale: 1.02 }}
+            whileDrag={reduce || locked ? {} : { boxShadow: "var(--uc-sh-floating)", scale: 1.02 }}
             transition={reduce ? { duration: 0 } : SPRING}
             tabIndex={locked ? -1 : 0}
             aria-disabled={locked ? "true" : undefined}

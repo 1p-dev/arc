@@ -156,7 +156,7 @@ describe("FormFlow", () => {
     );
     expect(screen.getByRole("textbox", { name: "HOST" })).toBeDisabled();
     expect(screen.getByText("Connected")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Submit" })).toBeDisabled();
     fireEvent.keyDown(screen.getByRole("form"), { key: "Enter" });
     expect(h.onAction).not.toHaveBeenCalled();
   });

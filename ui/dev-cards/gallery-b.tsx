@@ -162,8 +162,8 @@ function FormScene() {
             <ConfirmField {...host("company-card")} label="Use the company card for the fees?" description="You can change this later in Billing." required />
           </div>
           <div>
-            <VaultField {...host("stripe-key", { captureSecret })} label="Secret API key" kind="api-key" persist={{ name: "stripe.api-key", kind: "api-key", default: true }} required />
-            <VaultField {...host("stripe-webhook", { captureSecret })} label="Webhook signing secret" placeholder="whsec_…" disablePasswordManager />
+            <VaultField {...host("stripe-key", { captureSecret })} vaultName="stripe-api-key" label="Secret API key" kind="api-key" persist={{ name: "stripe.api-key", kind: "api-key", default: true }} required />
+            <VaultField {...host("stripe-webhook", { captureSecret })} vaultName="stripe-webhook-secret" label="Webhook signing secret" placeholder="whsec_…" disablePasswordManager />
           </div>
           <div>
             <Stepper {...host("review-steps")} steps={[{ label: "Account" }, { label: "Keys" }, { label: "Review" }]} current={2} />
@@ -329,9 +329,9 @@ function AnsweredScene() {
     <Turn id="answered" label="Answered" slug="AnsweredTag · Slot" agent="The tag with its x, and a value whose space is reserved.">
       <Card title="Answered tags" sub={`Reopened ${reopened} times`} right={<AnsweredTag {...host("t1", { onAction: () => setReopened((n) => n + 1) })} />}>
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
-          <AnsweredTag {...host("t2")} label="Booked" />
-          <AnsweredTag {...host("t3", { readOnly: true })} label="Connected (read-only: no x)" />
-          <AnsweredTag {...host("t4")} label="Not changeable" changeable={false} />
+          <AnsweredTag {...host("t2")} text="Booked" />
+          <AnsweredTag {...host("t3", { readOnly: true })} text="Connected (read-only: no x)" />
+          <AnsweredTag {...host("t4")} text="Not reopenable" reopenable={false} />
         </div>
       </Card>
       <Card title="Site move" sub="The Fixing pill has its space reserved, so nothing shifts" right={<button type="button" className="uicb-btn uicb-btn-sm" onClick={() => setFixing((f) => !f)}>Toggle</button>}>

@@ -8,22 +8,23 @@ import { Icon } from "./shared-b";
 
 export type AnsweredTagProps = {
   /** The word the tag shows; "Answered" by default, "Booked" or "Connected" where the card knows better. */
-  label?: string;
+  text?: string;
   /** Whether the small round x is drawn. It emits `reopen`; the card's next answer is a revision (DECISIONS 27). */
-  changeable?: boolean;
+  reopenable?: boolean;
 };
 
 /**
  * The tag an answered card carries, with the small round x ("Change answer")
  * that reopens it. The x is a real button with that accessible name; it is
- * absent when the card is read-only.
+ * absent when the card is read-only. `text` and `reopenable` are the names the
+ * chat mount (chat/UiCardEntry.tsx) already uses.
  */
-export default function AnsweredTag({ label = "Answered", changeable = true, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
+export default function AnsweredTag({ text, reopenable = true, onAction, readOnly }: ComponentProps<AnsweredTagProps>) {
   return (
-    <span className="uicb-answered">
+    <span className="uicb-answered" role="status" data-view="AnsweredTag">
       <Icon name="check" size="sm" />
-      {label}
-      {changeable && !readOnly ? (
+      {typeof text === "string" && text ? text : "Answered"}
+      {reopenable && !readOnly ? (
         <button type="button" className="uicb-answered-change" aria-label="Change answer" title="Change answer" onClick={() => onAction({ name: "reopen" })}>
           <Icon name="x" />
         </button>

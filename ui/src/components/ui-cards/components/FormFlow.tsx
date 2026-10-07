@@ -148,7 +148,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
               {sub ? <p className="uicb-form-sub">{sub}</p> : null}
               {description ? <p className="uicb-form-sub">{description}</p> : null}
             </div>
-            {answered ? <AnsweredTag {...childHost(props, "answered")} label={typeof answered === "string" ? answered : undefined} /> : null}
+            {answered ? <AnsweredTag {...childHost(props, "answered")} text={typeof answered === "string" ? answered : undefined} /> : null}
           </div>
           ) : null}
           {n > 1 ? (
@@ -173,19 +173,18 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
         <div className="uicb-form-foot">
           <div className="uicb-foot">
             <span className="uicb-foot-text">
-              {n > 1 ? <Button {...childHost(props, "back")} variant="borderless" icon="chevron-left" label="Back" disabled={current === 0 || locked || busy} onClick={() => go(current - 1)} /> : null}
+              {n > 1 ? <Button {...childHost(props, "back")} variant="borderless" label="Back" readOnly={current === 0 || locked || busy} action={{ event: { name: "back" } }} onAction={() => go(current - 1)} /> : null}
             </span>
             <span className="uicb-foot-actions">
-              {allowSkip ? <Button {...childHost(props, "skip")} variant="borderless" label={skipLabel ?? "Skip"} disabled={locked || busy} onClick={doSkip} /> : null}
+              {allowSkip ? <Button {...childHost(props, "skip")} variant="borderless" label={skipLabel ?? "Skip"} readOnly={locked || busy} action={{ event: { name: "skip" } }} onAction={doSkip} /> : null}
               <Button
                 {...childHost(props, "submit")}
                 variant="primary"
-                iconEnd="arrow-right"
                 label={last ? (submitLabel ?? "Submit") : "Continue"}
                 busy={busy}
-                done={Boolean(answered)}
-                disabled={last ? !canSubmit : locked || busy}
-                onClick={advance}
+                readOnly={last ? !canSubmit : locked || busy}
+                action={{ event: { name: last ? "submit" : "next" } }}
+                onAction={advance}
               />
             </span>
           </div>

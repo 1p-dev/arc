@@ -31,6 +31,8 @@ export type VaultFieldProps = {
   placeholder?: string;
   disablePasswordManager?: boolean;
   persist?: VaultPersist;
+  /** The `<name>` of the field's `/__vault/<name>` binding, passed by the host (the resolved value carries no path). Without it nothing can be captured. */
+  vaultName?: string;
 };
 
 /**
@@ -39,14 +41,16 @@ export type VaultFieldProps = {
  * agent never sees the value. The value lives only in the input element
  * (uncontrolled, so React never writes it into the DOM's attributes), and is
  * handed to the host's `captureSecret` (contract.ts) exactly once, as
- * `{ name, value, persist? }` with the component id as the name: on the
+ * `{ name, value, persist? }` with `vaultName` as the name (the `<name>` of
+ * the `/__vault/<name>` binding, never the component id): on the
  * enclosing FormFlow's submit, or, outside a form, when the field loses focus.
  * After the capture the input is gone and the field shows "Stored in the
  * vault"; a capture the host refuses brings the input back with a line that
  * says so. No network and no vault logic live here.
  */
 export default function VaultField(props: ComponentProps<VaultFieldProps>) {
-  const { id, label, description, required, placeholder, disablePasswordManager, persist, readOnly } = props;
+  const { id, label, description, required, placeholder, disablePasswordManager, persist, vaultName, readOnly } = props;
+  const wired = typeof vaultName === "string" && vaultName.length > 0;
   const inputId = `${id}-input`;
   const input = useRef<HTMLInputElement>(null);
   const [hasValue, setHasValue] = useState(false);
@@ -57,14 +61,14 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
 
   const flush = () => {
     const el = input.current;
-    if (!el || captured) return;
+    if (!el || captured || !wired) return;
     const value = el.value;
     if (!value) return;
     el.value = "";
     setHasValue(false);
     setStored(true);
     setRefused(false);
-    const result = props.captureSecret?.({ name: id, value, ...(persist && tick ? { persist } : {}) });
+    const result = props.captureSecret?.({ name: vaultName, value, ...(persist && tick ? { persist } : {}) });
     if (result && typeof (result as Promise<unknown>).catch === "function") {
       (result as Promise<unknown>).catch(() => {
         setStored(false);
@@ -76,7 +80,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
     flush,
     blocking: () => Boolean(required) && !captured && !hasValue,
   });
-  const locked = readOnly || formLocked;
+  const locked = readOnly || formLocked || !wired;
   const savedAs = persist && tick ? ` as ${persist.name}` : "";
 
   return (
@@ -88,7 +92,7 @@ export default function VaultField(props: ComponentProps<VaultFieldProps>) {
             <Icon name="lock" size="sm" />
             Easy Vault
           </span>
-          <span id={`${id}-desc`}>{description ?? "Goes straight to the vault. The agent never sees it."}</span>
+          <span id={`${id}-desc`}>{!wired ? "Not connected to the vault yet." : (description ?? "Goes straight to the vault. The agent never sees it.")}</span>
         </div>
         <AnimatePresence mode="wait" initial={false}>
           {captured ? (

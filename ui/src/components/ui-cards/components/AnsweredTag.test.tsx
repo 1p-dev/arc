@@ -14,11 +14,11 @@ describe("AnsweredTag", () => {
     expect(h.onAction).toHaveBeenCalledWith({ name: "reopen" });
   });
 
-  it("takes the card's own word and drops the x when read-only or not changeable", () => {
-    const { rerender } = render(<AnsweredTag {...host("tag", { readOnly: true })} label="Booked" />);
+  it("takes the card's own word and drops the x when read-only or not reopenable", () => {
+    const { rerender } = render(<AnsweredTag {...host("tag", { readOnly: true })} text="Booked" />);
     expect(screen.getByText("Booked")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
-    rerender(<AnsweredTag {...host("tag")} changeable={false} />);
+    rerender(<AnsweredTag {...host("tag")} reopenable={false} />);
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

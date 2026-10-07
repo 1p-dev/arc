@@ -156,7 +156,7 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
       {action ? (
         <div className="uicb-foot">
           <span className="uicb-foot-text">
-            {answered ? <AnsweredTag {...childHost(props, "answered")} label={typeof answered === "string" ? answered : undefined} /> : null}
+            {answered ? <AnsweredTag {...childHost(props, "answered")} text={typeof answered === "string" ? answered : undefined} /> : null}
             <span>{words}</span>
           </span>
           <span className="uicb-foot-actions">
@@ -164,11 +164,10 @@ export default function ChoiceCards(props: ComponentProps<ChoiceCardsProps>) {
               {...childHost(props, "action")}
               variant="primary"
               label={chooseLabel ?? "Continue"}
-              iconEnd="arrow-right"
               busy={busy}
-              done={Boolean(answered)}
-              disabled={!valid || locked}
-              onClick={() => props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), value: multiple ? sel : sel[0] } })}
+              readOnly={!valid || locked}
+              action={action}
+              onAction={() => props.onAction({ name: action.event.name, context: { ...(action.event.context ?? {}), value: multiple ? sel : sel[0] } })}
             />
           </span>
         </div>
