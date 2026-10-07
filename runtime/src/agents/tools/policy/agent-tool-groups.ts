@@ -14,6 +14,11 @@ export const TOOLS_COMMUNICATION = [
   "teammate",
   "teammate_inbox",
   "user_prompt",
+  // UI cards (planning/ui-cards): a card in the web chat, and a change to one
+  // already shown. Not in SANDBOX_BUILTINS: a sandboxed agent keeps
+  // user_prompt and nothing else of this in stage 1.
+  "ui_show",
+  "ui_update",
   "oc_vault",
 ];
 

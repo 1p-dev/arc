@@ -120,6 +120,7 @@ import { createSuggestionRecordTool } from "../../agents/tools/suggestion-record
 import { createTeamChatDisplayTool } from "../../agents/tools/team-chat-display.js";
 import { createTodoTool } from "../../agents/tools/todo.js";
 import { createUserPromptTool } from "../../agents/tools/user-prompt.js";
+import { uiShowToolFactory, uiUpdateToolFactory } from "../../ui-cards/index.js";
 import { createWhatsAppConnectTool } from "../../agents/tools/whatsapp-connect.js";
 import { createProvidersInfoTool, createWhoamiTool } from "../../agents/tools/whoami-tool.js";
 import { createBackupStatusTool } from "../../backup/status-tool.js";
@@ -718,6 +719,9 @@ export function installCoreAgentTools(): void {
 
   // --- User prompt (interactive UI input) ---
   api.registerTool((_ctx: any) => createUserPromptTool());
+  // --- UI cards (planning/ui-cards): per-run factories over the boot-installed runtime ---
+  api.registerTool((ctx: any) => uiShowToolFactory(ctx));
+  api.registerTool((ctx: any) => uiUpdateToolFactory(ctx));
   api.registerTool((ctx: any) => createOcVaultTool(ctx));
   api.registerTool((ctx: any) => createOcVaultManageTool(ctx));
 }
