@@ -4,8 +4,9 @@
 // through the real engine and the merged registry without an engine error, the
 // confirm cards draw completely with the placeholders and dispatch a press
 // with its context, the host's bindings reach the views, a new revision
-// rebuilds the surface while the same revision keeps what was typed, and the
-// draw-time guards drop what the canon would not allow.
+// replaces the data model in place (the views stay mounted, a form keeps its
+// step) while the same revision keeps what was typed, and the draw-time guards
+// drop what the canon would not allow.
 import fs from "node:fs";
 import path from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -144,6 +145,33 @@ describe("UiSurface over the templates lane's fixtures", () => {
 
     rerender(<UiSurface card={{ ...record, revision: 2 }} onAction={() => {}} readOnly={false} />);
     expect((container.querySelector('[data-view="TextField"] :is(input, textarea)') as HTMLInputElement).value).not.toBe("typed by hand");
+  });
+
+  it("takes a new revision in place: the same views, a form still on its step, the new data in its fields", () => {
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "FormFlow", title: "Trip", action: { event: { name: "submit" } }, children: ["city", "nights"] },
+        { id: "city", component: "TextField", label: "City", value: { path: "/city" } },
+        { id: "nights", component: "TextField", label: "Nights", value: { path: "/nights" } },
+      ],
+    };
+    const first = card(spec, { city: "Lisbon", nights: "3" }, { finalActions: ["submit"] });
+    const { rerender, container } = render(<UiSurface card={first} onAction={() => {}} readOnly={false} />);
+    act(() => {
+      screen.getByRole("button", { name: "Continue" }).click();
+    });
+    expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
+    const form = container.querySelector(".uc-form");
+    const nights = screen.getByRole("textbox", { name: "Nights" });
+    expect(nights).toHaveValue("3");
+
+    // The agent's ui_update: a new revision, the same spec read back as a new object, new data.
+    rerender(<UiSurface card={{ ...first, spec: structuredClone(spec), revision: 2, data: { city: "Porto", nights: "4" } }} onAction={() => {}} readOnly={false} />);
+    expect(container.querySelector(".uc-form")).toBe(form);
+    expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nights" })).toBe(nights);
+    expect(nights).toHaveValue("4");
+    expect(container.querySelector('[data-ui-cards="empty"]')).toBeNull();
   });
 
   it("draws an unknown component as a local diagnostic and lists the engine's report, without throwing", () => {

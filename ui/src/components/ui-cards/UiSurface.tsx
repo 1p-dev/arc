@@ -9,14 +9,17 @@
  * engine's default strictness); the mount wraps the whole thing in an
  * `ErrorBoundary` for what still throws.
  *
- * One engine per card revision: a `ui_update` replaces the spec and the data
- * wholesale, so the data model a person was typing into is not carried across
- * it; a refetch of the same revision keeps the engine and the typing.
+ * One engine per card and spec. A new revision (the agent's `ui_update`, a
+ * reopen) replaces the data model wholesale, so what a person was typing is
+ * not carried across it, but in the same engine: the card changes in place,
+ * no view is drawn again, and component state such as a form's step survives
+ * (DECISIONS 27 and 41). A refetch of the same revision keeps the engine and
+ * the typing. A different spec, which no update makes, gets a fresh engine.
  */
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { CaptureSecret, Density, OpenLink, UiEvent } from "./components/contract";
 import { HostProvider, SurfaceView, type View } from "./host/binding";
-import { cardMessages, type CardRecord } from "./host/cardRecord";
+import { cardData, cardMessages, type CardRecord } from "./host/cardRecord";
 import { collectFieldValues } from "./host/fieldValues";
 import { isAllowedLinkHref } from "./host/canon";
 import { Engine, type UiError } from "./host/engine";
@@ -42,9 +45,11 @@ export type UiSurfaceProps = {
   views?: View[];
 };
 
-/** The engine for one card revision and the diagnostics it has reported, as an external store. */
+/** The engine for one card and spec and the diagnostics it has reported, as an external store. */
 type Mounted = {
   key: string;
+  /** The revision whose data the engine's data model was last given. */
+  revision: number;
   engine: Engine;
   /** Turns an event into the press the host receives, with the fields' values. */
   press: (event: UiEvent) => UiPress;
@@ -52,8 +57,11 @@ type Mounted = {
   listeners: Set<() => void>;
 };
 
-function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) => void): Mounted {
-  const mounted: Mounted = { key: `${card.uiId}@${card.revision}`, engine: undefined as never, press: undefined as never, diagnostics: [], listeners: new Set() };
+/** What decides the engine: the card and its spec. The revision only moves the data. */
+const engineKey = (card: CardRecord): string => `${card.uiId}\n${JSON.stringify(card.spec)}`;
+
+function mountCard(card: CardRecord, views: View[], onAction: (press: UiPress) => void, key: string): Mounted {
+  const mounted: Mounted = { key, revision: card.revision, engine: undefined as never, press: undefined as never, diagnostics: [], listeners: new Set() };
   // The declared fields' values at the moment of the press, whichever way the press arrived.
   const press = (event: UiEvent): UiPress => {
     const surface = mounted.engine.surface(card.uiId);
@@ -97,15 +105,24 @@ export default function UiSurface({
     if (isAllowedLinkHref(href)) openLinkRef.current?.(href);
   }).current;
 
-  const key = `${card.uiId}@${card.revision}`;
-  const [mounted, setMounted] = useState(() => mountCard(card, views, dispatch));
+  // The spec of a stored card never changes after `ui_show`; read again, it is a new object with the same content.
+  const specKey = useRef<{ spec: CardRecord["spec"]; uiId: string; key: string } | null>(null);
+  if (specKey.current?.spec !== card.spec || specKey.current.uiId !== card.uiId) specKey.current = { spec: card.spec, uiId: card.uiId, key: engineKey(card) };
+  const key = specKey.current.key;
+  const [mounted, setMounted] = useState(() => mountCard(card, views, dispatch, key));
   let current = mounted;
   if (mounted.key !== key) {
-    // A new revision: a fresh engine in the same commit (ui/AGENTS.md, derived state at render time).
-    current = mountCard(card, views, dispatch);
+    // A different card or spec: a fresh engine in the same commit (ui/AGENTS.md, derived state at render time).
+    current = mountCard(card, views, dispatch, key);
     setMounted(current);
   }
   useEffect(() => () => current.engine.dispose(), [current]);
+  // A new revision of the same card: its data replaces the data model before the browser paints, in the same engine.
+  useLayoutEffect(() => {
+    if (current.revision === card.revision) return;
+    current.revision = card.revision;
+    current.engine.process([cardData(card)]);
+  }, [current, card]);
 
   const diagnostics = useSyncExternalStore(
     (listener) => {

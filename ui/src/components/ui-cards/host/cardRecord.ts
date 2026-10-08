@@ -45,6 +45,11 @@ export function cardMessages(card: Pick<CardRecord, "uiId" | "catalogue" | "spec
   return [
     { version: A2UI_VERSION, createSurface: { surfaceId: card.uiId, catalogId: card.catalogue } },
     { version: A2UI_VERSION, updateComponents: { surfaceId: card.uiId, components: card.spec.components } },
-    { version: A2UI_VERSION, updateDataModel: { surfaceId: card.uiId, path: "/", value: structuredClone(card.data) } },
+    cardData(card),
   ];
+}
+
+/** The message that gives a card's surface its data model, whole: on first draw, and again on each new revision. */
+export function cardData(card: Pick<CardRecord, "uiId" | "data">): A2uiMessage {
+  return { version: A2UI_VERSION, updateDataModel: { surfaceId: card.uiId, path: "/", value: structuredClone(card.data) } };
 }

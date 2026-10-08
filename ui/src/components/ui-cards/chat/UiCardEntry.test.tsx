@@ -522,6 +522,55 @@ describe("the chat mount", () => {
     expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: expect.any(String) });
   });
 
+  it("reopens through the cross at the answer's numbers with no values, and on acceptance unlocks the card in place with the answer still chosen", async () => {
+    const cards = fixture("choice-cards.minimal.json");
+    // The runtime writes the answer into the data model at its bound path (runtime-fixes, live fault 3).
+    const answered = { ...cards.data, selection: "opt-1" };
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Pick one", spec: cards.spec, data: answered, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
+    mount(gateway);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    expect(screen.getAllByRole("radio")[1]).toHaveAttribute("aria-checked", "true");
+    const surface = document.querySelector('[data-ui-cards="surface"]');
+    const choices = document.querySelector(".uc-choices");
+    expect(choices).not.toBeNull();
+
+    await act(async () => {
+      screen.getByRole("button", { name: "Change answer" }).click();
+    });
+    await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
+    expect(gateway.calls("agent")[0].uiResponse).toEqual({ uiId: UI_ID, round: 1, revision: 1, action: "reopen", idempotencyKey: expect.any(String) });
+    expect(gateway.calls("agent")[0].message).toBe("Pick one: reopen");
+
+    // Accepted: the door opens the card at the next round and revision, the data model keeping the answer.
+    gateway.card = record({ title: "Pick one", spec: cards.spec, data: answered, finalActions: cards.finalActions, state: "open", round: 2, revision: 2 });
+    act(() => {
+      gateway.emit("ui.cards.changed", { uiId: UI_ID, sessionKey: SESSION_KEY, state: "open", round: 2, revision: 2 });
+    });
+    const choose = await screen.findByRole("button", { name: "Choose" });
+    expect(choose).toBeEnabled();
+    expect(screen.queryByText("Answered")).toBeNull();
+    expect(screen.getAllByRole("radio")[1]).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText("Selected: Option 1")).toBeInTheDocument();
+    // In place: the frame, the surface and the group are the same nodes, nothing was torn down and drawn again.
+    expect(document.querySelector('[data-ui-cards="surface"]')).toBe(surface);
+    expect(document.querySelector(".uc-choices")).toBe(choices);
+    expect(gateway.calls("ui.cards.get")).toHaveLength(2);
+
+    // The next answer is a revision of the first, at the numbers the record now holds.
+    await act(async () => {
+      screen.getAllByRole("radio")[0].click();
+    });
+    expect(screen.getByText("Selected: Option 0")).toBeInTheDocument();
+    await act(async () => {
+      screen.getByRole("button", { name: "Choose" }).click();
+    });
+    // The reopen's own turn may still be running, so the answer takes whichever door the chat uses now.
+    await waitFor(() => expect([...gateway.calls("agent"), ...gateway.calls("chat.send")]).toHaveLength(2));
+    const answer = [...gateway.calls("agent"), ...gateway.calls("chat.send")].at(-1)!;
+    expect(answer.uiResponse).toEqual({ uiId: UI_ID, round: 2, revision: 2, action: "choose", values: { selection: "opt-0" }, idempotencyKey: expect.any(String) });
+  });
+
   it("treats a refused reopen like a refused answer: the door's sentence on the card, the card read again", async () => {
     const gateway = new FakeGateway();
     gateway.card = record({ state: "answered", answeredEntryId: "entry-9" });
@@ -643,6 +692,7 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     mount(gateway);
     expect(await screen.findByText("Answered")).toBeInTheDocument();
     const mountNode = document.querySelector('[data-ui-cards="mount"]');
+    const field = screen.getByRole("textbox", { name: "Your name" });
     expect(gateway.calls("ui.cards.get")).toHaveLength(1);
 
     // The agent's `ui_update { reset }`: open again at the next round and revision, the answer kept in the data.
@@ -652,7 +702,8 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     });
     expect(await confirmButton()).toBeEnabled();
     expect(screen.queryByText("Answered")).toBeNull();
-    expect(screen.getByRole("textbox", { name: "Your name" })).toHaveValue("Grace");
+    expect(screen.getByRole("textbox", { name: "Your name" })).toBe(field);
+    expect(field).toHaveValue("Grace");
     expect(gateway.calls("ui.cards.get")).toHaveLength(2);
     expect(document.querySelector('[data-ui-cards="mount"]')).toBe(mountNode);
     expect(document.querySelector('[data-ui-cards="mount"]')).toHaveAttribute("data-state", "open");
