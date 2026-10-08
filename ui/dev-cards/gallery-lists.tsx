@@ -1,8 +1,8 @@
 /**
- * The lists gallery: whole template cards drawn as the chat draws them, in
- * the mount's frame (`ui-card uc-frame`) through the real `UiSurface`, one
- * per case. The cases are card records written by a template expansion (the
- * lists lane's `make-cases.mts` under `.local/cards-shots/lists/`), read from
+ * The lists gallery: whole cards drawn as the chat draws them, in the
+ * mount's frame (`ui-card uc-frame`) through the real `UiSurface`, one per
+ * case. The cases are card records as the store keeps them (the lists lane's
+ * `make-cases.mts` under `.local/cards-shots/lists/`, or `make-parity-cases.mts`), read from
  * `?cases=<url>` (default `./lists-cases.json` beside this page, untracked).
  * `?theme=dark` applies the app's theme class; `?only=<id>,<id>` draws a
  * subset. Each card sits between two lines of a mock reply wearing the reply's
@@ -24,7 +24,7 @@ import { cardFrame } from "../src/components/ui-cards/chat/frame";
 const PROSE =
   "prose prose-base dark:prose-invert max-w-none text-foreground prose-p:my-1 prose-p:leading-relaxed prose-headings:my-2 prose-headings:text-foreground [&>*:first-child]:mt-0 [&>*:last-child]:mb-0 leading-relaxed";
 
-type Case = { id: string; template: string; record?: CardRecord; errors?: unknown[] };
+type Case = { id: string; recipe: string; record?: CardRecord; errors?: unknown[] };
 
 const params = new URLSearchParams(window.location.search);
 const theme = params.get("theme") === "dark" ? "dark" : "light";
@@ -83,7 +83,7 @@ function Gallery() {
         <section key={c.id} className="g-section g-chat" data-section={c.id}>
           <p className="g-label">
             {c.id}
-            <small>{c.template}</small>
+            <small>{c.recipe}</small>
           </p>
           {c.record ? <Mount record={c.record} /> : <pre className="g-log">{JSON.stringify(c.errors, null, 1)}</pre>}
         </section>

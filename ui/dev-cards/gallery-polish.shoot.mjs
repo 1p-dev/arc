@@ -7,7 +7,7 @@
  *   node ui/dev-cards/gallery-polish.shoot.mjs --demo .local/cards-shots/polish/demo
  *
  * The gallery's own cases are in the page; `--cases ./polish-cases.json` adds the untracked live records and the
- * template controls. Per theme, width and case: a screenshot of the section and the lane's measure
+ * stored cards as controls. Per theme, width and case: a screenshot of the section and the lane's measure
  * (polish-measure.mjs: each part's type and box, the gaps down each column). Writes result.json. Chrome is the
  * keyring-free launch (DECISIONS 34).
  */

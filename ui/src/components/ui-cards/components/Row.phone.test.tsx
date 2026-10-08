@@ -19,7 +19,7 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
 
 const STYLES = path.resolve(__dirname, "../styles/components.css");
-const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
+const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
 const LAYOUT = /\.uc-(row|column|figure|grid|card|list|facts|text|badge)\b/;
 
 /** The rules of components.css as `[context, rule]`, the context being the at-rule a rule sits in ("" at the top). */
@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 let serial = 0;
-function card(spec: CardSpec, data: Record<string, unknown> = {}, template?: string): CardRecord {
+function card(spec: CardSpec, data: Record<string, unknown> = {}, recipe?: string): CardRecord {
   serial += 1;
   return {
     version: A2UI_VERSION,
@@ -82,7 +82,7 @@ function card(spec: CardSpec, data: Record<string, unknown> = {}, template?: str
     title: "A card",
     spec,
     data,
-    ...(template ? { template: { name: template, version: 1, args: {} } } : {}),
+    ...(recipe ? { recipe: { name: recipe } } : {}),
     finalActions: [],
     wait: false,
     round: 1,
@@ -186,9 +186,9 @@ describe("a feature picture beside other things in a Row", () => {
     expect(css(figure?.parentElement).flexWrap).toBe("nowrap");
   });
 
-  it("leaves a template row's thumbnail and its strip beside the text on a phone (the lists lane's rows)", () => {
+  it("leaves a list row's thumbnail and its strip beside the text on a phone (the lists lane's rows)", () => {
     use("phone");
-    const { spec, data } = fixture("hotels.strip.json");
+    const { spec, data } = fixture("stays.strip.json");
     const { container } = draw(card(spec, data, "hotels"));
     const thumbs = container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row > .uc-figure[data-variant="smallFeature"]');
     expect(thumbs.length).toBeGreaterThan(0);
@@ -294,9 +294,9 @@ describe("a Row of two text columns", () => {
     expect(css(second).minWidth).not.toBe("100%");
   });
 
-  it("leaves the template rows' end column, the compare table and the flights grid side by side on a phone", () => {
+  it("leaves the list rows' end column, the compare table and the flights grid side by side on a phone", () => {
     for (const [file, name] of [
-      ["hotels.strip.json", "hotels"],
+      ["stays.strip.json", "hotels"],
       ["compare.demo.json", "compare"],
       ["flights.to-read.json", "flights"],
     ] as const) {

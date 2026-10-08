@@ -43,7 +43,7 @@ function card(spec: CardSpec, data: Record<string, unknown>): CardRecord {
 const SPEC = {
   components: [
     { id: "root", component: "FormFlow", title: "A little about you", description: "Complete both steps, then submit.", action: { event: { name: "submit" } }, children: ["tabs"] },
-    // The second title is bound, as the plan-review template binds its week names.
+    // The second title is bound, as the plan review card binds its week names.
     { id: "tabs", component: "Tabs", tabs: [{ title: "1. Your name", child: "name" }, { title: { path: "/labels/city" }, child: "city" }] },
     { id: "name", component: "TextField", label: "Your name", required: true, value: { path: "/name" } },
     { id: "city", component: "TextField", label: "Favourite city", required: true, value: { path: "/city" } },

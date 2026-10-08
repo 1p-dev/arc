@@ -6,8 +6,8 @@
  * field; `max` holds the count and `filterable` adds a filter box.
  *
  * The answer's shape follows the field: `multipleSelection` answers with a
- * list; one choice answers with a string, the type every template seeds a
- * single choice with (`""`, form and option-list alike), so the door's
+ * list; one choice answers with a string, the type a card seeds a single
+ * choice with (`""`, the form and the options alike), so the door's
  * seeded-type check takes the press. A single choice bound to a list (A2UI's
  * own shape, which a card composed by hand may seed) keeps answering with a
  * list.

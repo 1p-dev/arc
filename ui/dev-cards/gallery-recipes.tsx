@@ -1,7 +1,7 @@
 /**
  * The recipes gallery (planning/ui-cards DECISIONS 60): every recipe under
  * runtime/assets/ui-cards/recipes drawn as the chat draws a card an agent sent
- * as components, with no template behind it. The cases are the card records
+ * as components, nothing behind it but those. The cases are the card records
  * `ui_show`'s own build makes of each recipe (`make-recipe-cases.mts`, written
  * to `./recipe-cases.json` beside this page, untracked). Each is mounted the
  * way `chat/UiCardEntry.tsx` mounts a card: the frame decided by

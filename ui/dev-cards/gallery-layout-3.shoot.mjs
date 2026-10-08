@@ -9,7 +9,7 @@
  * check's records and the stats demo fixture. Per width: the grid and stats sections (how many columns the grid
  * draws, each cell's width), the update section (every frame's mount heights, placeholders and tags through an
  * answer and a close), the deck (the fan, the opened card, what shows of the fan under it, back, closed) and the head
- * (what heads a template card). Writes result.json and PNGs. Chrome is the keyring-free launch (DECISIONS 34).
+ * (what heads a card shown before recipes). Writes result.json and PNGs. Chrome is the keyring-free launch (DECISIONS 34).
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -36,7 +36,7 @@ mkdirSync(out, { recursive: true });
 const live = JSON.parse(readFileSync(path.join(repo, ".local/cards-shots/live-check-2/2026-10-08T10-56-48Z/card-records-deck.json"), "utf8"));
 const byId = (id) => live[id].card;
 const reset = (card) => ({ ...card, state: "open", revision: 1, round: 1, answeredEntryId: null });
-const stats = JSON.parse(readFileSync(path.join(repo, "runtime/src/ui-cards/templates/fixtures/stats.demo.json"), "utf8")).expected;
+const stats = JSON.parse(readFileSync(path.join(repo, "runtime/src/ui-cards/recipes/fixtures/stats.demo.json"), "utf8")).expected;
 const turn1 = byId("ui_gnojzcyj2rjxidkfvclj");
 const cases = {
   turn1: reset(turn1),
@@ -50,7 +50,7 @@ const cases = {
     summary: undefined,
     spec: stats.spec,
     data: stats.data,
-    template: { name: "stats", version: 1, args: {} },
+    recipe: { name: "stats" },
     finalActions: [],
     wait: false,
   },
@@ -170,7 +170,7 @@ for (const [name, width, height] of SIZES) {
   await page.waitForTimeout(900);
   await page.screenshot({ path: path.join(out, `deck-${name}-closed.png`) });
 
-  // Fault 4: a template card's head.
+  // Fault 4: the head of a card shown before recipes.
   await open(page, "head");
   r.head = await page.evaluate(() => {
     const section = document.querySelector('[data-section="head"]');

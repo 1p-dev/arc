@@ -95,7 +95,7 @@ describe("the ui_show registration in the assistant message", () => {
   });
 
   it("mounts the card entry for a settled ui_show call with the call's arguments and result", () => {
-    const args = { template: "confirm", data: { title: "Delete the draft?" }, title: "Delete the draft?" };
+    const args = { title: "Delete the draft?", components: [{ id: "root", component: "Text", text: "It has 3 unsent replies." }], finalActions: ["delete"] };
     const { getByTestId } = renderToolMessage("ui_show", args, RESULT);
     expect(getByTestId("ui-card-mount")).toBeInTheDocument();
     expect(captured.card).toHaveLength(1);

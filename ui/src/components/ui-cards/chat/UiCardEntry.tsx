@@ -164,7 +164,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   }, []);
 
   const record = load.status === "ready" ? load.record : null;
-  // What the surface draws: the record, with a template card's line under its title by the head's one rule (chat/head.ts).
+  // What the surface draws: the record, with the line of a card shown before recipes under its title by the head's one rule (chat/head.ts).
   const drawnCard = useMemo(() => (record ? withHeadLine(record) : null), [record]);
   // The height this browser last saw the card draw at holds its place while it loads; once drawn, it is remembered.
   const [remembered] = useState(() => (uiId ? rememberedHeight(uiId) : undefined));
@@ -287,7 +287,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
   const framing = record ? cardFrame(record) : "bare";
   // A card built from components carries its title and summary only in the record: the mount draws them as its head.
-  // A template card heads itself, its line chosen by the same rule (`drawnCard`).
+  // A card shown before recipes heads itself, its line chosen by the same rule (`drawnCard`).
   const head = record ? cardHead(record) : null;
 
   return (

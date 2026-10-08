@@ -5,7 +5,7 @@
  * the app's entry graph and is served by `vite` from `ui/` at `/dev-cards/gallery-layout-3.html`.
  *
  * - `grid`: turn 1's card, the agent's `Grid` with `columns: 2` of picture tiles (fault 1).
- * - `stats`: the stats template's demo card, whose stat tiles stay four to a row (fault 1's control).
+ * - `stats`: the stats card's demo, whose stat tiles stay four to a row (fault 1's control).
  * - `update`: the live check's form and turn 1's card in one reply. At `?at=` ms (default 1500) the form is answered
  *   (the page's first answered tag), and 1500 ms later turn 1's card is closed at revision 2, as the agent's
  *   `ui_update { close: true }` left it on mai (fault 2). Every animation frame records each mount's height, whether
@@ -175,7 +175,7 @@ function Gallery() {
             ) : null}
             {shows("stats") ? (
               <section className="g-section g-chat" data-section="stats">
-                <p className="g-label">stats<small>the stats template's stat tiles</small></p>
+                <p className="g-label">stats<small>the stats card's stat tiles</small></p>
                 <InReply records={[setup.stats]} before="This week's numbers." after="Revenue is up on last week." />
               </section>
             ) : null}
@@ -193,7 +193,7 @@ function Gallery() {
             ) : null}
             {shows("head") ? (
               <section className="g-section g-chat" data-section="head">
-                <p className="g-label">head<small>a template card whose record has a summary</small></p>
+                <p className="g-label">head<small>a card shown before recipes whose record has a summary</small></p>
                 <InReply records={[setup.status]} before="Here's where the import stands." after="I'll tell you when it finishes." />
               </section>
             ) : null}

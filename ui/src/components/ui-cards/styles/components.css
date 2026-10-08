@@ -43,7 +43,7 @@
 .ui-card .uc-card[data-tier="inner"][data-density="compact"] {
   padding: 10px 12px;
 }
-/* A tile (a Card in a Grid): tight padding. A stat tile (the status, stats and recipe templates' figures, the demo's
+/* A tile (a Card in a Grid): tight padding. A stat tile (the status, stats and cooking recipes' figures, the demo's
    stat tiles) has its name on one muted line, its figure strong, and the line under the figure (a note or a pill)
    holding its height so a pill that appears later moves nothing */
 .ui-card .uc-card[data-tier="tile"] {
@@ -1215,7 +1215,7 @@
 }
 /* On a phone a Row of text columns (each holding a paragraph) stacks: from the second on, each takes a line of its
    own under the one before. The line is taken by the minimum width, as an agent's weight sets the flex basis
-   inline. A template row's end column (a price, its links), the compare table and the flights grid hold no
+   inline. A list row's end column (a price, its links), the compare table and the flights grid hold no
    paragraph after another, and stay as they are */
 @container uic (max-width: 440px) {
   .ui-card .uc-row:has(> .uc-column ~ .uc-column > .uc-text[data-variant="body"]) {
@@ -1315,7 +1315,7 @@
   white-space: nowrap;
 }
 
-/* A choice drawn as a card through a template (a stay) is the demo's stay tile: its lines 4 px apart; one that opens
+/* A choice drawn as a card through a template child (a stay) is the demo's stay tile: its lines 4 px apart; one that opens
    with a header picture takes the stay tile's 16 px corners and 12 px padding, its picture flush (above) */
 .ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column {
   --uc-col-gap: var(--uc-gap-line);

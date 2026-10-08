@@ -57,7 +57,7 @@ const TICKET_ID = "vt_abcdefghijklmnopqrst";
 const TICKET = `card:${TICKET_ID}.${"x".repeat(43)}`; // secret-scan-ok: a fixture ticket, never minted
 const TOKEN = "vault-field-ui-token"; // secret-scan-ok: test fixture
 
-const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
+const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
 type Fixture = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[] };
 const SECRET_CARD = (JSON.parse(fs.readFileSync(path.join(FIXTURES, "form.secret-persist.json"), "utf8")) as { expected: Fixture }).expected;
 
@@ -138,7 +138,7 @@ function mount(gateway: FakeGateway) {
   return render(
     <GatewayContext.Provider value={gateway as never}>
       <Harness>
-        <UiCardEntry args={{ template: "form" }} toolCallId="call-1" result={JSON.stringify({ uiId: UI_ID, status: "waiting" })} isRunning={false} createdAt={new Date(CHAT_LOADED_AT - 60_000)} />
+        <UiCardEntry args={{ title: "Connect Stripe", components: [] }} toolCallId="call-1" result={JSON.stringify({ uiId: UI_ID, status: "waiting" })} isRunning={false} createdAt={new Date(CHAT_LOADED_AT - 60_000)} />
       </Harness>
     </GatewayContext.Provider>,
   );

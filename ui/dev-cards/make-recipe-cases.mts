@@ -2,7 +2,7 @@
  * The recipe cases: every recipe under runtime/assets/ui-cards/recipes built
  * into the card record `ui_show` would store for it (its title, summary,
  * components, data and final actions through the runtime's own build, the
- * canon validating and normalising), with no template behind it, for
+ * canon validating and normalising), the card being its components alone, for
  * `gallery-recipes.html`. The reply lines around each card are the v3 demo's
  * for the same section (planning/ui-cards/demo/easy-cards-v2.html), so a card
  * can be set beside its demo section. Nothing here ships.
@@ -44,7 +44,6 @@ const REPLY: Record<string, [string, string]> = {
 const builder = createCardBuilder({
   validate: canon.validateCardStructure,
   validateDataModel: canon.validateDataModel,
-  expand: () => ({ ok: false, errors: [{ path: "/template", message: "recipes are sent as components" }] }),
   limits: canon.LIMITS,
   catalogue: `${canon.CATALOGUE_ID}@${canon.CATALOGUE_VERSION}`,
 });

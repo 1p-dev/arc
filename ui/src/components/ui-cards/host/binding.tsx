@@ -167,9 +167,9 @@ function sanitise(impl: View, props: Record<string, unknown>): Record<string, un
 
 /**
  * A deck (CardStack) draws its children as cards and reports the chosen one
- * by its key, which for a template's item is the engine's instance id
+ * by its key, which for a template child's item is the engine's instance id
  * (`deck-card-[/items/2]`), a list position. The pick a card answers with is
- * that item's `value` (else `id`) in the data model, as the templates write
+ * that item's `value` (else `id`) in the data model, as the recipes write
  * it, so the agent receives "coogis", never a position; a child that is not
  * an item, or an item with neither, keeps its instance id.
  */
@@ -251,7 +251,7 @@ const NodeView: FC<{ node: EngineNode }> = memo(function NodeView({ node }) {
   // resolves its context against the data model. A component that built its
   // own event (a selection footer, a form submit: the declared context plus
   // what it adds) has its bindings resolved here and goes to the host as it is.
-  // A deck's cards are a template's items: the stack names them by their instance, the pick is the item's own value.
+  // A deck's cards are a template child's items: the stack names them by their instance, the pick is the item's own value.
   const picks = impl.name === "CardStack" && surface ? deckPicks(props.children, surface) : null;
   const onAction = (event: UiEvent) => {
     const closure = closures.get(event);

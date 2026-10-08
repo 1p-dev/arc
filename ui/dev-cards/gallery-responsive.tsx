@@ -1,10 +1,10 @@
 /**
- * The responsive gallery (planning/ui-cards/lanes/responsive.md): cards the agent composed and template cards, drawn
+ * The responsive gallery (planning/ui-cards/lanes/responsive.md): cards the agent composed and cards shown before recipes, drawn
  * as the chat draws them, in the mount (`ui-card uc-mount`, or the frame) through the real `UiSurface`, each between
  * two lines of a mock reply. The cases are written to the untracked `./responsive-cases.json` by
  * `gallery-responsive.shoot.mjs` from the live records (the operator's booking-style hotel card and the grid of hotel
  * tiles from chat bc30294b, the accommodation reference cards from chat 27907325), layout-3's picture tiles, the
- * template fixtures that must keep their layout (rows with a thumbnail, the compare table, the flights grid, stat
+ * stored cards' fixtures that must keep their layout (rows with a thumbnail, the compare table, the flights grid, stat
  * tiles, numbered steps) and a few composed cards that isolate one rule each. `?only=<id>,<id>`, `?theme=dark`.
  * Served by `vite` from `ui/` at `/dev-cards/gallery-responsive.html`; nothing here ships.
  */

@@ -34,7 +34,7 @@ export type ChoiceCardsProps = {
   /**
    * A fixed column count; by default the columns come from the container's width. One column is a list:
    * each option is drawn as a row, its picture a thumbnail at the start and its price at the end, the way
-   * the list templates draw their rows (DECISIONS 44; the demo's flights and hotels).
+   * the list recipes draw their rows (DECISIONS 44; the demo's flights and hotels).
    */
   columns?: number;
   readOnly?: boolean;

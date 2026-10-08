@@ -163,14 +163,14 @@ function Harness({ children }: { children: ReactNode }) {
   return sync.isLoadingHistory ? null : <>{children}</>;
 }
 
-const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
+const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
 type Fixture = { spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; title?: string };
 const fixture = (file: string): Fixture => (JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8")) as { expected: Fixture }).expected;
 
 const OLD = new Date(CHAT_LOADED_AT - 60_000);
 const NEW = new Date(CHAT_LOADED_AT + 60_000);
 
-function tree(gateway: FakeGateway, result: unknown, createdAt: Date, args: Record<string, unknown> = { template: "confirm" }) {
+function tree(gateway: FakeGateway, result: unknown, createdAt: Date, args: Record<string, unknown> = { title: "Confirm", components: [] }) {
   return (
     <GatewayContext.Provider value={gateway as never}>
       <Harness>
@@ -283,8 +283,8 @@ describe("the chat mount", () => {
   });
 
   it("carries the selection made through the real ChoiceCards view in the envelope's values, keyed as the acceptor keys them", async () => {
-    // The merged choice-cards template: ChoiceCards with value bound to /selection and the footer action choose.
-    const cards = fixture("choice-cards.maximal.json");
+    // The question as it was shown before recipes (choice-cards): ChoiceCards with value bound to /selection and the footer action choose.
+    const cards = fixture("question.maximal.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: cards.title ?? "Which hotel?", spec: cards.spec, data: cards.data, finalActions: cards.finalActions });
     mount(gateway);
@@ -306,9 +306,9 @@ describe("the chat mount", () => {
     expect(String(sent.message).split("\n")[0]).toBe("Which hotel?: choose");
   });
 
-  it("answers the option-list template's one choice with a string, the shape it is seeded with", async () => {
-    // The template seeds a single choice as "" (the form does the same), and ChoicePicker answers in that shape.
-    const list = fixture("option-list.minimal.json");
+  it("answers an option list's one choice with a string, the shape it is seeded with", async () => {
+    // The options card seeds a single choice as "" (the form does the same), and ChoicePicker answers in that shape.
+    const list = fixture("options.minimal.json");
     expect(list.data.selection).toBe("");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Pick a size", spec: list.spec, data: list.data, finalActions: list.finalActions });
@@ -357,7 +357,7 @@ describe("the chat mount", () => {
     await waitFor(() => expect(gateway.calls("agent")).toHaveLength(1));
     const values = (gateway.calls("agent")[0].uiResponse as { values: Record<string, unknown> }).values;
     expect(values["answers/address"]).toBe("me@example.com");
-    // One choice answers with a string, the type the form template seeds (`answers.account: ""`), so the acceptor's seeded-type check takes it.
+    // One choice answers with a string, the type the form seeds (`answers.account: ""`), so the acceptor's seeded-type check takes it.
     expect(values["answers/account"]).toBe("admin");
     expect(Object.keys(values).sort()).toEqual(["answers/account", "answers/address"]);
   });
@@ -457,7 +457,7 @@ describe("the chat mount", () => {
       aui.set({ isRunning: false });
     });
     // A parent re-render with fresh props is not a new card either.
-    rerender(tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD, { template: "confirm", again: true }));
+    rerender(tree(gateway, JSON.stringify({ uiId: UI_ID, status: "waiting" }), OLD, { title: "Confirm", components: [], again: true }));
     await act(async () => {});
     expect(gateway.calls("ui.cards.get")).toHaveLength(1);
     expect(screen.getByText("Delete the draft?")).toBe(surface);
@@ -503,7 +503,7 @@ describe("the chat mount", () => {
     render(
       <GatewayContext.Provider value={gateway as never}>
         <Harness>
-          <UiCardEntry args={{ template: "confirm" }} toolCallId="call-2" result={JSON.stringify({ uiId: "ui_bcdefghijklmnopqrstu", status: "waiting" })} isRunning={false} createdAt={NEW} />
+          <UiCardEntry args={{ title: "Confirm", components: [] }} toolCallId="call-2" result={JSON.stringify({ uiId: "ui_bcdefghijklmnopqrstu", status: "waiting" })} isRunning={false} createdAt={NEW} />
         </Harness>
       </GatewayContext.Provider>,
     );
@@ -535,7 +535,7 @@ describe("the chat mount", () => {
   });
 
   it("reopens through the cross at the answer's numbers with no values, and on acceptance unlocks the card in place with the answer still chosen", async () => {
-    const cards = fixture("choice-cards.minimal.json");
+    const cards = fixture("question.minimal.json");
     // The runtime writes the answer into the data model at its bound path (runtime-fixes, live fault 3).
     const answered = { ...cards.data, selection: "opt-1" };
     const gateway = new FakeGateway();
@@ -588,7 +588,7 @@ describe("the chat mount", () => {
   });
 
   it("leaves focus where it is when the person has moved on before the reopen lands", async () => {
-    const cards = fixture("choice-cards.minimal.json");
+    const cards = fixture("question.minimal.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
     const { container } = mount(gateway);
@@ -663,7 +663,7 @@ describe("the chat mount", () => {
   });
 
   it("reload parity: an answered choice shows the option chosen, read from the card's data", async () => {
-    const cards = fixture("choice-cards.minimal.json");
+    const cards = fixture("question.minimal.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
     // The chat's own row names the answer, as it does after a reload.
@@ -835,11 +835,12 @@ describe("the runtime's word on a card: ui.cards.changed", () => {
     expect(document.querySelector('[data-ui-cards="surface"]')).toBe(surfaceNode);
   });
 
-  it("draws a template card filled again by the agent's patch: the new layout replaces the old in the same mount", async () => {
-    // The operator's report (2026-10-08): an items card shown without pictures, then patched with them.
-    // The runtime fills the template again, so the revision brings a new spec as well as new data.
-    const rows = fixture("items.minimal.json");
-    const pictured = fixture("items.deck.json");
+  it("draws a revision that brings a new layout: the new spec replaces the old in the same mount", async () => {
+    // The operator's report (2026-10-08): an items card shown without pictures, then patched with them, when the
+    // runtime still filled such a card again on a patch (before recipes), so the revision brought a new spec as well
+    // as new data. The mount draws whatever spec a revision brings.
+    const rows = fixture("results.items-minimal.json");
+    const pictured = fixture("deck.cars.json");
     const gateway = new FakeGateway();
     gateway.card = record({ title: "Cars", spec: rows.spec, data: rows.data, finalActions: [], wait: false });
     mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
@@ -1004,7 +1005,7 @@ describe("the card in the thread's follow", () => {
 
 describe("the head of a card built from components", () => {
   // The live hotels check (planning/ui-cards/lanes/live-check.md, fault 3): `ui_show` stores a title and a summary with
-  // every card, a template draws them as its head, and a card the agent composed drew neither.
+  // every card, a card shown before recipes draws them as its head, and a card the agent composed drew neither.
   const STAYS: CardSpec = {
     components: [
       { id: "root", component: "Column", children: ["intro", "stays"] },
@@ -1050,10 +1051,10 @@ describe("the head of a card built from components", () => {
     expect(screen.getAllByRole("heading").map((heading) => heading.textContent)).toEqual(["Casa Ellul"]);
   });
 
-  it("draws no second head on a template card, which heads itself", async () => {
+  it("draws no second head on a card shown before recipes, which heads itself", async () => {
     const gateway = new FakeGateway();
     const confirm = fixture("confirm.maximal.json");
-    gateway.card = record({ title: confirm.title ?? "Confirm", summary: SUMMARY, spec: confirm.spec, data: confirm.data, finalActions: confirm.finalActions, template: { name: "confirm", version: 1, args: {} } });
+    gateway.card = record({ title: confirm.title ?? "Confirm", summary: SUMMARY, spec: confirm.spec, data: confirm.data, finalActions: confirm.finalActions, recipe: { name: "confirm" } });
     mount(gateway);
     await waitFor(() => expect(document.querySelector('[data-ui-cards="surface"]')).not.toBeNull());
     expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
@@ -1110,16 +1111,16 @@ describe("the head of a card built from components", () => {
   });
 });
 
-describe("the head of a template card", () => {
-  // The live check on mai at e09c68255 (planning/ui-cards/lanes/live-check-2.md, item 8): a template card drew its
+describe("the head of a card shown before recipes", () => {
+  // The live check on mai at e09c68255 (planning/ui-cards/lanes/live-check-2.md, item 8): such a card drew its
   // data's description under its title where a composed card draws the record's summary. One rule for both now: the
-  // record's summary under the title when the record has one, else the template's own line, never both.
+  // record's summary under the title when the record has one, else the card's own line, never both.
   const status = fixture("status.demo.json");
   const SUMMARY = "Status based on your figures";
   const LINE = status.data.description as string;
   const statusCard = (extra: Partial<CardRecord> = {}) =>
-    record({ title: "Site move", spec: status.spec, data: status.data, finalActions: [], wait: false, template: { name: "status", version: 1, args: {} }, ...extra });
-  /** The status card as the template draws it with no line of its own: the title alone in the head beside the pill. */
+    record({ title: "Site move", spec: status.spec, data: status.data, finalActions: [], wait: false, recipe: { name: "status" }, ...extra });
+  /** The status card with no line of its own, as it was stored: the title alone in the head beside the pill. */
   const bare = {
     spec: {
       components: status.spec.components
@@ -1129,7 +1130,7 @@ describe("the head of a template card", () => {
     data: Object.fromEntries(Object.entries(status.data).filter(([key]) => key !== "description")),
   };
 
-  it("draws the record's summary under the template's title in place of the template's line, the live pill still on the title's line", async () => {
+  it("draws the record's summary under the card's title in place of its own line, the live pill still on the title's line", async () => {
     const gateway = new FakeGateway();
     gateway.card = statusCard({ summary: SUMMARY });
     mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
@@ -1137,13 +1138,13 @@ describe("the head of a template card", () => {
     const summary = screen.getByText(SUMMARY);
     expect(screen.queryByText(LINE)).toBeNull();
     expect(title.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    // Drawn by the template, in its own head, so the pill keeps its place: no second head over the card.
+    // Drawn in the card's own head, so the pill keeps its place: no second head over the card.
     expect(document.querySelector('[data-ui-cards="head"]')).toBeNull();
     expect(screen.getAllByRole("heading", { name: "Site move" })).toHaveLength(1);
     expect(summary.closest(".uc-row")).toBe(title.closest(".uc-row"));
   });
 
-  it("draws the summary under the title of a template that has no line of its own", async () => {
+  it("draws the summary under the title of a card that has no line of its own", async () => {
     const gateway = new FakeGateway();
     gateway.card = statusCard({ summary: SUMMARY, spec: bare.spec as CardSpec, data: bare.data });
     mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));
@@ -1154,7 +1155,7 @@ describe("the head of a template card", () => {
     expect(document.querySelector('[data-ui-cards="diagnostics"]')).toBeNull();
   });
 
-  it("keeps the template's own line when the record has no summary, and draws the title alone when there is neither", async () => {
+  it("keeps the card's own line when the record has no summary, and draws the title alone when there is neither", async () => {
     const gateway = new FakeGateway();
     gateway.card = statusCard();
     const view = mount(gateway, JSON.stringify({ uiId: UI_ID, status: "shown" }));

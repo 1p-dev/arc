@@ -118,7 +118,7 @@ function Harness({ rows, isRunning }: { rows: RawChatMessage[]; isRunning: boole
   );
 }
 
-const showArgs = (n: number) => ({ template: "confirm", data: { title: `Card ${n}` }, title: `Card ${n}` });
+const showArgs = (n: number) => ({ title: `Card ${n}`, components: [{ id: "root", component: "Text", text: `Card ${n}` }], finalActions: ["confirm"] });
 const showResult = (n: number) => JSON.stringify({ uiId: `ui_card${String(n).padStart(16, "0")}`, status: "waiting", actions: ["confirm"], final: ["confirm"] });
 
 /** One settled turn as the transcript holds it: the question, the ui_show call, its result, the reply's words. */

@@ -1,5 +1,5 @@
 /**
- * What a list template's rows need from the components (DECISIONS 44 and 46):
+ * What a list recipe's rows need from the components (DECISIONS 44 and 46):
  * a Card listed in a List is a row card on its own light surface; a part one
  * item lacks, in a row bound to parts others have, draws nothing (no empty
  * line, pill, link or toggle); and an item without a picture keeps the

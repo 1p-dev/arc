@@ -10,7 +10,7 @@ const OPTIONS = [
   { label: "Post", value: "post" },
 ];
 
-/** Seeded the way the templates seed: one choice as a string (`""`), several as a list. */
+/** Seeded the way the cards seed: one choice as a string (`""`), several as a list. */
 function Controlled(props: Partial<ChoicePickerProps> & Partial<HostProps> & { initial?: string | string[]; spy?: (value: string | string[]) => void }) {
   const { initial = props.variant === "multipleSelection" ? [] : "", spy, ...rest } = props;
   const [value, setValue] = useState<string | string[]>(initial);

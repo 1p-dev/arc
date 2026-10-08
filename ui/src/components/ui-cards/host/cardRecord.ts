@@ -20,7 +20,11 @@ export type CardRecord = {
   summary?: string;
   spec: CardSpec;
   data: Record<string, unknown>;
-  template?: { name: string; version: number; args: Record<string, unknown> };
+  /**
+   * The a2ui recipe a card shown before recipes was first shown from, by the name the migration kept (DECISIONS 60):
+   * such a card is its stored components and heads itself. A card an agent sends carries none.
+   */
+  recipe?: { name: string };
   finalActions: string[];
   wait: boolean;
   round: number;

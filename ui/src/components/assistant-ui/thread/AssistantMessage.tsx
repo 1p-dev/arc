@@ -211,14 +211,14 @@ function useMessageSegments(message: MessageState) {
       promptIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "ui_show") {
       // An agent card gets its own segment, drawn by the card mount, once the
-      // call's result names the card. A call still running, a template's guide
-      // (`ui_show` with a template and no data answers with the template's
-      // teaching, DECISIONS 49) and a refused call show nothing, so they are
-      // no segment: they hold no place in the reply and ask for no rule. As
-      // segments they drew a 96 px placeholder while running that vanished
-      // when the guide came back, and a rule apiece over nothing once
-      // settled: three guide calls were three empty bands in the reply and
-      // the chat stepped up and back three times (2026-10-08).
+      // call's result names the card. A call still running, a recipe fetched
+      // to start from (`ui_show` with only `recipe` answers with the recipe
+      // and shows nothing, DECISIONS 60) and a refused call show nothing, so
+      // they are no segment: they hold no place in the reply and ask for no
+      // rule. As segments they drew a 96 px placeholder while running that
+      // vanished when the answer came back, and a rule apiece over nothing
+      // once settled: three such calls were three empty bands in the reply
+      // and the chat stepped up and back three times (2026-10-08).
       if (!readUiId(part.result)) continue;
       push({
         kind: "ui-card",

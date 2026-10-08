@@ -2,7 +2,7 @@
 /**
  * A Grid's columns against its tiles (planning/ui-cards/lanes/layout-3.md, fault 1). The live check on mai drew the
  * agent's `Grid` with `columns: 2` of picture tiles four to a row with a lone fifth, because one rule made every Card
- * in a Grid a stat tile. A stat tile is the figure the status, stats and recipe templates draw (its name on an
+ * in a Grid a stat tile. A stat tile is the figure the status, stats and cooking cards draw (its name on an
  * overline, the figure under it): those grids keep the demo's four to a row. Any other grid of tiles honours the
  * columns it was given.
  *
@@ -19,7 +19,7 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION } from "../host/canon";
 import type { CardRecord, CardSpec } from "../host/cardRecord";
 
 const STYLES = path.resolve(__dirname, "../styles/components.css");
-const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
+const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
 
 /** The top-level rules of components.css that place a grid or style a tile; at-rules are left out. */
 function gridRules(): string {
@@ -51,7 +51,7 @@ beforeAll(() => {
 afterAll(() => sheet.remove());
 
 let serial = 0;
-function card(spec: CardSpec, data: Record<string, unknown>, template?: string): CardRecord {
+function card(spec: CardSpec, data: Record<string, unknown>, recipe?: string): CardRecord {
   serial += 1;
   return {
     version: A2UI_VERSION,
@@ -62,7 +62,7 @@ function card(spec: CardSpec, data: Record<string, unknown>, template?: string):
     title: "A card",
     spec,
     data,
-    ...(template ? { template: { name: template, version: 1, args: {} } } : {}),
+    ...(recipe ? { recipe: { name: recipe } } : {}),
     finalActions: [],
     wait: false,
     round: 1,
@@ -126,11 +126,11 @@ describe("a Grid of tiles", () => {
     expect(columnsOf(grid)).not.toMatch(FOUR_UP);
   });
 
-  it("keeps the stat tiles of the stats, status and recipe templates four to a row", () => {
+  it("keeps the stat tiles of the stats, status and cooking cards four to a row", () => {
     for (const [file, name, label] of [
       ["stats.demo.json", "stats", "Orders"],
       ["status.demo.json", "status", "Photos"],
-      ["recipe.demo.json", "recipe", "Prep"],
+      ["cooking.demo.json", "recipe", "Prep"],
     ] as const) {
       const { spec, data } = fixture(file);
       const view = draw(card(spec, data, name));

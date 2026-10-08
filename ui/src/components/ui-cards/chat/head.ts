@@ -1,18 +1,18 @@
 /**
- * The head of a card: the record's title over one line, the record's summary when it has one, else the template's
- * own line, never both, and nothing when neither (planning/ui-cards/lanes/layout-3.md, fault 4). The same rule for a
- * card built from components (`cardHead`, drawn by the mount) and a template card (`withHeadLine`, drawn by the
- * template in its own head).
+ * The head of a card: the record's title over one line, the record's summary when it has one, else the card's own
+ * line, never both, and nothing when neither (planning/ui-cards/lanes/layout-3.md, fault 4). The same rule for a
+ * card built from components (`cardHead`, drawn by the mount) and a card shown before recipes (`withHeadLine`,
+ * drawn in its own head).
  *
  * The head of a card an agent built from components (planning/ui-cards/lanes/thread-2.md, fault 1).
  *
- * `ui_show` stores a title and a summary with every card (BUILD.md S2). A template draws them itself, as the
- * heading part at the top of its root column (`runtime/src/ui-cards/templates/catalogue/parts.ts`, `heading`);
- * a card composed from components carries them only in the record, so the mount draws them over the card
+ * `ui_show` stores a title and a summary with every card (BUILD.md S2). A card shown before recipes draws them
+ * itself, as the heading the retired expander put at the top of its root column (DECISIONS 60: its components are
+ * frozen, and it carries `recipe`); a card composed from components carries them only in the record, so the mount draws them over the card
  * (chat/CardHead.tsx), the title as the reply's 15 px line and the summary as the quiet line under it, the
  * demo's stays head ("Three nights in Munich" over "Fri 17 to Mon 20 Oct · 1 room").
  *
- * The card's own head wins: nothing is drawn over a template, over a form that names itself, or over a card
+ * The card's own head wins: nothing is drawn over a card shown before recipes, over a form that names itself, or over a card
  * whose root column opens with a heading or with the title's own words (a summary drawn over a card that
  * says its title would sit above that title). A summary the card already says as one of its first lines is
  * not said twice. Decided from the record alone, so a reload and a second tab draw the same head.
@@ -57,8 +57,8 @@ function textOf(component: Component, data: unknown): string | null {
   return null;
 }
 
-export function cardHead(card: Pick<CardRecord, "title" | "summary" | "template" | "spec" | "data">): CardHeadText | null {
-  if (card.template) return null;
+export function cardHead(card: Pick<CardRecord, "title" | "summary" | "recipe" | "spec" | "data">): CardHeadText | null {
+  if (card.recipe) return null;
   const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
   const byId = new Map(components.map((component) => [component.id, component]));
   const root = byId.get("root");
@@ -100,18 +100,19 @@ export function cardHead(card: Pick<CardRecord, "title" | "summary" | "template"
 }
 
 /**
- * A template card's head, by the same rule (fault 4). A template heads itself (`parts.ts`, `heading`): its title
- * (`Text#title`, bound to /title), then its line (`Text#description`, bound to /description), in its root column or
- * in the head row beside a status card's live pill. When the record has a summary, the summary is that line: it is
- * drawn as the data's /description, and a template with no line of its own gains one under its title, in the same
- * column, so the pill keeps its place on the title's line. Without a summary the card is drawn as it was stored.
+ * The head of a card shown before recipes, by the same rule (fault 4). Such a card heads itself (the retired
+ * expander's heading): its title (`Text#title`, bound to /title), then its line (`Text#description`, bound to
+ * /description), in its root column or in the head row beside a status card's live pill. When the record has a
+ * summary, the summary is that line: it is drawn as the data's /description, and a card with no line of its own
+ * gains one under its title, in the same column, so the pill keeps its place on the title's line. Without a
+ * summary the card is drawn as it was stored.
  *
  * A card whose title is followed by its own words (a confirm's body, a question's prompt) keeps them: they are what
  * the card asks, not a line under a title. Decided from the record alone, so a reload and a second tab draw the same.
  */
 export function withHeadLine(card: CardRecord): CardRecord {
   const summary = typeof card.summary === "string" ? card.summary.trim() : "";
-  if (!card.template || !summary) return card;
+  if (!card.recipe || !summary) return card;
   const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
   const title = components.find((component) => component.id === "title");
   if (title?.component !== "Text" || !boundTo(title, "/title")) return card;

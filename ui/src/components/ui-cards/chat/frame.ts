@@ -3,7 +3,7 @@
  * v3: planning/ui-cards/demo/easy-cards-v2.html and DEMO-LOG "v3").
  *
  * A card is part of the agent's reply. A frame, the card's own surface
- * around it, is kept for the question (`choice-cards`), the confirm, the form
+ * around it, is kept for the question, the confirm, the form
  * (a FormFlow root, `form`) and an input with a submit (the
  * reorder, a checklist, an option list). Everything else sits directly in
  * the reply with no outer surface, its rows or faces carrying their own: a
@@ -11,9 +11,9 @@
  * that waits for a pick (places, stays, flights), whose selection footer is
  * a line under its rows.
  *
- * Decided from the card itself (its template, its spec and its final
+ * Decided from the card itself (its recipe, its spec and its final
  * actions), so the same card is framed or not on every page, reload and tab.
- * A card an agent composed without a template follows the same shapes: an
+ * A card an agent composed follows the same shapes: an
  * input with a submit, a question (a choice drawn as cards, with no pictures
  * and no other collection beside it), or a card of buttons alone is framed; a
  * list, a grid, a deck, tabs, a choice drawn as rows, picture cards to pick
@@ -23,8 +23,12 @@ import type { CardRecord } from "../host/cardRecord";
 
 export type CardFrame = "frame" | "bare";
 
-/** The templates that are one object with a footer or a submit: the question, the confirm and the form. */
-const FRAMED_TEMPLATES: ReadonlySet<string> = new Set(["choice-cards", "confirm", "form"]);
+/**
+ * Cards shown before recipes that are one object with a footer or a submit, by the recipe name the migration kept
+ * (DECISIONS 60; only such a card carries one): the question (under its old name, `choice-cards`), the confirm and
+ * the form.
+ */
+const FRAMED_RECIPES: ReadonlySet<string> = new Set(["choice-cards", "confirm", "form"]);
 /**
  * The canon owns these two lists (`INPUT_COMPONENT_NAMES`, `COLLECTION_COMPONENT_NAMES`). This module is in the
  * chat page's eager graph, which carries no catalogue (`host/eager-graph.test.ts`), so it restates them and
@@ -88,17 +92,17 @@ export function asksForInput(card: Pick<CardRecord, "spec" | "finalActions" | "w
   return components.some((component) => typeof component.component === "string" && INPUTS.has(component.component));
 }
 
-export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "template"> & { data?: unknown }): CardFrame {
+export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "recipe"> & { data?: unknown }): CardFrame {
   const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
   const root = components.find((component) => component.id === "root");
   if (root?.component === "FormFlow") return "frame";
-  const template = typeof card.template?.name === "string" ? card.template.name : null;
-  if (template && FRAMED_TEMPLATES.has(template)) return "frame";
+  const recipe = typeof card.recipe?.name === "string" ? card.recipe.name : null;
+  if (recipe && FRAMED_RECIPES.has(recipe)) return "frame";
   const waits = Array.isArray(card.finalActions) && card.finalActions.length > 0;
   if (!waits) return "bare";
   const types = components.map((component) => component.component);
   const hasInput = types.some((type) => typeof type === "string" && INPUTS.has(type)) || components.some(checklist);
-  if (template) return hasInput ? "frame" : "bare";
+  if (recipe) return hasInput ? "frame" : "bare";
   // A choice drawn as cards is the question, and framed, only when it is the card's one collection and no option has a
   // picture: picture cards are stays to pick (the demo's two-up stays), and a choice beside a table, tabs or a list is
   // the pick under a display (a compare, a plan review); those sit in the reply as the demo draws them.

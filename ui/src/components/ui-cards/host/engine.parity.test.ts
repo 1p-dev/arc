@@ -1,7 +1,7 @@
 // The lean applier (engine.ts, "The applier") against the engine's own
 // `MessageProcessor`, which it replaced to keep the other protocol versions
 // out of the cards chunk (planning/ui-cards/lanes/perf.md). Every accepted
-// template fixture, and a set of refusals, is run through both: the same
+// card fixture, and a set of refusals, is run through both: the same
 // outcome, the same error code, the same component validation text, and the
 // same surfaces afterwards (component types and props, and the data model).
 // This is the one file besides engine.ts allowed to import the package
@@ -16,7 +16,7 @@ import { cardMessages, type CardSpec } from "./cardRecord";
 import { Engine, type A2uiMessage, type EngineSurface, type ViewApi } from "./engine";
 import { VIEWS } from "./registry";
 
-const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/templates/fixtures");
+const FIXTURES = path.resolve(__dirname, "../../../../../runtime/src/ui-cards/recipes/fixtures");
 const CATALOGUE = `${CATALOGUE_ID}@${CATALOGUE_VERSION}`;
 const SURFACE = "ui_paritycard000001";
 

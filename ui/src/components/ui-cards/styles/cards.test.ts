@@ -205,7 +205,7 @@ describe("rules", () => {
     expect([...seen].filter(([, count]) => count > 1).map(([key]) => key)).toEqual([]);
   });
 
-  it("draws every class it styles from a component, with no class built from a template string", () => {
+  it("draws every class it styles from a component, with no class built from an interpolated string", () => {
     const source = sourceText();
     const classes = [...new Set([...css.matchAll(/\.(uc-[a-z0-9-]+)/g)].map((match) => match[1]))];
     expect(classes.length).toBeGreaterThan(100);
@@ -744,7 +744,7 @@ describe("the recipes lane's batch 3 against the demo (lane cards-polish)", () =
     expect(find(".ui-card .uc-disc-inner .uc-facts dd")).toMatch(/font-weight:\s*400/);
   });
 
-  it("draws a stay drawn through a template as the demo's stay tile: its picture flush and 132 px tall, 12 px in, 16 px corners, lines 4 px apart (4, 5)", () => {
+  it("draws a stay drawn through a template child as the demo's stay tile: its picture flush and 132 px tall, 12 px in, 16 px corners, lines 4 px apart (4, 5)", () => {
     const pic = '.ui-card .uc-choice:not([data-layout="row"]) > .uc-choice-slot > .uc-column > .uc-figure[data-variant="header"]:first-child';
     expect(find(pic)).toMatch(/margin:\s*calc\(-1 \* var\(--uc-pad-tile\)\)/);
     expect(find(`${pic} .uc-img-box`)).toMatch(/aspect-ratio:\s*auto;\s*height:\s*132px/);

@@ -2,11 +2,12 @@
 // A `ui_show` call that names no card is no part of the reply (lane
 // cards-chat-jerk, 2026-10-08). The operator's chat
 // (agent:main:aa:27907325-...) asked Wanda for hotels with a team-chat send,
-// then called `ui_show` three times with a template and no data, which the
-// runtime answers with the template's guide (DECISIONS 49), then wrote "Wanda
-// is checking...". Each guide call was a card segment: running, it held a
-// 96 px placeholder that vanished when the guide came back (the chat stepped
-// up and back); settled, it drew nothing but still counted as content, so the
+// then called `ui_show` three times for a card to start from, which shows
+// nothing (then the guides of DECISIONS 49; now `ui_show` with only `recipe`,
+// which answers with the recipe, DECISIONS 60), then wrote "Wanda is
+// checking...". Each such call was a card segment: running, it held a 96 px
+// placeholder that vanished when the answer came back (the chat stepped up
+// and back); settled, it drew nothing but still counted as content, so the
 // next message of the reply drew a rule under it: three rules over nothing,
 // "three empty spaces". Rendered through the assistant message, with the card
 // mount captured and the real `readUiId`.
@@ -68,8 +69,16 @@ vi.mock("@/components/assistant-ui/thread/smart-text", () => ({
 
 const UI_ID = "ui_uy36m2jsvhupgeculoal";
 const CARD_RESULT = JSON.stringify({ uiId: UI_ID, status: "waiting", actions: [], final: ["choose"], message: "Card shown." });
-const guideResult = (template: string) =>
-  JSON.stringify({ status: "guide", template, version: 2, purpose: "Stays: stay total large, nightly small", message: "Fill the template and call ui_show again." });
+const recipeResult = (recipe: string) =>
+  JSON.stringify({
+    status: "recipe",
+    recipe,
+    when: "Hotels or rentals to pick from: a picture, the area, the total and the nightly price.",
+    vary: "The stays, their pictures and prices; the pick's label.",
+    title: "Three nights in Munich",
+    components: [{ id: "root", component: "Column", children: [] }],
+    message: "Adapt this card and call ui_show with your own title and components.",
+  });
 
 const teammate = {
   type: "tool-call",
@@ -78,12 +87,12 @@ const teammate = {
   args: { action: "start", agentId: "wanda", message: "Find 4 to 6 hotels" },
   result: JSON.stringify({ status: "accepted", replyId: "r1" }),
 };
-const guideCall = (id: string, template: string, extra: Record<string, unknown> = {}) => ({
+const recipeCall = (id: string, recipe: string, extra: Record<string, unknown> = {}) => ({
   type: "tool-call",
   toolCallId: id,
   toolName: "ui_show",
-  args: { title: "Hotel ideas", template },
-  result: guideResult(template),
+  args: { recipe },
+  result: recipeResult(recipe),
   ...extra,
 });
 
@@ -111,16 +120,16 @@ describe("a ui_show call that names no card", () => {
     resetSequencesForTest();
   });
 
-  it("the operator's reply: three guide calls after a team-chat send draw no mount and no rule", () => {
+  it("the operator's reply: three recipe calls after a team-chat send draw no mount and no rule", () => {
     renderParts(
       [
         teammate,
-        guideCall("call-g1", "hotels", { messageStart: true }),
-        guideCall("call-g2", "choice-cards", { messageStart: true }),
-        guideCall("call-g3", "items", { messageStart: true }),
+        recipeCall("call-g1", "stays", { messageStart: true }),
+        recipeCall("call-g2", "question", { messageStart: true }),
+        recipeCall("call-g3", "results", { messageStart: true }),
         { type: "text", text: "Wanda is checking a mix of easy escapes and more adventurous stays.", messageStart: true },
       ],
-      "assistant-guides",
+      "assistant-recipes",
     );
     expect(screen.getByText(/Wanda is checking/)).toBeInTheDocument();
     expect(screen.queryByRole("separator")).not.toBeInTheDocument();
@@ -128,21 +137,21 @@ describe("a ui_show call that names no card", () => {
     expect(captured.card).toHaveLength(0);
   });
 
-  it("a guide call between two messages that read leaves the one rule a further message draws", () => {
+  it("a recipe call between two messages that read leaves the one rule a further message draws", () => {
     renderParts(
       [
         { type: "text", text: "Let me find the right card." },
-        guideCall("call-g1", "items", { messageStart: true }),
+        recipeCall("call-g1", "results", { messageStart: true }),
         { type: "text", text: "Here is what I found.", messageStart: true },
       ],
-      "assistant-guide-between",
+      "assistant-recipe-between",
     );
     expect(screen.getAllByRole("separator")).toHaveLength(1);
     expect(captured.card).toHaveLength(0);
   });
 
-  it("a reply of guide calls alone settles as its footer line, with no body", () => {
-    const { container } = renderParts([guideCall("call-g1", "hotels"), guideCall("call-g2", "items", { messageStart: true })], "assistant-guides-only");
+  it("a reply of recipe calls alone settles as its footer line, with no body", () => {
+    const { container } = renderParts([recipeCall("call-g1", "stays"), recipeCall("call-g2", "results", { messageStart: true })], "assistant-recipes-only");
     expect(container.querySelector('[data-reply-steps-only="true"]')).not.toBeNull();
     expect(captured.card).toHaveLength(0);
   });
@@ -150,7 +159,7 @@ describe("a ui_show call that names no card", () => {
   it("a call still running holds no place: no placeholder until its result names the card", () => {
     testState.threadRunning = true;
     const { container } = renderParts(
-      [{ type: "tool-call", toolCallId: "call-live", toolName: "ui_show", args: { title: "Hotel ideas", template: "items" } }],
+      [{ type: "tool-call", toolCallId: "call-live", toolName: "ui_show", args: { title: "Hotel ideas", components: [] } }],
       "assistant-running-call",
     );
     expect(captured.card).toHaveLength(0);
@@ -167,8 +176,8 @@ describe("a ui_show call that names no card", () => {
           type: "tool-call",
           toolCallId: "call-refused",
           toolName: "ui_show",
-          args: { title: "Hotel ideas", template: "items", data: { items: "six" } },
-          result: JSON.stringify({ error: "ui_invalid", errors: [{ path: "/items", message: "must be array" }] }),
+          args: { title: "Hotel ideas", components: [{ id: "root", component: "Marquee" }] },
+          result: JSON.stringify({ error: "ui_invalid", errors: [{ path: "/components/0/component", message: "unknown component Marquee" }] }),
           isError: true,
           messageStart: true,
         },
@@ -183,12 +192,12 @@ describe("a ui_show call that names no card", () => {
     renderParts(
       [
         { type: "text", text: "Here are six." },
-        guideCall("call-g1", "items", { messageStart: true }),
+        recipeCall("call-g1", "results", { messageStart: true }),
         {
           type: "tool-call",
           toolCallId: "call-card",
           toolName: "ui_show",
-          args: { title: "Pick a travel mood", template: "items", data: { title: "Six hotel-led escapes", items: [] } },
+          args: { title: "Pick a travel mood", components: [{ id: "root", component: "Column", children: [] }], data: { items: [] } },
           result: CARD_RESULT,
           messageStart: true,
         },
@@ -204,7 +213,7 @@ describe("a ui_show call that names no card", () => {
   it("control: a card id behind the runtime's note before the result still mounts the card", () => {
     const noted = `Tool succeeded after an earlier failure.\n---\n${CARD_RESULT}`;
     renderParts(
-      [{ type: "tool-call", toolCallId: "call-noted", toolName: "ui_show", args: { title: "Hotels", template: "items" }, result: noted }],
+      [{ type: "tool-call", toolCallId: "call-noted", toolName: "ui_show", args: { title: "Hotels", components: [] }, result: noted }],
       "assistant-noted",
     );
     expect(captured.card).toHaveLength(1);

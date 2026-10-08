@@ -4,7 +4,7 @@
  * mock reply. The lane's own cases are written here: the operator's hotel card (its shape with the Grand Hotel Gozo
  * data), the same card in the block order of the operator's preferred card (chat e57f9f8b), a product with a price and
  * features, a place with a strip of three pictures, two hotel cards as tiles in a Grid, and a Card as a tab panel.
- * More cases (the live records, the template controls) are read from an untracked JSON file when `?cases=<url>` names
+ * More cases (the live records, the stored cards as controls) are read from an untracked JSON file when `?cases=<url>` names
  * one. `?only=<id>,<id>`, `?theme=dark`. Served by `vite` from `ui/` at `/dev-cards/gallery-polish.html`; nothing here
  * ships.
  */

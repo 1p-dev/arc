@@ -7,7 +7,7 @@ import type { CardRecord } from "../host/cardRecord";
 import { cardHead } from "./head";
 
 type Spec = CardRecord["spec"]["components"];
-const card = (components: Spec, title = "Gozo, with room to breathe", summary = "Five stays for a family of three"): Pick<CardRecord, "title" | "summary" | "template" | "spec" | "data"> => ({
+const card = (components: Spec, title = "Gozo, with room to breathe", summary = "Five stays for a family of three"): Pick<CardRecord, "title" | "summary" | "recipe" | "spec" | "data"> => ({
   title,
   summary,
   spec: { components },
@@ -17,6 +17,11 @@ const card = (components: Spec, title = "Gozo, with room to breathe", summary = 
 describe("cardHead", () => {
   it("draws the record's title and summary over a card that does not head itself", () => {
     expect(cardHead(card([{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: [] }]))).toEqual({ title: "Gozo, with room to breathe", summary: "Five stays for a family of three" });
+  });
+
+  it("draws nothing over a card shown before recipes, which heads itself, by the recipe the wire sends", () => {
+    const components: Spec = [{ id: "root", component: "Card", child: "b" }, { id: "b", component: "Column", children: [] }];
+    expect(cardHead({ ...card(components), recipe: { name: "status" } })).toBeNull();
   });
 
   it("draws nothing over a card whose root column opens with a heading", () => {

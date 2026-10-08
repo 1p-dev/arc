@@ -734,7 +734,7 @@ describe("a rule between the messages of one reply", () => {
     renderParts(
       [
         { type: "text", text: "Three good options with a table tonight." },
-        { type: "tool-call", toolCallId: "card-1", toolName: "ui_show", args: { template: "restaurants" }, result: { ok: true, uiId: "ui_1" } },
+        { type: "tool-call", toolCallId: "card-1", toolName: "ui_show", args: { title: "Tables tonight", components: [] }, result: { ok: true, uiId: "ui_1" } },
         { type: "text", text: "All three can take four at 19:30.", messageStart: true },
         search("tool-2", { messageStart: true }),
         { type: "text", text: "Booked.", messageStart: true },

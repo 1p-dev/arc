@@ -39,7 +39,7 @@ document.documentElement.classList.toggle("dark", theme === "dark");
 document.body.classList.add("bg-background", "text-foreground");
 const shows = (section: string) => !only || only.includes(section);
 
-/** The live form's spec, as `ui.cards.get` returned it on mai (the `form` template, version 3). */
+/** The live form's spec, as `ui.cards.get` returned it on mai (the form shown before recipes, version 3). */
 const FORM_SPEC: CardSpec = {
   root: "root",
   components: [

@@ -1,7 +1,7 @@
 /**
  * The record's title and summary over a card built from components (chat/head.ts): the title as a heading at
- * the reply's size, the summary as the quiet line under it. Styled in styles/chat.css beside the template
- * head it matches; it adds no frame.
+ * the reply's size, the summary as the quiet line under it. Styled in styles/chat.css to match the head a card
+ * shown before recipes draws itself; it adds no frame.
  */
 import { Suspense } from "react";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";

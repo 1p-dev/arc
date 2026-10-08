@@ -6,7 +6,7 @@
  *
  * It first writes `responsive-cases.json` beside the page from the live records the lane captured on mai
  * (`.local/cards-shots/responsive/live-before/records.json`, `--records` to override), layout-3's picture tiles from
- * the second live check, the template fixtures and the composed cases below. Per width and case: a screenshot of the
+ * the second live check, the stored cards' fixtures and the composed cases below. Per width and case: a screenshot of the
  * section and the lane's measure (responsive-measure.mjs: feature pictures beside or above their text, each fact's
  * label and value baselines and columns, thin text columns, a heading's badge, grid columns). Writes result.json.
  * Chrome is the keyring-free launch (DECISIONS 34).
@@ -38,7 +38,7 @@ mkdirSync(out, { recursive: true });
 // ── The cases ────────────────────────────────────────────────────────────────────────────────────────────────────
 const live = JSON.parse(readFileSync(recordsPath, "utf8"));
 const check2 = JSON.parse(readFileSync(`${shared}/live-check-2/2026-10-08T10-56-48Z/card-records-deck.json`, "utf8"));
-const fixtures = path.join(repo, "runtime/src/ui-cards/templates/fixtures");
+const fixtures = path.join(repo, "runtime/src/ui-cards/recipes/fixtures");
 const open = (card) => ({ ...card, state: "open", revision: 1, round: 1, answeredEntryId: null });
 let serial = 0;
 function record(spec, data, extra = {}) {
@@ -75,7 +75,7 @@ function withPictures(data) {
 function fixture(name) {
   const f = JSON.parse(readFileSync(path.join(fixtures, `${name}.json`), "utf8"));
   const e = f.expected;
-  return record(e.spec, withPictures(e.data), { title: e.title ?? name, template: { name: name.split(".")[0], version: 1, args: {} }, finalActions: e.finalActions ?? [], wait: e.wait ?? false });
+  return record(e.spec, withPictures(e.data), { title: e.title ?? name, recipe: { name: f.input.name }, finalActions: e.finalActions ?? [], wait: e.wait ?? false });
 }
 
 const operator = live.ui_zxofcxsg2jnceff4pbu4;
@@ -188,14 +188,14 @@ const cases = [
   live.ui_n4knjcnehnuypkhkfmrd && { id: "gozo-stays", label: "the accommodation reference: Gozo stays (chat 27907325)", record: open(live.ui_n4knjcnehnuypkhkfmrd) },
   { id: "valletta-tiles", label: "layout-3's picture tiles with descriptions (live-check-2 turn 1)", record: open(check2.ui_gnojzcyj2rjxidkfvclj.card) },
   ...Object.entries(composed).map(([id, rec]) => ({ id, label: rec.title, record: rec })),
-  { id: "hotels-strip", label: "template rows with a thumbnail and a strip (hotels.strip)", record: fixture("hotels.strip") },
-  { id: "hotels-rows", label: "template rows without pictures (hotels.to-read)", record: fixture("hotels.to-read") },
-  { id: "restaurants-rows", label: "template rows (restaurants.to-read)", record: fixture("restaurants.to-read") },
-  { id: "detail", label: "the detail template's facts (detail.demo)", record: fixture("detail.demo") },
+  { id: "hotels-strip", label: "list rows with a thumbnail and a strip (stays.strip)", record: fixture("stays.strip") },
+  { id: "hotels-rows", label: "list rows without pictures (stays.to-read)", record: fixture("stays.to-read") },
+  { id: "restaurants-rows", label: "list rows (places.restaurants-to-read)", record: fixture("places.restaurants-to-read") },
+  { id: "detail", label: "the detail card's facts (detail.demo)", record: fixture("detail.demo") },
   { id: "compare", label: "the compare table (compare.demo)", record: fixture("compare.demo") },
   { id: "flights", label: "the flights grid (flights.to-read)", record: fixture("flights.to-read") },
   { id: "stats", label: "stat tiles (stats.demo)", record: fixture("stats.demo") },
-  { id: "recipe", label: "the recipe's time tiles (recipe.demo)", record: fixture("recipe.demo") },
+  { id: "cooking", label: "the cooking card's time tiles (cooking.demo)", record: fixture("cooking.demo") },
   { id: "steps", label: "numbered steps (steps.numbered)", record: fixture("steps.numbered") },
 ].filter(Boolean);
 const shot = only ? cases.filter((c) => only.includes(c.id)) : cases;

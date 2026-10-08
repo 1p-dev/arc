@@ -157,7 +157,7 @@ export const prop = {
     z.union([z.enum(values), dataBinding, functionCall]).describe(ref("DynamicValue", text)),
   /** One child, by component id. */
   child: componentId,
-  /** Children: a list of ids, or a template `{ componentId, path }` over a data list. */
+  /** Children: a list of ids, or a template child `{ componentId, path }` over a data list. */
   children: (text?: string) =>
     z
       .union([z.array(componentId()), z.object({ componentId: componentId(), path: z.string() }).strict()])

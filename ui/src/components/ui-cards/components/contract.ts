@@ -28,7 +28,7 @@ export type CaptureSecret = (input: { name: string; value: string; persist?: Rec
 export type OpenLink = (href: string) => void;
 
 export type ComponentProps<P> = P & {
-  /** The component id from the card. For a DOM id use `useId()`: a template item shares this with its siblings. */
+  /** The component id from the card. For a DOM id use `useId()`: an item of a template child shares this with its siblings. */
   id: string;
   /** The rendered `children` of a container; a single child reference arrives rendered under its own prop name. */
   children?: ReactNode;

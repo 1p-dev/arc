@@ -1,6 +1,6 @@
 /**
  * The sample card the gates render and measure: every one of the five
- * placeholder views, one data binding, one template list and two actions, in
+ * placeholder views, one data binding, one template child list and two actions, in
  * the flat v0.9.1 wire shape and the S2 record around it.
  */
 import type { CardRecord } from "../cardRecord";

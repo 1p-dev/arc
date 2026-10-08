@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-// The surface over the templates lane's fixtures (runtime/src/ui-cards/templates/fixtures,
+// The surface over the stored cards' fixtures (runtime/src/ui-cards/recipes/fixtures,
 // `expected` is a flat-shape CardSpec plus data): every accepted fixture draws
 // through the real engine and the merged registry without an engine error, the
 // confirm cards draw completely with the placeholders and dispatch a press
@@ -17,7 +17,7 @@ import { A2UI_VERSION, CATALOGUE_ID, CATALOGUE_VERSION, COMPONENTS, DISMISS_ACTI
 import type { CardRecord, CardSpec } from "./host/cardRecord";
 import { VIEWS, VIEW_COMPONENTS, buildViews } from "./host/registry";
 
-const FIXTURES = path.resolve(__dirname, "../../../../runtime/src/ui-cards/templates/fixtures");
+const FIXTURES = path.resolve(__dirname, "../../../../runtime/src/ui-cards/recipes/fixtures");
 
 type Expected = { ok: true; spec: CardSpec; data: Record<string, unknown>; finalActions: string[]; wait: boolean; title?: string };
 
@@ -62,7 +62,7 @@ const fixtures = loadFixtures();
 const confirmMinimal = fixtures.find((f) => f.file === "confirm.minimal.json")!;
 const confirmMaximal = fixtures.find((f) => f.file === "confirm.maximal.json")!;
 
-describe("UiSurface over the templates lane's fixtures", () => {
+describe("UiSurface over the stored cards' fixtures", () => {
   it("reads real fixtures, accepted and flat", () => {
     expect(fixtures.length).toBeGreaterThanOrEqual(10);
     for (const { file, expected } of fixtures) {

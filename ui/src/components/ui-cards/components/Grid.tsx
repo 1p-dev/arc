@@ -5,7 +5,7 @@
  * on a wide reply. Under 420 px of container width a grid stacks in one column,
  * the phone rule from the demo reviews, except a grid of tiles (a Card directly
  * in a Grid, Card.tsx), which stays two-up while a cell keeps its floor. A stat
- * tile, the figure the status, stats and recipe templates draw (its name on an
+ * tile, the figure the status, stats and cooking recipes draw (its name on an
  * overline first), keeps the demo's rule instead: up to four to a row on a wide
  * reply and two on a phone, its figure strong (styles/components.css).
  */

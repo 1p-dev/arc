@@ -3,7 +3,7 @@
  * A Card inside another Card takes the inner tier (the lighter inset shadow
  * and the 12 px radius), so nested surfaces read as one layered object. A Card
  * that is an item of a List is a row of that list (`data-tier="row"`): the
- * inner tier's light surface, each row on its own, as the list templates draw
+ * inner tier's light surface, each row on its own, as the list recipes draw
  * their items (DECISIONS 44 and 46). A Card that is a cell of a Grid is a
  * tile (`data-tier="tile"`): the surface tier with a tile's tighter padding.
  * A tile that opens with its name on an overline is a stat tile, the demo's
