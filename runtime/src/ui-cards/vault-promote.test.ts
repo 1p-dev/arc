@@ -429,6 +429,18 @@ describe("discarding what was staged", () => {
     expect(material?.toString("utf8")).toBe(OTHER_SECRET);
   });
 
+  it("not on a refused press that carried no secret: another tab's stale press leaves this tab's staging alone", async () => {
+    const { uiId } = await showStripeCard();
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    expect(await press(uiId, { "answers/account": "acct-placeholder" }, { revision: 2 })).toMatchObject({
+      ok: false,
+      reason: "stale_revision",
+    });
+    expect(tickets.size.staged).toBe(1);
+    expect((await press(uiId, { "__vault/stripe_key": grant.ticketId })).ok).toBe(true);
+  });
+
   it("on a press from another chat it discards nothing: the refusal is not about this card's answer", async () => {
     const { uiId } = await showStripeCard();
     const grant = await ticketFor(uiId);
@@ -595,6 +607,21 @@ describe("the ticket's binding at the answer", () => {
 });
 
 describe("the vault's own rules, through the hardened path", () => {
+  it("keeps a capture write-only even when the card names a readable kind", async () => {
+    const { uiId } = await showStripeCard({ persist: { name: "stripe-live", kind: "secure-note", default: true } });
+    const grant = await ticketFor(uiId);
+    tickets.stage(grant.ticket, Buffer.from(SECRET), { persist: true });
+    expect((await press(uiId, { "__vault/stripe_key": grant.ticketId })).ok).toBe(true);
+    const item = await storedStripeItem();
+    expect(item?.metadata.kind).toBe("secure-note");
+    await expect(
+      service.getItem(
+        { principalType: "agent", principalId: "main", agentId: "main", consumer: "test", purpose: "read back" },
+        { itemId: item!.id, mode: "read" },
+      ),
+    ).rejects.toThrow(/captured_write_only|denied/i);
+  });
+
   it("refuses a name another agent owns, gives the lock back and leaves that item as it was", async () => {
     await saveUserPromptVaultCredential(
       { name: "stripe-live", value: OTHER_SECRET, agentId: "worker-a", kind: "api-key" },

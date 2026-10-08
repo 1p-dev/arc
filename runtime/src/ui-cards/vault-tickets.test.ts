@@ -65,9 +65,23 @@ describe("minting", () => {
     expect(tickets.size.tickets).toBe(1);
   });
 
-  it("mints nothing once the store is full rather than evicting a live ticket", () => {
-    const tickets = new CardVaultTickets({ maxTickets: 2 });
-    expect(tickets.issue(SCOPE, ["a", "b", "c"], HOUR).map((grant) => grant.name)).toEqual(["a", "b"]);
+  it("makes room by dropping the oldest ticket that holds nothing staged, and never one that does", () => {
+    const c = clock();
+    const tickets = new CardVaultTickets({ now: c.now, maxTickets: 2 });
+    const [a] = tickets.issue(SCOPE, ["a"], HOUR);
+    c.advance(1);
+    const [b] = tickets.issue(SCOPE, ["b"], HOUR);
+    tickets.stage(b.ticket, bytes(PLACEHOLDER), { persist: false });
+    const [c1] = tickets.issue(SCOPE, ["c"], HOUR);
+    expect(c1).toBeTruthy();
+    expect(tickets.stage(a.ticket, bytes(PLACEHOLDER), { persist: false })).toMatchObject({
+      ok: false,
+      reason: "ticket_invalid",
+    });
+    // Both left hold staged values or are newer: b is kept, c was minted.
+    tickets.stage(c1.ticket, bytes(PLACEHOLDER), { persist: false });
+    expect(tickets.issue(SCOPE, ["d"], HOUR)).toEqual([]);
+    expect(tickets.size).toEqual({ tickets: 2, staged: 2 });
   });
 
   it("is one store per process, created on first use", () => {

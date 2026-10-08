@@ -36,8 +36,9 @@ import { type CardVaultTicketGrant, type CardVaultTickets, isCardVaultTicketId }
  *   with the metadata the card's own `persist` block declares. Only then is
  *   the text composed, carrying the native reference
  *   `{"source":"vault","provider":"easy","id":"<item>"}` under the field's key
- *   and never the value. A press refused anywhere, before or after the lock,
- *   discards the card's staged values; a refusal after the lock gives it back.
+ *   and never the value. A press carrying secrets that is refused anywhere,
+ *   before or after the lock, discards the card's staged values; a refusal
+ *   after the lock gives it back.
  */
 
 let logger: ReturnType<typeof createSubsystemLogger> | null = null;
@@ -168,8 +169,12 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
   const withPromotion = (accept: UiResponseAcceptor, store: UiInstancesStore) => {
     return async (input: AcceptUiResponseInput): Promise<AcceptUiResponseResult> => {
       const response = normalizeUiResponse(input.uiResponse);
+      const raw = response?.values ?? {};
+      const vaultEntries = Object.entries(raw).filter(([key]) => isVaultValueKey(key));
+      // Only a refused press that carried secrets discards: a stale or repeated press from
+      // another tab, carrying none, must not wipe what this tab just staged.
       const discardOnRefusal = (result: UiResponseRefusal): UiResponseRefusal => {
-        if (response && !FOREIGN_REFUSALS.has(result.reason)) {
+        if (response && vaultEntries.length > 0 && !FOREIGN_REFUSALS.has(result.reason)) {
           const discarded = tickets.discardStaged(response.uiId);
           if (discarded > 0) {
             log().info("card vault captures discarded on a refused press", {
@@ -183,11 +188,8 @@ export function createCardVault(deps: CardVaultDeps): CardVault {
         return result;
       };
 
-      const raw = response?.values ?? {};
-      const vaultEntries = Object.entries(raw).filter(([key]) => isVaultValueKey(key));
       if (!response || vaultEntries.length === 0) {
-        const result = accept(input);
-        return result.ok ? result : discardOnRefusal(result);
+        return accept(input);
       }
 
       const details = { uiId: response.uiId };

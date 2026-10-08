@@ -183,8 +183,8 @@ export class CardVaultTickets {
       if (current) {
         this.#drop(current);
       }
-      if (this.#byId.size >= this.#maxTickets) {
-        // A full store mints nothing: the field says it is not connected rather than evicting a live ticket.
+      if (this.#byId.size >= this.#maxTickets && !this.#evictOldestUnstaged()) {
+        // Full of tickets that hold staged values: mint nothing, and the field says it is not connected.
         continue;
       }
       const ticketId = newTicketId();
@@ -389,6 +389,26 @@ export class CardVaultTickets {
     }
     const presented = hash(parts[2]);
     return timingSafeEqual(presented, record.secretHash) ? record : undefined;
+  }
+
+  /**
+   * Make room for the card the person is looking at: drop the ticket nearest
+   * its expiry that holds nothing staged. Its card asks to be reloaded if it
+   * is used again, and a reload mints a new one. A ticket holding a staged
+   * value is never evicted.
+   */
+  #evictOldestUnstaged(): boolean {
+    let oldest: TicketRecord | undefined;
+    for (const record of this.#byId.values()) {
+      if (!record.staged && (!oldest || record.expiresAt < oldest.expiresAt)) {
+        oldest = record;
+      }
+    }
+    if (!oldest) {
+      return false;
+    }
+    this.#drop(oldest);
+    return true;
   }
 
   #stagedCount(): number {
