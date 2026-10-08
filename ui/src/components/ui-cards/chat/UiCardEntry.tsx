@@ -12,9 +12,12 @@
  * remounts or re-reads the card. Only the chat whose session
  * owns the card may answer; everywhere else the card is read-only. A card
  * new to the person enters with one short move; one already in the
- * transcript at load is drawn at rest. A locked card carries the answered
- * tag in its head, top right, and the button whose action answered it shows
- * Done (planning/ui-cards/MOTION-AND-SURFACES.md, locking).
+ * transcript at load is drawn at rest. A locked card that waited for input
+ * carries the answered or closed tag in its head, top right, and the button
+ * whose action answered it shows Done (planning/ui-cards/MOTION-AND-SURFACES.md,
+ * locking); a card that only shows something never wears the tag. A new
+ * revision draws in place: the same mount, the same engine, and never the
+ * placeholder again (planning/ui-cards/lanes/layout-3.md, fault 2).
  */
 import { Suspense, memo, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useAuiState } from "@assistant-ui/store";
@@ -29,7 +32,7 @@ import type { UiResponseEnvelope } from "../host/uiResponse";
 import { entersWithMove, markDrawn } from "./arrival";
 import { CardEntrance } from "./CardEntrance";
 import { CardHead } from "./CardHead";
-import { cardFrame } from "./frame";
+import { asksForInput, cardFrame } from "./frame";
 import { cardHead } from "./head";
 import { ensureCardRecord, readCardLoad, refreshCardRecord, subscribeCardRecord, watchCardChanges, type CardLoad } from "./cardRecords";
 import { subscribePressOutcome } from "./pressOutcomes";
@@ -272,8 +275,11 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
   const sending = activePress !== null && !activePress.refusal;
   const readOnly = !record || !owner || settled || record.state === "pending" || sending;
   const density = squeezed ? "compact" : "comfortable";
+  // The tag is for a card that waited for input. A card that only shows something has nothing to answer or close:
+  // a close that reached it (a runtime before the fix) changes nothing on screen.
+  const tag = record && settled && asksForInput(record) ? (record.state === "closed" ? "closed" : "answered") : null;
   // A closed card was dismissed: nothing shows Done, every affordance leaves.
-  const answered = record?.state === "answered" ? (answeredBy ?? true) : record?.state === "closed" ? true : undefined;
+  const answered = tag === "answered" ? (answeredBy ?? true) : tag === "closed" ? true : undefined;
   // The press on its way, then the answer the runtime holds while the turn takes it: that button shows the spinner.
   const inFlight = sending ? activePress!.action : record?.state === "pending" ? (answeredBy ?? undefined) : undefined;
   // Unknown until the record arrives: the place is held without a surface, and a framed card gains its frame with its content.
@@ -287,6 +293,7 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
       data-ui-cards="mount"
       data-ui-id={uiId}
       data-state={record?.state ?? "loading"}
+      data-tag={tag ?? undefined}
       data-read-only={readOnly}
       data-frame={framing}
       // Grown from its placeholder taller than the room left, the card keeps the reply's start in view (thread/reply-start-hold.ts).
@@ -334,17 +341,23 @@ export const UiCardEntry = memo(function UiCardEntry({ result, toolCallId, creat
                 ) : null}
               </div>
             </CardEntrance>
-            {/* The answered tag sits in the card's head, top right (styles/chat.css), outside the entrance so its place never moves. */}
-            {settled ? (
-              <LazyAnsweredTag
-                id="answered"
-                text={record.state === "closed" ? "Closed" : "Answered"}
-                reopenable={record.state === "answered"}
-                onAction={(event) => send({ ...event, values: {} }, true)}
-                readOnly={!owner}
-                density={density}
-                live
-              />
+            {/*
+              The answered tag sits in the card's head, top right (styles/chat.css), outside the entrance so its place
+              never moves. Its own boundary: the first tag a page draws loads lazily, and that must never take the drawn
+              card back to its placeholder (a shared boundary showed the 96 px skeleton for React's 500 ms reveal).
+            */}
+            {tag ? (
+              <Suspense fallback={null}>
+                <LazyAnsweredTag
+                  id="answered"
+                  text={tag === "closed" ? "Closed" : "Answered"}
+                  reopenable={tag === "answered"}
+                  onAction={(event) => send({ ...event, values: {} }, true)}
+                  readOnly={!owner}
+                  density={density}
+                  live
+                />
+              </Suspense>
             ) : null}
           </Suspense>
         </ErrorBoundary>

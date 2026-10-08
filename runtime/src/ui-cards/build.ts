@@ -419,8 +419,22 @@ export type UpdatePlan =
       reset: boolean;
       /** A template card filled again: the spec and the template data that drew it, to store with the data. */
       refilled?: { spec: CardSpec; template: CardTemplateRef };
+      /** Nothing to change: a close asked of a card that asks for nothing, with no patches. The card stays as it is. */
+      unchanged?: true;
     }
   | { ok: false; message: string; errors?: LocatedError[] };
+
+/** What `ui_update` says when a close finds nothing to close: the card asks for nothing, so it stays on screen as it was. */
+export const UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE = "This card asks for nothing, so there is nothing to close: it stays as it is.";
+
+/**
+ * Whether a card waits for an answer: it has final actions, or it was shown to wait. Only such a card can be
+ * closed; one that only shows something (a list, tiles, a status) has nothing to close, and the chat draws no
+ * "Closed" tag on it.
+ */
+export function waitsForAnswer(card: Pick<CardRecord, "wait" | "finalActions">): boolean {
+  return card.wait || card.finalActions.length > 0;
+}
 
 export const UI_UPDATE_MEDIA_MESSAGE =
   "A picture or sound in the patched card cannot be shown, so the card is unchanged. Fix the listed patches and call ui_update again.";
@@ -590,8 +604,11 @@ export function planCardUpdate(
     }
     state = "open";
   }
-  if (args.close === true) {
+  // A card that asks for nothing has nothing to close: a close leaves a display card as it is (layout-3, fault 2).
+  if (args.close === true && waitsForAnswer(card)) {
     state = "closed";
+  } else if (args.close === true && parsed.patches.length === 0 && !reset) {
+    return { ok: true, data, state, round, revision: card.revision, reset, unchanged: true };
   }
   return { ok: true, data, state, round, revision: card.revision + 1, reset, ...(refilled ? { refilled } : {}) };
 }

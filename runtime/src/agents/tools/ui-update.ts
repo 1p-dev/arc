@@ -1,4 +1,4 @@
-import { planCardUpdate, type RefillTemplateCard } from "../../ui-cards/build.js";
+import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, planCardUpdate, type RefillTemplateCard } from "../../ui-cards/build.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
@@ -14,8 +14,10 @@ import { filledPaths, toolText, type UiTool, type UiToolContext } from "./ui-sho
  * Every change bumps the revision, so a press prepared against the old card
  * is refused as stale and the operator presses again on what they now see.
  * `reset` reopens an answered or closed card for another answer: the round
- * moves on and the next answer is a revision. `close` closes it. The plan is
- * `ui-cards/build.ts`'s, so the rebuild replays an update the same way.
+ * moves on and the next answer is a revision. `close` closes a card that waits
+ * for an answer; a card that only shows something has nothing to close and is
+ * left as it is, with no new revision. The plan is `ui-cards/build.ts`'s, so
+ * the rebuild replays an update the same way.
  */
 
 export const UiUpdateInput = {
@@ -75,6 +77,9 @@ export function buildUiUpdateTool(
             ? { error: "ui_invalid", message: plan.message, errors: plan.errors.slice(0, MAX_LOCATED_ERRORS) }
             : { error: "ui_invalid", message: plan.message },
         );
+      }
+      if (plan.unchanged) {
+        return toolText({ uiId: card.uiId, state: card.state, round: card.round, revision: card.revision, message: UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE });
       }
       const updated = deps.store.transition(card.uiId, card.state, plan.state, {
         expectRevision: card.revision,

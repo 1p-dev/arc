@@ -340,7 +340,7 @@ describe("the faults from the live run on mai", () => {
     expect(tag).toMatch(/top:\s*18px/);
     expect(tag).toMatch(/right:\s*18px/);
     const room = rules().find((rule) => rule.file === "chat.css" && rule.selector.includes(".uc-form-head") && !rule.selector.includes(":not("));
-    expect(room?.selector).toMatch(/\[data-state="answered"\], \[data-state="closed"\]/);
+    expect(room?.selector).toMatch(/\.ui-card\.uc-mount\[data-tag\]/);
     expect(room?.body).toMatch(/padding-inline-end:/);
     const mount = readFileSync(path.join(uiCardsDir, "chat", "UiCardEntry.tsx"), "utf8");
     expect(mount).not.toMatch(/data-ui-cards="footer"[\s\S]*LazyAnsweredTag[\s\S]*<\/CardEntrance>/);

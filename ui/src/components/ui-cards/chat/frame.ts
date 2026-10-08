@@ -51,6 +51,17 @@ function checklist(component: Component): boolean {
   return component.component === "ChoiceCards" && component.columns === 1 && component.action === undefined;
 }
 
+/**
+ * Whether a card waited for input: it has final actions, was shown to wait, or has fields to fill. Only such a
+ * card wears the answered or closed tag; a card that only shows something (tiles, a list, a status) never does,
+ * whatever its state says (the runtime leaves such a card open on a close: `ui-cards/build.ts`, `waitsForAnswer`).
+ */
+export function asksForInput(card: Pick<CardRecord, "spec" | "finalActions" | "wait">): boolean {
+  if (card.wait === true || (Array.isArray(card.finalActions) && card.finalActions.length > 0)) return true;
+  const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
+  return components.some((component) => typeof component.component === "string" && INPUTS.has(component.component));
+}
+
 export function cardFrame(card: Pick<CardRecord, "spec" | "finalActions" | "template">): CardFrame {
   const components = (Array.isArray(card.spec?.components) ? card.spec.components : []) as Component[];
   const root = components.find((component) => component.id === "root");

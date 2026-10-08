@@ -288,7 +288,7 @@ export function rebuildSessionCards(params: {
           limits: params.deps.limits,
           refill: (target, templateData) => builder.refill(target, templateData, pictures),
         });
-        if (!plan.ok) {
+        if (!plan.ok || plan.unchanged) {
           continue;
         }
         cards.set(card.uiId, {

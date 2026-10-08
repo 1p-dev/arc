@@ -231,6 +231,18 @@ describe("rebuildSessionCards", () => {
     expect(card).toMatchObject({ state: "closed", round: 2, revision: 2, data: { body: "Again?" }, answeredEntryId: null });
   });
 
+  it("replays a close on a card that asks for nothing as nothing: open, at its first revision (layout-3, fault 2)", () => {
+    seq = 0;
+    const display = { title: "Five stays", components: [{ id: "root", component: "Text", text: { path: "/body" } }], data: { body: "Five stays" } };
+    const entries: TranscriptEntry[] = [
+      entry({ id: "a1", parentId: null, message: { role: "assistant", content: [{ type: "toolCall", id: "tc1", name: "ui_show", arguments: display }] } }),
+      entry({ id: "r1", parentId: "a1", message: { role: "toolResult", toolCallId: "tc1", toolName: "ui_show", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, status: "shown" }) }] } }),
+      entry({ id: "a2", parentId: "r1", message: { role: "assistant", content: [{ type: "toolCall", id: "tc2", name: "ui_update", arguments: { uiId: UI_ID, close: true } }] } }),
+      entry({ id: "r2", parentId: "a2", message: { role: "toolResult", toolCallId: "tc2", toolName: "ui_update", content: [{ type: "text", text: JSON.stringify({ uiId: UI_ID, state: "open", round: 1, revision: 1 }) }] } }),
+    ];
+    expect(rebuildSessionCards({ entries, sessionKey: SESSION, deps })[0]).toMatchObject({ state: "open", round: 1, revision: 1, finalActions: [], wait: false });
+  });
+
   it("ignores a ui_update whose result was an error", () => {
     seq = 0;
     const entries: TranscriptEntry[] = [

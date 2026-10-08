@@ -88,15 +88,15 @@
   top: 18px;
   right: 18px;
 }
-/* The head keeps room for it, so a long title wraps before the tag */
-.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]) :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head) {
+/* The head keeps room for it, so a long title wraps before the tag (`data-tag`: only a card that waited for input wears one) */
+.ui-card.uc-mount[data-tag] :is([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head) {
   padding-inline-end: 112px;
 }
 /* A card with no heading gives the tag a line of its own */
-.ui-card.uc-mount:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {
+.ui-card.uc-mount[data-tag]:not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {
   padding-top: 30px;
 }
-.ui-card.uc-frame:is([data-state="answered"], [data-state="closed"]):not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {
+.ui-card.uc-frame[data-tag]:not(:has([data-ui-cards="surface"] > .uc-column > .uc-text:first-child, .uc-form-head, .uc-head)) {
   padding-top: 48px;
 }
 

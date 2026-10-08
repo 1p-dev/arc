@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { migrateEasyDb } from "../../easy-db/schema.js";
 import { migration } from "../../migrations/2026-10-07-ui-instances.js";
-import { UI_UPDATE_TEMPLATE_MESSAGE } from "../../ui-cards/build.js";
+import { UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE, UI_UPDATE_TEMPLATE_MESSAGE } from "../../ui-cards/build.js";
 import { createUiInstancesStore, type UiInstancesStore } from "../../ui-cards/store.js";
 import type { CardLimits, CardSpec, ExpandTemplate, LocatedError, ValidateCardStructure } from "../../ui-cards/types.js";
 import {
@@ -429,6 +429,20 @@ describe("ui_update", () => {
     expect(result(await uiUpdate.execute("u", { uiId, close: true }))).toEqual({ uiId, state: "closed", round: 2, revision: 3 });
     expect(result(await uiUpdate.execute("u", { uiId, close: true, reset: true }))).toMatchObject({ error: "ui_invalid", message: "close and reset are exclusive" });
     expect(result(await uiUpdate.execute("u", { uiId }))).toMatchObject({ error: "ui_invalid" });
+  });
+
+  it("leaves a card that asks for nothing as it is on close: nothing to close, no new revision (layout-3, fault 2)", async () => {
+    // The live check on mai: the agent closed its turn-1 tiles, a card with no final action, and the chat drew it
+    // "Closed" though it never asked anything.
+    const uiId = await shownFrom({ title: "Five stays", components: [{ id: "root", component: "Text", text: { path: "/body" } }], data: { body: "Five stays" } });
+    expect(store.get(uiId)).toMatchObject({ wait: false, finalActions: [] });
+    const uiUpdate = tools().uiUpdate({ sessionKey: SESSION });
+
+    expect(result(await uiUpdate.execute("u", { uiId, close: true }))).toEqual({ uiId, state: "open", round: 1, revision: 1, message: UI_UPDATE_NOTHING_TO_CLOSE_MESSAGE });
+    expect(store.get(uiId)).toMatchObject({ state: "open", revision: 1 });
+    // Patches sent with the close still land, as a new revision of the card, still open.
+    expect(result(await uiUpdate.execute("u", { uiId, close: true, patches: [{ op: "set", path: "/body", value: "Four stays" }] }))).toEqual({ uiId, state: "open", round: 1, revision: 2 });
+    expect(store.get(uiId)).toMatchObject({ state: "open", revision: 2, data: { body: "Four stays" } });
   });
 
   it("refuses a patch into __vault or an oversized model", async () => {
