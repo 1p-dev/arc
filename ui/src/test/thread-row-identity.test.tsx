@@ -35,9 +35,11 @@ import { resetSequencesForTest } from "@/lib/progress-line-motion";
 
 const mounts = vi.hoisted(() => ({ card: new Map<string, number>(), reply: 0 }));
 
-vi.mock("@/components/ui-cards/chat/UiCardEntry", async () => {
+vi.mock("@/components/ui-cards/chat/UiCardEntry", async (importOriginal) => {
   const { useEffect: useMountEffect } = await import("react");
   return {
+    // The thread asks the real reader whether a call's result names a card.
+    readUiId: (await importOriginal<typeof import("@/components/ui-cards/chat/UiCardEntry")>()).readUiId,
     UiCardEntry: ({ toolCallId }: { toolCallId?: string }) => {
       const id = toolCallId ?? "?";
       useMountEffect(() => {

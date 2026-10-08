@@ -51,7 +51,7 @@ import {
   OutboardAvatarsContext,
 } from "./contexts";
 import { ClawConsole, UserPromptCardWrapper } from "./activity";
-import { UiCardEntry } from "@/components/ui-cards/chat/UiCardEntry";
+import { UiCardEntry, readUiId } from "@/components/ui-cards/chat/UiCardEntry";
 import { useStableToggle } from "./disclosure";
 import {
   extractAudioParts,
@@ -208,14 +208,23 @@ function useMessageSegments(message: MessageState) {
       });
       promptIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "ui_show") {
-      // An agent card gets its own segment, drawn by the card mount.
+      // An agent card gets its own segment, drawn by the card mount, once the
+      // call's result names the card. A call still running, a template's guide
+      // (`ui_show` with a template and no data answers with the template's
+      // teaching, DECISIONS 49) and a refused call show nothing, so they are
+      // no segment: they hold no place in the reply and ask for no rule. As
+      // segments they drew a 96 px placeholder while running that vanished
+      // when the guide came back, and a rule apiece over nothing once
+      // settled: three guide calls were three empty bands in the reply and
+      // the chat stepped up and back three times (2026-10-08).
+      if (!readUiId(part.result)) continue;
       push({
         kind: "ui-card",
         key: `ui-card:${part.toolCallId ?? cardIndex}`,
         toolCallId: part.toolCallId,
         args: (part.args ?? {}) as Record<string, unknown>,
         result: part.result,
-        isRunning: part.result === undefined && !part.isError && isRunning,
+        isRunning: false,
       });
       cardIndex += 1;
     } else if (part.type === "tool-call" && part.toolName === "todo") {
