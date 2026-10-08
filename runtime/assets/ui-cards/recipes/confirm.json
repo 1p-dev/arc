@@ -3,7 +3,7 @@
   "when": "A yes or no before you act (send, pay, delete, deploy), with an optional preview the person can edit.",
   "vary": "The summary (what happens and what cannot be undone), the preview field or none, the two button labels; finalActions stays the two actions.",
   "title": "Send the newsletter?",
-  "summary": "It goes to 1,204 subscribers on the bakery list now. You can't unsend it.",
+  "summary": "It goes to **1,204 subscribers** on the bakery list now. You can't unsend it.",
   "components": [
     {"id":"root","component":"Column","children":["message","actions"]},
     {"id":"message","component":"TextField","label":"Preview line","variant":"longText","value":{"path":"/message"}},

@@ -6,7 +6,7 @@
   "summary": "Fri 17 to Mon 20 Oct · 1 room",
   "components": [
     {"id":"root","component":"Column","children":["stays"]},
-    {"id":"stays","component":"ChoiceCards","options":[{"value":"lindenhof","title":"The Lindenhof"},{"value":"isarblick","title":"Hotel Isarblick"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":2,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"stay","path":"/stays"}},
+    {"id":"stays","component":"ChoiceCards","options":[{"value":"lindenhof","title":"The Lindenhof"},{"value":"isarblick","title":"Hotel Isarblick"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":2,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","prompt":"Select a stay to book","children":{"componentId":"stay","path":"/stays"}},
     {"id":"stay","component":"Column","children":["stay-image","stay-name","stay-area","stay-price-line","stay-rating-line"]},
     {"id":"stay-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"header","fit":"cover"},
     {"id":"stay-name","component":"Text","text":{"path":"name"},"variant":"h4"},

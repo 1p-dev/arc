@@ -6,7 +6,7 @@
   "summary": "1 adult · economy · prices from the airline sites, 3 min ago",
   "components": [
     {"id":"root","component":"Column","children":["flights"]},
-    {"id":"flights","component":"ChoiceCards","options":[{"value":"f1","title":"07:15 LHR → MUC · £142"},{"value":"f2","title":"09:40 LGW → MUC · £98"},{"value":"f3","title":"18:20 LHR → MUC · £176"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"flight","path":"/flights"}},
+    {"id":"flights","component":"ChoiceCards","options":[{"value":"f1","title":"07:15 LHR → MUC · £142"},{"value":"f2","title":"09:40 LGW → MUC · £98"},{"value":"f3","title":"18:20 LHR → MUC · £176"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"flight","path":"/flights"},"prompt":"Select a flight to book"},
     {"id":"flight","component":"Row","children":["flight-main","flight-side"],"align":"center"},
     {"id":"flight-main","component":"Column","children":["flight-route","flight-fare","flight-rules"],"weight":1},
     {"id":"flight-route","component":"Route","from":{"path":"from"},"to":{"path":"to"},"duration":{"path":"duration"},"stops":{"path":"stops"}},
