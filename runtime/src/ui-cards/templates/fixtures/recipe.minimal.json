@@ -63,30 +63,36 @@
           "text": {
             "path": "label"
           },
-          "variant": "h5"
+          "variant": "h4"
         },
         {
           "id": "step-number",
-          "component": "Text",
-          "text": {
+          "component": "Badge",
+          "label": {
             "path": "number"
-          },
-          "variant": "h5"
+          }
         },
         {
           "id": "step-main",
           "component": "Column",
           "children": [
             "step-name"
-          ]
+          ],
+          "weight": 1
         },
         {
-          "id": "step",
+          "id": "step-row",
           "component": "Row",
           "children": [
             "step-number",
             "step-main"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "step",
+          "component": "Card",
+          "child": "step-row"
         },
         {
           "id": "steps",

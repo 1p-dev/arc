@@ -75,12 +75,42 @@
           "description": {
             "path": "/alt"
           },
-          "variant": "largeFeature"
+          "variant": "mediumFeature"
+        },
+        {
+          "id": "fact-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "fact-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "fact-body",
+          "component": "Column",
+          "children": [
+            "fact-label",
+            "fact-value"
+          ]
+        },
+        {
+          "id": "fact",
+          "component": "Card",
+          "child": "fact-body"
         },
         {
           "id": "facts",
-          "component": "FactList",
-          "facts": {
+          "component": "Grid",
+          "children": {
+            "componentId": "fact",
             "path": "/facts"
           }
         },
@@ -121,14 +151,7 @@
           "text": {
             "path": "label"
           },
-          "variant": "h5"
-        },
-        {
-          "id": "step-text",
-          "component": "Text",
-          "text": {
-            "path": "text"
-          }
+          "variant": "h4"
         },
         {
           "id": "step-meta",
@@ -139,29 +162,42 @@
           "variant": "caption"
         },
         {
-          "id": "step-number",
+          "id": "step-text",
           "component": "Text",
           "text": {
+            "path": "text"
+          }
+        },
+        {
+          "id": "step-number",
+          "component": "Badge",
+          "label": {
             "path": "number"
-          },
-          "variant": "h5"
+          }
         },
         {
           "id": "step-main",
           "component": "Column",
           "children": [
             "step-name",
-            "step-text",
-            "step-meta"
-          ]
+            "step-meta",
+            "step-text"
+          ],
+          "weight": 1
         },
         {
-          "id": "step",
+          "id": "step-row",
           "component": "Row",
           "children": [
             "step-number",
             "step-main"
-          ]
+          ],
+          "align": "start"
+        },
+        {
+          "id": "step",
+          "component": "Card",
+          "child": "step-row"
         },
         {
           "id": "steps",

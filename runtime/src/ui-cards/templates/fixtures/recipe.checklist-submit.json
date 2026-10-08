@@ -53,9 +53,39 @@
           "variant": "h3"
         },
         {
+          "id": "fact-label",
+          "component": "Text",
+          "text": {
+            "path": "label"
+          },
+          "variant": "overline"
+        },
+        {
+          "id": "fact-value",
+          "component": "Text",
+          "text": {
+            "path": "value"
+          },
+          "variant": "h4"
+        },
+        {
+          "id": "fact-body",
+          "component": "Column",
+          "children": [
+            "fact-label",
+            "fact-value"
+          ]
+        },
+        {
+          "id": "fact",
+          "component": "Card",
+          "child": "fact-body"
+        },
+        {
           "id": "facts",
-          "component": "FactList",
-          "facts": {
+          "component": "Grid",
+          "children": {
+            "componentId": "fact",
             "path": "/facts"
           }
         },
@@ -92,7 +122,7 @@
         },
         {
           "id": "steps",
-          "component": "ChoicePicker",
+          "component": "ChoiceCards",
           "options": {
             "path": "/steps"
           },
@@ -100,7 +130,7 @@
             "path": "/done"
           },
           "variant": "multipleSelection",
-          "displayStyle": "checkbox"
+          "columns": 1
         },
         {
           "id": "submit",
@@ -138,18 +168,18 @@
       "methodLabel": "Method",
       "steps": [
         {
-          "label": "Whisk",
           "value": "1",
+          "title": "Whisk",
           "description": "Whisk everything smooth."
         },
         {
-          "label": "Rest",
           "value": "2",
-          "description": "30 min"
+          "title": "Rest",
+          "meta": "30 min"
         },
         {
-          "label": "Fry",
-          "value": "3"
+          "value": "3",
+          "title": "Fry"
         }
       ],
       "done": []
