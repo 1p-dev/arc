@@ -1,0 +1,41 @@
+{
+  "name": "plan-review",
+  "when": "A plan to review week by week: progress steps, a status pill, the headline, ideas to keep, then approve or ask for changes.",
+  "vary": "The weeks (tab title, steps and current, status pill, headline, ideas with a badge and meta), the buttons.",
+  "title": "Autopilot",
+  "summary": "Next week's ideas are ready for you",
+  "components": [
+    {"id":"root","component":"Column","children":["weeks","actions"]},
+    {"id":"weeks","component":"Tabs","tabs":[{"title":"This week · Sep 21 to 27","child":"week1"},{"title":"Next week · Sep 28 to Oct 4","child":"week2"}]},
+    {"id":"week1","component":"Column","children":["week1-progress","week1-head","week1-ideas"]},
+    {"id":"week1-progress","component":"Stepper","steps":[{"label":"Theme"},{"label":"Ideas"},{"label":"Review posts"}],"current":3},
+    {"id":"week1-head","component":"Column","children":["week1-status","week1-headline"]},
+    {"id":"week1-status","component":"Badge","label":"Scheduled","tone":"success"},
+    {"id":"week1-headline","component":"Text","text":"Back to school bakes","variant":"h2"},
+    {"id":"week1-ideas","component":"ChoiceCards","options":[{"value":"flapjacks","title":"Lunchbox flapjacks","description":"A five-ingredient bake for busy mornings.","meta":"8:00 AM","badge":"Tip","tone":"success"},{"value":"loaves","title":"Two loaves, one price","description":"Our sourdough deal for the first week back.","meta":"12:00 PM","badge":"Offer","tone":"brand"},{"value":"early","title":"Meet the early shift","description":"Who turns the ovens on at half five.","meta":"5:30 AM","badge":"Behind the scenes","tone":"warning"}],"value":{"path":"/keep/w39"},"variant":"multipleSelection"},
+    {"id":"week2","component":"Column","children":["week2-progress","week2-head","week2-ideas"]},
+    {"id":"week2-progress","component":"Stepper","steps":[{"label":"Theme"},{"label":"Ideas"},{"label":"Review posts"}],"current":1},
+    {"id":"week2-head","component":"Column","children":["week2-status","week2-headline"]},
+    {"id":"week2-status","component":"Badge","label":"Ready for you","tone":"info"},
+    {"id":"week2-headline","component":"Text","text":"Autumn on the counter","variant":"h2"},
+    {"id":"week2-ideas","component":"ChoiceCards","options":[{"value":"flat-white","title":"How we pour a flat white","description":"Three steps to silky milk at home, from our head barista.","meta":"8:00 AM","badge":"Tip","tone":"success"},{"value":"buns","title":"Cardamom bun bake","description":"Knots, proofing and a very busy oven at 5 am.","meta":"10:30 AM","badge":"Behind the scenes","tone":"warning"},{"value":"galette","title":"Berry galette is back","description":"Our late-summer galette returns for the weekend.","meta":"3:00 PM","badge":"Announcement","tone":"danger"}],"value":{"path":"/keep/w40"},"variant":"multipleSelection"},
+    {"id":"actions","component":"Row","children":["revise","approve"],"justify":"end"},
+    {"id":"revise","component":"Button","label":"Suggest changes","action":{"event":{"name":"revise"}}},
+    {"id":"approve","component":"Button","label":"Approve & Generate","action":{"event":{"name":"approve"}},"variant":"primary"}
+  ],
+  "data": {
+    "keep": {
+      "w39": [
+        "flapjacks",
+        "loaves",
+        "early"
+      ],
+      "w40": [
+        "flat-white",
+        "buns",
+        "galette"
+      ]
+    }
+  },
+  "finalActions": ["approve","revise"]
+}

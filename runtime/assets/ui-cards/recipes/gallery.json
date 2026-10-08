@@ -1,0 +1,37 @@
+{
+  "name": "gallery",
+  "when": "Pictures to look at (dishes, rooms, designs): a grid of pictures with captions; each opens full screen.",
+  "vary": "The images (picture, alt, caption).",
+  "title": "Tonight's plates at Ember & Rye",
+  "components": [
+    {"id":"root","component":"Column","children":["pictures"]},
+    {"id":"pictures","component":"Grid","children":{"componentId":"picture-cell","path":"/images"}},
+    {"id":"picture-cell","component":"Column","children":["picture","caption"]},
+    {"id":"picture","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"mediumFeature"},
+    {"id":"caption","component":"Text","text":{"path":"caption"},"variant":"caption"}
+  ],
+  "data": {
+    "images": [
+      {
+        "image": "https://images.example.com/demo/charred-leeks-romesco.png",
+        "alt": "Charred leeks on romesco",
+        "caption": "Charred leeks, romesco"
+      },
+      {
+        "image": "https://images.example.com/demo/lamb-shoulder.png",
+        "alt": "Slow-roasted lamb shoulder",
+        "caption": "Lamb shoulder"
+      },
+      {
+        "image": "https://images.example.com/demo/wild-mushroom-orzo.png",
+        "alt": "Mushroom orzo in a bowl",
+        "caption": "Wild mushroom orzo"
+      },
+      {
+        "image": "https://images.example.com/demo/burnt-honey-tart.png",
+        "alt": "A slice of honey tart",
+        "caption": "Burnt honey tart"
+      }
+    ]
+  }
+}

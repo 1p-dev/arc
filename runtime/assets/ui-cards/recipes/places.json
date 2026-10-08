@@ -1,0 +1,58 @@
+{
+  "name": "places",
+  "when": "A few places, venues or things to pick one of, as rows with a picture: the name, a meta line with the rating, a pill and the distance.",
+  "vary": "The rows (value and title in options, the drawn fields in rows, the same order), the meta line, pills and tones, the distance, the choose label; leave out the action and finalActions for rows to read.",
+  "title": "Dinner near Borough",
+  "summary": "Tonight · 4 people · walking distance",
+  "components": [
+    {"id":"root","component":"Column","children":["places"]},
+    {"id":"places","component":"ChoiceCards","options":[{"value":"ember","title":"Ember & Rye"},{"value":"saffron","title":"Little Saffron"},{"value":"harbour","title":"Harbour Noodle Bar"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book a table","children":{"componentId":"place","path":"/rows"}},
+    {"id":"place","component":"Row","children":["place-image","place-main"],"align":"start"},
+    {"id":"place-image","component":"Image","url":{"path":"image"},"description":{"path":"alt"},"variant":"smallFeature"},
+    {"id":"place-main","component":"Column","children":["place-name","place-meta","place-line"],"weight":1},
+    {"id":"place-name","component":"Text","text":{"path":"title"},"variant":"h4"},
+    {"id":"place-meta","component":"Text","text":{"path":"meta"},"variant":"caption"},
+    {"id":"place-line","component":"Row","children":["place-badge","place-pin","place-distance"],"align":"center"},
+    {"id":"place-badge","component":"Badge","label":{"path":"badge/label"},"tone":{"path":"badge/tone"}},
+    {"id":"place-pin","component":"Icon","name":"map-pin"},
+    {"id":"place-distance","component":"Text","text":{"path":"distance"},"variant":"caption"}
+  ],
+  "data": {
+    "rows": [
+      {
+        "title": "Ember & Rye",
+        "image": "https://images.example.com/demo/food-at-ember-rye.png",
+        "alt": "Food at Ember & Rye",
+        "meta": "Modern British · ££ · ★ 4.7 (812)",
+        "badge": {
+          "label": "Open until 23:00",
+          "tone": "success"
+        },
+        "distance": "0.4 mi"
+      },
+      {
+        "title": "Little Saffron",
+        "image": "https://images.example.com/demo/food-at-little-saffron.png",
+        "alt": "Food at Little Saffron",
+        "meta": "Persian · ££ · ★ 4.6 (1,264)",
+        "badge": {
+          "label": "Open until 22:30",
+          "tone": "success"
+        },
+        "distance": "0.7 mi"
+      },
+      {
+        "title": "Harbour Noodle Bar",
+        "image": "https://images.example.com/demo/food-at-harbour-noodle-bar.png",
+        "alt": "Food at Harbour Noodle Bar",
+        "meta": "Japanese · £ · ★ 4.4 (538)",
+        "badge": {
+          "label": "Closes soon",
+          "tone": "warning"
+        },
+        "distance": "1.1 mi"
+      }
+    ]
+  },
+  "finalActions": ["choose"]
+}

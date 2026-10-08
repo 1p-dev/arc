@@ -1,0 +1,211 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  CATALOGUE_ID,
+  CATALOGUE_VERSION,
+  ID_PATTERN,
+  LIMITS,
+  countRenderedNodes,
+  validateCardStructure,
+  validateDataModel,
+} from "../../canon/a2ui-chat-catalogue.mjs";
+import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
+import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
+import { createCardBuilder } from "../build.js";
+import { easyCatalogueSchema } from "../catalogue-schema.js";
+import { collectDeclaredActions } from "../spec-fields.js";
+import {
+  RECIPE_LINE_MAX_CHARS,
+  RecipeLoadError,
+  getRecipe,
+  listRecipes,
+  loadRecipeDir,
+  recipeNames,
+  resetRecipes,
+  resolveBundledRecipesDir,
+} from "./index.js";
+
+/**
+ * The a2ui recipes (DECISIONS 60): every recipe under assets/ui-cards/recipes
+ * is a finished card. Each passes the canon validator with its sample data,
+ * stays under the rendered-node cap, and builds through `ui_show`'s own build
+ * (the boot's validator, data model rules, limits and A2UI schemas) into a
+ * record with no template behind it, waiting exactly when it has final
+ * actions. The ids read as an example an agent adapts.
+ */
+
+const builder = createCardBuilder({
+  validate: validateCardStructure,
+  validateDataModel,
+  expand: () => ({ ok: false, errors: [{ path: "/template", message: "a recipe is sent as components" }] }),
+  limits: LIMITS,
+  catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+  schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+});
+
+/** The first set: the approved, demo-matched shapes (ruling 60) and the accommodation card (ruling 58). */
+const FIRST_SET = [
+  "accommodation",
+  "compare",
+  "confirm",
+  "cooking",
+  "deck",
+  "detail",
+  "flights",
+  "form",
+  "gallery",
+  "menu",
+  "options",
+  "places",
+  "plan-review",
+  "question",
+  "results",
+  "schedule",
+  "stats",
+  "status",
+  "stays",
+  "steps",
+];
+
+/** Id prefixes the template expanders used internally, which an example to adapt should not carry. */
+const TEMPLATE_PREFIXES = /^((choice|deck)-|(head|row|field|week|stay)-\d)/;
+
+afterEach(() => resetRecipes());
+
+describe("the recipe set", () => {
+  it("is the first set, in name order, read from the bundled assets", () => {
+    expect(resolveBundledRecipesDir().endsWith(path.join("assets", "ui-cards", "recipes"))).toBe(true);
+    expect(recipeNames()).toEqual(FIRST_SET);
+  });
+
+  for (const recipe of listRecipes()) {
+    describe(recipe.name, () => {
+      it("says when it fits and what to vary in one line each", () => {
+        for (const line of [recipe.when, recipe.vary]) {
+          expect(line).not.toMatch(/[\r\n]/);
+          expect(line.length).toBeLessThanOrEqual(RECIPE_LINE_MAX_CHARS);
+          expect(line).not.toMatch(/template/i);
+        }
+        expect(recipe.title.length).toBeLessThanOrEqual(LIMITS.maxLabelChars);
+      });
+
+      it("passes the canon validator with its data and stays under the node cap", () => {
+        const checked = validateCardStructure({ components: recipe.components, ...(recipe.data ? { data: recipe.data } : {}) });
+        expect(checked.ok ? [] : checked.errors).toEqual([]);
+        if (checked.ok) {
+          expect(countRenderedNodes(checked.card, recipe.data ?? {})).toBeLessThanOrEqual(LIMITS.maxRenderedNodes);
+        }
+      });
+
+      it("builds through ui_show's own build into a card with no template", () => {
+        const built = builder.build(
+          {
+            title: recipe.title,
+            ...(recipe.summary ? { summary: recipe.summary } : {}),
+            components: recipe.components,
+            ...(recipe.data ? { data: recipe.data } : {}),
+            ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
+          },
+          { sessionKey: "agent:main:main" },
+          { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-09T00:00:00.000Z" },
+        );
+        expect(built.ok ? [] : built.errors).toEqual([]);
+        if (!built.ok) return;
+        expect(built.record.template).toBeUndefined();
+        expect(built.record.title).toBe(recipe.title);
+        expect(built.record.finalActions).toEqual(recipe.finalActions ?? []);
+        expect(built.record.wait).toBe((recipe.finalActions ?? []).length > 0);
+        const declared = collectDeclaredActions(built.record.spec);
+        for (const action of recipe.finalActions ?? []) {
+          expect(declared.has(action), action).toBe(true);
+        }
+      });
+
+      it("reads as an example: short ids with no template-internal prefixes, components top down from the root", () => {
+        expect(recipe.components[0]?.id).toBe("root");
+        const ids = recipe.components.map((component) => component.id);
+        expect(new Set(ids).size).toBe(ids.length);
+        for (const id of ids) {
+          expect(id, id).toMatch(ID_PATTERN);
+          expect(id.length, id).toBeLessThanOrEqual(24);
+          expect(id, id).not.toMatch(TEMPLATE_PREFIXES);
+        }
+      });
+
+      it("never seeds the vault in its data", () => {
+        expect(Object.keys(recipe.data ?? {})).not.toContain("__vault");
+      });
+    });
+  }
+});
+
+describe("finding a recipe", () => {
+  it("returns a copy by name, so a caller's change never reaches the set", () => {
+    const first = getRecipe("question");
+    expect(first?.name).toBe("question");
+    first!.components.length = 0;
+    expect(getRecipe("question")?.components.length).toBeGreaterThan(0);
+    expect(getRecipe(" question ")?.name).toBe("question");
+  });
+
+  it("knows nothing by a path, a file name or a name that is not in the set", () => {
+    for (const name of ["../recipes/question", "question.json", "/etc/passwd", "..", "", "QUESTION", "__proto__", "constructor"]) {
+      expect(getRecipe(name), name).toBeUndefined();
+    }
+    expect(getRecipe(undefined as unknown as string)).toBeUndefined();
+  });
+});
+
+describe("loading a recipe directory", () => {
+  const dirs: string[] = [];
+  const scratch = (files: Record<string, unknown>): string => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "recipes-"));
+    dirs.push(dir);
+    for (const [name, body] of Object.entries(files)) {
+      fs.writeFileSync(path.join(dir, name), typeof body === "string" ? body : JSON.stringify(body));
+    }
+    return dir;
+  };
+  const good = {
+    name: "hello",
+    when: "A greeting.",
+    vary: "The words.",
+    title: "Hello",
+    components: [{ id: "root", component: "Text", text: "Hi" }],
+  };
+  afterEach(() => {
+    for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("reads regular .json files in name order and skips links and anything else", () => {
+    const dir = scratch({ "hello.json": good, "notes.txt": "x", "b.json": { ...good, name: "b" } });
+    const outside = scratch({ "secret.json": { ...good, name: "secret" } });
+    fs.symlinkSync(path.join(outside, "secret.json"), path.join(dir, "secret.json"));
+    expect([...loadRecipeDir(dir).keys()]).toEqual(["b", "hello"]);
+  });
+
+  it("is empty for a directory that does not exist", () => {
+    expect(loadRecipeDir(path.join(os.tmpdir(), "no-such-recipes-dir")).size).toBe(0);
+  });
+
+  it("refuses a bad file by name, saying what is wrong", () => {
+    const cases: Array<[unknown, RegExp]> = [
+      ["{not json", /not readable JSON/],
+      [{ ...good, name: "other" }, /\/name: must equal the file name "hello"/],
+      [{ ...good, when: "two\nlines" }, /\/when: must be one line/],
+      [{ ...good, vary: "x".repeat(RECIPE_LINE_MAX_CHARS + 1) }, /\/vary: must be one line/],
+      [{ ...good, template: "confirm" }, /\/template: not a recipe field/],
+      [{ ...good, components: [{ id: "a", component: "Text", text: "Hi" }] }, /exactly one component has id root/],
+      [{ ...good, data: [] }, /\/data: must be an object/],
+      [{ ...good, finalActions: [] }, /\/finalActions: must be a list/],
+    ];
+    for (const [body, message] of cases) {
+      const dir = scratch({ "hello.json": body });
+      expect(() => loadRecipeDir(dir), String(message)).toThrow(RecipeLoadError);
+      expect(() => loadRecipeDir(dir), String(message)).toThrow(message);
+      expect(() => loadRecipeDir(dir)).toThrow(/hello\.json/);
+    }
+  });
+});

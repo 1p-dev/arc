@@ -1,0 +1,59 @@
+{
+  "name": "stats",
+  "when": "A few figures at a glance (sales, traffic, an inbox): tiles with a label, the figure, a change pill and a line.",
+  "vary": "The stats (label, value, change with its tone and label, a description).",
+  "title": "This week at the bakery",
+  "summary": "Monday to Sunday, against the week before",
+  "components": [
+    {"id":"root","component":"Column","children":["stats"]},
+    {"id":"stats","component":"Grid","children":{"componentId":"stat","path":"/stats"}},
+    {"id":"stat","component":"Card","child":"stat-body"},
+    {"id":"stat-body","component":"Column","children":["stat-label","stat-value","stat-change","stat-description"]},
+    {"id":"stat-label","component":"Text","text":{"path":"label"},"variant":"overline"},
+    {"id":"stat-value","component":"Text","text":{"path":"value"},"variant":"h2"},
+    {"id":"stat-change","component":"Row","children":["stat-change-badge","stat-change-label"]},
+    {"id":"stat-change-badge","component":"Badge","label":{"path":"change/label"},"tone":{"path":"change/tone"}},
+    {"id":"stat-change-label","component":"Text","text":{"path":"changeLabel"},"variant":"caption"},
+    {"id":"stat-description","component":"Text","text":{"path":"description"},"variant":"caption"}
+  ],
+  "data": {
+    "stats": [
+      {
+        "label": "Revenue",
+        "value": "12,480 GBP",
+        "change": {
+          "label": "+8.2%",
+          "tone": "success"
+        },
+        "changeLabel": "vs last week"
+      },
+      {
+        "label": "Orders",
+        "value": "1,236",
+        "change": {
+          "label": "+41",
+          "tone": "success"
+        },
+        "changeLabel": "vs last week"
+      },
+      {
+        "label": "Waste",
+        "value": "3.1%",
+        "change": {
+          "label": "-0.4",
+          "tone": "success"
+        },
+        "changeLabel": "vs last week"
+      },
+      {
+        "label": "Refunds",
+        "value": "6",
+        "change": {
+          "label": "+2",
+          "tone": "danger"
+        },
+        "description": "Two late deliveries on Saturday."
+      }
+    ]
+  }
+}

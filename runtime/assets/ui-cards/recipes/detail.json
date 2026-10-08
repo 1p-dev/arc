@@ -1,0 +1,107 @@
+{
+  "name": "detail",
+  "when": "One product or thing in depth: a picture, the description, key figures as tiles, a verdict, pros and cons, offers to choose, sources.",
+  "vary": "The picture, description, facts, verdict, pros and cons, the offers (value and title in options, the drawn fields in rows), the sources.",
+  "title": "Arden Hybrid",
+  "summary": "4.6 ★ (1,264) · £28,950",
+  "components": [
+    {"id":"root","component":"Column","children":["image","description","facts","verdict","pros-cons","offers-label","offers","sources-block"]},
+    {"id":"image","component":"Image","url":"https://images.example.com/demo/arden-hybrid.png","description":"A teal estate car at dusk","variant":"mediumFeature"},
+    {"id":"description","component":"Text","text":"A plug-in hybrid estate with the longest range on the shortlist."},
+    {"id":"facts","component":"Grid","children":{"componentId":"fact","path":"/facts"}},
+    {"id":"fact","component":"Card","child":"fact-body"},
+    {"id":"fact-body","component":"Column","children":["fact-label","fact-value"]},
+    {"id":"fact-label","component":"Text","text":{"path":"label"},"variant":"overline"},
+    {"id":"fact-value","component":"Text","text":{"path":"value"},"variant":"h4"},
+    {"id":"verdict","component":"Text","text":"**Verdict:** The one to buy if you drive long distances; the Kestrel is quicker in town."},
+    {"id":"pros-cons","component":"Row","children":["pros-block","cons-block"],"align":"start"},
+    {"id":"pros-block","component":"Column","children":["pros-label","pros-list"],"weight":1},
+    {"id":"pros-label","component":"Text","text":"Pros","variant":"overline"},
+    {"id":"pros-list","component":"List","children":{"componentId":"pros-point","path":"/pros"}},
+    {"id":"pros-point","component":"Text","text":{"path":"text"}},
+    {"id":"cons-block","component":"Column","children":["cons-label","cons-list"],"weight":1},
+    {"id":"cons-label","component":"Text","text":"Cons","variant":"overline"},
+    {"id":"cons-list","component":"List","children":{"componentId":"cons-point","path":"/cons"}},
+    {"id":"cons-point","component":"Text","text":{"path":"text"}},
+    {"id":"offers-label","component":"Text","text":"Where to buy","variant":"overline"},
+    {"id":"offers","component":"ChoiceCards","options":[{"value":"maker","title":"Arden direct"},{"value":"dealer","title":"Borough Motors"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Choose","children":{"componentId":"offer-row","path":"/rows"}},
+    {"id":"offer-row","component":"Row","children":["offer-main","offer-side"],"align":"start"},
+    {"id":"offer-main","component":"Column","children":["offer-title","offer-meta"],"weight":1},
+    {"id":"offer-title","component":"Text","text":{"path":"title"},"variant":"h4"},
+    {"id":"offer-meta","component":"Text","text":{"path":"meta"},"variant":"caption"},
+    {"id":"offer-side","component":"Column","children":["offer-price","offer-links"],"align":"end"},
+    {"id":"offer-price","component":"Text","text":{"path":"price"},"variant":"h4"},
+    {"id":"offer-links","component":"Row","children":{"componentId":"offer-link","path":"links"},"justify":"end"},
+    {"id":"offer-link","component":"Link","href":{"path":"href"},"label":{"path":"label"}},
+    {"id":"sources-block","component":"Column","children":["sources-label","sources"]},
+    {"id":"sources-label","component":"Text","text":"Sources","variant":"overline"},
+    {"id":"sources","component":"List","children":{"componentId":"source","path":"/sources"}},
+    {"id":"source","component":"Link","href":{"path":"href"},"label":{"path":"label"}}
+  ],
+  "data": {
+    "facts": [
+      {
+        "label": "Range",
+        "value": "640 mi"
+      },
+      {
+        "label": "0 to 62 mph",
+        "value": "8.4 s"
+      },
+      {
+        "label": "Boot",
+        "value": "510 L"
+      },
+      {
+        "label": "Battery warranty",
+        "value": "5 yrs"
+      }
+    ],
+    "pros": [
+      {
+        "text": "Longest range"
+      },
+      {
+        "text": "Biggest boot"
+      },
+      {
+        "text": "Cheapest on the road"
+      }
+    ],
+    "cons": [
+      {
+        "text": "Slowest of the three"
+      },
+      {
+        "text": "Shortest battery warranty"
+      }
+    ],
+    "rows": [
+      {
+        "value": "maker",
+        "title": "Arden direct",
+        "meta": "Delivery in 6 weeks",
+        "price": "£28,950",
+        "links": [
+          {
+            "label": "Open",
+            "href": "https://www.example.com/arden"
+          }
+        ]
+      },
+      {
+        "value": "dealer",
+        "title": "Borough Motors",
+        "meta": "Ex-demo, 900 miles",
+        "price": "£28,400"
+      }
+    ],
+    "sources": [
+      {
+        "label": "Maker's spec sheet",
+        "href": "https://www.example.com/arden/specs"
+      }
+    ]
+  },
+  "finalActions": ["choose"]
+}

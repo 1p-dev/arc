@@ -1,0 +1,12 @@
+{
+  "name": "stays",
+  "when": "Two to four stays, products or offers to choose and book, as picture cards two-up with the price.",
+  "vary": "The options (value, title, picture and alt, price, meta line, a badge and tone), the choose label.",
+  "title": "Three nights in Munich",
+  "summary": "Fri 17 to Mon 20 Oct · 1 room",
+  "components": [
+    {"id":"root","component":"Column","children":["stays"]},
+    {"id":"stays","component":"ChoiceCards","options":[{"value":"lindenhof","title":"The Lindenhof","image":"https://images.example.com/demo/room-at-the-lindenhof.png","alt":"The Lindenhof","price":"£612","meta":"Altstadt · 0.3 mi from Marienplatz · 4.6 ★ · total · £204 a night","badge":"Free cancellation","tone":"success"},{"value":"isarblick","title":"Hotel Isarblick","image":"https://images.example.com/demo/room-at-hotel-isarblick.png","alt":"Hotel Isarblick","price":"£489","meta":"Au-Haidhausen · riverside · 4.4 ★ · total · £163 a night","badge":"Breakfast included","tone":"info"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":2,"action":{"event":{"name":"choose"}},"chooseLabel":"Book"}
+  ],
+  "finalActions": ["choose"]
+}

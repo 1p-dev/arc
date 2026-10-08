@@ -1,0 +1,106 @@
+{
+  "name": "flights",
+  "when": "Journeys to choose and book (flights, trains, ferries): times, airports, duration and stops, the price, the fare rules to open.",
+  "vary": "The rows (value and title in options, the drawn fields in flights, the same order), the fare line and rules, the choose label.",
+  "title": "London → Munich · Fri 17 Oct",
+  "summary": "1 adult · economy · prices from the airline sites, 3 min ago",
+  "components": [
+    {"id":"root","component":"Column","children":["flights"]},
+    {"id":"flights","component":"ChoiceCards","options":[{"value":"f1","title":"07:15 LHR → MUC · £142"},{"value":"f2","title":"09:40 LGW → MUC · £98"},{"value":"f3","title":"18:20 LHR → MUC · £176"}],"value":{"path":"/selection"},"variant":"mutuallyExclusive","columns":1,"action":{"event":{"name":"choose"}},"chooseLabel":"Book","children":{"componentId":"flight","path":"/flights"}},
+    {"id":"flight","component":"Column","children":["flight-row","flight-fine","flight-rules"]},
+    {"id":"flight-row","component":"Row","children":["flight-out","flight-middle","flight-in","flight-side"],"align":"start"},
+    {"id":"flight-out","component":"Column","children":["flight-departure","flight-from"],"weight":3},
+    {"id":"flight-departure","component":"Text","text":{"path":"departure"},"variant":"h4"},
+    {"id":"flight-from","component":"Text","text":{"path":"from"},"variant":"caption"},
+    {"id":"flight-middle","component":"Column","children":["flight-duration","flight-stops"],"align":"center","weight":2},
+    {"id":"flight-duration","component":"Text","text":{"path":"duration"},"variant":"caption"},
+    {"id":"flight-stops","component":"Text","text":{"path":"stops"},"variant":"caption"},
+    {"id":"flight-in","component":"Column","children":["flight-arrival","flight-to"],"weight":3},
+    {"id":"flight-arrival","component":"Text","text":{"path":"arrival"},"variant":"h4"},
+    {"id":"flight-to","component":"Text","text":{"path":"to"},"variant":"caption"},
+    {"id":"flight-side","component":"Column","children":["flight-price","flight-price-note"],"align":"end","weight":2},
+    {"id":"flight-price","component":"Text","text":{"path":"price"},"variant":"h4"},
+    {"id":"flight-price-note","component":"Text","text":{"path":"priceNote"},"variant":"caption"},
+    {"id":"flight-fine","component":"Text","text":{"path":"fine"},"variant":"caption"},
+    {"id":"flight-rules","component":"Disclosure","summary":{"path":"rulesLabel"},"child":"flight-rules-facts"},
+    {"id":"flight-rules-facts","component":"FactList","facts":{"path":"rules"}}
+  ],
+  "data": {
+    "flights": [
+      {
+        "value": "f1",
+        "departure": "07:15",
+        "arrival": "10:05",
+        "from": "LHR",
+        "to": "MUC",
+        "price": "£142",
+        "priceNote": "return £263",
+        "duration": "1h 50m",
+        "stops": "Direct",
+        "fine": "Northwind · NW 214 · Light · cabin bag only · no refunds",
+        "rules": [
+          {
+            "label": "Bags",
+            "value": "1 cabin bag up to 8 kg; checked bags from £28 each way"
+          },
+          {
+            "label": "Changes",
+            "value": "Not permitted"
+          },
+          {
+            "label": "Refunds",
+            "value": "Not permitted"
+          }
+        ],
+        "rulesLabel": "Fare rules"
+      },
+      {
+        "value": "f2",
+        "departure": "09:40",
+        "arrival": "14:55",
+        "from": "LGW",
+        "to": "MUC",
+        "price": "£98",
+        "priceNote": "return £175",
+        "duration": "4h 15m",
+        "stops": "1 stop",
+        "fine": "Skyline · SK 902 · Basic · 1 stop in AMS · cabin bag",
+        "rules": [
+          {
+            "label": "Connection",
+            "value": "1h 20m in Amsterdam, same terminal"
+          },
+          {
+            "label": "Changes",
+            "value": "£60 plus fare difference"
+          }
+        ],
+        "rulesLabel": "Fare rules"
+      },
+      {
+        "value": "f3",
+        "departure": "18:20",
+        "arrival": "21:10",
+        "from": "LHR",
+        "to": "MUC",
+        "price": "£176",
+        "priceNote": "return £331",
+        "duration": "1h 50m",
+        "stops": "Direct",
+        "fine": "Northwind · NW 220 · Classic · 23 kg bag · changes allowed",
+        "rules": [
+          {
+            "label": "Bags",
+            "value": "1 cabin bag and 1 checked bag up to 23 kg"
+          },
+          {
+            "label": "Changes",
+            "value": "Free up to 24 hours before departure"
+          }
+        ],
+        "rulesLabel": "Fare rules"
+      }
+    ]
+  },
+  "finalActions": ["choose"]
+}
