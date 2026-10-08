@@ -619,6 +619,39 @@ describe("the chat mount", () => {
     expect(screen.getByRole("button", { name: "Change answer" })).toBeEnabled();
   });
 
+  it("reload parity: an answered choice shows the option chosen, read from the card's data", async () => {
+    const cards = fixture("choice-cards.minimal.json");
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Pick one", spec: cards.spec, data: { ...cards.data, selection: "opt-1" }, finalActions: cards.finalActions, state: "answered", answeredEntryId: "entry-9" });
+    // The chat's own row names the answer, as it does after a reload.
+    aui.set({ messages: [{ role: "user", content: `Pick one: choose\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"choose","round":1,"revision":1,"values":{"selection":"opt-1"}} -->` }] });
+    mount(gateway);
+    expect(await screen.findByText("Answered")).toBeInTheDocument();
+    const radios = screen.getAllByRole("radio");
+    expect(radios[1]).toHaveAttribute("aria-checked", "true");
+    expect(radios[0]).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByText("Selected: Option 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+  });
+
+  it("reload parity: an answered form opens on its last step with the values it was sent with", async () => {
+    const spec: CardSpec = {
+      components: [
+        { id: "root", component: "FormFlow", title: "Trip", action: { event: { name: "submit" } }, submitLabel: "Book", children: ["city", "nights"] },
+        { id: "city", component: "TextField", label: "City", value: { path: "/trip/city" } },
+        { id: "nights", component: "TextField", label: "Nights", value: { path: "/trip/nights" } },
+      ],
+    };
+    const gateway = new FakeGateway();
+    gateway.card = record({ title: "Trip", spec, data: { trip: { city: "Lisbon", nights: "3" } }, finalActions: ["submit"], state: "answered", answeredEntryId: "entry-9" });
+    aui.set({ messages: [{ role: "user", content: `Trip: submit\n\n${UI_RESPONSE_MARKER}${UI_ID} {"action":"submit","round":1,"revision":1,"values":{"trip/city":"Lisbon","trip/nights":"3"}} -->` }] });
+    mount(gateway);
+    expect(await screen.findByText("Step 2 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Nights" })).toHaveValue("3");
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
   it("offers no reopen to a chat that does not own the card, and none for a closed card", async () => {
     const gateway = new FakeGateway();
     gateway.card = record({ state: "answered", sessionKey: "agent:other:aa:elsewhere" });

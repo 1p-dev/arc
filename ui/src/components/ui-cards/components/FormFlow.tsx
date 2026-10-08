@@ -32,7 +32,9 @@ const INTERACTIVE = new Set(["BUTTON", "A", "TEXTAREA", "SELECT"]);
  * submits, Escape skips when skipping is allowed, Left and Right page outside
  * a text input. Once the host says the card is answered, Back and Skip leave
  * and the primary turns into Done when the form's own action answered it;
- * the answered tag is the frame's (chat/UiCardEntry.tsx).
+ * the answered tag is the frame's (chat/UiCardEntry.tsx). A form drawn
+ * answered (a reload, a second tab) opens on its last step, where it was
+ * submitted; its values are the card's data, which the host seeds.
  */
 export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const { id, action, title, description, submitLabel, skipLabel, allowSkip, autoSubmit, answered, sending, readOnly, children } = props;
@@ -41,7 +43,8 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const reduce = useReduce();
   const pages = Children.toArray(children);
   const n = Math.max(pages.length, 1);
-  const [page, setPage] = useState(0);
+  // Answered before it was first drawn: show the step it was submitted from, with its Done.
+  const [page, setPage] = useState(() => (answered !== undefined ? n - 1 : 0));
   const [dir, setDir] = useState(1);
   const [blockedIds, setBlockedIds] = useState<ReadonlySet<string>>(() => new Set());
   const current = Math.min(page, n - 1);

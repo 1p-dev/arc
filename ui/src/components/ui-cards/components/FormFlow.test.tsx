@@ -37,6 +37,33 @@ describe("FormFlow", () => {
     expect(grid.children[2]).toBe(footer);
   });
 
+  it("opens on its last step when drawn answered, and on the first while open", () => {
+    const steps = [<div key="1">Step one</div>, <div key="2">Step two</div>, <div key="3">Step three</div>];
+    const { unmount } = render(
+      <FormFlow {...host("f")} action={submit} title="Connect Stripe" answered="submit">
+        {steps}
+      </FormFlow>,
+    );
+    expect(screen.getByText("Step 3 of 3")).toBeInTheDocument();
+    expect(screen.getByText("Step three")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
+    unmount();
+
+    const { rerender } = render(
+      <FormFlow {...host("f")} action={submit} title="Connect Stripe">
+        {steps}
+      </FormFlow>,
+    );
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+    // Answered while open (the person submitted from the last step, or the agent closed it): it stays where it is.
+    rerender(
+      <FormFlow {...host("f")} action={submit} title="Connect Stripe" answered={true}>
+        {steps}
+      </FormFlow>,
+    );
+    expect(screen.getByText("Step 1 of 3")).toBeInTheDocument();
+  });
+
   it("submit flushes the fields and emits every field's value in the action context", () => {
     const h = host("f");
     render(
@@ -166,7 +193,8 @@ describe("FormFlow", () => {
         <KeyValueField {...host("env2")} label="More" keys={["PORT"]} />
       </FormFlow>,
     );
-    expect(screen.getByRole("textbox", { name: "HOST" })).toBeDisabled();
+    // Drawn answered, it opens on the step it was submitted from.
+    expect(screen.getByRole("textbox", { name: "PORT" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Done" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
