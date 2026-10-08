@@ -116,7 +116,7 @@ const TEN_AND_HOTELS = "Templates: choice-cards, form, confirm, status, results,
 const NANO = [
   "## Cards",
   "Show what you found as a card with `ui_show`: invent a nice UI for the person to see it, with every field you have and several pictures per item.",
-  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information), then build that.",
+  "Give the person a great visual experience, familiar but customised to the data: gather what a reader expects for this kind of thing (a car: pictures, price, year, mileage, the specs buyers compare), think about the layout (how many items, picture-heavy or not, tabs or not, how websites usually show it; big pictures usually go on their own line at the top of the information; think about the layout of text in compressed spaces carefully, never columns of text in a narrow card), then build that.",
   "When a template fits, it is the quick path: `ui_show` with only `template` teaches its fields. Otherwise compose the card from A2UI components with the `ui-cards` skill, just as quick. `ui_update` changes a shown card.",
 ].join("\n");
 
