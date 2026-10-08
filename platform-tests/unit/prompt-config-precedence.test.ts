@@ -263,7 +263,7 @@ describe("getEffectiveToolsConfig", () => {
       withTools({ forceLoaded: ["read"], hinted: [] }),
       "ada",
     );
-    expect(resolved.forceLoaded).toEqual(["read", "todo", "timer", "oc_vault"]);
+    expect(resolved.forceLoaded).toEqual(["read", "todo", "timer", "ui_show", "ui_update", "oc_vault"]);
   });
 
   it("adds nothing universal to passthrough", () => {
@@ -359,7 +359,7 @@ describe("getEffectiveToolsConfig", () => {
 
   it("resolves the shipped tool lists byte for byte", () => {
     // BYTE PIN. These arrays go onto the API tools field every turn.
-    const mainAndWorker = [...DISCOVERY_KERNEL, "read", "edit", "exec", "timer"];
+    const mainAndWorker = [...DISCOVERY_KERNEL, "read", "edit", "exec", "timer", "ui_show", "ui_update"];
     expect(getEffectiveToolsConfig(EMPTY, "main")).toEqual({
       forceLoaded: mainAndWorker,
       hinted: [],
@@ -401,6 +401,8 @@ describe("getEffectiveToolsConfig", () => {
         "operator_notify",
         "operator_open_chat",
         "timer",
+        "ui_show",
+        "ui_update",
       ],
       hinted: [],
     });
