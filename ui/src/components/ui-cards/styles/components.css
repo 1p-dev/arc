@@ -554,7 +554,7 @@
 }
 /* Marks beside a name (a Row of badges only after a heading: a dish's V, VG and GF) are the demo's diet marks: mini
    pills, 9.5 px at 700, 6 px after the name and 4 px apart */
-.ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge))) {
+.ui-card .uc-row > .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge))) {
   gap: 4px;
   margin-inline-start: -2px;
   position: relative;

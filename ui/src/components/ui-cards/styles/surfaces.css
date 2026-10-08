@@ -147,7 +147,7 @@
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.4;
+  line-height: 1.5;
 }
 .ui-card .uc-track-item:is(:hover, [data-state="on"], [aria-selected="true"]) {
   background: transparent;

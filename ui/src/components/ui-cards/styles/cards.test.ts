@@ -770,12 +770,18 @@ describe("the recipes lane's final re-pair against the demo (lane cards-polish-2
     expect(find('.ui-card .uc-column > .uc-text[data-variant="overline"]:first-child + .uc-list')).toMatch(/margin-top:\s*2px/);
     expect(find('.ui-card .uc-column > .uc-column:has(> .uc-text[data-variant="overline"]:first-child + .uc-list) + .uc-column:has(> .uc-text[data-variant="overline"]:first-child + .uc-list)')).toMatch(/margin-top:\s*6px/);
     expect(find('.ui-card .uc-row:has(> .uc-text[data-variant^="h"]:first-child + .uc-row:not(:has(> :not(.uc-badge)))) > *')).toMatch(/align-self:\s*baseline/);
-    expect(find('.ui-card .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge)))')).toMatch(/position:\s*relative;\s*top:\s*1px/);
+    // Anchored in its Row, so it outranks a row card's nested-row gap (4px 8px) and keeps the demo's 4 px between marks
+    expect(find('.ui-card .uc-row > .uc-text[data-variant^="h"] + .uc-row:not(:has(> :not(.uc-badge)))')).toMatch(/gap:\s*4px;[\s\S]*position:\s*relative;\s*top:\s*1px/);
   });
 
   it("pads a table's cells 9 px as the demo's and its pictured head 15 px over and 6 px under (3)", () => {
     expect(find('.ui-card .uc-list[data-direction="vertical"] > li + li:has(> .uc-row > .uc-text)')).toMatch(/padding-top:\s*9px;\s*margin-top:\s*9px/);
     expect(find('.ui-card .uc-list[data-direction="vertical"] > li:first-child > .uc-row:has(> .uc-column > .uc-figure:first-child)')).toMatch(/padding:\s*15px 0 6px/);
+  });
+
+  it("sets a segmented track's labels on the demo's 19.5 px line (the form's Test and Live)", () => {
+    const label = rules().find((r) => r.file === "surfaces.css" && r.selector === ".ui-card .uc-track-label");
+    expect(label?.body).toMatch(/line-height:\s*1\.5/);
   });
 
   it("draws bold in a head's, a form's or a field's Markdown line at 600, as the body's (4)", () => {
