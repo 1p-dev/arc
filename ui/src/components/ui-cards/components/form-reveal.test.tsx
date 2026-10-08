@@ -43,7 +43,7 @@ describe("a form holding fields out of view", () => {
     // The second tab's field is drawn, hidden, and registered.
     expect(screen.getByLabelText(/Favourite city/, { selector: "input" })).not.toBeVisible();
 
-    const send = screen.getByRole("button", { name: "Submit" });
+    const send = screen.getByRole("button", { name: "Send" });
     fireEvent.click(send);
     expect(h.onAction).not.toHaveBeenCalled();
     await waitFor(() => expect(input(/Your name/)).toHaveFocus());
@@ -76,7 +76,7 @@ describe("a form holding fields out of view", () => {
     );
     const toggle = screen.getByRole("button", { name: "More details" });
     expect(toggle).toHaveAttribute("aria-expanded", "false");
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).not.toHaveBeenCalled();
     await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "true"));
     await waitFor(() => expect(input(/Phone/)).toHaveFocus());
@@ -101,19 +101,19 @@ describe("a form holding fields out of view", () => {
     // ... and emptied once passed, as the card's data can change under a step already left (the host, an agent's update).
     fireEvent.change(screen.getByLabelText(/Your name/, { selector: "input" }), { target: { value: "" } });
     // Two fields hold it back, on step 1 and in step 2's second tab: the first in reading order wins.
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).not.toHaveBeenCalled();
     await waitFor(() => expect(form).toHaveAttribute("data-step", "0"));
     await waitFor(() => expect(input(/Your name/)).toHaveFocus());
 
     fireEvent.change(input(/Your name/), { target: { value: "Ada" } });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole("tab", { name: "Work" })).toHaveAttribute("aria-selected", "true"));
     await waitFor(() => expect(input(/Work city/)).toHaveFocus());
     fireEvent.change(input(/Work city/), { target: { value: "Porto" } });
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { values: { name: "Ada", home: "", work: "Porto" } } });
   });
 

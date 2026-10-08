@@ -68,7 +68,7 @@ describe("a FormFlow holding a Tabs, drawn through the engine", () => {
     // The second tab's field is drawn and registered, out of view.
     expect(screen.getByLabelText(/Favourite city/, { selector: "input" })).not.toBeVisible();
 
-    const send = screen.getByRole("button", { name: "Submit" });
+    const send = screen.getByRole("button", { name: "Send" });
     fireEvent.click(send);
     expect(onAction).not.toHaveBeenCalled();
     await waitFor(() => expect(input(/Your name/)).toHaveFocus());

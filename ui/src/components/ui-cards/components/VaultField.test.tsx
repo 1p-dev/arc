@@ -61,7 +61,7 @@ describe("VaultField", () => {
       </FormFlow>,
     );
     // The submit stays pressable; a press held back by the empty field sends nothing and focuses it.
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByLabelText(/^Key/)).toHaveFocus());
     rerender(
@@ -70,7 +70,7 @@ describe("VaultField", () => {
       </FormFlow>,
     );
     expect(await screen.findByRole("status")).toHaveTextContent("Stored in the vault");
-    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(h.onAction).toHaveBeenCalledTimes(1);
     expect(h.onAction.mock.calls[0][0]).toMatchObject({ name: "connect" });
   });

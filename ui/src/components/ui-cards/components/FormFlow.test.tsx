@@ -93,7 +93,7 @@ describe("FormFlow", () => {
     );
     expect(screen.getByText("Tick the box first")).toBeInTheDocument();
     expect(screen.queryByText("Fine")).toBeNull();
-    const button = screen.getByRole("button", { name: "Submit" });
+    const button = screen.getByRole("button", { name: "Send" });
     fireEvent.click(button);
     expect(h.onAction).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole("radio", { name: "Yes" })).toHaveFocus());
@@ -114,7 +114,7 @@ describe("FormFlow", () => {
         <ConfirmField {...host("ok")} label="Sure?" required />
       </FormFlow>,
     );
-    const button = screen.getByRole("button", { name: "Submit" });
+    const button = screen.getByRole("button", { name: "Send" });
     expect(button).toBeEnabled();
     fireEvent.click(button);
     expect(h.onAction).not.toHaveBeenCalled();
@@ -209,5 +209,61 @@ describe("FormFlow", () => {
     expect(screen.queryByRole("button", { name: "Change answer" })).toBeNull();
     fireEvent.keyDown(screen.getByRole("form"), { key: "Enter" });
     expect(h.onAction).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The last step is the form's submit (planning/ui-cards/lanes/fixes-4.md, fault 4). The weekly report card in chat
+ * 5029f8d8 on mai was a one-step form whose one button said "Continue": a person could not tell that pressing it sent
+ * the form. On the last step, and so on a one-step form, the primary carries the submit label: the one the card gives,
+ * or "Send" when it gives none; "Continue" is only ever the word for moving to a next step.
+ */
+describe("the last step is the form's submit", () => {
+  it("a one-step form's button is the submit: it says Send, or the card's own submit label, and sends the form", () => {
+    const h = host("report");
+    const { unmount } = render(
+      <FormFlow {...h} action={submit} title="Weekly report">
+        <div>Who does the report go to?</div>
+      </FormFlow>,
+    );
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(h.onAction).toHaveBeenCalledWith({ name: "submit", context: { form: "stripe", values: {} } });
+    unmount();
+
+    render(
+      <FormFlow {...host("report")} action={submit} title="Weekly report" submitLabel="Set up the report">
+        <div>Who does the report go to?</div>
+      </FormFlow>,
+    );
+    expect(screen.getByRole("button", { name: "Set up the report" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+  });
+
+  it("a form in steps says Continue until its last step, and the submit label there", () => {
+    const h = host("f");
+    const { unmount } = render(
+      <FormFlow {...h} action={submit} title="Connect Stripe">
+        <div>Account</div>
+        <div>Keys</div>
+      </FormFlow>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByText("Step 2 of 2")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(h.onAction).toHaveBeenCalledTimes(1);
+    expect(h.onAction.mock.calls[0][0]).toMatchObject({ name: "submit" });
+    unmount();
+
+    render(
+      <FormFlow {...host("f")} action={submit} title="Connect Stripe" submitLabel="Connect">
+        <div>Account</div>
+        <div>Keys</div>
+      </FormFlow>,
+    );
+    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
   });
 });

@@ -179,6 +179,9 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const current = Math.min(page, n - 1);
   const last = current === n - 1;
+  // The last step, and so a one-step form, is the submit: its button says what sending does, the card's own label or
+  // "Send"; "Continue" is only ever the word for moving to a next step (fixes-4: a one-step form said "Continue").
+  const submitText = typeof submitLabel === "string" && submitLabel.trim() ? submitLabel : "Send";
   const locked = readOnly || answered !== undefined;
   // The form's own action answered the card (a skip sends the same action): its primary shows Done.
   const answeredHere = answered !== undefined && answered === action.event.name;
@@ -391,7 +394,7 @@ export default function FormFlow(props: ComponentProps<FormFlowProps>) {
               <Button
                 {...childHost(props, "submit")}
                 variant="primary"
-                label={last ? (submitLabel ?? "Submit") : "Continue"}
+                label={last ? submitText : "Continue"}
                 iconEnd="arrow-right"
                 busy={busy}
                 done={answeredHere}
