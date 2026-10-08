@@ -99,7 +99,15 @@ function card(spec: CardSpec, data: Record<string, unknown> = {}, template?: str
 }
 const fixture = (file: string): { spec: CardSpec; data: Record<string, unknown> } =>
   (JSON.parse(fs.readFileSync(path.join(FIXTURES, file), "utf8")) as { expected: { spec: CardSpec; data: Record<string, unknown> } }).expected;
-const draw = (record: CardRecord) => render(<UiSurface card={record} onAction={() => {}} />);
+let ids = 0;
+/** Draws a card. jsdom's selector engine anchors a :has() at the element's id: on an element without one it reads
+ * `:has(> a)` as if it looked at every descendant, and React's ids (`radix-:r2:`) carry colons it cannot parse. So
+ * every element gets a plain id before any style is read. */
+const draw = (record: CardRecord) => {
+  const view = render(<UiSurface card={record} onAction={() => {}} />);
+  for (const el of view.container.querySelectorAll("*")) el.id = `uc-test-${(ids += 1)}`;
+  return view;
+};
 const css = (el: Element | null | undefined) => {
   expect(el).toBeTruthy();
   return getComputedStyle(el as Element);
@@ -197,5 +205,152 @@ describe("a feature picture beside other things in a Row", () => {
       expect(css(figure).order).not.toBe("-1");
       expect(css(figure).flexBasis).not.toBe("100%");
     }
+  });
+});
+
+/** Two text columns side by side, weighted as agents write them. */
+const TWO_COLUMNS: CardSpec = {
+  components: [
+    { id: "root", component: "Card", child: "row" },
+    { id: "row", component: "Row", children: ["left", "right"] },
+    { id: "left", component: "Column", weight: 1, children: ["left-head", "left-body"] },
+    { id: "left-head", component: "Text", variant: "h4", text: "Staying in the country" },
+    { id: "left-body", component: "Text", text: "A quiet farmhouse on the edge of the village, with a shaded courtyard and a small pool." },
+    { id: "right", component: "Column", weight: 1, children: ["right-head", "right-body"] },
+    { id: "right-head", component: "Text", variant: "h4", text: "Staying by the harbour" },
+    { id: "right-body", component: "Text", text: "The ferry, the buses and a dozen restaurants are at the door." },
+  ],
+};
+
+/** The operator's second card in chat bc30294b, trimmed: a two-column Grid of hotel tiles, each with words and facts. */
+const TEXT_TILES: CardSpec = {
+  components: [
+    { id: "root", component: "Grid", columns: 2, accessibility: { label: "Hotels" }, children: { componentId: "tile", path: "/hotels" } },
+    { id: "tile", component: "Card", child: "body" },
+    { id: "body", component: "Column", children: ["pic", "name", "about", "facts"] },
+    { id: "pic", component: "Image", url: { path: "image" }, description: { path: "name" }, variant: "largeFeature" },
+    { id: "name", component: "Text", variant: "h4", text: { path: "name" } },
+    { id: "about", component: "Text", text: { path: "about" } },
+    { id: "facts", component: "FactList", facts: { path: "facts" }, columns: 2 },
+  ],
+};
+/** Small picture tiles: a picture and a short label each (layout-3's tiles that stay two-up on a phone). */
+const SMALL_TILES: CardSpec = {
+  components: [
+    { id: "root", component: "Grid", columns: 2, accessibility: { label: "Hotels" }, children: { componentId: "tile", path: "/hotels" } },
+    { id: "tile", component: "Card", child: "body" },
+    { id: "body", component: "Column", children: ["pic", "name", "price"] },
+    { id: "pic", component: "Image", url: { path: "image" }, description: { path: "name" }, variant: "mediumFeature" },
+    { id: "name", component: "Text", variant: "h4", text: { path: "name" } },
+    { id: "price", component: "Text", variant: "caption", text: { path: "price" } },
+  ],
+};
+const TILE_DATA = {
+  hotels: ["Hotel Calypso", "Reef Hotel & Spa", "Grand Hotel Gozo", "Hotel San Andrea"].map((name, i) => ({
+    name,
+    about: "A seafront hotel by the bay, with dining and bars a short walk away.",
+    price: "From €120",
+    facts: [
+      { label: "Setting", value: "Marsalforn seafront" },
+      { label: "On site", value: "Spa · three restaurants" },
+    ],
+    image: `https://images.example.com/tile-${i}.jpg`,
+  })),
+};
+
+/** A long heading and its badge in a Row, on a row card in a List (whose rows do not wrap). */
+const HEADING_BADGE: CardSpec = {
+  components: [
+    { id: "root", component: "List", direction: "vertical", children: ["row-card"] },
+    { id: "row-card", component: "Card", child: "row-body" },
+    { id: "row-body", component: "Column", children: ["row-head", "row-area"] },
+    { id: "row-head", component: "Row", justify: "spaceBetween", align: "center", children: ["row-name", "row-badge"] },
+    { id: "row-name", component: "Text", variant: "h4", text: "Kempinski Hotel San Lawrenz Resort & Spa" },
+    { id: "row-badge", component: "Badge", label: "Nature escape", tone: "brand" },
+    { id: "row-area", component: "Text", variant: "caption", text: "San Lawrenz" },
+  ],
+};
+
+/** The rule that honours a Grid's `columns` through the cell minimum Grid.tsx sets (Grid.tiles.test.tsx). */
+const OWN_COLUMNS = /repeat\(auto-fill, minmax\(min\(var\(--uc-grid-min/;
+
+describe("a Row of two text columns", () => {
+  it("stacks on a phone: the second column takes a line of its own under the first", () => {
+    use("phone");
+    const { container } = draw(card(TWO_COLUMNS));
+    const row = container.querySelector(".uc-row") as HTMLElement;
+    const [first, second] = [...row.querySelectorAll(":scope > .uc-column")] as HTMLElement[];
+    expect(css(row).flexWrap).toBe("wrap");
+    // The weight is inline (flex: 1 1 0%), so the line is taken by the minimum width, which no inline style sets.
+    expect(second.style.flex).toBe("1 1 0%");
+    expect(css(second).minWidth).toBe("100%");
+    expect(css(first).minWidth).not.toBe("100%");
+  });
+
+  it("stays side by side above the phone width", () => {
+    use("wide");
+    const { container } = draw(card(TWO_COLUMNS));
+    const [, second] = [...container.querySelectorAll(".uc-row > .uc-column")];
+    expect(css(second).minWidth).not.toBe("100%");
+  });
+
+  it("leaves the template rows' end column, the compare table and the flights grid side by side on a phone", () => {
+    for (const [file, name] of [
+      ["hotels.strip.json", "hotels"],
+      ["compare.demo.json", "compare"],
+      ["flights.to-read.json", "flights"],
+    ] as const) {
+      const { spec, data } = fixture(file);
+      // Drawn before the rules go in: the flights' Fare rules measure themselves on mount, under React's colon ids.
+      style?.remove();
+      const view = draw(card(spec, data, name));
+      use("phone");
+      const columns = [...view.container.querySelectorAll(".uc-row > .uc-column")];
+      expect(columns.length, file).toBeGreaterThan(1);
+      for (const column of columns) expect(css(column).minWidth, `${file} ${column.textContent?.slice(0, 30)}`).not.toBe("100%");
+      view.unmount();
+    }
+  });
+});
+
+describe("a Grid of tiles on a phone", () => {
+  it("goes to one column when its tiles carry words (a paragraph or facts)", () => {
+    use("phone");
+    const { container } = draw(card(TEXT_TILES, TILE_DATA));
+    expect(css(container.querySelector(".uc-grid")).gridTemplateColumns).toBe("minmax(0, 1fr)");
+  });
+
+  it("keeps the agent's columns above the phone width", () => {
+    use("wide");
+    const { container } = draw(card(TEXT_TILES, TILE_DATA));
+    expect(css(container.querySelector(".uc-grid")).gridTemplateColumns).toMatch(OWN_COLUMNS);
+  });
+
+  it("keeps small picture tiles two-up, and the stat tiles two to a row", () => {
+    use("phone");
+    const small = draw(card(SMALL_TILES, TILE_DATA));
+    expect(css(small.container.querySelector(".uc-grid")).gridTemplateColumns).toMatch(OWN_COLUMNS);
+    small.unmount();
+    const { spec, data } = fixture("stats.demo.json");
+    const stats = draw(card(spec, data, "stats"));
+    expect(css(stats.container.querySelector(".uc-grid")).gridTemplateColumns).toBe("repeat(2, minmax(0, 1fr))");
+  });
+});
+
+describe("a heading and its badge in a Row", () => {
+  it("lets the badge wrap under the heading rather than squeeze it, even on a row card whose rows do not wrap", () => {
+    use("wide");
+    const { container } = draw(card(HEADING_BADGE));
+    const row = container.querySelector(".uc-row:has(> .uc-badge)") as HTMLElement;
+    expect(css(row).flexWrap).toBe("wrap");
+  });
+
+  it("leaves a numbered step's row alone: its number badge leads, it is not a heading's badge", () => {
+    use("wide");
+    const { spec, data } = fixture("steps.numbered.json");
+    const { container } = draw(card(spec, data, "steps"));
+    const rows = [...container.querySelectorAll('.uc-card[data-tier="row"] > .uc-row')].filter((row) => row.firstElementChild?.matches(".uc-badge"));
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(css(row).flexWrap).toBe("nowrap");
   });
 });

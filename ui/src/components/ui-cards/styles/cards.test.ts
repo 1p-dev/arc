@@ -542,7 +542,7 @@ describe("FactList's columns and baseline (lane cards-responsive)", () => {
     expect(two.map((rule) => rule.context)).toEqual(["@container uc-facts (min-width: 456px)"]);
     expect(decls(two[0].body)).toMatch(/grid-template-columns: auto minmax\(0, 1fr\) auto minmax\(0, 1fr\);/);
     // The card's own width no longer decides it: no phone rule names the facts.
-    expect(rules().filter((rule) => rule.context.startsWith("@container uic") && rule.selector.includes(".uc-facts"))).toEqual([]);
+    expect(rules().filter((rule) => rule.context.startsWith("@container uic") && rule.selector.includes(".uc-facts["))).toEqual([]);
   });
 
   it("sizes the label column to its longest label and aligns each pair on its first baseline", () => {
@@ -551,5 +551,36 @@ describe("FactList's columns and baseline (lane cards-responsive)", () => {
     expect(decls(list?.body ?? "")).toMatch(/align-items: baseline;/);
     const value = rules().find((rule) => rule.context === "" && rule.selector === ".ui-card .uc-facts dd");
     expect(decls(value?.body ?? "")).not.toMatch(/display: flex|align-items/);
+  });
+});
+
+describe("the agent's layout components on a phone (lane cards-responsive, fault 3)", () => {
+  const PHONE = "@container uic (max-width: 440px)";
+  const decls = (body: string) => body.replace(/\s+/g, " ").trim();
+
+  it("has one phone width for the card family: 440 px", () => {
+    const widths = new Set(rules().filter((rule) => rule.context.startsWith("@container uic")).map((rule) => rule.context));
+    expect([...widths]).toEqual([PHONE]);
+  });
+
+  it("stacks a second text column under the first, and wraps the row that holds them", () => {
+    const column = rules().find((rule) => rule.context === PHONE && rule.selector.includes('.uc-column:has(> .uc-text[data-variant="body"]) ~ .uc-column:has(> .uc-text[data-variant="body"])'));
+    expect(decls(column?.body ?? "")).toBe("min-width: 100%;");
+    const row = rules().find((rule) => rule.context === PHONE && rule.selector.includes('.uc-row:has(> .uc-column ~ .uc-column > .uc-text[data-variant="body"])'));
+    expect(decls(row?.body ?? "")).toBe("flex-wrap: wrap;");
+  });
+
+  it("puts a grid of tiles with words in one column, and lets the stat tiles' rule win over it", () => {
+    const phone = rules().filter((rule) => rule.context === PHONE && rule.selector.includes(".uc-grid"));
+    const words = phone.findIndex((rule) => rule.selector.includes('.uc-grid:has(> .uc-card[data-tier="tile"] .uc-text[data-variant="body"])') && rule.selector.includes('.uc-grid:has(> .uc-card[data-tier="tile"] .uc-facts-wrap)'));
+    const stats = phone.findIndex((rule) => rule.selector.includes('[data-variant="overline"]:first-child'));
+    expect(words).toBeGreaterThanOrEqual(0);
+    expect(decls(phone[words].body)).toBe("grid-template-columns: minmax(0, 1fr);");
+    expect(stats).toBeGreaterThan(words);
+  });
+
+  it("lets a badge after a heading in a Row wrap under it at every width", () => {
+    const badge = rules().find((rule) => rule.context === "" && rule.selector === '.ui-card .uc-row:has(> .uc-text[data-variant^="h"] ~ .uc-badge)');
+    expect(decls(badge?.body ?? "")).toBe("flex-wrap: wrap;");
   });
 });

@@ -408,9 +408,14 @@
   grid-template-columns: repeat(auto-fit, minmax(max(130px, calc((100% - 30px) / 4)), 1fr));
 }
 
-/* Narrow cards stack a grid; tiles stay two-up while a cell keeps its floor */
-@container uic (max-width: 420px) {
-  .ui-card .uc-grid:not(:has(> .uc-card[data-tier="tile"])) {
+/* On a phone a grid goes to one column, and so does a grid of tiles that carry words (a paragraph or facts): two of
+   them side by side are columns about 150 px wide (the operator's hotel tiles, 2026-10-09). Small picture tiles, a
+   picture and a short label, stay two-up while a cell keeps its floor (layout-3's rule), and stat tiles two to a
+   row; their rule follows and outranks this one */
+@container uic (max-width: 440px) {
+  .ui-card .uc-grid:not(:has(> .uc-card[data-tier="tile"])),
+  .ui-card .uc-grid:has(> .uc-card[data-tier="tile"] .uc-text[data-variant="body"]),
+  .ui-card .uc-grid:has(> .uc-card[data-tier="tile"] .uc-facts-wrap) {
     grid-template-columns: minmax(0, 1fr);
   }
   .ui-card .uc-grid:has(> .uc-card[data-tier="tile"] > .uc-column > .uc-text[data-variant="overline"]:first-child) {
@@ -1057,6 +1062,23 @@
 }
 .ui-card .uc-choice-main {
   flex: 1 1 0%;
+}
+/* A badge after a heading in a Row wraps under the heading when the two do not fit, rather than squeezing it into a
+   narrow column: at every width, and on a row card too, whose rows otherwise do not wrap (above) */
+.ui-card .uc-row:has(> .uc-text[data-variant^="h"] ~ .uc-badge) {
+  flex-wrap: wrap;
+}
+/* On a phone a Row of text columns (each holding a paragraph) stacks: from the second on, each takes a line of its
+   own under the one before. The line is taken by the minimum width, as an agent's weight sets the flex basis
+   inline. A template row's end column (a price, its links), the compare table and the flights grid hold no
+   paragraph after another, and stay as they are */
+@container uic (max-width: 440px) {
+  .ui-card .uc-row:has(> .uc-column ~ .uc-column > .uc-text[data-variant="body"]) {
+    flex-wrap: wrap;
+  }
+  .ui-card .uc-row > .uc-column:has(> .uc-text[data-variant="body"]) ~ .uc-column:has(> .uc-text[data-variant="body"]) {
+    min-width: 100%;
+  }
 }
 .ui-card :is(.uc-card[data-tier="row"] .uc-text[data-variant="h4"], .uc-choice-slot .uc-text[data-variant="h4"], .uc-choice[data-layout="row"] .uc-choice-title) {
   font-size: 14px;
